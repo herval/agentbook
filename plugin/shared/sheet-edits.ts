@@ -37,7 +37,8 @@ export type Edit =
   | { kind: "renameTab"; tab: string; name: string }
   | { kind: "moveTabs"; tabs: string[]; after: string | null }
   | { kind: "deleteTab"; tab: string }
-  | { kind: "setFrozen"; tab: string; rows?: number; columns?: number };
+  | { kind: "setFrozen"; tab: string; rows?: number; columns?: number }
+  | { kind: "setPlace"; locale?: string; timeZone?: string | null }; // whose signs numbers and dates are in, and whose clock NOW and TODAY go by
 
 export interface Done {
   book: Book;
@@ -380,6 +381,17 @@ class Work {
       this.#change({ ...bare, ...(frozen.rows || frozen.columns ? { frozen: { ...(frozen.rows ? { rows: frozen.rows } : {}), ...(frozen.columns ? { columns: frozen.columns } : {}) } } : {}) });
       return [froze(t)];
     }
+    if (e?.kind === "setPlace") {
+      const { timeZone: zone, locale } = was.shape;
+      const to = { locale: e.locale ?? locale, timeZone: e.timeZone === null ? undefined : (e.timeZone ?? zone) };
+      const s = shapeFrom({ ...was.shape, ...to });
+      if ("error" in s || s.locale !== to.locale) return no(`"${e.locale}" isn't a locale: pt-BR.`);
+      if (s.timeZone !== to.timeZone || (to.timeZone && !isZone(to.timeZone))) no(`"${e.timeZone}" isn't a time zone: America/Sao_Paulo.`);
+      const { timeZone: _, ...rest } = was.shape;
+      this.now = { shape: { ...rest, locale: to.locale, ...(to.timeZone ? { timeZone: to.timeZone } : {}) }, rows: was.rows };
+      this.moved = true;
+      return [{ kind: "setPlace", locale, timeZone: zone ?? null }];
+    }
     return no(`No edit is called "${String((e as { kind?: unknown } | null)?.kind).slice(0, 40)}".`);
   }
 
@@ -444,6 +456,13 @@ class Work {
 }
 // A formula that names the same places in another workbook, by its ids.
 const again = (f: string, own: string, was: Book, now: Book): string => (hasIds(f) ? kept(addressed(f, own, was), own, now) : f);
+const isZone = (zone: string): boolean => {
+  try {
+    return !!new Intl.DateTimeFormat("en-US", { timeZone: zone });
+  } catch {
+    return false;
+  }
+};
 const froze = (t: Tab): Edit => ({ kind: "setFrozen", tab: t.id, rows: t.frozen?.rows || 0, columns: t.frozen?.columns || 0 });
 // Formulas that name blank cells past the end, as writes: rows and columns put back one run after another have moved what
 // those name by the time the last is in.

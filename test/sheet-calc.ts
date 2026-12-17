@@ -131,6 +131,9 @@ const OWN: [string, unknown][] = [
   ['=REGEXREPLACE("a1b22","\\d+","#")', "a#b#"],
   ['=REGEXTEST("abc","^a")', true],
   ['=REGEXMATCH("a","(")', { error: "#VALUE!" }],
+  ['=REGEXEXTRACT("2026-03-14","(\\d+)-(\\d+)")', "2026"],
+  ['=REGEXREPLACE("Ana Lima","(\\w+) (\\w+)","$2, $1")', "Lima, Ana"],
+  ['=ROWS(REGEXEXTRACT("a1b22c3","\\d+",1))', 3],
   ['=JOIN("-",1,"b",TRUE)', "1-b-TRUE"],
   ['=ISEMAIL("ana@example.com")', true],
   ['=ISEMAIL("ana@")', false],
@@ -163,7 +166,7 @@ const OWN: [string, unknown][] = [
   } catch (e) {
     said = e instanceof TooSlow ? "slow" : String(e);
   }
-  check(performance.now() - t < 3000 && /VALUE|slow/.test(said), `a pattern that would take for ever is stopped (${Math.round(performance.now() - t)} ms for 60)`, said);
+  check(performance.now() - t < 1000 && said === "false", `a pattern that would take for ever elsewhere has its answer (${Math.round(performance.now() - t)} ms for 60)`, said);
   for (const c of [calc, slow]) c.free();
 }
 

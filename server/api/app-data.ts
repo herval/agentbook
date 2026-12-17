@@ -151,7 +151,7 @@ function getRows(R: Rows, path: string, query: unknown): Row[] {
 type Write = { path: string; data?: unknown; how: "set" | "update" | "delete" };
 // Its writes, all of them or none. A row someone may not write is refused as claude.ai refuses it.
 function writeRows(R: Rows, writes: Write[]): void {
-  if (isSheet(R.page)) throw bad(`"${R.page.title}" is a Sheet: ab_sheet writes its cells.`);
+  if (isSheet(R.page)) throw bad(`"${R.page.title}" is a Sheet: ab_sheet changes its cells.`);
   const { rules } = saysOf(R.page);
   const now = new Date().toISOString();
   const touched = tables.together(() => {
@@ -486,6 +486,10 @@ export async function lookCall(p: Page, u: User, token: string, q: string, v: nu
     return saidError(e);
   }
 }
+
+// Whether someone may change a Sheet's cells, and who they are in one (ab_sheet).
+export const sheetMay = (p: Page, u: User): boolean => mayWrite(saysOf(p).rules, "t/r", whoOf(p, u));
+export const personOf = (u: User): { user: string; name: string } => ((x) => ({ user: x.id, name: x.name }))(profileOf(u, u.id));
 
 /* ---------- agents (ab_artifact_data) ---------- */
 

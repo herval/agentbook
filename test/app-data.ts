@@ -190,9 +190,11 @@ try {
   const detail = async () => (await req("GET", `/api/pages/${id}`, { cookie })) as unknown as { version: number; files_v: number; moved: string; rows?: { n: number }; history: V[] };
   const rowsOfAll = async () => (await tool({ path: "tasks", order: ["at"] })).rows.map((r: { data: { text: string } }) => r.data.text).join("|");
   const settled = (was: number) => until(async () => (await detail()).version > was, QUIET * 4);
-  await until(async () => !!(await detail()).history[0].rows_only, QUIET * 4);
+  // Before the page saved itself, or after: on a busy machine either comes first.
+  const ofRows = (d: { history: V[] }) => d.history.find((h) => h.rows_only);
+  await until(async () => !!ofRows(await detail()), QUIET * 4);
   const d0 = await detail();
-  check(d0.history[0].rows_only && /changed$/.test(d0.history[0].summary) && d0.history.every((h) => !JSON.stringify(h).includes("data/users")), "its rows, quiet for a while, are kept in a version", JSON.stringify(d0.history.slice(0, 3)));
+  check(/changed$/.test(ofRows(d0)?.summary || "") && d0.history.every((h) => !JSON.stringify(h).includes("data/users")), "its rows, quiet for a while, are kept in a version", JSON.stringify(d0.history.slice(0, 3)));
   const before = await rowsOfAll();
   await f1b!.js("window.mark = 'still'");
   await tool({ writes: [{ path: "tasks/two", delete: true }, { path: "tasks/new", data: { text: "Later", at: 9 } }] });

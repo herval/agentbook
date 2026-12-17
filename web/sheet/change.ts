@@ -4,11 +4,12 @@
 
 import { COLUMNS_MAX, isFormula, isSpill, newId, valueOf } from "../../plugin/shared/sheet.ts";
 import type { Area, Cell, Column, Tab, Value } from "../../plugin/shared/sheet.ts";
-import { formatNumber, msFrom, typed } from "../../plugin/shared/sheet-values.ts";
+import { msFrom } from "../../plugin/shared/sheet-values.ts";
 import { rowsIn } from "../../plugin/shared/sheet-book.ts";
 import { sortedBy } from "../../plugin/shared/sheet-edits.ts";
 import type { CellAt, Done, Edit } from "../../plugin/shared/sheet-edits.ts";
 import { addressed, kept, shifted } from "../../plugin/shared/sheet-refs.ts";
+import { Typed } from "../../plugin/shared/sheet-typed.ts";
 import type { Grid } from "./grid.ts";
 import type { Store } from "./store.ts";
 
@@ -29,15 +30,6 @@ export interface Copied {
   cut: string | null; // the rows and columns to clear once it's pasted
   clear: CellAt[];
 }
-
-// A formula as it's meant: its brackets closed.
-export function closed(formula: string): string {
-  const text = formula.replace(/"(?:[^"]|"")*"?/g, "");
-  const open = (text.match(/\(/g) || []).length - (text.match(/\)/g) || []).length;
-  return open > 0 ? formula + ")".repeat(open) : formula;
-}
-// What a format is about: a percentage, a currency by its sign, or neither.
-const kindOf = (format: string | undefined): string => (/%/.test(format || "") ? "%" : (/[$€£¥₹₩₪₫₱฿]|R\$/.exec(format || "")?.[0] ?? ""));
 
 export class Change {
   #store: Store;
@@ -70,38 +62,18 @@ export class Change {
     if (!puts.length) return null;
     const t = this.tab();
     const { edits, row, columns } = this.#room(Math.max(...puts.map((p) => p.line)), Math.max(...puts.map((p) => p.x)));
-    const looks = new Map<string, string>(); // a column's format, as its first number asks for
-    const numbers = new Map<string, boolean>(); // whether a column has numbers already
+    const words = new Typed(this.#store.book, t.id, undefined, puts.map((p) => this.#grid.view.lines[p.line]?.row?.id || ""));
     const cells: CellAt[] = [];
     for (const p of puts) {
       const col = columns[p.x];
       if (!col) continue;
       const id = row(p.line);
-      cells.push([id, col.id, p.text == null ? (p.cell ?? null) : this.#read(p.text, col, !!this.#grid.view.lines[p.line]?.row?.head, id, looks, numbers)]);
+      cells.push([id, col.id, p.text == null ? (p.cell ?? null) : words.words(p.text, col, !!this.#grid.view.lines[p.line]?.row?.head)]);
     }
-    for (const [column, format] of looks) edits.push({ kind: "setColumn", tab: t.id, column, to: { format } });
+    edits.push(...words.formats());
     edits.push({ kind: "writeCells", tab: t.id, cells });
     return this.#store.edit(edits);
   }
-  // A cell of what's typed in a column. How a number is typed, $5 or 5%, is how its column shows numbers when it's the
-  // first one there, and how its own cell does when the column shows them otherwise.
-  #read(text: string, col: Column, head: boolean, row: string, looks: Map<string, string>, numbers: Map<string, boolean>): Cell | null {
-    const { book } = this.#store;
-    if (head && !text.startsWith("=")) return text.replace(/^'/, "") || null;
-    const { cell, format } = typed(text, col, book.shape.locale);
-    if (cell && isFormula(cell)) return { formula: kept(closed(cell.formula), this.tab().id, book), value: null };
-    if (!format || typeof cell !== "number") return cell;
-    const now = looks.get(col.id) ?? col.format;
-    if (now == null) {
-      if (!numbers.has(col.id)) numbers.set(col.id, this.#rows.some((r) => r.id !== row && !r.head && typeof valueOf(r.cells[col.id]) === "number"));
-      if (!numbers.get(col.id)) {
-        looks.set(col.id, format);
-        return cell;
-      }
-    } else if (kindOf(now) === kindOf(format) || !kindOf(format)) return cell;
-    return { number: cell, shown: formatNumber(cell, format, book.shape.locale) };
-  }
-
   clear(a: Area): void {
     const { lines, columns } = this.#grid.view;
     const puts: Put[] = [];

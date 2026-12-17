@@ -1,6 +1,8 @@
 // Rows, as a dashboard's page reads them (./main.ts): objects by column, with the columns' order. From a CSV, from an
 // answer that is rows already, or from what a loader returned.
 
+import { cellsIn } from "../../plugin/shared/csv.ts";
+
 export type Cell = string | number | boolean | null;
 export type Row = Record<string, Cell>;
 export interface Table {
@@ -47,26 +49,7 @@ export function rowsIn(v: unknown): Table | null {
 
 // A CSV's rows, its cells as text and an empty one null, split by what its first line has most of (or `by`).
 export function csvFrom(text: string, by = ""): Table {
-  const t = text.replace(/^\ufeff/, "");
-  const head = t.slice(0, (t.search(/[\r\n]/) + 1 || t.length + 1) - 1);
-  const sep = by || [",", ";", "\t"].map((s) => [s, head.split(s).length] as const).reduce((a, b) => (b[1] > a[1] ? b : a))[0];
-  const lines: string[][] = [[""]];
-  let quoted = false;
-  for (let i = 0; i < t.length; i++) {
-    const c = t[i];
-    const line = lines[lines.length - 1];
-    if (quoted) {
-      if (c !== '"') line[line.length - 1] += c;
-      else if (t[i + 1] === '"') {
-        line[line.length - 1] += '"';
-        i++;
-      } else quoted = false;
-    } else if (c === '"' && line[line.length - 1] === "") quoted = true;
-    else if (c === sep) line.push("");
-    else if (c === "\n") lines.push([""]);
-    else if (c !== "\r") line[line.length - 1] += c;
-  }
-  const [names = [], ...rest] = lines.filter((l) => l.length > 1 || l[0] !== "");
+  const [names = [], ...rest] = cellsIn(text, by).filter((l) => l.length > 1 || l[0] !== "");
   const columns = names.map((n, i) => n.trim() || `column ${i + 1}`);
   return { columns, rows: rest.map((l) => Object.fromEntries(columns.map((c, i) => [c, l[i] === undefined || l[i] === "" ? null : l[i]]))) };
 }

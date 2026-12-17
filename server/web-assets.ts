@@ -164,7 +164,8 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
 async function buildCalc(esbuild: typeof import("esbuild")): Promise<[string, WebAsset][]> {
   const at = path.join(WEB, "..", "node_modules", "formualizer", "pkg");
   if (!fs.existsSync(at)) return [];
-  const glue = path.join(at, "formualizer_wasm_bg.js");
+  // Where it really is, as esbuild has it: node_modules may be a link, and the glue is in the module once.
+  const glue = path.join(fs.realpathSync(at), "formualizer_wasm_bg.js");
   const js = await esbuild.build({
     entryPoints: { engine: path.join(WEB, "calc", "main.ts") },
     bundle: true,

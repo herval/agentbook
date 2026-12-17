@@ -83,7 +83,7 @@ export const isSpill = (c: unknown): c is { spill: string; value: Value } => isO
 // What a cell comes to.
 export const valueOf = (c: Cell | null | undefined): Value | null => (c == null ? null : isFormula(c) || isSpill(c) ? c.value : c);
 
-const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const ID = /^[A-Za-z0-9_-]{1,40}$/;
 export const newId = (prefix: string): string => prefix + Array.from({ length: 8 }, () => "0123456789abcdefghijklmnopqrstuvwxyz"[Math.floor(Math.random() * 36)]).join("");
 

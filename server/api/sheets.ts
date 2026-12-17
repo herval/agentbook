@@ -19,7 +19,7 @@ import { COLUMNS_MAX, SHAPE, SHEET_JSON, SHEET_KEPT, SHEET_ROWS, isFormula, isSp
 import type { Cell, SheetRow, Shape } from "../../plugin/shared/sheet.ts";
 import { bookFrom, rowsIn as rowsOfTab, wordsOf } from "../../plugin/shared/sheet-book.ts";
 import type { Book } from "../../plugin/shared/sheet-book.ts";
-import { EditError, applyEdits, changesIn } from "../../plugin/shared/sheet-edits.ts";
+import { EditError, applyEdits, changesIn, runsOf } from "../../plugin/shared/sheet-edits.ts";
 import type { Done, Edit } from "../../plugin/shared/sheet-edits.ts";
 import { addressed, indexOf, kept, mended } from "../../plugin/shared/sheet-refs.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
@@ -269,6 +269,20 @@ function settled(p: Page, engine: Awaited<ReturnType<typeof sheetEngine>>, book:
 }
 // What isn't the same in a Sheet's workbook, written, and everyone who has it open told. `quiet`: only what formulas come
 // to with time, which makes no version.
+const edited = new Map<string, number>(); // the rev someone last edited each at
+// Where a Sheet is: its rev, and the one someone last edited it at. Between them only its formulas came to something else.
+export const revOf = (p: Page): { rev: number; edited: number } => ((rev) => ({ rev, edited: edited.get(p.id) ?? rev }))(tables.rev(p.id).rev);
+// Where it was edited since a rev, by its tabs' names: "Orders 3:5".
+export function editedSince(p: Page, since: number): string[] {
+  const book = bookOf(p);
+  const by = new Map<string, number[]>();
+  for (const { path } of tables.since(p.id, since)) {
+    const [t, r] = path.split("/");
+    const y = t === "sheet" ? null : indexOf(rowsOfTab(book, t)).get(r);
+    if (y != null) (by.get(t) || by.set(t, []).get(t)!).push(y);
+  }
+  return book.shape.tabs.flatMap((t) => (by.has(t.id) ? [`${t.name} ${runsOf(by.get(t.id)!).map(([a, b]) => (a === b ? a + 1 : `${a + 1}:${b + 1}`)).join(", ")}`] : []));
+}
 let tell: (page: string, paths: string[]) => void = () => {};
 export const tellBy = (f: typeof tell) => void (tell = f);
 function put(p: Page, was: Book, now: Book, by: By, quiet = false): void {
@@ -294,6 +308,8 @@ function put(p: Page, was: Book, now: Book, by: By, quiet = false): void {
     throw e;
   }
   const { rev } = tables.rev(p.id);
+  if (!quiet) edited.set(p.id, rev);
+  else if (!edited.has(p.id)) edited.set(p.id, before.rev);
   books.set(p.id, { rev, book: now });
   if (calcs.has(p.id)) calcs.get(p.id)!.rev = rev;
   const paths = [...rows.map(([path]) => path), ...gone, ...(shape ? [SHAPE] : [])];
@@ -347,7 +363,11 @@ export async function sheetHome(p: Page, v: number): Promise<[string, Buffer][] 
   const gz = await sheetRows(p, v, v === p.version);
   if (!gz) return null;
   const { rows } = JSON.parse(zlib.gunzipSync(gz).toString("utf8")) as { rows: [string, unknown][] };
-  const book = byAddresses(bookFrom(rows));
+  return homeOf(bookFrom(rows));
+}
+// A workbook of its own (its formulas are changed in it), as those files.
+export function homeOf(given: Book): [string, Buffer][] {
+  const book = byAddresses(given);
   const each = book.shape.tabs.map((t) => [t.id, (book.rows.get(t.id) || []).map(({ id, cells, head }) => ({ id, cells, ...(head ? { head } : {}) }))]);
   return [
     [SHEET_JSON, Buffer.from(shapeText(book.shape), "utf8")],

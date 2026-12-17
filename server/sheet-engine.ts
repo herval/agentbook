@@ -4,6 +4,7 @@
 import zlib from "node:zlib";
 import { webAssets } from "./web-assets.ts";
 import { log } from "./core/state.ts";
+import type { Patterns } from "./sheet-functions.ts";
 
 // What of Formualizer's workbook is used here. Rows and columns count from 1.
 export interface Workbook {
@@ -18,7 +19,10 @@ export interface Workbook {
   registerFunction(name: string, fn: (...args: any[]) => any, options?: object): void;
   free(): void;
 }
-export type Engine = new (options: object) => Workbook;
+export interface Engine {
+  new (options: object): Workbook;
+  patterns: Patterns;
+}
 
 let loading: Promise<Engine | null> | null = null;
 // Null when it isn't in this build: the page was built where Formualizer wasn't installed.

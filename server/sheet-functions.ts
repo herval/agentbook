@@ -5,8 +5,6 @@
 // A function gets its arguments by value: a range as rows of cells, a date as its number of days, an error as its code.
 // One that takes a single text gives one answer for each cell of a range, as ARRAYFORMULA has it.
 
-import vm from "node:vm";
-
 type Scalar = number | string | boolean | Date | null | undefined | { type: "Error"; value: string };
 type Arg = Scalar | Scalar[][] | Scalar[];
 type Fn = (...args: Arg[]) => Arg;
@@ -37,42 +35,29 @@ const each =
 
 /* ---------- regular expressions ---------- */
 
-// Someone's pattern can take forever on a text ("(a+)+$"), and the server does nothing else meanwhile: one that could runs in a
-// context of its own with a time limit.
-const LIMIT_MS = 200;
-const box = vm.createContext(Object.create(null));
-const set = vm.runInContext(`var out; let re, text, by; const run = () => (re.lastIndex = 0, by === null ? (re.global ? [...text.matchAll(re)] : re.exec(text)) : text.replace(re, by)); (p, f, t, b) => { re = new RegExp(p, f); text = t; by = b }`, box) as (p: string, f: string, t: string, b: string | null) => void;
-const script = new vm.Script("out = run()");
-let slow = 0;
-// Counted for each calculation: after a few that ran out of time, the rest aren't tried.
-export const newRound = (): void => void (slow = 0);
-const quick = (p: string, t: string) => t.length <= 2000 && !/\)[*+{]/.test(p) && (p.match(/[*+]|,\}/g) || []).length <= 2;
-function regex(pattern: Scalar, t: string, { all = false, by = null, fold = false }: { all?: boolean; by?: string | null; fold?: boolean } = {}): RegExpMatchArray[] | string | null {
-  let p = text(pattern);
-  let flags = all ? "gu" : "u";
-  const lead = /^\(\?([ims]+)\)/.exec(p);
-  if (lead) p = p.slice(lead[0].length);
-  if (fold || lead?.[1].includes("i")) flags += "i";
-  if (lead?.[1].includes("m")) flags += "m";
-  if (lead?.[1].includes("s")) flags += "s";
-  // A pattern that's none under "u" (a needless \-) is tried without.
-  let re: RegExp;
-  try {
-    re = new RegExp(p, flags);
-  } catch {
-    flags = flags.replace("u", "");
-    re = new RegExp(p, flags);
+// Someone's pattern can take forever on a text ("(a+)+$"), and the server does nothing else meanwhile. So they're RE2's (re2js,
+// which web/calc/ builds in with the engine), as Google Sheets' are: the time one takes grows with the text alone, and
+// there are no lookaheads and no backreferences.
+export interface Pattern {
+  test(text: string): boolean;
+  matcher(text: string): { find(): boolean; group(n?: number): string | null; groupCount(): number; replaceAll(by: string): string };
+}
+export interface Patterns {
+  compile(pattern: string, flags?: number): Pattern;
+}
+const FOLD = 1; // its flag for letters in either case
+let patterns: Patterns;
+const compiled = new Map<string, Pattern>();
+function regex(pattern: Arg, fold?: Arg): Pattern {
+  const p = text(one(pattern));
+  const flags = num(one(fold ?? 0)) === 1 ? FOLD : 0;
+  const key = `${flags} ${p}`;
+  let re = compiled.get(key);
+  if (!re) {
+    if (compiled.size >= 200) compiled.clear();
+    compiled.set(key, (re = patterns.compile(p, flags)));
   }
-  if (quick(p, t)) return by != null ? t.replace(re, by) : all ? [...t.matchAll(re)] : ((m) => (m ? [m] : []))(re.exec(t));
-  if (slow >= 3) throw new Error("slow");
-  try {
-    set(p, flags, t, by);
-    const out = script.runInContext(box, { timeout: LIMIT_MS });
-    return by != null || all ? out : out ? [out] : [];
-  } catch (e) {
-    slow++;
-    throw e;
-  }
+  return re;
 }
 const tries = (fn: () => Arg): Arg => {
   try {
@@ -84,7 +69,7 @@ const tries = (fn: () => Arg): Arg => {
 
 /* ---------- each ---------- */
 
-const matches = (v: Scalar, pattern: Arg, fold?: Arg) => tries(() => regex(one(pattern), text(v), { fold: num(one(fold ?? 0)) === 1 })!.length > 0);
+const matches = (v: Scalar, pattern: Arg, fold?: Arg) => tries(() => regex(pattern, fold).test(text(v)));
 const FUNCTIONS: Record<string, [least: number, most: number | null, fn: Fn]> = {
   REGEXMATCH: [2, 2, each(matches)],
   REGEXTEST: [2, 3, each(matches)],
@@ -95,15 +80,19 @@ const FUNCTIONS: Record<string, [least: number, most: number | null, fn: Fn]> = 
     each((v, pattern, mode, fold) =>
       tries(() => {
         const how = mode === undefined ? -1 : num(one(mode));
-        const all = regex(one(pattern), text(v), { all: how === 1, fold: num(one(fold ?? 0)) === 1 }) as RegExpMatchArray[];
-        if (!all.length) return NA;
-        if (how === 1) return all.map((m) => [m[0]]);
-        const groups = [...all[0]].slice(1).map((g) => g ?? "");
-        return groups.length && how !== 0 ? (groups.length === 1 ? groups[0] : [groups]) : all[0][0];
+        const m = regex(pattern, fold).matcher(text(v));
+        if (!m.find()) return NA;
+        if (how === 1) {
+          const all = [[m.group()]];
+          while (m.find()) all.push([m.group()]);
+          return all;
+        }
+        const groups = Array.from({ length: m.groupCount() }, (_, i) => m.group(i + 1) ?? "");
+        return groups.length && how !== 0 ? (groups.length === 1 ? groups[0] : [groups]) : m.group();
       }),
     ),
   ],
-  REGEXREPLACE: [3, 5, each((v, pattern, by, _nth, fold) => tries(() => regex(one(pattern), text(v), { all: true, by: text(one(by)), fold: num(one(fold ?? 0)) === 1 }) as string))],
+  REGEXREPLACE: [3, 5, each((v, pattern, by, _nth, fold) => tries(() => regex(pattern, fold).matcher(text(v)).replaceAll(text(one(by)))))],
   SPLIT: [
     2,
     4,
@@ -237,7 +226,8 @@ export function clockIn(timeZone: string | undefined, now = new Date()): Date {
 }
 export const CLOCKS = ["NOW", "TODAY"];
 export const RANDOM = ["RAND", "RANDBETWEEN", "RANDARRAY"];
-export function register(book: Registers, timeZone: string | undefined): void {
+export function register(book: Registers, by: Patterns, timeZone: string | undefined): void {
+  patterns = by;
   for (const [name, [minArgs, maxArgs, fn]] of Object.entries(FUNCTIONS)) book.registerFunction(name, fn, { minArgs, maxArgs });
   const own = (name: string, minArgs: number, maxArgs: number, fn: Fn, volatile = false) => book.registerFunction(name, fn, { minArgs, maxArgs, volatile, allowOverrideBuiltin: true });
   own("NOW", 0, 0, () => clockIn(timeZone), true);

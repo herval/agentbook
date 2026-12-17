@@ -86,7 +86,9 @@ check(listed.sheets[0].filledRange === "A1:G5" && listed.sheets[0].headerRows[0]
 const cells = readCells(book, shape.tabs[0], "A1:G5") as Json;
 check(cells.rows[2][3].number === 1240.5 && cells.rows[2][3].shown === "$1,240.50" && cells.rows[4][6] === "'=not a formula" && cells.rows[5][3].formula === "=SUM(D2:D4)" && cells.rows[4].length === 7 && cells.dropdowns[0].column === "B", "a range comes as rows by their numbers, each cell as what it is", cells.rows);
 const long = readCells(book, shape.tabs[1], "A:B") as Json;
-check(long.range === "A1:B5000" && !long.next && (readCells(book, shape.tabs[0], "Z1:Z9") as Json).error && (readCells(book, shape.tabs[0], "huh") as Json).error, "a range it hasn't is said");
+const rest = readCells(book, shape.tabs[1], long.next) as Json;
+check(/^A1:B\d{4}$/.test(long.range) && /^A\d{4}:B5000$/.test(long.next) && JSON.stringify(long).length < 90_000 && Object.keys(rest.rows)[0] === /\d+/.exec(long.next)![0], "a long one comes in parts, each saying where the next starts", [long.range, long.next, JSON.stringify(long).length]);
+check( (readCells(book, shape.tabs[0], "Z1:Z9") as Json).error && (readCells(book, shape.tabs[0], "huh") as Json).error, "a range it hasn't is said");
 
 // ---------- from claude.ai ----------
 const from = (...read: string[]) => {

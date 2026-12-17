@@ -1,6 +1,6 @@
 # A Sheet type
 
-Status: being built, in the order at the end: steps 1 to 4 are. Planned December 16, 2026. It replaces the line for sheets in section 6 of design/artifact-primitives.md, which planned a sheet as "the doc's table, plus formulas". This plans it as a type of its own, kept as app rows, with formulas calculated by Formualizer on the server from the first editing step. "Today" below was read in the code at f632772. The engines were measured on December 16, on this Mac, in Node 22.
+Status: being built, in the order at the end: steps 1 to 5 are. Planned December 16, 2026. It replaces the line for sheets in section 6 of design/artifact-primitives.md, which planned a sheet as "the doc's table, plus formulas". This plans it as a type of its own, kept as app rows, with formulas calculated by Formualizer on the server from the first editing step. "Today" below was read in the code at f632772. The engines were measured on December 16, on this Mac, in Node 22.
 
 ## What real sheets hold
 
@@ -103,7 +103,7 @@ Finding the references needs a small tokenizer of ours, in plugin/shared, the sa
 ### What else formulas need
 
 - **Functions Claude has and Formualizer doesn't,** added with `registerFunction` in this order:
-  - First: `REGEXMATCH`, `REGEXEXTRACT`, `REGEXREPLACE`, `REGEXTEST`, `SPLIT`, `JOIN`, `ISEMAIL`, `ISURL`, `ISBETWEEN`, `TO_DATE`, `EPOCHTODATE`, `COUNTUNIQUE`, `AVERAGE.WEIGHTED`, `ENCODEURL`.
+  - First: `REGEXMATCH`, `REGEXEXTRACT`, `REGEXREPLACE`, `REGEXTEST`, `SPLIT`, `JOIN`, `ISEMAIL`, `ISURL`, `ISBETWEEN`, `TO_DATE`, `EPOCHTODATE`, `COUNTUNIQUE`, `AVERAGE.WEIGHTED`, `ENCODEURL`. The patterns are run by RE2 (`re2js`, MIT), as Google Sheets' are: no pattern can hold the server up, and there are no lookaheads.
   - Then `SPARKLINE`, whose value is empty and which the page draws.
   - Later: the bond and matrix functions, which only Claude's finance sheets use.
   - Last: `ARRAYFORMULA`, `ARRAY_CONSTRAIN`, `FLATTEN`, `SORTN` and `COUNTUNIQUEIFS`, which need arrays handled by us.

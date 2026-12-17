@@ -39,6 +39,7 @@ import { gitGithub, machinePrefs, sleepArchived } from "./archive.ts";
 import { AGENT_TASKS, answersOf, inWorkspace, linkForAgent, onTask, peopleOn, tasksForAgent, tickForAgent, todoForAgent } from "./tasks.ts";
 import { dashboardReadForAgent, dashboardWriteForAgent, pageForAgent, pageKeptBy, pageLink, pagePicturesSent, pageReachable, pageWriteForAgent, postPage, threadPages } from "./pages.ts";
 import { artifactDataForAgent } from "./app-data.ts";
+import { sheetForAgent } from "./sheet-agent.ts";
 import { artifactCheckForAgent, artifactReadForAgent, artifactWriteForAgent, isArtifact } from "./artifacts.ts";
 import { pageCommentForAgent } from "./page-comments.ts";
 import { noteCommentForAgent, noteImportForAgent, noteLink, noteReadForAgent, noteSuggestForAgent, noteWriteForAgent } from "./notes.ts";
@@ -309,7 +310,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -471,6 +472,10 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "artifacts/data":
       if (isElsewhere(b.page)) return { error: "An app on someone else's agentbook keeps its rows there: they can't be reached from here.", status: 400 };
       return artifactDataForAgent(D, o, me, b as Record<string, unknown>);
+    // A Sheet's cells (ab_sheet).
+    case "artifacts/sheet":
+      if (isElsewhere(b.page)) return { error: "A Sheet on someone else's agentbook keeps its rows there: they can't be reached from here.", status: 400 };
+      return sheetForAgent(D, o, me, b as Record<string, unknown>);
     // A look at one, in headless Chrome on this machine (ab_artifact_check).
     case "artifacts/check":
       if (isElsewhere(b.page)) return { error: "An artifact on someone else's agentbook can't be looked at from here.", status: 400 };

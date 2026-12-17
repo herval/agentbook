@@ -60,6 +60,8 @@ A sheet opens on its grid, with its tabs under it. The bar across the top shows 
 - **A dropdown's options**, their colors and whether a cell takes several are in its column's menu.
 - **Undo** (⌘Z) goes back through your own changes.
 
+**Your agents** make, read and change sheets too, with `ab_sheet`: cells, rows, columns, tabs, dropdowns, formats and whole CSV files, as you, and you see each change as it's made. An agent that read a sheet before you changed it is refused, and told to read again. What each edit is called, and what makes a good sheet, is in `ab_artifact_guide`'s topic `sheets`; `ab_artifact_check` says which formulas come to an error.
+
 What others change shows as they do it. A sheet holds up to 25,000 rows over its tabs, and 702 columns a tab.
 
 It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for each row of the sheet, so the rows have what any app's have: they change on every open page at once, and each version of the sheet has them as they were then. Download gives a .zip of both, which Import brings back.

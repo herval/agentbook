@@ -9,7 +9,7 @@ import type { Cell, Formula, Value } from "../plugin/shared/sheet.ts";
 import { rowsIn } from "../plugin/shared/sheet-book.ts";
 import type { Book } from "../plugin/shared/sheet-book.ts";
 import { addressed, functionsIn, refsIn } from "../plugin/shared/sheet-refs.ts";
-import { CLOCKS, RANDOM, newRound, register } from "./sheet-functions.ts";
+import { CLOCKS, RANDOM, register } from "./sheet-functions.ts";
 import type { Engine, Workbook } from "./sheet-engine.ts";
 
 // The longest one calculation may take: the server answers nothing else meanwhile.
@@ -33,7 +33,7 @@ function knows(engine: Engine, name: string): boolean {
     const b = new engine({ maxEvalTimeMs: 200, enableChangelog: false });
     try {
       b.addSheet("S");
-      register(b, undefined);
+      register(b, engine.patterns, undefined);
       b.setFormula("S", 1, 1, `=${name}()`);
       b.evaluateAllWithDelta({ maxDeltaRecords: 10 });
       k = b.sheet("S").getValue(1, 1) !== "#NAME?";
@@ -120,7 +120,7 @@ export class Calc {
   constructor(engine: Engine, book: Book) {
     this.#engine = engine;
     this.#b = new engine({ maxEvalTimeMs: LIMIT_MS, cycleDetection: "runtime", enableChangelog: false });
-    register(this.#b, book.shape.timeZone);
+    register(this.#b, engine.patterns, book.shape.timeZone);
     for (const t of book.shape.tabs) {
       this.#names.set(t.id, t.name);
       this.#b.addSheet(t.name);
@@ -236,7 +236,6 @@ export class Calc {
     return names.some((n) => RANDOM.includes(n)) || names.some((n) => !knows(this.#engine, n));
   }
   #run() {
-    newRound();
     this.#dates.clear();
     this.at = Date.now();
     try {

@@ -40,6 +40,7 @@
       "ab_artifact_guide",
       "ab_artifact_check",
       "ab_artifact_data",
+      "ab_sheet",
       "ab_source",
       "ab_api",
       "ab_routine_read",

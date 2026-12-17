@@ -28,6 +28,8 @@ import { canvasViewer, isViewer } from "../../plugin/shared/canvas-viewer.ts";
 import { DECK_JSON, deckProblem, deckSays, deckShell, slideFile, slideWords } from "../../plugin/shared/deck.ts";
 import { APP_JSON, appProblem } from "../../plugin/shared/app-rows.ts";
 import { SHEET_JSON, SHEET_ROWS, shapeSays, sheetProblem, sheetShell } from "../../plugin/shared/sheet.ts";
+import { readSheets } from "../../plugin/shared/sheet-book.ts";
+import { sheetSays } from "../../plugin/shared/sheet-check.ts";
 import { pageId } from "../../plugin/shared/pages.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
@@ -50,7 +52,7 @@ import type { Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { blobOk } from "./groups.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
-import { isSheet, keptOfTheirs, sheetHome, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
+import { bookRead, isSheet, keptOfTheirs, sheetHome, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
 import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
 
 const READ_PART = 100_000; // the characters of a file an agent reads at once
@@ -261,8 +263,9 @@ export async function artifactReadForAgent(o: User, me: Asker, id: string, { fil
   const f = path ? files[path] : null;
   const list = Object.entries(files).map(([name, x]) => ({ path: name, size: x.size, type: x.type }));
   const comments = pageCommentsForAgent(p, o, me);
-  const keeps = rowsSaid(p, o);
-  const base = { ...pageForAgent(p, o), versions, files: list, ...(comments.length ? { comments } : {}), ...(keeps ? { keeps } : {}) };
+  const sheet = isSheet(p) ? await bookRead(p) : null;
+  const keeps = sheet ? null : rowsSaid(p, o);
+  const base = { ...pageForAgent(p, o), versions, files: list, ...(comments.length ? { comments } : {}), ...(keeps ? { keeps } : {}), ...(sheet && "book" in sheet ? { ...readSheets(sheet.book), cells: "ab_sheet reads and changes them" } : {}) };
   if (!f) return { ...base, error_file: `It has no file "${file}".` };
   if (!isText(f.type)) return { ...base, file: path, text: null, note: `${path} isn't text (${f.type}, ${mb(f.size)}).` };
   const why = await bring(p, [f]);
@@ -438,7 +441,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
 // A link for a look at one (ab_artifact_check): agentbook-cli opens it in headless Chrome on its machine
 // (plugin/cli/artifact-look.ts), as this page runs where it can't start a program. Its path, and where it is whole:
 // on the previews' name when there is one (only it serves artifacts' files then), else this page's own address.
-export function artifactCheckForAgent(o: User, b: { page?: unknown; version?: unknown }): Reply {
+export async function artifactCheckForAgent(o: User, b: { page?: unknown; version?: unknown }): Promise<Reply> {
   const id = str(b.page, 60).trim();
   const p = id ? state.pages[id] : null;
   if (!p || !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
@@ -447,7 +450,8 @@ export function artifactCheckForAgent(o: User, b: { page?: unknown; version?: un
   if (!filesAt(p, v)) return { error: `Version ${v} of it isn't kept.`, status: 404 };
   const at = `${artifactBase(linkFor(p.id, v, { user: o }, true))}${ARTIFACT_INDEX}`;
   const files = filesAt(p, v)!;
-  return { title: p.title, version: v, deck: typeOfFiles(files) === "slides", path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
+  const book = typeOfFiles(files) === "sheet" && v === p.version ? await bookRead(p) : null;
+  return { title: p.title, version: v, deck: typeOfFiles(files) === "slides", ...(book ? { sheet: "error" in book ? [book.error] : sheetSays(book.book) } : {}), path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
 }
 
 // What search finds an artifact by, besides its title and about: its <title>, and the words its index.html gives

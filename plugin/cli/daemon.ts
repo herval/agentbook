@@ -2570,6 +2570,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const { artifact, ...b } = await readBody(req);
     await askOr(res, "POST", "/artifacts/data", { ...b, page: artifact, post, agent: state.sessions[post].agent }, 60e3);
   });
+  // A Sheet's cells (ab_sheet).
+  route("POST", "/api/procs/:proc/artifacts/sheet", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const { artifact, ...b } = await readBody(req);
+    await askOr(res, "POST", "/artifacts/sheet", { ...b, page: artifact, post, agent: state.sessions[post].agent }, 60e3);
+  });
   // A look at one (ab_artifact_check): headless Chrome here opens it as its person will see it (artifact-look.ts), at
   // a link the server gives: at its address as this machine reaches it, or the previews' name, which is the one
   // that serves artifacts' files when there is one.
@@ -2582,13 +2589,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const url = !r.preview && serverUrl && !serverElsewhere ? `${String(serverUrl).replace(/\/$/, "")}${r.path}` : String(r.url);
     let seen: Seen[];
     try {
-      // A deck is the same light or dark, and on a phone: once is enough.
-      seen = await lookAt(url, r.deck ? VIEWS.slice(0, 1) : VIEWS);
+      // A deck is the same light or dark, and on a phone, and a Sheet's grid is agentbook's own: once is enough.
+      seen = await lookAt(url, r.deck || r.sheet ? VIEWS.slice(0, 1) : VIEWS);
     } catch (e) {
       return fail(res, 503, `Couldn't look at it: ${e.message}`);
     }
     const shown = b.all ? seen : seen.filter((s) => (s.view.name === "wide" && s.view.theme === "light") || (s.view.name === "phone" && s.view.theme === "dark"));
-    ok(res, { text: lookReport(String(r.title), Number(r.version), seen, shown), pictures: seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
+    ok(res, { text: [lookReport(String(r.title), Number(r.version), seen, shown), ...(r.sheet ? [r.sheet.length ? `In its cells:\n${r.sheet.map((x: string) => `- ${x}`).join("\n")}` : "Its cells: nothing wrong found."] : [])].join("\n\n"), pictures: seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
   });
   route("GET", "/api/procs/:proc/sources", async (req, res, { params }) => {
     const post = postOf(res, params.proc);

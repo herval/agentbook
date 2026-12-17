@@ -2,7 +2,7 @@
 // from the rows the app keeps. The server reads and changes it (server/api/sheets.ts), and the page draws from one
 // (web/sheet/). What an agent reads of it is in the shapes of Claude's Sheets: `readSheets` and `readCells`.
 
-import { SHAPE, areaOf, columnAt, inOrder, isFormula, isSpill, letters, rangeOf, rowFrom, shapeFrom } from "./sheet.ts";
+import { SHAPE, address, areaOf, columnAt, inOrder, isFormula, isSpill, letters, rangeOf, rowFrom, shapeFrom } from "./sheet.ts";
 import type { Area, Cell, Column, Shape, SheetRow, Tab } from "./sheet.ts";
 import { shownIn } from "./sheet-values.ts";
 import { addressed } from "./sheet-refs.ts";
@@ -43,7 +43,7 @@ export const tabNamed = (book: Book, name: unknown): Tab | null => {
 /* ---------- what an agent reads ---------- */
 
 export const READ_CELLS = 10_000;
-export const READ_CHARS = 190_000;
+export const READ_CHARS = 60_000;
 
 // The part of a tab that holds anything, or null when nothing does.
 export function filledOf(book: Book, tab: Tab): Area | null {
@@ -141,6 +141,25 @@ export function readCells(book: Book, tab: Tab, range: unknown): { error: string
   const dropdowns = offered.filter((x) => x.c.type === "dropdown").map(({ c, at }) => ({ column: at, options: c.options || [], ...(c.several ? { several: true } : {}) }));
   const checkboxes = offered.filter((x) => x.c.type === "checkbox").map((x) => x.at);
   return { sheet: tab.name, range: said(a.top, done ? Math.max(a.top, a.bottom) : y - 1), rows: out, ...(done ? {} : { next: said(y, a.bottom) }), ...(dropdowns.length ? { dropdowns } : {}), ...(checkboxes.length ? { checkboxes } : {}) };
+}
+
+// The formulas that come to an error, by their addresses: all of them, or those that didn't in `was`.
+export function errorsIn(book: Book, was?: Book): { sheet: string; cell: string; formula: string; error: string }[] {
+  const out: ReturnType<typeof errorsIn> = [];
+  for (const t of book.shape.tabs) {
+    const before = was && was.rows.get(t.id);
+    const had = before && new Map(before.map((r) => [r.id, r]));
+    rowsIn(book, t.id).forEach((r, y) =>
+      t.columns.forEach((c, x) => {
+        const v = r.cells[c.id];
+        if (!isFormula(v) || !v.value || typeof v.value !== "object" || !("error" in v.value)) return;
+        const then = had?.get(r.id)?.cells[c.id];
+        if (isFormula(then) && then.formula === v.formula && then.value && typeof then.value === "object" && "error" in then.value) return;
+        out.push({ sheet: t.name, cell: address(y, x), formula: addressed(v.formula, t.id, book), error: v.value.error });
+      }),
+    );
+  }
+  return out;
 }
 
 // The words of a Sheet, for search: each tab's name, then its cells as they're shown, `max` characters at most.
