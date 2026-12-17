@@ -8,14 +8,14 @@ A thread of yours working in a folder that isn't a workspace says so on its fold
 
 ## The main branch stays up to date
 
-In a workspace whose checkouts have a git remote, each machine brings their main branch (the one origin's HEAD names, else `main` or `master`) up to date with the remote's every five minutes, so a new worktree starts from what's there now. **Keep main branch up to date** in the workspace's Settings turns that off, for its checkouts on every machine; it's on unless you turn it off.
+In a workspace whose checkouts have a git remote, each machine brings their main branch (the one origin's HEAD names, else `main` or `master`) up to date with the remote's every 15 minutes, so a new worktree starts from what's there now. **Keep main branch up to date** in the workspace's Settings turns that off, for its checkouts on every machine; it's on unless you turn it off.
 
 It only moves forward (`git merge --ff-only`), and never over your work:
 
 - A main with commits the remote doesn't have stays where it is. If the remote has new ones too, Settings says so.
 - Where main is checked out, its files move with it, uncommitted changes to other files kept. When a changed file, or one git doesn't track, is in the way, nothing moves, and Settings names the file.
 - While an agent is working in that checkout, it waits. One in a worktree doesn't hold it up.
-- It uses the machine's own git sign-in and never asks for one. A fetch that fails is tried again after 5 minutes, then 10, then 20, up to an hour apart, and Settings says why it failed.
+- It uses the machine's own git sign-in and never asks for one. A fetch that fails is tried again after 15 minutes, then 30, then every hour, and Settings says why it failed.
 - The repo's hooks don't run (a `post-merge` that installs packages, say).
 
 Your other branches aren't touched. It's done on the machine, in `plugin/cli/main-branch.ts`.

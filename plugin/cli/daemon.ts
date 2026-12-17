@@ -1081,10 +1081,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   // The main branch of each checkout its server says (prefs' `main`: those of workspaces that keep it up to date),
-  // fetched and moved forward every few minutes, one checkout at a time (main-branch.ts). One that can't be is tried
+  // fetched and moved forward every 15 minutes, one checkout at a time (main-branch.ts). One that can't be is tried
   // less and less often, up to an hour apart, and the page says why (`why`, in its folder's row). Only checkouts this
   // machine knows and shares, whatever its server says. AGENTBOOK_MAIN_MS: how often (0: never).
-  const MAIN_MS = Number(process.env.AGENTBOOK_MAIN_MS ?? 5 * 60e3);
+  const MAIN_MS = Number(process.env.AGENTBOOK_MAIN_MS ?? 15 * 60e3);
   const MAIN_RETRY_MAX = 3600e3;
   const mains = new Map<string, { due: number; fails: number; why: string | null }>(); // by root
   // An agent works in a checkout: mid-turn there (or asking, mid-turn), and not in a worktree inside it.

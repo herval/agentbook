@@ -2,7 +2,7 @@
 // commits it doesn't. Only ever forward (--ff-only), so nothing here loses a commit: with commits of its own the
 // remote lacks, main stays where it is. Nor a file: where main is checked out, git refuses a move that would write
 // over a change that isn't committed, or a file it doesn't track (an ignored one too, --no-overwrite-ignore).
-// The daemon does it every few minutes, for the checkouts of the workspaces its server says (prefs' `main`).
+// The daemon does it every 15 minutes, for the checkouts of the workspaces its server says (prefs' `main`).
 
 import { execFile } from "node:child_process";
 import fs from "node:fs";
