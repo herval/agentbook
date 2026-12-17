@@ -258,27 +258,44 @@ try {
   await showView("Cards");
   check(await until(() => tab.js(`!document.querySelector(".fboard") && !!document.querySelector(".shell > .col-side:first-child .side-nav, .shell > .col-side:first-child a")`)), "Cards has the menu beside the feed again");
 
-  // The Feed's right column scrolls. Even the first card needs room on all sides for the outline or shadow.
-  for (const theme of THEMES) {
-    await req("POST", "/api/me/prefs", { cookie, body: { theme } });
-    const edges = await until(() => tab.js(`(() => {
-      if ((document.documentElement.dataset.edition || "original") !== "${theme}") return;
-      const menu = document.querySelector(".feed-shell > .col-side:first-child");
-      const rail = document.querySelector(".feed-shell > .rail");
-      const card = rail?.querySelector(".rail-card");
-      if (!menu || !card) return;
-      const outer = rail.getBoundingClientRect(), inner = card.getBoundingClientRect();
-      rail.scrollTop = rail.scrollHeight;
-      const bottom = outer.bottom - rail.lastElementChild.getBoundingClientRect().bottom;
-      rail.scrollTop = 0;
-      const gap = Math.min(inner.left - outer.left, outer.right - inner.right, inner.top - outer.top, bottom);
-      const stickyTop = el => parseFloat(getComputedStyle(el).top);
-      const level = inner.top === menu.getBoundingClientRect().top;
-      const sticky = stickyTop(rail) + inner.top - outer.top === stickyTop(menu);
-      return { gap, level, sticky, painted: getComputedStyle(card).boxShadow !== "none" };
-    })()`));
-    check(edges && edges.gap >= 1 && edges.level && edges.sticky && edges.painted, `${theme} Feed card edges fit the sidebar and stay level with the menu (${JSON.stringify(edges)})`);
-  }
+  // Group panels also appear in a hidden copy for narrow screens. Measure only the visible cards,
+  // including the final edge after scrolling, on both sides of the group and beside the Feed and Tasks.
+  const checkSidebars = async (shell: string, name: string, count: number) => {
+    for (const theme of THEMES) {
+      await req("POST", "/api/me/prefs", { cookie, body: { theme } });
+      const edges = await until(() => tab.js(`(() => {
+        if ((document.documentElement.dataset.edition || "original") !== "${theme}") return;
+        const main = document.querySelector("${shell} > main");
+        if (!main) return;
+        const columns = [...document.querySelectorAll("${shell} > .col-side")];
+        const heads = [], sides = [];
+        for (const side of columns) {
+          const cards = [...side.querySelectorAll(".rail-card")].filter(c => c.offsetWidth);
+          heads.push(cards[0] || side);
+          if (!cards.length) continue;
+          const outer = side.getBoundingClientRect(), first = cards[0].getBoundingClientRect();
+          side.scrollTop = side.scrollHeight;
+          const bottom = outer.bottom - cards.at(-1).getBoundingClientRect().bottom;
+          side.scrollTop = 0;
+          const gap = Math.min(first.left - outer.left, outer.right - first.right, first.top - outer.top, bottom);
+          const level = first.top === main.getBoundingClientRect().top;
+          const painted = cards.every(c => getComputedStyle(c).boxShadow !== "none");
+          sides.push({ gap, level, painted });
+        }
+        if (sides.length !== ${count}) return;
+        // Page scroll and panel scroll are independent. The header must not cover a panel at the end of the page.
+        const page = document.scrollingElement;
+        page.scrollTop = page.scrollHeight;
+        const tops = heads.map(el => el.getBoundingClientRect().top);
+        const header = document.querySelector(".top").getBoundingClientRect().bottom;
+        page.scrollTop = 0;
+        const aligned = Math.max(...tops) - Math.min(...tops) < 1 && Math.min(...tops) > header;
+        return { sides, tops, ok: aligned && sides.every(s => s.gap >= 1 && s.level && s.painted) };
+      })()`));
+      check(edges?.ok, `${theme} ${name} sidebar cards keep their edges and alignment (${JSON.stringify(edges)})`);
+    }
+  };
+  await checkSidebars(".feed-shell", "Feed", 1);
 
   // Workbench may have marked the last thread read. Keep a card in the Inbox while switching themes.
   await req("POST", "/api/threads/heron-0001/unread", { cookie, body: {} });
@@ -300,6 +317,13 @@ try {
     else check(columns && columns.nav !== "none" && columns.nav === columns.card && columns.nav === columns.rail, `${theme} shadows match across all three Inbox columns`);
   }
 
+  await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false });
+  const group = await req("POST", "/api/groups", { cookie, body: { name: "Layout" } });
+  await tab.js(`location.hash = "#/groups/${group.id}"`);
+  await checkSidebars(".gr-shell", "Group", 2);
+  await tab.js(`location.hash = "#/tasks"`);
+  await checkSidebars(".tasks-shell", "Tasks", 1);
+
   await req("POST", "/api/sessions/lark-0001/flag", { body: { archived: false }, cookie });
   await req("POST", "/api/sessions/robin-0001/flag", { body: { archived: false }, cookie });
   const phone = await board(390, 844, true);
@@ -309,6 +333,18 @@ try {
   check(fits.x === 0 && fits.y === 0 && fits.w === 390 && fits.h === 844 && fits.right <= 390 && fits.bottom <= 844, `on a phone it's the whole window, its box in view (${JSON.stringify(fits)})`);
   await sleep(300);
   await phone.shot("board-phone-open");
+
+  await phone.js(`location.hash = "#/groups/${group.id}"`);
+  await until(() => phone.js(`!!document.querySelector(".gr-shell > .rail .gr-about")`));
+  await phone.click('document.querySelector(".panel-btn")');
+  const clearsBar = await until(() => phone.js(`(() => {
+    const drawer = document.querySelector("body.drawer-right .gr-shell > .rail");
+    const cards = [...(drawer?.querySelectorAll(".rail-card") || [])].filter(c => c.offsetWidth);
+    if (!cards.length || !drawer.querySelector(".gr-about")?.offsetWidth) return;
+    const gap = cards[0].getBoundingClientRect().top - document.querySelector(".drawer-bar").getBoundingClientRect().bottom;
+    return { gap };
+  })()`));
+  check(clearsBar && clearsBar.gap >= 1, `the phone's Group drawer shows both columns below the close bar (${clearsBar?.gap}px)`);
 } finally {
   ws?.close();
   try {
