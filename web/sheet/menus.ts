@@ -3,14 +3,16 @@
 
 import { HUES, OPTIONS_MAX, blankTab, letters, newId, valueOf } from "../../plugin/shared/sheet.ts";
 import type { Area, Column, ColumnType, Option, Tab } from "../../plugin/shared/sheet.ts";
-import { formatNumber, isDateFormat, serialOf, shownIn } from "../../plugin/shared/sheet-values.ts";
+import { csvText } from "../../plugin/shared/csv.ts";
+import { formatNumber, isDateFormat, marksOf, serialOf, shownIn } from "../../plugin/shared/sheet-values.ts";
 import { rowsIn } from "../../plugin/shared/sheet-book.ts";
 import type { Edit } from "../../plugin/shared/sheet-edits.ts";
 import type { Change } from "./change.ts";
 import { pill } from "./draw.ts";
 import type { Grid } from "./grid.ts";
+import { call } from "./store.ts";
 import type { Store } from "./store.ts";
-import { el, icon, iconButton, menu, panel, shut } from "./ui.ts";
+import { el, icon, iconButton, menu, panel, say, shut } from "./ui.ts";
 import type { At, Item } from "./ui.ts";
 
 interface Does {
@@ -266,12 +268,15 @@ export class Menus {
     const { store } = this.#d;
     const { tabs } = store.book.shape;
     const i = tabs.findIndex((t) => t.id === id);
-    if (!store.canEdit || i < 0) return;
+    if (i < 0) return;
     const n = rowsIn(store.book, id).length;
+    const save = { label: "Download CSV", run: () => void this.#save(tabs[i]) };
+    if (!store.canEdit) return menu(at, [save]);
     menu(at, [
       { label: "Rename", run: () => this.#d.rename(id) },
       ...(i ? [{ label: "Move left", run: () => void store.edit([{ kind: "moveTabs", tabs: [id], after: tabs[i - 2]?.id ?? null }]) }] : []),
       ...(i < tabs.length - 1 ? [{ label: "Move right", run: () => void store.edit([{ kind: "moveTabs", tabs: [id], after: tabs[i + 1].id }]) }] : []),
+      save,
       ...(tabs.length > 1
         ? [
             {
@@ -286,6 +291,12 @@ export class Menus {
           ]
         : []),
     ]);
+  }
+  // A tab as a CSV, its cells as they're shown. Where a comma is in the numbers, a ; is between the cells, as Excel has it.
+  async #save(t: Tab): Promise<void> {
+    const rows = rowsIn(this.#d.store.book, t.id).map((r) => t.columns.map((c) => shownIn(r.cells[c.id], c, this.#locale)));
+    const text = csvText(rows, marksOf(this.#locale).point === "," ? ";" : ",");
+    await call("downloads.save", { filename: `${t.name}.csv`, blob: new Blob(["\ufeff", text || "\r\n"], { type: "text/csv" }) }, 180_000).catch(() => say("Couldn't download the CSV."));
   }
   addTab(): void {
     const { store } = this.#d;

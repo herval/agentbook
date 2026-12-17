@@ -35,7 +35,7 @@ a:hover{text-decoration:underline}
 .body{position:relative}
 .r{display:flex;height:var(--row);background:var(--bg)}
 .body>.r{position:absolute;left:0;width:100%}
-.hd{height:var(--head)}
+.hd{height:var(--top)}
 .gap{flex:none}
 .g,.l,.c{flex:none;border-right:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--bg)}
 .g{position:sticky;left:0;z-index:2;display:grid;place-items:center;width:var(--gutter);background:var(--side);color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}

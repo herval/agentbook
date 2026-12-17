@@ -357,15 +357,13 @@ export async function sheetRows(p: Page, v: number, live: boolean): Promise<Buff
   if (!kept || (await bring(p, [kept]))) return null;
   return blobs.read(kept.sha);
 }
-// Its files to take home: its sheet.json and a rows.json (plugin/shared/sheet.ts), which make it again where they're
-// brought in.
-export async function sheetHome(p: Page, v: number): Promise<[string, Buffer][] | null> {
+// Its workbook at version `v`, one of its own to change. Null when its rows aren't here.
+export async function sheetAt(p: Page, v: number): Promise<Book | null> {
   const gz = await sheetRows(p, v, v === p.version);
-  if (!gz) return null;
-  const { rows } = JSON.parse(zlib.gunzipSync(gz).toString("utf8")) as { rows: [string, unknown][] };
-  return homeOf(bookFrom(rows));
+  return gz && bookFrom((JSON.parse(zlib.gunzipSync(gz).toString("utf8")) as { rows: [string, unknown][] }).rows);
 }
-// A workbook of its own (its formulas are changed in it), as those files.
+// A workbook as files to take home (its formulas are changed in it): its sheet.json and a rows.json
+// (plugin/shared/sheet.ts), which make it again where they're brought in.
 export function homeOf(given: Book): [string, Buffer][] {
   const book = byAddresses(given);
   const each = book.shape.tabs.map((t) => [t.id, (book.rows.get(t.id) || []).map(({ id, cells, head }) => ({ id, cells, ...(head ? { head } : {}) }))]);

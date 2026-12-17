@@ -2,8 +2,8 @@
 // rows and columns put in, moved and taken out. Cells are named here by where they're shown: a line of the grid and a
 // column, both from 0. A line or a column past the last is made on the way.
 
-import { COLUMNS_MAX, isFormula, isSpill, newId, valueOf } from "../../plugin/shared/sheet.ts";
-import type { Area, Cell, Column, Tab, Value } from "../../plugin/shared/sheet.ts";
+import { COLUMNS_MAX, inPlaceOf, isFormula, isSpill, newId, valueOf } from "../../plugin/shared/sheet.ts";
+import type { Area, Cell, Column, Formula, Tab, Value } from "../../plugin/shared/sheet.ts";
 import { msFrom } from "../../plugin/shared/sheet-values.ts";
 import { rowsIn } from "../../plugin/shared/sheet-book.ts";
 import { sortedBy } from "../../plugin/shared/sheet-edits.ts";
@@ -68,7 +68,8 @@ export class Change {
       const col = columns[p.x];
       if (!col) continue;
       const id = row(p.line);
-      cells.push([id, col.id, p.text == null ? (p.cell ?? null) : words.words(p.text, col, !!this.#grid.view.lines[p.line]?.row?.head)]);
+      const was = this.#grid.view.lines[p.line]?.row;
+      cells.push([id, col.id, p.text == null ? (p.cell ?? null) : inPlaceOf(words.words(p.text, col, !!was?.head), was?.cells[col.id])]);
     }
     edits.push(...words.formats());
     edits.push({ kind: "writeCells", tab: t.id, cells });
@@ -127,7 +128,7 @@ export class Change {
         if ("copied" in what) {
           const y = lines[line]?.y ?? line;
           const { copied } = what;
-          puts.push({ line, x, cell: v != null && isFormula(v as Cell) ? this.#moved(v as Cell & { formula: string }, copied.cut ? 0 : y - (copied.y + (i % h)), copied.cut ? 0 : x - (copied.x + (j % w))) : (v as Cell | null) });
+          puts.push({ line, x, cell: v != null && isFormula(v as Cell) ? this.#moved(v as Formula, copied.cut ? 0 : y - (copied.y + (i % h)), copied.cut ? 0 : x - (copied.x + (j % w))) : (v as Cell | null) });
         } else puts.push({ line, x, text: (v as string | null) ?? "" });
       }
     if ("copied" in what && what.copied.cut) {
@@ -140,8 +141,8 @@ export class Change {
     } else if (!this.put(puts)) return null;
     return { top: a.top, left: a.left, bottom: a.top + h * down - 1, right: a.left + w * across - 1 };
   }
-  #moved(f: { formula: string }, down: number, right: number): Cell {
-    return { formula: kept(shifted(f.formula, down, right), this.tab().id, this.#store.book), value: null };
+  #moved(f: Formula, down: number, right: number): Cell {
+    return { ...(f.format ? { format: f.format } : {}), formula: kept(shifted(f.formula, down, right), this.tab().id, this.#store.book), value: null };
   }
   // What's in `from` goes on through `to`, which holds it: numbers and dates that go up evenly go on so, formulas move,
   // and the rest is said again.
@@ -163,7 +164,7 @@ export class Change {
         const j = (((i - first) % n) + n) % n;
         const c = line[j];
         const place = down ? { line: i, x: k } : { line: k, x: i };
-        if (c != null && isFormula(c)) puts.push({ ...place, cell: this.#moved({ formula: addressed(c.formula, t.id, this.#store.book) }, down ? (lines[i]?.y ?? i) - (lines[first + j]?.y ?? 0) : 0, down ? 0 : i - (first + j)) });
+        if (c != null && isFormula(c)) puts.push({ ...place, cell: this.#moved({ ...c, formula: addressed(c.formula, t.id, this.#store.book) }, down ? (lines[i]?.y ?? i) - (lines[first + j]?.y ?? 0) : 0, down ? 0 : i - (first + j)) });
         else puts.push({ ...place, cell: step ? step(i - first) : c == null ? null : isSpill(c) ? c.value : c });
       }
     }

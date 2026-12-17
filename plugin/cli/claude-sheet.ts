@@ -7,8 +7,10 @@
 // sheetOf makes its sheet.json and rows.json (shared/sheet.ts), or says what's still to read. What a Sheet here has no
 // place for yet (charts, pivot tables, merged cells) is said, so it isn't taken for brought.
 
-import { HUES, SHEET_JSON, SHEET_ROWS, areaOf, cellProblem, columnAt, isFormula, letters, rangeOf, shapeFrom, shapeText, valueOf } from "../shared/sheet.ts";
-import type { Area, Cell, Column, Option, Shape, Tab, Value } from "../shared/sheet.ts";
+import { HUES, areaOf, cellProblem, columnAt, letters, rangeOf, valueOf } from "../shared/sheet.ts";
+import type { Area, Cell, Column, Option, Tab, Value } from "../shared/sheet.ts";
+import { fits, nameOf, plainly, rowsFrom, sheetFiles } from "../shared/sheet-bring.ts";
+import type { Brought, Rows } from "../shared/sheet-bring.ts";
 import { formatFrom, formatNumber, shownIn } from "../shared/sheet-values.ts";
 
 type Obj = Record<string, any>;
@@ -64,14 +66,8 @@ const optionOf = (o: Obj): Option => {
   return { label: String(o.label ?? "").trim(), ...(color ? { color } : {}) };
 };
 
-export interface ClaudeSheet {
-  files: Record<string, string>;
-  notes: string[];
-  rows: number;
-  tabs: number;
-}
 // The Sheet, from what was read of its workbook; or what's left to read. `S`: what each read of it carries.
-export function sheetOf(b: BookRead, S: string): ClaudeSheet | { need: string[] } | { error: string } {
+export function sheetOf(b: BookRead, S: string): Brought | { need: string[] } | { error: string } {
   if (!b.sheets) return { need: [`its sheets: read ${S}, payload { "kind": "readSheets" }`] };
   const list = b.sheets.sheets as Obj[];
   const need: string[] = [];
@@ -79,7 +75,7 @@ export function sheetOf(b: BookRead, S: string): ClaudeSheet | { need: string[] 
   const left: string[] = [];
   const lacks: string[] = [];
   const tabs: Tab[] = [];
-  const rows: Record<string, { cells: Record<string, Cell>; head?: true }[]> = {};
+  const rows: Rows = {};
 
   for (const [n, s] of list.entries()) {
     const filled = areaOf(s.filledRange);
@@ -174,7 +170,7 @@ export function sheetOf(b: BookRead, S: string): ClaudeSheet | { need: string[] 
       col.width = given ? Math.max(40, Math.min(800, Math.round(given))) : fits(grid.map((r) => shownIn(r[x], col, locale)));
       for (let y = 0; y < tall; y++) grid[y][x] = plainly(grid[y][x] ?? null, heads.has(y) ? {} : col, locale);
     });
-    rows[tab.id] = grid.map((line, y) => ({ cells: Object.fromEntries(line.flatMap((c, x) => (c == null ? [] : [[tab.columns[x].id, c]]))), ...(heads.has(y) ? { head: true as const } : {}) }));
+    rows[tab.id] = rowsFrom(tab, grid, heads);
     tabs.push(tab);
 
     const gone = [
@@ -195,29 +191,6 @@ export function sheetOf(b: BookRead, S: string): ClaudeSheet | { need: string[] 
   if (need.length) return { need: [...need, ...lacks.map((x) => `widths and formats: read ${S}, payload { "kind": "readCellFormats", "sheet": ${x.replace(/" ([A-Z0-9:]+)$/, '", "range": "$1"')} }`)] };
   if (new Set([b.sheets.revision, ...b.cells.map((c) => c.value.revision)].filter((x) => x != null)).size > 1) notes.push("It changed on claude.ai while it was read, so some of it may be from before that.");
   if ((b.sheets.namedRanges || []).length) notes.push("Not brought: its named ranges.");
-  const shape = shapeFrom({ locale: b.sheets.locale, timeZone: b.sheets.timeZone, tabs } satisfies Obj as Shape);
-  if ("error" in shape) return { error: shape.error };
-  return { files: { [SHEET_JSON]: shapeText(shape), [SHEET_ROWS]: JSON.stringify(rows) }, notes, tabs: tabs.length, rows: Object.values(rows).reduce((n, r) => n + r.length, 0) };
+  return sheetFiles({ locale: b.sheets.locale, timeZone: b.sheets.timeZone }, tabs, rows, notes);
 }
 const isKind = (c: Cell, key: string): boolean => ((v) => !!v && typeof v === "object" && !Array.isArray(v) && key in v)(valueOf(c));
-// A number its column shows as it was shown is that number; one it would show another way keeps how it was.
-function plainly(c: Cell | null, col: Pick<Column, "format">, locale: string): Cell | null {
-  if (c == null) return null;
-  if (isFormula(c)) return { ...c, value: plainly(c.value, col, locale) as Value | null };
-  if (typeof c === "number" && col.format && formatNumber(c, col.format, locale) !== formatNumber(c, undefined, locale)) return { number: c, shown: formatNumber(c, undefined, locale) };
-  return typeof c === "object" && "shown" in c && formatNumber(c.number, col.format, locale) === c.shown ? c.number : c;
-}
-// A width its words need, most of them: a few long ones are cut.
-function fits(words: string[]): number {
-  const n = words.map((w) => Math.max(0, ...w.split("\n").map((l) => l.length))).filter(Boolean).sort((a, b) => a - b);
-  const most = n[Math.floor(n.length * 0.9)] || 0;
-  return Math.max(80, Math.min(320, Math.round(Math.max(most, Math.min(24, words[0]?.length || 0)) * 7.4 + 26)));
-}
-// A tab's name here: without the characters one can't have, and not another's.
-function nameOf(name: string, had: Tab[]): string {
-  const plain = name.replace(/[[\]*?:\\/]/g, " ").replace(/\s+/g, " ").trim().slice(0, 90) || "Sheet";
-  for (let i = 1; ; i++) {
-    const n = i === 1 ? plain : `${plain} ${i}`;
-    if (!had.some((t) => t.name.toLowerCase() === n.toLowerCase())) return n;
-  }
-}

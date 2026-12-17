@@ -275,6 +275,32 @@ export function shifted(formula: string, down: number, right: number): string {
     })
     .join("");
 }
+// The ranges a formula goes through cell by cell, A2:A9 in =A2:A9*2 or in =LEN(A2:A9), by where they start in it, so that it
+// comes to several values. In a formula of its own (not an array's) Excel reads one cell of such a range: the one in the
+// formula's row, or its column.
+const EACH = new Set("ABS ACOS ACOSH ASIN ASINH ATAN ATAN2 ATANH CEILING CHAR CLEAN CODE COMBIN COS COSH DATE DATEVALUE DAY DEGREES EVEN EXACT EXP FACT FIND FIXED FLOOR HOUR IF IFERROR IFNA INT ISBLANK ISERR ISERROR ISLOGICAL ISNA ISNONTEXT ISNUMBER ISTEXT LEFT LEN LN LOG LOG10 LOWER MID MINUTE MOD MONTH NOT ODD POWER PROPER QUOTIENT RADIANS REPLACE REPT RIGHT ROUND ROUNDDOWN ROUNDUP SEARCH SECOND SIGN SIN SINGLE SINH SQRT SUBSTITUTE TAN TANH TEXT TIME TRIM TRUNC UPPER VALUE WEEKDAY YEAR".split(" "));
+const EACH_AT: Record<string, number> = { VLOOKUP: 0, HLOOKUP: 0, MATCH: 0, XLOOKUP: 0, SUMIF: 1, COUNTIF: 1, AVERAGEIF: 1 };
+// These take whole ranges, whatever's done to them.
+const WHOLE = new Set("AGGREGATE ARRAYFORMULA FILTER FREQUENCY INDEX LOOKUP MDETERM MINVERSE MMULT SORT SORTBY SUMPRODUCT UNIQUE".split(" "));
+export function eachIn(formula: string): Set<number> {
+  const out = new Set<number>();
+  const pieces = piecesOf(formula);
+  const within: { name: string; at: number }[] = [];
+  const op = (i: number, where: RegExp) => ((p) => typeof p === "string" && where.test(p))(pieces[i]?.piece);
+  pieces.forEach(({ piece: p, at }, i) => {
+    if (typeof p === "string") {
+      for (const [c, name] of p.replace(/"(?:[^"]|"")*"/g, '""').matchAll(/([\p{L}_][\p{L}\p{N}_.]*)?\(|[),]/gu))
+        if (c === ")") within.pop();
+        else if (c !== ",") within.push({ name: (name || "").toUpperCase(), at: 0 });
+        else if (within.length) within.at(-1)!.at++;
+      return;
+    }
+    if (!p.b || within.some((w) => WHOLE.has(w.name))) return;
+    const last = within.at(-1);
+    if (op(i + 1, /^\s*[-+*/^&=<>]/) || op(i - 1, /[-+*/^&=<>]\s*$/) || (last && (EACH.has(last.name) || EACH_AT[last.name] === last.at))) out.add(at);
+  });
+  return out;
+}
 // What a formula names, for the page to outline: each with the part of its text that says so.
 export function refsIn(formula: string): { tab: string | null; area: Area; at: number; to: number }[] {
   if (!formula.startsWith("=")) return [];

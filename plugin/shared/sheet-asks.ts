@@ -2,7 +2,7 @@
 // their addresses, tabs by their names. Each is made into the edits agentbook makes (./sheet-edits.ts), which go by ids,
 // in the workbook as the ones before left it. So a later one can name a tab an earlier one added.
 
-import { COLUMNS_MAX, HUES, blankTab, columnAt, isFormula, isObj, isSpill, letters, newId, optionsFrom } from "./sheet.ts";
+import { COLUMNS_MAX, HUES, blankTab, columnAt, inPlaceOf, isFormula, isObj, isSpill, letters, newId, optionsFrom } from "./sheet.ts";
 import type { Area, Cell, Column, Tab } from "./sheet.ts";
 import { ROWS_MAX } from "./app-rows.ts";
 import { areaIn, rowsIn, tabNamed } from "./sheet-book.ts";
@@ -106,7 +106,7 @@ const KINDS: Record<string, (book: Book, a: Asked) => Edit[]> = {
         const col = r.columns[x + j];
         const c = words.value(v, col, !!had[y + i]?.head);
         if ("error" in c) return no(`${letters(x + j)}${y + i + 1}: ${c.error}.`);
-        if (c.cell != null || had[y + i]?.cells[col.id] != null) cells.push([r.rows[y + i], col.id, c.cell]);
+        if (c.cell != null || had[y + i]?.cells[col.id] != null) cells.push([r.rows[y + i], col.id, inPlaceOf(c.cell, had[y + i]?.cells[col.id])]);
       }),
     );
     return [...r.edits, ...words.formats(), ...(cells.length ? [{ kind: "writeCells" as const, tab: t.id, cells }] : [])];
@@ -125,7 +125,7 @@ const KINDS: Record<string, (book: Book, a: Asked) => Edit[]> = {
     for (let i = area.top; i <= bottom; i++)
       for (let j = area.left; j <= Math.min(area.right, from.columns.length - 1); j++) {
         const v = rows[i].cells[from.columns[j].id];
-        const cell: Cell | null = v == null ? null : isSpill(v) ? v.value : isFormula(v) ? { formula: kept(shifted(addressed(v.formula, from.id, book), down, right), to.id, book), value: null } : v;
+        const cell: Cell | null = v == null ? null : isSpill(v) ? v.value : isFormula(v) ? { formula: kept(shifted(addressed(v.formula, from.id, book), down, right), to.id, book), value: null, ...(v.format ? { format: v.format } : {}) } : v;
         cells.push([r.rows[i + down], r.columns[j + right].id, cell]);
       }
     return [...r.edits, { kind: "writeCells", tab: to.id, cells }];

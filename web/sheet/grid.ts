@@ -70,7 +70,7 @@ export class Grid {
     host.setAttribute("aria-multiselectable", "true");
     host.tabIndex = 0;
     host.style.setProperty("--row", `${this.ROW}px`);
-    host.style.setProperty("--head", `${this.HEAD}px`);
+    host.style.setProperty("--top", `${this.HEAD}px`);
     host.innerHTML = '<div class="in"><div class="top"></div><div class="body"></div></div>';
     this.#in = host.firstElementChild as HTMLElement;
     this.#top = this.#in.children[0] as HTMLElement;

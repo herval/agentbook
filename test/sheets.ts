@@ -8,11 +8,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { bringIn } from "../plugin/shared/canvas.ts";
 import { areaOf, keyBetween, keysBetween, letters, columnAt, rangeOf, rowsGiven, shapeSays, sheetProblem } from "../plugin/shared/sheet.ts";
 import type { Cell, Column, Shape } from "../plugin/shared/sheet.ts";
 import { formatFrom, formatNumber, shownIn, typed } from "../plugin/shared/sheet-values.ts";
 import { bookFrom, readCells, readSheets } from "../plugin/shared/sheet-book.ts";
+import { unzip } from "../plugin/shared/unzip.ts";
 import { bookIn, docRead } from "../plugin/cli/claude-doc.ts";
 import { bookRead, sheetOf } from "../plugin/cli/claude-sheet.ts";
 import { LINK, ROWS_SAID, SHAPE_SAID, inBase64, readLog, readOrders, readProject, readSheets as claudeSheets, readWidths, sheetFiles } from "./sheet-sample.ts";
@@ -180,8 +182,10 @@ try {
   const p2 = await page(made.id);
   const v1 = await rowsAt(made.id, 1);
   check(p2.version === 2 && sumOf(v1).value === 1639.5 && JSON.parse(Buffer.from((await req("GET", `/api/pages/${made.id}/file?path=sheet.json`, undefined, me)).raw).toString() || "{}").tabs?.[0].columns.length !== 7, "a while after, all of it is a version, and the one before has what it had", { v: p2.version, sum: sumOf(v1) });
-  const homeRows = (await req("GET", `/api/pages/${made.id}/download`, undefined, me)).raw.toString("latin1");
-  check(/=SUM\(D2:D4\)/.test(homeRows) && !homeRows.includes("price.new1"), "taken home, formulas name cells as people do");
+  const homeRows = (await req("GET", `/api/pages/${made.id}/download?files=1`, undefined, me)).raw;
+  const homeZip = (await unzip(homeRows, (b, n) => zlib.inflateRawSync(b, { maxOutputLength: Math.max(1, n) }), { max: 1e8, files: 10 })) as Json;
+  const homeText = Object.values(homeZip.files || {}).map((b) => Buffer.from(b as Uint8Array).toString("utf8")).join("");
+  check(Object.keys(homeZip.files || {}).sort().join() === "rows.json,sheet.json" && /=SUM\(D2:D4\)/.test(homeText) && homeText.includes("Waits on the supplier") && !homeText.includes("price.new1"), "taken home, it has its rows, and formulas name cells as people do", homeZip.error || homeText.slice(0, 500));
 
   // Its rows written again, as an agent's folder or a fresh import would.
   const less = { ...ROWS_SAID, t1: ROWS_SAID.t1.slice(0, 3), t2: [] };
@@ -202,9 +206,6 @@ try {
   const plain = await req("POST", `/api/pages/${made.id}/data`, { writes: [{ path: "t1/r2", data: { at: "a0", cells: {} } }] }, me);
   check(bad.status === 400 && /1 to 200 tabs/.test(bad.error), "a write that breaks one is refused, with why", bad);
   check(plain.status !== 200, "and its rows can't be written as any app's, past what keeps them right", plain);
-  const zip = await req("GET", `/api/pages/${made.id}/download`, undefined, me);
-  const text = zip.raw.toString("latin1");
-  check(zip.raw.subarray(0, 2).toString() === "PK" && text.includes("sheet.json") && text.includes("rows.json") && text.includes("Blue kayak"), "taken home, it has its rows");
 } finally {
   server.kill("SIGTERM");
   await new Promise((r) => setTimeout(r, 300));

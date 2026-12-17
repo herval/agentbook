@@ -92,7 +92,8 @@ export function readSheets(book: Book): { sheets: object[]; locale: string; time
 // A cell as it's read: a number in a format comes with how it's shown. `say`: a formula, or a cell's id, by addresses.
 export function cellRead(c: Cell | undefined, col: Column, locale: string, say: (kept: string) => string): unknown {
   if (c == null) return null;
-  const value = (v: unknown) => (typeof v === "number" && col.format ? { number: v, shown: shownIn(v, col, locale) } : typeof v === "string" && /^['=]/.test(v) ? `'${v}` : (v ?? null));
+  const format = (isFormula(c) && c.format) || col.format;
+  const value = (v: unknown) => (typeof v === "number" && format ? { number: v, shown: shownIn(v, { format }, locale) } : typeof v === "string" && /^['=]/.test(v) ? `'${v}` : (v ?? null));
   if (isFormula(c)) return { formula: say(c.formula), value: value(c.value), ...(c.kept ? { kept: true } : {}) };
   if (isSpill(c)) return { spilledFrom: say(c.spill), value: value(c.value) };
   return value(c);

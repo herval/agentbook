@@ -52,7 +52,8 @@ import type { Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { blobOk } from "./groups.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
-import { bookRead, isSheet, keptOfTheirs, sheetHome, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
+import { xlsxOf } from "../sheet-xlsx.ts";
+import { bookRead, homeOf, isSheet, keptOfTheirs, sheetAt, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
 import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
 
 const READ_PART = 100_000; // the characters of a file an agent reads at once
@@ -550,8 +551,8 @@ route("GET", "/api/pages/:id/diff", async (req, res, { params, query }) => {
 
 // Its files to keep: one .html when it's only that, else a .zip of them all (stored, not compressed: most of what's
 // in one is small, and pictures are compressed already). A deck is one .html too, which presents from a disk
-// (../deck-frame.ts), or its files with ?files=1. A Sheet's have its rows, so it can be brought back. As an attachment,
-// never shown here.
+// (../deck-frame.ts), and a Sheet an Excel file (../sheet-xlsx.ts), or their files with ?files=1: a Sheet's have its rows,
+// so it can be brought back whole. As an attachment, never shown here.
 route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
@@ -568,18 +569,19 @@ route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
     if (!buf) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
     entries.push([path, buf]);
   }
-  if (typeOfFiles(files) === "sheet") {
-    const home = await sheetHome(p, v);
-    if (!home) return fail(res, 503, `Couldn't download ${p.title}: ${machineName(recordMachine(p)) || "the machine"} has the rows.`);
-    entries.splice(0, entries.length, ...home);
+  const sheet = typeOfFiles(files) === "sheet";
+  if (sheet) {
+    const book = await sheetAt(p, v);
+    if (!book) return fail(res, 503, `Couldn't download ${p.title}: ${machineName(recordMachine(p)) || "the machine"} has the rows.`);
+    entries.splice(0, entries.length, ...(query.get("files") ? homeOf(book) : xlsxOf(book)));
   }
   const deck = typeOfFiles(files) === "slides" && !query.get("files");
-  const one = deck || entries.length === 1;
+  const one = deck || (!sheet && entries.length === 1);
   const has = new Map(entries);
-  const body = deck ? Buffer.from(await deckAlone(has.get(ARTIFACT_INDEX)!.toString("utf8"), files, (x) => has.get(x) || null), "utf8") : one ? entries[0][1] : zipOf(entries);
+  const body = deck ? Buffer.from(await deckAlone(has.get(ARTIFACT_INDEX)!.toString("utf8"), files, (x) => has.get(x) || null), "utf8") : one ? entries[0][1] : zipOf(entries, sheet);
   res.writeHead(200, {
     "content-type": "application/octet-stream",
-    "content-disposition": `attachment; filename="${name}.${one ? "html" : "zip"}"`,
+    "content-disposition": `attachment; filename="${name}.${one ? "html" : sheet && !query.get("files") ? "xlsx" : "zip"}"`,
     "content-length": body.length,
     "content-security-policy": "sandbox; default-src 'none'",
     "x-content-type-options": "nosniff",
@@ -588,23 +590,24 @@ route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
   res.end(body);
 });
 
-// A zip of `entries` ([path, bytes]), stored (method 0).
-export function zipOf(entries: [string, Buffer][]): Buffer {
+// A zip of `entries` ([path, bytes]), stored, or `packed`: a Sheet's XML and JSON, a tenth of the size so.
+export function zipOf(entries: [string, Buffer][], packed = false): Buffer {
   const parts: Buffer[] = [];
   const central: Buffer[] = [];
   let at = 0;
-  for (const [path, buf] of entries) {
+  for (const [path, full] of entries) {
     const name = Buffer.from(path, "utf8");
-    const crc = zlib.crc32(buf);
+    const crc = zlib.crc32(full);
+    const buf = packed ? zlib.deflateRawSync(full) : full;
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4); // version needed
     local.writeUInt16LE(0x0800, 6); // its name is UTF-8
-    local.writeUInt16LE(0, 8); // stored
+    local.writeUInt16LE(packed ? 8 : 0, 8); // deflated, or stored
     local.writeUInt32LE(0, 10); // time and date
     local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(buf.length, 18);
-    local.writeUInt32LE(buf.length, 22);
+    local.writeUInt32LE(full.length, 22);
     local.writeUInt16LE(name.length, 26);
     local.writeUInt16LE(0, 28);
     const head = Buffer.alloc(46);
@@ -612,11 +615,11 @@ export function zipOf(entries: [string, Buffer][]): Buffer {
     head.writeUInt16LE(20, 4);
     head.writeUInt16LE(20, 6);
     head.writeUInt16LE(0x0800, 8);
-    head.writeUInt16LE(0, 10);
+    head.writeUInt16LE(packed ? 8 : 0, 10);
     head.writeUInt32LE(0, 12);
     head.writeUInt32LE(crc, 16);
     head.writeUInt32LE(buf.length, 20);
-    head.writeUInt32LE(buf.length, 24);
+    head.writeUInt32LE(full.length, 24);
     head.writeUInt16LE(name.length, 28);
     head.writeUInt32LE(at, 42);
     parts.push(local, name, buf);

@@ -20,6 +20,9 @@ The pills on top narrow the list to one type, and **Show** to yours, the ones sh
 - **From ChatGPT**: a list of the pages, sites and slides in your ChatGPT, to pick from, read through Codex on a machine of yours where it's signed in with ChatGPT. No agent and no model is asked, and agentbook only reads: nothing on ChatGPT changes. A **page** comes as a doc, with its callouts, tables, formulas, pictures, live figures as they were set, prompts (as questions with an Ask button), comments, what it tells the agent that keeps it (as the doc's instructions), and the pages inside it as docs inside. Paste a link to bring one that's shared with you. A **site** that's only built files comes as an app. One with a server of its own goes to an agent, which builds a copy where its code is and tells you what can't work here. A site whose code isn't on any of your machines can't come, since ChatGPT hands its code only to what may also change it. **Slides** come through PowerPoint, since agentbook can't read a deck there directly: download the deck as PowerPoint in ChatGPT, then choose the file on its row. Videos, sounds, PDFs and Office files stay on ChatGPT, with a link. Sheets and whiteboards don't come yet. The row says what didn't come.
 - **A .zip or an HTML file**, or **a folder**: no agent needed. What a build names from the root of its site (`/assets/app.js`) is found where it is. The .zip claude.ai gives for a Design canvas comes as a canvas.
 - **A PowerPoint file** (.pptx), wherever it was made: it comes as slides (more under Slides, below).
+- **An Excel file** (.xlsx, .xlsm) or a **CSV** (.csv, .tsv), one of Google's too: it comes as a sheet (more under Sheets, below).
+
+A file or a folder dropped on the page comes in the same way.
 
 ## Full screen
 
@@ -64,7 +67,11 @@ A sheet opens on its grid, with its tabs under it. The bar across the top shows 
 
 What others change shows as they do it. A sheet holds up to 25,000 rows over its tabs, and 702 columns a tab.
 
-It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for each row of the sheet, so the rows have what any app's have: they change on every open page at once, and each version of the sheet has them as they were then. Download gives a .zip of both, which Import brings back.
+**An Excel file** brings its tabs, formulas, number formats, dates, dropdowns, checkboxes, column widths, header rows and what's frozen. Names of cells and tables' columns in formulas come as the cells they are, and a formula that reads another file comes as its value. Colors, fonts, merged cells, charts, pivot tables, comments and macros don't come, and the answer says which a file had. One with a password has to be saved without it first. **A CSV** brings its numbers, money, percentages and dates as such, and its formulas; a code such as 02134 stays as it's written.
+
+**Download** gives a sheet as an Excel file, formulas and all, which Google Sheets and Numbers open too. A function Excel lacks goes out with the value it had, the way Google writes one, and comes back as it was. A tab's menu (press the open tab) has **Download CSV**, its cells as they're shown. Both are there for whoever may read the sheet. The address `/api/pages/<id>/download?files=1` gives the sheet's own two files instead.
+
+It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for each row of the sheet, so the rows have what any app's have: they change on every open page at once, and each version of the sheet has them as they were then.
 
 ## Dashboards
 

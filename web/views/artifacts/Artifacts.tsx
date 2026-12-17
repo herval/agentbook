@@ -1,7 +1,8 @@
 // Artifacts (#/artifacts): everything kept here, in one list: docs, pages, dashboards, apps, canvases and
 // slides (lib/artifacts.ts). Its type pills narrow it to one type, Show to yours, what waits on you, archived and the rest,
 // and its box to what you type; the type and Show are in the address (?type=doc&show=archived), so a link or Back keeps
-// them. New makes one of a type: a doc or a Sheet by its title, the others by asking an agent. Import takes a file of yours.
+// them. New makes one of a type: a doc or a Sheet by its title, the others by asking an agent. Import takes a file of yours, as
+// dropping one does.
 // #/pages, #/dashboards and #/notes, its lists from before, open it at their type.
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -12,7 +13,7 @@ import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Menu } from "../../components/Menu.tsx";
 import { noteMake } from "../../components/notes/store.ts";
-import { makeSheet, uploadArtifact } from "../../components/pages/artifact.tsx";
+import { dropArtifact, makeSheet, uploadArtifact } from "../../components/pages/artifact.tsx";
 import { dashFace, loadDash } from "../../components/pages/dash.tsx";
 import { pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
@@ -68,6 +69,22 @@ export function Artifacts() {
     was.current = type;
   }, [type]);
   useEffect(() => () => setPageUi({ making: "" }), []);
+  // A file dropped anywhere here comes in, but for one dropped on a box that takes files itself.
+  useEffect(() => {
+    const over = (e: DragEvent) => !e.defaultPrevented && e.dataTransfer?.types.includes("Files") && e.preventDefault();
+    const drop = (e: DragEvent) => {
+      const files = [...(e.dataTransfer?.files || [])];
+      if (e.defaultPrevented || !files.length) return;
+      e.preventDefault();
+      dropArtifact(files);
+    };
+    addEventListener("dragover", over);
+    addEventListener("drop", drop);
+    return () => {
+      removeEventListener("dragover", over);
+      removeEventListener("drop", drop);
+    };
+  }, []);
 
   // Dashboards keep no numbers in their versions: a tile draws the last answers agentbook-server kept for its own
   // view (`face`); the first ones with none yet ask for theirs.
@@ -98,7 +115,7 @@ export function Artifacts() {
                 </button>
                 <button className="fb-row" type="button" role="menuitem" data-import="file" onClick={() => (close(), uploadArtifact(false))}>
                   <Icon name="code" />
-                  <span className="fb-nm">PowerPoint, .zip or HTML</span>
+                  <span className="fb-nm">Excel, PowerPoint, .zip, HTML</span>
                 </button>
                 <button className="fb-row" type="button" role="menuitem" onClick={() => (close(), uploadArtifact(true))}>
                   <Icon name="folder" />

@@ -213,6 +213,12 @@ const OWN: [string, unknown][] = [
   check(c.clock && JSON.stringify(val(clock, "A1")) === JSON.stringify({ date: clockIn("Pacific/Auckland").toISOString().slice(0, 10) }) && val(clock, "A3") === clockIn("Pacific/Auckland").getUTCHours() && val(clock, "A5") === 1, "today is today in the Sheet's time zone", [val(clock, "A1"), val(clock, "A2")]);
   c.free();
   check(hasFormulas(book) && !hasFormulas(bookOf({ One: [[1]] })), "a Sheet without a formula needs no calculator");
+  // Formualizer's workbook starts with a Sheet1 of its own.
+  const named = bookOf({ Other: [["=sheet1!A1+SHEET1!B1"]], sheet1: [[4, 5]] });
+  const c1 = new Calc(engine, named);
+  putIn(named, c1.load(named));
+  check(val(named, "A1") === 9, "a tab called sheet1 is calculated with as any other", val(named, "A1"));
+  c1.free();
 }
 
 /* ---------- long ones ---------- */

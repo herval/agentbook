@@ -19,7 +19,7 @@ import { askPage } from "./grid.tsx";
 import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
 import { typeOfFiles, typeOfPage } from "../../../plugin/shared/artifact-type.ts";
 import { bringIn } from "../../../plugin/shared/canvas.ts";
-import { SHEET_JSON, blankShape, shapeText } from "../../../plugin/shared/sheet.ts";
+import { SHEET_FILE, SHEET_JSON, blankShape, shapeText } from "../../../plugin/shared/sheet.ts";
 import { unzip } from "../../../plugin/shared/unzip.ts";
 import type { PageRec } from "./pages.ts";
 import { setPageUi, usePageUi } from "./state.ts";
@@ -423,15 +423,27 @@ export function FileDiff({ p, v, path }: { p: PageRec; v: number; path: string }
 
 // By its path, so esbuild leaves it out of app.js (as KaTeX is).
 const PPTX_JS = "/pptx/pptx.js";
+const XLSX_JS = "/xlsx/xlsx.js";
 // What was picked or dropped, as an artifact's files, each as base64 for the server: an HTML file, a folder with its
 // index.html, a canvas's canvas.json or a deck's deck.json, a .zip of one (claude.ai's own, say), however deep it sits in
-// it (plugin/shared/canvas.ts's bringIn), or a PowerPoint file, which becomes slides (plugin/shared/pptx.ts). Null, with
-// a toast that says why, when it can't be one.
+// it (plugin/shared/canvas.ts's bringIn), a PowerPoint file, which becomes slides (plugin/shared/pptx.ts), or an Excel
+// file or a CSV, which becomes a Sheet (plugin/shared/sheet-import.ts). Null, with a toast that says why, when it can't
+// be one.
 export async function readArtifact(list: File[]): Promise<{ files: Record<string, string>; title: string; notes: string[] } | null> {
   let given: Record<string, Uint8Array> = {};
   let notes: string[] = [];
   const zip = list.length === 1 && /\.zip$/i.test(list[0].name) ? list[0] : null;
   const ppt = list.length === 1 && /\.pptx$/i.test(list[0].name) ? list[0] : null;
+  const sheet = list.length === 1 && SHEET_FILE.test(list[0].name) ? list[0] : null;
+  if (sheet) {
+    const reader = await (import(XLSX_JS) as Promise<typeof import("../../lib/xlsx.ts")>).catch(() => null);
+    if (!reader) return void toast("Couldn't read the file: agentbook can't be reached.");
+    const r = await reader.sheetFromFile(sheet.name, new Uint8Array(await sheet.arrayBuffer()), inflate, sheetPlace());
+    if ("error" in r) return void toast(r.error);
+    const files: Record<string, string> = {};
+    for (const [p, text] of Object.entries<string>(r.files)) files[p] = await base64(new TextEncoder().encode(text));
+    return { files, title: sheet.name.replace(SHEET_FILE, ""), notes: r.notes };
+  }
   if (ppt) {
     const reader = await (import(PPTX_JS) as Promise<typeof import("../../lib/pptx.ts")>).catch(() => null);
     if (!reader) return void toast("Couldn't read the PowerPoint file: agentbook can't be reached.");
@@ -470,9 +482,10 @@ const base64 = (b: Uint8Array) =>
     r.onerror = () => reject(r.error);
     r.readAsDataURL(new Blob([b as BlobPart]));
   });
-// Pick an HTML file, a .zip or a .pptx, or (`folder`) a folder, or (`accept`) only a file of that kind, and read it
-// (readArtifact).
-export function pickArtifact(cb: (got: { files: Record<string, string>; title: string; notes: string[] }) => void, folder = false, accept = ".html,.htm,.zip,.pptx,text/html,application/zip,application/vnd.openxmlformats-officedocument.presentationml.presentation") {
+// Pick an HTML file, a .zip, a .pptx, an .xlsx or a .csv, or (`folder`) a folder, or (`accept`) only a file of that kind,
+// and read it (readArtifact).
+const PICKED = ".html,.htm,.zip,.pptx,.xlsx,.xlsm,.csv,.tsv,text/html,application/zip,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+export function pickArtifact(cb: (got: { files: Record<string, string>; title: string; notes: string[] }) => void, folder = false, accept = PICKED) {
   const input = document.createElement("input");
   input.type = "file";
   if (folder) input.setAttribute("webkitdirectory", "");
@@ -483,20 +496,30 @@ export function pickArtifact(cb: (got: { files: Record<string, string>; title: s
   });
   input.click();
 }
-// A new Sheet with nothing in it, in this browser's language and time zone; agentbook opens on it.
-export async function makeSheet(title: string) {
+// Whose signs a Sheet made here has its numbers in, and whose clock: this browser's.
+const sheetPlace = () => {
   const at = Intl.DateTimeFormat().resolvedOptions();
-  const files = { [SHEET_JSON]: await base64(new TextEncoder().encode(shapeText(blankShape(navigator.language || at.locale, at.timeZone)))) };
+  return { locale: navigator.language || at.locale, timeZone: at.timeZone };
+};
+// A new Sheet with nothing in it; agentbook opens on it.
+export async function makeSheet(title: string) {
+  const at = sheetPlace();
+  const files = { [SHEET_JSON]: await base64(new TextEncoder().encode(shapeText(blankShape(at.locale, at.timeZone)))) };
   const res = await post<{ id: string }>("/api/pages/artifact", { files, title: title || "Untitled Sheet" });
   if (res.ok) location.hash = pageHref({ id: res.data.id });
 }
 // Upload one as a new artifact of yours, and open it.
-export async function uploadArtifact(folder = false) {
-  pickArtifact(async ({ files, title, notes }) => {
-    const res = await post<{ id: string }>("/api/pages/artifact", { files, title });
-    if (!res.ok) return;
-    const slides = typeOfFiles(files) === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
-    toast([`Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
-    location.hash = pageHref({ id: res.data.id });
-  }, folder);
+export const uploadArtifact = (folder = false) => pickArtifact(takeIn, folder);
+async function takeIn({ files, title, notes }: { files: Record<string, string>; title: string; notes: string[] }) {
+  const res = await post<{ id: string }>("/api/pages/artifact", { files, title });
+  if (!res.ok) return;
+  const type = typeOfFiles(files);
+  const slides = type === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
+  toast([type === "sheet" ? `Imported ${title || "the Sheet"}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
+  location.hash = pageHref({ id: res.data.id });
+}
+// And one dropped on Artifacts.
+export async function dropArtifact(list: File[]) {
+  const got = await readArtifact(list).catch(() => void toast("Couldn't read that file."));
+  if (got) await takeIn(got);
 }

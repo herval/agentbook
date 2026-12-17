@@ -161,7 +161,7 @@ function drawTabs(): void {
       e.preventDefault();
       menus.tab(placeOf(b), t.id);
     };
-    if (t.id === here && store.canEdit) b.insertAdjacentHTML("beforeend", icon("down", 14));
+    if (t.id === here) b.insertAdjacentHTML("beforeend", icon("down", 14));
     return b;
   });
   if (store.canEdit) {

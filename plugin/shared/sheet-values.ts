@@ -21,8 +21,10 @@ export function marksOf(locale: string): { point: string; group: string } {
   return s;
 }
 // A format's sections (positive;negative;zero), each cut into pieces: its digits, and words as they are.
-type Piece = { digits: string } | { words: string } | { date: string };
-const DATE_PART = /^(yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|am\/pm)/i;
+// `over`: a fraction's, 3 1/4, by how many digits it has under the line at most, or what's there always.
+type Piece = { digits: string } | { words: string } | { date: string } | { digits: ""; over: number; least?: number; whole?: boolean };
+const DATE_PART = /^(yyyy?|yy?|mmmmm|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|am\/pm|a\/p)/i;
+const SAME: Record<string, string> = { y: "yy", yyy: "yyyy", "a/p": "am/pm" };
 function pieces(section: string): Piece[] {
   const out: Piece[] = [];
   const words = (s: string) => {
@@ -36,11 +38,14 @@ function pieces(section: string): Piece[] {
     let m: RegExpExecArray | null;
     if ((m = /^"([^"]*)"/.exec(rest)) || (m = /^\\(.)/.exec(rest))) words(m[1]);
     else if ((m = /^\[\$([^\]-]*)[^\]]*\]/.exec(rest))) words(m[1]); // [$€-407]: a currency's sign
+    else if ((m = /^\[(h+|m+|s+)\]/i.exec(rest))) out.push({ date: m[0].toLowerCase() }); // [h]: all the hours, past a day too
     else if ((m = /^\[[^\]]*\]/.exec(rest))) words(""); // [Red]
     else if ((m = /^_./.exec(rest))) words(" ");
     else if ((m = /^\*./.exec(rest))) words("");
     else if ((m = /^general/i.exec(rest))) out.push({ digits: "General" });
-    else if ((m = DATE_PART.exec(rest))) out.push({ date: m[0].toLowerCase() });
+    else if ((m = DATE_PART.exec(rest))) out.push({ date: SAME[m[0].toLowerCase()] || m[0].toLowerCase() });
+    else if ((m = /^\.(0{1,3})(?!\d)/.exec(rest)) && out.some((p) => "date" in p && /^\[?s/.test(p.date))) out.push({ date: m[0] }); // parts of a second
+    else if ((m = /^(?:([#0?][#0?,]*) +)?[#0?]+\/(?:([1-9]\d*)|([#0?]+))/.exec(rest))) out.push({ digits: "", over: m[2] ? Number(m[2]) : 10 ** Math.min(3, m[3].length) - 1, ...(m[2] ? {} : { least: 1 }), ...(m[1] ? {} : { whole: false }) });
     else if ((m = /^[#0?][#0?,]*(\.[#0?]*,*)?(E\+0+)?|^\.[#0?]+/i.exec(rest))) out.push({ digits: m[0] });
     else {
       words(c);
@@ -51,12 +56,20 @@ function pieces(section: string): Piece[] {
   }
   return out;
 }
-const cut = new Map<string, Piece[][]>();
-const sectionsOf = (format: string): Piece[][] => {
+// `when`: the numbers it's for, where it says ([>=1000]0.0,"K").
+type Section = Piece[] & { when?: (n: number) => boolean; below?: boolean };
+const cut = new Map<string, Section[]>();
+const sectionsOf = (format: string): Section[] => {
   let s = cut.get(format);
   if (!s) {
     // A ; in quotes is a word, not where a section ends.
-    s = (format.match(/(?:"[^"]*"|\\.|[^;"\\])+|(?<=;)(?=;|$)/g) || [format]).map(pieces);
+    s = (format.match(/(?:"[^"]*"|\\.|[^;"\\])+|(?<=;)(?=;|$)/g) || [format]).map((x) => {
+      const p: Section = pieces(x);
+      const m = /\[(<=|>=|<>|<|>|=)(-?[\d.]+)\]/.exec(x);
+      const [by, to] = [m?.[1], Number(m?.[2])];
+      if (by) Object.assign(p, { when: (n: number) => (by === "<" ? n < to : by === "<=" ? n <= to : by === ">" ? n > to : by === ">=" ? n >= to : by === "=" ? n === to : n !== to), below: by[0] === "<" && to <= 0 });
+      return p;
+    });
     if (cut.size > 500) cut.clear();
     cut.set(format, s);
   }
@@ -102,19 +115,52 @@ function rounded(n: number, places: number): string {
 const DAY = 86400e3;
 const EPOCH = Date.UTC(1899, 11, 30);
 export const serialOf = (ms: number): number => (ms - EPOCH) / DAY;
-export const msOf = (serial: number): number => Math.round((EPOCH + serial * DAY) / 1000) * 1000;
+export const msOf = (serial: number, exact = false): number => (exact ? Math.round(EPOCH + serial * DAY) : Math.round((EPOCH + serial * DAY) / 1000) * 1000);
 
 export function formatNumber(n: number, format: string | undefined, locale = "en-US"): string {
   if (!format || /^general$/i.test(format)) return plainNumber(n, locale);
   const all = sectionsOf(format);
-  const at = n < 0 && all[1]?.length ? 1 : n === 0 && all[2]?.length ? 2 : 0;
-  const p = all[at] || [];
-  if (isDated(p)) return formatDate(msOf(n), p, locale);
+  const told = all.some((s) => s.when);
+  const said = all.findIndex((s) => s.when?.(n));
+  const at = told ? (said >= 0 ? said : all.findLastIndex((s) => !s.when)) : n < 0 && all[1]?.length ? 1 : n === 0 && all[2]?.length ? 2 : 0;
+  // A number no section is for.
+  if (at < 0) return plainNumber(n, locale);
+  const p = all[at];
+  if (isDated(p)) {
+    const exact = p.some((x) => "date" in x && x.date[0] === ".");
+    // A negative length of time, -1:30.
+    return n < 0 && p.some((x) => "date" in x && x.date[0] === "[") ? `-${formatDate(msOf(-n, exact), p, locale)}` : formatDate(msOf(n, exact), p, locale);
+  }
   const percent = p.some((x) => "words" in x && x.words.includes("%"));
   // A negative section of its own says how a minus looks.
-  const a = Math.abs(n) * (percent ? 100 : 1);
-  const text = p.map((x) => ("digits" in x ? digitsOf(a, x.digits, locale) : "words" in x ? (x.words === "@" ? plainNumber(n, locale) : x.words) : "")).join("");
-  return n < 0 && at === 0 && /[1-9]/.test(text) ? `-${text}` : text;
+  const a = percent ? Number((Math.abs(n) * 100).toPrecision(15)) : Math.abs(n);
+  const runs = p.flatMap((x) => ("digits" in x && x.digits && !("over" in x) ? [x.digits] : []));
+  const split = runs.length > 1 && runs.every((r) => /^[#0?]+$/.test(r)) ? amongOf(a, runs) : null;
+  const text = p.map((x) => ("over" in x ? fractionOf(a, x) : "digits" in x ? (split ? split.shift() : digitsOf(a, x.digits, locale)) : "words" in x ? (x.words === "@" ? plainNumber(n, locale) : x.words) : "")).join("");
+  return n < 0 && (told ? !p.below : at === 0) && /[1-9]/.test(text) ? `-${text}` : text;
+}
+// The digits of a whole number among words, (555) 123-4567 in (000) 000-0000: the first run has all that are left over.
+function amongOf(n: number, runs: string[]): string[] {
+  let s = rounded(n, 0);
+  const out: string[] = [];
+  for (let i = runs.length - 1; i >= 0; i--) {
+    const mine = i ? s.slice(-runs[i].length) : s;
+    s = s.slice(0, s.length - mine.length);
+    out.unshift(mine.padStart(runs[i].replace(/[^0]/g, "").length, "0"));
+  }
+  return out;
+}
+// 3 1/4: the nearest, with as many digits under the line as there's room for.
+function fractionOf(n: number, f: { over: number; least?: number; whole?: boolean }): string {
+  const whole = f.whole === false ? 0 : Math.floor(n);
+  let best = [0, 1];
+  for (let d = f.least ?? f.over; d <= f.over; d++) {
+    const t = Math.round((n - whole) * d);
+    if (Math.abs(t / d - (n - whole)) < Math.abs(best[0] / best[1] - (n - whole)) - 1e-12 || (d === f.over && !f.least)) best = [t, d];
+  }
+  const [t, d] = best;
+  if (f.whole !== false && (!t || t === d)) return String(whole + (t ? 1 : 0));
+  return `${whole ? `${whole} ` : ""}${t}/${d}`;
 }
 
 /* ---------- dates ---------- */
@@ -138,6 +184,11 @@ function formatDate(ms: number, p: Piece[], locale: string): string {
       const t = x.date;
       const next = p.slice(i + 1).find((y) => "date" in y) as { date: string } | undefined;
       const H = twelve ? d.getUTCHours() % 12 || 12 : d.getUTCHours();
+      if (t[0] === ".") return `.${pad(d.getUTCMilliseconds(), 3).slice(0, t.length - 1)}`;
+      if (t[0] === "[") {
+        hours = t[1] === "h";
+        return pad(Math.floor((ms - EPOCH) / (t[1] === "h" ? 3600e3 : t[1] === "m" ? 60e3 : 1e3)), t.length - 2);
+      }
       if (t[0] === "h") {
         hours = true;
         return t.length > 1 ? pad(H) : String(H);
@@ -151,6 +202,7 @@ function formatDate(ms: number, p: Piece[], locale: string): string {
       if (t === "am/pm") return d.getUTCHours() < 12 ? "AM" : "PM";
       if (t === "yyyy") return pad(d.getUTCFullYear(), 4);
       if (t === "yy") return pad(d.getUTCFullYear() % 100);
+      if (t === "mmmmm") return names(ms, locale, { month: "narrow" });
       if (t === "mmmm") return names(ms, locale, { month: "long" });
       if (t === "mmm") return names(ms, locale, { month: "short" });
       if (t === "dddd") return names(ms, locale, { weekday: "long" });
@@ -167,10 +219,20 @@ export function msFrom(v: Value | null): number | null {
   const ms = s ? Date.parse(s) : Number.NaN;
   return Number.isNaN(ms) ? null : ms;
 }
+// Whether a format can say a date, a time or both: a time alone has no year.
+export function suits(v: Value, format: string | undefined): boolean {
+  if (!isDateFormat(format) || typeof v !== "object") return false;
+  return "time" in v ? !saysDay(format) : "date" in v ? saysDay(format) : true;
+}
+// Whether a format has a day, a month or a year in it. An m after an hour, or before a second, is minutes.
+export function saysDay(format: string | undefined): boolean {
+  const parts = format ? sectionsOf(format)[0].flatMap((x) => ("date" in x ? [x.date] : [])) : [];
+  return parts.some((x, i) => /^(y|d|mmm)/.test(x) || (x[0] === "m" && !/^\[?h/.test(parts[i - 1] || "") && !/^\[?s/.test(parts[i + 1] || "")));
+}
 function formatMoment(v: Value, format: string | undefined, locale: string): string {
   const ms = msFrom(v);
   if (ms == null) return plain(v);
-  if (isDateFormat(format)) return formatDate(ms, sectionsOf(format!)[0], locale);
+  if (suits(v, format)) return formatDate(ms, sectionsOf(format!)[0], locale);
   const o = v as { date?: string; time?: string };
   const secs = new Date(ms).getUTCSeconds() !== 0;
   if (o.time) return names(ms, locale, { timeStyle: secs ? "medium" : "short" });
@@ -181,10 +243,11 @@ function formatMoment(v: Value, format: string | undefined, locale: string): str
 
 export function shownIn(c: Cell | null | undefined, col: Pick<Column, "format" | "type"> | null | undefined, locale: string): string {
   const v = valueOf(c);
-  if (typeof v === "number") return formatNumber(v, col?.format, locale);
+  const format = (isFormula(c) && c.format) || col?.format;
+  if (typeof v === "number") return formatNumber(v, format, locale);
   if (v && typeof v === "object" && !Array.isArray(v)) {
     if ("number" in v) return v.shown;
-    if ("date" in v || "time" in v || "dateTime" in v) return formatMoment(v, col?.format, locale);
+    if ("date" in v || "time" in v || "dateTime" in v) return formatMoment(v, format, locale);
   }
   return plain(v);
 }
@@ -192,6 +255,8 @@ export function shownIn(c: Cell | null | undefined, col: Pick<Column, "format" |
 // The format that shows `n` as `s`, guessed from the two ("$1,200.00" of 1200 is $#,##0.00), or null when nothing this
 // makes does: so numbers brought in from elsewhere keep their look, and one typed beside them gets it.
 export function formatFrom(n: number, s: string, locale: string): string | null {
+  const sci = /^-?\d(?:\D(\d+))?E[+-](\d+)$/.exec(s.trim());
+  if (sci) return ((f) => (formatNumber(n, f, locale) === s.trim() ? f : null))(`0${sci[1] ? `.${"0".repeat(sci[1].length)}` : ""}E+${"0".repeat(sci[2].length)}`);
   const { point, group } = marksOf(locale);
   const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const m = new RegExp(`^(\\D*?)(\\d[\\d${esc(group)}]*)(?:${esc(point)}(\\d+))?(\\D*)$`).exec(s.trim());

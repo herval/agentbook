@@ -122,8 +122,10 @@ export class Calc {
     this.#b = new engine({ maxEvalTimeMs: LIMIT_MS, cycleDetection: "runtime", enableChangelog: false });
     register(this.#b, engine.patterns, book.shape.timeZone);
     for (const t of book.shape.tabs) {
-      this.#names.set(t.id, t.name);
-      this.#b.addSheet(t.name);
+      // A workbook of the engine's starts with a "Sheet1", which can't be taken out: a tab of that name, in any letters, is it.
+      const name = /^sheet1$/i.test(t.name) ? "Sheet1" : t.name;
+      this.#names.set(t.id, name);
+      this.#b.addSheet(name);
     }
   }
   free(): void {
@@ -184,7 +186,7 @@ export class Calc {
       const t = book.shape.tabs.find((z) => z.id === tab)!;
       const cell = rowsIn(book, tab)[+y].cells[t.columns[+x].id] as Formula;
       const lacks = this.#lacks(cell);
-      if (!!cell.kept !== lacks) out.set(k, { tab, y: +y, x: +x, cell: lacks ? { ...cell, kept: true } : { formula: cell.formula, value: cell.value } });
+      if (!!cell.kept !== lacks) out.set(k, { tab, y: +y, x: +x, cell: lacks ? { ...cell, kept: true } : came(cell, cell.value) });
     }
     return [...out.values()];
   }
@@ -270,7 +272,7 @@ export class Calc {
         for (const [fy, fx] of now) this.#look(book, tab, fy, fx, out);
       } else this.#fills.delete(k);
       for (const [fy, fx] of was) this.#look(book, tab, fy, fx, out);
-      if (had.kept || JSON.stringify(value) !== JSON.stringify(had.value ?? null)) out.set(k, { tab, y, x, cell: { formula: had.formula, value } });
+      if (had.kept || JSON.stringify(value) !== JSON.stringify(had.value ?? null)) out.set(k, { tab, y, x, cell: came(had, value) });
       return;
     }
     if (cell.spill?.role === "member") {
@@ -323,5 +325,7 @@ export class Calc {
     return s ? s.slice(0, TEXT_MAX) : null;
   }
 }
+// A formula with what it comes to.
+const came = (f: Formula, value: Value | null): Formula => ({ formula: f.formula, value, ...(f.format ? { format: f.format } : {}) });
 // Whether any of a workbook's cells is a formula.
 export const hasFormulas = (book: Book): boolean => book.shape.tabs.some((t) => rowsIn(book, t.id).some((r) => Object.values(r.cells).some((c) => isFormula(c))));

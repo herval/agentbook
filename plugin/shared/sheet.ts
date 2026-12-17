@@ -22,6 +22,7 @@ export const SHEET_ROWS = "rows.json";
 // A contact's copy has the rows as their last version kept them, in a file of this name (server/publish.ts).
 export const SHEET_KEPT = "rows.json.gz";
 export const SHAPE = "sheet/shape";
+export const SHEET_FILE = /\.(xlsx|xlsm|csv|tsv)$/i; // what becomes one (./sheet-import.ts)
 export const TABS_MAX = 200;
 export const COLUMNS_MAX = 702; // to ZZ
 export const OPTIONS_MAX = 100;
@@ -68,6 +69,8 @@ export type Value = number | boolean | string | { number: number; shown: string 
 export interface Formula {
   formula: string;
   value: Value | null;
+  // How its value is shown, where that isn't how its column shows one: a share among amounts.
+  format?: string;
   // Its value is the one it came with: agentbook's calculator lacks something it uses (server/sheet-calc.ts).
   kept?: true;
 }
@@ -80,6 +83,8 @@ export interface SheetRow {
 }
 export const isFormula = (c: unknown): c is Formula => isObj(c) && typeof c.formula === "string";
 export const isSpill = (c: unknown): c is { spill: string; value: Value } => isObj(c) && typeof c.spill === "string";
+// A formula where `was` one is shown as that was.
+export const inPlaceOf = (c: Cell | null, was: Cell | null | undefined): Cell | null => (c && isFormula(c) && !c.format && isFormula(was) && was.format ? { ...c, format: was.format } : c);
 // What a cell comes to.
 export const valueOf = (c: Cell | null | undefined): Value | null => (c == null ? null : isFormula(c) || isSpill(c) ? c.value : c);
 
@@ -285,7 +290,11 @@ export function cellProblem(c: unknown): string | null {
   if (typeof c === "string") return !c ? "an empty text: leave the cell out" : c.length > TEXT_MAX ? `a text of over ${TEXT_MAX} characters` : null;
   if (Array.isArray(c)) return c.length && c.length <= 40 && c.every(isPerson) ? null : "a list that isn't of people ({ user, name })";
   if (!isObj(c)) return "nothing a cell can hold";
-  if (isFormula(c)) return c.formula.length > 8192 || !c.formula.startsWith("=") ? "a formula that doesn't start with =, or is over 8,192 characters" : c.value == null ? null : cellProblem(c.value);
+  if (isFormula(c)) {
+    if (c.formula.length > 8192 || !c.formula.startsWith("=")) return "a formula that doesn't start with =, or is over 8,192 characters";
+    if (c.format != null && (typeof c.format !== "string" || !c.format || c.format.length > 100)) return "a formula whose format isn't a pattern of 100 characters at most";
+    return c.value == null ? null : cellProblem(c.value);
+  }
   if (isSpill(c)) return cellProblem(c.value);
   if ("number" in c) return typeof c.number === "number" && Number.isFinite(c.number) && typeof c.shown === "string" ? null : 'a number that isn\'t { "number": 0.5, "shown": "50%" }';
   if ("markdown" in c) return typeof c.markdown === "string" && c.markdown && c.markdown.length <= TEXT_MAX ? null : "a markdown that isn't text";

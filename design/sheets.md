@@ -1,6 +1,6 @@
 # A Sheet type
 
-Status: being built, in the order at the end: steps 1 to 5 are. Planned December 16, 2026. It replaces the line for sheets in section 6 of design/artifact-primitives.md, which planned a sheet as "the doc's table, plus formulas". This plans it as a type of its own, kept as app rows, with formulas calculated by Formualizer on the server from the first editing step. "Today" below was read in the code at f632772. The engines were measured on December 16, on this Mac, in Node 22.
+Status: built, in the order at the end, but for what "Not built" lists. Planned December 16, 2026. It replaces the line for sheets in section 6 of design/artifact-primitives.md, which planned a sheet as "the doc's table, plus formulas". This plans it as a type of its own, kept as app rows, with formulas calculated by Formualizer on the server from the first editing step. "Today" below was read in the code at f632772. The engines were measured on December 16, on this Mac, in Node 22.
 
 ## What real sheets hold
 
@@ -168,9 +168,9 @@ Charts, pivot tables, conditional formats, merged cells and protections are name
 
 **From ChatGPT.** Its sheets are "coming soon" (plugin/shared/chatgpt.ts:25). Nothing to bring yet.
 
-**From a file.** A `.csv` or `.xlsx` dropped on Artifacts becomes a Sheet. Formualizer reads `.xlsx`, formulas and all (`Workbook.fromXlsxBytes`), so there's no reader to write.
+**From a file.** A `.csv` or `.xlsx` dropped on Artifacts becomes a Sheet. Formualizer reads `.xlsx`, formulas and all (`Workbook.fromXlsxBytes`), but drops the number formats, widths, dropdowns, frozen rows and headers, so the reader is ours (plugin/shared/xlsx-in.ts). It runs where the file is, in the browser or beside the agent, as the one for `.pptx` does. Of 364 Excel files from Apache POI's tests, 344 came in and 20 were refused with a reason; 30,067 of their 30,753 formulas came to the value Excel had saved.
 
-**Out.** Each tab downloads as CSV. Formualizer doesn't write a new `.xlsx`, so the workbook's `.xlsx` is written by us, its cells with their formulas and values, in the way plugin/shared/pptx.ts reads a deck.
+**Out.** Each tab downloads as CSV. Formualizer doesn't write a new `.xlsx`, so the workbook's `.xlsx` is written by us (server/sheet-xlsx.ts), its cells with their formulas and values. Read back, 467,350 of 467,495 cells of those files were the same. There's no Excel on this Mac: what's written was checked against the format's schema and opened with openpyxl.
 
 ## Order
 
@@ -182,6 +182,14 @@ Charts, pivot tables, conditional formats, merged cells and protections are name
 6. CSV and `.xlsx`, in and out.
 
 Step 4 is the largest. Steps 1 and 2 help every artifact, and are worth doing on their own.
+
+## Not built
+
+- The three more every app would use, under "What app rows need first".
+- Comments on one cell. A Sheet has the comments every artifact has.
+- The phone's own date picker for a date cell.
+- QUERY, MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and some functions for bonds: 39 of the 512 asked for. A formula with one keeps the value it came with.
+- Merged cells, conditional formats, charts and pivot tables, which an import says it left.
 
 ## To decide
 

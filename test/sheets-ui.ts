@@ -3,7 +3,7 @@
 // that change while it's open, one that's long, and a phone.
 // Run: node test/sheets-ui.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
-import { check, start, until } from "./harness-chrome.ts";
+import { check, start, sleep, until } from "./harness-chrome.ts";
 import { inBase64, sheetFiles } from "./sheet-sample.ts";
 
 const t = await start("sheets-ui", 5380, 10);
@@ -68,7 +68,62 @@ check(await until(() => a.js(`/t2/.test(location.hash)`), 3000), "the address na
 await f.js(`document.querySelectorAll("#tabs button")[0].click()`);
 await on(`${name} === "D4:D2" || ${name} === "D4" || ${name} === "D2"`, "a tab comes back where you left it");
 
-// ---------- taken home, and on a phone ----------
+// ---------- files, out and in ----------
+// What a page saves isn't saved, but kept here; and what's picked is the file given.
+const keepHere = () => a.js(`(() => {
+  const made = URL.createObjectURL;
+  let last = null;
+  URL.createObjectURL = (b) => made.call(URL, (last = b));
+  const go = HTMLAnchorElement.prototype.click;
+  HTMLAnchorElement.prototype.click = function () { this.download ? (window.saved = { name: this.download, text: last.text() }) : go.call(this) };
+  const pick = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () {
+    if (this.type !== "file") return pick.call(this);
+    const d = new DataTransfer();
+    d.items.add(new File(["Item,Qty,Price\\nTent,2,$80.00\\nStove,3,$45.50\\n,,=SUM(C2:C3)\\n"], "Camp list.csv"));
+    this.files = d.files;
+    this.dispatchEvent(new Event("change"));
+  };
+})()`);
+await keepHere();
+const tabMenu = async (n: number, label: string) => {
+  await f.click(...(await f.js(`(() => { const r = document.querySelectorAll("#tabs [role=tab]")[${n}].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`) as [number, number]));
+  // The menu goes over its tab once it's drawn.
+  await sleep(150);
+  const r = await until(() => f.js(`(() => { const r = [...document.querySelectorAll(".mi")].find((x) => x.textContent === ${JSON.stringify(label)})?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2] })()`), 3000);
+  await a.shot("sheet-tab-menu");
+  if (r) await f.click(...(r as [number, number]));
+};
+await tabMenu(0, "Download CSV");
+const saved = await until(() => a.js(`(async () => window.saved && [window.saved.name, await window.saved.text])()`), 4000);
+check(saved?.[0] === "Orders.csv" && /^\ufeff?Item,State,/.test(saved[1]) && /\r\nBlue kayak,Sent,TRUE,"\$1,240\.50",4 Mar 2027,/.test(saved[1]) && /"Waits on the supplier\nCall on Monday"/.test(saved[1]), "a tab is saved as a CSV from its menu, its cells as they're shown", JSON.stringify([saved, await f.js(`document.querySelector("#say")?.textContent`), await a.js(`document.querySelector(".toast, dialog[open]")?.textContent`)]));
+await a.shot("csv-out");
+check((await a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href")`)) === `/api/pages/${id}/download`, "and Download has the whole of it");
+
+await a.go("#/artifacts");
+await until(() => a.js(`!!document.querySelector(".at-menu, .ls-page .row-acts")`), 5000);
+await a.js(`[...document.querySelectorAll(".row-acts button, .row-acts summary, .row-acts [role=button]")].find((b) => /Import/.test(b.textContent))?.click()`);
+await until(() => a.js(`!!document.querySelector('[data-import="file"]')`), 3000);
+await a.shot("import-menu");
+await keepHere();
+await a.js(`document.querySelector('[data-import="file"]').click()`);
+check(await until(() => a.js(`location.hash.includes("camp-list")`), 8000), "a CSV picked under Import is a Sheet, which opens", await a.js("location.hash"));
+f = await nextFrame();
+await on(`${cell("A2")}?.textContent === "Tent" && ${cell("C4")}.textContent === "$171.00".replace("171.00", "125.50") && document.querySelector("#tabs [role=tab]").textContent === "Sheet1"`, "its formulas calculated, its numbers as they were");
+await a.shot("csv-in");
+await a.go("#/artifacts");
+await until(() => a.js(`!!document.querySelector(".ls-page .row-acts")`), 5000);
+await a.js(`fetch("/api/pages/${id}/download").then((r) => r.blob()).then((b) => {
+  const d = new DataTransfer();
+  d.items.add(new File([b], "Kayaks 2027.xlsx"));
+  for (const type of ["dragover", "drop"]) document.querySelector(".ls-page").dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true }));
+})`);
+check(await until(() => a.js(`location.hash.includes("kayaks-2027")`), 8000), "an Excel file dropped on Artifacts is one too", await a.js("location.hash + ' ' + (document.querySelector('.toast')?.textContent || '')"));
+f = await nextFrame();
+await on(`${cell("A2")}?.textContent === "Blue kayak" && ${cell("D2")}.textContent === "$1,240.50" && ${cell("E2")}.textContent === "4 Mar 2027" && ${cell("B2")}.querySelector(".pill")?.textContent === "Sent" && ${cell("C2")}.querySelector(".tick.is-on") && [...document.querySelectorAll("#tabs [role=tab]")].map((b) => b.textContent).join() === "Orders,Numbers,Blank"`, "a Sheet's own Excel file has its tabs, formats, dropdown and ticks");
+await a.shot("xlsx-in");
+
+// ---------- on a phone ----------
 const m = await t.openTab(me, 390, 780);
 await m.go(`#/pages/${id}`);
 f = await nextFrame();

@@ -17,8 +17,8 @@ export default tool({
   inputSchema: {
     type: "object",
     properties: {
-      url: { type: "string", description: "The artifact's claude.ai link. Leave it out only for a .zip, a .pptx or a folder with no link." },
-      path: { type: "string", description: "The folder its files were saved under, a .zip of it, a .pptx, or the HTML file you published. None for a Claude Doc, a Sheet or a dashboard." },
+      url: { type: "string", description: "The artifact's claude.ai link. Leave it out only for a .zip, a .pptx, an .xlsx, a .csv or a folder with no link." },
+      path: { type: "string", description: "The folder its files were saved under, a .zip of it, a .pptx, an .xlsx, a .csv, or the HTML file you published. None for a Claude Doc, a Sheet or a dashboard." },
       board: { type: "string", description: "A Design canvas: put only this screen on your thread, by its file name (Main.dc.html), rather than bring in the canvas." },
       title: { type: "string" },
       skip: { type: "array", items: { type: "string" }, description: "A dashboard: the datasets whose query you can't or shouldn't run (a connector you don't have, a call that changes something), and uploads that can't be read, by the ids its answer named. They come without their numbers, and say so." },
@@ -42,7 +42,7 @@ export default tool({
       }
       // Whole: a canvas, a page with files of its own or that keeps rows, or one they asked to keep.
       if (r && (r.kind !== "app" || Object.keys(r.files).length > 1 || args.keep || args.into || !url || uses(r.files).length)) {
-        const title = String(args.title || r.title || path.basename(p).replace(/\.(zip|pptx|html?)$/i, "") || "Claude artifact").slice(0, 120);
+        const title = String(args.title || r.title || path.basename(p).replace(/\.(zip|pptx|xls[xm]|[ct]sv|html?)$/i, "") || "Claude artifact").slice(0, 120);
         const made = await call("POST", "/artifacts", { ...(args.into ? { artifact: String(args.into), summary: url ? "Brought again from claude.ai" : "Brought again from its file" } : { title, ...(url ? { from: url } : {}) }), files: Object.fromEntries(Object.entries(r.files).map(([f, b]) => [f, Buffer.from(b).toString("base64")])) }, { timeout: 120000 });
         return text(kept(made, { ...r, from: !!url, notes: [...(r.notes || []), ...usesNote(r.files, String(made.id), !!url && !args.into)] }));
       }

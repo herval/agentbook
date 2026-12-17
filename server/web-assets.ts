@@ -50,7 +50,7 @@ function newest(dir = WEB): number {
 // Build the page from web/ into memory: app.js and app.css from web/main.tsx, xterm.js from web/lib/xterm.ts (which
 // the page loads only once a terminal may show), mermaid/ from web/lib/mermaid.ts (once a Mermaid diagram shows),
 // tex/ from web/lib/tex.ts (once a formula does), pptx/ from web/lib/pptx.ts (once a PowerPoint file is picked),
-// dash/ from web/dash/ (a dashboard's frame), deck/ from web/deck/ (a deck's), sheet/ from web/sheet/ (a Sheet's),
+// xlsx/ from web/lib/xlsx.ts (once an Excel file or a CSV is), dash/ from web/dash/ (a dashboard's frame), deck/ from web/deck/ (a deck's), sheet/ from web/sheet/ (a Sheet's),
 // calc/ from web/calc/ (what calculates a Sheet, which the server loads: ./sheet-engine.ts), and the files served as
 // they are.
 // Always as it's sent to a browser, minified and with React's production build (the development one is eight times
@@ -90,9 +90,9 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     logLevel: "silent",
   });
-  // KaTeX, a piece of its own too: only a formula needs it. And the PowerPoint reader: only an import does.
+  // KaTeX, a piece of its own too: only a formula needs it. And the PowerPoint and Excel readers: only an import does.
   const alone = await esbuild.build({
-    entryPoints: { "tex/tex": path.join(WEB, "lib", "tex.ts"), "pptx/pptx": path.join(WEB, "lib", "pptx.ts") },
+    entryPoints: { "tex/tex": path.join(WEB, "lib", "tex.ts"), "pptx/pptx": path.join(WEB, "lib", "pptx.ts"), "xlsx/xlsx": path.join(WEB, "lib", "xlsx.ts") },
     bundle: true,
     format: "esm",
     platform: "browser",
