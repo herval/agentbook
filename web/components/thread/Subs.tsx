@@ -1,14 +1,15 @@
 // A thread's subthreads on the page (lib/subs.ts has what they are): those it has now (useSubs), Stop and Bring back, the
-// line under what you sent on the side while it starts (SideMark), and the side column's list (SubsCard). Each opens in a
-// tab over its thread's conversation (SubTabs.tsx, SubPane.tsx) where that's on screen, else on its page: a thread of its
-// own on its own, a subagent, a command or a process on one under its parent (SubPage).
+// line under what you sent on the side while it starts (SideMark), and the side column's list (SubsCard). A thread of its
+// own opens in a tab over its thread's conversation (SubTabs.tsx, SubPane.tsx), a background task in that conversation
+// (BgTasks.tsx), where that's on screen; else on its page: a thread of its own on its own, a subagent, a command or a
+// process on one under its parent (SubPage).
 import { useMemo, useState } from "react";
 import { threadLabelled, threadName, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { agentOf, threadRow, useApp, type AppState } from "../../lib/store.ts";
 import { useShallow } from "zustand/react/shallow";
-import { SUB_KINDS, fullName, hrefOf, listOrder, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
+import { SUB_KINDS, fullName, hrefOf, inBackground, listOrder, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
 import { guestsOn } from "../post/PostHead.tsx";
 import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
@@ -21,6 +22,7 @@ import { Since } from "../Time.tsx";
 import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
 import { sideOk, untrustedIn } from "./Bubble.tsx";
 import { sayToThread } from "./send.ts";
+import { openInConvo } from "./BgTasks.tsx";
 import { openInTab } from "./SubTabs.tsx";
 import type { ThreadX } from "./types.ts";
 
@@ -141,6 +143,7 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
   const line = subLine(x);
   const kind = SUB_KINDS[x.kind];
   const href = x.can.open ? hrefOf(parent.id, x) : null;
+  const here = () => (inBackground(x) ? openInConvo(parent.id, x) : openInTab(parent.id, x.id));
   const head = (
     <>
       <span className={`rt-dot rt-dot--${dotOf(x)}`} />
@@ -156,7 +159,7 @@ export function SubRow({ parent, x }: { parent: Thread; x: Sub }) {
   return (
     <li className={`sr${runs(x) ? " is-on" : " is-ended"}`} data-sub={x.id}>
       {href ? (
-        <a className="sr-btn" href={href} onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && openInTab(parent.id, x.id) && e.preventDefault()}>
+        <a className="sr-btn" href={href} onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && here() && e.preventDefault()}>
           {head}
         </a>
       ) : (
@@ -210,21 +213,28 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
   );
 }
 
-// The side column's list: those that are over, which have no tab. On a subthread's own page (`all`), every one, running
-// first.
+// The side column's lists: those that are over, which are only a line in the conversation, its subthreads and its
+// background tasks apart. On a background task's own page (`all`), every one, running first.
 export function SubsCard({ s, all = false }: { s: Thread; all?: boolean }) {
   const list = listOrder(useSubs(s)).filter((x) => all || !!settledAt(x));
-  if (!list.length) return null;
+  const card = (what: string, rows: Sub[]) =>
+    rows.length > 0 && (
+      <section className="card rail-card" data-subs-card={what} style={hueVars(s.agent)}>
+        <h3 className="rail-h">
+          {all ? "" : "Ended "}
+          {all ? what[0].toUpperCase() + what.slice(1) : what} <span className="n">{rows.length}</span>
+        </h3>
+        <ul className="subs-rail">
+          {rows.map((x) => (
+            <SubRow key={x.id} parent={s} x={x} />
+          ))}
+        </ul>
+      </section>
+    );
   return (
-    <section className="card rail-card" data-subs-card style={hueVars(s.agent)}>
-      <h3 className="rail-h">
-        {all ? "Subthreads" : "Ended subthreads"} <span className="n">{list.length}</span>
-      </h3>
-      <ul className="subs-rail">
-        {list.map((x) => (
-          <SubRow key={x.id} parent={s} x={x} />
-        ))}
-      </ul>
-    </section>
+    <>
+      {card("subthreads", list.filter((x) => !inBackground(x)))}
+      {card("background tasks", list.filter(inBackground))}
+    </>
   );
 }

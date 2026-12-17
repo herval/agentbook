@@ -31,6 +31,7 @@ import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { foldPics, knownFiles } from "./thread/msg-pics.ts";
+import { BgTasks } from "./thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "./thread/SubPane.tsx";
 import { useSubs } from "./thread/Subs.tsx";
 import { SubTabs, useSubTabs } from "./thread/SubTabs.tsx";
@@ -101,7 +102,7 @@ function HiddenHit({ s }: { s: Thread }) {
 
 // A thread's card: its head, title and what it's about, what it's done (plan, updates, pull requests, to-dos,
 // attachments, files, its turn's summary and buttons), and its latest messages, with their pictures and a question
-// still open among them, what it's doing now, and the box to write to it. Under its title, over all of that, a tab for each
+// still open among them, what it's doing now, its background tasks, and the box to write to it. Under its title, over all of that, a tab for each
 // subthread that runs, needs you or had a message lately (onCard), which shows that one's instead, with the buttons that
 // one has, as on its page; one that needs you is open.
 export function ThreadCard({ thread: s }: { thread: Thread }) {
@@ -202,6 +203,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
             )}
             <WaitTray s={s} list={s.waiting} compact />
             <QueueTray s={s} queue={s.queue} compact />
+            <BgTasks s={s} />
             <ReplyBox s={s} name={tabs.tabs.length ? s.label : undefined} />
           </div>
         </>

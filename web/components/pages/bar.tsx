@@ -28,6 +28,7 @@ import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
+import { BgTasks } from "../thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../thread/SubPane.tsx";
 import { useSubs } from "../thread/Subs.tsx";
 import { SubLines, SubTabs, leaveTabs, useSubTabs } from "../thread/SubTabs.tsx";
@@ -501,6 +502,12 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
   const tabs = useSubTabs(s as unknown as Thread, subs);
   const x = tabs.x;
   useEffect(() => () => leaveTabs(s.id), [s.id]);
+  // Another tab opens at its end, where its latest is and its box is under it.
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = body.current?.closest("[data-bar-body]");
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [x?.id]);
   const qs = (questions || []).filter((q) => q.post === s.id);
   const history = detail?.history || [];
   const convo: { at: string; key: string; node: ReactNode }[] = [
@@ -561,7 +568,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
         <SubTabs s={s as unknown as Thread} on={tabs} />
       </Keyed>
       <Keyed k="body" data-bar-body="">
-        <div className="bar-body" style={hueVars(s.agent)}>
+        <div className="bar-body" style={hueVars(s.agent)} ref={body}>
           {x ? (
             <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>
               <SubHead parent={s as unknown as Thread} x={x} />
@@ -604,6 +611,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
                   </>
                 ) : null}
                 {now}
+                <BgTasks s={s as unknown as Thread} />
               </div>
             </>
           )}
