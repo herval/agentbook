@@ -68,7 +68,7 @@ export type Value = number | boolean | string | { number: number; shown: string 
 export interface Formula {
   formula: string;
   value: Value | null;
-  // Its value is the one it came with: agentbook's calculator lacks something it uses (./sheet-calc.ts).
+  // Its value is the one it came with: agentbook's calculator lacks something it uses (server/sheet-calc.ts).
   kept?: true;
 }
 export type Cell = Value | Formula | { spill: string; value: Value }; // `spill`: the cell whose formula fills this one
@@ -222,7 +222,7 @@ export function columnFrom(v: unknown, where: string): Column | { error: string 
   return out;
 }
 export const nameProblem = (name: string, others: string[]): string | null =>
-  !name || name.length > 100 ? "A tab's name has 1 to 100 characters." : /[[\]*?:\\/]/.test(name) ? `A tab's name can't have any of [ ] * ? : \\ / in it.` : others.some((x) => x.toLowerCase() === name.toLowerCase()) ? `There's a tab called "${name}" already.` : null;
+  !name || name.length > 100 ? "A tab's name has 1 to 100 characters." : /[[\]*?:\\/]/.test(name) ? "A tab's name can't have [ ] * ? : \\ or /." : others.some((x) => x.toLowerCase() === name.toLowerCase()) ? `There's a tab called "${name}" already.` : null;
 // What a sheet.json says, checked; or what's wrong with it.
 export function shapeFrom(v: unknown): Shape | { error: string } {
   if (!isObj(v) || !Array.isArray(v.tabs)) return { error: `${SHEET_JSON} is an object: { "tabs": [{ "id": "t1", "name": "Tasks", "columns": [{ "id": "a" }] }] }.` };
@@ -268,6 +268,9 @@ export function sheetProblem(text: string, paths: string[]): string | null {
   const other = paths.find((p) => p !== SHEET_JSON && p !== SHEET_ROWS && p !== "index.html");
   return other ? `A Sheet's files are ${SHEET_JSON} and ${SHEET_ROWS}, not ${other}.` : null;
 }
+// A Sheet with nothing in it yet: a tab, with columns to type in.
+export const blankTab = (id: string, name: string): Tab => ({ id, name, columns: Array.from({ length: 26 }, (_, i) => ({ id: letters(i).toLowerCase() })) });
+export const blankShape = (locale: string, timeZone?: string): Shape => ({ locale, ...(timeZone ? { timeZone } : {}), tabs: [blankTab("t1", "Sheet1")] });
 export const shapeText = (s: Shape): string => `${JSON.stringify(s, null, 2)}\n`;
 
 /* ---------- its cells ---------- */

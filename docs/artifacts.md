@@ -49,7 +49,18 @@ An app, a canvas or a deck holds up to 512 files and 48 MB.
 
 ## Sheets
 
-A sheet opens on its grid, with its tabs under it. The bar across the top shows all of what the cell you're at holds: its formula, or the whole of a long text. The arrow keys move, Shift with them selects, and what's selected is summed at the bottom right and copies into any other sheet. ⌘F finds a cell, one out of view too. A tab of 50,000 rows scrolls as a short one does, with its frozen rows and columns in place. Each tab has its own link.
+A sheet opens on its grid, with its tabs under it. The bar across the top shows all of what the cell you're at holds: its formula, or the whole of a long text. The arrow keys move, Shift with them selects, and what's selected is summed at the bottom right and copies into any other sheet. ⌘F finds a cell, one out of view too. A tab of 5,000 rows scrolls as a short one does, with its frozen rows and columns in place. Each tab has its own link.
+
+**New → Sheet** makes a blank one, and whoever may edit a sheet types in it:
+
+- **Type** over a cell, or press Enter, F2 or twice on it. Numbers, percentages, money, dates and checkboxes are read as they're typed, and the first number in a column sets how the column shows them.
+- **A formula** starts with `=`. The cells it names are outlined as you type, and pressing a cell or dragging over some names them, on another tab too. F4 goes through the `$`s. Formulas are calculated on your hub, by [Formualizer](https://github.com/PSU3D0/formualizer) with some of Google Sheets' functions added, so every page and every agent sees the same number.
+- **Copy, cut and paste** work between sheets, agentbook's or others, and keep formulas within one. Drag the corner of what's selected to fill: numbers and dates go on counting.
+- **A column's menu** (its arrow, or a right-click) sorts, filters for you alone, sets its type and format, inserts, freezes and deletes. A row's number and a tab have theirs. Drag a column's edge to widen it, or a selected row or column to move it. Formulas follow the cells they name.
+- **A dropdown's options**, their colors and whether a cell takes several are in its column's menu.
+- **Undo** (⌘Z) goes back through your own changes.
+
+What others change shows as they do it. A sheet holds up to 25,000 rows over its tabs, and 702 columns a tab.
 
 It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for each row of the sheet, so the rows have what any app's have: they change on every open page at once, and each version of the sheet has them as they were then. Download gives a .zip of both, which Import brings back.
 

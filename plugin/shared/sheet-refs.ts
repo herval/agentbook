@@ -1,0 +1,293 @@
+// The cells a formula names. People and agents write addresses, =SUM(B2:B9); a Sheet keeps the ids of the columns and
+// rows those were, =SUM(«b.r2:b.r9»), so inserting a row, or moving one, rewrites no formula: the addresses are worked
+// out again from where everything is. (./sheet.ts has the rest of the format.)
+//
+//   «b.r2»   one cell          «$b.$r2»   with its $s          «t2!b.r2»   on another tab
+//   «b.r2:b.r9»   a range      «b:b»   whole columns           «.r2:.r9»   whole rows     «b.r2:b»   from r2 down
+//   «b.#40»   row 40, a blank one past the last (columns the same): there's no id to keep yet
+//   ««   the sign itself, in a text
+//
+// No Node and no DOM here: the page and the server both read formulas.
+
+import { COLUMNS_MAX, columnAt, letters } from "./sheet.ts";
+import type { Area, Shape, SheetRow } from "./sheet.ts";
+
+// One corner of what's named: its column and row from 0, null for a whole row or column, and whether each has its $.
+export interface End {
+  col: number | null;
+  row: number | null;
+  colHeld: boolean;
+  rowHeld: boolean;
+}
+// What a formula names: a tab by its name (null: its own), a cell, or a range to `b`.
+export interface Ref {
+  tab: string | null;
+  a: End;
+  b: End | null;
+}
+export type Piece = string | Ref;
+// A workbook, as far as places go (./sheet-book.ts).
+export interface Places {
+  shape: Shape;
+  rows: Map<string, SheetRow[]>;
+}
+
+/* ---------- addresses ---------- */
+
+const TAB = String.raw`('(?:[^']|'')+'!|[\p{L}_][\p{L}\p{N}_.]*!)?`;
+const CELL = String.raw`(\$?)([A-Za-z]{1,3})(\$?)([1-9]\d{0,6})`;
+const REF = new RegExp(String.raw`${TAB}(?:${CELL}(?::(\$?)([A-Za-z]{1,3})(?:(\$?)([1-9]\d{0,6}))?)?|(\$?)([A-Za-z]{1,3}):(\$?)([A-Za-z]{1,3})|(\$?)([1-9]\d{0,6}):(\$?)([1-9]\d{0,6}))(?![\p{L}\p{N}_(.!$])`, "uy");
+const WORD = /[\p{L}\p{N}_.$]+/uy;
+const end = (colHeld: string, col: string | undefined, rowHeld: string, row: string | undefined): End => ({ col: col ? columnAt(col) : null, row: row ? Number(row) - 1 : null, colHeld: colHeld === "$", rowHeld: rowHeld === "$" });
+
+// A formula in its pieces: its text, and what it names. Words in quotation marks stay text. `at`: where each starts.
+export function piecesOf(formula: string): { piece: Piece; at: number; to: number }[] {
+  const out: { piece: Piece; at: number; to: number }[] = [];
+  let from = 0;
+  let i = 0;
+  const text = (to: number) => void (to > from && out.push({ piece: formula.slice(from, to), at: from, to }));
+  const past = (close: string) => {
+    for (i++; i < formula.length; i++)
+      if (formula[i] === close) {
+        if (formula[i + 1] !== close || close === "]") break;
+        i++;
+      }
+    i++;
+  };
+  while (i < formula.length) {
+    const c = formula[i];
+    if (c === '"') {
+      past('"');
+      continue;
+    }
+    if (c === "[") {
+      past("]");
+      continue;
+    }
+    REF.lastIndex = i;
+    const m = REF.exec(formula);
+    if (m) {
+      const tab = m[1] ? (m[1].startsWith("'") ? m[1].slice(1, -2).replace(/''/g, "'") : m[1].slice(0, -1)) : null;
+      const ref: Ref = m[3] ? { tab, a: end(m[2], m[3], m[4], m[5]), b: m[7] ? end(m[6], m[7], m[8] || "", m[9]) : null } : m[11] ? { tab, a: end(m[10], m[11], "", undefined), b: end(m[12], m[13], "", undefined) } : { tab, a: end("", undefined, m[14], m[15]), b: end("", undefined, m[16], m[17]) };
+      const cols = [ref.a.col, ref.b?.col].filter((x) => x != null);
+      if (cols.every((x) => x! < COLUMNS_MAX)) {
+        text(i);
+        from = i = i + m[0].length;
+        out.push({ piece: ref, at: m.index, to: i });
+        continue;
+      }
+    }
+    if (c === "'") {
+      past("'");
+      continue;
+    }
+    WORD.lastIndex = i;
+    i += WORD.exec(formula)?.[0].length || 1;
+  }
+  text(formula.length);
+  return out;
+}
+const quoted = (name: string): string => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(name) && !/^[A-Za-z]{1,3}\d+$/.test(name) && !/^(true|false|r|c|r\d*c\d*)$/i.test(name) ? name : `'${name.replace(/'/g, "''")}'`);
+const endSaid = (e: End): string => `${e.col == null ? "" : `${e.colHeld ? "$" : ""}${letters(e.col)}`}${e.row == null ? "" : `${e.rowHeld ? "$" : ""}${e.row + 1}`}`;
+export const refSaid = (r: Ref): string => `${r.tab == null ? "" : `${quoted(r.tab)}!`}${endSaid(r.a)}${r.b ? `:${endSaid(r.b)}` : ""}`;
+const LOST = "#REF!";
+
+/* ---------- ids ---------- */
+
+const indexes = new WeakMap<readonly SheetRow[], Map<string, number>>();
+// Where each row of a tab is, by its id.
+export function indexOf(rows: readonly SheetRow[]): Map<string, number> {
+  let m = indexes.get(rows);
+  if (!m) indexes.set(rows, (m = new Map(rows.map((r, i) => [r.id, i]))));
+  return m;
+}
+const tabId = (book: Places, name: string | null, own: string): string | null => (name == null ? own : (book.shape.tabs.find((t) => t.name.toLowerCase() === name.toLowerCase())?.id ?? null));
+
+// A formula as it's typed on a tab (`own`, by its id), as it's kept.
+export function kept(formula: string, own: string, book: Places): string {
+  if (!formula.startsWith("=")) return formula;
+  return piecesOf(formula)
+    .map(({ piece: p, at, to }) => {
+      if (typeof p === "string") return p.replace(/«/g, "««");
+      const id = tabId(book, p.tab, own);
+      // A tab there isn't: as it's written, which comes to #REF!.
+      if (id == null) return formula.slice(at, to).replace(/«/g, "««");
+      const tab = book.shape.tabs.find((t) => t.id === id)!;
+      const rows = book.rows.get(id) || [];
+      const e = (x: End) => `${x.col == null ? "" : `${x.colHeld ? "$" : ""}${tab.columns[x.col]?.id ?? `#${x.col + 1}`}`}${x.row == null ? "" : `.${x.rowHeld ? "$" : ""}${rows[x.row]?.id ?? `#${x.row + 1}`}`}`;
+      // Its corners the right way round, so what's between them is.
+      let { a, b } = p;
+      if (b && a.row != null && b.row != null && a.row > b.row) [a, b] = [{ ...a, row: b.row, rowHeld: b.rowHeld }, { ...b, row: a.row, rowHeld: a.rowHeld }];
+      if (b && a.col != null && b.col != null && a.col > b.col) [a, b] = [{ ...a, col: b.col, colHeld: b.colHeld }, { ...b, col: a.col, colHeld: a.colHeld }];
+      return `«${p.tab == null ? "" : `${id}!`}${e(a)}${b ? `:${e(b)}` : ""}»`;
+    })
+    .join("");
+}
+
+interface Kept {
+  tab: string | null;
+  a: { col: string; colHeld: boolean; row: string; rowHeld: boolean };
+  b: Kept["a"] | null;
+}
+const IDS = /««|«(?:([\w-]+)!)?(\$?)([\w#-]*)(?:\.(\$?)([\w#-]+))?(?::(\$?)([\w#-]*)(?:\.(\$?)([\w#-]+))?)?»/g;
+const idsIn = (m: RegExpExecArray | RegExpMatchArray): Kept => ({
+  tab: m[1] ?? null,
+  a: { col: m[3], colHeld: !!m[2], row: m[5] || "", rowHeld: !!m[4] },
+  b: m[0].includes(":") ? { col: m[7] || "", colHeld: !!m[6], row: m[9] || "", rowHeld: !!m[8] } : null,
+});
+const idsSaid = (k: Kept): string => {
+  const e = (x: Kept["a"]) => `${x.colHeld ? "$" : ""}${x.col}${x.row ? `.${x.rowHeld ? "$" : ""}${x.row}` : ""}`;
+  return `«${k.tab ? `${k.tab}!` : ""}${e(k.a)}${k.b ? `:${e(k.b)}` : ""}»`;
+};
+export const hasIds = (formula: string): boolean => formula.includes("«");
+
+// A kept formula with addresses, as things are in `book`: what's shown, and typed over. `open`: what a range with no end
+// (B2:B) is given for one, for an engine that has none.
+export function addressed(formula: string, own: string, book: Places, open?: number): string {
+  if (!hasIds(formula)) return formula;
+  return formula.replace(IDS, (...m) => {
+    if (m[0] === "««") return "«";
+    const k = idsIn(m as unknown as RegExpMatchArray);
+    const tab = book.shape.tabs.find((t) => t.id === (k.tab ?? own));
+    if (!tab) return LOST;
+    const at = indexOf(book.rows.get(tab.id) || []);
+    let lost = false;
+    const e = (x: Kept["a"]): End => {
+      const col = !x.col ? null : x.col.startsWith("#") ? Number(x.col.slice(1)) - 1 : tab.columns.findIndex((c) => c.id === x.col);
+      const row = !x.row ? null : x.row.startsWith("#") ? Number(x.row.slice(1)) - 1 : (at.get(x.row) ?? -1);
+      if (col === -1 || row === -1) lost = true;
+      return { col, row, colHeld: x.colHeld, rowHeld: x.rowHeld };
+    };
+    const a = e(k.a);
+    const b = k.b && e(k.b);
+    if (lost) return LOST;
+    if (open && b) {
+      if (a.col != null && a.row == null) a.row = 0;
+      if (b.col != null && b.row == null) b.row = open - 1;
+    }
+    return refSaid({ tab: k.tab == null ? null : tab.name, a, b });
+  });
+}
+
+// A formula whose rows, columns or tabs aren't all where they were: a range whose end was deleted, or was moved away
+// (`moved`, rows or columns by their ids), ends at what's left of it, and one with nothing left is #REF!. Null when
+// nothing changes.
+export function mended(formula: string, own: string, was: Places, now: Places, moved?: { tab: string; rows?: Set<string>; columns?: Set<string> }): string | null {
+  if (!hasIds(formula)) return null;
+  const out = formula.replace(IDS, (...m) => {
+    if (m[0] === "««") return m[0];
+    const k = idsIn(m as unknown as RegExpMatchArray);
+    const id = k.tab ?? own;
+    const tab = now.shape.tabs.find((t) => t.id === id);
+    const before = was.shape.tabs.find((t) => t.id === id);
+    if (!tab || !before) return LOST;
+    const rows = was.rows.get(id) || [];
+    const cols = before.columns;
+    const at = indexOf(rows);
+    const still = indexOf(now.rows.get(id) || []);
+    const hasRow = (r: string) => !r || r.startsWith("#") || still.has(r);
+    const hasCol = (c: string) => !c || c.startsWith("#") || tab.columns.some((x) => x.id === c);
+    const away = (r: string) => moved?.tab === id && !!moved.rows?.has(r);
+    const gone = (c: string) => !hasCol(c) || (moved?.tab === id && !!moved.columns?.has(c));
+    if (!k.b) return hasRow(k.a.row) && hasCol(k.a.col) ? m[0] : LOST;
+    const { a, b } = { a: { ...k.a }, b: { ...k.b } };
+    if (a.col && (gone(a.col) || gone(b.col)) && a.col !== b.col) {
+      const from = cols.findIndex((c) => c.id === a.col);
+      const to = b.col.startsWith("#") ? cols.length - 1 : cols.findIndex((c) => c.id === b.col);
+      const left = cols.slice(from, to + 1).filter((c) => !gone(c.id)).map((c) => c.id);
+      if (!left.length && b.col.startsWith("#")) left.push(`#${cols.length + 1}`);
+      if (!left.length && (!hasCol(a.col) || !hasCol(b.col))) return LOST;
+      if (left.length && gone(a.col)) a.col = left[0];
+      if (left.length && gone(b.col)) b.col = left.at(-1)!;
+    } else if (!hasCol(a.col) || !hasCol(b.col)) return LOST;
+    if (!hasRow(a.row) || !hasRow(b.row) || ((away(a.row) || away(b.row)) && a.row && b.row)) {
+      const from = a.row ? (at.get(a.row) ?? 0) : 0;
+      const to = !b.row || b.row.startsWith("#") ? rows.length - 1 : (at.get(b.row) ?? rows.length - 1);
+      let first = "";
+      let last = "";
+      for (let y = from; y <= to; y++) {
+        const r = rows[y].id;
+        if (!still.has(r) || away(r)) continue;
+        first ||= r;
+        last = r;
+      }
+      // Only blank ones past the last are left.
+      if (!first && b.row.startsWith("#")) first = `#${rows.length + 1}`;
+      // Moved whole: still the same rows.
+      const whole = !first && hasRow(a.row) && hasRow(b.row);
+      if (!first && !whole) return LOST;
+      if (!whole) {
+        if (!hasRow(a.row) || away(a.row)) a.row = first;
+        if (!hasRow(b.row) || away(b.row)) b.row = last || first;
+      }
+    }
+    return idsSaid({ tab: k.tab, a, b });
+  });
+  return out === formula ? null : out;
+}
+
+// A formula that names blank rows or columns past the last one, once `rows` and `columns` more are before them on `tab`
+// (fewer: below 0): they're where they were among the blank ones, and have an id where there's a row now.
+export function placed(formula: string, own: string, now: Places, tab: string, rows: number, columns: number): string {
+  if (!formula.includes("#")) return formula;
+  const t = now.shape.tabs.find((x) => x.id === tab);
+  const list = now.rows.get(tab) || [];
+  return formula.replace(IDS, (...m) => {
+    if (m[0] === "««") return m[0];
+    const k = idsIn(m as unknown as RegExpMatchArray);
+    if ((k.tab ?? own) !== tab || !t) return m[0];
+    const e = (x: Kept["a"]): Kept["a"] => {
+      const row = x.row.startsWith("#") ? Number(x.row.slice(1)) + rows : 0;
+      const col = x.col.startsWith("#") ? Number(x.col.slice(1)) + columns : 0;
+      return { ...x, ...(row ? { row: list[row - 1]?.id ?? `#${row}` } : {}), ...(col ? { col: t.columns[col - 1]?.id ?? `#${col}` } : {}) };
+    };
+    return idsSaid({ tab: k.tab, a: e(k.a), b: k.b && e(k.b) });
+  });
+}
+
+// Whether a formula has a range that ends at one of some rows or columns of a tab.
+export function endsAt(formula: string, own: string, tab: string, ids: Set<string>): boolean {
+  if (!formula.includes(":") || !hasIds(formula)) return false;
+  for (const m of formula.matchAll(IDS)) {
+    if (!m[0].includes(":") || (m[1] ?? own) !== tab) continue;
+    if ([m[3], m[5], m[7], m[9]].some((id) => id && ids.has(id))) return true;
+  }
+  return false;
+}
+
+/* ---------- a formula somewhere else ---------- */
+
+// A formula copied `down` rows and `right` columns from where it was typed: what has no $ moves with it.
+export function shifted(formula: string, down: number, right: number): string {
+  if (!formula.startsWith("=") || (!down && !right)) return formula;
+  return piecesOf(formula)
+    .map(({ piece: p }) => {
+      if (typeof p === "string") return p;
+      let lost = false;
+      const e = (x: End): End => {
+        const col = x.col == null || x.colHeld ? x.col : x.col + right;
+        const row = x.row == null || x.rowHeld ? x.row : x.row + down;
+        if ((col ?? 0) < 0 || (row ?? 0) < 0 || (col ?? 0) >= COLUMNS_MAX) lost = true;
+        return { ...x, col, row };
+      };
+      const r: Ref = { tab: p.tab, a: e(p.a), b: p.b && e(p.b) };
+      return lost ? LOST : refSaid(r);
+    })
+    .join("");
+}
+// What a formula names, for the page to outline: each with the part of its text that says so.
+export function refsIn(formula: string): { tab: string | null; area: Area; at: number; to: number }[] {
+  if (!formula.startsWith("=")) return [];
+  return piecesOf(formula).flatMap(({ piece: p, at, to }) => {
+    if (typeof p === "string") return [];
+    const b = p.b || p.a;
+    const rows = [p.a.row ?? 0, b.row ?? Number.MAX_SAFE_INTEGER];
+    const cols = [p.a.col ?? 0, b.col ?? Number.MAX_SAFE_INTEGER];
+    return [{ tab: p.tab, area: { top: Math.min(...rows), bottom: Math.max(...rows), left: Math.min(...cols), right: Math.max(...cols) }, at, to }];
+  });
+}
+// The functions it calls, in capitals.
+export function functionsIn(formula: string): string[] {
+  const text = piecesOf(formula).map(({ piece }) => (typeof piece === "string" ? piece.replace(/"(?:[^"]|"")*"/g, '""') : " ")).join("");
+  return [...new Set([...text.matchAll(/([\p{L}_][\p{L}\p{N}_.]*)\s*\(/gu)].map((m) => m[1].toUpperCase()))];
+}

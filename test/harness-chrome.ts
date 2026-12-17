@@ -91,7 +91,7 @@ export async function start(name: string, port: number, span = 30, more: (home: 
     } else if (m.method === "Target.detachedFromTarget") {
       // A frame that went (the click that reloads it, say) answers nothing more: what was asked of it ends here.
       for (const [id, w] of waiting) if (w.sid === m.params?.sessionId) waiting.delete(id), w.done({});
-    } else if (m.method === "Runtime.exceptionThrown") errors.push(m.params?.exceptionDetails?.exception?.description || m.params?.exceptionDetails?.text || "an error");
+    } else if (m.method === "Runtime.exceptionThrown") errors.push([m.params?.exceptionDetails?.exception?.description || m.params?.exceptionDetails?.text || "an error", ...(m.params?.exceptionDetails?.stackTrace?.callFrames || []).slice(0, 6).map((c: Json) => `  at ${c.functionName || "?"} ${c.lineNumber}:${c.columnNumber}`)].join("\n"));
   });
   // A page's frame that Chrome runs on its own (a sandboxed one), by its address: scripts run in it, and clicks. `not`:
   // the ids of ones it isn't (another tab's, or one a reload replaced).
@@ -103,10 +103,40 @@ export async function start(name: string, port: number, span = 30, more: (home: 
       const { result } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true }, sid);
       return result?.exceptionDetails ? `threw: ${result.exceptionDetails.exception?.description || result.exceptionDetails.text}` : result?.result?.value;
     };
-    const click = async (x: number, y: number) => {
-      for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) }, sid);
+    await send("Runtime.enable", {}, sid);
+    const mouse = (type: string, x: number, y: number, more: object = {}) => send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, ...more }, sid);
+    const click = async (x: number, y: number, more: object = {}) => {
+      await mouse("mouseMoved", x, y, { button: "none", buttons: 0 });
+      for (const type of ["mousePressed", "mouseReleased"]) await mouse(type, x, y, { clickCount: 1, ...more });
     };
-    return { js, click, id: t.targetId as string, url: t.url as string };
+    // A finger's tap.
+    const tap = async (x: number, y: number) => {
+      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }, sid);
+      await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }, sid);
+      await sleep(60);
+    };
+    // Held from one place to another, through some on the way.
+    const drag = async (x: number, y: number, tx: number, ty: number) => {
+      await mouse("mouseMoved", x, y, { button: "none", buttons: 0 });
+      await mouse("mousePressed", x, y, { clickCount: 1 });
+      for (let i = 1; i <= 6; i++) await mouse("mouseMoved", x + ((tx - x) * i) / 6, y + ((ty - y) * i) / 6);
+      await mouse("mouseReleased", tx, ty, { clickCount: 1 });
+      await sleep(60);
+    };
+    // Keys as they're pressed: each letter, or one by its name with Shift (8), Cmd (4) or another modifier's bit.
+    const type = async (text: string) => {
+      for (const c of text) {
+        await send("Input.dispatchKeyEvent", { type: "keyDown", key: c, text: c, unmodifiedText: c }, sid);
+        await send("Input.dispatchKeyEvent", { type: "keyUp", key: c }, sid);
+      }
+      await sleep(40);
+    };
+    const key = async (k: string, modifiers = 0) => {
+      await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: k, code: k, windowsVirtualKeyCode: KEYS[k] || k.toUpperCase().charCodeAt(0), modifiers }, sid);
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code: k, modifiers }, sid);
+      await sleep(60);
+    };
+    return { js, click, tap, mouse, drag, type, key, id: t.targetId as string, url: t.url as string };
   }
   // Each person's tabs are in a browser of their own: tabs share cookies, so one's would sign the other's in as them.
   const browsers = new Map<string, string>();

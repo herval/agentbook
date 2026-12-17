@@ -37,7 +37,7 @@ const holds = "document.querySelector('#holds').textContent";
 
 // ---------- opened ----------
 await on(`${cell("A2")}?.textContent === "Blue kayak"`, "a Sheet opens on its first tab's cells");
-await on(`[...document.querySelectorAll("#tabs button")].map((b) => b.textContent).join() === "Orders,Numbers,Blank"`, "with its tabs");
+await on(`[...document.querySelectorAll("#tabs [role=tab]")].map((b) => b.textContent).join() === "Orders,Numbers,Blank"`, "with its tabs");
 await on(`${cell("D2")}.textContent === "$1,240.50" && ${cell("E2")}.textContent === "4 Mar 2027" && ${cell("D5")}.textContent === "$1,639.50"`, "its numbers and dates are shown in their column's format, a formula's value too");
 await on(`${cell("B2")}.querySelector(".pill.h-green")?.textContent === "Sent" && ${cell("C2")}.querySelector(".tick.is-on") && ${cell("C3")}.querySelector(".tick:not(.is-on)") && ${cell("F2")}.querySelector(".chip")`, "an option is a pill in its colour, a checkbox ticks, a person is a chip");
 await on(`${cell("G2")}.querySelector("b")?.textContent === "Two" && ${cell("G2")}.querySelector("a")?.href === "https://example.com/list" && ${cell("G5")}.classList.contains("is-bad")`, "words keep their marks and links, and an error shows as one");

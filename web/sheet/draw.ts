@@ -4,18 +4,13 @@
 import { isFormula, valueOf } from "../../plugin/shared/sheet.ts";
 import type { Cell, Column, Option, Person } from "../../plugin/shared/sheet.ts";
 import { shownIn } from "../../plugin/shared/sheet-values.ts";
+import { el } from "./ui.ts";
 
-const el = (tag: string, cls = "", text = ""): HTMLElement => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text) e.textContent = text;
-  return e;
-};
 export const TICK = '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 const URL_ALL = /^https?:\/\/\S+$/;
 
 export function link(url: string, text: string): HTMLAnchorElement {
-  const a = el("a", "", text) as HTMLAnchorElement;
+  const a = el("a", "", text);
   a.href = url;
   return a;
 }
@@ -95,11 +90,26 @@ export function drawCell(box: HTMLElement, c: Cell | undefined, col: Column, loc
   box.classList.add("is-end");
   box.textContent = shownIn(c, col, locale);
 }
-// All of what a cell holds, for the bar above the grid.
+// SPARKLINE's line of numbers, or their columns or bars.
+export function spark(values: number[], kind: string): HTMLElement {
+  const box = el("span", "spark");
+  if (kind === "bar") {
+    const all = values.reduce((s, v) => s + Math.max(0, v), 0) || 1;
+    box.classList.add("is-bar");
+    box.append(...values.map((v) => ((i) => ((i.style.width = `${(Math.max(0, v) / all) * 100}%`), i))(el("i"))));
+    return box;
+  }
+  const [low, high] = [Math.min(...values, kind === "column" ? 0 : Number.POSITIVE_INFINITY), Math.max(...values, kind === "column" ? 0 : Number.NEGATIVE_INFINITY)];
+  const y = (v: number) => (high === low ? 10 : 18 - ((v - low) / (high - low)) * 16);
+  const wide = 100 / (kind === "column" ? values.length : Math.max(1, values.length - 1));
+  const inside = kind === "column" ? values.map((v, i) => `<rect x="${i * wide + wide * 0.1}" y="${Math.min(y(v), y(0))}" width="${wide * 0.8}" height="${Math.max(0.5, Math.abs(y(v) - y(0)))}" fill="currentColor"/>`).join("") : `<polyline points="${values.map((v, i) => `${i * wide},${y(v)}`).join(" ")}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  box.innerHTML = `<svg viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true">${inside}</svg>`;
+  return box;
+}
+// All of what a cell holds, for the bar above the grid: a formula is said by main.ts, as its cells go by address there.
 export function drawWhole(box: HTMLElement, c: Cell | undefined, col: Column, locale: string): void {
   box.replaceChildren();
   if (c == null) return;
-  if (isFormula(c)) return void (box.textContent = c.formula);
   const v = valueOf(c);
   if (typeof v === "string") return void (URL_ALL.test(v) ? box.append(link(v, v)) : (box.textContent = v));
   if (v && typeof v === "object" && "markdown" in v) return box.append(marked(v.markdown, false));

@@ -50,8 +50,9 @@ function newest(dir = WEB): number {
 // Build the page from web/ into memory: app.js and app.css from web/main.tsx, xterm.js from web/lib/xterm.ts (which
 // the page loads only once a terminal may show), mermaid/ from web/lib/mermaid.ts (once a Mermaid diagram shows),
 // tex/ from web/lib/tex.ts (once a formula does), pptx/ from web/lib/pptx.ts (once a PowerPoint file is picked),
-// dash/ from web/dash/ (a dashboard's frame), deck/ from web/deck/ (a deck's), sheet/ from web/sheet/ (a Sheet's), and
-// the files served as they are.
+// dash/ from web/dash/ (a dashboard's frame), deck/ from web/deck/ (a deck's), sheet/ from web/sheet/ (a Sheet's),
+// calc/ from web/calc/ (what calculates a Sheet, which the server loads: ./sheet-engine.ts), and the files served as
+// they are.
 // Always as it's sent to a browser, minified and with React's production build (the development one is eight times
 // the size, too much for a phone on every load). `map`: with its source map beside it (app.js.map), which only
 // devtools asks for, for a server run from the source. `dir`: written into that folder too, for a server that can't
@@ -138,7 +139,7 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     minify: true,
     logLevel: "silent",
   });
-  const assets: WebAssets = new Map();
+  const assets: WebAssets = new Map(await buildCalc(esbuild));
   for (const f of sheet.outputFiles) assets.set(`sheet/sheet${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of deck.outputFiles) assets.set(`deck/deck${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of dash.outputFiles) assets.set(`dash/dash${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
@@ -156,6 +157,30 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     }
   }
   return assets;
+}
+
+// Formualizer as one module, and its WebAssembly, packed (14.5 MB as it is, 3.4 packed). Without it installed, none: formulas
+// keep the values they have.
+async function buildCalc(esbuild: typeof import("esbuild")): Promise<[string, WebAsset][]> {
+  const at = path.join(WEB, "..", "node_modules", "formualizer", "pkg");
+  if (!fs.existsSync(at)) return [];
+  const glue = path.join(at, "formualizer_wasm_bg.js");
+  const js = await esbuild.build({
+    entryPoints: { engine: path.join(WEB, "calc", "main.ts") },
+    bundle: true,
+    format: "esm",
+    platform: "neutral",
+    target: "es2022",
+    write: false,
+    outdir: "/calc",
+    minify: true,
+    logLevel: "silent",
+    // Its own start, which imports the WebAssembly as a module, as Node doesn't by default.
+    plugins: [{ name: "wasm", setup: (b) => void b.onResolve({ filter: /formualizer_wasm\.js$/ }, () => ({ path: glue })) }],
+  });
+  const raw = fs.readFileSync(path.join(at, "formualizer_wasm_bg.wasm"));
+  const wasm = zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6, [zlib.constants.BROTLI_PARAM_LGWIN]: 24, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: raw.length } });
+  return [["calc/engine.js", { type: TYPES[".js"], body: Buffer.from(js.outputFiles[0].contents) }], ["calc/engine.wasm.br", { type: "application/octet-stream", body: wasm }]];
 }
 
 // The files in a folder build.ts --web wrote, by their paths there.

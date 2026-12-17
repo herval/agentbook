@@ -37,7 +37,7 @@ import { bring } from "../page-bytes.ts";
 import { AppTables } from "../storage/app-rows.ts";
 import { keepRows, putBack, rowsIn, rowsNow, rowsTouched, rulesBy } from "./app-history.ts";
 import { filesAt, filesV, isArtifact, saveFiles } from "./artifacts.ts";
-import { isSheet, rowsReady, sheetCall } from "./sheets.ts";
+import { isSheet, openBy, rowsReady, sheetCall, tellBy } from "./sheets.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
 
 const tables = storage.use(AppTables);
@@ -232,6 +232,8 @@ function acquire(R: Rows, b: Data): unknown {
 // a row in them it may read. What changed it asks for again.
 const watching = new Map<string, Map<string, Viewer>>();
 export const rowsChanged = (page: string, paths: string[]): void => changed(page, paths);
+tellBy(changed);
+openBy((page) => !!watching.get(page)?.size);
 function changed(key: string, paths: string[]): void {
   const on = watching.get(key);
   const p = state.pages[key];
@@ -447,7 +449,7 @@ route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
       return ok(res, { value: true });
     }
     if (op === "dash.query") return ok(res, { value: await datasetCall(p, a, Number(b.v) || null) });
-    if (isSheet(p) && op.startsWith("sheet.")) return ok(res, { value: sheetCall(p, op, a) ?? null });
+    if (isSheet(p) && op.startsWith("sheet.")) return ok(res, { value: (await sheetCall(p, op, a, mayWrite(saysOf(p).rules, "t/r", whoOf(p, u)), { user: viewerName(req) })) ?? null });
     const value = op.startsWith("db.") ? rowsCall(rowsOf(p, u, { user: viewerName(req) }), op, a) : op === "user.profiles" || op === "user.search" ? peopleCall(p, u, op, a) : op === "artifact.metadata" ? titlesCall(req, a) : op === "artifact.publish" ? await publish(p, u, a) : op === "assets.upload" || op === "assets.list" || op === "assets.delete" ? await assetsCall(p, u, op, a) : rowsCall(rowsOf(p, u, {}), op, a);
     ok(res, { value: value ?? null });
   } catch (e) {

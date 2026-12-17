@@ -19,6 +19,7 @@ import { askPage } from "./grid.tsx";
 import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
 import { typeOfFiles, typeOfPage } from "../../../plugin/shared/artifact-type.ts";
 import { bringIn } from "../../../plugin/shared/canvas.ts";
+import { SHEET_JSON, blankShape, shapeText } from "../../../plugin/shared/sheet.ts";
 import { unzip } from "../../../plugin/shared/unzip.ts";
 import type { PageRec } from "./pages.ts";
 import { setPageUi, usePageUi } from "./state.ts";
@@ -481,6 +482,13 @@ export function pickArtifact(cb: (got: { files: Record<string, string>; title: s
     if (got) cb(got);
   });
   input.click();
+}
+// A new Sheet with nothing in it, in this browser's language and time zone; agentbook opens on it.
+export async function makeSheet(title: string) {
+  const at = Intl.DateTimeFormat().resolvedOptions();
+  const files = { [SHEET_JSON]: await base64(new TextEncoder().encode(shapeText(blankShape(navigator.language || at.locale, at.timeZone)))) };
+  const res = await post<{ id: string }>("/api/pages/artifact", { files, title: title || "Untitled Sheet" });
+  if (res.ok) location.hash = pageHref({ id: res.data.id });
 }
 // Upload one as a new artifact of yours, and open it.
 export async function uploadArtifact(folder = false) {

@@ -5,6 +5,7 @@
 import { SHAPE, areaOf, columnAt, inOrder, isFormula, isSpill, letters, rangeOf, rowFrom, shapeFrom } from "./sheet.ts";
 import type { Area, Cell, Column, Shape, SheetRow, Tab } from "./sheet.ts";
 import { shownIn } from "./sheet-values.ts";
+import { addressed } from "./sheet-refs.ts";
 
 export interface Book {
   shape: Shape;
@@ -88,12 +89,12 @@ export function readSheets(book: Book): { sheets: object[]; locale: string; time
     ...(shape.timeZone ? { timeZone: shape.timeZone } : {}),
   };
 }
-// A cell as it's read: a number in a format comes with how it's shown.
-export function cellRead(c: Cell | undefined, col: Column, locale: string, formula: (c: { formula: string }) => string = (x) => x.formula): unknown {
+// A cell as it's read: a number in a format comes with how it's shown. `say`: a formula, or a cell's id, by addresses.
+export function cellRead(c: Cell | undefined, col: Column, locale: string, say: (kept: string) => string): unknown {
   if (c == null) return null;
   const value = (v: unknown) => (typeof v === "number" && col.format ? { number: v, shown: shownIn(v, col, locale) } : typeof v === "string" && /^['=]/.test(v) ? `'${v}` : (v ?? null));
-  if (isFormula(c)) return { formula: formula(c), value: value(c.value), ...(c.kept ? { kept: true } : {}) };
-  if (isSpill(c)) return { spilledFrom: c.spill, value: value(c.value) };
+  if (isFormula(c)) return { formula: say(c.formula), value: value(c.value), ...(c.kept ? { kept: true } : {}) };
+  if (isSpill(c)) return { spilledFrom: say(c.spill), value: value(c.value) };
   return value(c);
 }
 // A range as rows and columns of a tab: "B2:D9", "B:D", "2:9", "B2:D", or all of it for none. Null when it isn't one.
@@ -112,7 +113,7 @@ export function areaIn(book: Book, tab: Tab, range: unknown): Area | null {
 }
 // A range's cells: each row by its number, its trailing blanks cut, and no row that's blank. As many rows as fit in one
 // answer: `range` says what they cover, and `next` what's left.
-export function readCells(book: Book, tab: Tab, range: unknown, formula?: (c: { formula: string }) => string): { error: string } | Record<string, unknown> {
+export function readCells(book: Book, tab: Tab, range: unknown): { error: string } | Record<string, unknown> {
   const a = areaIn(book, tab, range);
   if (!a) return { error: `"${String(range)}" isn't a range: B2:D9, B:D, 2:9 or B2.` };
   if (a.left >= tab.columns.length) return { error: `"${tab.name}" has ${tab.columns.length} columns, to ${letters(tab.columns.length - 1)}.` };
@@ -126,7 +127,7 @@ export function readCells(book: Book, tab: Tab, range: unknown, formula?: (c: { 
   let chars = 0;
   let y = a.top;
   for (; y <= last; y++) {
-    const line = tab.columns.slice(a.left, a.right + 1).map((c) => cellRead(rows[y].cells[c.id], c, locale, formula));
+    const line = tab.columns.slice(a.left, a.right + 1).map((c) => cellRead(rows[y].cells[c.id], c, locale, (f) => addressed(f, tab.id, book)));
     while (line.length && line.at(-1) == null) line.pop();
     const size = line.length ? JSON.stringify(line).length : 0;
     if (y > a.top && (cells + wide > READ_CELLS || chars + size > READ_CHARS)) break;

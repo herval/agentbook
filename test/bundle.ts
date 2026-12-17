@@ -50,7 +50,7 @@ const stop = async () => {
 
 try {
   const bytes = await buildBundle({ out: BUNDLE });
-  check(fs.existsSync(BUNDLE) && bytes > 1e6 && bytes < 13 * 1048576, `build.ts makes it (${(bytes / 1048576).toFixed(1)} MB), the page's text gzipped in it`);
+  check(fs.existsSync(BUNDLE) && bytes > 1e6 && bytes < 18 * 1048576, `build.ts makes it (${(bytes / 1048576).toFixed(1)} MB), the page's text gzipped in it`);
   const text = fs.readFileSync(BUNDLE, "utf8");
   check(!/^import .* from "(?!node:)/m.test(text), "and it imports nothing but Node's own modules");
 

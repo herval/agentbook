@@ -3,6 +3,8 @@
 // - A write of its files (an import, a folder of an agent's, Source) makes its rows: those its rows.json gives, or the
 //   ones it had, as the new sheet.json has its tabs and columns. They go with the version that write makes.
 // - Its sheet.json is its shape in its latest version: as its rows are kept in one (./app-history.ts), so is that.
+// - Its edits (plugin/shared/sheet-edits.ts): made in its workbook, calculated (../sheet-calc.ts), and the rows that aren't
+//   the same written, in one go. So its values are right in every read of its rows, whoever reads them.
 // - What its frame gets: all of its rows as it opens, then those that changed.
 // - What agents and search read of it.
 //
@@ -12,19 +14,25 @@
 import zlib from "node:zlib";
 import { typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { fileType, mb } from "../../plugin/shared/artifacts.ts";
-import { ROW_BYTES, ROWS_BYTES, ROWS_MAX, rowsMark } from "../../plugin/shared/app-rows.ts";
-import { SHAPE, SHEET_JSON, SHEET_KEPT, SHEET_ROWS, rowsGiven, shapeFrom, shapeSays, shapeText } from "../../plugin/shared/sheet.ts";
-import type { Shape } from "../../plugin/shared/sheet.ts";
-import { bookFrom, wordsOf } from "../../plugin/shared/sheet-book.ts";
+import { ROW_BYTES, ROWS_BYTES, ROWS_MAX, RowsError, rowsMark } from "../../plugin/shared/app-rows.ts";
+import { COLUMNS_MAX, SHAPE, SHEET_JSON, SHEET_KEPT, SHEET_ROWS, isFormula, isSpill, newId, rowsGiven, shapeFrom, shapeSays, shapeText, valueOf } from "../../plugin/shared/sheet.ts";
+import type { Cell, SheetRow, Shape } from "../../plugin/shared/sheet.ts";
+import { bookFrom, rowsIn as rowsOfTab, wordsOf } from "../../plugin/shared/sheet-book.ts";
 import type { Book } from "../../plugin/shared/sheet-book.ts";
+import { EditError, applyEdits, changesIn } from "../../plugin/shared/sheet-edits.ts";
+import type { Done, Edit } from "../../plugin/shared/sheet-edits.ts";
+import { addressed, indexOf, kept, mended } from "../../plugin/shared/sheet-refs.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
-import type { ArtifactFiles, Page, PageRows } from "../../plugin/shared/types.ts";
-import { blobs, state, storage } from "../core/state.ts";
+import type { ArtifactFiles, By, Page, PageRows } from "../../plugin/shared/types.ts";
+import { blobs, log, state, storage } from "../core/state.ts";
 import { firesHere, machineName, recordMachine } from "../core/machines.ts";
 import { pageOwner } from "../core/may.ts";
 import { bring } from "../page-bytes.ts";
+import { Calc, TooSlow, hasFormulas } from "../sheet-calc.ts";
+import type { Came } from "../sheet-calc.ts";
+import { sheetEngine } from "../sheet-engine.ts";
 import { AppTables } from "../storage/app-rows.ts";
-import { filesBy, keepRows, keptOf, rowsIn } from "./app-history.ts";
+import { filesBy, keepRows, keptOf, rowsIn, rowsTouched } from "./app-history.ts";
 
 const tables = storage.use(AppTables);
 export const isSheet = (p: Page | null | undefined): boolean => !!p && typeOfPage(p) === "sheet";
@@ -101,20 +109,20 @@ export async function sheetWrite(given: ArtifactFiles, p: Page | null, owner: st
     if (!(await rowsReady(was))) return { error: `The rows are on ${machineName(recordMachine(was)) || "another machine"}: change the Sheet there.` };
     await keepRows(was.id);
   }
-  let rows: Bodies;
+  let book: Book = bookFrom([[SHAPE, shape]]);
   if (sent) {
     const r = rowsGiven(blobs.read(sent.sha)?.toString("utf8") || "", shape);
     if ("error" in r) return r;
-    rows = r.map(([path, row]) => [path, JSON.stringify(row)]);
+    book = byIds(bookFrom([[SHAPE, shape], ...r]));
   } else if (was) {
-    const then = shapeFrom(JSON.parse(tables.row(was.id, SHAPE)?.body || "null"));
-    if (!("error" in then) && shapeText(then) === shapeText(shape)) return nothing(files);
-    rows = underShape(was.id, shape);
-  } else rows = [];
-  const text = shapeText(shape);
-  const buf = Buffer.from(text, "utf8");
+    const then = bookOf(was);
+    if (shapeText(then.shape) === shapeText(shape)) return nothing(files);
+    book = underShape(then, shape);
+  }
+  book = await calculated(book);
+  const buf = Buffer.from(shapeText(book.shape), "utf8");
   files[SHEET_JSON] = { sha: blobs.put(buf, owner), size: buf.length, type: fileType(SHEET_JSON) };
-  rows.push([SHAPE, JSON.stringify(shape)]);
+  const rows: Bodies = [...[...book.rows].flatMap(([tab, list]) => list.map(({ id, ...row }): [string, string] => [`${tab}/${id}`, JSON.stringify(row)])), [SHAPE, JSON.stringify(book.shape)]];
   const over = tooMuch(rows);
   if (over) return { error: over };
   return {
@@ -133,21 +141,29 @@ export function tooMuch(rows: Bodies): string | null {
   const big = rows.find(([, body]) => Buffer.byteLength(body) > ROW_BYTES);
   return big ? `One row holds up to ${mb(ROW_BYTES)}: ${big[0]} is ${mb(Buffer.byteLength(big[1]))}.` : null;
 }
-// The rows it has, where its tabs and columns are others now: those of a tab that's gone go, and so do the cells of a
-// column that is.
-function underShape(app: string, shape: Shape): Bodies {
-  const cols = new Map(shape.tabs.map((t) => [t.id, new Set(t.columns.map((c) => c.id))]));
-  const out: Bodies = [];
-  for (const r of tables.rows(app)) {
-    const has = cols.get(r.path.slice(0, r.path.indexOf("/")));
-    if (!has) continue;
-    const row = JSON.parse(r.body) as { cells?: Data };
-    const gone = Object.keys(row.cells || {}).filter((c) => !has.has(c));
-    for (const c of gone) delete row.cells![c];
-    out.push([r.path, gone.length ? JSON.stringify(row) : r.body]);
+// The workbook it has, where its tabs and columns are others now: the rows of a tab that's gone go, and so do the cells of
+// a column that is.
+function underShape(was: Book, shape: Shape): Book {
+  const now: Book = { shape, rows: new Map() };
+  for (const t of shape.tabs) {
+    const has = new Set(t.columns.map((c) => c.id));
+    now.rows.set(t.id, rowsOfTab(was, t.id).map((r) => ({ ...r, cells: Object.fromEntries(Object.entries(r.cells).filter(([c]) => has.has(c))) })));
   }
-  return out;
+  return eachFormula(now, (f, tab) => mended(f, tab, was, now) ?? f);
 }
+// A workbook just made here, its formulas each as `say` has it.
+function eachFormula(book: Book, say: (formula: string, tab: string) => string, spill = (from: string, _tab: string) => from): Book {
+  for (const [tab, rows] of book.rows)
+    for (const r of rows)
+      for (const [c, v] of Object.entries(r.cells)) {
+        if (isFormula(v)) r.cells[c] = { ...v, formula: say(v.formula, tab) };
+        else if (isSpill(v)) r.cells[c] = { ...v, spill: spill(v.spill, tab) };
+      }
+  return book;
+}
+// One whose formulas name cells by address, as it came, by ids; and back, as it's taken home.
+const byIds = (book: Book): Book => eachFormula(book, (f, tab) => kept(f, tab, book), (from, tab) => kept(`=${from}`, tab, book).slice(1));
+const byAddresses = (book: Book): Book => eachFormula(book, (f, tab) => addressed(f, tab, book), (from, tab) => addressed(from, tab, book));
 // As its rows are kept in a version, its sheet.json is the shape they have by then.
 filesBy((p) => {
   if (!isSheet(p)) return null;
@@ -158,12 +174,166 @@ filesBy((p) => {
   return { ...p.files, [SHEET_JSON]: { sha: blobs.put(buf, pageOwner(p)), size: buf.length, type: fileType(SHEET_JSON) } };
 });
 
+/* ---------- its formulas ---------- */
+
+// The calculators at work, by their Sheets: each has its workbook as of `rev`, and goes ten minutes after it was last used.
+const IDLE_MS = 10 * 60e3;
+const calcs = new Map<string, { calc: Calc; rev: number; used: number }>();
+function letGo(id: string): void {
+  calcs.get(id)?.calc.free();
+  calcs.delete(id);
+}
+// A workbook with what its cells come to put in. A formula that fills more than there is gets the rows and columns it
+// needs, while there may be more.
+function withValues(book: Book, came: Came[]): Book {
+  let now = book;
+  for (const t of book.shape.tabs) {
+    const mine = came.filter((c) => c.tab === t.id);
+    if (!mine.length) continue;
+    const [down, right] = [Math.max(...mine.map((c) => c.y)) + 1, Math.max(...mine.map((c) => c.x)) + 1];
+    const have = [...now.rows.values()].reduce((n, r) => n + r.length, 0);
+    const rows = Math.min(down - rowsOfTab(now, t.id).length, ROWS_MAX - have);
+    const columns = Math.min(right, COLUMNS_MAX) - t.columns.length;
+    const more: Edit[] = [];
+    if (rows > 0) more.push({ kind: "insertRows", tab: t.id, after: rowsOfTab(now, t.id).at(-1)?.id ?? null, rows: Array.from({ length: rows }, () => ({ id: newId("r") })) });
+    if (columns > 0) more.push({ kind: "insertColumns", tab: t.id, after: t.columns.at(-1)!.id, columns: Array.from({ length: columns }, () => ({ id: newId("c") })) });
+    if (more.length) now = applyEdits(now, more).book;
+    const cols = now.shape.tabs.find((x) => x.id === t.id)!.columns;
+    const list = [...rowsOfTab(now, t.id)];
+    const own = new Set<number>(); // rows copied already
+    for (const { y, x, cell } of mine) {
+      if (!list[y] || !cols[x]) continue;
+      if (!own.has(y)) {
+        own.add(y);
+        list[y] = { ...list[y], cells: { ...list[y].cells } };
+      }
+      if (cell == null) delete list[y].cells[cols[x].id];
+      else list[y].cells[cols[x].id] = cell;
+    }
+    now = { shape: now.shape, rows: new Map(now.rows).set(t.id, list) };
+  }
+  return now;
+}
+// One that's about to be a Sheet's, calculated. It stays as it came where that takes too long, or there's no engine.
+async function calculated(book: Book): Promise<Book> {
+  if (!hasFormulas(book)) return book;
+  const engine = await sheetEngine();
+  if (!engine) return book;
+  const calc = new Calc(engine, book);
+  try {
+    return withValues(book, calc.load(book));
+  } catch (e) {
+    if (!(e instanceof TooSlow)) throw e;
+    return book;
+  } finally {
+    calc.free();
+  }
+}
+
+// Edits made in a Sheet, by `by`: all of them, calculated, or an error that says why none was.
+export async function sheetEdit(p: Page, edits: Edit[], by: By): Promise<Done> {
+  const engine = await sheetEngine();
+  if (!(await rowsReady(p))) throw new RowsError("unavailable", `Couldn't save: the rows are on ${machineName(recordMachine(p)) || "another machine"}.`);
+  // Nothing waits from here on, so nobody else's edit comes between.
+  const was = bookOf(p);
+  const done = applyEdits(was, edits);
+  if (!engine && done.cells.some((c) => isFormula(cellOf(done.book, c)) && valueOf(cellOf(done.book, c)) == null)) throw new RowsError("unavailable", "Couldn't calculate: Formualizer isn't installed where agentbook was built.");
+  done.book = settled(p, engine, done.book, done.moved ? null : done.cells);
+  put(p, was, done.book, by);
+  return done;
+}
+const cellOf = (book: Book, c: { tab: string; row: string; column: string }): Cell | undefined => ((rows) => rows[indexOf(rows).get(c.row) ?? -1]?.cells[c.column])(rowsOfTab(book, c.tab));
+// The workbook a Sheet is about to have, with what its formulas come to. `cells`: the ones written since its calculator
+// last had them; null: anything may have moved, so there's a new one.
+function settled(p: Page, engine: Awaited<ReturnType<typeof sheetEngine>>, book: Book, cells: Done["cells"] | null): Book {
+  const held = calcs.get(p.id);
+  if (held && (!cells || held.rev !== tables.rev(p.id).rev)) letGo(p.id);
+  if (!engine || (!calcs.has(p.id) && !hasFormulas(book))) return book;
+  try {
+    let h = calcs.get(p.id);
+    let came: Came[];
+    if (h) {
+      const columns = new Map(book.shape.tabs.map((t) => [t.id, new Map(t.columns.map((c, x) => [c.id, x]))]));
+      came = h.calc.set(book, cells!.flatMap((c) => ((y, x) => (y == null || x == null ? [] : [{ tab: c.tab, y, x }]))(indexOf(rowsOfTab(book, c.tab)).get(c.row), columns.get(c.tab)?.get(c.column))));
+    } else {
+      h = { calc: new Calc(engine, book), rev: 0, used: 0 };
+      calcs.set(p.id, h);
+      came = h.calc.load(book);
+    }
+    h.used = Date.now();
+    return withValues(book, came);
+  } catch (e) {
+    letGo(p.id);
+    throw e instanceof TooSlow ? new RowsError("resource_exhausted", "Couldn't save: a formula takes over 3 seconds to calculate.") : e;
+  }
+}
+// What isn't the same in a Sheet's workbook, written, and everyone who has it open told. `quiet`: only what formulas come
+// to with time, which makes no version.
+let tell: (page: string, paths: string[]) => void = () => {};
+export const tellBy = (f: typeof tell) => void (tell = f);
+function put(p: Page, was: Book, now: Book, by: By, quiet = false): void {
+  const { rows, gone, shape } = changesIn(was, now);
+  if (!rows.length && !gone.length && !shape) return void (calcs.has(p.id) && (calcs.get(p.id)!.rev = tables.rev(p.id).rev));
+  const at = new Date().toISOString();
+  const said = JSON.stringify(by);
+  const before = tables.rev(p.id);
+  try {
+    tables.together(() => {
+      for (const path of gone) tables.remove(p.id, path);
+      for (const [path, row] of rows) {
+        const body = JSON.stringify(row);
+        if (Buffer.byteLength(body) > ROW_BYTES) throw new RowsError("quota_exceeded", `Couldn't save: one row holds up to ${mb(ROW_BYTES)}.`);
+        tables.put(p.id, path, body, at, said);
+      }
+      if (shape) tables.put(p.id, SHAPE, JSON.stringify(now.shape), at, said);
+      if (tables.size(p.id).bytes > ROWS_BYTES) throw new RowsError("quota_exceeded", `Couldn't save: a Sheet holds up to ${mb(ROWS_BYTES)}.`);
+      if (quiet && before.rev === before.saved) tables.saved(p.id, tables.rev(p.id).rev);
+    });
+  } catch (e) {
+    letGo(p.id);
+    throw e;
+  }
+  const { rev } = tables.rev(p.id);
+  books.set(p.id, { rev, book: now });
+  if (calcs.has(p.id)) calcs.get(p.id)!.rev = rev;
+  const paths = [...rows.map(([path]) => path), ...gone, ...(shape ? [SHAPE] : [])];
+  tell(p.id, paths);
+  if (!quiet) rowsTouched(p.id, paths, by);
+}
+// A Sheet's formulas as they come to now: as someone opens it, and on the hour while it's open, for NOW and TODAY.
+const hour = (ms: number) => Math.floor(ms / 3600e3);
+export async function recalculate(p: Page): Promise<void> {
+  const engine = await sheetEngine();
+  if (!engine || !state.pages[p.id] || tables.rev(p.id).rev === 0) return;
+  const h = calcs.get(p.id);
+  const book = bookOf(p);
+  if (h?.rev === tables.rev(p.id).rev && (!h.calc.clock || hour(h.calc.at) === hour(Date.now()))) return void (h.used = Date.now());
+  if (!h && !hasFormulas(book)) return;
+  try {
+    put(p, book, settled(p, engine, book, h ? [] : null), p.last?.by || p.by, true);
+  } catch (e) {
+    log(`couldn't calculate "${p.id}": ${(e as Error).message}`);
+  }
+}
+let openNow: (page: string) => boolean = () => false;
+export const openBy = (f: typeof openNow) => void (openNow = f);
+let last = hour(Date.now());
+setInterval(() => {
+  const now = Date.now();
+  if (hour(now) !== last) {
+    last = hour(now);
+    for (const id of new Set([...calcs.keys(), ...books.keys()])) if (state.pages[id] && openNow(id)) void recalculate(state.pages[id]);
+  }
+  for (const [id, h] of calcs) if (now - h.used > IDLE_MS) letGo(id);
+}, 60e3).unref();
+
 /* ---------- its frame ---------- */
 
 // All of its rows, as gzipped JSON. `live`: as they are now, with the rev that what changes is asked for after; else as
 // version `v` kept them. Null when they aren't here.
 export async function sheetRows(p: Page, v: number, live: boolean): Promise<Buffer | null> {
   if (live && (await rowsReady(p))) {
+    setTimeout(() => void recalculate(p), 0);
     const { rev } = tables.rev(p.id);
     return zlib.gzipSync(`{"rev":${rev},"rows":[${tables.rows(p.id).map((r) => `[${JSON.stringify(r.path)},${r.body}]`).join(",")}]}`, { level: 4 });
   }
@@ -177,7 +347,7 @@ export async function sheetHome(p: Page, v: number): Promise<[string, Buffer][] 
   const gz = await sheetRows(p, v, v === p.version);
   if (!gz) return null;
   const { rows } = JSON.parse(zlib.gunzipSync(gz).toString("utf8")) as { rows: [string, unknown][] };
-  const book = bookFrom(rows);
+  const book = byAddresses(bookFrom(rows));
   const each = book.shape.tabs.map((t) => [t.id, (book.rows.get(t.id) || []).map(({ id, cells, head }) => ({ id, cells, ...(head ? { head } : {}) }))]);
   return [
     [SHEET_JSON, Buffer.from(shapeText(book.shape), "utf8")],
@@ -187,10 +357,23 @@ export async function sheetHome(p: Page, v: number): Promise<[string, Buffer][] 
 // A contact's copy has them among its files (../publish.ts).
 export const keptOfTheirs = (files: ArtifactFiles): string | null => files[SHEET_KEPT]?.sha || null;
 
-// What its frame asks ({ op, args } to /api/pages/:id/use).
-export function sheetCall(p: Page, op: string, a: Data): unknown {
+const made = new Set<string>(); // the edits made lately, by the keys their frames gave them
+// What its frame asks ({ op, args } to /api/pages/:id/use). An edit's answer is what changed, its values in.
+export async function sheetCall(p: Page, op: string, a: Data, edits: boolean, by: By): Promise<unknown> {
   if (op === "sheet.since") return changedSince(p, a);
-  return undefined;
+  if (op !== "sheet.edit") return undefined;
+  if (!edits) throw new RowsError("not_granted", "Couldn't save: you can read this Sheet, not change it.");
+  // One that came already, whose answer got lost, isn't made twice.
+  const key = typeof a.key === "string" && a.key ? `${p.id} ${a.key.slice(0, 80)}` : "";
+  if (key && made.has(key)) return changedSince(p, a);
+  try {
+    await sheetEdit(p, a.edits as Edit[], by);
+    if (key) made.add(key);
+    if (made.size > 5000) made.delete(made.values().next().value!);
+  } catch (e) {
+    throw e instanceof EditError ? new RowsError("invalid_argument", `Couldn't save: ${e.message[0].toLowerCase()}${e.message.slice(1)}`) : e;
+  }
+  return changedSince(p, a);
 }
 // The rows changed since a rev the frame has, and for each tab whose rows aren't the ones it has (`marks`: theirs, by
 // rowsMark), which they are now.

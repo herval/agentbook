@@ -1,6 +1,7 @@
 // The grid: columns under their letters, rows of one height beside their numbers, and only the ones in view drawn, so a
 // long Sheet scrolls as a short one does. Frozen rows and columns stay in place, by the browser's own sticky boxes.
-// What's selected is an area (its corners counted among the rows shown), and the cell you're at.
+// What's selected is an area (its corners counted among the rows shown), and the cell you're at. Boxes put over the cells
+// (what you type in, the cells a formula names) go where `rect` says, again each time `placed` is called.
 
 import { WIDTH, letters } from "../../plugin/shared/sheet.ts";
 import type { Area, Column, SheetRow } from "../../plugin/shared/sheet.ts";
@@ -15,14 +16,32 @@ export interface View {
   lines: Line[];
   // The first lines and columns, held in place.
   held: { rows: number; columns: number };
+  // Whether there's a box after the last column to add one.
+  adds?: boolean;
+}
+export interface Hit {
+  line: number;
+  x: number;
+  what: "cell" | "letter" | "row" | "all";
 }
 interface Draws {
   cell(box: HTMLElement, line: Line, col: Column, x: number): void;
   letter?(box: HTMLElement, col: Column, x: number): void;
   // The cell you're at, or what's selected, changed.
   moved(): void;
+  // The cells are somewhere else on the screen, or others are there.
+  placed?(): void;
+  // A cell pressed, or dragged to, while a formula is typed: whether it's taken for that.
+  picks?(h: Hit, first: boolean): boolean;
+  // Rows or columns that are selected, dragged to between two others: before `to`.
+  drop?(what: "row" | "letter", area: Area, to: number): void;
+  resize?(x: number, width: number, done: boolean): void;
+  add?(): void;
+  // A finger's tap: whether something was done with it but selecting.
+  tapped?(h: Hit): boolean;
 }
 const OVER = 12; // rows drawn past each edge
+const ADDS = 44; // how wide the box that adds a column is
 const WIDE = 40; // more columns than this, and only those in view are drawn
 
 export class Grid {
@@ -93,7 +112,7 @@ export class Grid {
     this.host.style.setProperty("--gutter", `${this.#gutter}px`);
     this.host.setAttribute("aria-rowcount", String(lines.length));
     this.host.setAttribute("aria-colcount", String(columns.length));
-    this.#in.style.width = `${this.#lefts.at(-1)!}px`;
+    this.#in.style.width = `${this.#lefts.at(-1)! + (this.view.adds ? ADDS : 0)}px`;
     this.#body.style.height = `${(lines.length - this.heldRows) * this.ROW}px`;
   }
   #sized(): void {
@@ -116,6 +135,7 @@ export class Grid {
     this.#top.replaceChildren(this.#letters());
     for (let i = 0; i < this.heldRows; i++) this.#top.append(this.#line(i));
     this.#draw();
+    this.#draws.placed?.();
   }
   #soon(): void {
     if (!this.#due)
@@ -123,7 +143,10 @@ export class Grid {
         this.#due = 0;
         const [a, b] = this.#inView();
         if (a !== this.#cols[0] || b !== this.#cols[1]) this.redraw();
-        else this.#draw();
+        else {
+          this.#draw();
+          this.#draws.placed?.();
+        }
       });
   }
   // The columns that scroll and are in view, from and up to, a few at a time.
@@ -196,12 +219,22 @@ export class Grid {
       if (this.#inArea(null, x)) c.classList.add("is-on");
       return c;
     });
+    if (this.view.adds) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "add";
+      b.title = "Add column";
+      b.setAttribute("aria-label", "Add column");
+      b.textContent = "+";
+      b.onclick = () => this.#draws.add?.();
+      row.append(b);
+    }
     return row;
   }
   #line(i: number): HTMLElement {
     const line = this.view.lines[i];
     const row = document.createElement("div");
-    row.className = `r${line.row?.head ? " is-head" : ""}${i < this.heldRows ? " is-top" : ""}`;
+    row.className = `r${line.row?.head ? " is-head" : ""}${line.row ? "" : " is-blank"}${i < this.heldRows ? " is-top" : ""}`;
     if (i === this.heldRows - 1) row.classList.add("is-edge");
     row.dataset.i = String(i);
     row.setAttribute("role", "row");
@@ -297,15 +330,25 @@ export class Grid {
   boxOf(line: number, x: number): HTMLElement | null {
     return this.#drawn.get(line)?.querySelector<HTMLElement>(`:scope > [data-x="${x}"]`) || null;
   }
-  // Where a cell is in the sheet, for what's put over it.
-  placeOf(line: number, x: number): { left: number; top: number; width: number; held: boolean; top0: boolean } {
+  // Where an area is on the screen, from the grid's own corner: the part of it that's in view, or null. `cut`: whether its
+  // start is out of view.
+  rect(a: Area): { left: number; top: number; width: number; height: number; cut: { left: boolean; top: boolean } } | null {
     const held = this.heldRows;
-    return { left: this.#lefts[x], top: line < held ? this.HEAD + line * this.ROW : (line - held) * this.ROW, width: this.width(x), held: x < this.#held, top0: line < held };
+    const [x0, y0] = [this.#lefts[this.#held], this.HEAD + held * this.ROW];
+    const X = (x: number) => (x < this.#held ? this.#lefts[x] : Math.max(x0, this.#lefts[x] - this.host.scrollLeft));
+    const XE = (x: number) => (x < this.#held ? this.#lefts[x + 1] : Math.max(x0, this.#lefts[x + 1] - this.host.scrollLeft));
+    const Y = (i: number) => (i < held ? this.HEAD + i * this.ROW : Math.max(y0, y0 + (i - held) * this.ROW - this.host.scrollTop));
+    const YE = (i: number) => (i < held ? this.HEAD + (i + 1) * this.ROW : Math.max(y0, y0 + (i + 1 - held) * this.ROW - this.host.scrollTop));
+    const [right, bottom] = [Math.min(a.right, this.view.columns.length - 1), Math.min(a.bottom, this.view.lines.length - 1)];
+    if (right < a.left || bottom < a.top) return null;
+    const [l, t, r, b] = [X(a.left), Y(a.top), Math.min(XE(right), this.host.clientWidth), Math.min(YE(bottom), this.host.clientHeight)];
+    if (r <= l || b <= t) return null;
+    return { left: l, top: t, width: r - l, height: b - t, cut: { left: a.left >= this.#held && this.#lefts[a.left] - this.host.scrollLeft < x0, top: a.top >= held && (a.top - held) * this.ROW < this.host.scrollTop } };
   }
 
   /* ---------- by mouse, finger and keys ---------- */
 
-  hit(e: Event): { line: number; x: number; what: "cell" | "letter" | "row" | "all" } | null {
+  hit(e: Event): Hit | null {
     const box = (e.target as Element).closest?.<HTMLElement>(".c,.l,.g");
     if (!box || !this.host.contains(box)) return null;
     const line = Number((box.parentElement as HTMLElement).dataset.i ?? 0);
@@ -320,26 +363,115 @@ export class Grid {
     if (h.what === "letter") return more ? this.extend(last.line, h.x, false) : this.go(0, h.x, { to: { line: last.line, x: h.x }, show: false });
     return more ? this.extend(h.line, last.x, false) : this.go(h.line, 0, { to: { line: h.line, x: last.x }, show: false });
   }
+  // Whether all of a row or a column is selected, with a hit on its number or letter.
+  whole(h: Hit): boolean {
+    const a = this.area;
+    if (h.what === "row") return a.left === 0 && a.right === this.view.columns.length - 1 && h.line >= a.top && h.line <= a.bottom;
+    return h.what === "letter" && a.top === 0 && a.bottom === this.view.lines.length - 1 && h.x >= a.left && h.x <= a.right;
+  }
+  // Which side of which row or column the pointer is at: the place something dragged there would go, before it.
+  #gap(what: "row" | "letter", e: PointerEvent): number {
+    const r = this.host.getBoundingClientRect();
+    if (what === "row") {
+      const y = e.clientY - r.top - this.HEAD;
+      const held = this.heldRows;
+      return Math.max(0, Math.min(this.view.lines.length, Math.round((y < held * this.ROW ? y : y + this.host.scrollTop) / this.ROW)));
+    }
+    const at = e.clientX - r.left;
+    const x = at < this.#lefts[this.#held] ? at : at + this.host.scrollLeft;
+    let best = 0;
+    for (let i = 1; i < this.#lefts.length; i++) if (Math.abs(this.#lefts[i] - x) < Math.abs(this.#lefts[best] - x)) best = i;
+    return best;
+  }
+  #mark0: HTMLElement | null = null;
+  #dropAt(what: "row" | "letter" | null, to = 0): void {
+    this.#mark0?.remove();
+    this.#mark0 = null;
+    if (!what) return;
+    const m = (this.#mark0 = document.createElement("div"));
+    m.className = `drop is-${what}`;
+    const held = this.heldRows;
+    if (what === "row") m.style.top = `${to <= held && this.host.scrollTop ? this.host.scrollTop + this.HEAD + to * this.ROW : this.HEAD + to * this.ROW}px`;
+    else m.style.left = `${to <= this.#held ? this.host.scrollLeft + this.#lefts[to] : this.#lefts[to]}px`;
+    this.#in.append(m);
+  }
+  // Near an edge, what's dragged scrolls it.
+  #nudge(e: PointerEvent): void {
+    const r = this.host.getBoundingClientRect();
+    if (e.clientY > r.bottom - 20) this.host.scrollTop += this.ROW;
+    else if (e.clientY < r.top + this.HEAD && e.clientY > 0) this.host.scrollTop -= this.ROW;
+    if (e.clientX > r.right - 20) this.host.scrollLeft += 40;
+    else if (e.clientX < r.left + this.#gutter) this.host.scrollLeft -= 40;
+  }
   #pointing(): void {
-    let from: ReturnType<Grid["hit"]> = null;
+    let from: Hit | null = null;
+    let way: "select" | "pick" | "move" | "size" = "select";
+    let start = { x: 0, y: 0, width: 0 };
+    let gap: number | null = null;
     this.host.addEventListener("pointerdown", (e) => {
-      if (e.pointerType === "touch" || e.button !== 0 || (e.target as Element).closest("a,button,input,textarea,.size")) return;
+      if (e.button !== 0) return;
+      const size = (e.target as Element).closest<HTMLElement>(".size");
+      if (size) {
+        const x = Number(size.parentElement!.dataset.x);
+        from = { line: 0, x, what: "letter" };
+        way = "size";
+        start = { x: e.clientX, y: e.clientY, width: this.width(x) };
+        size.setPointerCapture(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+      if ((e.target as Element).closest("a,button,input,textarea")) return;
       const h = this.hit(e);
       if (!h) return;
-      this.select(h, e.shiftKey);
+      if (this.#draws.picks?.(h, true)) {
+        from = h;
+        way = "pick";
+        e.preventDefault();
+        return;
+      }
+      if (e.pointerType === "touch") return;
+      start = { x: e.clientX, y: e.clientY, width: 0 };
       from = h;
+      gap = null;
+      way = this.view.adds && !e.shiftKey && this.whole(h) ? "move" : "select";
+      if (way === "select") this.select(h, e.shiftKey);
     });
-    this.host.addEventListener("pointermove", (e) => {
-      if (!from || !(e.buttons & 1)) return void (from = null);
+    addEventListener("pointermove", (e) => {
+      if (!from) return;
+      if (way === "size") return this.#draws.resize?.(from.x, Math.max(24, Math.min(2000, start.width + e.clientX - start.x)), false);
+      if (!(e.buttons & 1)) return void (from = null);
+      if (way === "move") {
+        if (gap == null && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 5) return;
+        const what = from.what as "row" | "letter";
+        this.#nudge(e);
+        gap = this.#gap(what, e);
+        return this.#dropAt(what, gap);
+      }
+      if (e.target instanceof Node && !this.host.contains(e.target)) return this.#nudge(e);
       const h = this.hit(e);
-      if (h && h.what === from.what && h.what !== "all") this.select(h, true);
+      if (!h || h.what !== from.what || h.what === "all") return;
+      if (way === "pick") this.#draws.picks?.(h, false);
+      else this.select(h, true);
     });
-    addEventListener("pointerup", () => (from = null));
+    const done = (e: PointerEvent, off = false) => {
+      const [h, w, to] = [from, way, gap];
+      from = null;
+      gap = null;
+      this.#dropAt(null);
+      if (!h) return;
+      if (w === "size") this.#draws.resize?.(h.x, Math.max(24, Math.min(2000, start.width + e.clientX - start.x)), true);
+      if (w !== "move" || off) return;
+      const a = this.area;
+      if (to == null) this.select(h);
+      else if (h.what === "row" ? to < a.top || to > a.bottom + 1 : to < a.left || to > a.right + 1) this.#draws.drop?.(h.what as "row" | "letter", a, to);
+    };
+    addEventListener("pointerup", (e) => done(e));
+    addEventListener("pointercancel", (e) => done(e, true));
     // A finger that scrolls doesn't select: one that taps does.
     this.host.addEventListener("click", (e) => {
       if ((e as PointerEvent).pointerType !== "touch" || (e.target as Element).closest("a,button,input,textarea,.size")) return;
       const h = this.hit(e);
-      if (h) this.select(h);
+      if (h && !this.#draws.tapped?.(h)) this.select(h);
     });
   }
   // The arrows and the keys like them. -> whether it was one.

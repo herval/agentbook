@@ -32,7 +32,7 @@ check(says([{ id: "t1", name: " Tasks ", columns: col }]).tabs[0].name === "Task
 const wrong: [string, unknown, RegExp][] = [
   ["no tabs", [], /1 to 200 tabs/],
   ["two tabs by one name", [{ id: "a", name: "T", columns: col }, { id: "b", name: "t", columns: col }], /a tab called "t" already/],
-  ["a name a formula couldn't hold", [{ id: "a", name: "A/B", columns: col }], /can't have any of/],
+  ["a name a formula couldn't hold", [{ id: "a", name: "A/B", columns: col }], /can't have/],
   ["two columns by one id", [{ id: "a", name: "T", columns: [...col, ...col] }], /two columns have the id "a"/],
   ["a dropdown with nothing in it", [{ id: "a", name: "T", columns: [{ id: "a", type: "dropdown" }] }], /a dropdown has options/],
   ["a colour that's none", [{ id: "a", name: "T", columns: [{ id: "a", type: "dropdown", options: [{ label: "x", color: "mauve" }] }] }], /"mauve"/],
@@ -77,7 +77,7 @@ for (const [text, c, locale, want] of T) {
   check(JSON.stringify(got) === JSON.stringify(want) || (got && typeof got === "object" && "number" in got && got.number === want), `"${text}"${c.type ? ` in a ${c.type} column` : ""} (${locale}) is ${JSON.stringify(want)}`, r);
 }
 check(formatNumber(-1234.5, "$#,##0.00;($#,##0.00)", "en-US") === "($1,234.50)" && formatNumber(0.256, "0.0%", "en-US") === "25.6%" && formatNumber(1.5e6, '0.0,,"M"', "en-US") === "1.5M", "a number is shown in its format");
-check(shownIn({ date: "2027-03-04" }, { id: "a", format: "d mmm yyyy" }, "en-US") === "4 Mar 2027" && formatFrom(1240.5, "$1,240.50", "en-US") === "$#,##0.00", "a date too, and a format is told from how a number was shown");
+check(shownIn({ date: "2027-03-04" }, { format: "d mmm yyyy" }, "en-US") === "4 Mar 2027" && formatFrom(1240.5, "$1,240.50", "en-US") === "$#,##0.00", "a date too, and a format is told from how a number was shown");
 
 // ---------- what an agent reads ----------
 const book = bookFrom((given as [string, object][]).concat([["sheet/shape", SHAPE_SAID]]));
@@ -119,7 +119,7 @@ fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
 fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], starts_per_hour: 1000 }));
 const PORT = testPort(5370, 10);
 const URL_ = `http://127.0.0.1:${PORT}`;
-const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(import.meta.dirname, "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0" };
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(import.meta.dirname, "fake-claude.ts"), AGENTBOOK_CLAUDE_ROUTINES: "0", AGENTBOOK_ROWS_QUIET_MS: "400" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES", "AGENTBOOK_PREVIEW_URL", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR"]) delete env[k];
 const server = spawnAgentbook({ env });
 const req = async (method: string, p: string, body?: unknown, cookie = ""): Promise<Json> => {
@@ -155,6 +155,31 @@ try {
   for (let i = 0; i < 40 && !found.includes("kayak-orders"); i++, await new Promise((r) => setTimeout(r, 100))) found = (await req("GET", "/api/q/search?q=supplier", undefined, me)).text;
   check(found.includes("kayak-orders"), "its cells are looked through", found.slice(0, 300));
   check((await req("POST", `/api/pages/${made.id}/use`, { op: "sheet.since", args: { since: all.rev, marks: {} } }, me)).status === 200, "its frame asks what changed");
+
+  // ---------- edits ----------
+  const edit = (edits: object[], cookie = me, since = 0) => req("POST", `/api/pages/${made.id}/use`, { op: "sheet.edit", args: { edits, since, marks: {} } }, cookie);
+  const write = (row: string, column: string, cell: unknown) => ({ kind: "writeCells", tab: "t1", cells: [[row, column, cell]] });
+  const sumOf = (r: Json) => cellOf(r, "t1/r5", "price") as Json;
+  check(sumOf(all).formula === "=SUM(«price.r2:price.r4»)" && sumOf(all).value === 1639.5 && JSON.stringify((cellOf(all, "t1/r5", "note") as Json).value) === '{"error":"#DIV/0!"}', "its formulas are kept by the ids of the cells they name, and calculated as it's made", sumOf(all));
+  const one = (await edit([write("r3", "price", 100)], me, all.rev)).value as Json;
+  check(one.rows.length === 2 && cellOf(one, "t1/r3", "price") === 100 && sumOf(one).value === 1650.5 && one.rev > all.rev, "a cell written, its frame gets that row and the ones whose formulas changed", one.rows?.map((x: Json) => x[0]));
+  const most = (await edit([{ kind: "insertRows", tab: "t1", after: "r2", rows: [{ id: "new1", cells: { item: "Flag", price: 9.5 } }] }, write("r4", "note", { formula: "=XLOOKUP(«item.r3»,«item:item»,«due:due»)", value: null }), { kind: "deleteRows", tab: "t1", rows: ["r2"] }], me, one.rev)).value as Json;
+  check(sumOf(most).formula === "=SUM(«price.new1:price.r4»)" && sumOf(most).value === 419.5 && JSON.stringify((cellOf(most, "t1/r4", "note") as Json).value) === '{"date":"2027-02-11"}' && most.ids.t1?.length === 5, "rows in and out, the sum goes by what's there", most.rows);
+  const whole = await rowsAt(made.id);
+  check(whole.rev === most.rev && whole.rows.length === 5006 && sumOf(whole).value === 419.5, "and it's what anyone who opens it gets");
+  const wrongly = await edit([write("r3", "price", 5), write("gone", "price", 5)]);
+  check(wrongly.error?.message === "Couldn't save: that row is gone." && cellOf(await rowsAt(made.id), "t1/r3", "price") === 100, "one that can't be made says why, and none of them is", wrongly);
+  const filled = (await edit([write("r5", "note", null), write("r5", "who", { formula: "=SEQUENCE(4,3)", value: null })], me, most.rev)).value as Json;
+  check(filled.rows.filter(([x]: [string]) => x.startsWith("t1/")).length === 4 && filled.ids.t1.length === 8 && (filled.rows.find(([x]: [string]) => x === "sheet/shape") as Json)?.[1].tabs[0].columns.length === 8, "a formula that fills more cells than there are gets the rows and the columns for them", filled.rows?.map((x: Json) => x[0]));
+  const other = (await req("POST", "/api/auth/test-person", { username: "wen", display_name: "Wen" })).cookie;
+  const theirs2 = await edit([write("r3", "price", 1)], other);
+  check(theirs2.status !== 200 || theirs2.error, "someone who can't change the Sheet can't", theirs2.text);
+  for (let i = 0; i < 40 && (await page(made.id)).version < 2; i++) await new Promise((r) => setTimeout(r, 100));
+  const p2 = await page(made.id);
+  const v1 = await rowsAt(made.id, 1);
+  check(p2.version === 2 && sumOf(v1).value === 1639.5 && JSON.parse(Buffer.from((await req("GET", `/api/pages/${made.id}/file?path=sheet.json`, undefined, me)).raw).toString() || "{}").tabs?.[0].columns.length !== 7, "a while after, all of it is a version, and the one before has what it had", { v: p2.version, sum: sumOf(v1) });
+  const homeRows = (await req("GET", `/api/pages/${made.id}/download`, undefined, me)).raw.toString("latin1");
+  check(/=SUM\(D2:D4\)/.test(homeRows) && !homeRows.includes("price.new1"), "taken home, formulas name cells as people do");
 
   // Its rows written again, as an agent's folder or a fresh import would.
   const less = { ...ROWS_SAID, t1: ROWS_SAID.t1.slice(0, 3), t2: [] };

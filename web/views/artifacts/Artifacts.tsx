@@ -1,7 +1,7 @@
 // Artifacts (#/artifacts): everything kept here, in one list: docs, pages, dashboards, apps, canvases and
 // slides (lib/artifacts.ts). Its type pills narrow it to one type, Show to yours, what waits on you, archived and the rest,
 // and its box to what you type; the type and Show are in the address (?type=doc&show=archived), so a link or Back keeps
-// them. New makes one of a type: a doc by its title, the others by asking an agent. Import takes a file of yours.
+// them. New makes one of a type: a doc or a Sheet by its title, the others by asking an agent. Import takes a file of yours.
 // #/pages, #/dashboards and #/notes, its lists from before, open it at their type.
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -12,7 +12,7 @@ import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Menu } from "../../components/Menu.tsx";
 import { noteMake } from "../../components/notes/store.ts";
-import { uploadArtifact } from "../../components/pages/artifact.tsx";
+import { makeSheet, uploadArtifact } from "../../components/pages/artifact.tsx";
 import { dashFace, loadDash } from "../../components/pages/dash.tsx";
 import { pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
@@ -52,10 +52,10 @@ export function Artifacts() {
   // Making one: opened by New, or there while its type has none yet or a draft is waiting in its composer.
   const key = ASKED[type as ArtType] || "";
   const [draft] = useDraft(key || "page:new");
-  const open: ArtType | "take" | "" = making || (type && type !== "sheet" && (!here.length || (key && draft)) ? type : "");
+  const open: ArtType | "take" | "" = making || (type && (!here.length || (key && draft)) ? type : "");
   const start = (t: ArtType | "take") => {
     setPageUi({ making: t });
-    setTimeout(() => document.querySelector<HTMLElement>(t === "doc" ? ".at-doc-new input" : ".ls-page .compose ab-box")?.focus(), 30);
+    setTimeout(() => document.querySelector<HTMLElement>(t === "doc" || t === "sheet" ? ".at-doc-new input" : ".ls-page .compose ab-box")?.focus(), 30);
   };
   const cancel = () => {
     setPageUi({ making: "" });
@@ -114,7 +114,7 @@ export function Artifacts() {
           ) : (
             <Menu className="at-menu at-new" label="New" button={<span className="btn btn--dark"><Icon name="plus" />New</span>}>
               {(close) =>
-                ART_TYPES.filter((x) => x.key !== "sheet").map((x) => (
+                ART_TYPES.map((x) => (
                   <button key={x.key} className="fb-row" type="button" role="menuitem" data-new={x.key} onClick={() => (close(), start(x.key))}>
                     <Icon name={x.ico} />
                     <span className="fb-nm">{x.one}</span>
@@ -138,7 +138,7 @@ export function Artifacts() {
           start("take");
         }}
       />
-      {open === "doc" ? <NewDoc /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
+      {open === "doc" || open === "sheet" ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
       <section className="card ls">
         {all.length ? (
           <div className="at-bar">
@@ -209,16 +209,16 @@ export function Artifacts() {
   );
 }
 
-// A title and Enter: the new doc opens.
-function NewDoc() {
+// A title and Enter: the new doc opens, or the new Sheet.
+function Titled({ type }: { type: "doc" | "sheet" }) {
   const [title, setTitle] = useState("");
   const make = (e: FormEvent) => {
     e.preventDefault();
-    void noteMake(title.trim());
+    void (type === "doc" ? noteMake(title.trim()) : makeSheet(title.trim()));
   };
   return (
     <form className="card at-doc-new" onSubmit={make}>
-      <Icon name="note" />
+      <Icon name={artType(type)!.ico} />
       <input type="text" name="title" placeholder="Title" aria-label="Title" autoComplete="off" value={title} onChange={(e) => setTitle(e.target.value)} />
       <button className="btn btn--dark btn--sm" type="submit">
         Create

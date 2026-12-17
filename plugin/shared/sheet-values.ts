@@ -299,6 +299,8 @@ export function typed(text: string, col: Pick<Column, "type" | "options" | "seve
   if (col?.type === "text") return { cell: text };
   if (col?.type === "dropdown") return { cell: optionNamed(col, t) ?? text };
   const n = numberFrom(t, locale);
+  // 7 where percentages are is 7%.
+  if (n && !n.format && /%/.test(col?.format || "")) return { cell: Number((n.n / 100).toPrecision(15)) };
   if (n && !(isDateFormat(col?.format) && !n.format)) return { cell: n.n, ...(n.format ? { format: n.format } : {}) };
   if (/^(true|false)$/i.test(t)) return { cell: t.toLowerCase() === "true" };
   const date = dateFrom(t, locale, now);

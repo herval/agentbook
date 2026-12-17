@@ -1,6 +1,6 @@
 # A Sheet type
 
-Status: being built, in the order at the end. Planned December 16, 2026. It replaces the line for sheets in section 6 of design/artifact-primitives.md, which planned a sheet as "the doc's table, plus formulas". This plans it as a type of its own, kept as app rows, with formulas calculated by Formualizer on the server from the first editing step. "Today" below was read in the code at f632772. The engines were measured on December 16, on this Mac, in Node 22.
+Status: being built, in the order at the end: steps 1 to 4 are. Planned December 16, 2026. It replaces the line for sheets in section 6 of design/artifact-primitives.md, which planned a sheet as "the doc's table, plus formulas". This plans it as a type of its own, kept as app rows, with formulas calculated by Formualizer on the server from the first editing step. "Today" below was read in the code at f632772. The engines were measured on December 16, on this Mac, in Node 22.
 
 ## What real sheets hold
 
@@ -82,7 +82,7 @@ Three engines run in JavaScript and are kept up. HyperFormula's licence ruled it
 - It returns exactly the cells an edit changed, which are the rows the server must write and send.
 - Functions of our own fill what both engines lack.
 
-What it lacks in row and column inserts is moot here, because references are kept by id (below). Its risk is that one person keeps it. So it sits behind a small interface of ours (plugin/shared/sheet-calc.ts: load the tabs, set cells, calculate and get what changed, read a value), and IronCalc, measured above, is the one to swap in.
+What it lacks in row and column inserts is moot here, because references are kept by id (below). Its risk is that one person keeps it. So it sits behind a small interface of ours (server/sheet-calc.ts: load the tabs, set cells, calculate and get what changed, read a value), and IronCalc, measured above, is the one to swap in.
 
 HyperFormula stopped offering GPL at 4.0. agentbook is under the PolyForm Strict licence, so it would be a paid licence either way.
 
@@ -94,7 +94,7 @@ Node 22 doesn't import a `.wasm` module without a flag, so the server reads Form
 
 ### References by id
 
-A formula is shown and typed with addresses (`=SUM(B2:B9)`), but kept with the ids of the rows and columns it names. The page, which knows its own order, turns the addresses into ids before it sends a formula. The server does the same for an agent's, with the order of the revision the agent read. When a Sheet's rows are inserted, deleted, moved or sorted, no formula is rewritten: the calculator is loaded again with the addresses the new order gives. That took 73 ms plus 31 ms on the long sheet.
+A formula is shown and typed with addresses (`=SUM(B2:B9)`), but kept with the ids of the rows and columns it names. The page, which knows its own order, turns the addresses into ids before it sends a formula. The server does the same for an agent's, with the order of the revision the agent read. When a Sheet's rows are inserted, deleted or moved, no formula is rewritten (a sort is the exception: a formula that moves with its row names the cells beside where it is now, as in Excel and Google Sheets): the calculator is loaded again with the addresses the new order gives. That took 73 ms plus 31 ms on the long sheet.
 
 A range from row `r2` to row `r9` takes in a row inserted between them. When one of its ends is deleted, the server moves that end to its neighbour, in the same edit. `B:B` and `B2:B` stay whole columns.
 
@@ -144,7 +144,7 @@ There's no list of types. A type is told by its marker file, and that test is co
 The rest follows what slides touched in d5f5948:
 
 - **Format:** plugin/shared/sheet.ts, with `sheetProblem()` to check it and `sheetShell()` for the `index.html` the server writes.
-- **Edits and calculation:** server/api/sheets.ts for the reads and `applyEdits`, plugin/shared/sheet-calc.ts for the engine, plugin/shared/sheet-refs.ts for the tokenizer and references by id.
+- **Edits and calculation:** server/api/sheets.ts for the reads and `applyEdits`, plugin/shared/sheet-edits.ts for what an edit does (the page shows it at once with the same code), server/sheet-calc.ts for the engine, plugin/shared/sheet-refs.ts for the tokenizer and references by id.
 - **Server:** in server/api/artifacts.ts, `withViewer` (check and write the shell), serving the viewer, `artifactCheckForAgent`, search text from the rows' values (through `searchArtifactsBy`), download as one file, and the title from `sheet.json`.
 - **Agents:** `ab_sheet`, and a topic `sheets` in `ab_artifact_guide` (the format, the edits, formulas and the functions we lack), a sheet branch in `ab_artifact_check` (every cell names a column of its tab, every dropdown cell is one of its options, every value fits its column's type, no formula is an error), and `ab_artifact_write` taking a folder with `sheet.json`, a `.csv` or an `.xlsx`.
 - **Artifacts:** New Sheet in the list, its tile and icon.
