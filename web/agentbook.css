@@ -1048,16 +1048,16 @@ body.compose-sheet-open { overflow: hidden; }
 .ps-full { display: inline-flex; align-self: center; color: var(--sun-ink); }
 .ps-full svg.i { width: 14px; height: 14px; }
 /* first in the row, left of the agent (on a phone's sheet, in the top row): save what's picked as a preset; on, with its
-   bird, when it's one of yours already */
+   bird, when it's one of yours already, and then it opens your presets */
 .compose--rail .opt.ps-save { justify-content: center; width: 1.8125rem; padding: 0; }
 .compose--rail .opt.ps-save.is-on { width: auto; padding: 0 10px 0 8px; background: var(--ink); color: var(--on-ink); }
-.compose--rail .opt.ps-save.is-on:hover { background: var(--ink-2); color: var(--on-ink); }
+.compose--rail .opt.ps-save.is-on:is(:hover, [aria-expanded="true"]) { background: var(--ink-2); color: var(--on-ink); }
 .compose--rail .opt.ps-save.is-on svg.i { color: inherit; }
 .compose--rail .opt.ps-save.is-on .opt-v { font-weight: 650; }
 @media (max-width: 560px) { .compose--rail .opt.ps-save:not(.is-on) { width: 1.75rem; } }
 /* the sheet's top row doesn't scroll: a long preset name gives way to the agent's */
 .compose--sheet .compose-sheet-picks .ps-save { flex: none; }
-.compose--sheet .compose-sheet-picks .ps-save.is-on { flex: 0 99999 auto; min-width: 2.375rem; }
+.compose--sheet .compose-sheet-picks .ps-pk { flex: 0 99999 auto; min-width: 2.375rem; }
 /* the agent menu's presets: a name, what it sets under it, a pencil to rename it and × to take it out */
 .fb-menu:has(.fb-nm--two) { width: 360px; }
 .pk-menu .fb-list > .pk-div:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }
@@ -1067,24 +1067,23 @@ body.compose-sheet-open { overflow: hidden; }
 .fb-nm--two { display: flex; flex-direction: column; gap: 1px; }
 .fb-nm-t { font-weight: 600; }
 .fb-sub { overflow: hidden; color: var(--ink-3); font-size: 0.75rem; font-weight: 450; text-overflow: ellipsis; white-space: nowrap; }
-.fb-x { display: none; align-self: center; width: 24px; height: 24px; margin: -4px 0; border-radius: 7px; }
-.fb-x svg.i { width: 14px; height: 14px; }
-.fb-x:hover { background: var(--line); color: var(--ink); }
-.fb-row:is(:hover, :focus-visible) .fb-x { display: grid; }
+.pk-menu .fb-x { align-self: center; width: 24px; height: 24px; margin: -4px 0; border-radius: 7px; }
+.pk-menu .fb-x svg.i { width: 14px; height: 14px; }
+.pk-menu .fb-x:hover { background: var(--line); color: var(--ink); }
 .fb-row:has(.fb-x) .fb-on { align-self: center; }
-.fb-x + .fb-x { margin-left: -7px; }
+.pk-menu .fb-x + .fb-x { margin-left: -7px; }
 /* one being renamed: its name in a box */
 .pk-rename, .pk-rename:hover { align-items: center; background: none; }
 .pk-rename-box { display: flex; flex: 1; flex-direction: column; gap: 4px; min-width: 0; }
 .pk-rename input { width: 100%; padding: 5px 8px; border: 1px solid var(--ink); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; font-weight: 600; }
 .pk-rename input:focus { outline: none; }
-.pk-rename .fb-x { display: grid; margin: 0; }
+.pk-rename .fb-x { margin: 0; }
 .pk-rename .fb-x:disabled { opacity: 0.4; }
-/* in the phone's sheet: Back over its rows, and × always there (no hover) */
+/* in the phone's sheet: Back over its rows, and the pencil and × big enough to tap */
 .pk-head { display: flex; align-items: center; gap: 4px; padding: 0 4px 4px 0; font-size: 0.9375rem; }
 .pk-head .pk-back { width: 34px; height: 34px; color: var(--ink-2); }
 .pk-head .pk-back svg.i { width: 19px; height: 19px; }
-.compose--sheet .fb-x { display: grid; width: 34px; height: 34px; }
+.compose--sheet .fb-x { width: 34px; height: 34px; }
 .compose--sheet .fb-x svg.i { width: 16px; height: 16px; }
 .compose--sheet .pk-rename input { font-size: 1rem; } /* under 16px, iOS zooms in on it */
 .compose-sheet-body { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }

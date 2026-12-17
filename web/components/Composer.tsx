@@ -746,13 +746,21 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
   const ws_ = ws;
   // In the feed's composer the Agent menu has your presets first, then the agents. A preset picked sets every field to
   // what it keeps, and the bookmark beside the menu turns on with its bird. Change a field and it follows: off when no
-  // preset matches (click it to keep these as a new one), on with the other bird when one does. Clicking it while it's on
-  // takes that preset out of your presets, the fields left as they are.
+  // preset matches (click it to keep these as a new one), on with the other bird when one does. On, it opens your
+  // presets, to switch to another. × on one, in either menu, is the only way out of your presets, and Undo puts it back.
   const presetRows = presetsOn ? presetMenuRows(presets.list, presetItems(presets, m.agents, false), savedNow?.bird || null, canSave && !savedNow ? newBird : null) : [];
   const agentMenu: MenuRow[] = presetRows.length ? [...presetRows, { divider: "Agents" }, ...agentRows] : agentRows;
   const savePicks = () => void savePreset(newBird, current).then((r) => r.ok && toast(`Saved as a preset: ${newBird}`));
-  const unsavePicks = (bird: string, picks: PresetPicks) =>
-    void removePreset(bird).then((r) => r.ok && toast(`${bird} is out of your presets`, { label: "Undo", run: () => void savePreset(bird, picks) }));
+  const dropPreset = (v: string) => {
+    const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
+    if (!p) return;
+    const { bird, made: _, ...picks } = p;
+    void removePreset(bird).then((r) => r.ok && toast(`${bird} removed.`, { label: "Undo", run: () => void savePreset(bird, picks) }));
+  };
+  const namePreset = async (v: string, name: string) => {
+    const r = await renamePreset(v.slice(PRESET.length), name);
+    return r.ok ? null : r.data.error || "Couldn't rename the preset.";
+  };
   const pickAgent = (v: string) => {
     if (v.startsWith(PRESET)) {
       const p = presets.list.find((x) => x.bird === v.slice(PRESET.length));
@@ -774,30 +782,36 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
       set={you}
       keepFocus={asSheet}
       back
-      onRemove={(v) => v.startsWith(PRESET) && void removePreset(v.slice(PRESET.length))}
-      onRename={async (v, name) => {
-        const r = await renamePreset(v.slice(PRESET.length), name);
-        return r.ok ? null : r.data.error || "Couldn't rename the preset.";
-      }}
+      onRemove={dropPreset}
+      onRename={namePreset}
       onPick={pickAgent}
     />
   );
-  const saveChip = canSave ? (
-    <button
-      key="save"
-      className={`opt ps-save${savedNow ? " is-on" : ""}`}
-      type="button"
-      aria-pressed={!!savedNow}
-      title={savedNow ? `These settings are your preset ${savedNow.bird}. Click to take it out of your presets` : `Save these settings as a preset (${newBird}), to pick from the Agent menu next time`}
-      aria-label={savedNow ? `Preset ${savedNow.bird}` : "Save as a preset"}
-      data-save-preset={savedNow?.bird || ""}
-      onMouseDown={asSheet ? (e) => e.preventDefault() : undefined}
-      onClick={savedNow ? () => unsavePicks(savedNow.bird, current) : savePicks}
-    >
-      <Icon name={savedNow ? "bookmark" : "bookmarkAdd"} />
-      {savedNow ? <span className="opt-v">{savedNow.bird}</span> : null}
+  const saveChip = !canSave ? null : savedNow ? (
+    <MenuPick
+      key="preset"
+      id={`${draft}:preset`}
+      label="Preset"
+      cls="ps-pk"
+      btnClass="opt ps-save is-on"
+      face={
+        <>
+          <Icon name="bookmark" />
+          <span className="opt-v">{savedNow.bird}</span>
+        </>
+      }
+      rows={presetRows.filter((r) => r.value?.startsWith(PRESET)).map((r) => ({ ...r, on: r.match }))}
+      keepFocus={asSheet}
+      back
+      onRemove={dropPreset}
+      onRename={namePreset}
+      onPick={pickAgent}
+    />
+  ) : (
+    <button key="save" className="opt ps-save" type="button" title="Save as a preset" aria-label="Save as a preset" data-save-preset="" onMouseDown={asSheet ? (e) => e.preventDefault() : undefined} onClick={savePicks}>
+      <Icon name="bookmarkAdd" />
     </button>
-  ) : null;
+  );
   const modelPair = pair(
     "model-options",
     null,

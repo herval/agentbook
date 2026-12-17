@@ -736,12 +736,13 @@ check(pickedFull && fullNow === "Full" && fullAfter === "Full", `Full picked in 
 /* ---------- presets in the feed composer's Agent menu (bar/presets.tsx) ---------- */
 // The demo's presets come first in the Agent menu, then the agents. One picked sets every field to what it keeps and
 // turns the bookmark, first in the row, on, with its bird. Change a field and the bookmark follows: off when no preset
-// matches, on with the other bird when one does. Off, it keeps what's picked as a new preset; on, it takes that one
-// out, the fields left as they are. × in the menu takes one out too.
+// matches, on with the other bird when one does. Off, it keeps what's picked as a new preset; on, it opens the presets,
+// to switch to another, and takes none out. × in the menu does that, the fields left as they are, and Undo puts it back.
 const presetChip = `[data-launch] [data-pk$=":agent"] > button`;
 const bookmark = "[data-launch] [data-save-preset]";
-const barNow = () => desktop.js<string[]>(`[...document.querySelectorAll('[data-launch] .launch-opts > *')].map((e) => e.matches('[data-save-preset]') ? 'save' : e.querySelector('[data-pk]')?.getAttribute('data-pk')?.split(':').pop() || e.getAttribute('data-pk')?.split(':').pop() || '')`);
-const bookmarkNow = () => desktop.js<{ on: boolean; bird: string }>(`(() => { const b = document.querySelector(${JSON.stringify(bookmark)}); return { on: b?.getAttribute('aria-pressed') === 'true', bird: b?.getAttribute('data-save-preset') || '' }; })()`);
+const presetOn = `[data-launch] [data-pk$=":preset"] > button`;
+const barNow = () => desktop.js<string[]>(`[...document.querySelectorAll('[data-launch] .launch-opts > *')].map((e) => e.matches('[data-save-preset], [data-pk$=":preset"]') ? 'save' : e.querySelector('[data-pk]')?.getAttribute('data-pk')?.split(':').pop() || e.getAttribute('data-pk')?.split(':').pop() || '')`);
+const bookmarkNow = () => desktop.js<{ on: boolean; bird: string }>(`(() => { const b = document.querySelector(${JSON.stringify(presetOn)}); return { on: !!b, bird: b?.textContent || '' }; })()`);
 const birdsNow = () => desktop.js<string[]>(`fetch('/api/auth/me').then((r) => r.json()).then((r) => (r.presets?.list || []).map((p) => p.bird))`);
 const pickMode = async (v: string) => {
   await desktop.click(modeChip);
@@ -762,7 +763,7 @@ const gannetRow = await barNow();
 const gannetMark = await bookmarkNow();
 const gannetMode = await modeShown();
 const gannetAgent = await desktop.js<string>(`document.querySelector(${JSON.stringify(presetChip)}).getAttribute('aria-label')`);
-const markInView = await desktop.js<boolean>(`(() => { const b = document.querySelector(${JSON.stringify(bookmark)}).getBoundingClientRect(); const r = document.querySelector('[data-launch] .launch-opts').getBoundingClientRect(); return b.left >= r.left && b.right <= r.right + 1; })()`);
+const markInView = await desktop.js<boolean>(`(() => { const b = document.querySelector(${JSON.stringify(presetOn)}).getBoundingClientRect(); const r = document.querySelector('[data-launch] .launch-opts').getBoundingClientRect(); return b.left >= r.left && b.right <= r.right + 1; })()`);
 check(["agent", "model", "mode", "page", "save"].every((k) => gannetRow.includes(k)) && gannetMark.on && gannetMark.bird === "gannet" && gannetMode === "Auto" && gannetAgent === "Agent: Claude" && markInView, `picking gannet sets every field to it, the row all still there and the agent's chip the agent's, and turns the bookmark on with its bird, in view at the row's start (inView: ${markInView}; row: ${gannetRow.join(", ")}; bookmark: ${JSON.stringify(gannetMark)}; mode: ${gannetMode}; ${gannetAgent})`);
 await pickMode("plan");
 const planMark = await bookmarkNow();
@@ -786,16 +787,41 @@ await sleep(100);
 check(backMark.on && backMark.bird === "gannet" && ticked.includes("preset:gannet") && ticked.includes("claude"), `Auto again matches gannet: the bookmark is gannet's, and the Agent menu ticks gannet as well as Claude (${JSON.stringify(backMark)}; ticked: ${ticked.join(", ")})`);
 await pickMode("plan");
 const againMark = await bookmarkNow();
-await desktop.click(bookmark);
-let presetGone = false;
-for (let i = 0; i < 30 && !presetGone; i++) {
-  presetGone = !(await birdsNow()).includes(savedBird);
-  if (!presetGone) await sleep(100);
-}
+// On, the bookmark lists the presets alone, its own ticked, and picking another switches to it.
+const birdsOn = await birdsNow();
+await desktop.click(presetOn);
+const onMenu = await desktop.js<{ rows: string[]; ticked: string[] }>(`(() => { const rows = [...document.querySelectorAll('.pk-menu [data-pk-value]')]; const v = (l) => l.map((e) => e.getAttribute('data-pk-value')); return { rows: v(rows), ticked: v(rows.filter((e) => e.getAttribute('aria-checked') === 'true')) }; })()`);
+// The pencil and × are on every row, not only the one under the mouse.
+const rowIcons = await desktop.js<number[]>(`['[data-pk-value^="preset:"]', '[data-pk-rename]', '[data-pk-remove]'].map((s) => [...document.querySelectorAll('.pk-menu ' + s)].filter((e) => e.offsetWidth > 0).length)`);
+check(rowIcons[0] > 1 && rowIcons[1] === rowIcons[0] && rowIcons[2] === rowIcons[0], `every preset in the menu shows the pencil and ×, hovered or not (presets, pencils, ×: ${rowIcons.join(", ")})`);
+await desktop.click('.pk-menu [data-pk-value="preset:gannet"]');
+await sleep(150);
+const switched = await bookmarkNow();
+const switchedMode = await modeShown();
+const birdsStill = await birdsNow();
+check(againMark.on && againMark.bird === savedBird && onMenu.rows.length > 1 && onMenu.rows.every((v) => v.startsWith("preset:")) && onMenu.ticked.join() === `preset:${savedBird}` && switched.on && switched.bird === "gannet" && switchedMode === "Auto" && birdsStill.join() === birdsOn.join(), `the bookmark on opens the presets, ${savedBird} ticked, and picking gannet switches to it, with none taken out (menu: ${JSON.stringify(onMenu)}; after: ${JSON.stringify(switched)}, ${switchedMode}; presets: ${birdsStill.join(", ")})`);
+// × on the one that's on takes it out, its settings left as they are, and Undo puts it back.
+await pickMode("plan");
+await desktop.click(presetOn);
+const onRow = await desktop.js<{ x: number; y: number }>(`(() => { const r = document.querySelector('.pk-menu [data-pk-value="preset:${savedBird}"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+await desktop.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...onRow });
+await desktop.click(`.pk-menu [data-pk-value="preset:${savedBird}"] [data-pk-remove]`);
+const hasSaved = async (want: boolean) => {
+  for (let i = 0; i < 30; i++) {
+    if ((await birdsNow()).includes(savedBird) === want) return true;
+    await sleep(100);
+  }
+  return false;
+};
+const presetGone = await hasSaved(false);
 await sleep(150);
 const offMark = await bookmarkNow();
 const stillPlan = await modeShown();
-check(againMark.on && againMark.bird === savedBird && presetGone && !offMark.on && stillPlan === "Plan", `Plan again is ${savedBird}; the bookmark on takes ${savedBird} out of the presets, then it's off with Plan still picked (before: ${JSON.stringify(againMark)}; gone: ${presetGone}; after: ${JSON.stringify(offMark)}; mode: ${stillPlan})`);
+const undone = (await desktop.js<boolean>(`(() => { const b = [...document.querySelectorAll('button')].find((e) => e.textContent === 'Undo'); b?.click(); return !!b; })()`)) && (await hasSaved(true));
+await sleep(150);
+const undoMark = await bookmarkNow();
+check(presetGone && !offMark.on && stillPlan === "Plan" && undone && undoMark.bird === savedBird, `× on ${savedBird} in the bookmark's menu takes it out with Plan still picked, and Undo puts it back (gone: ${presetGone}; after: ${JSON.stringify(offMark)}; mode: ${stillPlan}; undone: ${undone}, ${JSON.stringify(undoMark)})`);
+await desktop.js(`fetch('/api/me/presets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remove: ${JSON.stringify(savedBird)} }) }).then((r) => r.ok)`);
 // The pencil in the Agent menu puts a box where the name is: another preset's name is refused under it, Esc leaves the
 // name, and Enter saves the new one, with the menu still open and nothing sent.
 const penOn = async (bird: string) => {
@@ -958,7 +984,7 @@ const sheetOpened = await iphone.js<{ open: boolean; focused: boolean; boxWidth:
     focused: document.activeElement === document.querySelector('.compose--sheet ab-box'),
     boxWidth: Math.round(document.querySelector('.compose--sheet ab-box')?.getBoundingClientRect().width ?? 0),
     whereTop: !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":agent"]') && !!document.querySelector('.compose--sheet .compose-sheet-head [data-pk$=":page"]'),
-    markFirst: !!document.querySelector('.compose--sheet .compose-sheet-picks > [data-save-preset]:first-child + [data-pk$=":agent"]') && !document.querySelector('.compose--sheet .launch-opts [data-save-preset]'),
+    markFirst: !!document.querySelector('.compose--sheet .compose-sheet-picks > :is([data-save-preset], [data-pk$=":preset"]):first-child + [data-pk$=":agent"]') && !document.querySelector('.compose--sheet .launch-opts :is([data-save-preset], [data-pk$=":preset"])'),
     modeBottom: !!document.querySelector('.compose--sheet .launch-opts [data-pk$=":mode"]') && document.querySelector('.compose--sheet [data-pk$=":model"]').getBoundingClientRect().top > document.querySelector('.compose--sheet ab-box').getBoundingClientRect().bottom,
     oneLine: (() => { const row = document.querySelector('.compose--sheet .launch-opts'); const tops = new Set([...row.children].map((c) => Math.round(c.getBoundingClientRect().top))); return tops.size === 1 && getComputedStyle(row).overflowX === 'auto'; })(),
     apronCovers: !!sr && !!ar && getComputedStyle(apron).position === 'absolute' && ar.top > sr.top && ar.top < sr.bottom && ar.bottom >= sr.bottom + 100,
