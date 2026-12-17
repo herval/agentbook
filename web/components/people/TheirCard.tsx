@@ -20,15 +20,15 @@ import { PlanBar } from "../visual/PlanBar.tsx";
 const enc = encodeURIComponent;
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 // A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
-const unpictured = (v: unknown): unknown =>
+export const unpictured = (v: unknown): unknown =>
   typeof v === "string" ? v.replace(/!\[/g, "[") : Array.isArray(v) ? v.map(unpictured) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unpictured(x)])) : v;
 const Text = ({ text, className = "post-text md" }: { text: string | null | undefined; className?: string }) => (text ? <Markdown className={className} text={String(unpictured(text))} /> : null);
 const firstName = (c: TheirCard) => (c.name || c.username).split(" ")[0];
 // People elsewhere are grey, as on their profile: their colour is their own page's to pick.
-const THEIRS = { "--hue": "#4a5462", "--tint": "#eef0f3" } as CSSProperties;
+export const THEIRS = { "--hue": "#4a5462", "--tint": "#eef0f3" } as CSSProperties;
 
 // Their avatar: the emoji they picked, or their letter; on a thread of an agent's, that agent's in its corner.
-function TheirAvatar({ c, size = "" }: { c: TheirCard; size?: string }) {
+export function TheirAvatar({ c, size = "" }: { c: TheirCard; size?: string }) {
   const face = c.avatar ? EMOJI.test(c.avatar) ? <span className="em">{c.avatar}</span> : c.avatar : (c.name || c.username)[0]?.toUpperCase();
   const agent = c.type === "thread" && !c.talk ? c.agent : null;
   return (

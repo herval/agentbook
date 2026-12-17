@@ -51,12 +51,12 @@ function boardLane(t: Thread, st: AppState = getApp()): Lane {
 const threadsOf = (F: FeedList | null) => (F?.list || []).filter((k) => k.startsWith("thread:")).map((k) => F.records[k] as Thread | undefined).filter((t): t is Thread => !!t);
 const latest = (t: Thread) => t.notable_at || t.updated || t.started || "";
 // What it last said: its last reply's verdict line, or the reply itself, or its latest update, as the Inbox's rows.
-function lastSaid(t: Thread): string {
+export function lastSaid(t: Thread): string {
   const m = (t.last_messages || []).filter((x) => x.from === "agent").at(-1);
   return (m?.shape?.verdict?.line ? String(m.shape.verdict.line) : "") || (m?.text ? plainLine(saidShort(m.text)) : "") || t.updates?.at(-1)?.text || t.text || "";
 }
 // A reply's first paragraph as a line, without its markdown's marks (bold, code, a link's, a heading's or a list's).
-const plainLine = (text: string) =>
+export const plainLine = (text: string) =>
   (firstPara(text) || "")
     .replace(/^(#+|>|[-*]|\d+\.)\s+/, "")
     .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")

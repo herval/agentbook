@@ -6313,22 +6313,69 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 .vz-dia .el-bg { fill: var(--well); }
 .wg .vz-dia, .att .vz-dia { margin-top: 4px; }
 
-.gal { columns: 2 260px; column-gap: 14px; }
-.gal-t { display: block; break-inside: avoid; margin: 0 0 14px; border-radius: 16px; background: var(--card); box-shadow: var(--shadow); overflow: hidden; }
-.gal-pic, .gal-pg { display: block; background: var(--well); }
-.gal-pic img { display: block; width: 100%; height: auto; max-height: 560px; object-fit: cover; object-position: top left; }
-.gal-pg .vz-pt-thumb { height: 170px; }
-.gal-w { padding: 4px 12px 0; }
-.gal-w .att { margin: 0; }
-.gal-t figcaption { display: flex; align-items: center; gap: 8px; padding: 9px 12px 11px; }
-.gal-c { display: flex; align-items: center; gap: 8px; min-width: 0; color: inherit; }
-.gal-c:hover { text-decoration: none; }
-.gal-c:hover b { text-decoration: underline; }
-.gal-c > span:last-child { display: grid; min-width: 0; }
-.gal-c b { overflow: hidden; font-size: 0.84375rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.gal-c small { overflow: hidden; color: var(--ink-3); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
-.gal-t figcaption time { flex: none; margin-left: auto; color: var(--ink-3); font-size: 0.75rem; }
-@media (max-width: 600px) { .gal { columns: 1; } }
+/* the feed as pictures (views/feed/Wall.tsx): a wall of pins, one a post, in columns as wide as there's room for (at
+   least two, a phone's); wider than the other views where the window is. A pin has no card: its cover, then its title
+   and who. One with no picture is its words, large, on its workspace's colour. */
+.feed-shell.is-wall { max-width: 2000px; }
+@media (min-width: 1181px) {
+  .feed-shell.is-wall { grid-template-columns: 280px minmax(0, 1fr); }
+}
+@media (min-width: 861px) {
+  .feed-shell.is-wall > .rail { display: none; }
+}
+@media (min-width: 861px) and (max-width: 1180px) {
+  .feed-shell.is-wall { grid-template-columns: minmax(0, 1fr); }
+}
+.wall { display: flex; align-items: flex-start; gap: 16px; min-width: 0; }
+.wall-col { display: grid; flex: 1 1 0; gap: 20px; min-width: 0; }
+.pin { min-width: 0; }
+.pin-cover { position: relative; overflow: hidden; border-radius: 16px; background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+.pin-open { display: block; color: inherit; text-decoration: none; }
+.pin-open::after { content: ""; position: absolute; inset: 0; }
+a.pin-open:hover { text-decoration: none; }
+.pin-open img { display: block; width: 100%; object-fit: cover; object-position: top; background: var(--well); }
+.pin-open .vz-pt-thumb { height: 190px; background: color-mix(in srgb, var(--hue, var(--card)) 13%, var(--card)); }
+.pin-made { max-height: 300px; padding: 12px 14px; overflow: hidden; }
+.pin-made .att { margin: 0; }
+.pin-made .att-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pin-made .md-tbl { overflow: hidden; }
+.pin-made table { width: 100%; min-width: 0; table-layout: fixed; }
+.pin-made :is(th, td) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pin-made :is(th, td):nth-child(n + 3), .pin-made tbody tr:nth-child(n + 7) { display: none; }
+.pin-made th:first-child { width: 36%; }
+.pin-words { display: grid; gap: 8px; min-height: 100px; align-content: start; justify-items: start; padding: 16px; background: color-mix(in srgb, var(--hue, var(--card)) 13%, var(--card)); }
+.pin-words > small { max-width: 100%; margin-bottom: -4px; overflow: hidden; color: color-mix(in srgb, var(--hue, var(--ink-3)) 78%, var(--ink)); font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pin-words > b { display: -webkit-box; overflow: hidden; color: var(--ink); font-size: 1.125rem; font-weight: 650; letter-spacing: -0.012em; line-height: 1.25; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 5; }
+.pin-words > span:not(.chip) { display: -webkit-box; overflow: hidden; color: var(--ink-2); font-size: 0.84375rem; line-height: 1.4; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.pin-t { display: -webkit-box; margin: 8px 4px 0; overflow: hidden; color: var(--ink); font-size: 0.875rem; font-weight: 620; line-height: 1.3; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pin-by { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 5px 4px 0; color: var(--ink-3); font-size: 0.75rem; line-height: 1.3; }
+.pin--words .pin-by { margin-top: 8px; }
+.pin-by .av, .pin-by .pg-ico { flex: none; width: 18px; height: 18px; font-size: 9px; }
+.pin-by > svg.i { flex: none; width: 13px; height: 13px; }
+.pin-by b { min-width: 0; overflow: hidden; color: var(--ink-2); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.pin-by time { flex: none; margin-left: auto; }
+.pin-on { position: absolute; z-index: 1; top: 10px; left: 10px; pointer-events: none; }
+.pin-over { padding: 12px 14px 0; }
+.pin-over .pin-live { background: var(--well); }
+.pin-on .chip { box-shadow: 0 1px 4px rgba(18, 24, 33, 0.18); }
+.pin-live { background: var(--card); color: var(--ink); font-weight: 600; }
+.pin-live .pulse { --hue: var(--green); width: 7px; height: 7px; }
+.pin-more, .pin-x { position: absolute; display: flex; align-items: center; gap: 4px; border: 0; background: rgba(18, 24, 33, 0.66); color: #fff; }
+.pin-more { right: 10px; bottom: 10px; height: 24px; padding: 0 8px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
+.pin-more svg.i { width: 13px; height: 13px; }
+.pin-x { top: 10px; right: 10px; justify-content: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; opacity: 0; }
+.pin-x svg.i { width: 15px; height: 15px; }
+.pin-more:hover, .pin-x:hover { background: rgba(18, 24, 33, 0.88); }
+.pin:hover .pin-x, .pin-x:focus-visible { opacity: 1; }
+.pin:hover .pin-cover { box-shadow: 0 0 0 1px var(--line-2), 0 6px 20px rgba(18, 24, 33, 0.12); }
+@media (hover: none) { .pin-x { display: none; } }
+@media (max-width: 600px) {
+  .wall { gap: 10px; }
+  .wall-col { gap: 16px; }
+  .pin-words { min-height: 84px; padding: 12px; }
+  .pin-words > b { font-size: 1rem; }
+  .pin-words > span:not(.chip) { font-size: 0.8125rem; }
+}
 
 .vz-time { margin: 2px 0 14px; padding: 12px 14px; border-radius: 14px; box-shadow: 0 0 0 1px var(--line); }
 .vz-time-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0; font-size: 0.875rem; }

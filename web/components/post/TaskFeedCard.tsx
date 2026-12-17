@@ -101,7 +101,7 @@ function WhoFace({ who }: { who: Who }) {
 }
 
 // Where it stands, in a chip: Needs you, Live, Starting, Couldn't start, With an agent, Done (To do says nothing).
-function StatusChip({ t }: { t: TaskRow }) {
+export function StatusChip({ t }: { t: TaskRow }) {
   useApp((s) => s.data?.launches);
   const st = taskStatus(t);
   // Sent, and its newest launch has no thread yet: it's starting, or it couldn't.

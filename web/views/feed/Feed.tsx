@@ -125,10 +125,11 @@ export function Feed() {
     );
   // The Board takes both columns' room: the menu goes behind ☰, as in the Workbench, and the right column leaves, as on
   // the Tasks board (agentbook.css hides it beside the board; a phone still has it behind ▥): Needs you is a column of it.
+  // Pictures keeps the menu and takes the right column's room: Needs you is a chip on a picture.
   return (
     <Shell
       left={view !== "board"}
-      className={`shell feed-shell${view === "inbox" ? " feed-shell--inbox" : view === "board" ? " is-board" : ""}`}
+      className={`shell feed-shell${view === "inbox" ? " feed-shell--inbox" : view === "board" ? " is-board" : view === "pictures" ? " is-wall" : ""}`}
       right={
         <>
           {view !== "inbox" && view !== "board" && <NeedsRailCard />}

@@ -27,7 +27,7 @@ import { threadLabelled } from "../../lib/agents.ts";
 // A picture a reply's shape names (a card's, a compare's): on the web or a path on its agent's machine, it comes
 // through its thread either way, from the copy the server keeps (a local one is sent up as it's named). Only a web
 // address went through before, so a card's `/tmp/mock.png` loaded from the page's own address, and broke.
-const shapePic = (u: string, pics: string | null) => (pics ? `${pics}?url=${encodeURIComponent(u)}` : u);
+export const shapePic = (u: string, pics: string | null) => (pics ? `${pics}?url=${encodeURIComponent(u)}` : u);
 
 // What each part of a reply's card reads: its thread, its message, whether its buttons show, whether choices batch into
 // one confirmation bar (when the reply has more than one decision), and whether a button went ahead already.

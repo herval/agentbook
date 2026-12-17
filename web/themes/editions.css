@@ -38,7 +38,7 @@
 :root[data-edition] .top .me .you { --hue: var(--ab-top); --tint: var(--ab-logo); }
 :root[data-edition] .top .me-badge, :root[data-edition] .round .badge { box-shadow: 0 0 0 2px var(--ab-top); }
 :root[data-edition] .you { --hue: var(--ab-a); --tint: var(--ab-active); }
-:root[data-edition] .card { border-radius: var(--ab-corner); }
+:root[data-edition] :is(.card, .pin-cover) { border-radius: var(--ab-corner); }
 :root[data-edition] :is(.btn, .nav a, .nav-head, .post-acts button, .post-acts a, .live, .search, .seg, .chip, .pill, .token, .fb-row, .opt, .composer-chip) { border-radius: var(--ab-mini); }
 :root[data-edition] :is(.card, .compose, .box) :is(.btn--dark, .pill.is-on), :root[data-edition] .compose-fab { background-color: var(--ab-cta); color: var(--ab-label); }
 :root[data-edition] :is(.btn--dark, .pill.is-on, .compose-fab):enabled:hover { filter: brightness(.94); }
@@ -49,7 +49,7 @@
 :root[data-edition] .post--read { opacity: 1; background: var(--card); }
 :root[data-edition] .post--read .post-title { color: var(--ink); }
 :root[data-edition] .post--ask { background: var(--sun-card); box-shadow: 0 0 0 1px var(--sun-edge); }
-:root[data-edition] :is(.post-title, .lh-h, .fb-title .fb-opt, .rail-h, .cm-title, .auth-card h1, .sec-h > h2, .ob-title, .pg-title, .profile-name, .drawer-title, .tk-name, .set h3) {
+:root[data-edition] :is(.post-title, .lh-h, .fb-title .fb-opt, .rail-h, .cm-title, .auth-card h1, .sec-h > h2, .ob-title, .pg-title, .profile-name, .drawer-title, .tk-name, .set h3, .pin-words > b, .pin-t) {
   font-family: var(--ab-head); font-weight: var(--ab-weight); font-style: normal; letter-spacing: -.025em;
 }
 :root[data-edition] .post-title { font-size: var(--ab-size); line-height: 1.2; letter-spacing: -.022em; margin-top: 13px; text-wrap: pretty; overflow-wrap: anywhere; }

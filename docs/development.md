@@ -57,6 +57,7 @@ node test/live-block.ts # a live block on a page, in a doc and on a dashboard: w
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
+node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
 node test/github-app.ts # signing in with GitHub: making the app, the Device Flow, renewing a sign-in, nothing of the app's secrets kept
