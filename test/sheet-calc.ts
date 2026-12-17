@@ -20,6 +20,7 @@ process.env.AGENTBOOK_SHEET_CALC_MS = "1500";
 const { sheetEngine } = await import("../server/sheet-engine.ts");
 const { Calc, TooSlow, hasFormulas } = await import("../server/sheet-calc.ts");
 const { clockIn } = await import("../server/sheet-functions.ts");
+const { packageAt } = await import("../server/web-assets.ts");
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -28,6 +29,15 @@ const check = (cond: unknown, label: string, more: unknown = "") => {
 };
 const engine = (await sheetEngine())!;
 check(engine, "the engine is built with the page's files, and starts");
+
+// Its package is found from a worktree inside a checkout, which has none of its own, as Node finds the others.
+const checkout = path.join(HOME, "checkout");
+const worktree = path.join(checkout, ".claude", "worktrees", "one");
+fs.mkdirSync(path.join(checkout, "node_modules", "engine"), { recursive: true });
+fs.mkdirSync(worktree, { recursive: true });
+check(packageAt("engine", worktree) === path.join(checkout, "node_modules", "engine"), "a worktree has the packages of the checkout it's in", packageAt("engine", worktree));
+fs.mkdirSync(path.join(worktree, "node_modules", "engine"), { recursive: true });
+check(packageAt("engine", worktree) === path.join(worktree, "node_modules", "engine") && packageAt("no-such-package", worktree) === "", "its own come first, and one that's nowhere isn't found");
 
 // A workbook of what each cell holds: "=…" is a formula, as it's typed.
 type Given = string | number | boolean | null | object;

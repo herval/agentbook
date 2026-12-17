@@ -15,6 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { isSessionRoute } from "../plugin/cli/daemon.ts";
 import { allowNetFlags } from "../plugin/lib/node-flags.ts";
+import { packageAt } from "../server/web-assets.ts";
 import { type Half, cliKey, machineOnly as isMachineOnly } from "./harness.ts";
 import { STRIPPED } from "./harness-strip.ts";
 import type { CliStatus } from "./harness-types.ts";
@@ -43,13 +44,16 @@ const say = (s: string) => process.stderr.write(`harness: ${s}\n`);
 type Child = ChildProcess & { name: string; args: string[]; more: NodeJS.ProcessEnv; restarting?: boolean };
 const children: Child[] = [];
 
-// The page built (build.ts --web) into the system's temp folder, named by when web/ and the code it shares last
-// changed: made by the first test that needs it, and used by the rest. Always from this checkout: a test's copy of
-// it (test/plugin-copy.ts) has the same page, and may not have build.ts.
+// The page built (build.ts --web) into the system's temp folder, named by when web/, the code it shares and what builds
+// it last changed, and by when the packages in it were installed: made by the first test that needs it, and used by the
+// rest. Always from this checkout: a test's copy of it (test/plugin-copy.ts) has the same page, and may not have build.ts.
 function builtWeb(from = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")): string {
   const newest = (dir: string): number => fs.readdirSync(dir, { withFileTypes: true }).reduce((n, e) => (e.name === "node_modules" ? n : Math.max(n, e.isDirectory() ? newest(path.join(dir, e.name)) : fs.statSync(path.join(dir, e.name)).mtimeMs)), 0);
-  const at = Math.round(Math.max(newest(path.join(from, "web")), newest(path.join(from, "plugin", "shared"))));
-  const dir = path.join(fs.realpathSync(os.tmpdir()), `agentbook-test-web-${at}`);
+  const changed = (p: string): number => fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs || 0;
+  const at = Math.round(Math.max(newest(path.join(from, "web")), newest(path.join(from, "plugin", "shared")), changed(path.join(from, "server", "web-assets.ts")), changed(path.join(from, "build.ts"))));
+  // Apart from `at`: worktrees share the packages of the checkout they're in, and each has a page of its own.
+  const packages = Math.round(changed(packageAt(".package-lock.json", from)));
+  const dir = path.join(fs.realpathSync(os.tmpdir()), `agentbook-test-web-${at}-${packages}`);
   if (fs.existsSync(path.join(dir, "index.html"))) return used(dir);
   const tmp = `${dir}.${process.pid}`;
   const r = spawnSync(process.execPath, [path.join(from, "build.ts"), "--web", tmp], { encoding: "utf8" });

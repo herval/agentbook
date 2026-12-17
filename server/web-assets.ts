@@ -198,11 +198,22 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
   return assets;
 }
 
+// Where a package is installed, looked for as Node and esbuild look for one: in this checkout's node_modules, then in
+// those of the folders above, so a worktree inside another checkout has that one's. "" when it isn't.
+export function packageAt(name: string, from = path.dirname(WEB)): string {
+  for (let dir = from; ; dir = path.dirname(dir)) {
+    const at = path.join(dir, "node_modules", name);
+    if (fs.existsSync(at)) return at;
+    if (dir === path.dirname(dir)) return "";
+  }
+}
+
 // Formualizer as one module, and its WebAssembly, packed (14.5 MB as it is, 3.4 packed). Without it installed, none: formulas
 // keep the values they have.
 async function buildCalc(esbuild: typeof import("esbuild")): Promise<[string, WebAsset][]> {
-  const at = path.join(WEB, "..", "node_modules", "formualizer", "pkg");
-  if (!fs.existsSync(at)) return [];
+  const installed = packageAt("formualizer");
+  if (!installed) return [];
+  const at = path.join(installed, "pkg");
   // Where it really is, as esbuild has it: node_modules may be a link, and the glue is in the module once.
   const glue = path.join(fs.realpathSync(at), "formualizer_wasm_bg.js");
   const js = await esbuild.build({
