@@ -24,6 +24,7 @@ import { Composer } from "../Composer.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "../ThreadRow.tsx";
+import { FullAccessBox, startAcceptPath, unacceptedStart } from "../FullAccess.tsx";
 import { Answered } from "../thread/guest-convo.tsx";
 import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
@@ -443,6 +444,16 @@ function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string
                       Archive
                     </ArchiveLaunch>
                   </>
+                }
+              />
+            ) : unacceptedStart(l) ? (
+              <FullAccessBox
+                agent={l.agent}
+                accept={startAcceptPath(l)}
+                more={
+                  <ArchiveLaunch launch={l} className="btn btn--sm btn--line">
+                    Archive
+                  </ArchiveLaunch>
                 }
               />
             ) : l.error ? (

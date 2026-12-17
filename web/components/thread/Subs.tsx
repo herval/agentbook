@@ -19,6 +19,7 @@ import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
 import { TrustButton, untrustedStart } from "../ThreadRow.tsx";
+import { FullAccessBox, startAcceptPath, unacceptedStart } from "../FullAccess.tsx";
 import { sideOk, untrustedIn } from "./Bubble.tsx";
 import { sayToThread } from "./send.ts";
 import { openInTab } from "./SubTabs.tsx";
@@ -203,6 +204,8 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
           }
           actions={s.mine !== false ? <TrustButton launch={l} /> : undefined}
         />
+      ) : l && unacceptedStart(l) ? (
+        <FullAccessBox className="err-box--compact" agent={l.agent} accept={s.mine !== false ? startAcceptPath(l) : undefined} />
       ) : l?.error ? (
         <ErrorBox className="err-box--compact" title="Couldn't start the subthread" text={l.error} />
       ) : null}

@@ -541,6 +541,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // Claude Code told to trust a folder, as its trust prompt there would; with `lid`, a start that failed for want
   // of that trust, started again there.
   "folder.trust": { steer: true, expires: 3600e3, fields: { path: S(2000), "lid?": ID } },
+  // Claude Code's warning about Full access accepted, as "Yes, I accept" on it there would, for the agent of a start
+  // (`lid`) it refused until then, and that start made again.
+  "claude.full": { steer: true, expires: 3600e3, fields: { lid: ID } },
   // A thread's folder that's gone, put back one of the ways read.folder says (its branch checked out there again, a
   // copy of it, its repo's default branch, or an empty folder): never over a folder that's there.
   "folder.restore": { steer: true, expires: 600e3, fields: { post: ID, way: { type: "string", enum: ["checkout", "copy", "base", "empty"] } } },

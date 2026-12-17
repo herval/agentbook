@@ -29,6 +29,7 @@ import { Hl, marks, myRoutineHref, seen, startedFrom, useSearchTerms, useThreadG
 import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "./ThreadRow.tsx";
 import { useChrome } from "../lib/chrome.ts";
 import { Bubble, peekOf, untrustedIn } from "./thread/Bubble.tsx";
+import { FullAccessBox, startAcceptPath, unacceptedStart } from "./FullAccess.tsx";
 import { LiveLine } from "./thread/Live.tsx";
 import { foldPics, knownFiles } from "./thread/msg-pics.ts";
 import { SubBody, SubFoot, SubHead } from "./thread/SubPane.tsx";
@@ -268,6 +269,7 @@ export function LaunchState({ launch: l }: { launch: Launch }) {
         }
       />
     );
+  else if (unacceptedStart(l)) body = <FullAccessBox agent={l.agent} accept={startAcceptPath(l)} more={archiveBtn} />;
   else if (l.error)
     body = (
       <ErrorBox

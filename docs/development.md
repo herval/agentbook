@@ -33,6 +33,7 @@ node test/sleep.ts    # background sessions sleeping when idle or too many run, 
 node test/changes.ts  # what a session changed: diffs, edits rebuilt from the file on disk, commands, commits, subagents
 node test/said.ts     # a comment on diff lines, and marks on a picture, as a message: what the agent reads, read back
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
+node test/full-access.ts # Claude Code's warning about Full access, accepted from a start or a message it refused; full-access-ui.ts (in a real browser)
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
