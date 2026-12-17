@@ -175,7 +175,11 @@ try {
   check(await until(() => tab.js(SHOWN)), "a machine of yours that's behind brings the banner");
   check((await tab.js(TEXT)) === "tower runs agentbook 0.4.0, and 0.4.2 is out.", `it says which and both versions (${await tab.js(TEXT)})`);
   check((await tab.js(HREF)) === "#/people/oscar/machines?machine=tower", `and links to it on your Machines tab (${await tab.js(HREF)})`);
-  check(/^rgb\(255, 246, 214\)$/.test(String(await tab.js(`getComputedStyle(${BANNER}).backgroundColor`))), `it's yellow (${await tab.js(`getComputedStyle(${BANNER}).backgroundColor`)})`);
+  // Each theme mixes its own yellow (palette.ts), so this asks for the theme's, and that it's a yellow: blue the least of the three.
+  const color = await tab.js(`getComputedStyle(${BANNER}).backgroundColor`);
+  const themes = await tab.js(`(() => { const x = document.createElement('i'); x.style.background = 'var(--sun-card)'; document.body.append(x); const c = getComputedStyle(x).backgroundColor; x.remove(); return c; })()`);
+  const [r, g, b] = (String(color).match(/[\d.]+/g) || []).map(Number);
+  check(color === themes && Math.min(r, g) - b >= 15, `it's the theme's yellow (${color}, the theme's ${themes})`);
   check(await tab.js(`${BANNER}.getBoundingClientRect().top >= document.querySelector('header.top').getBoundingClientRect().bottom - 1`), "under the top bar");
   await tab.shot("update-banner-one");
   const phone = await browser.openTab(cookie, 390, 844);
