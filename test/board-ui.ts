@@ -133,7 +133,7 @@ try {
   const modal = `document.querySelector(".bmodal")`;
   const board = async (width: number, height: number, mobile = false, hash = "") => {
     const tab = await openTab(`${URL}/`, cookie, width, height, mobile);
-    await until(() => tab.js("!!document.querySelector('.compose, .compose-fab')"));
+    await until(() => tab.js("!!document.querySelector('.feed-shell')"));
     await tab.js(`localStorage.setItem('agentbook.feedView', 'board'); location.hash = ${JSON.stringify(hash)}`);
     await tab.cdp("Page.reload");
     await until(() => tab.js("document.querySelectorAll('.fcard[data-thread]').length === 3"));
@@ -245,16 +245,38 @@ try {
     })()`);
     check(joined, `${theme} joins the Send button and its menu along a straight edge`);
   }
-  await tab.click(`document.querySelector(".fb-show .fb-opt")`);
-  await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
-  await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.textContent.trim() === "Board")`);
+  const showView = async (name: string) => {
+    await tab.click(`document.querySelector(".fb-show .fb-opt")`);
+    await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
+    // The Inbox row also has an unread count.
+    await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.querySelector(".fb-nm")?.textContent === ${JSON.stringify(name)})`);
+  };
+  await showView("Board");
   await until(() => tab.js(`!!${card("heron")}`));
   await sleep(300);
   check(await tab.js(`!${modal} && !location.hash.includes("open=")`), "picking Board from the Workbench shows the board, with nothing open over it");
-  await tab.click(`document.querySelector(".fb-show .fb-opt")`);
-  await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
-  await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.textContent.trim() === "Cards")`);
+  await showView("Cards");
   check(await until(() => tab.js(`!document.querySelector(".fboard") && !!document.querySelector(".shell > .col-side:first-child .side-nav, .shell > .col-side:first-child a")`)), "Cards has the menu beside the feed again");
+
+  // Workbench may have marked the last thread read. Keep a card in the Inbox while switching themes.
+  await req("POST", "/api/threads/heron-0001/unread", { cookie, body: {} });
+  await showView("Inbox");
+  for (const theme of THEMES) {
+    await req("POST", "/api/me/prefs", { cookie, body: { theme } });
+    const columns = await until(() => tab.js(`(() => {
+      if ((document.documentElement.dataset.edition || "original") !== "${theme}") return;
+      const inbox = document.querySelector(".feed-shell--inbox");
+      const nav = inbox?.querySelector(":scope > .col-side:first-child");
+      const card = inbox?.querySelector(".inbox-card--top");
+      const rail = inbox?.querySelector(".rail .rail-card");
+      if (!nav || !card || !rail) return;
+      const shadow = el => getComputedStyle(el).boxShadow;
+      return { nav: shadow(nav), card: shadow(card), rail: shadow(rail), border: getComputedStyle(nav).borderLeftStyle };
+    })()`));
+    if (theme === "original") check(columns?.nav === "none" && columns.border === "none", "Original keeps the plain Inbox menu");
+    else if (theme === "cutout") check(columns?.border === "solid" && columns.card === "none" && columns.rail.includes("inset"), "Cutout keeps the Inbox outlines");
+    else check(columns && columns.nav !== "none" && columns.nav === columns.card && columns.nav === columns.rail, `${theme} shadows match across all three Inbox columns`);
+  }
 
   await req("POST", "/api/sessions/lark-0001/flag", { body: { archived: false }, cookie });
   await req("POST", "/api/sessions/robin-0001/flag", { body: { archived: false }, cookie });
