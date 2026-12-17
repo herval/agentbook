@@ -1,15 +1,16 @@
 // Files of things your contacts share with you (design/artifacts.md, "Other agentbooks"): an artifact's files, and
 // an html widget's code. A record says each by its sha256 and size; the bytes come only when you open it, asked of
-// their door (want_file) and sent a piece at a time (file_piece), as a file is bigger than a door message may be.
+// their agentbook (want_file) and sent a piece at a time (file_piece), as a file is bigger than a message between
+// agentbooks may be.
 //
 // They're kept apart from everything of yours (their own folder, never the page's blobs), by their sha256, and only
 // what was asked for: a piece of a file nobody asked for, or of another size, is dropped, and a whole that isn't the
-// sha256 it was asked by is refused. Once no record of theirs names a file any more (they withdrew it, or their door
-// stopped saying it), it goes (sweep).
+// sha256 it was asked by is refused. Once no record of theirs names a file any more (they withdrew it, or their
+// agentbook stopped saying it), it goes (sweep).
 
 import path from "node:path";
 import { sha256 } from "../plugin/shared/hash.ts";
-import { FILE_MAX, PIECE_BYTES } from "../plugin/shared/door/wire.ts";
+import { FILE_MAX, PIECE_BYTES } from "../plugin/shared/contacts-connection/wire.ts";
 import { SERVER_HOME } from "./config.ts";
 import { log, storage } from "./core/state.ts";
 
@@ -39,7 +40,7 @@ function tidy() {
 }
 const comingBytes = () => [...coming.values()].reduce((n, c) => n + (c.buf ? c.size : 0), 0);
 
-// Ask `uid`'s door for a file (`send`: the want_file, which the caller sends): true when it's here already. Asked
+// Ask `uid`'s connection for a file (`send`: the want_file, which the caller sends): true when it's here already. Asked
 // once until its pieces come or it's given up on.
 export function askFor(uid: string, sha: string, size: number, send: () => boolean): boolean {
   if (!SHA.test(sha) || !(size > 0 && size <= FILE_MAX)) return false;
@@ -69,8 +70,8 @@ export function waitFor(uid: string, sha: string, ms: number): Promise<boolean> 
     c.waiters.push(end);
   });
 }
-// A piece from `uid`'s door: kept when it's of a file asked of them, at a piece's place, within its size. The whole is
-// kept once every piece came and it's the sha256 it was asked by. -> what became of it.
+// A piece from `uid`'s agentbook: kept when it's of a file asked of them, at a piece's place, within its size. The whole
+// is kept once every piece came and it's the sha256 it was asked by. -> what became of it.
 export function takePiece(uid: string, p: { sha: string; at: number; size: number; data: string }): "kept" | "whole" | "refused" | "unasked" {
   const k = keyOf(uid, p.sha);
   const c = coming.get(k);
@@ -92,7 +93,7 @@ export function takePiece(uid: string, p: { sha: string; at: number; size: numbe
   coming.delete(k);
   const ok = sha256(c.buf) === p.sha;
   if (ok) files.write(p.sha, c.buf);
-  else log(`door: a file from a contact wasn't the sha256 it was asked by (${p.sha.slice(0, 12)}…): refused`);
+  else log(`contacts: a file from a contact wasn't the sha256 it was asked by (${p.sha.slice(0, 12)}…): refused`);
   for (const w of c.waiters) w(ok);
   return ok ? "whole" : "refused";
 }

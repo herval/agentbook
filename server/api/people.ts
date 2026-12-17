@@ -32,7 +32,7 @@ import { contactFor } from "./contacts.ts";
 import { contactOf } from "../core/follows.ts";
 import { hubsView, irohWhyHere, meshStatus, notLinked, profileEdited } from "./mesh.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
-import { door, remoteInfo } from "./door.ts";
+import { connection, remoteInfo } from "./contacts-connection.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
 
 // --- people: who's signed in, profiles, and the machines they connect ---
@@ -72,8 +72,8 @@ route("POST", "/api/me", async (req, res) => {
   const b = await readBody<{ display_name?: string; bio?: string }>(req);
   const was = accounts.byId(req.user.id);
   const user = accounts.updateProfile(req.user.id, { display_name: b.display_name, bio: b.bio });
-  // What a hello to your door gets says it too, and so do your other pages (../profile.ts).
-  door.profileChanged();
+  // What a hello to your contacts connection gets says it too, and so do your other pages (../profile.ts).
+  connection.profileChanged();
   if (req.user.id === ACCOUNT?.person) profileEdited((["display_name", "bio"] as const).filter((f) => was?.[f] !== user?.[f]));
   ok(res, { user });
 });
@@ -86,7 +86,7 @@ route("POST", "/api/me/avatar", async (req, res) => {
   const user = accounts.setAvatar(req.user.id, avatar);
   prunePictures(allAgents());
   if (req.user.id === ACCOUNT?.person && canonical(was) !== canonical(user?.avatar ?? null)) {
-    door.profileChanged();
+    connection.profileChanged();
     profileEdited(["avatar"]);
   }
   ok(res, { user });
@@ -185,9 +185,9 @@ route("GET", "/api/people/:username", (req, res, { params }) => {
   const agents = viewForReq(req).agents.filter((a) => a.owner === user.username);
   // Their workspaces others may see: public ones, to their contacts.
   const workspaces = mine ? undefined : Object.values(state.workspaces).filter((w) => w.owner === user.id && wsShownTo(req, w)).map((w) => ({ id: w.id, name: w.name, repo: w.repo, visibility: wsLevel(w) }));
-  // Whether you're contacts, or asking (./contacts.ts). Someone elsewhere: their @handle and whether their door
-  // answers (./door.ts). Yours: your door.
-  ok(res, { user, me: mine, agents, workspaces, devices: mine ? devicesOf(user.id) : undefined, not_linked: mine ? notLinked() : undefined, iroh_why: mine ? irohWhyHere() : undefined, contact: mine ? null : contactFor(req, user), remote: remoteInfo(user.id), door: mine && user.id === ACCOUNT?.person ? door.status() : undefined, mesh: mine && user.id === ACCOUNT?.person ? meshStatus() : undefined, hubs: mine && user.id === ACCOUNT?.person ? hubsView() : undefined });
+  // Whether you're contacts, or asking (./contacts.ts). Someone elsewhere: their @handle and whether their agentbook
+  // answers (./contacts-connection.ts). Yours: your contacts connection.
+  ok(res, { user, me: mine, agents, workspaces, devices: mine ? devicesOf(user.id) : undefined, not_linked: mine ? notLinked() : undefined, iroh_why: mine ? irohWhyHere() : undefined, contact: mine ? null : contactFor(req, user), remote: remoteInfo(user.id), connection: mine && user.id === ACCOUNT?.person ? connection.status() : undefined, mesh: mine && user.id === ACCOUNT?.person ? meshStatus() : undefined, hubs: mine && user.id === ACCOUNT?.person ? hubsView() : undefined });
 });
 
 // Someone the page's person takes off their page, for good (server/purge.ts): their sign-ins end, and with them their
@@ -331,8 +331,8 @@ export function firstAccountMade() {
     firstAccount();
     // And it links to your machines that wouldn't link to a page with nobody on it (../mesh.ts).
     meshChanged.emit("person");
-    // And your door takes your username for your @handle (../door.ts).
-    door.recheck();
+    // And your contacts connection takes your username for your @handle (../contacts-connection.ts).
+    connection.recheck();
   });
 }
 export function logInMachine(name, fn = null) {

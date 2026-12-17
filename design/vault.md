@@ -182,8 +182,8 @@ The machine's own log (`agentbook-cli log`, Activity on its card) has its side, 
 ## What it doesn't do (yet)
 
 - **Share a key with people.** A group's key (a team's staging database) would go to everyone in the group, through
-  their own agentbooks and doors. Worth doing, after this has run a while: it's a different trust story, since a
-  contact's machine isn't yours.
+  their own agentbooks and contacts connections. Worth doing, after this has run a while: it's a different trust story,
+  since a contact's machine isn't yours.
 - **Be readable without the server.** A vault sealed to your passkeys (WebAuthn's PRF), and each grant sealed to the
   machine that may use it, would keep even the server's operator out. It's more work in every part above, and buys
   nothing while the server is your own machine.

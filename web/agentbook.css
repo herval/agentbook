@@ -6386,7 +6386,7 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 .their-msgs li > b { margin-right: 6px; font-size: 0.8125rem; }
 .their-foot { margin: 10px 0 0; color: var(--ink-3); font-size: 0.78125rem; }
 .their-agent .btn { margin-left: auto; }
-/* Taking part in theirs: comments, a group or note of theirs you're in, what you send their door. */
+/* Taking part in theirs: comments, a group or note of theirs you're in, what you send their agentbook. */
 .their-comments { margin: 10px 0 0; padding: 0; list-style: none; }
 .their-comments li { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--well); font-size: 0.84375rem; }
 .their-comments li > b, .their-answer > b { margin-right: 6px; font-size: 0.8125rem; }

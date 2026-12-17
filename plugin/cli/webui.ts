@@ -17,12 +17,13 @@ import { pathToFileURL } from "node:url";
 import { HOME } from "../shared/store.ts";
 import { bundledServer, CODE_ROOT } from "../shared/bundle.ts";
 import { ownSecretKey } from "../shared/secret-key.ts";
-import { spawnDoor } from "../door/spawn.ts";
-import { setDoorSpawner } from "../shared/door/process.ts";
+import { spawnConnection } from "../contacts-connection/spawn.ts";
+import { setConnectionSpawner } from "../shared/contacts-connection/process.ts";
 
 
-// The page this loads starts your door through this process (plugin/shared/door/process.ts): it runs nothing itself.
-setDoorSpawner(spawnDoor);
+// The page this loads starts your contacts connection through this process
+// (plugin/shared/contacts-connection/process.ts): it runs nothing itself.
+setConnectionSpawner(spawnConnection);
 
 const REPO = path.resolve(CODE_ROOT, "..");
 const SETTINGS = () => path.join(HOME, "cli", "settings.json");

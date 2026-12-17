@@ -37,7 +37,7 @@ Where it went another way than the plan below:
 Three more facts shape the plan.
 
 - **An overwritten version can't be read back.** Versions are kept (300 a doc), but no route gives one's text: `noteFor` takes it out (server/api/notes.ts:160). Pages have both (server/api/pages.ts:173 and 309).
-- **A contact on another agentbook never types in a doc.** Through the door they comment and suggest, nothing more (server/api/people-spaces.ts:477). So two people typing means two accounts on one server.
+- **A contact on another agentbook never types in a doc.** Through your contacts connection they comment and suggest, nothing more (server/api/people-spaces.ts:477). So two people typing means two accounts on one server.
 - **Comments and suggestions find their place by counting.** A comment is the nth place its words are (editor.tsx:986-993), and a suggestion the first place (plugin/shared/notes.ts:91). With "TBD" written again above it, a suggestion for the cost went into the date. *Run*
 
 ### Who really collides
@@ -164,7 +164,7 @@ Yjs under our editor, as above. It's larger than the doc's new blocks, which are
 
 After step 2. It ends every loss found here, and all of them can happen to one person with agents and two hubs. Step 3 is worth building once a second person on this agentbook is often in the same doc. Step 4 is worth it only if step 1's count shows people meeting in the same words often, which a suggestion beside them already handles.
 
-Typing with a contact on another agentbook is a different piece of work. They'd first need to be allowed to write at all, through the door, and their copy of a doc is a plainer markdown than ours (`plainMd`, people-spaces.ts:344).
+Typing with a contact on another agentbook is a different piece of work. They'd first need to be allowed to write at all, through your contacts connection, and their copy of a doc is a plainer markdown than ours (`plainMd`, people-spaces.ts:344).
 
 Step 1 changes the same routes as the sharing roles (server/core/may.ts), so it's built on top of them.
 

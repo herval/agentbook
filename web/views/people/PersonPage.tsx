@@ -114,7 +114,7 @@ export function PersonPage() {
   // Your Contacts box takes a new ask, or a yes to yours, as the bell hears it, on the page already open.
   const heard = (s.data?.added || []).filter((x) => x.kind === "contact-ask" || x.kind === "contact").map((x) => `${x.kind}:${x.id}:${x.by}:${x.at}`).join("|");
   const person = useLoad<PersonView>(`/api/people/${enc(id)}`, heard);
-  // Someone elsewhere: what their door sent you (TheirThings.tsx), in place of what this page has of theirs.
+  // Someone elsewhere: what their agentbook sent you (TheirThings.tsx), in place of what this page has of theirs.
   const remote = !me && !!person.data?.remote;
   const things = useLoad<TheirThingsView>(remote ? `/api/people/${enc(id)}/things` : null, heard);
   // What they see of yours; asked again as one of your threads starts or stops showing to them.
@@ -268,7 +268,7 @@ export function PersonPage() {
       </>
     );
 
-  // Someone elsewhere: theirs as their door sent it, read only.
+  // Someone elsewhere: theirs as their agentbook sent it, read only.
   if (remote)
     return (
       <>
@@ -423,7 +423,7 @@ export function PersonPage() {
     );
 
   let main: ReactNode = null;
-  if (tab === "contacts") main = !u.deleted ? <ContactsBox contacts={contacts.data?.contacts ? contacts.data : null} door={p?.door} reload={reload} /> : null;
+  if (tab === "contacts") main = !u.deleted ? <ContactsBox contacts={contacts.data?.contacts ? contacts.data : null} connection={p?.connection} reload={reload} /> : null;
   else if (tab === "workspaces" && me) {
     const sorted = [...agents].sort(busyFirst);
     main = <MachineWorkspaces agents={sorted} person={p && !p.missing ? p : null} />;

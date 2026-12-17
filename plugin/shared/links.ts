@@ -2,7 +2,7 @@
 //   https://<relay>/open#<kind>/<acct>/<encoded-id>[?<sub-query>]
 // Everything identifying the content stays after #, so browsers never send it to the relay. Keyed on the relay's
 // immutable account id (`acct`) and the item's stable id on its owner's agentbook—never @handles, hostnames, or
-// door keys—so links survive server moves, handle renames, and door migrations.
+// connection keys—so links survive server moves, handle renames, and moves of your contacts connection.
 
 export const LINK_KINDS = ["thread", "page", "group", "note", "task"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];

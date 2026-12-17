@@ -13,14 +13,14 @@
 //   relay.machines(acct)                        an account's machines, as the relay has them
 //   relay.stalls = n                            the next n calls to /machines… never get an answer (a relay that
 //                                               woke as they came, and lost them)
-//   relay.doorOf(acct)                          an account's door, as the relay has it (PROTOCOL.md, 10)
-//   relay.certifyDoor(acct, key)                certifies a door with no machine signing for it (test/door.ts)
+//   relay.connectionOf(acct)                    an account's connection, as the relay has it (PROTOCOL.md, 10)
+//   relay.certifyConnection(acct, key)          certifies a contacts connection with no machine signing for it (test/contacts-connection.ts)
 //   relay.close()
 
 import crypto from "node:crypto";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { deviceProofInput, doorProofInput, publicKeyOf, signingInput } from "../plugin/shared/relay-verify.ts";
+import { deviceProofInput, connectionProofInput, publicKeyOf, signingInput } from "../plugin/shared/relay-verify.ts";
 
 export interface FakePerson {
   sub: string;
@@ -60,7 +60,7 @@ export async function fakeRelay() {
   const kid = "fake-1";
   const machines = new Map<string, Machine>();
   const devices = new Map<string, Device>(); // by the poll secret's hash
-  const doors = new Map<string, { key: string; machine: string }>(); // account → its door
+  const connections = new Map<string, { key: string; machine: string }>(); // account → its connection
   const relay = {
     url: "",
     person: { sub: "google:1001", acct: crypto.randomUUID(), email: "ada@example.com", name: "Ada Lovelace" } as FakePerson,
@@ -86,12 +86,13 @@ export async function fakeRelay() {
       if (d) d.state = "denied";
     },
     machines: (acct: string) => [...machines.values()].filter((m) => m.account === acct),
-    // A door certified as a machine of `acct`'s would have it (POST /doors), for tests of doors alone (test/door.ts).
-    certifyDoor(acct: string, key: string) {
-      doors.set(acct, { key, machine: "test" });
-      return certifyDoor(acct);
+    // A contacts connection certified as a machine of `acct`'s would have it (POST /doors), for tests of contacts
+    // connections alone (test/contacts-connection.ts).
+    certifyConnection(acct: string, key: string) {
+      connections.set(acct, { key, machine: "test" });
+      return certifyConnection(acct);
     },
-    doorOf: (acct: string) => doors.get(acct) ?? null,
+    connectionOf: (acct: string) => connections.get(acct) ?? null,
     unlink(id: string) {
       const m = machines.get(id);
       if (m && !m.revoked) m.revoked = new Date().toISOString();
@@ -122,10 +123,10 @@ export async function fakeRelay() {
     };
   };
 
-  const certifyDoor = (acct: string) => {
+  const certifyConnection = (acct: string) => {
     const iat = Math.floor(Date.now() / 1000);
     const exp = iat + 7 * 86400;
-    const key = doors.get(acct)!.key;
+    const key = connections.get(acct)!.key;
     return { key, certificate: sign({ iss: relay.url, sub: acct, acct, key, iat, exp }, "agentbook-door+jwt"), expires_at: new Date(exp * 1000).toISOString() };
   };
 
@@ -203,17 +204,17 @@ export async function fakeRelay() {
         res.writeHead(204);
         return res.end();
       }
-      if (u.pathname === "/doors" && req.method === "GET") return json(200, { door: doors.has(m.account) ? { key: doors.get(m.account)!.key, machine: doors.get(m.account)!.machine, certified: new Date().toISOString() } : null });
+      if (u.pathname === "/doors" && req.method === "GET") return json(200, { door: connections.has(m.account) ? { key: connections.get(m.account)!.key, machine: connections.get(m.account)!.machine, certified: new Date().toISOString() } : null });
       if (u.pathname === "/doors" && req.method === "POST") {
         const key = String(body.key ?? "");
         const k = publicKeyOf(key);
-        if (!k || !crypto.verify(null, doorProofInput(m.account, key), k, Buffer.from(String(body.proof ?? ""), "base64url"))) return json(400, { error: "invalid_grant" });
-        if ([...doors].some(([a, d]) => d.key === key && a !== m.account) || [...machines.values()].some((x) => x.key === key)) return json(409, { error: "taken" });
-        doors.set(m.account, { key, machine: m.id });
-        return json(200, certifyDoor(m.account));
+        if (!k || !crypto.verify(null, connectionProofInput(m.account, key), k, Buffer.from(String(body.proof ?? ""), "base64url"))) return json(400, { error: "invalid_grant" });
+        if ([...connections].some(([a, d]) => d.key === key && a !== m.account) || [...machines.values()].some((x) => x.key === key)) return json(409, { error: "taken" });
+        connections.set(m.account, { key, machine: m.id });
+        return json(200, certifyConnection(m.account));
       }
       if (u.pathname === "/doors" && req.method === "DELETE") {
-        doors.delete(m.account);
+        connections.delete(m.account);
         res.writeHead(204);
         return res.end();
       }

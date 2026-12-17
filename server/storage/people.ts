@@ -1,13 +1,13 @@
-// Other people, as your page knows them through your door (server/door.ts): who each is on the
-// relay, and what they sent you. storage.use(PeopleTables).
+// Other people, as your page knows them through your contacts connection (server/contacts-connection.ts): who each is
+// on the relay, and what they sent you. storage.use(PeopleTables).
 //
 //   remote_people   a person on another agentbook: their row in users (user_id), their relay account (who they are),
-//                   the handle they go by (their own word: not unique), door key, and their card as their door last
-//                   gave it
+//                   the handle they go by (their own word: not unique), connection key, and their card as their
+//                   agentbook last gave it
 //   remote_records  what they publish that you may see (server/publish.ts's lists, in their words), by its id on
 //                   their page: kept to show, never given to your agents; `author` is who wrote it (their account),
 //                   `mentions` whom it names (accounts), `named_at` since when it names you (null while it
-//                   doesn't), `seen` when their door last said it's still yours to see (a copy not heard of for 14
+//                   doesn't), `seen` when their agentbook last said it's still yours to see (a copy not heard of for 14
 //                   days goes)
 //   remote_comments what people elsewhere wrote on your threads, each in its person's card there: never sent to its
 //                   agent unless you send it on (`passed`); held until you do, reply to them (`kept`) or take it down
@@ -151,7 +151,7 @@ export class PeopleTables {
   dropSpaceRecords(owner: string, space: string): void {
     this.#db.prepare("delete from remote_records where owner = ? and space = ?").run(owner, space);
   }
-  // Still theirs to show: their door said so (`all`) at `at`.
+  // Still theirs to show: their agentbook said so (`all`) at `at`.
   stillSeen(owner: string, rids: string[], at: string): void {
     const q = this.#db.prepare("update remote_records set seen = ? where owner = ? and rid = ?");
     for (const rid of rids) q.run(at, owner, rid);
@@ -163,7 +163,7 @@ export class PeopleTables {
   dropRecordsOf(owner: string): void {
     this.#db.prepare("delete from remote_records where owner = ? and space is null").run(owner);
   }
-  // Copies not heard of since `before` go: a door that never said withdraw.
+  // Copies not heard of since `before` go: a contacts connection that never said withdraw.
   dropStale(before: string): number {
     return Number(this.#db.prepare("delete from remote_records where seen < ?").run(before).changes);
   }

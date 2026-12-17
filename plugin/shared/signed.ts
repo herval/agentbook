@@ -48,8 +48,8 @@ export interface HubsEnvelope {
   kind: "mesh.hubs";
   hubs: string[];
   at: Iso;
-  // The hub you picked as primary (design/primary-hub.md): it runs your door, your connectors' syncs and the
-  // background reads of your pull requests. A list from before there was a primary has none.
+  // The hub you picked as primary (design/primary-hub.md): it runs your contacts connection, your connectors' syncs and
+  // the background reads of your pull requests. A list from before there was a primary has none.
   primary?: string;
 }
 export interface HubList {

@@ -1,45 +1,47 @@
-// People on other agentbooks, through your door (../door.ts): where your
-// door runs and your invite link; finding someone by the invite link they gave you; and becoming contacts, both ways.
+// People on other agentbooks, through your contacts connection (../contacts-connection.ts): where your
+// connection runs and your invite link; finding someone by the invite link they gave you; and becoming contacts, both
+// ways.
 //
 // Being contacts with someone elsewhere is the same contact as with someone on this page (the `contact` op), so the
 // Contacts box, the bell and policy.ts work as they are. What changes is how each side hears of it:
-//   - what came through the door (an ask, an answer, a take back, a remove) is checked against how you stand with them
+//   - what came through the connection (an ask, an answer, a take back, a remove) is checked against how you stand with them
 //     and applied as an op here, by them, and isn't sent back out;
-//   - an op of yours about them (you asked, said yes or no, took your ask back, removed them) goes to their door as the
+//   - an op of yours about them (you asked, said yes or no, took your ask back, removed them) goes to their agentbook as the
 //     message that says it.
-// Following is your page's alone: nothing of it goes to anyone's door.
-// How each stands with you is written for your door (setRel), which checks what they may send by it (wire.ts's WHO).
+// Following is your page's alone: nothing of it goes to anyone's connection.
+// How each stands with you is written for your contacts connection (setRel), which checks what they may send by it
+// (wire.ts's WHO).
 
 import { ACCOUNT } from "../config.ts";
 import { HOME } from "../../plugin/shared/home.ts";
-import { createDoor } from "../door.ts";
-import type { InboxRow } from "../../plugin/shared/door/db.ts";
+import { createConnection } from "../contacts-connection.ts";
+import type { InboxRow } from "../../plugin/shared/contacts-connection/db.ts";
 import type { User } from "../accounts.ts";
 import { accounts, commit, log, storage, store } from "../core/state.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import { contactOf, contactRecord } from "../core/follows.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
-import type { Kind } from "../../plugin/shared/door/wire.ts";
+import type { Kind } from "../../plugin/shared/contacts-connection/wire.ts";
 
-export const door = createDoor({ storage, accounts, home: HOME, account: ACCOUNT, log, enabled: process.env.AGENTBOOK_DOOR !== "0" });
+export const connection = createConnection({ storage, accounts, home: HOME, account: ACCOUNT, log, enabled: (process.env.AGENTBOOK_CONTACTS ?? process.env.AGENTBOOK_DOOR) !== "0" });
 
-// The page's person: the one whose door it is.
+// The page's person: the one whose connection it is.
 const me = (): User | null => (ACCOUNT ? accounts.byId(ACCOUNT.person) : null);
 
-// Ops applied for what came through the door, which aren't sent back out: and what a hub takes of its home's copy
-// (../door-copy.ts), which its home sent already.
-let fromDoor = 0;
+// Ops applied for what came through the connection, which aren't sent back out: and what a hub takes of its home's copy
+// (../contacts-copy.ts), which its home sent already.
+let fromOthers = 0;
 export function quietly(fn: () => void) {
-  fromDoor++;
+  fromOthers++;
   try {
     fn();
   } finally {
-    fromDoor--;
+    fromOthers--;
   }
 }
 
 // ---------- how each stands with you ----------
-// contact: you're each other's contact; asked: you asked them to be. The door takes what each may send by these.
+// contact: you're each other's contact; asked: you asked them to be. The connection takes what each may send by these.
 export function relOf(uid: string): string[] {
   const m = me();
   if (!m) return [];
@@ -59,34 +61,34 @@ export function syncRel() {
   syncing = true;
   setImmediate(() => {
     syncing = false;
-    for (const r of door.people.people()) door.setRel(r.user_id, relOf(r.user_id));
+    for (const r of connection.people.people()) connection.setRel(r.user_id, relOf(r.user_id));
   });
 }
 
-// A door that's just up (at start, or taken over with a hub's copy) has them all.
-door.onUp(syncRel);
+// A contacts connection that's just up (at start, or taken over with a hub's copy) has them all.
+connection.onUp(syncRel);
 
-// One person's, now: before a message that needs their door to take what they send next.
-export const syncRelNow = (uid: string) => door.setRel(uid, relOf(uid));
+// One person's, now: before a message that needs their agentbook to take what they send next.
+export const syncRelNow = (uid: string) => connection.setRel(uid, relOf(uid));
 // Everything they may see, again: asked of someone who just let you see more, as what they sent before your page knew
 // it may have been refused.
-export const wantAll = (uid: string) => door.send(uid, "want", { id: "*" }, "want:*");
+export const wantAll = (uid: string) => connection.send(uid, "want", { id: "*" }, "want:*");
 
 // ---------- what came in ----------
-export type Who = Parameters<Parameters<typeof door.on>[1]>[1];
+export type Who = Parameters<Parameters<typeof connection.on>[1]>[1];
 const bodyOf = <T>(row: InboxRow) => row.body as T;
 
 // Someone asks to be your contact (with what they said), or takes their ask back. Nobody gets anything until you say
 // yes. An ask into a group, task, page or note of yours is ./people-spaces.ts's.
-door.on("ask", (row, who) => {
+connection.on("ask", (row, who) => {
   const m = me();
   const b = bodyOf<{ note?: string; space?: string }>(row);
   if (!m || b.space || contactOf(who.user_id, m.id)) return;
   quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "ask", note: b.note ? String(b.note).slice(0, 500) : null }));
-  log(`door: @${who.handle} asks to be your contact`);
+  log(`contacts: @${who.handle} asks to be your contact`);
   syncRel();
 });
-door.on("take_back", (row, who) => {
+connection.on("take_back", (row, who) => {
   const m = me();
   const b = bodyOf<{ space?: string }>(row);
   if (!m || b.space) return;
@@ -94,24 +96,24 @@ door.on("take_back", (row, who) => {
   syncRel();
 });
 // Their answer to your ask: yes, and you're contacts, so each sees what the other made public; or no.
-door.on("answer", (row, who) => {
+connection.on("answer", (row, who) => {
   const m = me();
   const b = bodyOf<{ yes: boolean }>(row);
   const c = m ? contactRecord(who.user_id, m.id) : null;
   if (!m || !c || c.at || c.ask !== m.id) return;
   quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: b.yes ? "yes" : "no" }));
-  log(`door: @${who.handle} ${b.yes ? "said yes: you're contacts" : "said no"}`);
+  log(`contacts: @${who.handle} ${b.yes ? "said yes: you're contacts" : "said no"}`);
   syncRelNow(who.user_id);
   if (b.yes) wantAll(who.user_id);
   syncRel();
 });
 // They removed you: you're not contacts any more, and each is off everything of the other's (./contacts.ts).
-door.on("remove", (row, who) => {
+connection.on("remove", (row, who) => {
   const m = me();
   if (!m || !contactRecord(who.user_id, m.id)) return;
   quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "remove" }));
   for (const fn of removeHooks) void fn(who);
-  log(`door: @${who.handle} removed you from their contacts`);
+  log(`contacts: @${who.handle} removed you from their contacts`);
   syncRel();
 });
 // What else a remove takes (./contacts.ts: everything of yours they were on).
@@ -124,27 +126,27 @@ store.onChange((op: Op) => {
   if (op.t !== "contact") return;
   syncRel();
   const m = me();
-  if (fromDoor || !m || !door.db() || op.user !== m.id || !door.isRemote(op.person)) return;
+  if (fromOthers || !m || !connection.db() || op.user !== m.id || !connection.isRemote(op.person)) return;
   const out = OUT[op.act];
   if (!out) return;
   const [kind, body] = out;
-  door.send(op.person, kind, { ...body, ...(op.act === "ask" && op.note ? { note: op.note } : {}) }, "contact");
+  connection.send(op.person, kind, { ...body, ...(op.act === "ask" && op.note ? { note: op.note } : {}) }, "contact");
 });
 
 // ---------- routes ----------
-// Your door: where it runs, how it is, and your invite link.
-route("GET", "/api/door", (req, res) => {
+// Your contacts connection: where it runs, how it is, and your invite link.
+route("GET", "/api/contacts/connection", (req, res) => {
   if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person has a contacts connection here.");
-  ok(res, { door: door.status() });
+  ok(res, { connection: connection.status() });
 });
 // Someone to ask to be your contact: by the invite link they gave you (their row here, made the first time, with a hello
-// to their door for their card), or by the username of someone your page knows already. Nobody else can be found. Then
-// they're asked as anyone is (/api/people/:username/contact).
+// to their agentbook for their card), or by the username of someone your page knows already. Nobody else can be found.
+// Then they're asked as anyone is (/api/people/:username/contact).
 route("POST", "/api/people/find", async (req, res) => {
   if (!req.user || req.user.id !== me()?.id) return fail(res, 403, "Only the page's person has contacts elsewhere.");
   const b = await readBody<{ link?: string; handle?: string }>(req);
   if (b.link) {
-    const r = door.fromInvite(String(b.link));
+    const r = connection.fromInvite(String(b.link));
     if ("error" in r) return fail(res, r.status, r.error);
     syncRel();
     return ok(res, { user: r.user, remote: remoteInfo(r.user.id) });
@@ -155,11 +157,11 @@ route("POST", "/api/people/find", async (req, res) => {
   ok(res, { user: known, remote: remoteInfo(known.id) });
 });
 
-// What the page shows of someone elsewhere: their @handle, whether their door answered last time, and how many
+// What the page shows of someone elsewhere: their @handle, whether their agentbook answered last time, and how many
 // messages wait for it. Null for someone on this page.
 export function remoteInfo(uid: string): { handle: string; reach: { ok: boolean; at: number } | null; waiting: number } | null {
-  const r = door.remote(uid);
+  const r = connection.remote(uid);
   if (!r) return null;
-  const reach = door.reachOf(uid);
-  return { handle: r.handle, reach: reach ? { ok: reach.ok, at: reach.at } : null, waiting: door.waitingFor(uid) };
+  const reach = connection.reachOf(uid);
+  return { handle: r.handle, reach: reach ? { ok: reach.ok, at: reach.at } : null, waiting: connection.waitingFor(uid) };
 }

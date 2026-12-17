@@ -1,7 +1,7 @@
 // Resolving stable canonical content links (`GET /api/open/:kind/:acct/:id`):
 //   - Own account (`acct === ACCOUNT.account`): resolves against local state with policy checks.
 //   - Remote owner (`remote_people.acct`): resolves against cached `remote_records`, issuing one rate-limited
-//     targeted door `want` on cache miss when the owner is a contact or shared space home.
+//     a `want` to their agentbook on a cache miss when the owner is a contact or shared space home.
 //   - Passed-on group/task thread: matches `remote_records` by `author = acct` so non-contacts inside a shared space
 //     open the exact same canonical thread link.
 //   - Anything unauthorized, unknown, private, revoked, or missing returns the exact same 404 without leaking existence.
@@ -14,7 +14,7 @@ import type { Viewer } from "../core/http.ts";
 import { isContact, seesPost } from "../core/follows.ts";
 import { ownerOf, postRef } from "../core/refs.ts";
 import { seenAt } from "../policy.ts";
-import { door, relOf } from "./door.ts";
+import { connection, relOf } from "./contacts-connection.ts";
 import { groupOwner, groupSeen, inGroup } from "./groups.ts";
 import { noteSeen } from "./notes.ts";
 import { pageOwner, pageSeen } from "./pages.ts";
@@ -68,11 +68,11 @@ route("GET", "/api/open/:kind/:acct/:id", async (req, res, { params }) => {
   // 2. Remote owner or passed-on thread (only the page's own person sees remote records).
   if (ACCOUNT && req.user?.id === ACCOUNT.person) {
     dropStaleRecords();
-    const person = door.people.byAcct(acct);
+    const person = connection.people.byAcct(acct);
     if (person) {
       const u = accounts.byId(person.user_id);
       if (u && !u.deleted) {
-        let row = door.people.record(person.user_id, id);
+        let row = connection.people.record(person.user_id, id);
         if (!row || row.type !== kind) {
           const rel = relOf(person.user_id);
           if (rel.includes("contact") || rel.includes("home")) {
@@ -89,7 +89,7 @@ route("GET", "/api/open/:kind/:acct/:id", async (req, res, { params }) => {
 
     // 3. Passed-on thread in a shared group or task (viewer may not be a direct contact of `acct`).
     if (kind === "thread") {
-      for (const r of door.people.recordsByAuthor(acct, "thread")) {
+      for (const r of connection.people.recordsByAuthor(acct, "thread")) {
         let orig = r.rid;
         if (r.item) {
           try {

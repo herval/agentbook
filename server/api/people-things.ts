@@ -1,21 +1,22 @@
 // What goes between you and people elsewhere once they're your contacts, or in something of yours.
 //
 //   - Yours to them: each person who sees something of yours is fed what they may see (../publish.ts), as it changes,
-//     into your door's outbox: what's new or changed as `records`, what they may not see any more as `withdraw`. What
-//     each was sent last, by version, is door.db's `published`, which the door's `all` says on each connection.
-//   - Theirs to you: what a contact publishes, each record signed by its author's door, kept apart from everything of
+//     into your contacts connection's outbox: what's new or changed as `records`, what they may not see any more as
+//     `withdraw`. What each was sent last, by version, is door.db's `published`, which the connection's `all` says each
+//     time the two connect.
+//   - Theirs to you: what a contact publishes, each record signed by its author's connection, kept apart from everything of
 //     yours (remote_records), shown on your page as theirs, and never given to your agents: nothing an agent reads
 //     (ab_search, ab_thread_read, a thread's context) reads it, and these routes take only your browser. What their
-//     door doesn't say for 14 days goes.
+//     connection doesn't say for 14 days goes.
 //   - Their agents: in your feed or not as you follow them (agent_follows, as r:<their user id>:<its id there>), which
 //     is yours alone. Their threads and pages that reach your feed are on it, read only (theirCards), from what their
-//     door sent, which only your browser gets: views.ts keeps them out of the view your agents read.
+//     connection sent, which only your browser gets: views.ts keeps them out of the view your agents read.
 //   - Mentions: what you publish lists the people its @handles name, by their accounts, as your page knows them
 //     (nobody else can be named: nobody can be looked up); what you get rings your bell when it names your account.
 
 import { ACCOUNT } from "../config.ts";
-import { recordHolds } from "../../plugin/shared/door/sign.ts";
-import type { InboxRow } from "../../plugin/shared/door/db.ts";
+import { recordHolds } from "../../plugin/shared/contacts-connection/sign.ts";
+import type { InboxRow } from "../../plugin/shared/contacts-connection/db.ts";
 import type { User } from "../accounts.ts";
 import { accounts, blobs, log, state, store } from "../core/state.ts";
 import { pushLive } from "../core/services.ts";
@@ -26,21 +27,21 @@ import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
 import { clean, fileOfPage, keyOf, recordsFor, type Rec } from "../publish.ts";
-import { PIECE_BYTES } from "../../plugin/shared/door/wire.ts";
+import { PIECE_BYTES } from "../../plugin/shared/contacts-connection/wire.ts";
 import { askFor, sweep, takePiece, theirFiles, waitFor } from "../their-files.ts";
 import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../live-block.ts";
 import { theirArtifactLink } from "./artifacts.ts";
 import { PREVIEW_URL } from "../config.ts";
 import { PREVIEW_HOST } from "../core/http.ts";
-import { door, relOf, remoteInfo, type Who } from "./door.ts";
+import { connection, relOf, remoteInfo, type Who } from "./contacts-connection.ts";
 import { agentFollowFor } from "./contacts.ts";
 import type { RemoteRecordRow } from "../storage/people.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 
 const me = (): User | null => (ACCOUNT ? accounts.byId(ACCOUNT.person) : null);
-const people = () => door.people;
+const people = () => connection.people;
 const now = () => new Date().toISOString();
-// A copy their door hasn't said is still yours to see for this long goes (`all` says it on each connection).
+// A copy their agentbook hasn't said is still yours to see for this long goes (`all` says it each time the two connect).
 const LEASE_MS = 14 * 86400e3;
 export const dropStaleRecords = () => {
   const n = people().dropStale(new Date(Date.now() - LEASE_MS).toISOString());
@@ -62,7 +63,7 @@ export function requestWant(uid: string, id: string): boolean {
   if (lastWantAt.size > 2000) {
     for (const [key, at] of lastWantAt) if (nowMs - at >= WANT_COOLDOWN_MS) lastWantAt.delete(key);
   }
-  return !!door.send(uid, "want", { id }, `want:${id}`);
+  return !!connection.send(uid, "want", { id }, `want:${id}`);
 }
 
 export function waitForRecord(uid: string, match: (r: RemoteRecordRow) => boolean, ms = 1500): Promise<RemoteRecordRow | null> {
@@ -88,7 +89,7 @@ function notifyWaiters(uid: string, rid: string) {
 }
 
 // ---------- whom an @handle names ----------
-// The account of whoever @h is on your page (you, or someone elsewhere), or null: a username here with no door
+// The account of whoever @h is on your page (you, or someone elsewhere), or null: a username here with no connection
 // (someone from before accounts) or nobody.
 export function named(h: string): string | null {
   const u = accounts.byUsername(h);
@@ -112,19 +113,19 @@ export function feedSoon() {
 const feeders: (() => void)[] = [];
 export const alsoFeed = (fn: () => void) => feeders.push(fn);
 function feedAll() {
-  if (!door.db()) return;
+  if (!connection.db()) return;
   for (const fn of feeders) {
     try {
       fn();
     } catch (e) {
-      log(`door: ${e.stack || e.message}`);
+      log(`contacts: ${e.stack || e.message}`);
     }
   }
   for (const r of people().people()) {
     try {
       feedOne(r.user_id);
     } catch (e) {
-      log(`door: feeding @${r.handle}: ${e.stack || e.message}`);
+      log(`contacts: feeding @${r.handle}: ${e.stack || e.message}`);
     }
   }
   checkRefused();
@@ -132,16 +133,16 @@ function feedAll() {
 // One message's worth: under the 256 KB a message may be, with room for each record's author signature.
 const BATCH_BYTES = 180e3;
 const PER_RECORD = 2000;
-// Records sent, by their outbox row, until their door took them: refused ones go again (they may have arrived before
-// that person's page knew they follow you).
+// Records sent, by their outbox row, until their agentbook took them: refused ones go again (they may have arrived
+// before that person's page knew they follow you).
 const inFlight = new Map<number, { uid: string; acct: string; ids: string[]; at: number }>();
 // `again`: everything they may see goes again, as asked (`want`), and what they may not see any more goes as ever.
 export function feedOne(uid: string, again = false) {
-  const db = door.db();
+  const db = connection.db();
   const m = me();
   const p = people().person(uid);
   const u = accounts.byId(uid);
-  const handle = door.status().handle;
+  const handle = connection.status().handle;
   if (!db || !m || !p || !u || !handle) return;
   if (!again && held(uid)) return;
   const want = fedTo(uid) ? recordsFor(u, m, handle, named) : [];
@@ -153,7 +154,7 @@ export function feedOne(uid: string, again = false) {
   let bytes = 0;
   const flush = () => {
     if (!batch.length) return;
-    const n = door.send(uid, "records", { items: batch });
+    const n = connection.send(uid, "records", { items: batch });
     if (n) {
       inFlight.set(n, { uid, acct: p.acct, ids: batch.map(keyOf), at: Date.now() });
       for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
@@ -171,21 +172,21 @@ export function feedOne(uid: string, again = false) {
   flush();
   for (let i = 0; i < gone.length; i += 1000) {
     const some = gone.slice(i, i + 1000);
-    if (door.send(uid, "withdraw", { ids: some })) for (const id of some) db.setPublished(p.acct, id, null);
+    if (connection.send(uid, "withdraw", { ids: some })) for (const id of some) db.setPublished(p.acct, id, null);
   }
-  if (changed.length || gone.length) log(`door: @${p.handle} gets ${changed.length} new or changed, ${gone.length} taken back`);
+  if (changed.length || gone.length) log(`contacts: @${p.handle} gets ${changed.length} new or changed, ${gone.length} taken back`);
 }
 // Who's fed: your contacts, and whoever other parts say (people in a group of yours).
 const fedBy: ((uid: string) => boolean)[] = [(uid) => relOf(uid).includes("contact")];
 export const alsoFed = (fn: (uid: string) => boolean) => fedBy.push(fn);
 const fedTo = (uid: string) => fedBy.some((fn) => fn(uid));
-// Records their door refused go again, after a while that grows each time they're refused (a minute, then up to an
-// hour), or as soon as they ask (`want`): a door that keeps saying no isn't sent the same records at every change.
-// Ones it took, or that are an hour old, are done with.
+// Records their agentbook refused go again, after a while that grows each time they're refused (a minute, then up to an
+// hour), or as soon as they ask (`want`): a contacts connection that keeps saying no isn't sent the same records at
+// every change. Ones it took, or that are an hour old, are done with.
 const holds = new Map<string, { until: number; ms: number }>();
 const held = (uid: string) => (holds.get(uid)?.until || 0) > Date.now();
 function checkRefused() {
-  const db = door.db();
+  const db = connection.db();
   if (!db) return;
   for (const [n, x] of inFlight) {
     const s = db.sentOf(n, x.acct);
@@ -201,8 +202,8 @@ function checkRefused() {
 
 // ---------- theirs to you ----------
 export type Item = { type: string; id: string; v: string; body: unknown; space?: string; mentions?: string[]; author?: { certificate: string; handle: string; sig: string } };
-// A certificate's claims, read without checking them: only to tell whether it's the sender's own, whose door key the
-// connection proved.
+// A certificate's claims, read without checking them: only to tell whether it's the sender's own, whose key the line
+// it came over proved.
 function claimsOf(certificate: string): { acct?: string; key?: string } | null {
   try {
     return JSON.parse(Buffer.from(String(certificate).split(".")[1] || "", "base64url").toString("utf8"));
@@ -213,15 +214,15 @@ function claimsOf(certificate: string): { acct?: string; key?: string } | null {
 // Something of theirs you're in (`space`, group:<id> and the like), which they're the home of.
 export const homeOf = (uid: string, space: string) => people().spaceIn(uid, space)?.state === "in";
 const homeOfAny = (uid: string) => people().spacesIn(uid).some((x) => x.state === "in");
-// Whose a record is: the sender's own (signed by their door, whose key the connection proved), or one they pass on
-// (a comment on a thread of theirs, a thread in something of theirs you're in), by its author's certificate: their
-// account, and the handle they signed it as.
+// Whose a record is: the sender's own (signed with their connection's key, which the line it came over proved), or one
+// they pass on (a comment on a thread of theirs, a thread in something of theirs you're in), by its author's
+// certificate: their account, and the handle they signed it as.
 async function authorFor(who: Who, it: Item): Promise<{ acct: string; handle: string; key: string } | null> {
   if (!it.author) return null;
   const c = claimsOf(it.author.certificate);
   if (c?.acct === who.acct && c.key === who.door_key) return { acct: who.acct, handle: it.author.handle, key: who.door_key };
   if (!(it.type === "comment" || (it.space && homeOf(who.user_id, it.space)))) return null;
-  const a = await door.authorOf(it.author.certificate, it.author.handle);
+  const a = await connection.authorOf(it.author.certificate, it.author.handle);
   return a ? { acct: a.acct, handle: a.handle, key: a.key } : null;
 }
 // A record of `who`'s, or one they pass on, its signature holding: kept, with only its type's fields, and its
@@ -229,7 +230,7 @@ async function authorFor(who: Who, it: Item): Promise<{ acct: string; handle: st
 export async function keepRecord(who: Who, it: Item): Promise<boolean> {
   const by = await authorFor(who, it);
   if (!by || !recordHolds(it as Parameters<typeof recordHolds>[0], by.handle, it.author!.sig, by.key)) {
-    log(`door: a ${it.type} from @${who.handle} wasn't signed by whoever it says wrote it: dropped`);
+    log(`contacts: a ${it.type} from @${who.handle} wasn't signed by whoever it says wrote it: dropped`);
     return false;
   }
   const body = clean(it.type, it.body);
@@ -244,7 +245,8 @@ export async function keepRecord(who: Who, it: Item): Promise<boolean> {
   const namedAt = ACCOUNT?.account && mentions.includes(ACCOUNT.account) ? was?.named_at || at : null;
   people().putRecord({ owner: who.user_id, rid: keyOf(it), type: it.type, v: it.v, body: JSON.stringify(body), space: it.space || null, author: by.acct, mentions: JSON.stringify(mentions), seen: at, got: at, item: it.space || passedOn ? JSON.stringify(it) : null, named_at: namedAt });
   // Their own card: their avatar is theirs here too, everywhere your page shows them. The emoji they picked; or the
-  // picture they show, which comes in their door's card (../door.ts): a hello for it when it's new to this page.
+  // picture they show, which comes in their connection's card (../contacts-connection.ts): a hello for it when it's new
+  // to this page.
   if (it.type === "person" && !passedOn) {
     const emoji = typeof body.emoji === "string" && body.emoji ? body.emoji : null;
     const picture = typeof body.picture === "string" && /^[0-9a-f]{20}$/.test(body.picture) ? body.picture : null;
@@ -252,7 +254,7 @@ export async function keepRecord(who: Who, it: Item): Promise<boolean> {
     if (emoji) {
       if (had?.emoji !== emoji) accounts.setAvatar(who.user_id, { emoji });
     } else if (picture) {
-      if (had?.image !== picture) door.hello(who.user_id);
+      if (had?.image !== picture) connection.hello(who.user_id);
     } else if (had) accounts.setAvatar(who.user_id, null);
   }
   return true;
@@ -288,9 +290,9 @@ export function sweepFiles() {
   const named = new Set<string>();
   for (const r of people().records({ type: "page" })) for (const f of filesOfRecord(JSON.parse(r.body))) named.add(f.sha);
   const n = sweep(named);
-  if (n) log(`door: ${n} file${n === 1 ? "" : "s"} of contacts' that nothing names any more went`);
+  if (n) log(`contacts: ${n} file${n === 1 ? "" : "s"} of contacts' that nothing names any more went`);
 }
-// Ask their door for a file of a page of theirs, once in a while: true once it's here.
+// Ask their agentbook for a file of a page of theirs, once in a while: true once it's here.
 const askedAt = new Map<string, number>();
 function fetchFile(uid: string, page: string, f: FileOf): boolean {
   return askFor(uid, f.sha, f.size, () => {
@@ -298,7 +300,7 @@ function fetchFile(uid: string, page: string, f: FileOf): boolean {
     if (Date.now() - (askedAt.get(k) || 0) < 5e3) return true;
     askedAt.set(k, Date.now());
     if (askedAt.size > 5000) askedAt.clear();
-    return !!door.send(uid, "want_file", { sha: f.sha, page }, `file:${f.sha}`);
+    return !!connection.send(uid, "want_file", { sha: f.sha, page }, `file:${f.sha}`);
   });
 }
 
@@ -357,7 +359,7 @@ function theirs(req: Req, res: Res, username: string) {
   return { u, r };
 }
 // Everything of theirs you have: their card, agents, threads, pages and tasks, and whether each agent is in your feed;
-// `as_of`: when their door last said anything.
+// `as_of`: when their agentbook last said anything.
 route("GET", "/api/people/:username/things", (req, res, { params }) => {
   const t = theirs(req, res, params.username);
   if (!t) return;
@@ -543,12 +545,13 @@ bellSources.push((u, since) => {
 });
 
 // ---------- wiring ----------
-// Called once every module is loaded (server/main.ts): door.on, store.onChange and the rest need api/door.ts's door.
+// Called once every module is loaded (server/main.ts): connection.on, store.onChange and the rest need
+// api/contacts-connection.ts's connection.
 export function wirePeopleThings() {
   theirFeeds.push(theirFeed);
   // Someone who just let you see more asks for everything again (`*`), or asks for one specific record on a link-open
   // cache miss (never replying if unauthorized or missing, so there is no existence oracle).
-  door.on("want", (row: InboxRow, who) => {
+  connection.on("want", (row: InboxRow, who) => {
     const b = row.body as { id: string };
     if (!b.id || !fedTo(who.user_id)) return;
     if (b.id === "*") {
@@ -556,11 +559,11 @@ export function wirePeopleThings() {
       feedOne(who.user_id, true);
       return;
     }
-    const db = door.db();
+    const db = connection.db();
     const m = me();
     const p = people().person(who.user_id);
     const u = accounts.byId(who.user_id);
-    const handle = door.status().handle;
+    const handle = connection.status().handle;
     if (!db || !m || !p || !u || !handle) return;
     const all = recordsFor(u, m, handle, named);
     const hits = all.filter((r) => keyOf(r) === b.id || r.id === b.id || ((r.type === "work" || r.type === "comment") && r.body.thread === b.id));
@@ -569,7 +572,7 @@ export function wirePeopleThings() {
     let bytes = 0;
     const flush = () => {
       if (!batch.length) return;
-      if (door.send(who.user_id, "records", { items: batch })) {
+      if (connection.send(who.user_id, "records", { items: batch })) {
         for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
       }
       batch = [];
@@ -587,31 +590,31 @@ export function wirePeopleThings() {
   // A file of a page of yours they got, asked for as they open it: sent a piece at a time, only when that page's
   // record went to them (what they may see now) and the file is one of its own (an artifact's, a widget's code).
   const sentAt = new Map<string, number>();
-  door.on("want_file", (row: InboxRow, who) => {
+  connection.on("want_file", (row: InboxRow, who) => {
     const b = row.body as { sha: string; page: string };
     if (!fedTo(who.user_id)) return;
     const m = me();
     const u = accounts.byId(who.user_id);
-    const handle = door.status().handle;
+    const handle = connection.status().handle;
     if (!m || !u || !handle) return;
     const went = recordsFor(u, m, handle, named).some((r) => r.type === "page" && r.id === b.page);
     const p = went ? state.pages[b.page] : null;
     const found = p ? fileOfPage(p, b.sha) : null;
     const bytes = found === "blob" ? blobs.read(b.sha) : found;
-    if (!bytes) return log(`door: @${who.handle} asked for a file that isn't one of a page of yours they have: not sent`);
+    if (!bytes) return log(`contacts: @${who.handle} asked for a file that isn't one of a page of yours they have: not sent`);
     const k = `${who.user_id}/${b.sha}`;
     if (Date.now() - (sentAt.get(k) || 0) < 3e3) return;
     sentAt.set(k, Date.now());
     if (sentAt.size > 5000) sentAt.clear();
-    for (let at = 0; at < bytes.length; at += PIECE_BYTES) door.send(who.user_id, "file_piece", { sha: b.sha, at, size: bytes.length, data: bytes.subarray(at, at + PIECE_BYTES).toString("base64") }, `piece:${b.sha}:${at}`);
+    for (let at = 0; at < bytes.length; at += PIECE_BYTES) connection.send(who.user_id, "file_piece", { sha: b.sha, at, size: bytes.length, data: bytes.subarray(at, at + PIECE_BYTES).toString("base64") }, `piece:${b.sha}:${at}`);
   });
-  door.on("file_piece", (row: InboxRow, who) => {
+  connection.on("file_piece", (row: InboxRow, who) => {
     if (!(isContact(who.user_id) || homeOfAny(who.user_id))) return;
     const got = takePiece(who.user_id, row.body as { sha: string; at: number; size: number; data: string });
-    if (got === "unasked") log(`door: a piece of a file nobody asked @${who.handle} for: dropped`);
+    if (got === "unasked") log(`contacts: a piece of a file nobody asked @${who.handle} for: dropped`);
   });
   // Theirs, as their contact or in something of theirs; what's in one of those, only from its home.
-  door.on("records", async (row, who) => {
+  connection.on("records", async (row, who) => {
     const items = (row.body as { items: Item[] }).items || [];
     let n = 0;
     let pages = false;
@@ -629,13 +632,13 @@ export function wirePeopleThings() {
     // Your feed may show it.
     if (n) pushLive();
   });
-  door.on("withdraw", (row, who) => {
+  connection.on("withdraw", (row, who) => {
     for (const id of (row.body as { ids: string[] }).ids || []) people().dropRecord(who.user_id, id);
     sweepFiles();
     pushLive();
   });
   // What you may see of theirs now: the rest goes, and what's on it is yours to keep 14 days more.
-  door.on("all", (row, who) => {
+  connection.on("all", (row, who) => {
     const ids = new Map((row.body as { ids: [string, string][] }).ids || []);
     for (const r of people().records({ owner: who.user_id })) if (!ids.has(r.rid)) people().dropRecord(who.user_id, r.rid);
     people().stillSeen(who.user_id, [...ids.keys()], now());
@@ -644,15 +647,15 @@ export function wirePeopleThings() {
   });
   // Anything you change may change what someone sees; so may an agent's work (server/main.ts's whenRelay). And someone
   // elsewhere who's not your contact any more (either of you removed the other): theirs goes from your page, as their
-  // door's withdraw doesn't reach someone who isn't their contact.
+  // connection's withdraw doesn't reach someone who isn't their contact.
   store.onChange((op: Op) => {
-    // Someone who's your contact again may see more than their door refused when they weren't (a remove, then a
+    // Someone who's your contact again may see more than their agentbook refused when they weren't (a remove, then a
     // yes): nothing's held back from them any more.
     if (op.t === "contact" && (op.act === "yes" || op.act === "connect")) for (const uid of [op.user, op.person]) holds.delete(uid);
     feedSoon();
-    if (op.t === "contact" && op.act === "remove") for (const uid of [op.user, op.person]) if (door.isRemote(uid)) dropGone(uid);
+    if (op.t === "contact" && op.act === "remove") for (const uid of [op.user, op.person]) if (connection.isRemote(uid)) dropGone(uid);
   });
-  door.onUp(() => feedSoon());
+  connection.onUp(() => feedSoon());
   sweepFiles();
-  door.onProfile(() => feedSoon());
+  connection.onProfile(() => feedSoon());
 }

@@ -109,7 +109,8 @@ Your machines' names, platforms, keys and whether they're online, in Machines, a
 
 ## Not in this
 
-- **Guests and groups shared with other people.** A thread you share with someone goes through a door, not through your machines, and is unchanged.
+- **Guests and groups shared with other people.** A thread you share with someone goes through a contacts connection,
+  not through your machines, and is unchanged.
 
 ## Pieces, in order
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Only the storage layer touches agentbook's database: plugin/shared/storage.ts (the door), plugin/shared/storage/
+// Only the storage layer touches agentbook's database: plugin/shared/storage.ts (the connection), plugin/shared/storage/
 // and server/storage/ (the table modules, each with its tables and every query on them). Everything else asks them
 // by name. This reads the code for SQL and for ways into SQLite outside them.
 // Run: node test/storage-boundary.ts
@@ -16,7 +16,7 @@ const OTHERS = {
   "plugin/cli/runtimes/hermes/cron.ts": "Hermes's own state.db and cron/executions.db, read-only, in its schema",
   "plugin/cli/runtimes/codex/automations.ts": "the Codex app's codex.db, read-only, in its schema",
   "server/integrations/connectors/boat-catalog.ts": "a cloud sandbox's Postgres, in the shell script that sets it up",
-  "plugin/shared/door/db.ts": "door.db, your door's own, which the door and the page share: never storage.db",
+  "plugin/shared/contacts-connection/db.ts": "door.db, your contacts connection's own, which the connection and the page share: never storage.db",
 };
 
 const SQL = /["'`]\s*(select\s[\w*(]|insert (or \w+ )?into\s|update \w+ set\s|delete from\s|create (unique )?(table|index)\s|drop (table|index)\s|alter table\s|pragma \w|attach database\s|vacuum into\s|begin immediate)/i;

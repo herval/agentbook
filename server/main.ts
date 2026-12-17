@@ -71,7 +71,7 @@ import "./api/github.ts";
 import "./api/linear.ts";
 import "./api/launch.ts";
 import "./api/mesh.ts";
-import { door } from "./api/door.ts";
+import { connection } from "./api/contacts-connection.ts";
 import { feedSoon, wirePeopleThings } from "./api/people-things.ts";
 import { wirePeopleComments } from "./api/people-comments.ts";
 import { wirePeopleSpaces } from "./api/people-spaces.ts";
@@ -308,8 +308,8 @@ export function listen() {
       search.start();
       learnRelayApp().catch((e) => log(`learnRelayApp: ${e.message}`));
       learnRelayLinear().catch((e) => log(`learnRelayLinear: ${e.message}`));
-      // Your door, on the machine whose page runs it (./door.ts).
-      door.start().catch((e) => log(`door: ${e.message}`));
+      // Your contacts connection, on the machine whose page runs it (./contacts-connection.ts).
+      connection.start().catch((e) => log(`contacts: ${e.message}`));
       resolve(server);
     });
   });

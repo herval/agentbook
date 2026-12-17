@@ -14,14 +14,15 @@ import crypto from "node:crypto";
  * A machine's certificate holds (`verifyMachine`) when it's signed by one of the relay's keys, as a certificate
  * (`typ`), by that relay, and not expired. It says which account the machine is, and its public key.
  *
- * A door's certificate holds (`verifyDoor`) the same way: it says which account's door a key is, and nothing else
- * about the account (no handle or name: people go by what they call themselves, in their own words).
+ * A contacts connection's certificate holds (`verifyConnection`) the same way: it says which account's connection a key
+ * is, and nothing else about the account (no handle or name: people go by what they call themselves, in their own
+ * words).
  *
  * A machine signs what it sends the relay (`machineAuthorization`), with its own key.
  */
 export const MACHINE_TYP = "agentbook-machine+jwt";
-/** A door's certificate: "door key `key` is account `acct`'s". */
-export const DOOR_TYP = "agentbook-door+jwt";
+/** A contacts connection's certificate: "connection key `key` is account `acct`'s". */
+export const CONNECTION_TYP = "agentbook-door+jwt";
 export interface RelayIdentity {
   /** `<provider>:<the provider's id>`, e.g. `google:1170…`: stable, unlike the email. */
   sub: string;
@@ -53,12 +54,12 @@ export interface MachineClaims {
   iat: number;
   exp: number;
 }
-export interface DoorClaims {
+export interface ConnectionClaims {
   iss: string;
   /** The account's id, as `acct`. */
   sub: string;
   acct: string;
-  /** The door's Ed25519 public key, as a JWK's `x`. */
+  /** The connection's Ed25519 public key, as a JWK's `x`. */
   key: string;
   iat: number;
   exp: number;
@@ -183,18 +184,19 @@ export function createVerifier(options: VerifierOptions) {
   }
 
   /**
-   * A door's certificate's claims, when the relay signed it and it hasn't run out; throws when not. `anyTime`: one
-   * that ran out holds too, for whose a record is that a group's home passes on (it was theirs when they signed it).
+   * A contacts connection's certificate's claims, when the relay signed it and it hasn't run out; throws when not.
+   * `anyTime`: one that ran out holds too, for whose a record is that a group's home passes on (it was theirs when they
+   * signed it).
    */
-  async function verifyDoor(certificate: string, { anyTime = false }: { anyTime?: boolean } = {}): Promise<DoorClaims> {
-    const claims = await signed<DoorClaims>(certificate, DOOR_TYP, "a door's certificate", anyTime);
+  async function verifyConnection(certificate: string, { anyTime = false }: { anyTime?: boolean } = {}): Promise<ConnectionClaims> {
+    const claims = await signed<ConnectionClaims>(certificate, CONNECTION_TYP, "a contacts connection's certificate", anyTime);
     if (typeof claims.acct !== "string" || claims.sub !== claims.acct || typeof claims.key !== "string") {
       throw new RelayTokenError("malformed", "That certificate doesn't say whose agentbook this is.");
     }
     return claims;
   }
 
-  return { verify, verifyMachine, verifyDoor, relay };
+  return { verify, verifyMachine, verifyConnection, relay };
 }
 
 // A machine signing what it sends the relay. The header:
@@ -215,8 +217,8 @@ export function machineAuthorization(a: { machine: string; privateKey: crypto.Ke
   return `Agentbook machine=${a.machine}, at=${at}, sig=${sig}`;
 }
 
-/** What a door's key signs to show it's the account's (POST /doors): never what it signs for anything else. */
-export function doorProofInput(account: string, key: string): Buffer {
+/** What a contacts connection's key signs to show it's the account's (POST /doors): never what it signs for anything else. */
+export function connectionProofInput(account: string, key: string): Buffer {
   return Buffer.from(`agentbook-relay-door\n${account}\n${key}`);
 }
 

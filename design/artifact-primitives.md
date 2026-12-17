@@ -116,11 +116,13 @@ Also left out until something needs them: `dictation`, `tts`, `desktop`, `files`
 
 **Roles** (plugin/shared/roles.ts, server/core/may.ts). `role` on the person's entry: `view` or `comment`. None means edit, so whoever was on something before kept what they had, and one this version doesn't know reads as view.
 
-- One question, `pageMay` and `noteMay`, answers what someone may do: manage, edit, comment, view or nothing. Every route, agent tool, door message and frame call asks it.
+- One question, `pageMay` and `noteMay`, answers what someone may do: manage, edit, comment, view or nothing. Every
+  route, agent tool, message between agentbooks and frame call asks it.
 - A doc inside a doc takes the strongest role along its chain.
 - Private threads on it open only to its owner and who can edit it. That's also how a comment from someone who can't edit stays a comment: only their own agents answer it, with their role, and the owner's agents read it as someone else's words.
 - An app has no level between reading its rows and writing them, so view and comment both read.
-- Someone elsewhere: the ask says the role (in `note`, a field an older agentbook's door already takes), the record carries it after, and the home's door checks it again on what they send.
+- Someone elsewhere: the ask says the role (in `note`, a field an older agentbook's connection already takes), the
+  record carries it after, and the home's connection checks it again on what they send.
 - A person can suggest a change by hand now (`POST /api/notes/:id/suggestions`), for words on one line that the doc has once.
 
 **Slides** (plugin/shared/deck.ts the format, plugin/shared/deck-draw.ts its shapes, icons and connectors, web/deck/ the viewer, server/deck-frame.ts its frame). A deck is an app with a `deck.json`, as a canvas is one with a `canvas.json`, so versions, sharing, comments, search and limits needed nothing new.

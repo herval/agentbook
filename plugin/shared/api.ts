@@ -252,7 +252,7 @@ export interface FPostRow {
   feed_archived?: boolean;
   folded?: { id: string; title?: string; text?: string; moved: string; tone?: string | null; link?: string | null }[];
 }
-// Something a contact on another agentbook shares with you, as their door sent it (server/api/people-things.ts's
+// Something a contact on another agentbook shares with you, as their agentbook sent it (server/api/people-things.ts's
 // theirCards): read only, opened on their profile (`rid`, its id on their page). Your Feed gets their threads and
 // pages; People (#/people) gets every kind. `avatar`: the emoji they picked, if they did.
 export interface TheirCard {

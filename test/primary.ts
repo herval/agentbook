@@ -54,7 +54,7 @@ function page(machine: string, meta = new Map<string, string>()): Page {
   pg.p = createPrimary({
     self: () => machine,
     list: () => listed,
-    doorHome: () => null,
+    contactsHome: () => null,
     peers: () => ALL.filter((m) => m !== machine).map((m) => ({ name: NAME[m], machine: m, site: `https://${NAME[m]}.example-net.ts.net`, key: "k" }) as never),
     fetch: async (row, path, init) => {
       const to = pages[(row as { machine: string }).machine];
@@ -80,7 +80,7 @@ try {
   check(await until(() => everyone("m-beta")), "then beta, the one oscar picked, does, and every hub says so");
   check(pages["m-beta"].p.here() && !pages["m-alpha"].p.here() && !pages["m-delta"].p.here(), "beta runs what the primary runs; alpha and delta don't");
   check(pages["m-delta"].p.lease()?.machine !== "m-delta", "delta, a spoke, never takes it");
-  check(await until(() => acting("m-delta") === "m-beta"), "though it hears who has it, as a spoke that runs the door must, to hand it over");
+  check(await until(() => acting("m-delta") === "m-beta"), "though it hears who has it, as a spoke that runs the connection must, to hand it over");
   const view = pages["m-alpha"].p.view();
   check(view.chosen === "m-beta" && view.picked && view.acting === "m-beta" && !!view.since, `alpha's Machines says beta is the primary oscar picked, acting since it took it (${JSON.stringify(view)})`);
   took.length = 0;

@@ -19,7 +19,7 @@ import { noteChain, noteRole } from "../core/may.ts";
 import { agentOfPost, postRef, threadNameOf } from "../core/refs.ts";
 import { agentPublic, postPublic } from "../policy.ts";
 import { recordsFor } from "../publish.ts";
-import { door } from "./door.ts";
+import { connection } from "./contacts-connection.ts";
 import { groupOwner, uidInGroup } from "./groups.ts";
 import { pageOwner } from "./pages.ts";
 import { yourThread } from "./people-spaces.ts";
@@ -32,7 +32,7 @@ const text = (v: unknown): string | null => (typeof v === "string" && v ? v : nu
 
 // `work`: how many changed files of each thread they read too, which reads its diffs.
 export function seesOf(viewer: User, me: User, { work = true } = {}): Sees {
-  const recs = recordsFor(viewer, me, door.status().handle || me.username, named, { work });
+  const recs = recordsFor(viewer, me, connection.status().handle || me.username, named, { work });
   const contact = contactOf(viewer.id, me.id);
   const on = new Map<string, On>();
   const threads: SeenThread[] = [];

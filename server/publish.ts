@@ -15,12 +15,12 @@
 //
 // Code goes, to run there in a frame with no site and no network, as here (design/artifacts.md, "Other agentbooks"):
 // a page's html widgets, their code by its sha256 (widgetCode), and an artifact, its files by theirs. Neither is in
-// the record: their page asks for each file when it's opened (want_file), and your door sends it in pieces
-// (./api/people-things.ts).
+// the record: their page asks for each file when it's opened (want_file), and your contacts connection sends it in
+// pieces (./api/people-things.ts).
 
 import type { User } from "./accounts.ts";
-import type { RECORD_TYPES } from "../plugin/shared/door/wire.ts";
-import { versionOf } from "../plugin/shared/door/sign.ts";
+import type { RECORD_TYPES } from "../plugin/shared/contacts-connection/wire.ts";
+import { versionOf } from "../plugin/shared/contacts-connection/sign.ts";
 import { relay, state, work } from "./core/state.ts";
 import { postRef } from "./core/refs.ts";
 import { ARTIFACT_FILES } from "../plugin/shared/artifacts.ts";
@@ -44,7 +44,8 @@ export interface Rec {
   space?: string;
   // The people it names, by their accounts.
   mentions?: string[];
-  // Someone else's, passed on as it came (a comment on your thread, a thread in your group): their door's signature.
+  // Someone else's, passed on as it came (a comment on your thread, a thread in your group): their connection's
+  // signature.
   author?: { certificate: string; handle: string; sig: string };
 }
 
@@ -116,7 +117,8 @@ const COMMIT = shape({ short: text(12), subject: text(300), at: when, add: count
 const WHO = shape({ acct: text(64), handle: text(30) });
 export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // You: your @handle, name, bio, and your avatar: the emoji you picked, or which picture you show (its id: the
-  // picture comes in your door's card, server/door.ts, which their page asks for when the id is new to it).
+  // picture comes in your contacts connection's card, server/contacts-connection.ts, which their page asks for when the
+  // id is new to it).
   person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20) },
   // An agent: its name, its runtime, its glyph or emoji, a line about it, the name of the machine it's on, and
   // whether it's working now.

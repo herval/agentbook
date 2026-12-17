@@ -1,6 +1,6 @@
-// Your primary hub (design/primary-hub.md): the one hub that runs what must run once for your whole account, your door
-// (contacts on other agentbooks), your connectors' syncs and sign-in renewals, and the background reads of your pull
-// requests. You pick it in the hub list you sign; while it's offline, another hub acts as primary.
+// Your primary hub (design/primary-hub.md): the one hub that runs what must run once for your whole account, your
+// contacts connection (contacts on other agentbooks), your connectors' syncs and sign-in renewals, and the background
+// reads of your pull requests. You pick it in the hub list you sign; while it's offline, another hub acts as primary.
 //
 // - Who's primary now is a lease, { machine, since, until }, that its holder renews each minute and sends to your
 //   other pages over the mesh (a spoke's too, which never holds it), each answering with the one it knows, so both
@@ -28,8 +28,9 @@ interface Deps {
   self: () => string | null;
   // The hubs you signed and the one you picked in that list; null with no list signed.
   list: () => { hubs: string[]; primary: string | null } | null;
-  // With none picked: the machine that runs your door now (the relay's word), which is primary if it's a hub.
-  doorHome: () => string | null;
+  // With none picked: the machine that runs your contacts connection now (the relay's word), which is primary if it's a
+  // hub.
+  contactsHome: () => string | null;
   // Your other machines' pages linked to this one, and a call to one over iroh.
   peers: () => PeerRow[];
   fetch: (row: PeerRow, path: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
@@ -77,7 +78,7 @@ export function createPrimary(d: Deps) {
     const L = d.list();
     if (!L) return [];
     const hubs = [...L.hubs].sort();
-    const home = d.doorHome();
+    const home = d.contactsHome();
     const chosen = L.primary && hubs.includes(L.primary) ? L.primary : home && hubs.includes(home) ? home : hubs[0];
     return chosen ? [chosen, ...hubs.filter((h) => h !== chosen)] : [];
   }
@@ -172,8 +173,8 @@ export function createPrimary(d: Deps) {
     changed();
     return true;
   }
-  // Every page of yours linked to this one, a spoke's too: one may run your door still, and hands it over only to the
-  // hub it knows as primary.
+  // Every page of yours linked to this one, a spoke's too: one may run your contacts connection still, and hands it
+  // over only to the hub it knows as primary.
   const pages = () => d.peers().filter((r) => r.site && r.machine && r.machine !== d.self());
   async function sendTo(row: PeerRow): Promise<void> {
     try {

@@ -32,7 +32,7 @@ passed it on.
    mix (decided 2026-12-05). The conversation keeps a one-line marker where it happened.
 4. **They see where it stands.** On their agentbook their message reads "Waiting for herval", then "Sent to claude" or
    "herval replied", or it's gone. Today they never learn it was passed on: it needs a small status record from your
-   door.
+   connection.
 5. **Trust, later.** "Always send @alice's messages to claude on this thread", in the card's menu, would skip the hold
    for one person on one thread.
 
@@ -49,7 +49,7 @@ A thread of your own (a talk, no agent) gets the same card with Reply and Dismis
 
 - server/storage/people.ts: `kept` on remote_comments (held = neither `passed` nor `kept`), and `comment_replies`, many
   per person, each answering their latest message (`comment`). Answers already given became replies with their old
-  ids (`<comment>.a`); comments from before were seen in the People lane, so none came in held. server/door-copy.ts
+  ids (`<comment>.a`); comments from before were seen in the People lane, so none came in held. server/contacts-copy.ts
   carries both to your hubs.
 - server/api/people-comments.ts: `people_said` on the thread's page (detailSources in views.ts); a held one makes its
   thread's row need you (`effective: "needs"`, `asking: { kind: "person" }`, `held_people`; viewSources); `pass` takes

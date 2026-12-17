@@ -7,7 +7,7 @@
 import path from "node:path";
 import { SERVER_HOME } from "./config.ts";
 import { emojiOf, imageType, pictureOf } from "../plugin/shared/pictures.ts";
-import { PICTURE_DATA_MAX } from "../plugin/shared/door/wire.ts";
+import { PICTURE_DATA_MAX } from "../plugin/shared/contacts-connection/wire.ts";
 import { Files } from "../plugin/shared/storage.ts";
 import type { Avatar } from "../plugin/shared/types.ts";
 
@@ -32,8 +32,8 @@ export const pictureFile = (pic: Avatar | null | undefined): string | null => (n
 // A picture's bytes, as kept here, or null.
 export const pictureBytes = (pic: Avatar | null | undefined): Buffer | null => (nameOf(pic) ? avatars.read(nameOf(pic)) : null);
 export const hasPicture = (pic: Avatar | null | undefined): boolean => !!nameOf(pic) && avatars.exists(nameOf(pic));
-// Whether a person's picture goes to their contacts: kept here, and small enough, base64, for their door's card
-// (plugin/shared/door/wire.ts). One that isn't stays home, and they're their letter on other agentbooks.
+// Whether a person's picture goes to their contacts: kept here, and small enough, base64, for their connection's card
+// (plugin/shared/contacts-connection/wire.ts). One that isn't stays home, and they're their letter on other agentbooks.
 export function pictureTravels(pic: Avatar | null | undefined): boolean {
   const size = nameOf(pic) ? avatars.stat(nameOf(pic))?.size : null;
   return !!size && 4 * Math.ceil(size / 3) <= PICTURE_DATA_MAX;

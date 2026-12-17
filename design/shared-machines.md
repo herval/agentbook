@@ -53,10 +53,11 @@ invites with Cancel, and Invite by username or a contact's chip. Its heading goe
 ## How someone joins
 
 1. You invite a contact from the People card, signed with your passkey.
-2. The invite goes to their agentbook over the door, as one to a group does (`ask`, plugin/shared/door/wire.ts).
+2. The invite goes to their agentbook over the connection, as one to a group does (`ask`,
+   plugin/shared/contacts-connection/wire.ts).
 3. They accept. Your hub gives the signed invite to root's helper on the machine, which checks the signature, makes their
    Linux user, and starts the ordinary `agentbook login` as them. That prints a code, as it does when a machine is made.
-4. The code's link goes back to them over the door, and they say yes on the relay's page with their own account.
+4. The code's link goes back to them over the connection, and they say yes on the relay's page with their own account.
 5. The helper compares the account in the new certificate with the contact you invited. If it's someone else's, the login
    is deleted. (The certificate carries the account: `acct`, plugin/shared/relay-verify.ts.)
 6. The machine is in their Machines.
@@ -153,11 +154,11 @@ person yet.
 ## Waking one that sleeps
 
 boat and Fly.io machines sleep, and only the owner's agentbook has the key that wakes them. So a guest's agentbook has to ask
-the owner's, over the door.
+the owner's, over the connection.
 
-Today no message between doors makes anything happen (plugin/shared/door/wire.ts says so, on purpose). This would be the
-first: "wake the machine I'm on", taken only from someone on that machine, and only to wake it. If the owner's hub is off,
-the machine stays asleep.
+Today no message between contacts connections makes anything happen (plugin/shared/contacts-connection/wire.ts says so,
+on purpose). This would be the first: "wake the machine I'm on", taken only from someone on that machine, and only to
+wake it. If the owner's hub is off, the machine stays asleep.
 
 Every hour a guest keeps it awake is on the owner's bill. The spend limit on a Sprite still holds.
 
@@ -168,8 +169,8 @@ exe.dev machines need none of this, which is why they go first.
 1. **Try it on the trial Sprite and one exe.dev VM**: two spaces, and a script that tries to get from one to the other
    through each of the holes above. If one can't be closed, that provider isn't shared.
 2. **Managed exe.dev machines**: your own space from the start, root's helper, `/work`.
-3. **Guests**: the People card, the invite over the door, and the check of who said yes.
-4. **Fly.io, then boat**: the same, with waking over the door.
+3. **Guests**: the People card, the invite over the connection, and the check of who said yes.
+4. **Fly.io, then boat**: the same, with waking over the connection.
 
 ## What has to change in the code
 
@@ -179,7 +180,8 @@ exe.dev machines need none of this, which is why they go first.
   said yes; a hold for a Sprite; a terminal as the admin. `recordBox` reads a seat's passkeys from
   `~/.agentbook/cli`, but a login through the relay now keeps them in `~/.agentbook/accounts/<id>/cli`.
 - `plugin/cli/seats.ts`: what the unit hides.
-- `plugin/shared/door/wire.ts`: an invite to a machine, and the message that carries the code's link to whoever accepted it.
+- `plugin/shared/contacts-connection/wire.ts`: an invite to a machine, and the message that carries the code's link to
+  whoever accepted it.
 - `server/api/machines.ts`: people are contacts, not usernames on this page. `/api/boxes/:id/join` goes.
 - `web/components/people/Sharing.tsx` and `web/components/machines/Machine.tsx`: the People card, for a machine.
 - `web/components/bar/invites.tsx` and `web/components/people/MachinesTab.tsx`: the guest's invite.

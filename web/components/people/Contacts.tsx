@@ -12,7 +12,7 @@ import { personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { ContactState, ContactsList, DoorStatus, Person, RemoteInfo, SeesCounts } from "../../lib/types.ts";
+import type { ContactState, ContactsList, ConnectionStatus, Person, RemoteInfo, SeesCounts } from "../../lib/types.ts";
 import { PersonAvatar } from "../Avatar.tsx";
 import { day } from "../agents/words.ts";
 import { Icon } from "../Icon.tsx";
@@ -102,7 +102,7 @@ function Answer({ user, reload }: { user: string; reload: () => unknown }) {
     </div>
   );
 }
-// Someone on another agentbook: said so, and what waits for their door while it's off.
+// Someone on another agentbook: said so, and what waits for their agentbook while it's off.
 function Elsewhere({ remote }: { remote: RemoteInfo }) {
   const off = remote.reach && !remote.reach.ok;
   return (
@@ -169,7 +169,7 @@ function ContactRow({ r, sees, reload }: { r: Row; sees?: SeesCounts; reload: ()
   );
 }
 
-// An invite link someone gave you (server/door.ts's inviteLink), or what's after its #.
+// An invite link someone gave you (server/contacts-connection.ts's inviteLink), or what's after its #.
 const isInvite = (q: string) => /\/invite#v1\.|^\s*v1\.[A-Za-z0-9_-]{20,}/.test(q);
 // People here to invite: not you, not a contact, not invited either way.
 function Suggest({ d, reload }: { d: ContactsList; reload: () => unknown }) {
@@ -220,7 +220,8 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const s = getApp();
-    // Someone on another agentbook, by the invite link they gave you (server/api/door.ts): their row here, then asked.
+    // Someone on another agentbook, by the invite link they gave you (server/api/contacts-connection.ts): their row
+    // here, then asked.
     if (isInvite(q))
       return void post<{ user: Person }>("/api/people/find", { link: q.trim() }).then((r) => {
         if (!r.ok) return;
@@ -250,23 +251,23 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   );
 }
 
-// Your door (server/door.ts) and your invite link: how someone on another agentbook asks to be your contact, since
-// nobody can look anyone up. You give it to whoever you like; it says who you are and where your door is, and nothing
-// else.
-function InviteLink({ door }: { door: DoorStatus }) {
+// Your contacts connection (server/contacts-connection.ts) and your invite link: how someone on another agentbook asks
+// to be your contact, since nobody can look anyone up. You give it to whoever you like; it says who you are and where
+// your contacts connection is, and nothing else.
+function InviteLink({ connection }: { connection: ConnectionStatus }) {
   const copy = () => {
-    if (!door.invite) return;
-    navigator.clipboard?.writeText(door.invite).then(
+    if (!connection.invite) return;
+    navigator.clipboard?.writeText(connection.invite).then(
       () => toast("Your invite link is copied: send it to them yourself."),
       () => toast("It didn't copy: select the link and copy it."),
     );
   };
-  if (door.state === "up" && door.invite)
+  if (connection.state === "up" && connection.invite)
     return (
       <div className="fl-invite">
         <p>Your invite link</p>
         <div>
-          <input readOnly value={door.invite} aria-label="Your invite link" onFocus={(e) => e.currentTarget.select()} />
+          <input readOnly value={connection.invite} aria-label="Your invite link" onFocus={(e) => e.currentTarget.select()} />
           <button className="btn btn--dark btn--sm" type="button" onClick={copy}>
             Copy
           </button>
@@ -275,16 +276,16 @@ function InviteLink({ door }: { door: DoorStatus }) {
     );
   return (
     <p className="fl-invite fl-invite--off">
-      {door.state === "elsewhere"
-        ? `Your invite link is on ${door.machine}'s page.`
-        : door.state === "starting"
+      {connection.state === "elsewhere"
+        ? `Your invite link is on ${connection.machine}'s page.`
+        : connection.state === "starting"
           ? "Your invite link is on its way."
-          : `No invite link yet${door.why ? `: ${door.why}` : "."}`}
+          : `No invite link yet${connection.why ? `: ${connection.why}` : "."}`}
     </p>
   );
 }
 
-export function ContactsBox({ contacts: d, door, reload }: { contacts: ContactsList | null; door?: DoorStatus | null; reload: () => unknown }) {
+export function ContactsBox({ contacts: d, connection, reload }: { contacts: ContactsList | null; connection?: ConnectionStatus | null; reload: () => unknown }) {
   useApp((s) => s.people); // names, as everyone's are known
   const sees = useLoad<{ people: Record<string, SeesCounts> }>("/api/contacts/sees", d?.contacts.map((c) => c.user).join());
   if (!d)
@@ -318,7 +319,7 @@ export function ContactsBox({ contacts: d, door, reload }: { contacts: ContactsL
           Invite
         </button>
       </h3>
-      {door ? <InviteLink door={door} /> : null}
+      {connection ? <InviteLink connection={connection} /> : null}
       <AddBox d={d} reload={reload} />
       {rows.length ? (
         <ul className="fl-list">

@@ -1,21 +1,21 @@
 // Comments across people.
 //
 //   - On your threads: anyone elsewhere who sees one of your threads writes on it from their own page, through their
-//     door. Each person's messages open a card of theirs in the thread's conversation (the page's `person`
+//     connection. Each person's messages open a card of theirs in the thread's conversation (the page's `person`
 //     subthread), on your bell, and each is held for you: the thread needs you until you send it on, reply to them,
 //     or take it down. None reaches its agent by itself: Send to sends it as your next message, wrapped as theirs
 //     (../../plugin/shared/people-said.ts), so it's you who decided, with a line of yours if you add one; its agent's
 //     answer shows in their card. What you write back goes in the same card. Everyone who gets the thread gets its
-//     comments too, each signed by whoever wrote it and passed on as it came, and your replies, signed by your door;
-//     the thread's own record says which you sent on (`heard`), so whoever wrote one sees where it stands.
-//   - On theirs: yours goes to their door, signed by yours, and shows under their thread once their page sends it
+//     comments too, each signed by whoever wrote it and passed on as it came, and your replies, signed by
+//     your contacts connection; the thread's own record says which you sent on (`heard`), so whoever wrote one sees where it stands.
+//   - On theirs: yours goes to their agentbook, signed by yours, and shows under their thread once their page sends it
 //     back with the thread.
 
 import crypto from "node:crypto";
 import { ACCOUNT } from "../config.ts";
-import { commentRecord, recordHolds, versionOf } from "../../plugin/shared/door/sign.ts";
+import { commentRecord, recordHolds, versionOf } from "../../plugin/shared/contacts-connection/sign.ts";
 import { passedText } from "../../plugin/shared/people-said.ts";
-import type { InboxRow } from "../../plugin/shared/door/db.ts";
+import type { InboxRow } from "../../plugin/shared/contacts-connection/db.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import type { User } from "../accounts.ts";
 import { accounts, log } from "../core/state.ts";
@@ -28,13 +28,13 @@ import { ownerOf, postRef } from "../core/refs.ts";
 import { live } from "../core/services.ts";
 import { recordSources, threadHeard, type Rec } from "../publish.ts";
 import type { CommentReplyRow, RemoteCommentRow } from "../storage/people.ts";
-import { door, type Who } from "./door.ts";
+import { connection, type Who } from "./contacts-connection.ts";
 import { feedSoon } from "./people-things.ts";
 import { talkOf } from "./talks.ts";
 import { detailSources, threadSeen, viewSources } from "./views.ts";
 
 const me = (): User | null => (ACCOUNT ? accounts.byId(ACCOUNT.person) : null);
-const people = () => door.people;
+const people = () => connection.people;
 const now = () => new Date().toISOString();
 // A comment's time may be this far ahead of this machine's clock.
 const SKEW_MS = 5 * 60e3;
@@ -49,7 +49,7 @@ function yours(id: string): boolean {
   return !!p && ownerOf(p.D)?.id === m.id;
 }
 type Body = { thread: string; id: string; text: string; at: string; author?: { certificate: string; handle: string; sig: string } };
-// A certificate's claims, unchecked: whether it's the sender's own, whose door key the connection proved.
+// A certificate's claims, unchecked: whether it's the sender's own, whose key the line it came over proved.
 function claimsOf(certificate: string): { acct?: string; key?: string } | null {
   try {
     return JSON.parse(Buffer.from(String(certificate).split(".")[1] || "", "base64url").toString("utf8"));
@@ -57,17 +57,17 @@ function claimsOf(certificate: string): { acct?: string; key?: string } | null {
     return null;
   }
 }
-// Someone's comment on a thread of yours: kept when they see the thread, it's signed by their own door and its time
-// isn't ahead of this machine's.
+// Someone's comment on a thread of yours: kept when they see the thread, it's signed by their own connection and its
+// time isn't ahead of this machine's.
 function took(row: InboxRow, who: Who) {
   const b = row.body as Body;
-  if (!yours(b.thread) || !threadSeen({ user: who.user } as Viewer, b.thread)) return log(`door: @${who.handle} commented on a thread they don't see: dropped`);
+  if (!yours(b.thread) || !threadSeen({ user: who.user } as Viewer, b.thread)) return log(`contacts: @${who.handle} commented on a thread they don't see: dropped`);
   const c = b.author ? claimsOf(b.author.certificate) : null;
-  if (!b.author || c?.acct !== who.acct || c.key !== who.door_key || !recordHolds(commentRecord(b), b.author.handle, b.author.sig, who.door_key)) return log(`door: a comment from @${who.handle} wasn't signed by them: dropped`);
+  if (!b.author || c?.acct !== who.acct || c.key !== who.door_key || !recordHolds(commentRecord(b), b.author.handle, b.author.sig, who.door_key)) return log(`contacts: a comment from @${who.handle} wasn't signed by them: dropped`);
   const at = Date.parse(b.at);
-  if (!(at > 0) || at > Date.now() + SKEW_MS) return log(`door: a comment from @${who.handle} said a time that isn't now: dropped`);
+  if (!(at > 0) || at > Date.now() + SKEW_MS) return log(`contacts: a comment from @${who.handle} said a time that isn't now: dropped`);
   if (people().putComment({ id: b.id, thread: b.thread, user_id: who.user_id, text: b.text, at: b.at, author: JSON.stringify(b.author) })) {
-    log(`door: @${who.handle} commented on ${b.thread}`);
+    log(`contacts: @${who.handle} commented on ${b.thread}`);
     changed(b.thread);
   }
 }
@@ -191,7 +191,7 @@ route("POST", "/api/threads/:id/people/replies/:rid/delete", (req, res, { params
   ok(res);
 });
 
-// Yours on a thread of theirs: to their door, which only takes it when you see the thread.
+// Yours on a thread of theirs: to their agentbook, which only takes it when you see the thread.
 route("POST", "/api/people/:username/things/:id/comments", async (req, res, { params }) => {
   const m = me();
   if (!req.user || req.user.id !== m?.id) return fail(res, 403, "Only the page's person comments on threads elsewhere.");
@@ -202,8 +202,8 @@ route("POST", "/api/people/:username/things/:id/comments", async (req, res, { pa
   const text = str(b.text, TEXT_MAX).trim();
   if (!text) return fail(res, 400, "Write the comment.");
   const id = `c-${crypto.randomBytes(9).toString("base64url")}`;
-  if (!door.send(u.id, "comment", { thread: r.rid, id, text, at: now() })) return fail(res, 409, "Your contacts connection isn't ready yet.");
-  ok(res, { id, waiting: door.waitingFor(u.id) });
+  if (!connection.send(u.id, "comment", { thread: r.rid, id, text, at: now() })) return fail(res, 409, "Your contacts connection isn't ready yet.");
+  ok(res, { id, waiting: connection.waitingFor(u.id) });
 });
 
 // What people wrote on your threads since `since`, on your bell, with what they said (`quote`).
@@ -223,5 +223,5 @@ bellSources.push((u, since) => {
 
 // Called once every module is loaded (server/main.ts), as ./people-things.ts's is.
 export function wirePeopleComments() {
-  door.on("comment", took);
+  connection.on("comment", took);
 }

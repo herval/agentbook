@@ -110,7 +110,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
               here={name === data?.machine}
               local={agents.filter((a) => a.machine === name)}
               spaces={list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === name)).length}
-              door={person?.door?.machine === name && (person.door.state === "up" || person.door.state === "elsewhere")}
+              connection={person?.connection?.machine === name && (person.connection.state === "up" || person.connection.state === "elsewhere")}
               hubs={hubs}
               hubId={idOf(name)}
               lacks={lacks.get(name) || []}
@@ -159,14 +159,14 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
 // A row on a card: yellow (`sun`) for what needs you, grey for what's under way.
 type Row = { key: string; sun?: boolean; icon: Parameters<typeof Icon>[0]["name"]; title: ReactNode; small?: ReactNode; act?: ReactNode };
 
-function MachineCard({ name, machine, device, here, local, spaces, door, hubs, hubId, lacks, strays, onlineOf, sheet, closeSheet, reload }: {
+function MachineCard({ name, machine, device, here, local, spaces, connection, hubs, hubId, lacks, strays, onlineOf, sheet, closeSheet, reload }: {
   name: string;
   machine: MachineRow | null;
   device: DeviceRow | null;
   here: boolean;
   local: AgentRow[];
   spaces: number;
-  door: boolean;
+  connection: boolean;
   hubs: HubsView | null;
   hubId: string | null;
   lacks: Lag[];
@@ -342,7 +342,7 @@ function MachineCard({ name, machine, device, here, local, spaces, door, hubs, h
         clones into <code>{tildeOn(name, clones)}</code>
       </span>,
     );
-  if (door) facts.push(<span title="People on other agentbooks reach you through this machine: your invite link points here.">contacts reach you here</span>);
+  if (connection) facts.push(<span title="People on other agentbooks reach you through this machine: your invite link points here.">contacts reach you here</span>);
   // Your primary (server/primary.ts): who fills in while the one you picked is away, and one that stands in unpicked.
   const pv = hubs?.primary;
   const hubName = (mid: string | null) => hubs?.machines.find((x) => x.id === mid)?.name || "another hub";

@@ -96,7 +96,8 @@ export function groupId(name: string | null | undefined, taken: (id: string) => 
 }
 
 // Files an agent takes as its instructions when they're in a folder it works in (CLAUDE.md, AGENTS.md and the like).
-// In a group's folder only its owner puts one: others in the group, and people at a door, can't steer its agents.
+// In a group's folder only its owner puts one: others in the group, and people on other agentbooks, can't steer its
+// agents.
 export const STEERS = /(^|\/)(claude(\.local)?|agents(\.override)?|gemini|hermes)\.md$/i;
 
 // A path inside a group's folder: relative, with no way out of it, and nothing hidden. Null when it isn't one.
