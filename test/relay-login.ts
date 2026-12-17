@@ -179,6 +179,42 @@ try {
   const gone = await cli(["logout", "--yes"], renv);
   check(gone.status === 0 && !fs.existsSync(accountHome) && JSON.parse(fs.readFileSync(path.join(root, "accounts", "accounts.json"), "utf8")).default === null, "logging out of it leaves no default");
 
+  // ---------- login --no-wait: the code in one run, the rest in the next ----------
+  const stepRoot = path.join(BASE, "step");
+  const senv = envFor({ AGENTBOOK_ROOT: stepRoot });
+  const stepArgs = ["login", "--no-wait", "--no-open", "--no-start"];
+  const pending = path.join(stepRoot, "login-pending.json");
+  const codeIn = (out: string) => /check it shows ([B-Z]{4}-[B-Z]{4})/.exec(out)?.[1] || "";
+  const began = Date.now();
+  const one = await cli(stepArgs, senv);
+  const code = codeIn(one.out);
+  check(one.status === 0 && !!code && one.out.includes(`/link?code=${code}`) && /run this same command again/.test(one.out), `--no-wait prints the link and the code, and ends by itself (${Date.now() - began} ms)`);
+  check((fs.statSync(pending).mode & 0o777) === 0o600 && !one.out.includes(JSON.parse(fs.readFileSync(pending, "utf8")).key.d), "what it asked is kept for the next run, where only its owner can read it, and its key isn't printed");
+  const two = await cli(stepArgs, senv);
+  check(two.status === 0 && /Nobody has said yes yet/.test(two.out) && codeIn(two.out) === code, "run again before they said yes, it shows the same code");
+  relay.approve(code);
+  const three = await cli(stepArgs, senv);
+  const stepHome = path.join(stepRoot, "accounts", ada.acct);
+  check(three.status === 0 && /Signed in: testbox/.test(three.out) && fs.existsSync(path.join(stepHome, "machine.json")) && !fs.existsSync(pending), `and once they did, it's signed in, with nothing left over (${three.out.trim().split("\n").at(-1)})`);
+  check(/Already signed in/.test((await cli(stepArgs, senv)).out), "run once more, it says it's signed in already");
+  await cli(["logout", "--yes"], senv);
+
+  const four = await cli(stepArgs, senv);
+  relay.deny(codeIn(four.out));
+  const no = await cli(stepArgs, senv);
+  check(no.status !== 0 && /said no/.test(no.out) && !fs.existsSync(pending), "if they said no, it says so and forgets that code");
+
+  const five = await cli(stepArgs, senv);
+  const key = JSON.parse(fs.readFileSync(pending, "utf8")).key.x;
+  relay.expire(codeIn(five.out));
+  const six = await cli(stepArgs, senv);
+  check(six.status === 0 && /ran out/.test(six.out) && !!codeIn(six.out) && codeIn(six.out) !== codeIn(five.out) && JSON.parse(fs.readFileSync(pending, "utf8")).key.x === key, "a code that ran out gives another, for the same key");
+  // Said yes in time, and only run again long after: the relay keeps the yes.
+  relay.approve(codeIn(six.out));
+  relay.expire(codeIn(six.out));
+  check(/Signed in: testbox/.test((await cli(stepArgs, senv)).out), "a yes said in time still counts once the code's time is over");
+  check((await cli(["login", "https://agentbook.test", "--no-wait"], senv)).status !== 0, "with a server's address, --no-wait says it can't, and doesn't wait");
+
   // A machine with data from before accounts: test/migrate-in-place.ts.
 } finally {
   await relay.close();

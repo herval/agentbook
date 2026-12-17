@@ -97,6 +97,11 @@ export async function fakeRelay() {
       const m = machines.get(id);
       if (m && !m.revoked) m.revoked = new Date().toISOString();
     },
+    // A code's ten minutes, over now.
+    expire: (userCode: string) => {
+      const d = [...devices.values()].find((x) => x.user_code === userCode);
+      if (d) d.expires = 0;
+    },
     // The code a machine is showing now (the newest pending), as a person would read it off their terminal.
     waiting: () => [...devices.values()].filter((d) => d.state === "pending").at(-1)?.user_code ?? null,
     close: () =>

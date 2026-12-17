@@ -33,11 +33,18 @@ That's all. Leave the picking to them: nothing from before goes up, and nothing 
 
 ## When it isn't that simple
 
-- **No browser on this machine** (you're on it over SSH, or it's a server): run
-  `~/dev/agentbook/bin/agentbook setup --login` in the background instead of `setup`. It installs the private Node 24
-  (if needed) and agentbook's packages, then prints a link and a code: give both to the person, to open on any device.
-  It finishes by itself once they say yes there. Its threads then show on the person's page on their other machine,
-  where its own welcome card waits.
+- **No browser on this machine** (you're on it over SSH, or it's a server or an agent's own cloud computer): run this
+  instead of `setup`:
+
+  ```sh
+  ~/dev/agentbook/bin/agentbook setup --login --no-wait
+  ```
+
+  It installs the private Node 24 (if needed) and agentbook's packages, prints a link and a code, and ends. Nothing
+  waits in the background. **Give the person the link and the code right away**, in your reply: they can open it on any
+  device, and have ten minutes to say yes. Once they tell you they have, run the same command again, and it finishes.
+  If the code ran out, it prints a new one to give them. This machine's threads then show on the person's page on their
+  other machine, where its own welcome card waits.
 - **Setup can't download Node 24** (offline, unsupported architecture, or checksum mismatch): show the person what it
   printed and tell them to install Node 24 LTS from https://nodejs.org, then run setup again.
 - **Setup says something else answers at 127.0.0.1:4310**: tell the person what it said; don't stop that process.

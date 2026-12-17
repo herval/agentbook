@@ -9,6 +9,11 @@
 // stays theirs. Nothing moves (absolute paths to it are kept in its data, and running sessions load from it); deleting
 // machine.json undoes it. Logging out of that account deletes only what's agentbook's there.
 //
+// `login --no-wait` is the same in two runs, for whoever can't keep a command going while its person answers (an agent
+// that shows what a command said only once it's over): the first prints the code and ends, with what it asked kept in
+// login-pending.json, and the same command again takes the certificate. The yes has to come within the code's ten
+// minutes; the relay then keeps it for the machine for a day.
+//
 // commands.ts runs these, and starts or stops agentbook around them.
 
 import { setTimeout as sleep } from "node:timers/promises";
@@ -39,6 +44,50 @@ const real = (p: string) => {
     return path.resolve(p);
   }
 };
+// What a login asked the relay for: the code its person checks, and what takes the certificate once they say yes.
+interface Asked {
+  relay: string;
+  name: string;
+  key: { x: string; d: string };
+  device_code: string;
+  code: string;
+  url: string;
+  until: number;
+  interval: number;
+}
+const PENDING_FILE = "login-pending.json";
+// The one `--no-wait` left for its next run. It has the machine's key, so only its owner may read it.
+function pendingIn(home: string, relay: string): Asked | null {
+  try {
+    const a = JSON.parse(fs.readFileSync(path.join(home, PENDING_FILE), "utf8")) as Asked;
+    return a.relay === relay && a.device_code && a.key?.d ? a : null;
+  } catch {
+    return null;
+  }
+}
+function savePending(home: string, a: Asked) {
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const file = path.join(home, PENDING_FILE);
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, JSON.stringify(a, null, 2) + "\n", { mode: 0o600 });
+}
+const dropPending = (home: string) => fs.rmSync(path.join(home, PENDING_FILE), { force: true });
+
+async function ask(relay: string, name: string, key: Asked["key"]): Promise<Asked> {
+  const page = `http://127.0.0.1:${Number(process.env.AGENTBOOK_SERVER_PORT || 4310)}`;
+  const start = await relayCall<{ device_code: string; user_code: string; verification_uri: string; verification_uri_complete: string; expires_in: number; interval: number }>(relay, "POST", "/device", { body: { key: key.x, name, platform: process.platform, page } });
+  if (start.status === 429) throw new Error("Too many machines are waiting to be added from this network. Try again in a few minutes.");
+  if (start.status !== 200) throw new Error(`The relay wouldn't start a login (${start.body.error || `HTTP ${start.status}`}).`);
+  const d = start.body;
+  return { relay, name, key, device_code: d.device_code, code: d.user_code, url: d.verification_uri_complete, until: Date.now() + (Number(d.expires_in) || 600) * 1000, interval: Math.max(1, Number(d.interval) || 2) };
+}
+// Whether they said yes: the relay's answer, with the certificate once they have.
+const answerTo = (a: Asked) => {
+  const sig = crypto.sign(null, deviceProofInput(a.device_code), machineKey(a)).toString("base64url");
+  return relayCall<Linked>(a.relay, "POST", "/device/token", { body: { device_code: a.device_code, sig } });
+};
+const saidNo = (name: string) => new Error(`You said no on the relay's page, so ${name} isn't on your agentbook. Nothing changed here.`);
+const toOpen = (a: Asked) => `To add ${a.name} to your agentbook, open this, sign in, and check it shows ${a.code}:\n\n    ${a.url}\n\n`;
 const when = (iso: string) => new Date(iso).toISOString().slice(0, 10);
 
 // Where this login goes: AGENTBOOK_HOME when it's an account's folder of its own (a test's, or one the front runs),
@@ -47,40 +96,47 @@ function placeFor(home: string, root: string): "home" | "root" {
   return sameFolder(home, root) ? "root" : "home";
 }
 
-// `onCode`: the code and the relay's page for it, as they're printed, for a page to show them (first-run.ts).
-export async function relayLogin(args: string[], { print, home, root = ROOT, open, onCode }: { print: Print; home: string; root?: string; open?: (url: string) => void; onCode?: (d: { code: string; url: string }) => void }): Promise<{ login: MachineLogin; home: string; renewed: boolean; said: string }> {
-  const relay = relayUrl();
+export interface LoggedIn {
+  login: MachineLogin;
+  home: string;
+  renewed: boolean;
+  said: string;
+}
+interface LoginHow {
+  print: Print;
+  home: string;
+  root?: string;
+  open?: (url: string) => void;
+  // The code and the relay's page for it, as they're printed, for a page to show them (first-run.ts).
+  onCode?: (d: { code: string; url: string }) => void;
+}
+
+// Signed in already: a fresh certificate, and the account's machines as the relay has them now. Null: it isn't.
+async function renew(home: string): Promise<LoggedIn | null> {
   const had = machineLogin(home);
-  // Signed in already: a fresh certificate, and the account's machines as the relay has them now.
-  if (had) {
-    const r = await relayCall<Linked & { revoked?: string }>(had.relay || relay, "POST", "/machines/renew", { login: had });
-    if (r.status === 403 && r.body.error === "unlinked")
-      throw new Error(`${had.name} was unlinked from your agentbook${r.body.revoked ? ` on ${when(r.body.revoked)}` : ""}. agentbook logout deletes what's left of it here; agentbook login then links it again.`);
-    if (r.status !== 200) throw new Error(`The relay wouldn't renew ${had.name}'s certificate (${r.body.error || `HTTP ${r.status}`}).`);
-    const login = { ...had, certificate: r.body.certificate, expires_at: r.body.expires_at, machines: r.body.machines, name: r.body.name || had.name };
-    saveMachineLogin(home, login);
-    return { login, home, renewed: true, said: `Already signed in: ${login.name} is your agentbook's. Its certificate is good until ${when(login.expires_at)}.` };
-  }
-  const place = placeFor(home, root);
-  const before = place === "root" && dataBefore(root) ? { person: pagePersonBefore(root) } : null;
-  const asked = args.includes("--name") ? args[args.indexOf("--name") + 1] : null;
-  const name = machineName(asked || process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]);
-  const key = newMachineKey();
-  const page = `http://127.0.0.1:${Number(process.env.AGENTBOOK_SERVER_PORT || 4310)}`;
-  const start = await relayCall<{ device_code: string; user_code: string; verification_uri: string; verification_uri_complete: string; expires_in: number; interval: number }>(relay, "POST", "/device", { body: { key: key.x, name, platform: process.platform, page } });
-  if (start.status === 429) throw new Error("Too many machines are waiting to be added from this network. Try again in a few minutes.");
-  if (start.status !== 200) throw new Error(`The relay wouldn't start a login (${start.body.error || `HTTP ${start.status}`}).`);
-  const d = start.body;
-  print(`To add ${name} to your agentbook, open this, sign in, and check it shows ${d.user_code}:\n\n    ${d.verification_uri_complete}\n\nWaiting for you…`);
-  onCode?.({ code: d.user_code, url: d.verification_uri_complete });
-  if (!args.includes("--no-open")) open?.(d.verification_uri_complete);
-  const privateKey = machineKey({ key });
-  const sig = crypto.sign(null, deviceProofInput(d.device_code), privateKey).toString("base64url");
-  let every = Math.max(1, Number(d.interval) || 2) * 1000;
-  const until = Date.now() + (Number(d.expires_in) || 600) * 1000;
-  while (Date.now() < until) {
+  if (!had) return null;
+  const r = await relayCall<Linked & { revoked?: string }>(had.relay || relayUrl(), "POST", "/machines/renew", { login: had });
+  if (r.status === 403 && r.body.error === "unlinked")
+    throw new Error(`${had.name} was unlinked from your agentbook${r.body.revoked ? ` on ${when(r.body.revoked)}` : ""}. agentbook logout deletes what's left of it here; agentbook login then links it again.`);
+  if (r.status !== 200) throw new Error(`The relay wouldn't renew ${had.name}'s certificate (${r.body.error || `HTTP ${r.status}`}).`);
+  const login = { ...had, certificate: r.body.certificate, expires_at: r.body.expires_at, machines: r.body.machines, name: r.body.name || had.name };
+  saveMachineLogin(home, login);
+  return { login, home, renewed: true, said: `Already signed in: ${login.name} is your agentbook's. Its certificate is good until ${when(login.expires_at)}.` };
+}
+const askedName = (args: string[]) => (args.includes("--name") ? args[args.indexOf("--name") + 1] : null);
+const nameFor = (args: string[]) => machineName(askedName(args) || process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]);
+
+export async function relayLogin(args: string[], { print, home, root = ROOT, open, onCode }: LoginHow): Promise<LoggedIn> {
+  const renewed = await renew(home);
+  if (renewed) return renewed;
+  const a = await ask(relayUrl(), nameFor(args), newMachineKey());
+  print(`${toOpen(a)}Waiting for you…`);
+  onCode?.({ code: a.code, url: a.url });
+  if (!args.includes("--no-open")) open?.(a.url);
+  let every = a.interval * 1000;
+  while (Date.now() < a.until) {
     await sleep(every);
-    const r = await relayCall<Linked>(relay, "POST", "/device/token", { body: { device_code: d.device_code, sig } }).catch(() => null);
+    const r = await answerTo(a).catch(() => null);
     if (!r) continue;
     const error = r.body.error;
     if (error === "authorization_pending") continue;
@@ -88,22 +144,64 @@ export async function relayLogin(args: string[], { print, home, root = ROOT, ope
       every += 5000;
       continue;
     }
-    if (error === "access_denied") throw new Error(`You said no on the relay's page, so ${name} isn't on your agentbook. Nothing changed here.`);
+    if (error === "access_denied") throw saidNo(a.name);
     if (error === "expired_token") throw new Error("The code ran out before anyone said yes. Run agentbook login again.");
-    if (r.status !== 200) throw new Error(`The relay wouldn't add ${name} (${error || `HTTP ${r.status}`}). Run agentbook login again.`);
-    // The relay's word, checked as every other machine of the account will check it: signed by the relay, for this key.
-    const cert = await createVerifier({ relay }).verifyMachine(r.body.certificate);
-    if (cert.key !== key.x || cert.acct !== r.body.account || cert.sub !== r.body.machine) throw new Error("The relay's certificate isn't for this machine's key. Nothing was saved; run agentbook login again.");
-    const to = before ? root : place === "root" ? accountHome(r.body.account, root) : home;
-    if (place === "root" && machineLogin(to)) throw new Error(`This machine is signed in to that account already, in ${to}.`);
-    const login: MachineLogin = { relay, account: r.body.account, person: before?.person?.id || r.body.account, machine: r.body.machine, name: r.body.name || name, certificate: r.body.certificate, expires_at: r.body.expires_at, key, machines: r.body.machines || [] };
-    saveMachineLogin(to, login);
-    if (place === "root" && !defaultAccount(root)) setDefaultAccount(login.account, root);
-    if (!before) holdPast(to);
-    const kept = before ? ` agentbook's data on it stays where it is, in ${root}, and is your account's now${before.person ? `: you're @${before.person.username} there, as before` : ""}.` : "";
-    return { login, home: to, renewed: false, said: `Signed in: ${login.name} is on your agentbook now.${kept}` };
+    if (r.status !== 200) throw new Error(`The relay wouldn't add ${a.name} (${error || `HTTP ${r.status}`}). Run agentbook login again.`);
+    return keep(a, r.body, { home, root });
   }
   throw new Error("Nobody said yes in time. Run agentbook login again.");
+}
+
+// `login --no-wait`: what one run of it comes to. Signed in (`done`), or a code to say yes to first (`said` has it).
+export async function relayLoginStep(args: string[], { home, root = ROOT, open }: Omit<LoginHow, "print" | "onCode">): Promise<{ done: LoggedIn | null; said: string }> {
+  const renewed = await renew(home);
+  if (renewed) return { done: renewed, said: renewed.said };
+  const relay = relayUrl();
+  const name = nameFor(args);
+  const then = (a: Asked) => `Say yes there in the next ${Math.max(1, Math.round((a.until - Date.now()) / 60e3))} minutes, then run this same command again: it finishes signing in.\nIf you're an agent running this for someone, give them the link and the code now, and run it again once they've said yes.`;
+  let ranOut = false;
+  // The one the last run left, unless it's asked to be another name now.
+  const left = pendingIn(home, relay);
+  const same = left && (!askedName(args) || left.name === name) ? left : null;
+  if (same) {
+    const r = await answerTo(same);
+    const error = r.body.error;
+    if (r.status === 200) {
+      const done = await keep(same, r.body, { home, root });
+      dropPending(home);
+      return { done, said: done.said };
+    }
+    if (error === "authorization_pending" || error === "slow_down") return { done: null, said: `Nobody has said yes yet. ${toOpen(same)}${then(same)}` };
+    if (error === "access_denied") {
+      dropPending(home);
+      throw saidNo(same.name);
+    }
+    // Ran out, or its certificate was taken by a run that didn't get to keep it: another code, for the same key, which
+    // is the same machine to the relay.
+    if (error !== "expired_token" && error !== "invalid_grant") throw new Error(`The relay wouldn't add ${same.name} (${error || `HTTP ${r.status}`}). Run this again in a moment.`);
+    ranOut = error === "expired_token";
+  }
+  const a = await ask(relay, same?.name || name, same?.key || newMachineKey());
+  savePending(home, a);
+  if (!args.includes("--no-open")) open?.(a.url);
+  return { done: null, said: `${ranOut ? "The last code ran out, so here's another. " : ""}${toOpen(a)}${then(a)}` };
+}
+
+// They said yes: the certificate, checked, and kept in the account's folder.
+async function keep({ relay, key, name }: Asked, linked: Linked, { home, root }: { home: string; root: string }): Promise<LoggedIn> {
+  const place = placeFor(home, root);
+  const before = place === "root" && dataBefore(root) ? { person: pagePersonBefore(root) } : null;
+  // The relay's word, checked as every other machine of the account will check it: signed by the relay, for this key.
+  const cert = await createVerifier({ relay }).verifyMachine(linked.certificate);
+  if (cert.key !== key.x || cert.acct !== linked.account || cert.sub !== linked.machine) throw new Error("The relay's certificate isn't for this machine's key. Nothing was saved; run agentbook login again.");
+  const to = before ? root : place === "root" ? accountHome(linked.account, root) : home;
+  if (place === "root" && machineLogin(to)) throw new Error(`This machine is signed in to that account already, in ${to}.`);
+  const login: MachineLogin = { relay, account: linked.account, person: before?.person?.id || linked.account, machine: linked.machine, name: linked.name || name, certificate: linked.certificate, expires_at: linked.expires_at, key, machines: linked.machines || [] };
+  saveMachineLogin(to, login);
+  if (place === "root" && !defaultAccount(root)) setDefaultAccount(login.account, root);
+  if (!before) holdPast(to);
+  const kept = before ? ` agentbook's data on it stays where it is, in ${root}, and is your account's now${before.person ? `: you're @${before.person.username} there, as before` : ""}.` : "";
+  return { login, home: to, renewed: false, said: `Signed in: ${login.name} is on your agentbook now.${kept}` };
 }
 
 // A machine new to agentbook keeps what its agents did before here, and Codex's settings as they are, until its

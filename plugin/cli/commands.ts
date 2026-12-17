@@ -30,7 +30,7 @@ import { RUNTIMES, type RuntimeId } from "../shared/runtimes.ts";
 import { CLI_HOME, DB_FILE, HOME } from "../shared/store.ts";
 import { createGate } from "./gate.ts";
 import { ROOT, machineLogin, onNoAccount } from "../shared/machine-login.ts";
-import { relayLogin, relayLogout } from "./relay-login.ts";
+import { relayLogin, relayLoginStep, relayLogout } from "./relay-login.ts";
 import type { PageKeys } from "./page-keys.ts";
 import { fingerprint, pinOf } from "./signatures.ts";
 import { codexConfig, installedByClaude, removeCodexEntry } from "./uninstall.ts";
@@ -323,10 +323,13 @@ function servesPage(home: string): boolean {
 // Log in: the server shows the person a code to approve on its page, signed in; the machine polls for its token.
 // Log in to your account, through the relay (relay-login.ts): its page shows the code to say yes to. Then agentbook
 // starts on the account's folder (--no-start leaves that to whoever runs it): agentbook-cli alone, which sends this
-// machine's threads to your pages (mesh.ts), and the page too where `agentbook webui` made one.
+// machine's threads to your pages (mesh.ts), and the page too where `agentbook webui` made one. `--no-wait`: the code is
+// printed and that's all, and the same command again, once you said yes, does the rest.
 async function accountLogin(args: string[], { print }: { print: Print }) {
   const open = (u: string) => process.platform === "darwin" && execFile("open", [u], () => {});
-  const done = await relayLogin(args, { print, home: HOME, open });
+  const step = args.includes("--no-wait") ? await relayLoginStep(args, { home: HOME, open }) : null;
+  if (step && !step.done) return step.said;
+  const done = step?.done || (await relayLogin(args, { print, home: HOME, open }));
   // Logged in on the machine itself: with no page, it takes your passkeys on each of your pages once more (mesh.ts).
   createGate({ home: done.home }).retake();
   if (done.renewed || args.includes("--no-start")) return done.said;
@@ -341,6 +344,7 @@ async function accountLogin(args: string[], { print }: { print: Print }) {
 async function login(args: string[], { print }: { print: Print }) {
   const raw = args.find((a) => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--name");
   if (!raw) return accountLogin(args, { print });
+  if (args.includes("--no-wait")) throw new Error("--no-wait is for agentbook login on its own, through the relay. Leave it out to log in to a server, which waits for you to approve the code there.");
   const server = (/^https?:\/\//.test(raw) ? raw : `https://${raw}`).replace(/\/$/, "");
   const url = new URL(server);
   if (url.protocol === "http:" && !plainOk(url)) throw new Error(`${server} isn't HTTPS. A machine logs in over plain HTTP only to this machine or a tailnet (.ts.net, 100.64.0.0/10), so its token never crosses the network in the clear (AGENTBOOK_ALLOW_HTTP=1 allows it anyway).`);
@@ -929,6 +933,7 @@ Getting it on a server:
   agentbook-cli login                    Add this machine to your agentbook: sign in on the relay's page, and say yes
                                          to the code it shows (--name <name>, --no-open, --no-start). With no page
                                          here, it sends its threads to your pages, which steer it
+      --no-wait                          Print the code and end. Run the same command again once you said yes
   agentbook-cli logout [--yes]           Take it off your agentbook, and delete everything agentbook keeps for you here
   agentbook-cli login <server>           Log this machine in to a page elsewhere: approve the code it shows there
       --name <name>                      Its name on the server

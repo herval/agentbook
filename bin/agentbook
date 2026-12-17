@@ -3,14 +3,15 @@
 #                                installs a private Node 24 in ~/.agentbook/node if Node 22.18+ isn't on PATH, installs
 #                                agentbook's packages, then starts it as agentbook webui does (or agentbook login with
 #                                --login; nothing with --no-start, for a machine set up for later, as
-#                                bin/agentbook-sandbox does in its VM). Its page says the rest: sign in with Google, then
+#                                bin/agentbook-sandbox does in its VM). --login --no-wait prints the code to say yes to
+#                                and ends; the same command again finishes. Its page says the rest: sign in with Google, then
 #                                pick the agents it follows and how much of their past comes in.
 # agentbook webui [--no-open]    agentbook on this machine, as one process: its page on 127.0.0.1:4310 (data in
 #                                ~/.agentbook/server) and this machine's sessions (hooks, MCP, on 4320; data in
 #                                ~/.agentbook/cli). On the first run, Sign in with Google puts it on your account.
 #                                Stops the agentbook-server and agentbook-cli of before, if they run. Opens the page.
 # agentbook webui off            no page here: agentbook-cli alone, which sends this machine's threads to your pages
-# agentbook login                put this machine on your account, with no page (agentbook webui serves one)
+# agentbook login [--no-wait]    put this machine on your account, with no page (agentbook webui serves one)
 # agentbook cli [COMMAND ...]    everything else, from the command line: agentbook-cli's commands (status, the
 #                                default; login, logout, up, down, gate, allow, deny, approve, log, keys, update, …)
 #                                and the page's (backup, import, secret-key, cli-latest). `agentbook cli help`
