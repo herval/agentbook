@@ -166,12 +166,21 @@ function fractionOf(n: number, f: { over: number; least?: number; whole?: boolea
 /* ---------- dates ---------- */
 
 const pad = (n: number, to = 2) => String(n).padStart(to, "0");
+// Making a formatter takes far longer than using one, so each is made once.
+const formatters = new Map<string, Intl.DateTimeFormat>();
 function names(ms: number, locale: string, o: Intl.DateTimeFormatOptions): string {
-  try {
-    return new Intl.DateTimeFormat(locale, { ...o, timeZone: "UTC" }).format(ms);
-  } catch {
-    return new Intl.DateTimeFormat("en-US", { ...o, timeZone: "UTC" }).format(ms);
+  const key = `${locale} ${JSON.stringify(o)}`;
+  let f = formatters.get(key);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat(locale, { ...o, timeZone: "UTC" });
+    } catch {
+      f = new Intl.DateTimeFormat("en-US", { ...o, timeZone: "UTC" });
+    }
+    if (formatters.size > 200) formatters.clear(); // a Sheet's locale is whatever its file says
+    formatters.set(key, f);
   }
+  return f.format(ms);
 }
 function formatDate(ms: number, p: Piece[], locale: string): string {
   const d = new Date(ms);

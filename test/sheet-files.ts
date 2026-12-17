@@ -89,7 +89,7 @@ const plain = await read("a.tsv", "1\t2\n3\t4\n");
 check(at(plain, "A1") === 1 && at(plain, "B2") === 4 && !plain.rows.t1[0].head && !plain.tabs[0].frozen, "a TSV too, and numbers on top are no header");
 const old = await read("cafe.csv", Buffer.from("Nome,Qtd\nCaf\xe9,3\n", "latin1"));
 check(at(old, "A2") === "Café", "one from before UTF-8 keeps its accents", at(old, "A2"));
-check(/empty/.test((await read("e.csv", "\n\n")).error || "") && /over the 25,000/.test((await read("long.csv", "1\n".repeat(25_001))).error || ""), "an empty one and one that's too long are refused, with why");
+check(/empty/.test((await read("e.csv", "\n\n")).error || "") && /^600,000 rows, over the 25,000/.test((await read("long.csv", "1\n".repeat(600_000))).error || ""), "an empty one and one that's too long are refused, with why");
 
 /* ---------- a workbook, as Excel writes one ---------- */
 

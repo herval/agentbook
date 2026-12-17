@@ -19,10 +19,11 @@ export interface Brought {
 }
 export type Rows = Record<string, { cells: Record<string, Cell>; head?: true }[]>;
 
+export const tooLong = (n: number): string => `${n.toLocaleString("en-US")} rows, over the ${ROWS_MAX.toLocaleString("en-US")} a Sheet holds.`;
 // The files of a Sheet of these tabs, or why it can't be one.
 export function sheetFiles(place: Place, tabs: Tab[], rows: Rows, notes: string[]): Brought | { error: string } {
   const n = Object.values(rows).reduce((sum, r) => sum + r.length, 0);
-  if (n > ROWS_MAX) return { error: `${n.toLocaleString("en-US")} rows, over the ${ROWS_MAX.toLocaleString("en-US")} a Sheet holds.` };
+  if (n > ROWS_MAX) return { error: tooLong(n) };
   const shape = shapeFrom({ ...place, tabs });
   return "error" in shape ? shape : { files: { [SHEET_JSON]: shapeText(shape as Shape), [SHEET_ROWS]: JSON.stringify(rows) }, notes, tabs: tabs.length, rows: n };
 }

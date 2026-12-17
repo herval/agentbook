@@ -1,10 +1,11 @@
 // A file that becomes a Sheet: an Excel workbook (./xlsx-in.ts), or a CSV or TSV as one with a tab. The page reads one you
 // pick or drop, and agentbook-cli one an agent names; each gives how to inflate (./unzip.ts).
 
+import { ROWS_MAX } from "./app-rows.ts";
 import { blankShape, isFormula, valueOf } from "./sheet.ts";
 import type { Cell, Column, Tab } from "./sheet.ts";
 import { cellsIn, separatorOf } from "./csv.ts";
-import { cut, fits, rowsFrom, sheetFiles } from "./sheet-bring.ts";
+import { cut, fits, rowsFrom, sheetFiles, tooLong } from "./sheet-bring.ts";
 import type { Brought, Place } from "./sheet-bring.ts";
 import { marksOf, shownIn } from "./sheet-values.ts";
 import { Typed } from "./sheet-typed.ts";
@@ -37,6 +38,7 @@ export function fromCsv(text: string, place: Place, by = ""): Brought | { error:
   const sep = by || separatorOf(text.replace(/^\ufeff/, ""));
   const lines = cellsIn(text, sep);
   if (!lines.length) return { error: "That file is empty." };
+  if (lines.length > ROWS_MAX) return { error: tooLong(lines.length) };
   const wide = Math.max(...lines.map((l) => l.length));
   const shape = blankShape(place.locale, place.timeZone);
   const tab: Tab = { ...shape.tabs[0], columns: Array.from({ length: wide }, (_, i): Column => ({ id: `c${i + 1}` })) };
