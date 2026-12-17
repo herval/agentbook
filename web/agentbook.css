@@ -4435,10 +4435,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .bar-foot .compose :is(textarea, ab-box) { min-height: 40px; padding: 9px 4px 9px 14px; font-size: 0.875rem; }
 .bar-foot .compose .text-box .icon-btn { width: 30px; height: 32px; }
 .bar-foot .compose .staged { margin-left: 0; }
-/* where and how it runs, and Start thread, once you're writing: on lines of their own, under the box */
-.bar-foot .compose:not(:focus-within):not(:has(.pk-menu)):has(ab-box:empty) .compose-bar { display: none; }
-.bar-foot .compose-bar { align-items: center; margin-top: 8px; padding-top: 8px; }
-.bar-foot .compose-opts { flex: 1 1 100%; }
 /* on a phone, the box that opens the feed's sheet over the bar: the keyboard pushed a box inside the bar off screen */
 .compose-open { width: 100%; align-items: center; border: 0; color: var(--ink-3); font: inherit; text-align: left; cursor: text; }
 .compose-open.has-draft { color: var(--ink); }

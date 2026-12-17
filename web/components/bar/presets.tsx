@@ -1,5 +1,5 @@
-// The feed composer's presets (plugin/shared/presets.ts): the bookmark, first in its row, lists them, and one picked
-// sets the whole row of settings, its name on the bookmark. Save as a preset, at the menu's foot, keeps what's picked.
+// The composer's presets (plugin/shared/presets.ts): the bookmark, first in its row, lists them. A preset sets the
+// fields you can pick here. Save as a preset, at the menu's foot, keeps what's picked.
 // Kept with your account (/api/me/presets), so your phone and your Mac have the same ones. Composer.tsx draws them; a
 // thread's @ list (thread/guest-rows.ts) brings them in. Agents that start the same way every time (an OpenClaw agent:
 // its folder and model are OpenClaw's) are presets under their own names there.
@@ -19,6 +19,7 @@ import { Icon } from "../Icon.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { pageById } from "../pages/pages.ts";
 import { setCompose, setComposeMode } from "./compose.ts";
+import type { ComposePicks } from "./compose.ts";
 import { effortName, launchEffort, launchMode, launchModel, modelName, visToSend } from "./compose-state.ts";
 
 // What a preset sets, without its name and when it was made: the composer's picks as it keeps them.
@@ -49,27 +50,38 @@ export const removePreset = (bird: string) => send({ remove: bird });
 export const renamePreset = (bird: string, to: string) => send({ rename: bird, to });
 export const presetUsed = (key: string) => send({ used: key });
 
-// A preset picked: the composer's picks become its own. An agent that starts the same way every time goes on your
-// feed, as its agent's own setting has it; a thread of yours is You.
-export function applyPreset(x: PresetItem) {
-  if (x.kind === "you") return setCompose({ agentPick: "~you" });
-  if (x.kind === "agent") {
-    const id = x.agent;
-    setCompose((s) => ({ agentPick: id, pagePick: "", visPick: { ...s.visPick, [id]: "" } }));
-    return setComposeMode(id, "");
+// The parts of a preset the screen decides. A group or page fixes the destination, a branch or pull request also
+// fixes the checkout. A folder-based agent with no workspace uses the group's folder in a group, and only there.
+export type PresetPlace = Pick<Preset, "where" | "ws" | "branch">;
+export function presetHere(p: Preset, place: PresetPlace): Preset {
+  const here = { ...p, ...place };
+  if (!here.ws || here.ws === "~group") {
+    here.ws = here.where?.startsWith("group:") && agentOf(p.agent).folders !== false ? "~group" : "";
   }
-  const p = x.preset;
+  return here;
+}
+
+// Apply the same picks as the individual menus. Tasks, routines and worktrees remember their own agent and workspace.
+// Fields fixed here mustn't change what the feed will start next.
+export function applyPreset(p: Preset, { place, agentId, tpKey }: { place: PresetPlace; agentId: string | null; tpKey: string | null }) {
   const machine = agentOf(p.agent).machine || getApp().data?.machine;
-  const root = p.ws ? workspaces().find((w) => w.id === p.ws)?.checkouts.find((c) => c.machine === machine)?.root : null;
-  setCompose((s) => ({
-    agentPick: p.agent,
-    wsPick: p.ws || "",
-    pagePick: p.where || "",
-    modelPick: { ...s.modelPick, [p.agent]: p.model || "" },
-    effortPick: { ...s.effortPick, [p.agent]: p.effort || "" },
-    visPick: { ...s.visPick, [p.agent]: p.vis || "" },
-    ...(root ? { branchPick: { ...s.branchPick, [root]: p.branch || "" } } : {}),
-  }));
+  const ws = place.ws == null ? p.ws || "" : undefined;
+  const root = ws && workspaces().find((w) => w.id === ws)?.checkouts.find((c) => c.machine === machine)?.root;
+  setCompose((s) => {
+    const next: Partial<ComposePicks> = {
+      modelPick: { ...s.modelPick, [p.agent]: p.model || "" },
+      effortPick: { ...s.effortPick, [p.agent]: p.effort || "" },
+      visPick: { ...s.visPick, [p.agent]: p.vis || "" },
+    };
+    if (tpKey) next.taskPicks = { ...s.taskPicks, [tpKey]: { agent: p.agent, ws } };
+    else {
+      if (!agentId) next.agentPick = p.agent;
+      if (ws != null) next.wsPick = ws;
+    }
+    if (place.where == null) next.pagePick = p.where || "";
+    if (root) next.branchPick = { ...s.branchPick, [root]: p.branch || "" };
+    return next;
+  });
   setComposeMode(p.agent, p.mode || "");
 }
 
@@ -161,10 +173,8 @@ export const PresetFace = ({ agent, size = "av--xs" }: { agent: string | null; s
 // The bookmark's menu (Composer.tsx): yours, last used first, each by its name with what it sets underneath; the one that
 // matches what's picked ticked, the pencil gives one another name, and × takes one out. With `save`, Save as a preset at
 // their foot. None of yours: no rows.
-export function presetMenuRows(used: PresetItem[], matching: string | null, save: boolean): MenuRow[] {
-  const rows: MenuRow[] = used
-    .filter((x) => x.kind === "saved")
-    .map((x) => ({ value: `${PRESET}${x.key}`, text: x.name, sub: picksWords(presetAsPicked(x.preset), false).join(" · "), face: <PresetFace agent={x.agent} />, on: x.key === matching, rename: PRESET_NAME_MAX, remove: "Remove" }));
+export function presetMenuRows(used: Preset[], matching: string | null, save: boolean): MenuRow[] {
+  const rows: MenuRow[] = used.map((p) => ({ value: `${PRESET}${p.bird}`, text: p.bird, sub: picksWords(presetAsPicked(p), false).join(" · "), face: <PresetFace agent={p.agent} />, on: p.bird === matching, rename: PRESET_NAME_MAX, remove: "Remove" }));
   if (save && rows.length) rows.push({ value: SAVE_AS, text: "Save as a preset", face: <Icon name="bookmarkAdd" /> });
   return rows;
 }
