@@ -635,8 +635,8 @@ check(toGuest?.url === "/api/sessions/th-live/messages" && toGuest.status === 20
 await desktop.open("#/agents");
 await desktop.open(`#/threads/${QUAIL}?messages=all`);
 check(await chosen() === "th-live", "the recipient selection survives leaving and returning to the thread");
-// Codex's words are in its card, not among the thread's own, and its card has a box that writes to it.
-check(await desktop.js<boolean>(`!document.querySelector('[data-reply-to="th-live"]') && (document.querySelector('[data-sub-card="th-live"] [data-sub-ask="th-live"] textarea')?.placeholder || '').startsWith('Write to ')`), "Codex's card has its own box, and its words no Reply to of their own");
+// Codex's words are in its tab, not among the thread's own, and its tab has a box that writes to it.
+check(await desktop.js<boolean>(`!document.querySelector('[data-reply-to="th-live"]') && !!document.querySelector('[data-sub-tab="th-live"]') && !document.querySelector('form[data-comment="th-live"]')`), "Codex has its own tab, and its words no Reply to of their own");
 check(await desktop.click(`[data-reply-to="${QUAIL}"]`) && await chosen() === QUAIL && await desktop.js<boolean>(`document.activeElement === document.querySelector(${JSON.stringify(QBOX)})`), "Reply to Claude selects the message's agent, and puts the cursor in the thread's own box, not its side thread's");
 await choose("th-live");
 await desktop.type(QBOX, "@Claude explicit mention");

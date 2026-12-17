@@ -237,7 +237,7 @@ export function LiveLine({ s }: { s: Thread }) {
       <StopButton s={s} />
     </span>
   ) : null;
-  // Its turn is over and only its subthreads go on: the Subthreads dock (on its page) or line (on a card) says so.
+  // Its turn is over and only its subthreads go on: their tabs say so.
   if (goingNow(s)) return null;
   let line;
   if (!live?.step) {

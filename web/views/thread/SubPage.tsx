@@ -7,7 +7,7 @@ import { useEffect } from "react";
 import { agentName } from "../../lib/agents.ts";
 import { clock, hueVars } from "../../lib/format.ts";
 import { agentHref, threadHref, useRoute } from "../../lib/route.ts";
-import { STATE_WORDS, SUB_KINDS, runs, subById } from "../../lib/subs.ts";
+import { STATE_WORDS, SUB_KINDS, runs, subAt } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { Thread, ThreadDetail } from "../../lib/types.ts";
@@ -17,7 +17,7 @@ import { Loading } from "../../components/Loading.tsx";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { Since } from "../../components/Time.tsx";
 import { WorkerSteps, useWorkerSteps } from "../../components/thread/Live.tsx";
-import { SubAsk, SubOutput } from "../../components/thread/SubCard.tsx";
+import { SubAsk, SubOutput } from "../../components/thread/SubPane.tsx";
 import { KIND_ICON, SubStop, SubsCard, useSubs } from "../../components/thread/Subs.tsx";
 
 export function SubPage() {
@@ -38,7 +38,7 @@ export function SubPage() {
 
 function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
   const t = detail as unknown as Thread;
-  const x = subById(useSubs(t), sid);
+  const x = subAt(useSubs(t), sid);
   // A thread of its own has its own page.
   useEffect(() => {
     if (x?.thread) location.replace(threadHref(x.thread.id));
@@ -105,12 +105,12 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
               </div>
             )}
             <SubLive t={t} x={x} />
-            {x.can.say === "parent" && t.mine !== false && <SubAsk t={t} x={x} />}
+            {x.can.say === "parent" && t.mine !== false && <SubAsk t={t} x={x} note />}
           </div>
         </article>
       </main>
       <aside className="rail sess-side">
-        <SubsCard s={t} />
+        <SubsCard s={t} all />
       </aside>
     </div>
   );
@@ -139,7 +139,7 @@ function SubLive({ t, x }: { t: Thread; x: Sub }) {
         <b>{x.worker && x.steps != null ? "Working" : x.now || (x.kind === "subagent" ? "Working" : "Running")}</b>
         {x.started && <Since since={x.started} />}
         <span className="live-acts">
-          <SubStop parent={t} x={x} big />
+          <SubStop parent={t} x={x} as="button" />
         </span>
       </div>
     </div>

@@ -19,7 +19,7 @@ import { clock, plural } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { threadHref, toPage } from "../../lib/route.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
-import { hrefOf, inCards, runs } from "../../lib/subs.ts";
+import { hrefOf, inTabs, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
 import type { FPostRow, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
@@ -67,7 +67,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const open = firstOpen(qs);
   // What's another thread's, a guest's or what started a side thread, is in that thread, which has a line here. What a
   // person elsewhere wrote that you sent on is this one's own.
-  const theirs = inCards(subs.filter((x) => x.kind !== "person"));
+  const theirs = inTabs(subs.filter((x) => x.kind !== "person"));
   const own = s.messages.filter((m) => !theirs.has(m.id) && !pollShown(m, s));
   const polls = (s.polls || []).filter((p) => !detail.older || p.created >= (said[0]?.at || ""));
   const shown = foldPics(own, knownFiles(s, s.files));

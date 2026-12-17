@@ -298,8 +298,9 @@ export function writerOf(m: SaidMsg, s: Thread | ThreadDetail, me: string | null
 // `raw`: a reply of its agent's as it wrote it, without what agentbook draws for it (its turn's shape, link cards,
 // suggested replies): Raw output, over a thread's conversation. `frames`: a claude.ai artifact's copy shows as its
 // page (a thread's own page), not a chip. `chat`: what it says alone, raw and never folded, with the line of its verdict
-// over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when.
-export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean }) {
+// over it as words: the chat's open thread (views/feed/ChatConvo.tsx) draws who said it, and when. `tab`: in a
+// subthread's tab (SubPane.tsx), which says whose it is and has its box and a way to its page.
+export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten = false, frames = false, card = false, chat = false, tab = false }: { m: Message; s: Thread | ThreadDetail; last?: boolean; quick?: boolean; raw?: boolean; frames?: boolean; card?: boolean; chat?: boolean; tab?: boolean }) {
   const raw = asWritten || chat;
   const m = msg as SaidMsg;
   const t = s as Thread;
@@ -448,7 +449,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <span className="via">started this thread</span>
   ) : m.via === "side" ? (
     <span className="via">new subthread</span>
-  ) : g && !you ? (
+  ) : g && !you && !tab ? (
     <span className="via">
       {s.talk ? "" : "guest · "}
       {toG}
@@ -573,16 +574,16 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         {m.via === "side" && <SideMark m={m} s={t} />}
         <div className="cmt-meta">
           <span>{clock(m.at)}</span>
-          {g && you && <span className="cmt-to">to {toG} only</span>}
+          {g && you && !tab && <span className="cmt-to">to {toG} only</span>}
           {!g && you && s.talk && Array.isArray(m.to) && <TalkSentTo m={m} s={t} />}
           {m.waited && <span>was queued</span>}
-          {!you && !s.talk && !m.command && s.mine !== false && hasReplyPicker(t) && replyPeople(t).some((p) => p.id === (g?.id || s.id)) && (
+          {!you && !tab && !s.talk && !m.command && s.mine !== false && hasReplyPicker(t) && replyPeople(t).some((p) => p.id === (g?.id || s.id)) && (
             <button type="button" data-reply-to={g?.id || s.id} onClick={(e) => {
               const named = replyMentions(s.id, getDraft(`c:${s.id}`));
               if (named.to.length || named.host) toast("This draft chooses its recipients with @mentions. Change those to address someone else.");
               else setReplyTo(s.id, g?.id || s.id);
               const post = e.currentTarget.closest(".post");
-              // The thread's own box: a side thread's card in its conversation has one too, and comes before it.
+              // The thread's own box.
               const own = `form[data-comment="${CSS.escape(s.id)}"] .text-box`;
               requestAnimationFrame(() => post?.querySelector<HTMLElement>(`${own} [contenteditable], ${own} textarea`)?.focus());
             }}>Reply to {agentOf(aid).name}</button>

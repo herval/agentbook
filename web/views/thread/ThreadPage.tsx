@@ -1,9 +1,10 @@
 // A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, results, images,
 // what it changed and its to-dos; its actions; its conversation, what it's doing now, what waits to go in, and the box
-// to write to it. Beside it, About this thread, then where its time went, its steps, its files and its tasks, cards
+// to write to it, or one of its subthreads in place of all that, by the tabs under its title (SubTabs.tsx). Beside it, About this thread, then where its time went, its steps, its files and its tasks, cards
 // there so they don't push its conversation down, and the rest of its side column. A thread of yours has a page of
 // its own kind (TalkPage).
-// ?changes=<turn> opens its Changes on that turn (&at=, &file=: Changes.tsx); ?ask=<id> scrolls to that question;
+// ?changes=<turn> opens its Changes on that turn (&at=, &file=: Changes.tsx); ?ask=<id> scrolls to that question, in its
+// subthread's tab when one asked it;
 // ?messages=all shows its whole conversation and scrolls to it.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { agentName, postOwner } from "../../lib/agents.ts";
@@ -11,7 +12,7 @@ import { hueVars } from "../../lib/format.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { agentHref, useRoute } from "../../lib/route.ts";
-import { useApp } from "../../lib/store.ts";
+import { getApp, useApp } from "../../lib/store.ts";
 import { leaveTerminal, preloadTerminal, resumeTerminal } from "../../lib/terminal.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { Thread, ThreadDetail } from "../../lib/types.ts";
@@ -31,7 +32,9 @@ import { writable } from "../../components/thread/diff-view.tsx";
 import { FileChip } from "../../components/thread/FileChip.tsx";
 import { WithRow } from "../../components/thread/Guests.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
-import { SubDock } from "../../components/thread/Subs.tsx";
+import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
+import { useSubs } from "../../components/thread/Subs.tsx";
+import { SubTabs, leaveTabs, pickTab, useSubTabs } from "../../components/thread/SubTabs.tsx";
 import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
@@ -85,16 +88,16 @@ export function ThreadPage() {
   const detail = open?.detail || null;
   const rowUnread = useApp((st) => (id ? !!(st.rows[id]?.unread || st.more[id]?.unread) : false));
   const isUnread = !!(detail?.unread || rowUnread);
-  // Read after a moment in view, unless you marked it unread.
-  useReadInView(id, isUnread);
   // Another thread: its sections fold as they do by default, and each list is back to its cut. ?messages=all shows
   // its whole conversation, and scrolls to it once it's drawn; ?ask= scrolls to that question; ?msg= jumps to a message.
   const toConvo = useRef(false);
   const toAsk = useRef<string | null>(null);
   const toMsg = useRef<string | null>(null);
+  const toTab = useRef(false); // the tab it's in, once
   useLayoutEffect(() => {
     resetSecs();
     resetThreadUi();
+    if (id) leaveTabs(id);
   }, [id]);
   useLayoutEffect(() => {
     if (route.name !== "session") return;
@@ -104,9 +107,20 @@ export function ThreadPage() {
     }
     toAsk.current = route.ask || null;
     toMsg.current = route.msg || null;
-  }, [id, route.name === "session" && route.convo, route.name === "session" && route.ask, route.name === "session" && route.msg]);
+    toTab.current = !!(route.ask || route.msg);
+    // Its Changes and its whole conversation are in its own tab.
+    if (id && (route.changes || route.convo)) pickTab(id, "");
+  }, [id, route.name === "session" && route.convo, route.name === "session" && route.ask, route.name === "session" && route.msg, route.name === "session" && route.changes]);
   useEffect(() => {
     if (!detail) return;
+    // A guest's question or message isn't in the thread's own conversation, but in its tab.
+    if (toTab.current) {
+      toTab.current = false;
+      const askedBy = getApp().data?.questions?.find((q) => q.id === toAsk.current)?.post;
+      const saidTo = detail.messages?.find((m) => m.id === toMsg.current)?.guest;
+      const tab = saidTo || askedBy;
+      pickTab(detail.id, tab && tab !== detail.id ? tab : "");
+    }
     if (toMsg.current) {
       const target = toMsg.current;
       requestAnimationFrame(() => {
@@ -121,9 +135,9 @@ export function ThreadPage() {
       });
     }
     if (toAsk.current) {
-      const ask = document.querySelector(`[data-ask="${CSS.escape(toAsk.current)}"]`);
+      const asked = CSS.escape(toAsk.current);
       toAsk.current = null;
-      ask?.scrollIntoView({ block: "center" });
+      requestAnimationFrame(() => document.querySelector(`[data-ask="${asked}"]`)?.scrollIntoView({ block: "center" }));
     }
     if (toConvo.current) {
       toConvo.current = false;
@@ -148,16 +162,28 @@ export function ThreadPage() {
     ) : (
       <Loading />
     );
-  if (detail.talk) return <TalkPage detail={detail} />;
+  if (detail.talk)
+    return (
+      <>
+        <ReadHere id={id} unread={isUnread} />
+        <TalkPage detail={detail} />
+      </>
+    );
   return (
     <>
-      <ThreadBody detail={detail} />
+      <ThreadBody key={detail.id} detail={detail} unread={isUnread} />
       <TermDock />
     </>
   );
 }
 
-function ThreadBody({ detail }: { detail: ThreadDetail }) {
+// Read after a moment in view, unless you marked it unread.
+function ReadHere({ id, unread }: { id: string; unread: boolean }) {
+  useReadInView(id, unread);
+  return null;
+}
+
+function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean }) {
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const questions = useApp((st) => st.data?.questions);
   const [thinking] = useThinking();
@@ -175,6 +201,10 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
   const shownSteps = allSteps.filter((st) => thinking || st.kind !== "say");
   const canWrite = writable(t, !!gone);
   const waiting = !openQs.length && waitsElsewhere(t);
+  // Its subthreads, a tab each under its title; `x`, the one open in place of what's its own.
+  const tabs = useSubTabs(t, useSubs(t));
+  const x = tabs.x;
+  useReadInView(s.id, unread && !x);
   // Its details, each a card in the side column under About this thread (an empty one doesn't show: .rail > div:empty).
   const side = "card rail-card side-sec";
   const details = (
@@ -221,78 +251,94 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
             <h1 className="post-title post-title--big">
               <Hl text={s.title} />
             </h1>
-            {s.text && (
-              <div className="post-text md">
-                <Markdown text={s.text} peek={peekOf(t)} pics={postPics(t)} from={s.id} />
+          </Keyed>
+          <Keyed k="subs" data-tabs-of={s.id} />
+          <SubTabs s={t} on={tabs} className="stabs--page" />
+          {x ? (
+            <Keyed k="convo">
+              <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>
+                <SubHead parent={t} x={x} />
+                <SubBody parent={t} x={x} />
               </div>
-            )}
-            {s.prompt && s.prompt !== s.title && (
-              <p className="post-text muted">
-                <AskedBy s={t} />: “{plainParts(promptText(t).slice(0, 400), { from: s.id })}”
-              </p>
-            )}
-            <PageRef id={s.page} />
-            <GroupRef id={s.group} />
-            <NoteRef id={s.id} />
-          </Keyed>
-          <Keyed k="offline">
-            <MachineOff s={s} />
-          </Keyed>
-          {/* Its bar shows folded too: how far along, at a glance. */}
-          <Keyed k="plan">{plan?.length ? <PlanSection s={t} plan={plan} /> : null}</Keyed>
-          <Keyed k="results">
-            <ResultsSection s={t} />
-          </Keyed>
-          <Keyed k="images">
-            <ImagesSection s={s} all={shownSteps} />
-          </Keyed>
-          <Keyed k="changes">
-            <ChangesSection s={s} canWrite={canWrite} />
-          </Keyed>
-          <Keyed k="todos">
-            <ThreadTodos thread={t} />
-          </Keyed>
-          {/* Its actions (Pin, Hide, Archive) with its conversation's switches (Thinking, Diffs, Raw output) at the
-              row's end, then its conversation, collapsed to its last three, and the box to reply, in the page, on a
-              phone as on a computer, its actions before the messages. No life strip or steps-and-files line over
-              them, as its card on the feed has: its Changes, and its Steps and Time beside it, say the same. */}
-          <Keyed k="acts">
-            <Actions thread={t} watch={false} opts={<ConvoOpts s={s} steps={allSteps} />} />
-          </Keyed>
-          <Keyed k="convo">
-            <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
-          </Keyed>
-          <Keyed k="live">
-            {/* Its subthreads with no card in the conversation, by the reply box: those running, during its turn too,
-                and those that ended, folded. */}
-            <div className="comments">
-              <SubDock s={t} />
-            </div>
-            {showsLive(t) ? (
-              <div className="comments">
-                <LiveLine s={t} />
-              </div>
-            ) : waiting ? (
-              <div className="comments">
-                {/* Waiting in a prompt of its own, with nothing to answer here: said at the end, where the live line goes. */}
-                <InConvo thread={t}>
-                  <WaitingElsewhere thread={t} />
-                </InConvo>
-              </div>
-            ) : null}
-          </Keyed>
-          <Keyed k="queue">
-            {(queue.length > 0 || s.waiting?.length > 0) && (
-              <div className="comments">
-                <WaitTray s={t} list={s.waiting} />
-                <QueueTray s={t} queue={queue} />
-              </div>
-            )}
-          </Keyed>
+            </Keyed>
+          ) : (
+            <>
+              <Keyed k="about">
+                {s.text && (
+                  <div className="post-text md">
+                    <Markdown text={s.text} peek={peekOf(t)} pics={postPics(t)} from={s.id} />
+                  </div>
+                )}
+                {s.prompt && s.prompt !== s.title && (
+                  <p className="post-text muted">
+                    <AskedBy s={t} />: “{plainParts(promptText(t).slice(0, 400), { from: s.id })}”
+                  </p>
+                )}
+                <PageRef id={s.page} />
+                <GroupRef id={s.group} />
+                <NoteRef id={s.id} />
+              </Keyed>
+              <Keyed k="offline">
+                <MachineOff s={s} />
+              </Keyed>
+              {/* Its bar shows folded too: how far along, at a glance. */}
+              <Keyed k="plan">{plan?.length ? <PlanSection s={t} plan={plan} /> : null}</Keyed>
+              <Keyed k="results">
+                <ResultsSection s={t} />
+              </Keyed>
+              <Keyed k="images">
+                <ImagesSection s={s} all={shownSteps} />
+              </Keyed>
+              <Keyed k="changes">
+                <ChangesSection s={s} canWrite={canWrite} />
+              </Keyed>
+              <Keyed k="todos">
+                <ThreadTodos thread={t} />
+              </Keyed>
+              {/* Its actions (Pin, Hide, Archive) with its conversation's switches (Thinking, Diffs, Raw output) at the
+                  row's end, then its conversation, collapsed to its last three, and the box to reply, in the page, on a
+                  phone as on a computer, its actions before the messages. No life strip or steps-and-files line over
+                  them, as its card on the feed has: its Changes, and its Steps and Time beside it, say the same. */}
+              <Keyed k="acts">
+                <Actions thread={t} watch={false} opts={<ConvoOpts s={s} steps={allSteps} />} />
+              </Keyed>
+              <Keyed k="convo">
+                <Convo s={s} detail={detail} steps={allSteps} turn={steps?.turn} qs={qs} canWrite={canWrite} opts={false} />
+              </Keyed>
+              <Keyed k="live">
+                {showsLive(t) ? (
+                  <div className="comments">
+                    <LiveLine s={t} />
+                  </div>
+                ) : waiting ? (
+                  <div className="comments">
+                    {/* Waiting in a prompt of its own, with nothing to answer here: said at the end, where the live line goes. */}
+                    <InConvo thread={t}>
+                      <WaitingElsewhere thread={t} />
+                    </InConvo>
+                  </div>
+                ) : null}
+              </Keyed>
+              <Keyed k="queue">
+                {(queue.length > 0 || s.waiting?.length > 0) && (
+                  <div className="comments">
+                    <WaitTray s={t} list={s.waiting} />
+                    <QueueTray s={t} queue={queue} />
+                  </div>
+                )}
+              </Keyed>
+            </>
+          )}
           <Keyed k="reply">
             <div className="comments">
-              <ReplyBox s={t} wide />
-              <SwitchChips s={t} />
+              {x ? (
+                <SubFoot parent={t} x={x} />
+              ) : (
+                <>
+                  <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
+                  <SwitchChips s={t} />
+                </>
+              )}
             </div>
           </Keyed>
         </article>

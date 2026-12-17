@@ -5,7 +5,7 @@
 // A chip is the Feed's own filters, said another way, so the address and the composer follow it as they follow any
 // filter: a workspace's is the Feed narrowed to that workspace, a group's to the group, an agent's to one that has no
 // workspace to pick, "needs you" is that status, and "all" is none of them.
-import { inCards, runs } from "./subs.ts";
+import { inTabs, runs } from "./subs.ts";
 import type { Sub } from "./subs.ts";
 import { splitReply } from "../components/thread/reply-split.ts";
 import type { FPostRow, Message, Question, Scope, Thread } from "./types.ts";
@@ -40,7 +40,7 @@ export interface Exchange {
   reply: Message | null;
 }
 export function exchangeOf(t: Thread, subs: Sub[] = []): Exchange {
-  const theirs = inCards(subs);
+  const theirs = inTabs(subs);
   const msgs = (t.last_messages || []).filter((m) => !theirs.has(m.id) && !m.queued && !(m as { guest?: string }).guest);
   const i = msgs.findLastIndex((m) => m.from === "human" && !m.command);
   const after = msgs.slice(i + 1).filter((m) => m.from !== "human" && !m.command && !m.file_id && (m.text || m.shape?.verdict));

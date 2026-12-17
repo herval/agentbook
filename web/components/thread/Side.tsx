@@ -644,7 +644,7 @@ export function ThreadSide({ s, brief = false, details = null, more = null }: { 
     <>
       <AboutCard s={s} brief={brief} />
       {details}
-      {/* Its subthreads: side threads, threads it started, guests, subagents, what it left running; running first. */}
+      {/* Its subthreads that are over; the rest have a tab over its conversation (SubTabs.tsx). */}
       <SubsCard s={s} />
       {more}
       {s.mine && <LoopsCard s={s} />}
