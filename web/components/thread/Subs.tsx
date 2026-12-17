@@ -46,7 +46,7 @@ export function useSubs(s: Thread): Sub[] {
   const hosted = useApp(useShallow((st) => (s.talk ? NONE : rowsKin(st).guests.get(s.id) || NONE)));
   return useMemo(() => {
     const live = read.map((r, i) => ({ ...r, ...(started[i] || {}), reply: r.reply }) as Thread);
-    // Its page reads them once, as it opens: one that started since is only among the rows.
+    // One that started since its page read them is only among the rows, until it reads them again (sidesMoved).
     for (const r of kin) if (!live.some((x) => x.id === r.id)) live.push(r);
     const messages = detail ? detail.messages : (s.last_messages as Message[] | undefined) || [];
     const guests = roster.map((g, i) => ({ ...g, ...(rostered[i] || {}), live: g.live, at: (g as { at?: string }).at }) as Thread);

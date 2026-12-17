@@ -403,6 +403,7 @@ const shot = async (file: string | undefined) => {
 };
 fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), DUNNOCK);
 check(await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-card="${IBIS}"]')`), "quail's page again");
+const rereads = () => js<number>(`performance.getEntriesByType('resource').filter((e) => /\\/api\\/q\\/thread\\/${QUAIL}\\?(.*&)?n=1(&|$)/.test(e.name)).length`);
 check(await js(`fetch('/api/sessions/${QUAIL}/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ${JSON.stringify(SIDE)}, side: true }) }).then((r) => r.ok)`), "sent on the side, with the page open");
 const sideMark = `[...document.querySelectorAll('#convo [data-msg]')].find((m) => m.innerText.includes(${JSON.stringify(SIDE)}))?.querySelector('[data-sub-mark]')`;
 check(await until(`!!${sideMark}`), "a line under it says how its start goes");
@@ -416,6 +417,29 @@ check(await until(`!!document.querySelector('#convo [data-sub-card="${DUNNOCK}"]
 check(await js(`!${sideMark} && [...document.querySelectorAll('#convo [data-msg]')].every((m) => !m.innerText.includes(${JSON.stringify(SIDE)}))`), "in place of what you sent and its line");
 check(await until(`[...document.querySelectorAll('[data-sub-card="${DUNNOCK}"] [data-sub-msg]')].some((m) => m.innerText.includes(${JSON.stringify(SIDE)}))`), "which starts it, in its card");
 await shot(process.env.SHOT_STARTED);
+
+// Its replies reach the page as they come too: Bring back with the first, and what it brings is the latest.
+const card = `[data-sub-card="${DUNNOCK}"]`;
+check(await js(`!document.querySelector('${card} [data-side-back]')`), "no Bring back before it has replied");
+await api("/api/procs/demo-dunnock/messages", { from: "agent", text: "marked 16 is the newest." });
+check(await until(`!!document.querySelector('${card} [data-side-back="${DUNNOCK}"]')`), "Bring back shows with its first reply, with the page still open");
+await api("/api/procs/demo-dunnock/messages", { from: "agent", text: "And markdown-it is no faster." });
+await api("/api/procs/demo-dunnock/status", { state: "idle", turn: "end" });
+check(await until(`document.querySelector('${card} .subx-t small')?.innerText.includes('Replied')`), "its line says it replied");
+await click(`${card} [data-sub-toggle]`);
+check(await until(`document.querySelector('${card} .subx-res')?.innerText.includes('markdown-it is no faster')`), "closed, it has its latest reply");
+await click(`${card} [data-sub-toggle]`);
+await shot(process.env.SHOT_BACK);
+await click(`${card} [data-side-back]`);
+const n = await rereads();
+check(n >= 2 && n <= 5, `the page read its side threads again as this one spoke, not over and over (${n} times)`);
+let brought2 = "";
+for (let i = 0; i < 50 && !brought2; i++) {
+  await sleep(200);
+  const q = await js<Json>(`fetch('/api/q/thread/${QUAIL}?n=10').then((r) => r.json())`);
+  brought2 = q?.messages?.map((k: string) => q.records[k]?.text || "").find((t: string) => t.startsWith("From my side thread")) || "";
+}
+check(brought2.includes("markdown-it is no faster") && !brought2.includes("marked 16"), `which Bring back sends quail, not the one before (${brought2.slice(-40)})`);
 
 check(!errors.length, `no error on the page${errors.length ? `: ${errors[0]}` : ""}`);
 console.log(failures ? `\n${failures} failed` : "\nall passed");

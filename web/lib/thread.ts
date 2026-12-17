@@ -6,6 +6,7 @@ import { dropWatch, getJSON, loader, query } from "./api.ts";
 import { isTalkId } from "./format.ts";
 import { getApp, setApp, takeRows, useApp } from "./store.ts";
 import type { OpenThread } from "./store.ts";
+import { sidesMoved } from "./sub-status.ts";
 import type { Changes, Message, RunSeen, Step, Steps, ThreadDetail, ThreadQ } from "./types.ts";
 
 const enc = encodeURIComponent;
@@ -53,8 +54,22 @@ export function useOpenThread(id: string | null, { bar = false, around }: { bar?
       if (getApp().open?.id === id) closeThread();
     };
   }, [id, bar, around]);
+  // Its side threads' replies come with it, and the stream only says how many messages each has: read again as that moves.
+  const moved = useApp((s) => (id && s.open?.detail?.id === id ? sidesMoved(id, s.open.detail.startedThreads, s) : ""));
+  useEffect(() => {
+    if (moved) loadStarted();
+  }, [moved]);
   return useApp((s) => (id && s.open?.id === id ? s.open : null));
 }
+// The threads it started, read again, each side thread with its latest reply (what its card says, and what Bring back
+// sends).
+const loadStarted = loader(async () => {
+  const id = getApp().open?.detail?.id;
+  if (!id) return;
+  const q = await query("/api/q/thread/:id", { id, n: 1 });
+  const now = getApp().open?.detail;
+  if (q?.started && now?.id === id) setOpen({ detail: { ...now, startedThreads: q.started } });
+});
 
 // What it changed, read again (a turn or a step changed something), or in another scope.
 export const loadChanges = loader(async () => {
