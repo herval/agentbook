@@ -17,6 +17,7 @@ import { Icon } from "../../components/Icon.tsx";
 import { HereNone } from "../../components/ScopeBar.tsx";
 import { AgentVisSwitch } from "../../components/Visibility.tsx";
 import { AgentKind, AgentNow } from "../../components/agents/AgentNow.tsx";
+import { BotCard } from "../../components/agents/Bots.tsx";
 import { AwBrowser, AwCard, useAgentFolder } from "../../components/agents/AgentFolder.tsx";
 import { RoutinesCard, RoutinesTab } from "../../components/agents/AgentRoutines.tsx";
 import { agentbookRoutinesOf } from "../../components/routines/routines.ts";
@@ -283,6 +284,7 @@ export function AgentPage() {
         <div>
           <LimitsCard agent={a} limits={limits} />
         </div>
+        <div>{mine && a.bot ? <BotCard agent={a} /> : null}</div>
         <div>{a.routines?.n || ours.length ? <RoutinesCard agent={a} routines={ownRoutines} ours={ours} /> : null}</div>
         <div>{a.workspace ? <AwCard agent={a} folder={folder} /> : null}</div>
         <div>
@@ -392,6 +394,7 @@ export function AgentPage() {
   else if (tab === "threads")
     main = (
       <>
+        <div>{mine && a.bot ? <BotCard agent={a} setup /> : null}</div>
         <div>{startable(a) ? <Composer agent={id} /> : null}</div>
         {/* Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by workspace, by
             status), as every feed shows: threads it's still starting on top. */}

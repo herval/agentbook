@@ -16,6 +16,7 @@ export const MIN_PROTOCOL = 1;
 import type { State } from "./types.ts";
 import type { OpKind, OpOf } from "./ops.ts";
 import { INSTALLABLE, UPDATABLE } from "./runtimes.ts";
+import { MAKERS } from "./bots.ts";
 import { PROVIDERS, SIGN_IN } from "./runtime-providers.ts";
 
 /* ---------- schemas ---------- */
@@ -78,6 +79,8 @@ export interface CommandSpec {
   unkept?: boolean;
   owner?: boolean;
   keep?: "last" | "forever";
+  // Its answer has a secret in it (a bot's new key): the machine never writes that down (uplink.ts).
+  answers_secret?: boolean;
 }
 const S = (max = 2000): Spec => ({ type: "string", max });
 const N: Spec = { type: "number" };
@@ -570,6 +573,13 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // An agent that runs on its vendor's computers (Claude Agent, Devin), connected on this machine: its key and what
   // goes with it stay here and never come back out.
   "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20) } },
+  // A bot of yours (shared/bots.ts): added, with its key in the answer and nowhere else; changed, its webhook's key (from
+  // its maker, for the machine to call it with) among what comes; told what you said under a post of its; and the
+  // address bots call this machine at, put on the internet or taken off it.
+  "bot.add": { steer: true, secret: true, answers_secret: true, now: true, expires: 60e3, fields: { name: S(80), maker: { type: "string", enum: Object.keys(MAKERS) } } },
+  "bot.change": { steer: true, secret: true, answers_secret: true, now: true, expires: 60e3, fields: { agent: ID, do: { type: "string", enum: ["pause", "resume", "new_key", "remove", "webhook", "wake"] }, "url?": S(2000), "key?": S(2000), "at?": S(80) } },
+  "bot.tell": { steer: true, expires: 7 * 86400e3, fields: { agent: ID, post: S(120), title: S(300), text: S(4200) } },
+  "bot.address": { steer: true, now: true, expires: 120e3, fields: { on: B } },
   "agent.create": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: ["claude-code", "codex", "hermes", "dsh"] }, name: S(80), "config_dir?": S(4096) } },
   "runtime.install": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: INSTALLABLE } } },
   // A runtime's app updated by its own update command (plugin/cli/runtime-update.ts): only its name crosses.
@@ -623,6 +633,8 @@ export const READS: Record<string, CommandSpec> = {
   "read.history": { keep: "last", owner: true, fields: {} },
   "read.openclaw": { keep: "last", owner: true, fields: {} },
   "read.remote": { keep: "last", owner: true, fields: {} },
+  // The address bots call the machine at, and whether it's on the internet.
+  "read.bots": { keep: "last", owner: true, fields: {} },
   "read.wip": { keep: "last", owner: true, fields: { root: S(2000), branch: S(300) } },
   "read.wip_diff": { keep: "last", owner: true, fields: { root: S(2000), branch: S(300), "path?": S(2000), "scope?": S(20) } },
   "read.agent_routines": { keep: "last", owner: true, fields: { agent: ID } },

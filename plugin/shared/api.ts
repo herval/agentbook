@@ -3,6 +3,7 @@
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
+import type { BotView } from "./bots.ts";
 import type { Role } from "./roles.ts";
 import type { Term } from "./search.ts";
 
@@ -549,6 +550,8 @@ export type AgentRow = Agent & {
   runtime?: RuntimeId;
   host?: string | null;
   link?: { state: string; since?: string } | null;
+  // A bot of yours (shared/bots.ts): how far its setup has got, and how it's reached.
+  bot?: BotView | null;
   // The models its machine says it can run, the one it runs by default, and the efforts they take.
   models?: AgentModels;
   // Per-agent supported modes when a runtime's capabilities are discovered dynamically (generic ACP harnesses).

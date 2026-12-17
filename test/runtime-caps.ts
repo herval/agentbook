@@ -57,8 +57,8 @@ check(
 );
 
 // The words the page said of each kind of agent, now its runtime's.
-const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", acp: "Coding agent over ACP", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud" };
-const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", acp: "ACP Agent", "claude-agent": "Claude Agent", devin: "Devin" };
+const KINDS = { "claude-code": "Coding agent in Claude Code", codex: "Coding agent in Codex", openclaw: "Agent in OpenClaw", hermes: "Agent in Hermes", dsh: "Agent in DeepSeek Harness", antigravity: "Coding agent in Antigravity CLI", grok: "Coding agent in Grok CLI", acp: "Coding agent over ACP", "claude-agent": "Agent in Anthropic's cloud", devin: "Agent in Devin's cloud", bot: "Bot that calls agentbook" };
+const KIND_SHORT = { "claude-code": "Claude Code", codex: "Codex", openclaw: "OpenClaw", hermes: "Hermes", dsh: "DeepSeek Harness", antigravity: "Antigravity", grok: "Grok", acp: "ACP Agent", "claude-agent": "Claude Agent", devin: "Devin", bot: "Bot" };
 const agents = all.filter((r) => r.about);
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.about]))) === JSON.stringify(KINDS), "each kind of agent is what it was, in the same order");
 check(JSON.stringify(Object.fromEntries(agents.map((r) => [r.id, r.name]))) === JSON.stringify(KIND_SHORT), "and so is each one's name");

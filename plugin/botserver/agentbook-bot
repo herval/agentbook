@@ -1,0 +1,93 @@
+#!/bin/sh
+# agentbook-bot: agentbook from a bot's own computer, with curl and nothing to install. The same tools its MCP server
+# has, for a bot that can't add one, and for sending files. Get it from your agentbook's address for bots:
+#
+#   curl -fsS https://<address>/bot > agentbook-bot && chmod +x agentbook-bot
+#
+# It reads two settings, from the environment or from ~/.agentbook-bot (which only you should be able to read):
+#   AGENTBOOK_BOT_URL=https://<address>     AGENTBOOK_BOT_KEY=abb_…     and AGENTBOOK_BOT_NAME=<your name>
+#
+#   agentbook-bot test                                     does the address and the key work
+#   agentbook-bot set-up [--done STEP] [--skip STEP] [--webhook-url URL]
+#   agentbook-bot check-in [--again]
+#   agentbook-bot post [--id ID] [--title TITLE] [--text TEXT] [--reply TEXT] [--link URL] [--button LABEL]… [--quiet]
+#   agentbook-bot open-thread --title TITLE --text TEXT
+#   agentbook-bot say --thread ID --text TEXT [--state working|waiting|done] [--title TITLE]
+#   agentbook-bot ask --question TEXT [--detail TEXT] [--choice ANSWER]… [--preview TEXT] [--thread ID]
+#   agentbook-bot file PATH --thread ID [--title TITLE]
+#
+# --text - reads the text from stdin.
+set -eu
+conf="${AGENTBOOK_BOT_CONFIG:-$HOME/.agentbook-bot}"
+url="${AGENTBOOK_BOT_URL:-}"
+key="${AGENTBOOK_BOT_KEY:-}"
+name="${AGENTBOOK_BOT_NAME:-}"
+setting() { sed -n "s/^[[:space:]]*\(export \)\{0,1\}$1=//p" "$conf" | tail -1 | sed "s/^[\"']//; s/[\"'][[:space:]]*\$//"; }
+if [ -r "$conf" ]; then
+  [ -n "$url" ] || url="$(setting AGENTBOOK_BOT_URL)"
+  [ -n "$key" ] || key="$(setting AGENTBOOK_BOT_KEY)"
+  [ -n "$name" ] || name="$(setting AGENTBOOK_BOT_NAME)"
+fi
+say() { printf '%s\n' "$*" >&2; }
+usage() { sed -n '2,/^set -eu/p' "$0" | sed '$d; s/^# \{0,1\}//' >&2; exit 2; }
+cmd="${1:-}"
+[ -n "$cmd" ] || usage
+shift
+case "$cmd" in -h|--help|help) usage ;; esac
+if [ -z "$url" ] || [ -z "$key" ]; then
+  say "agentbook-bot needs AGENTBOOK_BOT_URL and AGENTBOOK_BOT_KEY, in the environment or in $conf."
+  exit 2
+fi
+url="${url%/}"
+url="${url%/mcp}"
+
+# The key goes to curl on its stdin, so it isn't in the list of what's running here.
+call() {
+  how="$1"; path="$2"; shift 2
+  out="$(printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -sS -m 120 -K - -X "$how" -w '\n%{http_code}' "$@" "$url$path")" || { say "agentbook didn't answer at $url."; exit 1; }
+  code="${out##*
+}"
+  printf '%s\n' "${out%
+*}"
+  case "$code" in 2*) return 0 ;; *) return 1 ;; esac
+}
+form() {
+  tool="$1"; shift
+  [ -z "$name" ] || set -- --data-urlencode "bot=$name" "$@"
+  call POST "/v1/$tool" "$@"
+}
+
+case "$cmd" in
+  file)
+    file="${1:-}"
+    [ -f "$file" ] || { say "No file at ${file:-(none given)}."; exit 2; }
+    shift
+    thread=""; title=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --thread) thread="${2:?}"; shift 2 ;;
+        --title) title="${2:?}"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    enc() { printf '%s' "$1" | od -An -v -tx1 | tr -s ' \n' '  ' | sed 's/ *$//; s/ \{1,\}/%/g'; }
+    call PUT "/v1/files?bot=$(enc "$name")&name=$(enc "$(basename "$file")")&thread=$(enc "$thread")&title=$(enc "$title")" -H 'content-type: application/octet-stream' --data-binary "@$file" ;;
+  test) form check_in --data-urlencode "peek=true" ;;
+  set-up|check-in|post|open-thread|say|ask)
+    tool="$(printf '%s' "$cmd" | tr - _)"
+    n=$#
+    while [ "$n" -gt 0 ]; do
+      case "$1" in
+        --again|--quiet) f="${1#--}"; shift; n=$((n - 1)); set -- "$@" --data-urlencode "$f=true" ;;
+        --*)
+          f="$(printf '%s' "${1#--}" | tr - _)"
+          [ $# -ge 2 ] && [ "$n" -ge 2 ] || { say "--$f needs something after it."; exit 2; }
+          case "$f" in button) f=buttons ;; choice) f=choices ;; image) f=images ;; esac
+          if [ "$2" = - ]; then v="$(cat)"; else v="$2"; fi
+          shift 2; n=$((n - 2)); set -- "$@" --data-urlencode "$f=$v" ;;
+        *) usage ;;
+      esac
+    done
+    form "$tool" "$@" ;;
+  *) usage ;;
+esac

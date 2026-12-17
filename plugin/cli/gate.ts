@@ -136,7 +136,7 @@ const PING_COVERS = ["post", "text", "ping", "queue"];
 const HOOK_COVERS = ["post", "text", "hook", "queue"];
 const POLL_COVERS = ["post", "text", "poll"];
 
-const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
+const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
 const PIN_HOURS = 24;
 // The setting that turns a kind on or off: its own name when it has one, else its family's.
@@ -222,6 +222,10 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (!Array.isArray(s.signed)) s.signed = SIGNED_KINDS;
     // A side thread tells an agent something as its owner, as a message does: a list saved before it signs it alike.
     if (s.signed.includes("post.deliver") && !s.signed.includes("post.side")) s.signed = [...s.signed, "post.side"];
+    // So does what's said under a post of a bot's: a list saved before there were bots signs it alike, and one that
+    // signs connecting an agent signs adding one that calls in.
+    if (s.signed.includes("post.deliver") && !s.signed.includes("bot.tell")) s.signed = [...s.signed, "bot.tell"];
+    if (s.signed.includes("remote.connect")) for (const kind of ["bot.add", "bot.change", "bot.address"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // Full access answers every question a thread would have asked, as Allow does: a list saved before it signs it alike.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.mode")) s.signed = [...s.signed, "post.mode"];
     // Reading its owner's ChatGPT reaches past every folder here: a list saved before it signs it as it does a start.

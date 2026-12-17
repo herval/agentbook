@@ -38,7 +38,7 @@ const common = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OP
 for (const k of Object.keys(common)) if (/^AGENTBOOK_(PLUGIN_DIR|CHANNEL|HUB|HUB_TOKEN|SERVER|SERVER_TOKEN|TOKEN|URL|OWNER|LAUNCH_ID)$/.test(k)) delete common[k];
 const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub" };
 // The laptop logs in with agentbook-cli login, so it finds its server in what that saved.
-const lapEnv = { ...common, AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP };
+const lapEnv = { ...common, AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP, AGENTBOOK_BOTS_PORT: String(HUB_PORT + 200), AGENTBOOK_TAILSCALE: path.join(BASE, "no-tailscale") };
 
 let failures = 0;
 const check = (cond: unknown, label: string): void => {
@@ -325,6 +325,29 @@ try {
   check(google.first.status === 428 && google.first.sign?.kind === "runtime.login" && google.final.status === 200, "Google sign-in commands require the owner's signature too");
   check((await post("/api/runtimes/configure?machine=someone-elses", { kind: "dsh", provider: "deepseek", key: "fixture" })).status === 403, "provider setup on another person's machine is refused");
   check((await post("/api/runtimes/login?machine=laptop", { kind: "hermes", step: "start" })).status === 400, "an unsupported login flow is refused before signing");
+
+  // ---------- a bot that calls the laptop ----------
+  const bot = await signedPost("/api/bots", { machine: "laptop", name: "Beep", maker: "other" }, phone);
+  check(bot.first.status === 428 && bot.first.sign?.kind === "bot.add" && JSON.stringify(bot.first.sign.args) === '{"name":"Beep","maker":"other"}' && /^abb_/.test(bot.final.key || ""), `adding a bot is signed, and its key comes back to who signed it (${bot.final.error || "ok"})`);
+  const opened = await signedPost("/api/bots/address", { machine: "laptop", on: true }, phone);
+  check(opened.first.status === 428 && opened.first.sign?.kind === "bot.address" && /isn't installed/.test(opened.final.address?.error || ""), `so is opening the address bots call (${opened.final.address?.error || opened.final.error})`);
+  check((await post(`/api/bots/${encodeURIComponent(bot.final.agent)}`, { do: "new_key" })).status === 428, "and a new key for one");
+  const botServer = `http://127.0.0.1:${lapEnv.AGENTBOOK_BOTS_PORT}`;
+  await until(async () => (await fetch(`${botServer}/bot`).catch(() => null))?.ok, 10000);
+  const asBot = (tool: string, body: object) => fetch(`${botServer}/v1/${tool}`, { method: "POST", headers: { authorization: `Bearer ${bot.final.key}`, "content-type": "application/json" }, body: JSON.stringify({ bot: "Beep", ...body }) }).then((r) => r.text());
+  await asBot("post", { id: "hi", title: "Which day?", buttons: ["Monday", "Friday"] });
+  const onFeed = async (): Promise<Json> => {
+    const f = await get("/api/q/feed?feed=1");
+    return (f.list || []).filter((k: string) => k.startsWith("fpost:")).map((k: string) => f.records[k]).find((x: Json) => x.title === "Which day?");
+  };
+  const card = (await until(onFeed, 10000)) as Json;
+  const replied = await signedPost(`/api/posts/${card?.id}/reply`, { text: "After lunch" }, phone);
+  check(replied.first.status === 428 && replied.first.sign?.kind === "bot.tell" && replied.final.status === 200, `a reply under its post is signed (${replied.final.error || "ok"})`);
+  check((await onFeed())?.said?.length === 1, "and kept once, not once for each time it was sent");
+  const picked = await signedPost(`/api/posts/${card?.id}/pick`, { value: "Friday" }, phone);
+  check(picked.first.status === 428 && picked.final.status === 200 && (await onFeed())?.picked?.label === "Friday", `and a button picked under it goes through signed (${picked.final.error || "ok"})`);
+  const heard = await asBot("check_in", {});
+  check(/After lunch/.test(heard) && /Picked "Friday"/.test(heard) && heard.split("After lunch").length === 2, `the bot hears both, once (${heard.slice(0, 200)})`);
 } catch (e) {
   check(false, `test crashed: ${e.stack || e}`);
 } finally {

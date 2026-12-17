@@ -40,6 +40,9 @@ import { createGrok, grokBin } from "./runtimes/grok/grok.ts";
 import { createAcpStore } from "./runtimes/acp/store.ts";
 import { createClaudeAgent } from "./runtimes/claude-agent/claude-agent.ts";
 import { createDevin } from "./runtimes/devin/devin.ts";
+import { createBots } from "./runtimes/bot/bot.ts";
+import { createPublicAddress } from "./runtimes/bot/address.ts";
+import type { BotView } from "../shared/bots.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
 import { decodeSetupCode } from "./runtimes/openclaw/gateway.ts";
 import { capped, createChanges, parseUnified, sizeOf, sizeText, totals } from "./changes.ts";
@@ -338,6 +341,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       },
       claudeCode,
     );
+  // Grok Bot, Muse: agents that call this machine, at a port of their own (runtimes/bot/, plugin/botserver/).
+  const bots = createBots({
+    server: (method, route, body) => ask(method, route, body, 15e3),
+    addFile: async (post, f) => void (await addFile(post, f)),
+    changed: () => {
+      pageChanged();
+      uplink?.push();
+    },
+    address: createPublicAddress({ log }),
+  });
   const runtimes: Runtime[] = [
     makeClaudeRuntime(),
     createCodex(),
@@ -348,6 +361,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     createGrok(),
     createClaudeAgent(),
     createDevin(),
+    bots,
     createCloudRuntime("claude-cloud", { state, transcripts, send: (s) => sendToCloud(s) }),
     createCloudRuntime("codex-cloud", { state, transcripts, send: () => {} }),
   ];
@@ -803,6 +817,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     workspace?: unknown;
     link?: Link | null;
     offline?: boolean;
+    // A bot's setup, how it's reached and when it last called (shared/bots.ts).
+    bot?: BotView | null;
   }
   interface Info {
     machine?: MachineInfo;
@@ -879,6 +895,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       // Whether agentbook can reach it now (OpenClaw's agents, through its gateway): when it can't, it's offline.
       x.link = d?.remote?.link() || null;
       if (x.link && x.link.state !== "connected") x.offline = true;
+      if (a.kind === "bot") x.bot = bots.view(a.id);
       out[`agent:${a.id}`] = x;
     }
     return out;
@@ -2356,19 +2373,25 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       buf = Buffer.from(b.content_base64, "base64");
       size = buf.length;
     }
-    const name = safeName(b.name);
-    const embedded = !!b.embedded;
-    const stored = buf ? storeFile(buf, name) : storeFileFrom(byPath, name);
+    const fid = await addFile(post, { name: b.name, title: b.title, buf, path: byPath, size, draft: !!b.draft, embedded: !!b.embedded, artifact: b.artifact });
+    ok(res, { id: fid, url: `/api/files/${fid}` });
+  });
+  // A file of an agent's on its thread: its bytes, or a file here by its path (copied).
+  async function addFile(post: string, f: { name: string; title?: string; buf?: Buffer | null; path?: string | null; size?: number; draft?: boolean; embedded?: boolean; artifact?: unknown }) {
+    const { buf = null, embedded = false } = f;
+    const size = f.size ?? (buf ? buf.length : fs.statSync(f.path).size);
+    const name = safeName(f.name);
+    const stored = buf ? storeFile(buf, name) : storeFileFrom(f.path, name);
     // Its bytes go to the server too, so the file opens there while this machine is off. A small one before it shows,
     // a big one after (a video takes a while): its file.blob says once the server has it.
     const blob = buf && size <= INLINE_UP ? await blobPut(buf) : null;
     // A copy of a claude.ai artifact (ab_artifact): its link, so the thread shows it as that artifact's page.
-    const artifact = typeof b.artifact === "string" && /\.html?$/i.test(name) ? (artifactLinks(b.artifact)[0] ?? null) : null;
-    const op = commit({ t: "file.add", post, from: "agent", name, title: str(b.title || name, 140), size, stored, draft: !!b.draft, embedded, ...(blob ? { blob } : {}), ...(artifact ? { artifact } : {}) });
+    const artifact = typeof f.artifact === "string" && /\.html?$/i.test(name) ? (artifactLinks(f.artifact)[0] ?? null) : null;
+    const op = commit({ t: "file.add", post, from: "agent", name, title: str(f.title || name, 140), size, stored, draft: !!f.draft, embedded, ...(blob ? { blob } : {}), ...(artifact ? { artifact } : {}) });
     if (!embedded) commit({ t: "message.add", post, from: "agent", via: "dash", text: "", file_id: op.fid });
     if (!blob) sendUp(op.fid, stored, size);
-    ok(res, { id: op.fid, url: `/api/files/${op.fid}` });
-  });
+    return op.fid;
+  }
 
   // A Claude Doc's page for ab_artifact: the HTML its session exported with the Docs connector, which reached the
   // session inside a tool's result, so it's read from the session's own conversation record (artifact.ts).
@@ -4290,6 +4313,26 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return no(e.status === 401 || e.status === 403 ? 403 : 502, e.message);
     }
   };
+  // Bots (runtimes/bot/): one added or changed from the page, what its person says under a post of its, and the address
+  // they call at. A new key comes back in the answer, once.
+  reads["read.bots"] = async () => ({ address: bots.addressNow() });
+  const botDone = async (f: () => object | Promise<object>) => {
+    try {
+      return await f();
+    } catch (e) {
+      return no(400, e.message);
+    }
+  };
+  commands["bot.add"] = async ({ name, maker }) => botDone(() => {
+    const { bot, ...made } = bots.add({ name, maker });
+    return { agent: bot.id, ...made, address: bots.addressNow() };
+  });
+  commands["bot.change"] = async ({ agent, do: what, url, key, at }) => botDone(() => bots.change(agent, { do: what, url, key, at }));
+  commands["bot.tell"] = async ({ agent, post, title, text }) => botDone(() => {
+    bots.tell(agent, { post, title, text });
+    return {};
+  });
+  commands["bot.address"] = async ({ on }) => botDone(async () => ({ address: await bots.setAddress(!!on) }));
   commands["openclaw.pair"] = async (b) => {
     const oc = byId("openclaw")?.setup;
     if (!oc) return no(409, "OpenClaw is off on this machine.");

@@ -1,5 +1,6 @@
 // What an agent, or all of a person's agents, have going, in chips: threads running, needing you and idle; offline (and
 // why) or connecting.
+import { MAKERS } from "../../../plugin/shared/bots.ts";
 import { connecting, offlineWhy } from "../../lib/agents.ts";
 import { clock, plural } from "../../lib/format.ts";
 import { useApp } from "../../lib/store.ts";
@@ -51,7 +52,7 @@ export function PersonNow({ username }: { username: string }) {
 export function AgentKind({ agent: a, version = false }: { agent: AgentRow; version?: boolean }) {
   return (
     <>
-      {KINDS[a.kind] || a.kind}
+      {a.bot && a.bot.maker !== "other" ? MAKERS[a.bot.maker].name : KINDS[a.kind] || a.kind}
       {version && a.version && (
         <>
           {" "}

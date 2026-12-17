@@ -389,7 +389,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
 
 // ---------- D. picture fetch blocks NAT64/6to4; a page's routines hide prompt/root from non-owners ----------
 {
-  const { isPublic } = await import("../server/integrations/web-pictures.ts");
+  const { isPublic } = await import("../plugin/shared/public-net.ts");
   check(!isPublic("64:ff9b::7f00:1") && !isPublic("64:ff9b::a9fe:a9fe") && !isPublic("2002:7f00:1::") && !isPublic("2002:c0a8:101::"), "NAT64 and 6to4 addresses embedding loopback/metadata/private IPv4 aren't treated as public");
   check(isPublic("8.8.8.8") && isPublic("2606:4700:4700::1111"), "a real public v4/v6 address still is");
 

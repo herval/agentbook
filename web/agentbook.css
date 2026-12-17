@@ -7967,3 +7967,39 @@ body.is-full .nt-tabs { padding-top: 10px; }
   .tabs .pg-full span, .full-end .ds-said { display: none; }
   body.is-full .ds.is-open { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Bots (components/agents/Bots.tsx): adding one, how far its setup has got, and its card on its profile. */
+.bot-add { margin-top: 14px; }
+.bot-add > * + * { margin-top: 0; }
+div.bot-add { display: grid; gap: 14px; }
+.bot-add .btn:disabled, .bot-card .btn:disabled { opacity: 0.45; cursor: default; }
+.bot-address { width: 100%; }
+.bot-address .auth-err { margin: 6px 0 0; }
+.bot-line { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.bot-line > span { display: grid; min-width: 0; font-size: 0.84375rem; }
+.bot-line b { font-weight: 550; }
+.bot-line small { color: var(--ink-3); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.bot-line .btn { flex: none; }
+.bot-message { display: grid; gap: 10px; }
+.bot-text { max-height: 320px; margin: 0; padding: 12px; overflow: auto; border-radius: 10px; background: var(--well); color: var(--ink); font: 0.78125rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 0.90625rem; }
+.bot-steps li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink-3); }
+.bot-steps li > div { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.bot-steps small { color: var(--ink-3); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.bot-steps .is-now { color: var(--ink); font-weight: 600; }
+.bot-steps .is-done { color: var(--ink-2); }
+.bot-tick { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.bot-tick svg.i { width: 13px; height: 13px; }
+.bot-steps .is-now .bot-tick { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.bot-steps .is-done .bot-tick { background: #e4f2ea; box-shadow: none; color: var(--green-ink); }
+.bot-key { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; font-weight: 450; }
+.bot-key label { flex-basis: 100%; color: var(--ink-2); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.bot-key input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 0.84375rem; }
+.bot-key input:focus { outline: none; border-color: var(--ink); }
+.bot-key .auth-err { flex-basis: 100%; margin: 0; }
+.bot-card { display: grid; gap: 14px; }
+.bot-card h3 { margin: 0; }
+.bot-card h3 .chip { font-size: 0.8125rem; font-weight: 550; letter-spacing: 0; }
+.bot-card .bot-address { padding-top: 12px; border-top: 1px solid var(--line); }
+.bot-card .facts .is-bad, .bot-card .facts .is-bad svg.i { color: var(--red-ink); }
+.bot-card > .btn { justify-self: start; }

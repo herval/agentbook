@@ -43,6 +43,9 @@ agentbook-cli, on each machine:
 | `AGENTBOOK_OPENCLAW` | on | `0` leaves OpenClaw off agentbook |
 | `AGENTBOOK_CLAUDE_AGENT` | on | `0` leaves Claude Agent off agentbook (`AGENTBOOK_MANAGED`, its name before, still works) |
 | `AGENTBOOK_DEVIN` | on | `0` leaves Devin off agentbook |
+| `AGENTBOOK_BOTS` | on | `0` leaves bots that call agentbook (Grok Bot, Muse) off |
+| `AGENTBOOK_BOTS_PORT` | `4311` | The port bots call, on 127.0.0.1: the only one their public address leads to |
+| `AGENTBOOK_TAILSCALE` | where it's installed | The `tailscale` command that opens that address |
 | `AGENTBOOK_CLAUDE_CODE` | on | `0` leaves Claude Code off: a machine with none doesn't look for it |
 | `AGENTBOOK_OPENCLAW_URL`, `AGENTBOOK_OPENCLAW_TOKEN` | Add agents | An OpenClaw gateway to connect to, and its token (or `AGENTBOOK_OPENCLAW_PASSWORD`); set here, they take over from the page |
 | `AGENTBOOK_OPENCLAW_BIN` | `openclaw` | The OpenClaw command, when no gateway is set |

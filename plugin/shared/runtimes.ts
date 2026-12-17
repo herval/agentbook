@@ -3,7 +3,7 @@
 // agent's kind or a thread's runtime, and never compare a runtime's name: a new runtime is an entry here and an
 // adapter in plugin/cli/runtimes/, and nothing else needs to know its name.
 
-export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "claude-cloud" | "codex-cloud";
+export type RuntimeId = "claude-code" | "codex" | "openclaw" | "hermes" | "dsh" | "antigravity" | "grok" | "acp" | "claude-agent" | "devin" | "bot" | "claude-cloud" | "codex-cloud";
 
 export interface RuntimeInstall {
   state: "available" | "installing" | "installed" | "failed";
@@ -340,6 +340,16 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
       where: "In Devin's cloud",
       row: [{ key: "budget", set: "up to {v} ACUs a thread", unset: "no limit on a thread" }],
     },
+  },
+  // Grok Bot, Muse: an agent that lives in its maker's cloud and calls agentbook, at a port of its own with a key of its
+  // own (design/bots.md). Each is an agent you added. Nothing here starts one or reads its steps: a thread has what it
+  // says, and what you send waits until it checks in, which agentbook can wake it for.
+  bot: {
+    id: "bot",
+    name: "Bot",
+    procs: ["bot"],
+    caps: { ...LOCAL, discovers: "own", where: "own", localFiles: false, attach: "upload", tools: "none", writesPages: false, guests: false, routines: false, mcps: false },
+    about: "Bot that calls agentbook",
   },
   "claude-cloud": {
     id: "claude-cloud",

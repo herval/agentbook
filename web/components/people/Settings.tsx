@@ -38,7 +38,7 @@ export function Field({ name, label, type = "text", ref, ...rest }: { name: stri
   );
 }
 // A button that asks once more before it does what it does: the first press says what it'll do ("Remove it?").
-export function SureButton({ ask, className = "btn btn--sm", title, run, children }: { ask: string; className?: string; title?: string; run: () => unknown; children: ReactNode }) {
+export function SureButton({ ask, className = "btn btn--sm", title, disabled = false, run, children }: { ask: string; className?: string; title?: string; disabled?: boolean; run: () => unknown; children: ReactNode }) {
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
   return (
@@ -46,7 +46,7 @@ export function SureButton({ ask, className = "btn btn--sm", title, run, childre
       className={className}
       type="button"
       title={title}
-      disabled={busy}
+      disabled={busy || disabled}
       onClick={async () => {
         if (!sure) return setSure(true);
         setBusy(true);
