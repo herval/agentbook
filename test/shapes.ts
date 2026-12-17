@@ -42,6 +42,12 @@ check(/verdict must be one of/.test(shapeOf({ verdict: "great", line: "x" }).err
   const mv = shapeOf({ move: { where: "In the Chrome tab", steps: ["Type the tax ID", { text: "Click Next", copy: " 12.345 ", link: "http://x.test" }], then: "I fill in the rest" } }).shape.move;
   check(mv.steps.length === 2 && mv.steps[1].copy === "12.345" && !mv.steps[1].link && mv.done.label === "Done, go on", "move: its steps (a plain https link only), what it does after, and Done, go on unless it says");
   check(/steps must be/.test(shapeOf({ move: { steps: [] } }).error), "a move without steps is turned away");
+  // A message to paste elsewhere, longer than a line: cut short, it was wrong once pasted, and nobody was told.
+  const paste = `${"Call the address directly. ".repeat(12)}\n\n  then call set_up with bot "Muse".`;
+  check(shapeOf({ move: { steps: [{ text: "Send this to Muse", copy: `${paste}\r\n` }] } }).shape.move.steps[0].copy === paste, "move: what to copy stays whole, its lines kept");
+  check(shapeOf({ cases: { cases: [{ when: "x", then: "y" }], fixes: [{ label: "Run this", copy: paste }] } }).shape.cases.fixes[0].copy === paste, "cases: what to type stays whole too");
+  const most = "x".repeat(6000);
+  check(shapeOf({ move: { steps: [{ text: "a", copy: most }] } }).shape.move.steps[0].copy === most && /6001 characters/.test(shapeOf({ move: { steps: [{ text: "a", copy: `${most}x` }] } }).error) && /6001 characters/.test(shapeOf({ cases: { cases: [{ when: "x", then: "y" }], fixes: [{ label: "a", copy: `${most}x` }] } }).error), "too long to copy is turned away, never cut");
 
   const fl = shapeOf({ flow: { title: "How a key gets out", steps: [{ who: "CLI", text: "asks" }, { text: "hub checks", state: "on" }, { text: "you approve", state: "if", note: "if marked" }, { text: "x", state: "great" }] } }).shape.flow;
   check(fl.steps.length === 4 && fl.steps[1].state === "on" && fl.steps[2].note === "if marked" && !fl.steps[3].state, "flow: its steps, who does each, the one that matters lit; a state it doesn't know is dropped");

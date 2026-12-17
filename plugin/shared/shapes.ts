@@ -107,7 +107,7 @@ export const DRAFTS: DraftKind[] = ["email", "pull_request", "invite", "message"
 // How its cards are picked: several (they can go together, the default): their buttons pick, and Continue sends what
 // you picked as one message; one (they're alternatives): a button sends at once.
 export const PICKS: TurnShape["cardsPick"][] = ["several", "one"];
-export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6, calls: 5, open: 6, ways: 3, moves: 8, flow: 10, cases: 8, fixes: 3, parts: 8, words: 6, cues: 10, row: 300 };
+export const LIMITS = { line: 200, bell: 80, gist: 3, checks: 12, label: 80, detail: 600, do: 100, replies: 6, reply: 100, drafts: 3, body: 6000, cards: 6, series: 90, slots: 60, stages: 12, items: 8, passage: 1200, numbers: 6, calls: 5, open: 6, ways: 3, moves: 8, flow: 10, cases: 8, fixes: 3, parts: 8, words: 6, cues: 10, row: 300, copy: 6000 };
 // What a flow's step can be: the one that matters (on), done, or only in some cases (if).
 export const FLOW_STATES: Flow["steps"][number]["state"][] = ["on", "done", "if"];
 // A case that goes well, or badly.
@@ -130,6 +130,13 @@ const oneOf = <T extends string>(xs: readonly T[], v: unknown): v is T => (xs as
 const text = (v: unknown, max?: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 // Text whose lines matter (an email's body): its lines kept, each trimmed at the end.
 const body = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, max) : "");
+// Text to copy (a message to paste somewhere, a command): as it was sent, its lines kept. Never cut, as half of it is
+// wrong once pasted: one too long is turned away (longCopy), for its agent to send again.
+const copyText = (v: unknown): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim() : "");
+const longCopy = (rows: unknown): string | null => {
+  const n = Math.max(0, ...(Array.isArray(rows) ? rows : []).map((x) => copyText(x?.copy).length));
+  return n > LIMITS.copy ? `a copy is ${n} characters, and ${LIMITS.copy} is the most: hand it over as a file (ab_file) and have the step say so` : null;
+};
 const list = (v: unknown, n: number, max: number): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;]\s*/) : []).map((x) => text(x, max)).filter(Boolean).slice(0, n);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
 const webUrl = (v: unknown): string | null => (typeof v === "string" && /^https:\/\/[^\s"'<>]+$/i.test(v.trim()) ? v.trim().slice(0, 1000) : null);
@@ -338,11 +345,13 @@ const openOf = (v: unknown) =>
   });
 function moveOf(m: ShapeGiven["move"]): { error?: string; move?: Move } {
   if (!m || typeof m !== "object") return fail("move must be { where?, steps, then? }");
+  const long = longCopy(m.steps);
+  if (long) return fail(long);
   const r = rowsOf(m.steps, LIMITS.moves, "steps must be a list of { text, copy?, link? }: what they do, in order", (x) => {
     const t = text(x.text, 200);
     if (!t) return null;
     const link = webUrl(x.link);
-    return { text: t, ...(text(x.copy, 200) ? { copy: text(x.copy, 200) } : {}), ...(link ? { link } : {}) };
+    return { text: t, ...(copyText(x.copy) ? { copy: copyText(x.copy) } : {}), ...(link ? { link } : {}) };
   });
   if (r.error) return r;
   return { move: { ...(text(m.where, 120) ? { where: text(m.where, 120) } : {}), steps: r.rows, ...(text(m.then, LIMITS.row) ? { then: text(m.then, LIMITS.row) } : {}), done: actOf(m.done) || { label: "Done, go on", says: "Done, go on" } } };
@@ -365,7 +374,9 @@ function casesOf(c: ShapeGiven["cases"]): { error?: string; cases?: Cases } {
     return { when: w, then: t, ...(oneOf(TONES, x.tone) ? { tone: x.tone } : {}) };
   });
   if (r.error) return r;
-  const fixes = (Array.isArray(c.fixes) ? c.fixes : []).slice(0, LIMITS.fixes).map((x) => ({ label: text(x?.label, 60), copy: text(x?.copy, 200) })).filter((x) => x.label && x.copy);
+  const long = longCopy(c.fixes);
+  if (long) return fail(long);
+  const fixes = (Array.isArray(c.fixes) ? c.fixes : []).slice(0, LIMITS.fixes).map((x) => ({ label: text(x?.label, 60), copy: copyText(x?.copy) })).filter((x) => x.label && x.copy);
   return { cases: { ...(text(c.title, 120) ? { title: text(c.title, 120) } : {}), cases: r.rows, ...(fixes.length ? { fixes } : {}) } };
 }
 function partsOf(p: ShapeGiven["parts"]): { error?: string; parts?: Parts } {
