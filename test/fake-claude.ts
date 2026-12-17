@@ -14,6 +14,8 @@
 // "untrusted…" isn't trusted until $CLAUDE_CONFIG_DIR/.claude.json trusts it, as Claude Code's trust prompt does.
 // A new background session refuses an --add-dir folder that .claude.json doesn't trust either (Claude Code 2.1.333).
 // `--resume <id> --fork-session --bg` starts a new session with a copy of the other's transcript (a side thread).
+// While FAKE_CLAUDE_DIR/asks-full is there, a background session in Full access is refused until
+// $CLAUDE_CONFIG_DIR/settings.json has its warning accepted, as Claude Code's own does.
 // While FAKE_CLAUDE_DIR/start-fails is there, a background session doesn't start, and says what it holds.
 // While FAKE_CLAUDE_DIR/logged-out is there, Claude Code has no login: a background session it starts or resumes stops
 // before its turn, listed as blocked and saved as "Login expired", and runs no hook.
@@ -231,6 +233,22 @@ if (args[0] === "attach") {
   if (added && !woken) {
     console.error(`Added folder not trusted: ${added}. Leave out its --add-dir or, if you trust it and everything in its repository or below it, start \`claude\` there once and accept the trust prompt.`);
     process.exit(1);
+  }
+  // Full access, as it starts or as a session it wakes was saved, while nobody accepted its warning.
+  if (fs.existsSync(path.join(dir, "asks-full"))) {
+    const read = (at: string) => {
+      try {
+        return JSON.parse(fs.readFileSync(at, "utf8"));
+      } catch {
+        return {};
+      }
+    };
+    const id = args.includes("--resume") ? load().find((x) => x.sessionId === args[args.indexOf("--resume") + 1])?.id : null;
+    const opts = [...((id && read(path.join(process.env.CLAUDE_CONFIG_DIR || dir, "jobs", id, "state.json")).respawnFlags) || []), ...args];
+    if (opts[opts.lastIndexOf("--permission-mode") + 1] === "bypassPermissions" && read(path.join(process.env.CLAUDE_CONFIG_DIR || dir, "settings.json")).skipDangerousModePermissionPrompt !== true) {
+      console.error(`--bg with bypassPermissions requires accepting the disclaimer first. Run \`claude --dangerously-skip-permissions\` once interactively.${id ? ` Your message is saved and will be delivered when session ${id} next starts.` : ""}`);
+      process.exit(1);
+    }
   }
   const fails = path.join(dir, "start-fails");
   if (fs.existsSync(fails)) {

@@ -12,6 +12,7 @@ import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { cloneUrl, repoKey } from "../../plugin/shared/repos.ts";
 import type { User } from "../accounts.ts";
+import type { Device } from "../relay.ts";
 import type { Visibility, Workspace } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -232,6 +233,29 @@ route("POST", "/api/workspaces/:id/search", async (req, res, { params }) => {
   commit({ t: "workspace.update", wid: w.id, search_off: !!b.off });
   ok(res, { search_off: !!w.search_off });
 });
+// Whether its checkouts' main branch is kept up to date with the remote's: on, unless it's turned off. Its machines
+// hear it with their next poll (mainsKept, in their prefs).
+route("POST", "/api/workspaces/:id/main", async (req, res, { params }) => {
+  const w = mineToEdit(req, res, params.id);
+  if (!w) return;
+  const b = await readBody<{ off?: boolean }>(req);
+  commit({ t: "workspace.update", wid: w.id, main_off: !!b.off });
+  ok(res, { main_off: !!w.main_off });
+});
+// The checkouts on a machine whose main branch it keeps up to date: those in a workspace of its owner's, and in none
+// that has it off.
+export function mainsKept(D: Device): string[] {
+  const uid = ownerOf(D)?.id;
+  const mine = uid ? Object.values(state.workspaces).filter((w) => w.owner === uid) : [];
+  if (!mine.some((w) => !w.main_off)) return [];
+  return (relay.infoOf(D).folders?.folders || [])
+    .filter((f) => {
+      const its = f.remote ? mine.filter((w) => w.repo === f.remote || w.folders.some((x) => x.machine === D.name && x.path === f.root)) : [];
+      return its.length > 0 && !its.some((w) => w.main_off);
+    })
+    .map((f) => f.root)
+    .sort();
+}
 // Whether this GitHub-backed workspace syncs its issues into Tasks: "off", "assigned", or "all".
 const ISSUE_SYNC = new Set(["off", "assigned", "all"]);
 route("POST", "/api/workspaces/:id/issues", async (req, res, { params }) => {

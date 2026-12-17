@@ -759,6 +759,8 @@ export interface FolderRow {
   branch?: string | null;
   branches?: { name: string; at?: string }[];
   wip?: FolderWip[] | null;
+  // Why its main branch, which its workspace keeps up to date, is behind the remote's (plugin/cli/main-branch.ts).
+  main_stuck?: string;
   tab?: string;
 }
 

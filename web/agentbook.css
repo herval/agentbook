@@ -982,7 +982,8 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 /* Option 3 single-row chip rail composer: inline circular submit button + non-wrapping paired pill chips. */
 .compose--rail { padding: 12px 14px 10px; }
 .compose--rail .text-box { padding-right: 5px; }
-.compose--rail .compose-send { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: 6px 0 6px 2px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--on-ink); }
+.compose--rail .compose-send { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 32px; height: 32px; margin: 6px 0 6px 2px; padding: 0; border: 0; border-radius: 16px; background: var(--ink); color: var(--on-ink); font: inherit; font-size: 0.8125rem; font-weight: 600; }
+.compose--rail .compose-send:has(.q-lbl) { padding: 0 13px 0 11px; }
 .compose--rail .compose-send:hover { background: color-mix(in srgb, var(--ink) 88%, var(--card)); }
 .compose--rail .compose-send:disabled { opacity: 0.45; pointer-events: none; }
 .compose--rail .compose-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
@@ -1014,7 +1015,7 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
   .compose--rail .text-box { gap: 1px; padding-right: 4px; }
   .compose--rail :is(textarea, ab-box) { min-height: 40px; padding: 9px 4px 9px 13px; font-size: 0.90625rem; }
   .compose--rail .text-box .icon-btn { width: 30px; height: 32px; margin: 4px 0; }
-  .compose--rail .compose-send { width: 30px; height: 30px; margin: 5px 0 5px 2px; }
+  .compose--rail .compose-send { min-width: 30px; height: 30px; margin: 5px 0 5px 2px; }
   .compose--rail .launch-opts { gap: 5px; }
   .compose--rail .launch-opts .opt { height: 1.75rem; padding: 0 8px; font-size: 0.75rem; }
   .compose--rail .launch-opts .opt-sub { display: none; }
@@ -1267,7 +1268,11 @@ body.compose-sheet-open { overflow: hidden; }
 .cmt-opts.is-static { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .cmt-opts.is-static .opt { padding: 0 6px; color: var(--ink-3); font-weight: 500; }
 .cmt-opts.is-static .opt svg.i { width: 15px; height: 15px; }
+/* Where nothing puts room between a box and its chips. */
+:is(.inbox-card-dock, .ask-row-more) .cmt-opts { margin-top: 4px; }
 @media (max-width: 700px) { .cmt-opts { margin-left: 34px; } }
+/* A phone: from the card's edge, so the four fit on a line. */
+@media (max-width: 600px) { .cmt-opts { margin-left: 0; } .cmt-opts .opt { padding: 0 5px; } .cmt-opts .opt-more { display: none; } }
 
 .ask { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--sun-card); box-shadow: inset 0 0 0 1px var(--sun-edge); }
 .ask .ask-flag { margin: 0 0 6px !important; }
@@ -1340,10 +1345,15 @@ body.compose-sheet-open { overflow: hidden; }
 .stab:focus-visible { outline: 2px solid var(--ink-3); outline-offset: -3px; border-radius: 8px; }
 .stab > span:not(.av) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stab > svg.i { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
-.stab .pulse { background: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); }
+:is(.stab, .bgt) .pulse { background: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); }
 .stab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .stab-dot.is-needs { background: var(--sun); box-shadow: 0 0 0 1.5px var(--sun-edge); }
 .stab-dot.is-new { background: var(--unread); }
+/* An archived one's, which is there while it's open: greyed, with the archive icon where the others have their dot. */
+.stab.is-archived:not(:hover) { color: var(--ink-3); }
+.stab.is-archived .av { filter: grayscale(1); opacity: 0.6; }
+.stab-off { flex: none; display: inline-flex; color: var(--ink-3); }
+.stab-off svg.i { width: 14px; height: 14px; }
 .wb-subtabs { flex: none; }
 .wb-subtabs > .stabs { padding: 0 max(12px, calc((100% - 780px) / 2 - 10px)); }
 /* an open subthread: what it's about, with its state, and its buttons; its messages, steps or output; its box */
@@ -1352,17 +1362,53 @@ body.compose-sheet-open { overflow: hidden; }
 .spane-h > .sr-m { flex: none; order: 0; margin: 0; }
 :root .spane > .post-acts.post-acts { margin: 0; }
 .spane-b { min-width: 0; }
-.spane .wk-steps, .spane .wk-out, .spane .wk-note { margin-left: 0; margin-right: 0; }
+.spane .wk-note { margin-left: 0; margin-right: 0; }
 .spane-res { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--well); color: var(--ink-2); font-size: 0.875rem; overflow-wrap: anywhere; }
 .spane-res.err { background: light-dark(#fbe9e5, color-mix(in srgb, var(--red) 14%, var(--card))); color: var(--red); }
 .spane-acts { margin: 0 0 0 36px; }
-/* one that's over, where that happened in the conversation: a line, which opens it */
+/* its agent's background tasks while they run (BgTasks.tsx): a row each at the conversation's end, over the box. One
+   with steps or output opens under its row. */
+.bgt { container-type: inline-size; min-width: 0; margin: 0 0 0 36px; padding: 0; border: 1px solid color-mix(in srgb, var(--hue) 22%, var(--line)); border-radius: 14px; background: color-mix(in srgb, var(--hue) 4%, var(--card)); list-style: none; }
+.bgt > li + li { border-top: 1px solid color-mix(in srgb, var(--hue) 14%, var(--line)); }
+.bgt-h { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 5px 3px 3px; }
+.bgt-t { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0 8px 0 10px; border: 0; border-radius: 11px; background: none; color: inherit; font: inherit; font-size: 0.84375rem; text-align: left; }
+button.bgt-t { cursor: pointer; }
+button.bgt-t:hover { background: color-mix(in srgb, var(--hue) 7%, transparent); }
+.bgt-t > svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.bgt-t > svg.chev { transition: transform 0.15s; }
+.bgt-t[aria-expanded="true"] > svg.chev { transform: rotate(180deg); }
+.bgt-t > b { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.bgt-t > small { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 0.78125rem; text-overflow: ellipsis; white-space: nowrap; }
+.bgt-t > .sr-m { flex: none; order: 0; margin: 0 0 0 auto; }
+/* on a phone, or in a narrow column: its name on a line, how long and what it's on under that */
+@container (max-width: 460px) {
+  .bgt-t { flex-wrap: wrap; row-gap: 0; padding-top: 4px; padding-bottom: 5px; }
+  .bgt-t > b { flex: 1 1 calc(100% - 62px); }
+  .bgt-t > .sr-m { order: 1; margin-left: 38px; }
+  .bgt-t > small { flex: 1 1 0; order: 2; }
+}
+.bgt-b { padding: 0 12px 10px 14px; }
+:is(.wb-chat, .bar-body) .bgt { margin-left: 0; }
+:is(.bgt-b, .sline-b) :is(.wk-steps, .wk-out, .wk-note) { margin: 0; }
+.bgt-res { margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--well); color: var(--ink-2); font-size: 0.84375rem; overflow-wrap: anywhere; }
+.bgt-res.err { background: light-dark(#fbe9e5, color-mix(in srgb, var(--red) 14%, var(--card))); color: var(--red); }
+.bgt-more { width: 100%; min-height: 34px; padding: 0 13px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
+.bgt-more:hover { color: var(--ink); }
+@media (max-width: 600px) {
+  .bgt { margin-left: 0; }
+}
+/* one that's over, where that happened in the conversation: a line, which opens */
 .sline { display: flex; align-items: center; justify-self: start; gap: 6px; min-width: 0; max-width: calc(100% - 36px); margin: 0 0 0 36px; padding: 3px 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
 .sline:hover { color: var(--ink); }
 .sline.err { color: var(--red); }
 .sline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sline > svg.i { flex: none; width: 14px; height: 14px; }
-.bar-body .sline { max-width: 100%; margin-left: 0; }
+p.sline { cursor: default; }
+p.sline:hover { color: var(--ink-3); }
+.sline > svg.chev { transition: transform 0.15s; }
+.sline[aria-expanded="true"] > svg.chev { transform: rotate(180deg); }
+.sline-b { min-width: 0; margin: 0 0 4px 36px; }
+:is(.wb-chat, .bar-body) :is(.sline, .sline-b) { max-width: 100%; margin-left: 0; }
 /* a subthread's row in the side column (Subs.tsx), one for every kind */
 .subs-rail { margin: 0; padding: 0; list-style: none; }
 .sr { display: flex; align-items: center; gap: 4px; padding-right: 6px; }
@@ -2054,9 +2100,10 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-waiting .cmt-bub, .cmt-waiting .cmt-bub:hover { border-color: var(--line-2); cursor: default; }
 .cmt-waiting .btn { flex: none; }
 .q-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* Reply box send controls: always a dark primary button (matching the composer), expanding into a split pill
-   when queueing or Send on the side is available. Holding ⌘ previews Send now while working; ⌘⇧ previews On the side. */
-.cmt-in .text-box .reply-send { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; margin: 4px 1px 4px 2px; padding: 0; border-radius: 50%; }
+/* Reply box send controls: always a dark primary button (matching the composer) that says what it does in words (on a
+   phone, its icon: below), expanding into a split pill when queueing or a new subthread is available. Holding ⌘
+   previews Send now while working; ⌘⇧ previews New subthread. */
+.cmt-in .text-box .reply-send { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 1.875rem; margin: 4px 1px 4px 2px; padding: 0 12px 0 10px; border-radius: 15px; font-size: 0.8125rem; }
 .cmt-in .text-box .reply-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
 /* The box's buttons, beside the words while those keep 11rem; where they can't (a page's threads bar, a phone, a button
    that names its agent), under them on a line of their own, Attach on the left and Send on the right. The words take
@@ -2067,17 +2114,17 @@ svg.rs-price .low { fill: var(--green); }
 .q-split { position: relative; display: flex; flex: 0 1 auto; min-width: 0; max-width: 22rem; margin: 4px 1px 4px 2px; }
 .q-split svg.i { width: 15px; height: 15px; }
 .q-main { position: relative; display: inline-grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; height: 1.875rem; padding: 0 10px 0 12px; border-radius: 15px 0 0 15px; font-size: 0.8125rem; }
-.q-main--icon { padding: 0 7px 0 10px; }
-.q-main--icon .q-face:first-child svg.i, .q-face--now svg.i { stroke-width: 2.3; }
+.q-main:not(.send-to-agent)[data-how="now"] .q-face:first-child svg.i, .q-face--now svg.i { stroke-width: 2.3; }
 .q-face { display: inline-flex; grid-area: 1 / 1; align-items: center; justify-content: center; gap: 6px; transition: transform 0.16s ease, opacity 0.16s ease; }
 .q-face--now { transform: translateY(80%); opacity: 0; }
 .now-held .is-queueing:is(:focus-within, :hover) .q-face { transform: translateY(-80%); opacity: 0; }
 .now-held .is-queueing:is(:focus-within, :hover) .q-face--now { transform: none; opacity: 1; }
-/* With Shift too, where the thread takes messages on the side: On the side comes in instead. */
-.q-face--side { transform: translateY(80%); opacity: 0; }
+/* With Shift too, where the thread can start a subthread: New subthread comes in instead. The longest words of the
+   three, so they take no room until then: the button grows for them. */
+.q-face--side { width: 0; transform: translateY(80%); opacity: 0; white-space: nowrap; }
 .now-held.side-held .is-queueing:is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face--now { transform: translateY(-80%); opacity: 0; }
 .now-held.side-held .has-side:not(.is-queueing):is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face:not(.q-face--side) { transform: translateY(-80%); opacity: 0; }
-.now-held.side-held :is(.is-queueing, .has-side):is(:focus-within, :hover) .q-face--side { transform: none; opacity: 1; }
+.now-held.side-held :is(.is-queueing, .has-side):is(:focus-within, :hover) .q-face--side { width: auto; transform: none; opacity: 1; }
 .q-caret { height: 30px; padding: 0 8px 0 6px; border-radius: 0 15px 15px 0; box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.18); }
 .q-caret svg.i { transition: transform 0.15s; }
 .q-caret[aria-expanded="true"] svg.i { transform: rotate(180deg); }
@@ -2093,14 +2140,16 @@ svg.rs-price .low { fill: var(--green); }
 .q-row kbd { flex: none; padding: 0 5px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font: 500 0.71875rem/1.6 var(--mono); }
 .q-div { height: 1px; margin: 5px 4px; background: var(--line); }
 .q-note { padding: 4px 9px 6px; color: var(--ink-3); font-size: 0.75rem; font-weight: 500; }
-/* Where there's little room beside the text (a page's threads bar, a phone), Enqueue is its clock and Send now its
-   arrow; the placeholder and the menu say the words. A queued message keeps Send now and Remove beside it, and
-   is tapped to edit. A queue's Send next and Clear have no icon, so they keep their words. */
-.bar-reply .q-split .q-lbl { display: none; }
-.bar-reply .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
-@media (max-width: 600px) {
-  .q-split .q-lbl { display: none; }
+/* On a phone, with little room beside the text, Enqueue is its clock and Send its arrow; the placeholder and the menu
+   say the words. A computer has them however narrow its window is: the buttons go under the text (.text-acts). */
+@media (max-width: 600px) and (hover: none) {
+  :is(.q-split, .reply-send, .compose-send) .q-lbl { display: none; }
   .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
+  .cmt-in .text-box .reply-send:not(.send-to-agent) { width: 1.875rem; padding: 0; border-radius: 50%; }
+}
+/* A queued message there keeps Send now and Remove beside it, and is tapped to edit. A queue's Send next and Clear
+   have no icon, so they keep their words. */
+@media (max-width: 600px) {
   .q-acts [data-queue-edit] { display: none; }
   .q-btns .btn:has(svg.i) .q-lbl { display: none; }
 }
@@ -3399,6 +3448,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .cn-repo-seg button { padding: 3px 7px; font-size: 0.71875rem; }
 
 .ws-issues-sec { display: grid; gap: 8px; }
+.ws-stuck { grid-template-columns: minmax(0, 1fr); margin-top: 12px; overflow-wrap: anywhere; }
 .ws-issues-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .ws-issues-head b { font-size: 0.875rem; font-weight: 600; }
 .ws-issues-note { display: block; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.4; }
@@ -5544,9 +5594,7 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .fb-row .gr-ico { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
 .fb-menu.fb-menu--ctx { width: 290px; }
 .gnote-form { margin: 0 0 8px; }
-.gnote-form ab-box { min-height: 40px; padding: 10px 4px 10px 16px; font-size: 0.90625rem; }
 .gnote-form ab-box:empty { text-wrap: balance; }
-.gnote-form .icon-btn { width: 32px; height: 32px; margin: 4px 0; }
 .gnote-form .compose-reach { margin: 6px 4px 0; }
 .gnote-ask { margin: 8px 2px 0; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.8125rem; }
 .gnote-ask p { margin: 0 0 8px; color: var(--ink); line-height: 1.4; }

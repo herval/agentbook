@@ -4,7 +4,6 @@
 // it went to (TalkSentTo). Sending is talk.ts.
 import { Fragment, useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { pickFile } from "../../lib/api.ts";
 import { setChrome } from "../../lib/chrome.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
@@ -16,7 +15,7 @@ import { agentOf, useApp } from "../../lib/store.ts";
 import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
-import { MsgBox } from "../../components/MsgBox.tsx";
+import { SendBox, SendButton } from "../../components/SendBox.tsx";
 import { useSided } from "../../components/Shell.tsx";
 import { ShareAsk, VisCorner, levelOf, privateWords } from "../../components/Visibility.tsx";
 import { ThreadPeople } from "../../components/people/Sharing.tsx";
@@ -37,7 +36,7 @@ import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
 import { Answered } from "../../components/thread/guest-convo.tsx";
 import { setTalkTo, talkRows, talkTarget, talkToNow, useTalkTo } from "../../components/thread/guest-rows.ts";
 import type { Guest } from "../../components/thread/guest-rows.ts";
-import { StagedChips, stage } from "../../components/thread/staged.tsx";
+import { StagedChips } from "../../components/thread/staged.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
 import { replyTalk, talkOut, useTalkSending } from "./talk.ts";
 
@@ -221,18 +220,9 @@ function TalkReplyBox({ s, msgs }: { s: Thread; msgs: Message[] }) {
           replyTalk(s.id, getDraft(key));
         }}
       >
-        <div className="cmt-in">
-          <YouAvatar />
-          <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label="Reply" thread={s.id} agentRows={(w) => talkRows(s, w, true)} onSend={(t) => replyTalk(s.id, t)} />
-            <button className="icon-btn" type="button" aria-label="Attach files" onClick={() => pickFile((files: File[]) => stage(key, files), true)}>
-              <Icon name="clip" />
-            </button>
-            <button className="btn btn--dark reply-send" type="submit" aria-label="Send" title="Send" disabled={busy}>
-              <Icon name="arrowUp" />
-            </button>
-          </div>
-        </div>
+        <SendBox draft={key} placeholder={placeholder} label="Reply" thread={s.id} agentRows={(w) => talkRows(s, w, true)} onSend={(t) => replyTalk(s.id, t)}>
+          <SendButton off={busy} />
+        </SendBox>
         <ToHint threadId={s.id} text={text} talk />
         <StagedChips draftKey={key} />
       </form>

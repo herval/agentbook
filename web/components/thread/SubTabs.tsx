@@ -2,19 +2,21 @@
 // feed card, a page's threads column): the thread's own, then one for each of its subthreads (tabsOf in lib/subs.ts).
 // One is open at a time, and what's under them is that one's (on its page and its feed card, what the thread is about and
 // its buttons too, not only its conversation and box): a subthread's is SubPane.tsx's.
-// Those that are over have no tab: a line among the messages, where they ended or were archived (SubLines), which opens
-// them in one. A thread with no subthreads going has no tabs.
+// One that's archived has no tab: a line among the messages, where that happened (SubLines), which opens it in one, a
+// greyed one. A thread with no subthreads going has no tabs. Its agent's background tasks never have one: BgTasks.tsx
+// has them.
 import { useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { threadName } from "../../lib/agents.ts";
+import { archivedNow, threadName } from "../../lib/agents.ts";
 import { NARROW, setChrome } from "../../lib/chrome.ts";
 import { hueVars, plural } from "../../lib/format.ts";
 import { markRead } from "../../lib/read.ts";
-import { SUB_KINDS, fullName, runs, subAt, tabsOf } from "../../lib/subs.ts";
+import { SUB_KINDS, fullName, inBackground, runs, subAt, tabsOf } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { BgBody, useBgOpen } from "./BgTasks.tsx";
 import { showsLive } from "./Live.tsx";
 import { KIND_ICON } from "./Subs.tsx";
 
@@ -97,18 +99,28 @@ export function SubTabs({ s, on: { tabs, x, pick }, className = "" }: { s: Threa
         <span>{s.label || threadName(s)}</span>
         <Dot needs={s.effective === "needs"} on={showsLive(s)} unread={!!x && !!s.unread} />
       </button>
-      {tabs.map((y) => (
-        <button key={y.id} className={`stab${y !== x && y.thread?.unread ? " is-unread" : ""}`} type="button" role="tab" aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} onClick={open(y.id)}>
-          {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
-          <span>{y.name}</span>
-          <Dot needs={y.state === "needs"} on={runs(y)} unread={y !== x && !!y.thread?.unread} />
-        </button>
-      ))}
+      {tabs.map((y) => {
+        const off = !!y.thread && archivedNow(y.thread);
+        return (
+          <button key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} type="button" role="tab" aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} onClick={open(y.id)}>
+            {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
+            <span>{y.name}</span>
+            {off ? (
+              <i className="stab-off" title="Archived">
+                <Icon name="archive" />
+              </i>
+            ) : (
+              <Dot needs={y.state === "needs"} on={runs(y)} unread={y !== x && !!y.thread?.unread} />
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-// Those that are over, a line each in the conversation; many at once, one line that opens to them.
+// Those that are over, a line each in the conversation; many at once, one line that opens to them. A subagent's opens in
+// place, where there's something to show; a thread of its own's, in a tab.
 const FEW = 3;
 const ENDED: Partial<Record<Sub["state"], string>> = { done: "finished", failed: "failed", stopped: "stopped" };
 const lineOf = (x: Sub) => `${SUB_KINDS[x.kind]} ${x.thread ? "archived" : ENDED[x.state] || "ended"}: ${x.title}`;
@@ -128,15 +140,49 @@ export function SubLines({ s, list }: { s: Thread; list: Sub[] }) {
   }
   return (
     <>
-      {list.map((x) => (
-        <button key={x.id} className={`sline${x.state === "failed" ? " err" : ""}`} type="button" data-sub-line={x.id} title={x.title} onClick={() => openInTab(s.id, x.id)}>
-          <Icon name={KIND_ICON[x.kind]} />
-          <span>
-            {lineOf(x)}
-            {x.state === "failed" && x.result ? ` · ${x.result}` : ""}
-          </span>
-        </button>
-      ))}
+      {list.map((x) =>
+        inBackground(x) ? (
+          <BgLine key={x.id} s={s} x={x} />
+        ) : (
+          <button key={x.id} className="sline" type="button" data-sub-line={x.id} title={x.title} onClick={() => openInTab(s.id, x.id)}>
+            <Icon name={KIND_ICON[x.kind]} />
+            <span>{lineOf(x)}</span>
+          </button>
+        ),
+      )}
+    </>
+  );
+}
+function BgLine({ s, x }: { s: Thread; x: Sub }) {
+  const [open, toggle] = useBgOpen(s.id, x);
+  const opens = !!x.can.open || !!x.result;
+  const cls = `sline${x.state === "failed" ? " err" : ""}`;
+  const line = (
+    <>
+      <Icon name={KIND_ICON[x.kind]} />
+      <span>
+        {lineOf(x)}
+        {!open && x.state === "failed" && x.result ? ` · ${x.result}` : ""}
+      </span>
+    </>
+  );
+  if (!opens)
+    return (
+      <p className={cls} data-sub-line={x.id} title={x.title}>
+        {line}
+      </p>
+    );
+  return (
+    <>
+      <button className={cls} type="button" aria-expanded={open} data-sub-line={x.id} title={x.title} onClick={toggle}>
+        {line}
+        <Icon name="down" className="chev" />
+      </button>
+      {open && (
+        <div className="sline-b" data-sub-open={x.id}>
+          <BgBody s={s} x={x} />
+        </div>
+      )}
     </>
   );
 }

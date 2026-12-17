@@ -6,6 +6,7 @@ import { pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { artifactsHref } from "../../lib/artifacts.ts";
+import { plainMentions } from "../../lib/mentions.tsx";
 import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, taskHref } from "../../lib/route.ts";
 import { agentOf, allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -15,9 +16,9 @@ import { Composer } from "../Composer.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
-import { MsgBox } from "../MsgBox.tsx";
 import { NewPoll } from "../post/Poll.tsx";
 import { HereNone } from "../ScopeBar.tsx";
+import { SendBox, SendButton } from "../SendBox.tsx";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
 import { addTask, openTasks, tasksLens, ticked } from "../tasks/tasks.ts";
 import { threadCapsOf } from "../../../plugin/shared/runtimes.ts";
@@ -325,12 +326,9 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
             void send();
           }}
         >
-          <div className="text-box">
-            <MsgBox draft={`group-note:${g.id}`} placeholder="Message every thread, or @ an agent" label="Message to every thread in the group" boxRef={box} onInput={() => setAsk(false)} onKeyDown={(e) => e.key === "Escape" && ask && setAsk(false)} onSend={(t) => void send(t)} />
-            <button className="icon-btn" type="submit" aria-label="Send" title="Send" disabled={sending}>
-              <Icon name="send" />
-            </button>
-          </div>
+          <SendBox draft={`group-note:${g.id}`} stageKey={null} face={false} placeholder="Message every thread, or @ an agent" label="Message to every thread in the group" boxRef={box} onInput={() => setAsk(false)} onKeyDown={(e) => e.key === "Escape" && ask && setAsk(false)} onSend={(t) => void send(t)}>
+            <SendButton off={sending} />
+          </SendBox>
           {ask ? (
             <div className="gnote-ask" role="alert">
               <p>Each of the {plural(reach.length, "thread")} starts a turn, the ended ones too.</p>
@@ -365,7 +363,7 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
               </button>
             ) : null}
           </div>
-          <p>{n.text}</p>
+          <p>{plainMentions(n.text)}</p>
         </div>
       ))}
     </section>

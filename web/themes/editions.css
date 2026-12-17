@@ -69,6 +69,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .post-acts { border-top: 1px solid var(--line); padding-top: 5px; margin-top: 12px; }
 :root[data-edition] .post-acts :is(a, button) { font-weight: 600; }
 
+:root[data-edition] .cmt-in .reply-send { border-radius: var(--ab-shape); }
 /* Round only the outside corners of the split Send button. Keep focus inside the active half. */
 :root[data-edition] .q-split > .q-main { border-radius: var(--ab-shape) 0 0 var(--ab-shape); }
 :root[data-edition] .q-split > .q-caret { height: auto; min-width: 2rem; border-radius: 0 var(--ab-shape) var(--ab-shape) 0; box-shadow: inset 1px 0 color-mix(in srgb, currentColor 26%, transparent); }
@@ -152,7 +153,8 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 /* Threads and composers. */
 :root[data-edition] .cmt-bub { border-radius: var(--ab-mini); font-size: .91875rem; line-height: 1.45; }
 :root[data-edition] .cmt-agent:not(.cmt-say) .cmt-bub { background: color-mix(in srgb, var(--ab-active) 82%, var(--card)); }
-:root[data-edition] .cmt-in .text-box, :root[data-edition] .compose--rail .text-box { border-radius: var(--ab-shape); }
+:root[data-edition] .cmt-in .text-box, :root[data-edition] .compose--rail .text-box, :root[data-edition] .bgt { border-radius: var(--ab-shape); }
+:root[data-edition] .bgt-t { border-radius: calc(var(--ab-shape) - 3px); }
 :root[data-edition] .compose--rail .compose-send { background-color: var(--ab-cta); color: var(--ab-label); border-radius: var(--ab-shape); }
 :root[data-edition] .cmt-in .text-box :is(textarea, ab-box) { border-radius: inherit; }
 :root[data-form=round] .cmt-bub { border-radius: 17px; border-top-left-radius: 5px; }

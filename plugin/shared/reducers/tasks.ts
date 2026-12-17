@@ -56,6 +56,9 @@ export function applyWorkspace(state: State, op: WorkspaceOp, now: Iso): void {
       // Kept out of agent search.
       if (op.search_off === true) w.search_off = true;
       else if (op.search_off === false) delete w.search_off;
+      // Its main branch kept up to date, or not.
+      if (op.main_off === true) w.main_off = true;
+      else if (op.main_off === false) delete w.main_off;
       if (op.sync_issues === "off" || op.sync_issues === "assigned" || op.sync_issues === "all") w.sync_issues = op.sync_issues;
       else if (op.sync_issues === null) delete w.sync_issues;
       break;

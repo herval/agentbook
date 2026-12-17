@@ -92,13 +92,13 @@ export function readGoing(post: string, id: string) {
   fetch(`/api/sessions/${encodeURIComponent(post)}/going/${encodeURIComponent(id)}/output`)
     .then(async (res) => {
       const body = await res.json().catch(() => ({}));
-      putIn("gout", key, res.ok ? { text: body.text || "", cut: !!body.cut, at: body.at, stopping: L().gout[key]?.stopping } : { ...L().gout[key], loading: false, error: body.error || "Couldn't read what it printed." });
+      putIn("gout", key, res.ok ? { text: body.text || "", cut: !!body.cut, at: body.at, stopping: L().gout[key]?.stopping } : { ...L().gout[key], loading: false, error: body.error || "Couldn't read the output." });
     })
-    .catch(() => putIn("gout", key, { ...L().gout[key], loading: false, error: "Couldn't read what it printed." }));
+    .catch(() => putIn("gout", key, { ...L().gout[key], loading: false, error: "Couldn't read the output." }));
 }
 export function GoingOut({ s, g }: { s: Thread; g: Going }) {
   const got = useLiveUi((u) => u.gout[`${s.id}|${g.id}`]);
-  if (!got || (got.loading && got.text == null && !got.error)) return <p className="wk-note muted">Reading what it printed…</p>;
+  if (!got || (got.loading && got.text == null && !got.error)) return <p className="wk-note muted">Reading the output…</p>;
   if (got.error && got.text == null) return <p className="wk-note muted">{got.error}</p>;
   return (
     <div className="wk-out">
@@ -109,7 +109,7 @@ export function GoingOut({ s, g }: { s: Thread; g: Going }) {
       )}
       <p className="wk-out-note muted">
         <span>
-          {got.text ? `${got.cut ? "The end of what it printed" : "What it printed"}, last at ${clock(got.at)}` : "It hasn't printed anything."}
+          {got.text ? `${got.cut ? "End of the output" : "Output"}, last at ${clock(got.at)}` : "No output yet."}
           {got.error ? ` · ${got.error}` : ""}
         </span>
         <button className="wk-again" type="button" data-going-read={g.id} disabled={got.loading} onClick={() => readGoing(s.id, g.id)}>
@@ -237,7 +237,7 @@ export function LiveLine({ s }: { s: Thread }) {
       <StopButton s={s} />
     </span>
   ) : null;
-  // Its turn is over and only its subthreads go on: their tabs say so.
+  // Its turn is over and only what it started goes on: its background tasks' rows say so (BgTasks.tsx).
   if (goingNow(s)) return null;
   let line;
   if (!live?.step) {

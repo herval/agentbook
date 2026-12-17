@@ -13,6 +13,7 @@ import { NOT_HEADS } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cloudLink } from "./machines.ts";
 import { vaultStamp } from "./vault.ts";
+import { mainsKept } from "./workspaces.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { guestPost } from "./guests.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
@@ -163,9 +164,10 @@ function archiveClean(p: PostRef, slept: boolean, by: string | null) {
 // `cloud`: it's linked to a sandbox, so it says whether it's busy (cloud.ts, "sleeping").
 // `hold`: on a machine that holds itself awake (Fly.io's, plugin/cli/hold.ts), its connector's idle minutes.
 // `vault`: what changes with its person's Vault (api/vault.ts), so agentbook-cli drops the keys it held.
+// `main`: the checkouts there whose main branch it keeps up to date (api/workspaces.ts).
 export function machinePrefs(D: Device) {
   const { private_terminals, agent_thread_titles } = prefsOf(ownerOf(D)?.id);
-  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D), ...idleHold(D) };
+  return { private_terminals, agent_thread_titles, git_github: !!gitGithub(D), cloud: !!cloudLink(D), vault: vaultStamp(D), main: mainsKept(D), ...idleHold(D) };
 }
 function idleHold(D: Device) {
   const link = cloudLink(D);

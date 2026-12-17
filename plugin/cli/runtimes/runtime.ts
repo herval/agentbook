@@ -189,8 +189,11 @@ export interface SideRequest {
   prompt: string;
   shown?: string;
   lid: string;
+  // `model`, `effort`, `modePick`: picked for the side thread, over what the thread it goes on from runs on.
+  model?: string;
   effort?: string;
   mode?: Mode;
+  modePick?: Mode;
   dirs?: string[];
 }
 

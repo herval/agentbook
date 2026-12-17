@@ -173,6 +173,7 @@ export type FolderInfo = {
   live?: number;
   last?: Iso;
   wip?: FolderWip[];
+  main_stuck?: string;
 };
 // A branch of a folder with work on it (plugin/cli/wip.ts): where it's checked out, how far ahead of its base, and
 // whether it has changes not committed.

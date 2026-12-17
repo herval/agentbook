@@ -1,23 +1,21 @@
 // A subthread open in its tab (SubTabs.tsx), in place of its thread's conversation and box: what it's about, and its
-// buttons (SubHead); what's in it (SubBody): a subagent's own words with the tool
-// steps between them folded, what a command printed, what runs in a process, or a thread of its own's conversation as
-// its page has it, its latest messages with its question still open; and its box (SubFoot), which writes to it when it
-// takes messages, else to its parent about it. A person's (someone elsewhere who wrote on the thread) is what they wrote
-// and what you wrote back, each message of theirs held until you send it on to the agent or take it down, and once sent
-// on, the agent's answer; its box replies to them. On a thread of a person's own, theirs is a card among its messages
-// (PersonCard).
+// buttons (SubHead); what's in it (SubBody): its conversation as its page has it, its latest messages with its question
+// still open; and its box (SubFoot), which writes to it. A person's (someone elsewhere who wrote on the thread) is what
+// they wrote and what you wrote back, each message of theirs held until you send it on to the agent or take it down, and
+// once sent on, the agent's answer; its box replies to them. On a thread of a person's own, theirs is a card among its
+// messages (PersonCard). Its agent's background tasks aren't threads, so none opens here: BgTasks.tsx has them.
 import { Fragment, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
-import { post, query } from "../../lib/api.ts";
+import { post } from "../../lib/api.ts";
 import { clock } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { useReadInView } from "../../lib/read.ts";
-import { SUB_KINDS, firstPara, hrefOf, runs, saidRuns, talks } from "../../lib/subs.ts";
+import { SUB_KINDS, firstPara, hrefOf, runs, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { LiveLine, Message, PersonSaid, Question, Step, StepsRead, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { Message, PersonSaid, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { passedFrom } from "../../../plugin/shared/people-said.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
@@ -25,34 +23,26 @@ import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
 import { enterSends } from "../MsgBox.tsx";
 import { Markdown } from "../Markdown.tsx";
+import { SendBox, SendButton } from "../SendBox.tsx";
 import { Since } from "../Time.tsx";
 import { AskBlock, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, typedText } from "./Bubble.tsx";
 import { FileChip } from "./FileChip.tsx";
-import { GoingOut, StepLi, readGoing, useWorkerSteps, workerGoing } from "./Live.tsx";
+import { BgTasks } from "./BgTasks.tsx";
+import { goingNow } from "./Live.tsx";
 import { foldPics, knownFiles } from "./msg-pics.ts";
-import { QueueTray, ReplyBox, WaitTray, queues } from "./ReplyBox.tsx";
+import { QueueTray, ReplyBox, WaitTray, queues, sendAbout, useSending } from "./ReplyBox.tsx";
 import { archivable, archiveThread } from "./Actions.tsx";
-import { SwitchChips } from "./Switch.tsx";
-import { sayToThread } from "./send.ts";
+import { useSideRead, useSides } from "./side-read.ts";
+import { StagedChips } from "./staged.tsx";
 import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
 import { pickTab } from "./SubTabs.tsx";
 import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 
-// What was read of each thread of its own: its latest messages (`n` of them), and its record in full (`rec`), which its
-// box and its model and effort chips read (its row has only what lists read: no rt, effort or picks). What you're
-// writing in each bare box, by its subthread, so it's there when you come back to its tab. And the people's cards you
-// opened or closed (PersonCard).
-interface SideRead {
-  v?: string;
-  rec?: Thread;
-  messages?: Message[];
-  earlier?: number;
-  live?: LiveLine | null;
-  error?: string | null;
-}
-const usePanes = create<{ open: Record<string, boolean>; side: Record<string, SideRead>; n: Record<string, number>; drafts: Record<string, string> }>(() => ({ open: {}, side: {}, n: {}, drafts: {} }));
-const panes = usePanes.getState;
+// How many of each thread of its own's messages you asked for (View all); what was read of it is side-read.ts's. What
+// you're writing to each person, so it's there when you come back to their tab. And the people's cards you opened or
+// closed (PersonCard).
+const usePanes = create<{ open: Record<string, boolean>; n: Record<string, number>; drafts: Record<string, string> }>(() => ({ open: {}, n: {}, drafts: {} }));
 
 // The questions a thread of its own has open, which its tab answers in place.
 const NO_QS: Question[] = [];
@@ -109,18 +99,8 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
 export function SubBody({ parent, x, whole = false, card = false }: { parent: Thread; x: Sub; whole?: boolean; card?: boolean }) {
   const thread = !!x.thread && x.can.open === "thread";
   if (thread) return <ThreadConvo key={x.id} parent={parent} x={x} whole={whole} card={card} />;
-  const body = x.worker ? (
-    <SubSaid t={parent} x={x} />
-  ) : x.person ? (
+  const body = x.person ? (
     <PersonConvo parent={parent} x={x} />
-  ) : x.going ? (
-    <SubOutput t={parent} x={x} />
-  ) : x.left ? (
-    <div className="wk-out">
-      <div className="wk-out-box">
-        <pre>{x.left.now}</pre>
-      </div>
-    </div>
   ) : runs(x) ? (
     <p className="wk-note muted">{x.now || "Starting…"}</p>
   ) : null;
@@ -143,109 +123,25 @@ const InFold = ({ x, card, top, children }: { x: Sub; card: boolean; top?: React
     </>
   );
 
-// The box under it: the one its own page has, for a thread of its own; a reply to a person; else one that writes to its
-// parent about it. None where it takes no messages.
+// The box under it: the one its own page has, for a thread of its own; a reply to a person. None where it takes no
+// messages.
 export function SubFoot({ parent, x }: { parent: Thread; x: Sub }) {
   if (x.person) return mayAct(parent) ? <PersonBox t={parent} p={x.person} held={x.person.notes.filter((n) => n.held)} to={agentTo(parent)} /> : null;
-  if (x.can.say === "direct") return <SideBox r={x.thread} name={x.name} />;
-  return x.can.say === "parent" && parent.mine !== false ? <SubAsk t={parent} x={x} /> : null;
-}
-
-/* ---------- a subagent: its words, with the steps between them folded ---------- */
-
-function SubSaid({ t, x }: { t: Thread; x: Sub }) {
-  const w = x.worker;
-  const got = useWorkerSteps(t, w, w.n != null);
-  if (w.n == null) return <p className="muted sub-note">The steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
-  return <SaidSteps x={x} got={got} going={workerGoing(w)} thread={t.id} />;
-}
-
-const RUNS_SHOWN = 6;
-// `thread`: whose steps they are, for the files and pages they name.
-function SaidSteps({ x, got, going, thread }: { x: Sub; got: StepsRead | null | undefined; going: boolean; thread?: string }) {
-  const [all, setAll] = useState(false);
-  const [unfolded, setUnfolded] = useState<Set<number>>(() => new Set());
-  if (!got?.steps) return <p className="wk-note muted">{got?.error || "Reading the steps…"}</p>;
-  if (!got.steps.length) return <p className="wk-note muted">{got.gone ? "The history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
-  const list = saidRuns(got.steps, going);
-  const from = all ? 0 : Math.max(0, list.length - RUNS_SHOWN);
-  const before = (got.n || 0) - got.steps.filter((st) => st.kind === "tool").length; // its machine keeps its latest only
-  const unfold = (i: number) => setUnfolded((u) => new Set(u).add(i));
-  return (
-    <ol className="steps wk-steps subx-steps">
-      {from > 0 ? (
-        <li className="more">
-          <button type="button" data-sub-earlier={x.id} onClick={() => setAll(true)}>
-            Show earlier steps
-          </button>
-        </li>
-      ) : before > 0 ? (
-        <li className="more">{before === 1 ? "1 earlier step" : `${before} earlier steps`} not kept</li>
-      ) : null}
-      {list.slice(from).map((r, j) => {
-        const i = from + j;
-        if ("said" in r) return <Said key={r.said.id || `s${i}`} st={r.said} />;
-        const last = i === list.length - 1;
-        // A run of one shows as it is; so does one with an error in it, and one you opened.
-        if (r.tools.length === 1 || unfolded.has(i) || r.tools.some((st) => st.error)) return r.tools.map((st, k) => <StepLi key={st.id || `${i}.${k}`} st={st} going={going && last && k === r.tools.length - 1} thread={thread} />);
-        return (
-          <li key={`f${i}`} className="more subx-fold">
-            <button type="button" data-sub-fold={i} onClick={() => unfold(i)} title={r.tools.map((st) => st.title).join("\n")}>
-              <Icon name="down" />
-              {r.tools.length} steps
-            </button>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-function Said({ st }: { st: Step }) {
-  return (
-    <li className="said">
-      <span>{st.text}</span>
-      <time>{clock(st.at)}</time>
-    </li>
-  );
-}
-
-// The end of what a command or a monitor printed, read when it opens; Refresh reads it again.
-export function SubOutput({ t, x }: { t: Thread; x: Sub }) {
-  const g = x.going;
-  useEffect(() => {
-    if (g.out) readGoing(t.id, g.id);
-  }, [t.id, g.id, g.out]);
-  if (!g.out) return <p className="muted sub-note">The machine can't read what it prints.</p>;
-  return <GoingOut s={t} g={g} />;
+  return x.can.say === "direct" ? <SideBox r={x.thread} name={x.name} /> : null;
 }
 
 /* ---------- a thread of its own: its latest messages, its question, what it's on ---------- */
 
 const MSGS_SHOWN = 3;
 const MSGS_MOST = 200; // as many as q/thread gives at once
-// Its latest messages, read when its tab opens, and again when its row says it wrote or changed.
-function useSideRead(r: Thread, least: number): SideRead | undefined {
-  const n = usePanes((s) => Math.max(least, s.n[r.id] || 0));
-  const v = `${n}|${typeof r.messages === "number" ? r.messages : ""}|${r.updated || ""}|${!!r.busy}|${r.effective || ""}`;
-  useEffect(() => {
-    if (panes().side[r.id]?.v === v) return;
-    const put = (x: SideRead) => usePanes.setState((s) => ({ side: { ...s.side, [r.id]: x } }));
-    put({ ...panes().side[r.id], v });
-    query("/api/q/thread/:id", { id: r.id, n }).then((q) => {
-      const was = panes().side[r.id];
-      if (was?.v !== v) return;
-      put(q ? { v, rec: q.records[q.thread] as Thread, messages: q.messages.map((k) => q.records[k] as Message), earlier: q.earlier || 0, live: q.live || null } : { ...was, error: was?.messages ? null : "Couldn't read the messages." });
-    });
-  }, [r.id, v]);
-  return usePanes((s) => s.side[r.id]);
-}
-
 // Its conversation, as its own page has it: its messages, its questions answered in place, what it's on while it works,
-// what waits to go in, and Bring back. A guest's are what its parent's conversation has of it until they're read.
+// what waits to go in, its own background tasks, and Bring back. A guest's are what its parent's conversation has of it
+// until they're read.
 function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole: boolean; card: boolean }) {
   const r = x.thread;
-  const read = useSideRead(r, whole ? 100 : MSGS_SHOWN);
-  const all = usePanes((s) => whole || !!s.n[r.id]);
+  const asked = usePanes((st) => st.n[r.id] || 0);
+  const read = useSideRead(r, Math.max(whole ? 100 : MSGS_SHOWN, asked));
+  const all = whole || !!asked;
   const qs = useOpenQs(r.id);
   useReadInView(card ? null : r.id, !!r.unread);
   if (!read?.messages && !x.said?.length) return <p className="wk-note muted">{read?.error || "Reading the messages…"}</p>;
@@ -291,7 +187,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
           <WaitingElsewhere thread={s} />
         </InConvo>
       )}
-      {x.state === "running" && (
+      {x.state === "running" && !goingNow(r) && (
         <div className="cmt cmt-now" data-sub-now={x.id}>
           <Avatar agent={r.agent} size="av--sm" />
           <div className="live">
@@ -303,6 +199,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
       )}
       <WaitTray s={s} list={s.waiting} compact={card} />
       <QueueTray s={s} queue={own.filter((m) => m.queued)} compact={card} />
+      <BgTasks s={s} />
     </>
   );
 }
@@ -310,15 +207,9 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
 // A thread of its own's box: the one on its page, with its model, effort and mode under it, once its tab has read its
 // record (its row, which changes live, over it). A pick bumps its row, so the tab reads it again and the chips say so.
 function SideBox({ r, name }: { r: Thread; name: string }) {
-  const rec = usePanes((st) => st.side[r.id]?.rec);
+  const rec = useSides((st) => st.side[r.id]?.rec);
   if (!rec) return null;
-  const s = { ...rec, ...r } as Thread;
-  return (
-    <>
-      <ReplyBox s={s} name={name} />
-      <SwitchChips s={s} />
-    </>
-  );
+  return <ReplyBox s={{ ...rec, ...r } as Thread} name={name} />;
 }
 
 /* ---------- a person's: what they wrote, held for you, and what you wrote back ---------- */
@@ -546,6 +437,7 @@ function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: Pers
           />
           <button className="btn btn--dark reply-send" type="submit" aria-label={`Reply to ${name}`} title={`Reply to ${name}: everyone who sees this thread reads it, ${to || "the agent"} doesn't`} disabled={!text.trim() || sending}>
             <Icon name="arrowUp" />
+            <span className="q-lbl">Reply</span>
           </button>
         </div>
       </div>
@@ -563,63 +455,36 @@ function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: Pers
 
 /* ---------- the box ---------- */
 
-// To its parent, about it, as a message from you (which waits for a turn that's running to end): what the box under
-// a subagent, a command or a process writes, since those hear only from their parent.
+// To its parent, about it, as a message from you (which waits for a turn that's running to end): what the box on the page
+// of a subagent, a command or a process writes (SubPage), since those hear only from their parent.
 // A subagent still running is only reached through its parent, which passes what you wrote on to it (its machine tells
 // it which of its subagents are running and how to reach each), so it goes now rather than waiting for the parent's
 // turn, and for that subagent, to end. About anything else, it waits for the parent's turn as any message does.
 export function SubAsk({ t, x, note = false }: { t: Thread; x: Sub; note?: boolean }) {
   const what = SUB_KINDS[x.kind].toLowerCase();
   const live = x.kind === "subagent" && runs(x);
-  if (live) return <SubBox to={t} label={t.label} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder="Write to this subagent" note={note ? `Goes to ${threadName(t)} now, which passes it on to this subagent.` : null} />;
-  return <SubBox to={t} label={t.label} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${t.label} about this ${what}`} note={note ? `Goes to ${t.label}, quoting this ${what}.` : null} />;
+  if (live) return <SubBox to={t} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder="Write to this subagent" note={note ? `Goes to ${threadName(t)} now, which passes it on to this subagent.` : null} />;
+  return <SubBox to={t} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${t.label} about this ${what}`} note={note ? `Goes to ${t.label}, quoting this ${what}.` : null} />;
 }
 
 // `queue`: whether it waits for the thread's turn to end; by default, while it works.
-export function SubBox({ to, label, id, wrap = (said) => said, queue, placeholder, note = null }: { to: Thread; label: string; id?: string; wrap?: (said: string) => string; queue?: boolean; placeholder: string; note?: string | null }) {
-  const key = id || to.id;
-  const text = usePanes((s) => s.drafts[key]) || "";
-  const setText = (v: string) => usePanes.setState((s) => ({ drafts: { ...s.drafts, [key]: v } }));
-  const [sending, setSending] = useState(false);
-  const send = async () => {
-    const said = text.trim();
-    if (!said || sending) return;
-    setSending(true);
-    const r = await sayToThread(to.id, wrap(said), { queue: queue ?? queues(to), own: said });
-    setSending(false);
-    if (r.ok) setText("");
-  };
+function SubBox({ to, id, wrap, queue, placeholder, note = null }: { to: Thread; id: string; wrap: (said: string) => string; queue?: boolean; placeholder: string; note?: string | null }) {
+  const key = `about:${id}`;
+  const busy = useSending((x) => !!x[key]);
+  const send = (typed?: string) => void sendAbout(to, key, wrap, queue, typed);
   return (
     <form
       className="cmt-form sub-ask"
-      data-sub-ask={key}
+      data-sub-ask={id}
       onSubmit={(e) => {
         e.preventDefault();
-        void send();
+        send();
       }}
     >
-      <div className="cmt-in">
-        <YouAvatar />
-        <div className="text-box">
-          <textarea
-            rows={1}
-            value={text}
-            placeholder={placeholder}
-            aria-label={placeholder}
-            onChange={(e) => setText(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              // Enter sends, but on a phone or a tablet it's a new line, as Shift+Enter is.
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-          />
-          <button className="btn btn--dark reply-send" type="submit" aria-label={`Send to ${label}`} title={`Send to ${label}`} disabled={!text.trim() || sending}>
-            <Icon name="arrowUp" />
-          </button>
-        </div>
-      </div>
+      <SendBox draft={key} stageKey={key} placeholder={placeholder} label={placeholder} onSend={send}>
+        <SendButton to={to.label} off={busy} />
+      </SendBox>
+      <StagedChips draftKey={key} />
       {note && <p className="sub-ask-note muted">{note}</p>}
     </form>
   );

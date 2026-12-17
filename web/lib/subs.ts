@@ -2,8 +2,10 @@
 // from it (Send on the side, now New subthread), a thread it started (a Claude Desktop task), an agent you brought into
 // it by @-ing it (a guest, server/api/guests.ts), a subagent its agent handed work to (plugin/cli/workers.ts), a
 // command or a monitor it left running after its turn (`going`), and a process it set running on its own (`left`,
-// detached.ts). Each has a tab over its parent's conversation (tabsOf), wherever that shows, until it's over (settledAt):
-// then it's a line in the conversation, and a row in the side column. What it can do (`can`) is what its tab and its
+// detached.ts). They show in two ways, wherever its conversation does. One you can write to, a thread of its own, has a
+// tab over it (tabsOf) until it's archived. The rest are its agent's own background tasks (inBackground), which nothing
+// is said to: each is a row at the conversation's end while it runs (backgroundOf), and no tab. One that's over is a line
+// in the conversation (settledAt), and a row in the side column. What it can do (`can`) is what its tab, its row and its
 // page offer: open it, stop it, write to it, bring its reply back. And someone on another agentbook who wrote on it (a
 // person, server/api/people-comments.ts): their messages, held for you until you send one on to its agent, reply or take
 // it down, your replies, and once you send one on, that message and its agent's answer, all in their tab.
@@ -59,6 +61,10 @@ export interface Sub {
 
 export const SUB_KINDS: Record<SubKind, string> = { side: "Side thread", task: "Task", guest: "Guest", subagent: "Subagent", command: "Command", monitor: "Monitor", process: "Process", person: "Person" };
 export const runs = (x: Sub) => x.state === "starting" || x.state === "running" || x.state === "needs";
+// A background task of its agent's: a subagent, a command, a monitor or a process, not a thread to write to.
+export const inBackground = (x: Sub) => x.kind === "subagent" || x.kind === "command" || x.kind === "monitor" || x.kind === "process";
+// Those that run, as rows at the end of its conversation (BgTasks.tsx): the oldest first, so a new one goes under them.
+export const backgroundOf = (subs: Sub[]) => subs.filter((x) => inBackground(x) && runs(x)).sort((a, b) => a.started.localeCompare(b.started));
 
 const W_STATE: Record<string, SubState> = { running: "running", queued: "starting", done: "done", failed: "failed", "timed out": "failed", stopped: "stopped" };
 const G_KIND: Record<string, SubKind> = { shell: "command", monitor: "monitor", subagent: "subagent" };
@@ -266,9 +272,9 @@ function sideFrom(msgs: Message[], r: Thread): string | null {
 export const fullName = (x: Sub) => (x.title && x.title !== x.name ? `${x.name}: ${x.title}` : x.name);
 
 // Where a subthread that's over stays in its parent's conversation, as a line: when a subagent ended, or when a thread of
-// its own (a side thread, a task, a guest) was archived. It has a tab until then, and none once it's over, but while you
-// have it open. Null for one with a tab: one that runs or needs you, and every other that can still be written to.
-// Unarchived, it has its tab again.
+// its own (a side thread, a task, a guest) was archived. Until then a subagent is a row at the conversation's end, and a
+// thread of its own has a tab, which one that's archived has only while you have it open. Null for one that runs or needs
+// you, and for every other that can still be written to. Unarchived, it has its tab again.
 export function settledAt(x: Sub): string | null {
   if (runs(x)) return null;
   if (x.kind === "subagent") return x.ended || x.started;
@@ -290,14 +296,14 @@ export function inTabs(subs: Sub[]): Set<string> {
 export const talks = (x: Sub) => (!!x.thread && (x.kind === "guest" || x.kind === "side" || x.kind === "task")) || x.kind === "person";
 
 // The tabs over its parent's conversation: those that need you, then the rest, the newest to start first, so one
-// doesn't move as it writes. Not one that's over, but the one that's open (`at`), last; nor what you sent on the side
-// while it isn't a thread yet, which has a line under it in the conversation (SideMark).
+// doesn't move as it writes. Not its agent's background tasks; nor one that's over, but the one that's open (`at`), last;
+// nor what you sent on the side while it isn't a thread yet, which has a line under it in the conversation (SideMark).
 // `has`: which of them have one there (a feed card's: onCard).
 export function tabsOf(subs: Sub[], at?: string | null, has: (x: Sub) => boolean = () => true): Sub[] {
-  const on = subs.filter((x) => !settledAt(x) && !(x.kind === "side" && !x.thread && x.from) && has(x));
+  const on = subs.filter((x) => !inBackground(x) && !settledAt(x) && !(x.kind === "side" && !x.thread && x.from) && has(x));
   on.sort((a, b) => Number(b.state === "needs") - Number(a.state === "needs") || b.started.localeCompare(a.started));
   const open = at ? subAt(subs, at) : null;
-  return open && !on.includes(open) ? [...on, open] : on;
+  return open && !inBackground(open) && !on.includes(open) ? [...on, open] : on;
 }
 // The one a tab was opened on: by its address, or the thread a start has become since.
 export const subAt = (list: Sub[], id: string) => list.find((x) => x.id === id) || list.find((x) => !!x.thread?.launch && (x.thread.launch === id || `l:${x.thread.launch}` === id)) || null;
@@ -312,7 +318,7 @@ export function listOrder(list: Sub[]): Sub[] {
   return [...on, ...off];
 }
 
-// A subagent's steps as its tab shows them: what it said, each on its own, and the tool steps
+// A subagent's steps as its row or its line shows them, opened: what it said, each on its own, and the tool steps
 // between in runs, which fold. While it works, the step it's on is a run of its own at the end, so it shows.
 export type SaidRun = { said: Step } | { tools: Step[] };
 export function saidRuns(steps: Step[], going: boolean): SaidRun[] {

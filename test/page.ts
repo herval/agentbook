@@ -564,6 +564,88 @@ check(now?.status === 200 && !JSON.parse(now.body).queue, `Send now, from the se
 const side = await sendBy("side", "Try it on the side");
 check(side && JSON.parse(side.body).side === true, `Send on the side, from the menu, sends it on the side (${side ? `${side.status} ${side.body}` : "nothing sent"})`);
 
+/* ---------- who a reply goes to, and on which model ---------- */
+// The agent chip under the box lists who's in the conversation first, then the other agents. Picking someone there
+// writes to their thread; another agent, or another model, turns the button into New subthread.
+const IBIS = "ibis-0000-4000-8000-demo-ibis";
+const CHIPS = `${RF} + .cmt-opts`;
+const buttonSays = () => desktop.js<string>(`document.querySelector('${RF} button[type="submit"]')?.getAttribute('aria-label') || ''`);
+const chipSays = (chip: string) => desktop.js<string>(`document.querySelector('${CHIPS} [data-pk$=":${chip}"] .opt-v')?.textContent || ''`);
+const pickChip = async (chip: string, value: string) => {
+  const ok = (await desktop.click(`${CHIPS} [data-pk$=":${chip}"] button`)) && (await desktop.click(`.pk-menu [data-pk-value="${value}"]`));
+  await sleep(300);
+  return ok;
+};
+// What's posted as the button is clicked. `stub`: the page is told it went, and the server never hears of it.
+const sendPicked = async (text: string, to: string, stub = false): Promise<Post | undefined> => {
+  await desktop.js(`window.__posts.length = 0`);
+  if (stub) await desktop.js(`(() => { const f = window.fetch; window.fetch = (...a) => { if (!String(a[0]).endsWith('${to}')) return f(...a); window.__posts.push({ url: String(a[0]), body: a[1].body, status: 200 }); return Promise.resolve(new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })); }; })()`);
+  await desktop.type(QBOX, text);
+  await desktop.click(`${RF} button[type="submit"]`);
+  for (let i = 0; i < 30; i++) {
+    const sent = (await desktop.js<Post[]>(`window.__posts`)).find((p) => p.url.endsWith(to) && p.body.includes(text) && p.status);
+    if (sent) return sent;
+    await sleep(100);
+  }
+  return undefined;
+};
+await desktop.load(`${BASE}/#/threads/${QUAIL}`);
+await desktop.click(`${CHIPS} [data-pk$=":agent"] button`);
+const agentRows = await desktop.js<string[]>(`[...document.querySelectorAll('.pk-menu .pk-div, .pk-menu [data-pk-value]')].map((x) => x.dataset.pkValue || x.textContent)`);
+await desktop.click(`${CHIPS} [data-pk$=":agent"] button`);
+const newAt = agentRows.indexOf("New subthread");
+check(agentRows[0] === "In this thread" && agentRows[1] === `to:${QUAIL}` && agentRows.slice(1, newAt).includes(`to:${IBIS}`) && agentRows.slice(1, newAt).every((x) => x.startsWith("to:")) && agentRows.slice(newAt + 1).includes("new:codex") && agentRows.slice(newAt + 1).every((x) => x.startsWith("new:")), `the agent menu lists who's in the thread first, then the other agents (${agentRows.join(", ")})`);
+await pickChip("agent", `to:${IBIS}`);
+check((await buttonSays()) === "Send to ibis" && (await chipSays("agent")) === "ibis", `picking a subthread writes to that subthread (${await buttonSays()})`);
+const toIbis = await sendPicked("Only for ibis", `/api/sessions/${IBIS}/messages`);
+check(toIbis?.status === 200 && !JSON.parse(toIbis.body).side, "and what you send goes to its thread");
+await pickChip("agent", `to:${QUAIL}`);
+check((await buttonSays()) === "Enqueue", `picking the thread's own agent goes back to it (${await buttonSays()})`);
+const wasOn = await chipSays("model");
+await pickChip("model", "sonnet");
+const switchLink = await desktop.js<string>(`document.querySelector('${CHIPS} [data-switch-model]')?.textContent || ''`);
+check((await buttonSays()) === "New subthread" && (await chipSays("model")) === "Sonnet" && switchLink === "Switch quail to Sonnet", `picking another model turns the button into New subthread, with switching the thread a click away (${await buttonSays()}; ${switchLink})`);
+await pickChip("model", "opus");
+check((await buttonSays()) === "Enqueue" && (await chipSays("model")) === wasOn, "picking the thread's own model turns it back");
+await pickChip("model", "sonnet");
+const onSonnet = await sendPicked("Try this one on Sonnet", `/api/sessions/${QUAIL}/messages`);
+const sonnetBody = onSonnet ? JSON.parse(onSonnet.body) : {};
+check(onSonnet?.status === 200 && sonnetBody.side === true && sonnetBody.model === "sonnet", `and sends a side thread on that model (${onSonnet?.status} ${onSonnet?.body})`);
+for (let i = 0; i < 30 && (await buttonSays()) === "New subthread"; i++) await sleep(100);
+check((await buttonSays()) !== "New subthread" && (await chipSays("model")) === wasOn, "then the box writes to the thread again, on the model it runs on");
+await pickChip("agent", "new:codex");
+check((await buttonSays()) === "New subthread" && (await chipSays("agent")) === "Codex" && /GPT/i.test(await chipSays("model")), `picking another agent offers a subthread on its models (${await buttonSays()}; ${await chipSays("model")})`);
+await pickChip("effort", "high");
+const toCodex = await sendPicked("Codex, have a look", `/api/sessions/${QUAIL}/guests`, true);
+const codexBody = toCodex ? JSON.parse(toCodex.body) : {};
+check(codexBody.agent === "codex" && codexBody.effort === "high", `and brings it in with what you picked (${toCodex?.body})`);
+await iphone.load(`${BASE}/#/threads/${QUAIL}`);
+await iphone.click(`${CHIPS} [data-pk$=":model"] button`);
+await iphone.click(`.pk-menu [data-pk-value="sonnet"]`);
+await sleep(300);
+const phoneFits = await iphone.js<{ says: string; wide: number }>(`({ says: document.querySelector('${RF} button[type="submit"]')?.getAttribute('aria-label') || '', wide: document.documentElement.scrollWidth })`);
+check(phoneFits.says === "New subthread" && phoneFits.wide <= 390, `on a phone the button and the chips fit (${phoneFits.says}, ${phoneFits.wide}px)`);
+
+// The box is the same wherever a thread is written to: on its card on the feed, in the Inbox and in the Chat, with who
+// it goes to and what they run on under it.
+const boxIn = (within: string) => desktop.js<string>(`(() => { const f = document.querySelector('${within} form[data-comment]'); const chips = f?.nextElementSibling; return [...(chips?.matches('.cmt-opts') ? chips.querySelectorAll('[data-pk], .opt--static') : [])].map((x) => (x.dataset.pk || 'static').split(':').pop()).join(' ') + ' / ' + (f?.querySelector('[data-send-menu]') ? 'menu' : 'one'); })()`);
+const viewWas = await desktop.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+await desktop.load(`${BASE}/`);
+check((await boxIn(`[data-thread="${QUAIL}"]`)).startsWith("agent model effort"), `a card on the feed has the box with the agent and model chips (${await boxIn(`[data-thread="${QUAIL}"]`)})`);
+await pickChip("model", "sonnet");
+check((await buttonSays()) === "New subthread", `and another model there offers a subthread too (${await buttonSays()})`);
+await pickChip("model", "opus");
+check((await buttonSays()) === "Enqueue", "as the thread's own turns it back");
+await desktop.js(`localStorage.setItem('agentbook.feedView', 'chat')`);
+await desktop.load(`${BASE}/#/?open=${QUAIL}`);
+check(/^agent model effort.* \/ menu$/.test(await boxIn(".cm-reply")), `the Chat has the same box (${await boxIn(".cm-reply")})`);
+await desktop.js(`localStorage.setItem('agentbook.feedView', 'inbox')`);
+await desktop.load(`${BASE}/`);
+check((await boxIn(".inbox-card-dock")).startsWith("agent "), `and so does the Inbox (${await boxIn(".inbox-card-dock")})`);
+await desktop.js(`document.activeElement?.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }))`);
+check(await desktop.js<boolean>(`!!document.activeElement?.closest('.inbox-card-dock [data-draft]')`), "where R puts the cursor in it");
+await desktop.js(`localStorage.${viewWas === null ? "removeItem('agentbook.feedView')" : `setItem('agentbook.feedView', '${viewWas}')`}`);
+
 /* ---------- unified dark reply send button ---------- */
 // Idle side-capable thread (Codex) uses the dark split button with Send and Send on the side inside its menu
 // (no standalone side icon); idle non-side thread (OpenClaw) uses the dark circular send button with no menu.
@@ -575,6 +657,28 @@ await desktop.click(".cmt-form [data-send-menu]");
 await desktop.load(`${BASE}/#/threads/weekly-0000-4000-8000-demo-reel`);
 const idleNonSideOk = await desktop.js<boolean>(`!!document.querySelector('.cmt-form .reply-send.btn--dark') && !document.querySelector('.cmt-form [data-send-menu]') && !document.querySelector('.cmt-form .st-btn')`);
 check(idleNonSideOk, "idle non-side thread uses a dark send button with no split menu or side icon");
+// What the button says: words on a computer, in every box, and New subthread while ⌘⇧ (Ctrl+Shift off a Mac) is held.
+const faceSays = (t: typeof desktop) => t.js<string>(`(() => { const b = document.querySelector('.cmt-form .q-main, .cmt-form .reply-send'); const at = [...b.querySelectorAll('.q-face')].find((f) => getComputedStyle(f).opacity === '1') || b; return at.innerText.trim(); })()`);
+check((await faceSays(desktop)) === "Send", `a button with no menu says Send (${await faceSays(desktop)})`);
+await desktop.load(`${BASE}/#/threads/th-live`);
+check((await faceSays(desktop)) === "Send", `so does one with a menu (${await faceSays(desktop)})`);
+await desktop.click(".cmt-form .text-box [contenteditable]");
+const onMac = await desktop.js<boolean>(`/Mac/.test(navigator.platform)`);
+const nowKeyIs = onMac ? { key: "Meta", code: "MetaLeft", windowsVirtualKeyCode: 91, modifiers: 12 } : { key: "Control", code: "ControlLeft", windowsVirtualKeyCode: 17, modifiers: 10 };
+await desktop.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 8 });
+await desktop.cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", ...nowKeyIs });
+await sleep(500);
+const heldSays = await faceSays(desktop);
+const heldFits = await desktop.js<boolean>(`(() => { const b = document.querySelector('.cmt-form .q-main'), f = b.querySelector('.q-face--side'); return f.getBoundingClientRect().width <= b.getBoundingClientRect().width && f.scrollWidth <= f.clientWidth + 1; })()`);
+await desktop.cdp("Input.dispatchKeyEvent", { type: "keyUp", ...nowKeyIs, modifiers: 8 });
+await desktop.cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, modifiers: 0 });
+await sleep(300);
+check(heldSays === "New subthread" && heldFits && (await faceSays(desktop)) === "Send", `holding the keys for a subthread says so in full, and letting go says Send again (${heldSays}, fits: ${heldFits})`);
+await iphone.load(`${BASE}/#/threads/th-live`);
+check((await faceSays(iphone)) === "", `a phone keeps the arrow alone (${await faceSays(iphone)})`);
+await desktop.load(`${BASE}/`);
+const startSays = await desktop.js<string>(`document.querySelector('.compose--rail .compose-send')?.innerText.trim()`);
+check(startSays === "Start", `and the feed's composer says Start (${startSays})`);
 
 /* ---------- @ a name agents on two machines have ---------- */
 // This machine's Claude and the laptop's: @Claude in a thread neither is in brings in one of them, not both.

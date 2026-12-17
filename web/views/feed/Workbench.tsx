@@ -52,10 +52,10 @@ import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
 import { PrLines, prsOf, subPrsOf } from "../../components/thread/Results.tsx";
 import { ThreadSide, WhereRows } from "../../components/thread/Side.tsx";
+import { BgTasks } from "../../components/thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
 import { useSubs } from "../../components/thread/Subs.tsx";
 import { SubTabs, leaveTabs, useSubTabs } from "../../components/thread/SubTabs.tsx";
-import { SwitchChips } from "../../components/thread/Switch.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
@@ -806,6 +806,7 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
                   <QueueTray s={t} queue={queue} />
                 </div>
               )}
+              <BgTasks s={t} />
             </>
           )}
         </article>
@@ -815,10 +816,7 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
           {x ? (
             <SubFoot parent={t} x={x} />
           ) : (
-            <>
-              <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
-              <SwitchChips s={t} />
-            </>
+            <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
           )}
         </div>
       </div>

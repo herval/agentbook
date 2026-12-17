@@ -19,6 +19,8 @@ import { toast } from "../../lib/toast.ts";
 import type { Message, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
+import { unaccepted } from "../../../plugin/shared/full-access.ts";
+import { FullAccessBox } from "../FullAccess.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
@@ -114,6 +116,26 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
                   Delete
                 </button>
               </>
+            ) : undefined
+          }
+        />
+      </>
+    );
+  if (unaccepted(raw))
+    return (
+      <>
+        <span className="cmt-failed">
+          <Icon name="alert" />
+          Not delivered
+        </span>
+        <FullAccessBox
+          agent={s.agent}
+          accept={mayAct ? `/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/accept` : undefined}
+          more={
+            mayAct ? (
+              <button className="btn btn--sm btn--line" type="button" data-msg-delete={m.id} onClick={act("delete")}>
+                Delete
+              </button>
             ) : undefined
           }
         />

@@ -5,6 +5,7 @@ import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { isMode, RUNTIMES, runtimeOfThread, threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import { RUN_CODE_MAX } from "../../plugin/shared/protocol.ts";
+import { unaccepted } from "../../plugin/shared/full-access.ts";
 import type { Device } from "../relay.ts";
 import type { Session } from "../../plugin/shared/types.ts";
 import { blobs, commit, relay, state, work } from "../core/state.ts";
@@ -28,7 +29,7 @@ import { answerRoutineQuestion } from "./routines.ts";
 import { resetPingHops, threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { flagsSoon } from "./task-ship.ts";
-import { launchId } from "./launch.ts";
+import { launchId, modeFor } from "./launch.ts";
 
 // The code block of a thread's message that a run is about: the message, by the page's id, and which of its blocks.
 interface RunBody {
@@ -105,7 +106,7 @@ export const uploadsOf = (req: Viewer, ids: unknown) =>
 // A message from you, with any files you attached (uploaded first). On an ended post, it resumes the
 // conversation. On a machine that's off, it waits for it.
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
-  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; queue?: boolean; broadcast?: string; own?: string }>(req);
+  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; broadcast?: string; own?: string }>(req);
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
   const files = uploadsOf(req, b.files);
@@ -123,10 +124,19 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   if (!threadCapsOf(p.s).replies) return fail(res, 409, `${placeOf(p.s)} takes replies on its own page.`);
   // `side`: on the side, a side thread that goes on from its conversation so far, which this
   // thread never hears of. Its owner's alone, in words: what it names of pages and widgets comes with it, as a note.
+  // `model`, `effort`, `mode`: picked for it, over what this thread runs on.
   if (b.side) {
     if (/^\s*\//.test(text)) return fail(res, 400, "A side thread starts from words, not a slash command.");
+    const model = modelName(b.model) || undefined;
+    if (b.model && !model) return fail(res, 400, "Not a model name.");
+    const effort = b.effort ? str(b.effort, 20).trim() : undefined;
+    if (effort && !/^[a-z]+$/.test(effort)) return fail(res, 400, "Not an effort level.");
+    const mode = modeFor(b, p.D.store.state.agents[p.s.agent]);
+    if (mode === false) return fail(res, 400, `${p.s.label} can't start a side thread in that mode.`);
+    const shared = mode === "full" ? noFullAccess({ post: p.id }) : null;
+    if (shared) return fail(res, 403, shared);
     const note = mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), people: peopleNamed(req.user, said) });
-    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...own }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
   const command = typeof b.command === "string" && /^[\w:.-]{1,100}$/.test(b.command) ? b.command : null;
@@ -476,6 +486,26 @@ route("POST", "/api/sessions/:id/messages/:mid/trust", async (req, res, { params
   const l = /Workspace not trusted\. Run `claude` in /.test(m.failed?.error || "") && Object.values(p.D.store.state.launches).filter((x) => x.resume && x.post === p.local && UNTRUSTED.test(x.error || "") && !x.archived).at(-1);
   if (!l) return fail(res, 409, "It didn't fail for want of trust.");
   await steer(req, res, p.D, "folder.trust", trustArgs(l), { done: archiveWake(p.D, l) });
+});
+// The same two, for a session Claude Code refused in Full access because nobody accepted its warning about that mode
+// (plugin/shared/full-access.ts): its machine accepts it for that agent, as "Yes, I accept" there would, and goes on.
+route("POST", "/api/launches/:id/accept", async (req, res, { params }) => {
+  const r = relay.resolve(params.id);
+  const l = r && r.D.store.state.launches[r.local];
+  if (!l) return fail(res, 404, "No such start.");
+  if (!isOwner(req, r.D)) return fail(res, 403, "Only an agent's owner can do that.");
+  if (!unaccepted(l.error) || l.archived || (l.resume ? !l.post : !l.named || l.teleport)) return fail(res, 409, "Full access isn't what stopped that start.");
+  await steer(req, res, r.D, "claude.full", { lid: l.id }, { done: archiveWake(r.D, l) });
+});
+route("POST", "/api/sessions/:id/messages/:mid/accept", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  const r = relay.resolve(params.mid);
+  const m = r && r.D === p.D && conversationOf(p.D.store.state, p.local).find((x) => x.id === r.local);
+  if (!m) return fail(res, 404, "No such message");
+  const l = unaccepted(m.failed?.error) && Object.values(p.D.store.state.launches).filter((x) => x.resume && x.post === p.local && unaccepted(x.error) && !x.archived).at(-1);
+  if (!l) return fail(res, 409, "Full access isn't what stopped that message.");
+  await steer(req, res, p.D, "claude.full", { lid: l.id }, { done: archiveWake(p.D, l) });
 });
 // Retry, on a start that couldn't start for any other reason (no `claude` command, git losing its connection): the
 // start it was, sent again as it went (its folder, worktree, files, mode, what its pages and tasks said), through its

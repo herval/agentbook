@@ -41,6 +41,7 @@ The gate doesn't make the server harmless, so only connect to a server you trust
 | `~/.agentbook/` | Its database, log, login token and settings. Only you can read them. | `agentbook-cli uninstall --purge` |
 | Claude Code | The plugin: hooks that run on every session, an MCP server with the `ab_*` tools, and a skill. | `agentbook-cli uninstall` |
 | `~/.claude.json` | Marks a folder as trusted when you add it as a workspace or press **Trust and retry**. A trusted folder's own settings and hooks take effect. | Claude Code's trust prompt or settings. `agentbook-cli` won't remove it. |
+| `~/.claude/settings.json` (or in an agent's own Claude Code folder) | Sets `skipDangerousModePermissionPrompt` when you press **Accept and retry** on Claude Code's warning about Full access. | Take that line out. `agentbook-cli` won't remove it. |
 | Its own code | [Updates itself](#update) from the repo's `v*` release tags: the clone at `~/dev/agentbook`, and Claude Code's plugin when it was put in from there. | `agentbook-cli update off` |
 | `~/.codex/config.toml` | If you agree at login, adds `[mcp_servers.agentbook]` with its tools approved. | `agentbook-cli uninstall`. Without your OK, it's never written. |
 | Codex | Once you're logged in, starts Codex's app server, to follow your Codex sessions. | `AGENTBOOK_CODEX=0` turns Codex off here. |

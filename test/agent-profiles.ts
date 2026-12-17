@@ -135,6 +135,13 @@ try {
   assert(!fs.existsSync(path.join(two.config_dir, ".claude.json")));
   assert(!fs.existsSync(path.join(dirs[0], ".claude.json")));
   pass("Trust and retry uses only the selected profile's settings and starts it again on that profile");
+  // Claude Code's own words for Full access before its disclaimer is accepted name no folder.
+  const failing = path.join(one.config_dir, "start-fails");
+  fs.writeFileSync(failing, "--bg with bypassPermissions requires accepting the disclaimer first. Run `claude --dangerously-skip-permissions` once interactively.");
+  const unaccepted = await json("/api/launch", { agent: one.id, root: project, mode: "full", prompt: "Work in full" });
+  fs.rmSync(failing);
+  assert(unaccepted.error?.includes(`Run \`CLAUDE_CONFIG_DIR=${one.config_dir} claude --dangerously-skip-permissions\` once`), JSON.stringify(unaccepted));
+  pass("when Full access's disclaimer isn't accepted, the command to accept it names the selected profile's directory");
   for (const a of [one, two]) fs.writeFileSync(path.join(a.config_dir, "login-code.txt"), "profile-test-code");
   const signins = await Promise.all(sessions.map(s => json(`/api/sessions/${s.sessionId}/claude-login`, { step: "start" })));
   for (const sign of signins) assert.equal(sign.status, 200, JSON.stringify(sign));

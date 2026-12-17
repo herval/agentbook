@@ -17,7 +17,8 @@ import { Loading } from "../../components/Loading.tsx";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { Since } from "../../components/Time.tsx";
 import { WorkerSteps, useWorkerSteps } from "../../components/thread/Live.tsx";
-import { SubAsk, SubOutput } from "../../components/thread/SubPane.tsx";
+import { SubOutput } from "../../components/thread/BgTasks.tsx";
+import { SubAsk } from "../../components/thread/SubPane.tsx";
 import { KIND_ICON, SubStop, SubsCard, useSubs } from "../../components/thread/Subs.tsx";
 
 export function SubPage() {
@@ -49,7 +50,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
       <span className="sep">/</span>
       <a href={threadHref(t.id)}>{t.label}</a>
       <span className="sep">/</span>
-      <span>Subthreads</span>
+      <span>Background tasks</span>
     </p>
   );
   if (!x)
@@ -59,7 +60,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
           {crumbs}
           <article className="card post post--full" style={hueVars(t.agent)}>
             <p className="muted" data-sub-gone>
-              This subthread isn't here anymore: its machine keeps those that ended for a day. <a href={threadHref(t.id)}>Back to {t.label}</a>
+              This background task is gone: ended ones are kept for a day. <a href={threadHref(t.id)}>Back to {t.label}</a>
             </p>
           </article>
         </main>

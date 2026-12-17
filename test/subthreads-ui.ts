@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// Subthreads as tabs over their thread's conversation, in a real browser, on the demo (test/demo.ts): the thread's own,
-// then each that's going, one open at a time with its messages, steps and box in place of the others'. egret's running
-// subagent has one, with Stop, what it said and the tool steps between folded, and a box; one that ended is a line where
-// it ended, which opens it in a tab until you leave it, as its row in the side column does. quail's side thread ibis and
+// Subthreads and background tasks, in a real browser, on the demo (test/demo.ts). A subthread is a tab over its thread's
+// conversation: the thread's own, then each that's going, one open at a time with its messages and box in place of the
+// others'. A background task has no tab and no box: egret's running subagent is a row at the end of egret's conversation,
+// with Stop, which opens in place to what it said with the tool steps between folded, as a command's does to what it
+// printed; one that ended is a line where it ended, which opens the same way. quail's side thread ibis and
 // egret's guest piper are threads of their own: what you sent on the side, what you wrote to the guest and its replies
 // are in their tabs, not among the thread's own, with the reply box their own pages have. An unread reply or a question
 // marks a tab, and one that asks you something is open when you get to the page. Archived, one is a line where that was,
-// until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
+// which opens it in a greyed tab, until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
 // in a page's threads column. One you send on the side while the page is open has a line that says how its start goes,
 // then its tab, with nothing reloaded.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
@@ -143,6 +144,9 @@ const pane = (id: string) => `[data-sub-pane="${id}"]`;
 // The buttons under the tabs at `root`, the open one's, by their words; and whether something there is under the tabs.
 const acts = (root = "") => js<string>(`[...document.querySelectorAll('${root} .post-acts > button, ${root} .post-acts > a')].map((b) => b.innerText.trim()).join()`);
 const below = (selector: string, root = "") => js<boolean>(`(() => { const el = document.querySelector('${root} ${selector}'); const t = document.querySelector('${root} [data-sub-tabs]'); return !!el && !!t && !!(t.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING); })()`);
+// The background tasks at the end of a conversation, at `root`, by their addresses; and one's row, its toggle, what's under it.
+const tasks = (root = "") => js<string>(`[...document.querySelectorAll('${root} [data-bg-task]')].map((t) => t.dataset.bgTask).join(',')`);
+const task = (id: string) => `[data-bg-task="${id}"]`;
 const dot = (id: string, what: string) => js<boolean>(`!!document.querySelector('[data-sub-tab="${id}"] ${what}')`);
 const has = (selector: string, words: string) => js<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((m) => m.innerText.includes(${JSON.stringify(words)}))`);
 const enter = async () => {
@@ -175,47 +179,47 @@ const shot = async (file: string | undefined, phone = false) => {
 await cdp("Page.navigate", { url: `${BASE}/test-sign-in?as=demo` });
 await sleep(1500);
 
-/* ---------- egret: its subagents ---------- */
+/* ---------- egret: its background tasks ---------- */
 
 const EGRET = "egret-0000-4000-8000-demo-egret";
-check(await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 2`), "egret has a tab, and the subagent that runs has one");
-check((await tabs()) === "own,w:ea1" && (await on()) === "own", `its own is first, and open (${await tabs()})`);
-check(await dot("w:ea1", ".pulse"), "the subagent's tab shows it works");
+const EA1 = task("w:ea1");
+check(await load(`/threads/${EGRET}`, `!!document.querySelector('${EA1}')`), "egret's running subagent is a row in its conversation");
+check((await tabs()) === "" && (await tasks()) === "w:ea1", `with no tab for it, so no tabs at all, nor a row for one that ended (${await tabs()}; ${await tasks()})`);
+check(await js(`!!document.querySelector('${EA1} .pulse') && /Find N\\+1 queries in core-api[\\s\\S]*Benchmark the orders endpoint[\\s\\S]*step 7/.test(document.querySelector('${EA1}').innerText)`), `it shows it works, what it's on and how far it is (${await text(EA1)})`);
+// At the end, whatever egret says after it started.
+const last = () => js<boolean>(`(() => { const t = document.querySelector('[data-bg]'); const m = [...document.querySelectorAll('#convo > *')].at(-1); const b = document.querySelector('form[data-comment]'); return !!t && !!(m.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(t.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()`);
 // The two that ended are a line each where they did, over what egret says after.
 await api("/api/procs/demo-egret/messages", { from: "agent", text: "The browser profile failed on an API error." });
 check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('The browser profile failed'))`), "egret says something after two of them ended");
 check((await rows()) === "w:ea3 | w:ea2 | The browser profile", `those that ended are lines where they ended, and what egret said is the last thing in its conversation (${await rows()})`);
+check(await last(), "the one that runs is under that, over the box");
 check((await text('[data-sub-line="w:ea3"]')).includes("failed: Profile the orders page in a browser · API Error: overloaded") && (await text('[data-sub-line="w:ea2"]')).includes("Subagent finished: "), "a line says how each ended, and why one failed");
 const boxOf = (id: string) => js<string>(`document.querySelector('form[data-comment="${id}"] ab-box') ? 'box' : ''`);
-check((await boxOf(EGRET)) === "box", "egret's box is under its own tab");
+check((await boxOf(EGRET)) === "box" && (await js(`document.querySelectorAll('.post--full form').length === 1`)), "the one box is egret's");
 const ABOUT = "Three subagents audit core-api";
-check((await below(".post-text", ".post--full")) && (await below(".post-acts", ".post--full")) && !(await below(".post-title", ".post--full")) && (await has(".post--full .post-text", ABOUT)), "so are what it's about and its buttons, with its title over the tabs");
-check((await acts(".post--full")) === "Pin,Hide,Archive", `Pin, Hide and Archive (${await acts(".post--full")})`);
 
-await pick("w:ea1");
-check((await on()) === "w:ea1" && (await js(`!document.querySelector('#convo')`)) && (await boxOf(EGRET)) === "", "a click on the subagent's tab shows it in place of egret's conversation and box");
-const EA1 = pane("w:ea1");
-check(await until(`!!document.querySelector('${EA1} li.said')`), "with its steps");
+const before = await js<string>(`location.hash`);
+await click(`${EA1} [data-bg-toggle]`);
+check((await until(`!!document.querySelector('${EA1} li.said')`)) && (await js(`!!document.querySelector('#convo')`)) && (await boxOf(EGRET)) === "box", "a click on the row opens it to its steps, in egret's conversation, with egret's box still the one under it");
 check((await text(`${EA1} li.said`)).includes("50 orders, 51 queries"), "what it said shows on its own");
 check(await js(`[...document.querySelectorAll('${EA1} [data-sub-fold]')].map((b) => b.innerText.trim()).join('|') === '3 steps|3 steps'`), "the tool steps between what it said fold, three and three");
 check(await js(`!!document.querySelector('${EA1} li.run')?.innerText.includes('Benchmark the orders endpoint')`), "the step it's on shows, out of its run");
 await click(`${EA1} [data-sub-fold]`);
 check((await text(`${EA1} .subx-steps`)).includes("Read list.ts core-api/src/orders"), "a folded run opens on a click, each file by name, its folder after it");
-check(await js(`!!document.querySelector('${EA1} [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-ask] textarea')?.placeholder === 'Write to this subagent'`), "it has Stop, and a box that writes to it, while it runs");
-check((await acts(".post--full")) === "Watch,Stop" && !(await has(".post--full .post-text", ABOUT)), `a subagent's only buttons are Watch and Stop, and what egret is about isn't over it (${await acts(".post--full")})`);
-await pick("");
-check((await on()) === "own" && (await js(`!!document.querySelector('#convo')`)) && (await boxOf(EGRET)) === "box", "egret's own tab goes back to its conversation and box");
+check(await js(`!!document.querySelector('${EA1} [data-sub-stop="w:ea1"]') && !document.querySelector('[data-sub-ask]') && document.querySelectorAll('.post--full form').length === 1`), "it has Stop, and no box");
+await click(`${EA1} [data-bg-toggle]`);
+check(await js(`!document.querySelector('${EA1} li')`), "another click folds it");
 
-const before = await js<string>(`location.hash`);
+const ended = (id: string) => `[data-sub-open="${id}"]`;
 await click('[data-sub-line="w:ea2"]');
-check((await on()) === "w:ea2" && (await tabs()) === "own,w:ea1,w:ea2", "the line of one that ended opens it in a tab, the last");
-check((await until(`(document.querySelector('${pane("w:ea2")} li.said')?.innerText || '').includes('Every query the orders page makes uses an index')`)) && (await js<string>(`location.hash`)) === before, "with what it said, on egret's page");
+check((await until(`(document.querySelector('${ended("w:ea2")} li.said')?.innerText || '').includes('Every query the orders page makes uses an index')`)) && (await tabs()) === "" && (await js<string>(`location.hash`)) === before, "the line of one that ended opens under itself to what it said, with no tab, on egret's page");
 await click('[data-subs-card] [data-sub="w:ea3"] a.sr-btn');
-check((await on()) === "w:ea3" && (await tabs()) === "own,w:ea1,w:ea3" && (await js<string>(`location.hash`)) === before, "its row in the side column opens the other in its place, not its page");
-check((await text(pane("w:ea3"))).includes("Executable doesn't exist") && (await text(`${pane("w:ea3")} .spane-res`)).includes("API Error: overloaded"), "a step that failed shows, unfolded, and why it ended");
-await pick("");
-check((await tabs()) === "own,w:ea1", "and its tab goes once you leave it");
-check((await js<string>(`[...document.querySelectorAll('[data-subs-card] [data-sub]')].map((x) => x.dataset.sub).join()`)) === "w:ea2,w:ea3" && (await text("[data-subs-card]")).startsWith("Ended subthreads"), "the side column has those that ended, not the one with a tab");
+check((await until(`!!document.querySelector('${ended("w:ea3")}')`)) && (await js<string>(`location.hash`)) === before, "its row in the side column opens the other's line, not its page");
+check((await until(`document.querySelector('${ended("w:ea3")}').innerText.includes("Executable doesn't exist")`)) && (await text(`${ended("w:ea3")} .bgt-res`)).includes("API Error: overloaded"), "a step that failed shows, unfolded, and why it ended");
+await click('[data-sub-line="w:ea3"]');
+await click('[data-sub-line="w:ea2"]');
+check(await js(`!document.querySelector('[data-sub-open]')`), "a click on each folds it");
+check((await js<string>(`[...document.querySelectorAll('[data-subs-card] [data-sub]')].map((x) => x.dataset.sub).join()`)) === "w:ea2,w:ea3" && (await text("[data-subs-card]")).startsWith("Ended background tasks"), "the side column has those that ended, not the one that runs");
 
 /* ---------- quail: a side thread ---------- */
 
@@ -286,14 +290,17 @@ await pick("");
 check(!(await has("#convo [data-msg]", "orders index migration")), "what you wrote to it isn't among egret's own messages");
 await api("/api/procs/demo-egret/messages", { from: "agent", text: "The ledger audit is still going.", at: at(30) });
 check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('The ledger audit is still going'))`), "egret says something after");
-check((await rows()) === "w:ea3 | w:ea2 | The browser profile | The ledger audit is", `which is the last thing in its conversation, with two more going (${await rows()})`);
-check((await tabs()) === `own,${PIPER},w:ea1`, `the newest to start is first of the tabs (${await tabs()})`);
+check((await rows()) === "w:ea3 | w:ea2 | The browser profile | The ledger audit is" && (await last()), `which is the last thing in its conversation, with the one that runs under it (${await rows()})`);
+check((await tabs()) === `own,${PIPER}` && (await tasks()) === "w:ea1", `piper has the one tab beside egret's own (${await tabs()})`);
+check((await below(".post-text", ".post--full")) && (await below(".post-acts", ".post--full")) && !(await below(".post-title", ".post--full")) && (await has(".post--full .post-text", ABOUT)), "under egret's own are what it's about and its buttons, with its title over the tabs");
+check((await acts(".post--full")) === "Pin,Hide,Archive", `Pin, Hide and Archive (${await acts(".post--full")})`);
 await api("/api/procs/demo-piper/messages", { from: "agent", text: "It builds the index without CONCURRENTLY, so it locks writes. Split it out.", at: at(5) });
 await api("/api/procs/demo-piper/status", { state: "idle", turn: "end" });
 check(await until(`!!document.querySelector('[data-sub-tab="${PIPER}"] .is-new')`), "piper's reply marks its tab unread");
-check(!(await has("#convo [data-msg]", "without CONCURRENTLY")) && (await on()) === "own" && (await tabs()) === `own,${PIPER},w:ea1`, "and nothing else changes: not egret's messages, nor what's open, nor the order");
+check(!(await has("#convo [data-msg]", "without CONCURRENTLY")) && (await on()) === "own" && (await tabs()) === `own,${PIPER}`, "and nothing else changes: not egret's messages, nor what's open, nor the order");
 await pick(PIPER);
 check(await until(`[...document.querySelectorAll('${pane(PIPER)} [data-msg]')].some((m) => m.innerText.includes('without CONCURRENTLY'))`), "the reply is in its tab");
+check((await tasks()) === "", "egret's subagent isn't: it's at the end of egret's own");
 check((await until(`!document.querySelector('[data-sub-tab="${PIPER}"] .is-new')`)) && (await until(`fetch('/api/q/thread/${PIPER}?n=1').then((r) => r.json()).then((q) => !q.records[q.thread].unread)`)), "which reads it");
 const gbox = `form[data-comment="${PIPER}"] ab-box`;
 check(await until(`(document.querySelector(${JSON.stringify(gbox)})?.dataset.ph || "").startsWith("Reply to piper")`), "its box says it writes to piper");
@@ -308,19 +315,21 @@ await pick("");
 const ask = await api("/api/procs/demo-piper/questions", { title: "Build the index tonight, or in Sunday's window?", options: ["Tonight", "Sunday"] });
 check(await until(`!!document.querySelector('[data-sub-tab="${PIPER}"] .is-needs')`), "a question of its marks its tab");
 check((await on()) === "own" && !(await has("#convo", "Build the index tonight")), "but doesn't open it while you read egret's, nor show there");
-check((await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 3`)) && (await on()) === PIPER && (await until(`!!document.querySelector('${pane(PIPER)} [data-ask="${ask.id}"]')`)), "opened again, egret opens on piper, with the question");
+check((await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 2`)) && (await on()) === PIPER && (await until(`!!document.querySelector('${pane(PIPER)} [data-ask="${ask.id}"]')`)), "opened again, egret opens on piper, with the question");
 await pick("");
 check((await load(`/threads/${EGRET}?ask=${ask.id}`, `!!document.querySelector('[data-ask="${ask.id}"]')`)) && (await on()) === PIPER, "a link to the question opens its tab");
 check((await load(`/threads/${EGRET}?changes=1`, `!!document.querySelector('[data-sub-tab]')`)) && (await on()) === "own", "a link to what a turn of egret's changed opens egret's own, where its Changes are");
 await js(`fetch('/api/questions/${ask.id}/answer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value: 'Sunday' }) })`);
 check(await until(`!document.querySelector('[data-sub-tab="${PIPER}"] .is-needs')`), "answered, the mark goes");
 
-// On a phone: the same tabs on one line, which scrolls sideways and brings the open one into it; the page doesn't.
+// On a phone: the same tabs on one line, which scrolls sideways where they don't fit; the page doesn't. A task's name is
+// on a line of its row, how long it's run under that.
 await cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
-check(await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 3`), "egret's page on a phone");
-check(await js(`(() => { const el = document.querySelector('[data-sub-tabs]'); return el.scrollWidth > el.clientWidth && document.documentElement.scrollWidth === 390 && new Set([...el.children].map((t) => t.getBoundingClientRect().top)).size === 1; })()`), "its tabs are one line that scrolls, and the page doesn't");
-await js(`document.querySelector('[data-sub-tab="w:ea1"]').click()`);
-check((await until(`!!document.querySelector('${EA1} li.said')`)) && (await js(`(() => { const r = document.querySelector('[data-sub-tab="w:ea1"]').getBoundingClientRect(); const s = document.querySelector('[data-sub-tabs]').getBoundingClientRect(); return r.right <= s.right + 1 && document.documentElement.scrollWidth === 390; })()`)), "the last one opens, whole in the line, and fits the screen");
+check(await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 2 && !!document.querySelector('${EA1}')`), "egret's page on a phone");
+check(await js(`(() => { const el = document.querySelector('[data-sub-tabs]'); return getComputedStyle(el).overflowX === 'auto' && document.documentElement.scrollWidth === 390 && new Set([...el.children].map((t) => t.getBoundingClientRect().top)).size === 1; })()`), "its tabs are one line, and the page doesn't scroll sideways");
+check(await js(`(() => { const b = document.querySelector('${EA1} b'); const m = document.querySelector('${EA1} .sr-m').getBoundingClientRect(); const r = b.getBoundingClientRect(); return b.scrollWidth <= b.clientWidth && m.top >= r.bottom - 2 && m.left >= r.left - 1; })()`), "its subagent's name is whole, with how long it's run under it");
+await js(`document.querySelector('${EA1} [data-bg-toggle]').click()`);
+check((await until(`!!document.querySelector('${EA1} li.said')`)) && (await js(`document.documentElement.scrollWidth === 390`)), "its steps open there, and fit the screen");
 check(await js(`(async () => { window.scrollTo(0, 99999); await new Promise((r) => setTimeout(r, 300)); const top = document.querySelector('[data-sub-tabs]').getBoundingClientRect().top; return scrollY > 0 ? top >= 59 : true; })()`), "they stay under the top bar as the page scrolls");
 await shot(process.env.SHOT_PHONE, true);
 await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -336,7 +345,8 @@ for (let i = 0; i < 20 && !(await js(`!!document.querySelector('${ecard}')`)); i
   await sleep(400);
 }
 check(await until(`!!document.querySelector('${ecard} [data-sub-tab="${PIPER}"]')`), "on the feed, egret's card has piper's tab");
-check((await tabs(ecard)) === `own,${PIPER},w:ea1` && (await on(ecard)) === "own", `and its own, open, and the subagent's (${await tabs(ecard)})`);
+check((await tabs(ecard)) === `own,${PIPER}` && (await on(ecard)) === "own", `and its own, open (${await tabs(ecard)})`);
+check((await tasks(ecard)) === "w:ea1" && (await js(`(() => { const t = document.querySelector('${ecard} [data-bg]'); const m = [...document.querySelectorAll('${ecard} .comments [data-msg]')].at(-1); return !!(m.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(t.compareDocumentPosition(document.querySelector('${ecard} form[data-comment]')) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)), "with its subagent a row between its last message and its box");
 check(await js(`[...document.querySelectorAll('${ecard} .comments [data-msg]')].every((m) => !/CONCURRENTLY|orders index migration/.test(m.innerText))`), "with none of piper's messages among its own");
 await pick(PIPER, ecard);
 check((await until(`[...document.querySelectorAll('${ecard} ${pane(PIPER)} [data-msg]')].some((m) => m.innerText.includes('Split it into its own migration'))`)) && (await until(`!!document.querySelector('${ecard} ${gbox}')`)) && (await js(`document.querySelectorAll('${ecard} form[data-comment]').length === 1`)), "a click shows piper's messages and box in the card, in place of egret's");
@@ -353,13 +363,14 @@ for (let i = 0; i < 20 && !(await js(`!!document.querySelector('${ecard}')`)); i
   await js(`window.scrollTo(0, document.documentElement.scrollHeight)`);
   await sleep(400);
 }
-check(await until(`[...document.querySelectorAll('${ecard} [data-sub-tab]')].map((t) => t.dataset.subTab || 'own').join() === 'own,w:ea1'`), `once egret has said more, the card keeps the tab of the one that runs, not of one you've read (${await tabs(ecard)})`);
+check(await until(`!!document.querySelector('${ecard} ${EA1}') && !document.querySelector('${ecard} [data-sub-tab]')`), `once egret has said more, the card keeps the row of the one that runs, and no tab of one you've read (${await tabs(ecard)})`);
 
 /* ---------- in the Workbench, and in a page's threads column ---------- */
 
 await js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
 const WB = ".wb-mid";
-check(await load(`/?open=${EGRET}`, `document.querySelectorAll('${WB} [data-sub-tab]').length === 3`), "in the Workbench, egret has its tabs");
+check(await load(`/?open=${EGRET}`, `document.querySelectorAll('${WB} [data-sub-tab]').length === 2`), "in the Workbench, egret has its tabs");
+check((await tasks(`${WB} .wb-chat`)) === "w:ea1" && (await js(`(() => { const t = document.querySelector('${WB} [data-bg]').getBoundingClientRect(); const c = document.querySelector('${WB} .wb-chat').getBoundingClientRect(); return t.bottom <= c.bottom && t.top >= c.top; })()`)), "and its subagent at the end of the messages, in view");
 await pick(PIPER, WB);
 check((await until(`!!document.querySelector('${WB} .wb-chat ${pane(PIPER)} [data-msg]')`)) && (await until(`!!document.querySelector('${WB} .wb-reply ${gbox}')`)), "piper's shows its conversation, and its box is the one at the bottom");
 check(await js(`document.querySelector('${WB} [data-sub-tabs]').getBoundingClientRect().bottom <= document.querySelector('${WB} .wb-chat').getBoundingClientRect().top + 1`), "with the tabs over what scrolls");
@@ -375,26 +386,58 @@ check((await until(`[...document.querySelectorAll('${BAR} ${pane(IBIS)} [data-ms
 check(await js(`fetch('/api/pages/reliability-platform/threads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ post: '${EGRET}' }) }).then((r) => r.ok)`), "egret goes on the page");
 check(await load(`/pages/reliability-platform/threads/${EGRET}`, `!!document.querySelector('${BAR} [data-sub-tab="${PIPER}"]')`), "there, egret has piper's tab");
 check(await js(`[...document.querySelectorAll('${BAR} [data-msg]')].every((m) => !/CONCURRENTLY|orders index migration|Split it into its own migration/.test(m.innerText))`), "and none of piper's messages among egret's");
+check((await tasks(BAR)) === "w:ea1", "with its subagent at their end");
+await pick(PIPER, BAR);
+await pick("", BAR);
+check(await until(`(() => { const t = document.querySelector('${BAR} [data-bg]').getBoundingClientRect(); const c = document.querySelector('${BAR} [data-bar-body]').getBoundingClientRect(); return t.bottom <= c.bottom + 1 && t.top >= c.top; })()`), "in view as egret's own tab opens again");
 await shot(process.env.SHOT_BAR);
 
 /* ---------- a subagent that ends while you're on its thread ---------- */
 
-// With its tab open, it stays, with what you're writing in its box. Once you leave it, it's a line where it ended, and
-// what egret says after goes below that.
-const abox = '[data-sub-ask="w:ea1"] textarea';
-check(await load(`/threads/${EGRET}`, `!!document.querySelector('[data-sub-tab="w:ea1"]')`), "egret's page, with one subagent running");
-await pick("w:ea1");
-await click(abox);
-await cdp("Input.insertText", { text: "Check the invoices too" });
+// Open, it stays open: as a line where it ended now, with its steps under it, and no row at the end. What egret says
+// after goes below that.
+check(await load(`/threads/${EGRET}`, `!!document.querySelector('${EA1}')`), "egret's page, with one subagent running");
+await click(`${EA1} [data-bg-toggle]`);
+check(await until(`!!document.querySelector('${EA1} li.said')`), "its row open");
 fs.appendFileSync(path.join(HOME, "egret.jsonl"), `${JSON.stringify({ type: "user", timestamp: at(0), message: { content: '<task-notification>\n<task-id>a7c1</task-id>\n<tool-use-id>ea1</tool-use-id>\n<status>completed</status>\n<summary>Agent "Find N+1 queries in core-api" finished</summary>\n</task-notification>' } })}\n`);
-check(await until(`document.querySelector('[data-sub-head="w:ea1"]')?.innerText.includes('Done')`, 20e3), "it ends");
-check((await on()) === "w:ea1" && (await js<string>(`document.querySelector(${JSON.stringify(abox)})?.value`)) === "Check the invoices too", "its tab is still open, with what you were writing");
-await pick("");
-check((await tabs()) === `own,${PIPER}` && (await js(`!!document.querySelector('#convo [data-sub-line="w:ea1"]')`)), `left, it's a line in the conversation (${await tabs()})`);
+check(await until(`!!document.querySelector('#convo [data-sub-line="w:ea1"]') && !document.querySelector('[data-bg]')`, 20e3), "it ends: it's a line in the conversation, and no row at the end");
+check(await until(`(document.querySelector('${ended("w:ea1")} li.said')?.innerText || '').includes('50 orders, 51 queries')`), "with the steps you were reading still open under it");
+await click('[data-sub-line="w:ea1"]');
 await sleep(1100);
 await api("/api/procs/demo-egret/messages", { from: "agent", text: "One query per order: fixed." , at: at(-6) });
 check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('One query per order'))`), "egret says what came of it");
 check((await rows()).includes("w:ea1 |") && (await rows()).endsWith("| One query per order"), `under its line (${await rows()})`);
+
+/* ---------- a command it left running, and a subthread's own ---------- */
+
+// egret's terminal is open, with a dev server it left running, whose output this machine has where Claude Code keeps it,
+// and a command whose output it hasn't. Both are rows; the first opens to what it printed, the other has nothing to open.
+const OUTS = path.join(os.tmpdir(), `claude-${process.getuid?.() ?? ""}`, path.basename(HOME));
+process.on("exit", () => fs.rmSync(OUTS, { recursive: true, force: true }));
+fs.mkdirSync(path.join(OUTS, EGRET, "tasks"), { recursive: true });
+fs.writeFileSync(path.join(OUTS, EGRET, "tasks", "bdev1.output"), "listening on :3000\n");
+const AGENTS = path.join(HOME, "fake-claude", "agents.json");
+fs.writeFileSync(AGENTS, JSON.stringify([...JSON.parse(fs.readFileSync(AGENTS, "utf8")), { id: "egret-00", sessionId: EGRET, kind: "interactive", state: "working", status: "idle", pid: 5005, cwd: platform }]));
+const inBg = (id: string, name: string, input: object, result: object) => [
+  { type: "assistant", timestamp: at(20), message: { content: [{ type: "tool_use", id, name, input: { ...input, run_in_background: true } }] } },
+  { type: "user", timestamp: at(19), message: { content: [{ type: "tool_result", tool_use_id: id, content: "ok" }] }, toolUseResult: result },
+];
+const left = [...inBg("bg1", "Bash", { command: "npm run dev", description: "Run core-api locally" }, { backgroundTaskId: "bdev1" }), ...inBg("bg2", "Bash", { command: "gh run watch", description: "Wait for the CI run" }, { backgroundTaskId: "bwait2" })];
+fs.appendFileSync(path.join(HOME, "egret.jsonl"), left.map((e) => JSON.stringify(e)).join("\n") + "\n");
+await api("/api/procs/demo-egret/status", { state: "working", turn: "start" });
+await api("/api/procs/demo-egret/status", { state: "idle", turn: "end" });
+check(await until(`document.querySelectorAll('[data-bg-task]').length === 2`, 30e3), `two commands egret left running are a row each (${await tasks()})`);
+check(!!(await js(`!document.querySelector('${task("g:bwait2")} button')`)) && (await text(task("g:bwait2"))).includes("Wait for the CI run"), "one with no output to read has nothing to open, nor Stop");
+await click(`${task("g:bdev1")} [data-bg-toggle]`);
+check((await until(`document.querySelector('${task("g:bdev1")} pre')?.innerText.includes('listening on :3000')`)) && (await js(`!!document.querySelector('${task("g:bdev1")} [data-sub-stop]')`)), "the other opens to what it printed, with Stop");
+// piper's own, which it started: at the end of piper's conversation, in its tab, and not in egret's.
+fs.appendFileSync(tfile, inBg("pa1", "Agent", { description: "Time the migration on a copy", prompt: "Time it" }, { isAsync: true, status: "async_launched", agentId: "p7c1" }).map((e) => JSON.stringify(e)).join("\n") + "\n");
+await api("/api/procs/demo-piper/status", { state: "working", turn: "start" });
+await api("/api/procs/demo-piper/status", { state: "idle", turn: "end" });
+await pick(PIPER);
+check(await until(`[...document.querySelectorAll('${pane(PIPER)} [data-bg-task]')].map((t) => t.innerText).join().includes('Time the migration on a copy') && document.querySelectorAll('[data-bg-task]').length === 1`, 20e3), `a subagent of piper's is a row in piper's tab (${await text(`${pane(PIPER)} [data-bg]`)})`);
+await pick("");
+check((await tasks()).split(",").sort().join() === "g:bdev1,g:bwait2", "not among egret's");
 
 /* ---------- one you archive while you're on its parent ---------- */
 
@@ -415,8 +458,15 @@ check((await rows()).includes(under), `under its line, which stays where it was 
 check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await rows()).includes(under), "opened again too");
 check(await load(`/pages/reliability-platform/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-line="${IBIS}"]')`), "in a page's threads column, it's a line too");
 check(await js(`(() => { const line = document.querySelector('${BAR} [data-sub-line="${IBIS}"]'); const said = [...document.querySelectorAll('${BAR} [data-msg]')].find((m) => m.innerText.includes('DOMPurify is in now')); return !!said && !!(line.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), "where it was archived there too");
-check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await flag(IBIS, false)), "ibis is brought back");
-check(await until(`!!document.querySelector('[data-sub-tab="${IBIS}"]') && !document.querySelector('#convo [data-sub-line="${IBIS}"]')`), "and has its tab again, and no line");
+check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await click(`#convo [data-sub-line="${IBIS}"]`)) && (await until(`!!document.querySelector('[data-sub-tab="${IBIS}"][aria-selected="true"]')`)), "a click on its line opens it in a tab");
+const look = (id: string) => js<string>(`(() => { const t = document.querySelector('[data-sub-tab="${id}"]'); return getComputedStyle(t).color + " " + getComputedStyle(t.querySelector('.av')).opacity; })()`);
+await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+const [greyed, plain] = [await look(IBIS), await look("")];
+check((await js(`!!document.querySelector('[data-sub-tab="${IBIS}"].is-archived [title="Archived"]') && !document.querySelector('[data-sub-tab=""].is-archived')`)) && greyed !== plain && greyed.endsWith(" 0.6"), `greyed, as it's archived, with the archive icon; quail's own isn't (${greyed}; ${plain})`);
+await shot(process.env.SHOT_ARCHIVED);
+await shot(process.env.SHOT_ARCHIVED_PHONE, true);
+check(await flag(IBIS, false), "ibis is brought back");
+check(await until(`!!document.querySelector('[data-sub-tab="${IBIS}"]:not(.is-archived)') && !document.querySelector('[data-sub-tab="${IBIS}"] [title="Archived"]') && !document.querySelector('#convo [data-sub-line="${IBIS}"]')`), "and has its tab as it was, and no line");
 
 /* ---------- a reply box: Enter sends on a computer, and is a new line on a phone ---------- */
 

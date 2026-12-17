@@ -202,8 +202,8 @@ export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSetti
   );
 }
 
-// Its Settings, over the page: GitHub issue syncing (for GitHub repos), keeping it out of agent search, and taking it
-// off your list. It shows the workspace whose page you're on, and closes when you leave it, or it's removed.
+// Its Settings, over the page: GitHub issue syncing (for GitHub repos), keeping its main branch up to date (for a repo
+// with a remote), keeping it out of agent search, and taking it off your list. It shows the workspace whose page you're on, and closes when you leave it, or it's removed.
 export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: boolean; onClose: () => void; onRemoved: () => void }) {
   const data = useApp((s) => s.data);
   const [removing, setRemoving] = useState(false);
@@ -224,6 +224,14 @@ export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: b
     const r = await post<{ search_off?: boolean }>(`/api/workspaces/${encodeURIComponent(w.id)}/search`, { off });
     if (!r.ok) return void toast(r.data.error || "That didn't save. Try again.");
     setApp((s) => (s.data?.workspaces ? { data: { ...s.data, workspaces: s.data.workspaces.map((x) => (x.id === w.id ? (r.data.search_off ? { ...x, search_off: true as const } : (({ search_off: _, ...rest }) => rest)(x)) : x)) } } : {}));
+  };
+  // Keep its checkouts' main branch up to date, and why one isn't (each machine says so of its own).
+  const followsMain = !!w.repo || w.checkouts.some((c) => c.remote);
+  const stuck = w.main_off ? [] : w.checkouts.filter((c) => c.main_stuck);
+  const main = async (off: boolean) => {
+    const r = await post<{ main_off?: boolean }>(`/api/workspaces/${encodeURIComponent(w.id)}/main`, { off });
+    if (!r.ok) return; // post() says why
+    setApp((s) => (s.data?.workspaces ? { data: { ...s.data, workspaces: s.data.workspaces.map((x) => (x.id === w.id ? (r.data.main_off ? { ...x, main_off: true as const } : (({ main_off: _, ...rest }) => rest)(x)) : x)) } } : {}));
   };
   const remove = async () => {
     const r = await post(`/api/workspaces/${encodeURIComponent(w.id)}/delete`, {});
@@ -273,6 +281,30 @@ export function WsSettings({ w, open, onClose, onRemoved }: { w: WsFull; open: b
                 <a href={fix.url} target="_blank" rel="noopener">
                   {fix.label} ↗
                 </a>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+        {followsMain ? (
+          <section className="modal-sec">
+            <label className="switch switch--flush">
+              <input type="checkbox" role="switch" checked={!w.main_off} onChange={(e) => main(!e.target.checked)} />
+              <span className="track" aria-hidden="true" />
+              <span>
+                <b>Keep main branch up to date</b>
+              </span>
+            </label>
+            {stuck.length ? (
+              <div className="cn-alerts ws-stuck">
+                {stuck.map((c) => (
+                  <div className="cn-alert" key={`${c.machine}:${c.root}`}>
+                    <Icon name="alert" />
+                    <span>
+                      {tildeOn(c.machine, c.root)}
+                      {many() ? ` on ${c.machine}` : ""}: {c.main_stuck}.
+                    </span>
+                  </div>
+                ))}
               </div>
             ) : null}
           </section>
