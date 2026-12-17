@@ -2,11 +2,12 @@
 // feed card, a page's threads column): the thread's own, then one for each of its subthreads (tabsOf in lib/subs.ts).
 // One is open at a time, and what's under them is that one's (on its page and its feed card, what the thread is about and
 // its buttons too, not only its conversation and box): a subthread's is SubPane.tsx's.
-// One that's archived has no tab: a line among the messages, where that happened (SubLines), which opens it in one. A
-// thread with no subthreads going has no tabs. Its agent's background tasks never have one: BgTasks.tsx has them.
+// One that's archived has no tab: a line among the messages, where that happened (SubLines), which opens it in one, a
+// greyed one. A thread with no subthreads going has no tabs. Its agent's background tasks never have one: BgTasks.tsx
+// has them.
 import { useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { threadName } from "../../lib/agents.ts";
+import { archivedNow, threadName } from "../../lib/agents.ts";
 import { NARROW, setChrome } from "../../lib/chrome.ts";
 import { hueVars, plural } from "../../lib/format.ts";
 import { markRead } from "../../lib/read.ts";
@@ -98,13 +99,22 @@ export function SubTabs({ s, on: { tabs, x, pick }, className = "" }: { s: Threa
         <span>{s.label || threadName(s)}</span>
         <Dot needs={s.effective === "needs"} on={showsLive(s)} unread={!!x && !!s.unread} />
       </button>
-      {tabs.map((y) => (
-        <button key={y.id} className={`stab${y !== x && y.thread?.unread ? " is-unread" : ""}`} type="button" role="tab" aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} onClick={open(y.id)}>
-          {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
-          <span>{y.name}</span>
-          <Dot needs={y.state === "needs"} on={runs(y)} unread={y !== x && !!y.thread?.unread} />
-        </button>
-      ))}
+      {tabs.map((y) => {
+        const off = !!y.thread && archivedNow(y.thread);
+        return (
+          <button key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} type="button" role="tab" aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} onClick={open(y.id)}>
+            {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
+            <span>{y.name}</span>
+            {off ? (
+              <i className="stab-off" title="Archived">
+                <Icon name="archive" />
+              </i>
+            ) : (
+              <Dot needs={y.state === "needs"} on={runs(y)} unread={y !== x && !!y.thread?.unread} />
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

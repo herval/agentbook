@@ -7,7 +7,7 @@
 // egret's guest piper are threads of their own: what you sent on the side, what you wrote to the guest and its replies
 // are in their tabs, not among the thread's own, with the reply box their own pages have. An unread reply or a question
 // marks a tab, and one that asks you something is open when you get to the page. Archived, one is a line where that was,
-// until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
+// which opens it in a greyed tab, until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
 // in a page's threads column. One you send on the side while the page is open has a line that says how its start goes,
 // then its tab, with nothing reloaded.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
@@ -458,8 +458,15 @@ check((await rows()).includes(under), `under its line, which stays where it was 
 check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await rows()).includes(under), "opened again too");
 check(await load(`/pages/reliability-platform/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-line="${IBIS}"]')`), "in a page's threads column, it's a line too");
 check(await js(`(() => { const line = document.querySelector('${BAR} [data-sub-line="${IBIS}"]'); const said = [...document.querySelectorAll('${BAR} [data-msg]')].find((m) => m.innerText.includes('DOMPurify is in now')); return !!said && !!(line.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), "where it was archived there too");
-check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await flag(IBIS, false)), "ibis is brought back");
-check(await until(`!!document.querySelector('[data-sub-tab="${IBIS}"]') && !document.querySelector('#convo [data-sub-line="${IBIS}"]')`), "and has its tab again, and no line");
+check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await click(`#convo [data-sub-line="${IBIS}"]`)) && (await until(`!!document.querySelector('[data-sub-tab="${IBIS}"][aria-selected="true"]')`)), "a click on its line opens it in a tab");
+const look = (id: string) => js<string>(`(() => { const t = document.querySelector('[data-sub-tab="${id}"]'); return getComputedStyle(t).color + " " + getComputedStyle(t.querySelector('.av')).opacity; })()`);
+await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+const [greyed, plain] = [await look(IBIS), await look("")];
+check((await js(`!!document.querySelector('[data-sub-tab="${IBIS}"].is-archived [title="Archived"]') && !document.querySelector('[data-sub-tab=""].is-archived')`)) && greyed !== plain && greyed.endsWith(" 0.6"), `greyed, as it's archived, with the archive icon; quail's own isn't (${greyed}; ${plain})`);
+await shot(process.env.SHOT_ARCHIVED);
+await shot(process.env.SHOT_ARCHIVED_PHONE, true);
+check(await flag(IBIS, false), "ibis is brought back");
+check(await until(`!!document.querySelector('[data-sub-tab="${IBIS}"]:not(.is-archived)') && !document.querySelector('[data-sub-tab="${IBIS}"] [title="Archived"]') && !document.querySelector('#convo [data-sub-line="${IBIS}"]')`), "and has its tab as it was, and no line");
 
 /* ---------- a reply box: Enter sends on a computer, and is a new line on a phone ---------- */
 
