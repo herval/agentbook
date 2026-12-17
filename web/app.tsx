@@ -20,7 +20,7 @@ import { closeDrawer, useChrome } from "./lib/chrome.ts";
 import { useFull } from "./lib/full.ts";
 import { useUnreadCounts } from "./lib/read.ts";
 import { viewKey } from "./lib/route.ts";
-import { applyEdition, currentEdition } from "./lib/theme.ts";
+import { applyEdition, currentEdition, currentTheme } from "./lib/theme.ts";
 import { tellShell } from "./lib/shell.ts";
 import { useApp } from "./lib/store.ts";
 import { SignIn } from "./views/auth/SignIn.tsx";
@@ -65,7 +65,9 @@ function SignedIn() {
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
-  // In agentbook's app, the icon's badge is what needs you.
+  // In agentbook's app, the icon is your theme's, and its badge is what needs you.
+  const theme = useApp(currentTheme);
+  useEffect(() => tellShell("icon", { theme }), [theme]);
   const needs = useUnreadCounts().needs;
   useEffect(() => tellShell("badge", { n: needs }), [needs]);
   if (onboarding)

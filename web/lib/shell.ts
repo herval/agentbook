@@ -3,6 +3,7 @@
 // a passkey of yours like any other. It also has what a page can't do: the icon's badge, its other hubs, its settings.
 //
 // The app puts `agentbookShell` on this page, and no other, before the page's code runs.
+import type { ThemeId } from "../../plugin/shared/themes.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 
 // What this page asks the app for, and what each answers. A failure is an Error whose message says why, for a toast.
@@ -19,6 +20,8 @@ export interface ShellAsks {
   badge: { ask: { n: number }; answer: object };
   // A theme pinned here is the phone's bar's too.
   theme: { ask: { theme: "system" | "light" | "dark" }; answer: object };
+  // The app's icon is the theme's (themes.ts). One with no icon in the app yet changes nothing.
+  icon: { ask: { theme: ThemeId }; answer: object };
   // The app's own screens.
   hubs: { ask: object; answer: object };
   notifications: { ask: object; answer: object };
