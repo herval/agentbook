@@ -1337,6 +1337,11 @@ body.compose-sheet-open { overflow: hidden; }
 .stab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .stab-dot.is-needs { background: var(--sun); box-shadow: 0 0 0 1.5px var(--sun-edge); }
 .stab-dot.is-new { background: var(--unread); }
+/* An archived one's, which is there while it's open: greyed, with the archive icon where the others have their dot. */
+.stab.is-archived:not(:hover) { color: var(--ink-3); }
+.stab.is-archived .av { filter: grayscale(1); opacity: 0.6; }
+.stab-off { flex: none; display: inline-flex; color: var(--ink-3); }
+.stab-off svg.i { width: 14px; height: 14px; }
 .wb-subtabs { flex: none; }
 .wb-subtabs > .stabs { padding: 0 max(12px, calc((100% - 780px) / 2 - 10px)); }
 /* an open subthread: what it's about, with its state, and its buttons; its messages, steps or output; its box */
