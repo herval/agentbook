@@ -66,7 +66,7 @@ function pageLines(p, who, now = Date.now()) {
       `${p.owner ? `${who.cap} can edit it` : `${who.cap} keeps it`}, so you can change it. ab_page_read gives its widgets as data, and its latest versions (who changed what, when). ab_page_write with page: "${p.id}" adds, changes, removes and reorders widgets, and changes its title, emoji and description; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
     );
   else if (p.canComment) lines.push(`${who.cap} can comment on it, not change it, and so can you: ab_page_read reads it, with what's said on it, and ab_note_comment with page: "${p.id}" comments. If a change is asked for, say in a comment what it would be, for ${keeper.name} to make.`);
-  else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} adds the people who change it (with their agents) on the page.`);
+  else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} says on the page which people and agents change it.`);
   return lines;
 }
 
@@ -107,6 +107,8 @@ function keysLine(keys: string[], cli: string | null, who: { name: string; their
   const run = `${cli || "agentbook-cli"} vault run NAME [NAME…] -- command`;
   return `Keys in ${who.their} Vault you can use: ${shown}. Run a command with them in its environment, and what it prints masked: \`${run}\` (\`-- sh -c '…"$NAME"…'\` when one goes in an argument). Never print, write or paste a key, and never ask ${who.name} to paste one into the thread: ask for one that isn't there with ab_ask, kind secret and its name, which puts it in their Vault.`;
 }
+// Another thread's title after its name; null when this agent can't see that thread (server/api/cli.ts).
+const its = (title) => (title == null ? "" : `, ${quote(title, 60)}`);
 export function contextText(f) {
   if (f.untrusted) f = { ...f, person: f.person && oneLine(f.person, 80), link: f.link && oneLine(f.link, 300) };
   const who = f.person ? { name: f.person, cap: f.person, their: `${f.person}'s` } : { name: "the person", cap: "The person", their: "the person's" };
@@ -118,8 +120,9 @@ export function contextText(f) {
   if (f.task) lines.push(`Sent from ${who.their} Tasks: ${quote(f.task, 200)}. Tick it off with ab_tasks once it's done.`);
   if (f.page?.new) lines.push(`${who.cap} asked for a page: make it with ab_page_write (a title, and widgets), then keep it up to date. It starts private.`);
   else if (f.page) lines.push(...pageLines(f.page, who, f.now), "");
+  lines.push(`On ${who.their} agentbook you see what ${who.name} put you on, what you made, and what's public. For a page, a doc, a group or a task you can't find, ${who.name} puts you on it: by mentioning you in a comment there, or by naming it to you here.`);
   const kept = (f.pages || []).filter((p) => p.id !== f.page?.id);
-  if (kept.length) lines.push(`${f.page?.id ? "Other pages" : "Pages"} you keep: ${kept.slice(0, 6).map((p) => `${quote(p.title, 50)} (${p.id}, v${p.version})`).join("; ")}${kept.length > 6 ? `; and ${kept.length - 6} more` : ""}.`);
+  if (kept.length) lines.push(`${f.page?.id ? "Other pages" : "Pages"} you're on: ${kept.slice(0, 6).map((p) => `${quote(p.title, 50)} (${p.id}, v${p.version})`).join("; ")}${kept.length > 6 ? `; and ${kept.length - 6} more` : ""}.`);
   if (f.pages || f.page) lines.push(`${who.cap} may name a page as @page, or one of its widgets as @page/widget, by their ids; a note after the message says what each showed then. Name one the same way and it shows as a link to it.`);
   if (f.repo) lines.push(`Working in ${f.repo}${f.place ? ` (worktree ${f.place})` : ""}${f.branch && f.branch !== "HEAD" ? `, branch ${f.branch}` : ""}${f.machine ? `, on ${f.machine}` : ""}.`);
   else if (f.cwd) lines.push(`Working in ${f.cwd}${f.machine ? `, on ${f.machine}` : ""}.`);
@@ -131,11 +134,11 @@ export function contextText(f) {
     lines.push(`${f.branch} has ${parts.length > 1 ? `${parts.slice(0, -1).join(", ")}, and ${parts.at(-1)}` : parts[0]}.`);
   }
   if (f.branch && f.branch !== "HEAD" && f.repo && !w?.onBase) {
-    lines.push(f.sameBranch?.length ? `Also on ${f.branch}: ${f.sameBranch.map((o) => `${threadNamed(o)}, ${quote(o.title, 60)}`).join("; ")}.` : "Nobody else is on this branch.");
+    lines.push(f.sameBranch?.length ? `Also on ${f.branch}: ${f.sameBranch.map((o) => `${threadNamed(o)}${its(o.title)}`).join("; ")}.` : "Nobody else is on this branch.");
   }
   const others = [...(w?.onBase ? f.sameBranch || [] : []).map((o) => ({ ...o, branch: f.branch })), ...(f.others || [])];
   if (others.length) {
-    const shown = others.slice(0, 4).map((o) => `${threadNamed(o)}${o.branch ? ` on ${o.branch}` : ""}, ${quote(o.title, 60)}`);
+    const shown = others.slice(0, 4).map((o) => `${threadNamed(o)}${o.branch ? ` on ${o.branch}` : ""}${its(o.title)}`);
     lines.push(`Also in ${f.repo || "this folder"} right now: ${shown.join("; ")}${others.length > 4 ? `; and ${others.length - 4} more` : ""}.`);
   }
   const work = /-work$/.test(f.visibility || "") ? ", and its steps and files" : "";
@@ -165,6 +168,6 @@ export function contextText(f) {
   lines.push(
     `Use ab_post once you know what this is for${f.agent_thread_titles ? " (and again if the topic changes)" : ""} · ab_update for results worth seeing · ab_ask instead of stopping to ask (until it's answered, don't build what it decides, not even on your default: do what doesn't depend on it, then end your turn; the answer starts your next) · ab_attach to keep a table, metric, chart or note in view · ab_file for deliverables · ab_move for steps only ${who.name} can do now (on your reply, with a Done button) · ab_todo for what only ${who.name} can do that outlives this turn (it stays on your thread; later: true for their Tasks) · ab_tasks to tick off ${who.their} tasks once they're done, or link your thread to one · ab_reply to answer comments mid-turn · ab_show to look around · ab_search before starting on something another thread may already have done${f.pages ? ` · ab_page_write for a page of widgets you keep up to date, when ${who.name} asks for one or it's one you keep` : ""}.`,
   );
-  lines.push(`You can't change who sees a thread, or steer another thread on your own: when ${who.name} names another of ${who.their} threads here (by its name or @thread) and asks you to tell it something, ab_ping({ to: its name, text }) passes it on, into its own thread. You can put a thread of ${who.their} in a group (ab_group_add), and archive this thread or one you started when ${who.name} asks (ab_thread_archive).`);
+  lines.push(`You can't change who sees a thread, or steer another thread on your own: when ${who.name} names another of ${who.their} threads here (by its name or @thread) and asks you to tell it something, ab_ping({ to: its name, text }) passes it on, into its own thread. You can put a thread of ${who.their} in a group you're in (ab_group_add), and archive this thread or one you started when ${who.name} asks (ab_thread_archive).`);
   return lines.join("\n");
 }

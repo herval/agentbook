@@ -41,12 +41,20 @@ export function replyIn(list: NoteComment[], cid: string, op: Said, now: Iso): b
   c.resolved = null;
   return true;
 }
-// The thread it talks to: the launch that starts it, then its post once it has one.
-export function threadOf(list: NoteComment[], cid: string, { launch, post }: { launch?: string | null; post?: string | null }): void {
+// The thread it talks to: the launch that starts it, then its post once it has one. Or a bot (`agent`), until a thread is
+// asked in it.
+export interface TalksTo {
+  launch?: string | null;
+  post?: string | null;
+  agent?: string;
+}
+export function threadOf(list: NoteComment[], cid: string, { launch, post, agent }: TalksTo): void {
   const c = list.find((x) => x.id === cid);
   if (!c) return;
   if (launch !== undefined) c.launch = launch || null;
   if (post !== undefined) c.post = post || null;
+  if (agent) c.agent = agent;
+  else if (launch || post) delete c.agent;
 }
 export function resolveIn(list: NoteComment[], cid: string, resolved: boolean, by: By, now: Iso): void {
   const c = list.find((x) => x.id === cid);

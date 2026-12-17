@@ -96,10 +96,11 @@ export function SubStop({ parent, x, big = false }: { parent: Thread; x: Sub; bi
 // turn that's running to end.
 export async function bringBack(side: Thread, to: string, b?: HTMLButtonElement) {
   if (!side?.reply) return;
-  const text = `From my side thread ${threadName(side)}${side.title && side.title !== side.label ? ` ("${side.title}")` : ""}, which went on from this conversation:\n\n${side.reply.text}`.slice(0, 12000);
+  const own = `From my side thread ${threadName(side)}`;
+  const text = `${own}${side.title && side.title !== side.label ? ` ("${side.title}")` : ""}, which went on from this conversation:\n\n${side.reply.text}`.slice(0, 12000);
   if (b) b.disabled = true;
   const t = threadRow(to) as ThreadX;
-  const r = await sayToThread(to, text, { queue: !!t && !!(t.busy || t.going?.length) && t.state !== "done" && !t.asleep && t.rt?.kind !== "cloud" && !t.rt?.remote, toastIt: false });
+  const r = await sayToThread(to, text, { queue: !!t && !!(t.busy || t.going?.length) && t.state !== "done" && !t.asleep && t.rt?.kind !== "cloud" && !t.rt?.remote, toastIt: false, own });
   if (b) b.disabled = false;
   if (!r.ok) return;
   toast(r.data.queued ? waits(r.data, "it gets the reply") : `Sent ${threadName(side)}'s reply to ${threadLabelled(threadRow(to)) || "this thread"}.`);

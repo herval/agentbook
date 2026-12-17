@@ -40,6 +40,14 @@ export interface User {
   created: Iso;
   disabled?: Iso;
   deleted?: Iso;
+  // On the copy an agent of theirs asks with (core/acting.ts), never on their account: which one asks, and from where.
+  as?: Acting;
+}
+// The agent that asks, by the page's id (null: nobody knows which), and its thread and start.
+export interface Acting {
+  agent: string | null;
+  post: string | null;
+  launch: string | null;
 }
 // What a change to someone's account answers: what it made, or why it couldn't (`status`: the HTTP status to say).
 export interface Made {
@@ -206,6 +214,8 @@ export function createAccounts(storage: Storage) {
     return publicUser(row);
   }
   const endSession = (token: string | null | undefined) => token && rows.deleteSession(sha256(token));
+  // One known only by its token's hash (a phone's: server/storage/phones.ts).
+  const endSessionHashed = (hash: string | null | undefined) => hash && rows.deleteSession(hash);
   const endAllSessions = (uid: string, except?: string | null) => rows.deleteSessionsOf(uid, except ? sha256(except) : "");
 
   /* ---------- someone who leaves ---------- */
@@ -417,6 +427,7 @@ export function createAccounts(storage: Storage) {
     startSession,
     sessionUser,
     endSession,
+    endSessionHashed,
     endAllSessions,
     remove,
     admins,

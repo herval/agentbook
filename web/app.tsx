@@ -9,6 +9,7 @@ import { Icon, IconSprite } from "./components/Icon.tsx";
 import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
 import { PasskeyAsk } from "./components/people/PasskeyAsk.tsx";
 import { LeftNav } from "./components/LeftNav.tsx";
+import { Loading } from "./components/Loading.tsx";
 import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
@@ -17,9 +18,10 @@ import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, useChrome } from "./lib/chrome.ts";
 import { useFull } from "./lib/full.ts";
+import { useUnreadCounts } from "./lib/read.ts";
 import { viewKey } from "./lib/route.ts";
-import { applyEdition } from "./lib/theme.ts";
-import { findEdition } from "./themes/catalog.ts";
+import { applyEdition, currentEdition } from "./lib/theme.ts";
+import { tellShell } from "./lib/shell.ts";
 import { useApp } from "./lib/store.ts";
 import { SignIn } from "./views/auth/SignIn.tsx";
 import { VIEWS } from "./views/index.ts";
@@ -27,7 +29,7 @@ import { VIEWS } from "./views/index.ts";
 export function App() {
   const booted = useApp((s) => s.booted);
   const me = useApp((s) => s.me);
-  const edition = useApp((s) => s.me ? findEdition(s.auth.prefs?.theme) : undefined);
+  const edition = useApp(currentEdition);
   useLayoutEffect(() => applyEdition(edition), [edition]);
   const hasData = useApp((s) => !!s.data);
   return (
@@ -36,14 +38,6 @@ export function App() {
       {!booted ? null : !me ? <SignIn /> : !hasData ? <Loading /> : <SignedIn />}
       <Toaster />
     </>
-  );
-}
-
-function Loading() {
-  return (
-    <div className="shell-msg">
-      <p className="muted">Loading…</p>
-    </div>
   );
 }
 
@@ -71,6 +65,9 @@ function SignedIn() {
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, []);
+  // In agentbook's app, the icon's badge is what needs you.
+  const needs = useUnreadCounts().needs;
+  useEffect(() => tellShell("badge", { n: needs }), [needs]);
   if (onboarding)
     return (
       <>

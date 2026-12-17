@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What someone may do with an artifact someone else put them on (plugin/shared/roles.ts, server/core/may.ts): view it,
 // comment on it, or edit it. A doc, a page, a dashboard and an app of olga's, with someone on each as each, a contact of
-// hers who isn't on them, and a stranger; and an agent of each person's, on a machine of their own. Every way there is of
+// hers who isn't on them, and a stranger; and an agent of each person's, on a machine of their own, which they put on it too. Every way there is of
 // changing one is tried as each of them: who may do it does, and who may not is refused and changes nothing.
 // Then: a role missing is edit, and an unknown one view; docs inside docs; her private threads, which open only to who can
 // edit; and a comment by someone who can only comment, which changes no text whoever's agent answers it.
@@ -142,6 +142,12 @@ try {
     const got = [await put(kind, id, "vic", { role: "view" }), await put(kind, id, "cam", { role: "comment" }), await put(kind, id, "ed")];
     check(got.every((r) => r.status === 200) && got.map((r) => r.json.role).join() === "view,comment,edit", `${kind} ${id}: vic views it, cam comments on it, and ed, put on it with no role said, edits it`, got.map((r) => r.text).join(" "));
     check((await put(kind, id, "cam", { role: "boss" })).status === 400, "a role there isn't is refused");
+    // Each puts their own agent on too (test/agents-on.ts), to do as much as they may.
+    for (const who of ["vic", "cam", "ed", "olga"]) {
+      const agent = (await stateOf(async (p) => (await get(who, p)).json)).agents.find((a: Json) => a.mine)?.id;
+      const r = await post(who, `/api/${kind}/${id}/agents`, { agent });
+      if (r.status !== 200) check(false, `${who} puts their agent on ${id}`, r.text);
+    }
   }
 
   const pageOf = async (id: string) => (await get("olga", `/api/pages/${id}`)).json;

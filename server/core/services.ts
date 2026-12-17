@@ -15,6 +15,7 @@ import { createCloud } from "../cloud.ts";
 import { createImages } from "../images.ts";
 import { createNews } from "../news.ts";
 import { createSearch } from "../search.ts";
+import { HOME as AGENTBOOK_HOME } from "../../plugin/shared/home.ts";
 import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
 import { keptOff, ownerOf } from "./refs.ts";
@@ -22,11 +23,14 @@ import { feedSeen, sideOnce, signedInNow, threadSeen } from "../api/views.ts";
 import { postSeenBy } from "../api/feed-posts.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
 import { pageOwner } from "../api/pages.ts";
+import { wantsOf } from "../api/phone-notes.ts";
+import { createPhonePush, relaySender } from "../phone-push.ts";
 
 // Cloud sandboxes (cloud.ts), made further down.
 export let cloud = null;
 export let imagesOf: typeof images.summary | null = null; // images.summary, once images are made (further down)
 export let news: ReturnType<typeof createNews> | null = null; // threads' news for the bell (news.ts), made further down
+export let phonePush: ReturnType<typeof createPhonePush> | null = null; // notifications on your phones, made further down
 
 // What changed goes to the open pages (live.ts) 80 ms later; what's only what threads are doing this moment (a
 // step, which machines send all the time while their agents work) at most once a second. `all`: what changed isn't
@@ -67,6 +71,7 @@ process.once("exit", () => search.close());
 store.onChange((op) => {
   search.hearServer(op);
   pushLive();
+  phonePush?.pokeAll();
 });
 
 // Each open page's own stream of what changed in what it shows.
@@ -141,3 +146,5 @@ images.resume();
 imagesOf = images.summary;
 // Threads' news for the bell (news.ts). A turn is news from 10 minutes on.
 news = createNews({ commit, ownerOf, idOf: (D, local) => relay.idOf(D, local), hidden: keptOff, newsOf: (uid) => state.news?.[uid] || [], turnMs: Number(process.env.AGENTBOOK_NEWS_TURN_MS || 600e3), waitMs: Number(process.env.AGENTBOOK_NEWS_MS || 3000), log });
+// Notifications on your phones (phone-push.ts), through agentbook-relay.
+phonePush = createPhonePush({ storage, secrets, look: wantsOf, send: relaySender(AGENTBOOK_HOME), log, ...(process.env.AGENTBOOK_PUSH_MS ? { pokeMs: Number(process.env.AGENTBOOK_PUSH_MS), holdMs: Number(process.env.AGENTBOOK_PUSH_HOLD_MS || 30e3), retryMs: Number(process.env.AGENTBOOK_PUSH_MS) } : {}) });

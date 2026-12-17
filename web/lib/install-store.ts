@@ -2,6 +2,7 @@
 import { create } from "zustand";
 import { detectSurface, isMac, isStandalone } from "./install.ts";
 import type { InstallEnv, InstallSurface } from "./install.ts";
+import { shell } from "./shell.ts";
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[];
@@ -24,7 +25,7 @@ function browserEnv(): InstallEnv {
     userAgent: navigator.userAgent || "",
     platform: navigator.platform || "",
     maxTouchPoints: navigator.maxTouchPoints || 0,
-    standalone: (navigator as Navigator & { standalone?: boolean }).standalone,
+    standalone: !!shell() || (navigator as Navigator & { standalone?: boolean }).standalone,
     matchMedia: typeof window.matchMedia === "function" ? (q) => window.matchMedia(q) : undefined,
     referrer: document.referrer || "",
     isSecureContext: window.isSecureContext,

@@ -206,6 +206,11 @@ if (!(await ready)) process.exit(1);
 const desktop = await tab("desktop");
 const iphone = await tab("iphone");
 await desktop.load(`${BASE}/`);
+const cutoutOn = (t: typeof desktop) => t.js<boolean>(`document.documentElement.dataset.edition === "cutout" &&
+  document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/cutout.svg') &&
+  document.querySelector('link[rel="apple-touch-icon"]').href.endsWith('/themes/icons/cutout.png') &&
+  document.querySelector('link[rel="manifest"]').href.endsWith('/theme-cutout.webmanifest')`);
+check(await cutoutOn(desktop), "the signed-out page uses Cutout and its icons");
 const signedIn = await desktop.js<number>(`fetch('/api/auth/test-person', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: 'demo' }) }).then((r) => r.status)`);
 check(signedIn === 200, `signs in to the demo (${signedIn})`);
 
@@ -214,6 +219,7 @@ check(signedIn === 200, `signs in to the demo (${signedIn})`);
 const viewport = (t: Awaited<ReturnType<typeof tab>>) => t.js<string>(`document.querySelector('meta[name="viewport"]').content`);
 await desktop.load(`${BASE}/`);
 await iphone.load(`${BASE}/`);
+check((await cutoutOn(desktop)) && (await cutoutOn(iphone)), "Cutout is the default on desktop and phone");
 check(/maximum-scale=1\b/.test(await viewport(iphone)), `an iPhone gets maximum-scale=1 (${await viewport(iphone)})`);
 check(!/maximum-scale/.test(await viewport(desktop)), "anything else can zoom");
 
@@ -383,7 +389,7 @@ check(!await desktop.js(`document.querySelector('.set-nav a[href*="settings/agen
 const themeNow = `({ theme: document.documentElement.dataset.theme || 'system', bg: getComputedStyle(document.body).backgroundColor, bar: document.querySelector('meta[name="theme-color"]')?.content })`;
 await desktop.click('#set-appearance .theme-pick button[value="dark"]');
 const pinned = await desktop.js<{ theme: string; bg: string; bar: string }>(themeNow);
-check(pinned?.theme === "dark" && pinned.bg === "rgb(17, 22, 29)" && pinned.bar === "#1a212b", `Settings' Appearance pins the dark theme (${JSON.stringify(pinned)})`);
+check(pinned?.theme === "dark" && pinned.bg === "rgb(16, 17, 17)" && pinned.bar === "#232323", `Settings' Appearance pins the dark theme (${JSON.stringify(pinned)})`);
 await desktop.load(`${BASE}/#/`);
 const darkCards = await desktop.js<{ theme: string; light: string[] }>(`({ theme: document.documentElement.dataset.theme, light: [...document.querySelectorAll('.card')].filter((e) => {
   const [r, g, b] = getComputedStyle(e).backgroundColor.match(/[\\d.]+/g).map(Number);
@@ -393,7 +399,7 @@ check(darkCards?.theme === "dark" && darkCards.light.length === 0, `the dark the
 await desktop.open("#/people/demo/settings");
 await desktop.click('#set-appearance .theme-pick button[value="system"]');
 const system = await desktop.js<{ theme: string; bg: string }>(themeNow);
-check(system?.theme === "system" && system.bg === "rgb(237, 239, 242)", `System hands the theme back to the OS (${JSON.stringify(system)})`);
+check(system?.theme === "system" && system.bg === "rgb(255, 255, 255)", `System hands the theme back to the OS (${JSON.stringify(system)})`);
 
 // A saved theme follows the account to an open tab, survives a fresh load, and resets from either tab.
 const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async () => {
@@ -404,6 +410,7 @@ const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async ()
   return false;
 })()`);
 await desktop.click("#set-appearance .edition-open");
+check(await desktop.js(`document.querySelector('.edition-grid button[aria-pressed=true]')?.value === "cutout"`), "the picker shows Cutout before any theme has been saved");
 check(await desktop.js(`Array.from(document.querySelectorAll('.edition-grid button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
 await desktop.click('.edition-grid button[value="getaway"]');
 check(await editionOn(iphone, "getaway"), "an open phone page hears the desktop's new theme");
@@ -411,7 +418,12 @@ await iphone.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(iphone, "getaway") && await iphone.js(`document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/getaway.svg')`), "the theme and tab icon survive a reload");
 await iphone.click("#set-appearance .edition-open");
 await iphone.click('.edition-grid button[value="original"]');
-check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's default icon");
+check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's duck icon");
+await desktop.load(`${BASE}/#/people/demo/settings`);
+check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="manifest"]').href.endsWith('/manifest.webmanifest')`), "a saved Original choice survives a reload");
+await desktop.click("#set-appearance .edition-open");
+await desktop.click('.edition-grid button[value="cutout"]');
+check(await editionOn(iphone, "cutout") && await cutoutOn(iphone), "choosing Cutout again switches the other tab back too");
 
 /* ---------- the screens ---------- */
 
@@ -1325,7 +1337,7 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
     const look = () => {
       const mid = document.querySelector('.wb > .wb-mid');
       const first = document.querySelector('.wb-chat .cmt');
-      window.__wbFrames.push({ note: document.querySelector('.wb-mid .wb-note')?.textContent || '', card: !!document.querySelector('.wb-mid .card.post'), w: mid ? Math.round(mid.getBoundingClientRect().width) : 0, top: first ? Math.round(first.getBoundingClientRect().top) : -1, title: document.querySelector('.wb-mid .wb-title')?.textContent || '', who: !!document.querySelector('.wb-head .wb-who'), hash: location.hash });
+      window.__wbFrames.push({ note: mid?.querySelector('.wb-note, .loading-scene')?.textContent || '', card: !!document.querySelector('.wb-mid .card.post'), w: mid ? Math.round(mid.getBoundingClientRect().width) : 0, top: first ? Math.round(first.getBoundingClientRect().top) : -1, title: document.querySelector('.wb-mid .wb-title')?.textContent || '', who: !!document.querySelector('.wb-head .wb-who'), hash: location.hash });
       if (window.__wbFrames.length < 2000) requestAnimationFrame(look);
     };
     look();

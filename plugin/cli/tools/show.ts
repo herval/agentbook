@@ -3,7 +3,7 @@ import { api } from "../../lib/common.ts";
 
 export default tool({
   name: "ab_show",
-  description: "Read agentbook as text: what's waiting on the person, every running session (so you don't duplicate another's work), and your own thread.",
+  description: "Read agentbook as text: what's waiting on the person, the running sessions you see (so you don't duplicate another's work), and your own thread.",
   inputSchema: { type: "object", properties: {} },
   brief: {
     session: null,

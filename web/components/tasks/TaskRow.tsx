@@ -2,7 +2,7 @@
 // and its buttons (edit, send, delete); editing it in place; dragging it by its handle to a new place.
 import { Fragment, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { create } from "zustand";
-import { agentName, threadLabelled, threadName, verb, VERB, workspaces, wsWhere } from "../../lib/agents.ts";
+import { agentName, listWords, threadLabelled, threadName, verb, VERB, workspaces, wsWhere } from "../../lib/agents.ts";
 import { ago, agoText, hueVars, webUrl } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
 import { groupHref, pageHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
@@ -14,6 +14,7 @@ import { Icon } from "../Icon.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { TaskCorner } from "../Visibility.tsx";
 import { sessionById } from "../worktrees/wips.ts";
+import { groupReaders } from "../groups/groups.ts";
 import { GroupChip, Opt, PageChip, WsChip } from "./Chips.tsx";
 import { BrandIcon } from "./connectors.tsx";
 import { ShipStrip, ships } from "./Ship.tsx";
@@ -260,6 +261,9 @@ export function TaskPickFace({ kind, id }: { kind: string; id: string | null }) 
 // (`${key}-ws`, `${key}-agent`, `${key}-group`).
 export function TaskPicks({ ws, agent, group, set }: { ws: string; agent: string; group: string; set: (kind: "ws" | "agent" | "group", v: string) => void }) {
   const groups = taskGroups(group || null);
+  // A group's tasks show to everyone in it: said once another one is picked.
+  const [was] = useState(group);
+  const seen = group && group !== was && groupById(group) ? groupReaders(groupById(group)!) : [];
   const pick = (kind: "ws" | "agent" | "group", label: string, id: string, options: ReactNode) => (
     <Opt label={label} face={<span className="task-pick"><TaskPickFace kind={kind} id={id || null} /></span>} set={!!id} value={id || ""} onChange={(v) => set(kind, v)}>
       {options}
@@ -309,6 +313,7 @@ export function TaskPicks({ ws, agent, group, set }: { ws: string; agent: string
             </>,
           )
         : null}
+      {seen.length ? <span className="task-seen">{listWords(seen.map((u) => `@${u}`))} will see this task.</span> : null}
     </div>
   );
 }

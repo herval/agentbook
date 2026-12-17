@@ -246,7 +246,7 @@ async function dvcSend(sel: Dvc, text: string, now: boolean) {
   if (!text.trim()) return;
   const queue = queues(s) && !now;
   useDiffs.setState({ sending: true });
-  const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: dvcText(sel, text.trim()), files: [], ...(queue ? { queue: true } : {}) });
+  const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: dvcText(sel, text.trim()), own: text.trim(), files: [], ...(queue ? { queue: true } : {}) });
   useDiffs.setState({ sending: false });
   if (!r.ok) return;
   setDraft(draft, "");

@@ -21,7 +21,7 @@ import { PREVIEW_HOST, PUBLIC_ORIGIN, fail, ok, route, routes } from "./core/htt
 import { hostOk } from "../plugin/shared/hosts.ts";
 import type { Req } from "./core/http.ts";
 import { contactsFromFollows } from "./core/follows.ts";
-import { cloud, dashboards, live, news, pushLive, search } from "./core/services.ts";
+import { cloud, dashboards, live, news, phonePush, pushLive, search } from "./core/services.ts";
 import { liveHeard } from "./api/views.ts";
 import { machineOf } from "./api/cli.ts";
 import { cookieToken } from "./api/people.ts";
@@ -42,6 +42,7 @@ import { learnRelayApp } from "./integrations/github-app.ts";
 import { learnRelayLinear } from "./integrations/linear-app.ts";
 import "./api/prs.ts";
 import "./api/passkeys.ts";
+import "./api/phones.ts";
 import "./api/machines.ts";
 import "./api/images.ts";
 import "./api/threads.ts";
@@ -53,6 +54,9 @@ import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/watchers.ts";
 import { agentsOffPages } from "./api/pages.ts";
+import { fillAllAgents, toldIn } from "./api/agents-on.ts";
+import { sayTold } from "./core/commands.ts";
+import { sayAgentsKept } from "./core/acting.ts";
 import "./api/notes.ts";
 import "./api/note-files.ts";
 import "./api/page-comments.ts";
@@ -82,10 +86,12 @@ import "./api/open.ts";
 import "./api/signin.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
-import { hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
+import { agentsKept, hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
+sayTold(toldIn);
+sayAgentsKept(agentsKept);
 wirePeopleThings();
 wirePeopleComments();
 wirePeopleSpaces();
@@ -127,6 +133,7 @@ whenRelay({
     hooksHear(D, op);
     pollsHear(D, op);
     news?.hear(D, op);
+    if (!steps) phonePush?.poke(relay.ownerOf(D)?.id);
   },
 });
 
@@ -213,6 +220,8 @@ function admit(req: Req, url: URL): [number, string] | null {
   if (!sameSite(req)) return [403, "agentbook only takes changes from its own page."];
   if (openRoute(req, url)) return null;
   req.user = accounts.sessionUser(cookieToken(req));
+  // At a browser now: their phone waits a little before it buzzes (phone-push.ts). Not the app on that phone.
+  if (req.user && req.method === "POST" && url.pathname !== "/api/live/watch" && !/agentbook-app\//.test(req.headers["user-agent"] || "")) phonePush?.here(req.user.id);
   return req.user ? null : [401, "Sign in first."];
 }
 
@@ -297,10 +306,11 @@ export function listen() {
         log(`archivePagesRoutines: ${e.message}`);
       }
       try {
+        fillAllAgents();
         agentsOffPages();
         agentsOutOfGroups();
       } catch (e) {
-        log(`people only: ${e.message}`);
+        log(`agents on things: ${e.message}`);
       }
       routines.start();
       contactsFromFollows();

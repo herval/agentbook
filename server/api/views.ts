@@ -45,6 +45,7 @@ import { onTask, peopleOn } from "./tasks.ts";
 import { named, pageMine, pageOwner, pageOwnerName, pageSeen, threadPages } from "./pages.ts";
 import { noteFor, noteKnown, noteSeen } from "./notes.ts";
 import { routineState, routines, routinesOf } from "./routines.ts";
+import { agentSees, agentSeesPosted, agentSeesRoutine, agentSeesTask, heldAgent } from "../core/acting.ts";
 import { groupSeen, groupsOf } from "./groups.ts";
 import { guestFiles, guestPost, guestsCard, hostHears, withGuests } from "./guests.ts";
 import { talkConversation, talkOf, talkQuestions, talkRecord, talkSeen } from "./talks.ts";
@@ -357,6 +358,15 @@ export function viewForReq(req: Viewer): View {
     if (mine) yours.push(D);
   }
   v.seq += state.seq;
+  // Asked by an agent of theirs (ab_show, ab_search): of their threads, what it sees itself (core/acting.ts).
+  const agent = heldAgent(req.user);
+  if (agent !== undefined) {
+    const sees = new Map(v.sessions.map((s) => [s.id, agentSees(req.user, s.id)]));
+    v.sessions = v.sessions.filter((s) => sees.get(s.id));
+    v.questions = v.questions.filter((q) => sees.get(q.post));
+    v.launches = v.launches.filter((l) => l.agent === agent || (!!l.post && !!sees.get(l.post)));
+    v.live = Object.fromEntries(Object.entries(v.live).filter(([id]) => sees.get(id)));
+  }
   v.sessions.sort((a, b) => b.updated.localeCompare(a.updated));
   // The machines: yours, and the ones with something on them you may see.
   const seen = new Set([...v.sessions, ...v.agents].map((x) => x.machine));
@@ -383,7 +393,7 @@ export function viewForReq(req: Viewer): View {
   // Pages: every page they may see.
   const agents = agentsById();
   v.pages = Object.values(state.pages)
-    .map((p) => named(pageFor(pageSummaryOf(p), agents, pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)))))
+    .map((p) => pageRowFor(req, p, agents))
     .filter(Boolean)
     .sort((a, b) => b.updated.localeCompare(a.updated));
   // A dashboard's card and tile draw its own view's last answers, small, without asking its sources (dashboards.ts).
@@ -442,7 +452,7 @@ export function viewForReq(req: Viewer): View {
   for (const t of v.talks) if (!(t.mine || (!!uid && followsPerson(uid, accounts.byUsername(t.owner)?.id)) || sharedOf(req, t.id) !== undefined)) offFeed.add(t.id);
   Object.defineProperty(v, "offFeed", { value: offFeed });
   // The bell's notifications (addedFor), and the lines they took off it.
-  v.added = addedFor(req);
+  v.added = agent === undefined ? addedFor(req) : [];
   v.ui = UI_STAMP;
   v.dismissed = (req.user && state.bell_dismissed?.[req.user.id]) || {};
   // Per-viewer unread state derived from notable events and persisted read cursors.
@@ -466,7 +476,7 @@ export function viewForReq(req: Viewer): View {
   const nk = req.user ? noteKnown(req) : null;
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];
   v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, v.sessions)) : [];
-  v.tasks = req.user ? tasksFor(req.user.id, v) : [];
+  v.tasks = req.user ? tasksFor(req.user.id, v).filter((t) => agentSeesTask(req.user, state.tasks[t.id])) : [];
   // When each last moved up the feed (task-changes.ts), and whether its card is off it (`feed_archived`): ticked off
   // (until it's reopened), or archived by you since it last moved.
   for (const t of v.tasks) {
@@ -475,7 +485,7 @@ export function viewForReq(req: Viewer): View {
     Object.assign(t, { moved }, t.done || (off != null && off >= (moved || "")) ? { feed_archived: true } : {});
   }
   // Posts on their feed, and on their groups' (feed-posts.ts).
-  v.fposts = req.user ? postsFor(req.user.id) : [];
+  v.fposts = req.user ? postsFor(req.user.id).filter((p) => agentSeesPosted(req.user, state.feed_posts[p.id])) : [];
   // A thread with an open For you to-do on itself still has pending work, so it stays Idle until that's ticked off.
   const openThreadTodos = new Set(Object.values(state.tasks || {}).filter((t) => t.scope === "thread" && !t.done && !t.removed && t.from).map((t) => t.from));
   if (openThreadTodos.size) {
@@ -491,14 +501,18 @@ export function viewForReq(req: Viewer): View {
   // The machines shared with them: invitations to join, and the ones they're on.
   v.boxes = req.user ? boxesFor(req.user.id) : [];
   // Everything agentbook runs on a schedule for them (routines.ts). A page's are on the page too.
-  v.routines = req.user ? routinesOf(req.user.id, { archived: true }) : [];
+  v.routines = req.user ? routinesOf(req.user.id, { archived: true }).filter((r) => agentSeesRoutine(req.user, state.routines[r.id])) : [];
   // Whether GitHub is read as you here (for your workspaces' pull requests): through your GitHub connector. Null:
   // connect GitHub first.
   v.github = req.user && ghFor(req.user.id) ? "connector" : null;
   if (PREVIEW_URL) v.preview = PREVIEW_URL;
   return v;
 }
-const pageSummaryOf = (p: Page) => ({ ...p, comments: undefined as Page["comments"], talk: pageTalk(p), versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: routinesOfPage(routineState(), p.id, routines?.running) });
+const pageSummaryOf = (p: Page) => ({ ...p, agents: undefined as Page["agents"], comments: undefined as Page["comments"], talk: pageTalk(p), versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: routinesOfPage(routineState(), p.id, routines?.running) });
+// A page's row as a request's person sees it, or null when they may not. (Whether it's on their feed, and a dashboard's
+// card, the view adds.)
+export const pageRowFor = (req: Viewer, p: Page, agents = agentsById()) =>
+  pageSeen(req, p.id) ? named(pageFor(pageSummaryOf(p), agents, pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)), true)) : null;
 
 // Your tasks, and the ones shared with you: the open ones, and the ones done in the last two
 // weeks. A task sent to an agent on another machine learns its session here, from the view of every machine that only

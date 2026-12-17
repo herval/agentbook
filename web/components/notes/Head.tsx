@@ -18,6 +18,7 @@ import { when } from "../groups/groups.ts";
 import { noteMdToggle } from "./editor.tsx";
 import { loadNote, noteById, noteNames, noteOpen, setNote, useNote } from "./store.ts";
 import type { NoteFull } from "./store.ts";
+import { AgentsOn } from "../people/AgentsOn.tsx";
 import { RoleWord, Sharing } from "../people/Sharing.tsx";
 
 const atNames = (list: string[]) => list.map((u) => `@${u}`).join(", ");
@@ -223,6 +224,7 @@ export function NoteSharePanel({ n }: { n: NoteFull }) {
         onChange={loadNote}
         small
       />
+      <AgentsOn kind="note" id={n.id} name={`"${n.title || "Untitled"}"`} mine={n.mine !== false} most={n.mine !== false ? "edit" : n.agents_most || null} agents={n.agents} onChange={loadNote} small />
     </div>
   );
 }

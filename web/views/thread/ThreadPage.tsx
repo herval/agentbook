@@ -17,6 +17,7 @@ import { useOpenThread } from "../../lib/thread.ts";
 import type { Thread, ThreadDetail } from "../../lib/types.ts";
 import { Icon } from "../../components/Icon.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { InConvo, WaitingElsewhere, threadQs, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { GroupRef, NoteRef, PageRef, PostHead } from "../../components/post/PostHead.tsx";
@@ -145,7 +146,7 @@ export function ThreadPage() {
         <p>This thread isn't on agentbook.</p>
       </ShellMsg>
     ) : (
-      <ShellMsg back={false}>Loading…</ShellMsg>
+      <Loading />
     );
   if (detail.talk) return <TalkPage detail={detail} />;
   return (

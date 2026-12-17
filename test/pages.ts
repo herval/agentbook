@@ -102,9 +102,10 @@ async function stop() {
   check(/Keep it one page: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one page");
   const big = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
   check(/It has 24 widgets, more than reads well \(about 12\): fold some together when you change it/.test(big), "and when it has more widgets than reads well, how many");
-  check(/Other pages you keep: "Costs" \(costs, v1\)\./.test(told), "the pages it keeps don't name that one again");
+  check(/Other pages you're on: "Costs" \(costs, v1\)\./.test(told), "the pages it's on don't name that one again");
+  check(/you see what oscar put you on, what you made, and what's public/.test(told), "and how it comes to see more");
   check(/You can read it with ab_page_read, but not change it/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, canEdit: false } })), "an agent that doesn't contribute to it is told it can only read it");
-  check(/Pages you keep: "Reliability" \(reliability, v3\)/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", pages: [{ id: "reliability", title: "Reliability", version: 3 }] })), "an agent is told the pages it keeps");
+  check(/Pages you're on: "Reliability" \(reliability, v3\)/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", pages: [{ id: "reliability", title: "Reliability", version: 3 }] })), "an agent is told the pages it's on");
   check(!/ab_page_write/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that can't write pages isn't told about them");
 
   // ---------- naming a page, or one of its widgets, in a message ----------
@@ -236,11 +237,18 @@ try {
   const att2 = await claude.post("/attachments", { key: "slo", type: "table", data: { columns: ["Service", "SLO"], rows: [{ Service: "api", SLO: "99.9%" }], extra: 1 } });
   check(att2.status === 200 && att2.notes?.length === 1 && /left out data\.extra/.test(att2.notes[0]), "and what was left out of it comes back");
 
-  // ---------- every agent of its owner changes it ----------
+  // ---------- an agent on it changes it ----------
   check((await alice.post(`/api/pages/${id}/contributors`, { user: "oscar" })).status === 404, "only its owner adds contributors (someone else can't even see it)");
   check((await owner.post(`/api/pages/${id}/contributors`, { agent: "codex" })).status === 400, "and they're people: an agent isn't added");
-  const v3 = await codex.post("/pages", { page: id, remove: ["slo"], widgets: [{ id: "graf", type: "link", title: "Grafana", data: { url: "https://grafana.example" } }] });
-  check(v3.status === 200 && v3.version === 3, "another agent of its owner changes it, without being added");
+  const add = { page: id, remove: ["slo"], widgets: [{ id: "graf", type: "link", title: "Grafana", data: { url: "https://grafana.example" } }] };
+  const off = await codex.post("/pages", add);
+  const nowhere = await codex.post("/pages", { ...add, page: "no-such-page" });
+  check(off.status === 404 && off.error.replaceAll(id, "ID") === nowhere.error.replaceAll("no-such-page", "ID") && !(await codex.get("/pages")).pages.length, `another agent of its owner doesn't see it: it's told what it would be of a page that doesn't exist (${JSON.stringify([off, nowhere])})`);
+  check((await alice.post(`/api/pages/${id}/agents`, { agent: "codex" })).status === 404, "someone else can't put one on");
+  const onIt = await owner.post(`/api/pages/${id}/agents`, { agent: "codex" });
+  check(onIt.status === 200 && onIt.agents.map((a) => `${a.id}:${a.role}`).join() === "claude:edit,codex:edit", `its owner puts it on, beside the one that made it (${JSON.stringify(onIt)})`);
+  const v3 = await codex.post("/pages", add);
+  check(v3.status === 200 && v3.version === 3, "and it changes it");
 
   // ---------- versions, and restoring one ----------
   let detail = await owner.get(`/api/pages/${id}`);

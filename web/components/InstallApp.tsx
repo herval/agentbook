@@ -2,7 +2,7 @@
 // handy as a mobile Home Screen app, desktop standalone app, pinned tab, or bookmark.
 import { useState } from "react";
 import { useApp } from "../lib/store.ts";
-import { findEdition } from "../themes/catalog.ts";
+import { currentEdition } from "../lib/theme.ts";
 import { closeDrawer } from "../lib/chrome.ts";
 import { usePref } from "../lib/hooks.ts";
 import { installGuide } from "../lib/install.ts";
@@ -13,7 +13,7 @@ import { Dialog } from "./Dialog.tsx";
 import { Icon } from "./Icon.tsx";
 
 function AppIcon({ size }: { size: number }) {
-  const edition = useApp((s) => findEdition(s.auth.prefs?.theme));
+  const edition = useApp(currentEdition);
   const src = edition ? `./themes/icons/${edition.id}.png` : "./icons/scamper-192.png";
   return <img className="install-ico" src={src} alt="" width={size} height={size} />;
 }

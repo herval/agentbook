@@ -1,5 +1,6 @@
 // Pages, versions, snapshots, and dashboard metadata. Types only, which Node strips: nothing here runs.
 
+import type { AgentOn } from "../agents-on.ts";
 import type { By, Iso, Visibility } from "./common.ts";
 import type { Picture } from "./agents.ts";
 import type { NoteComment } from "./notes.ts";
@@ -35,6 +36,8 @@ export interface Page {
   by: By;
   owner?: string | null;
   contributors: PageContributor[];
+  // The agents on it (agents-on.ts).
+  agents?: AgentOn[];
   widgets: Widget[];
   version: number;
   created: Iso;

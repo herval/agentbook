@@ -24,6 +24,7 @@ import { fileForOthers } from "../policy.ts";
 import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts";
 import { canStart, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
 import { live } from "../core/services.ts";
+import { personOf } from "../core/acting.ts";
 import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
@@ -604,7 +605,7 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   commit({ t: "thread.ping_hops", host: host.id, hops: ping.hop });
   commit({ t: "thread.guest", gid, host: host.id, agent: known.id, launch: gid, by: { agent: sender.agent?.name || "agent", post: sender.id } });
   const note = `${guestBrief(host, known, o, place, sender, named)}\n\n${pingHeader(ping, host.id, PING_MAX_HOPS)}\n\n${text}`;
-  const r = (await relay.command(known.D, "post.start", { lid, agent: known.local, prompt: known.said.slice(0, 12000), files: [], ...place.args, note: note.slice(0, 16000) }, { by: o.username || null, wait: 60e3 })) as Answer;
+  const r = (await relay.command(known.D, "post.start", { lid, agent: known.local, prompt: known.said.slice(0, 12000), own: "", files: [], ...place.args, note: note.slice(0, 16000) }, { by: o.username || null, wait: 60e3 })) as Answer;
   if (r?.error && r.status) {
     commit({ t: "thread.guest", gid, remove: true });
     commit({ t: "thread.ping_hops", host: host.id, hops: prevHops });
@@ -629,7 +630,7 @@ function threadFits(to: string): (p: { id: string; label?: string | null; agent?
 // message of theirs that named it (`said`); null for none.
 function namedThreadIn(all: string[], to: string, o: User, me: string): (PostRef & { said: string }) | null {
   const fits = threadFits(to);
-  const mine = viewForReq({ user: o }).sessions.filter((s) => {
+  const mine = viewForReq({ user: personOf(o) }).sessions.filter((s) => {
     const r = relay.resolve(s.id);
     return !!r && ownerOf(r.D)?.id === o.id;
   });

@@ -232,8 +232,10 @@ The end.
   await req("POST", `/api/notes/${his}/visibility`, { cookie: bob, body: { visibility: "public" } });
   const read = (await req("GET", `/api/procs/box-1/notes/${his}`)) as { text?: string; instructions?: string };
   await req("POST", `/api/notes/${his}/people`, { cookie: bob, body: { user: "oscar" } });
+  const person = (await req("GET", `/api/procs/box-1/notes/${his}`)) as { instructions?: string };
+  await req("POST", `/api/notes/${his}/agents`, { cookie, body: { agent: "claude" } });
   const on = (await req("GET", `/api/procs/box-1/notes/${his}`)) as { instructions?: string };
-  check(read.text === "Hi" && read.instructions === undefined && on.instructions === "Only we read this.", "nor does their agent, until they're put on it", JSON.stringify([read, on.instructions]));
+  check(read.text === "Hi" && read.instructions === undefined && person.instructions === undefined && on.instructions === "Only we read this.", "nor does their agent, until they're put on it", JSON.stringify([read, on.instructions]));
   const btab = await t.openTab(bob);
   await btab.go(`#/notes/${id}`);
   check(!!(await until(() => btab.js(`!!document.querySelector(".blk--drawn .vz-tex math") && !document.querySelector(".nt-keep, .nh-aa, [data-nb-q]")`), 6000)), "with its formulas, and nothing to change");

@@ -33,6 +33,7 @@ import { bookOf } from "../../plugin/shared/presets.ts";
 import { canonical, hubsEnvelope, isHubsEnvelope, type HubList } from "../../plugin/shared/signed.ts";
 import type { Device } from "../relay.ts";
 import { pushLive } from "../core/services.ts";
+import { fillAllAgents, foldersByAgent } from "./agents-on.ts";
 import * as marks from "./marks.ts";
 import { createProfile, PROFILE_PATH, type ProfileField } from "../profile.ts";
 import { AccountTables } from "../storage/accounts.ts";
@@ -297,6 +298,14 @@ function tickedThere(id: string) {
   }, TICKED_THERE_MS).unref?.();
 }
 const records = createRecords({ peers: () => storage.use(PeerTables).list(), fetch: (row, p, init) => mesh.peerFetch(row, p, init), isHub, listed: () => !!listedHubs(), marked: marks.took, taken: (kind, id) => kind === "tasks" && tickedThere(id) });
+// Agents are held to what they're on (core/acting.ts, as main.ts says) once every hub keeps those lists. What came
+// meanwhile from one that didn't fills them first.
+export const agentsKept = () => {
+  if (!records.agentsKept()) return false;
+  fillAllAgents({ again: true });
+  foldersByAgent();
+  return true;
+};
 // Whether marks travel (api/marks.ts, started by main.ts): once you've signed which machines are hubs, as records.
 export const hubsListed = () => !!listedHubs();
 // What changed while this page was off, and to pages linked since.

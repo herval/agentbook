@@ -61,7 +61,7 @@ export type RemoteCommentRow = {
 };
 export type CommentReplyRow = { id: string; thread: string; user_id: string; comment: string; text: string; at: string };
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
-export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null };
+export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null; agents?: string | null };
 
 export class PeopleTables {
   static id = "people";
@@ -96,6 +96,9 @@ export class PeopleTables {
     // what they picked for you. None: change it, as before there were roles.
     `alter table space_people add column role text;
      alter table spaces_in add column role text;`,
+    // The agents of yours on a page of theirs (plugin/shared/agents-on.ts), each by its machine and its id there: their
+    // agentbook doesn't know your agents.
+    `alter table spaces_in add column agents text;`,
   ];
 
   #db: DatabaseSync;
@@ -253,6 +256,9 @@ export class PeopleTables {
       this.#db.prepare("delete from spaces_in where home = ? and space = ?").run(home, space);
       this.#db.prepare("delete from space_threads where home = ? and space = ?").run(home, space);
     } else this.#db.prepare("insert into spaces_in (home, space, name, state, at, role) values (?, ?, ?, ?, ?, ?) on conflict (home, space) do update set name = coalesce(excluded.name, spaces_in.name), state = excluded.state, at = excluded.at, role = case when ? then excluded.role else spaces_in.role end").run(home, space, name, state, at, role ?? null, role === undefined ? 0 : 1);
+  }
+  setSpaceAgents(home: string, space: string, agents: string | null): void {
+    this.#db.prepare("update spaces_in set agents = ? where home = ? and space = ?").run(agents, home, space);
   }
   spaceThreads(home: string | null = null, space: string | null = null): { home: string; space: string; thread: string; at: string; v: string | null }[] {
     const where: string[] = [];

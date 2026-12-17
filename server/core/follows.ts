@@ -8,6 +8,7 @@ import type { Share, Through } from "../../plugin/shared/api.ts";
 import { accounts, commit, log, state, store } from "./state.ts";
 import { fail } from "./http.ts";
 import type { Res, Viewer } from "./http.ts";
+import { agentSees } from "./acting.ts";
 import type { PostRef } from "./types.ts";
 import { agentRef, isOwner, ownerOf, postRef } from "./refs.ts";
 import { boxShare } from "../api/machines.ts";
@@ -123,8 +124,9 @@ export const setElsewhere = (fn: typeof elsewhere) => void (elsewhere = fn);
 export const threadsElsewhere = (ownerId: string): Elsewhere[] => elsewhere(ownerId);
 // Whether a request's person sees a thread (`p`, its ref), and its work, which whoever sees a thread sees too: theirs;
 // public, to its owner's contacts; or shared with them.
-export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (postPublic(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) !== undefined);
-export const seesWork = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (workShown(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) === true);
+// Asked by an agent of theirs, only what it sees itself too (core/acting.ts).
+export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (postPublic(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) !== undefined) && agentSees(req.user, p.id, p);
+export const seesWork = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (workShown(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) === true) && agentSees(req.user, p.id, p);
 // A post this request may see ("see"), see the work of ("work"), or act on as its owner ("own"; nobody else steers
 // an agent, since Operate was dropped everywhere): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.
 export function postOr404(req: Viewer, res: Res, id: string, need: "see" | "work" | "own" = "see"): (PostRef & { mine: boolean }) | undefined {

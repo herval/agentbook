@@ -17,11 +17,13 @@ import { accounts, blobs, commit, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
 import { isOwner, postRef, viewerName } from "../core/refs.ts";
-import { begunBy, commentTarget, commentThread, commentTo, noteThingId, saidBy } from "./notes.ts";
+import { begunBy, botIn, commentTarget, commentThread, commentTo, noteThingId, saidBy } from "./notes.ts";
 import type { CommentTo, Talk } from "./notes.ts";
 import { agentsByMachine } from "./mentions.ts";
-import { pageMay } from "../core/may.ts";
+import { pageMay, agentMayNot, notThere } from "../core/may.ts";
 import { pageLink, pageOr404, pageOwner, pageReachable, pageRoot } from "./pages.ts";
+import { mentionedOn } from "./agents-on.ts";
+import type { Device } from "../relay.ts";
 
 const OPEN_MAX = 200; // open comments on one page
 
@@ -70,6 +72,7 @@ function brief(p: Page, c: NoteComment, o: User, { reply = false } = {}): string
   return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read, and change it with ${change} if that's what they ask. ${answer}]`;
 }
 const talkOn = (p: Page, o: User): Talk => ({
+  on: { kind: "page", id: p.id, title: p.title },
   brief: (c, opts) => brief(p, c, o, opts),
   thread: (cid, x) => commit({ t: "page.thread", pid: p.id, cid, ...x }),
   start: (D) => {
@@ -94,6 +97,7 @@ route("POST", "/api/pages/:id/comments", async (req, res, { params }) => {
     commit({ t: "page.comment", pid: p.id, cid, mid: noteThingId(b.mid, "m"), ...(place ? { place, quote } : {}), text, by: { user: viewerName(req) } });
   }
   const to = commentTarget(b.to);
+  mentionedOn(req, "page", p.id, text, to);
   if (!to) return ok(res, { comment: cid });
   await commentTo(req, res, talkOn(p, req.user), state.pages[p.id].comments.find((x) => x.id === cid), text, to, false);
 });
@@ -110,7 +114,9 @@ route("POST", "/api/pages/:id/comments/:cid", async (req, res, { params }) => {
   if (!c.msgs.some((m) => m.id === mid)) commit({ t: "page.reply", pid: p.id, cid: c.id, mid, text, by: { user: viewerName(req) } });
   const to = commentTarget(b.to);
   const was = commentThread(c);
-  if (!to && (!was || !isOwner(req, postRef(was)?.D))) return ok(res, { comment: c.id });
+  const theirs = !!was && isOwner(req, postRef(was)?.D as Device);
+  mentionedOn(req, "page", p.id, text, to || (theirs ? { thread: was } : null));
+  if (!to && !theirs && !botIn(req, c, null)) return ok(res, { comment: c.id });
   await commentTo(req, res, talkOn(p, req.user), c, text, to, true);
 });
 route("POST", "/api/pages/:id/comments/:cid/resolve", async (req, res, { params }) => {
@@ -132,8 +138,9 @@ export const pageCommentsForAgent = (p: Page, o: User, me: Asker) =>
 export function pageCommentForAgent(o: User, me: Asker, b) {
   const id = str(b.page, 120);
   const p = state.pages[id];
-  if (!p || !pageReachable(p, o)) return { error: `No page "${id}". ab_page_list lists them.`, status: 404 };
-  if (!atLeast(pageMay(o, p), "comment")) return { error: `"${p.title}" is @${accounts.byId(pageOwner(p))?.username || "someone"}'s, and ${o.display_name || o.username} can view it, not comment on it, and so can you: tell ${o.display_name || o.username} what you'd say.`, status: 403 };
+  if (!p || !pageReachable(p, o)) return notThere(o, "page", id, "ab_page_list");
+  const own = agentMayNot(o, p.title, (u) => pageMay(u, p), "comment");
+  if (!atLeast(pageMay(o, p), "comment")) return own || { error: `"${p.title}" is @${accounts.byId(pageOwner(p))?.username || "someone"}'s, and ${o.display_name || o.username} can view it, not comment on it, and so can you: tell ${o.display_name || o.username} what you'd say.`, status: 403 };
   const text = str(b.text, COMMENT_MAX).trim();
   if (!text) return { error: "text is what you say.", status: 400 };
   const by = { agent: me.agent, post: me.post };

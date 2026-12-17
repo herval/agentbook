@@ -535,6 +535,9 @@ try {
   const passed = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${lane?.id}/pass`, { note: "NOTE-alice worth a look" });
   const gotIt = await until(async () => ((await agentGot(thread?.id)).includes("COMMENT-bob") ? agentGot(thread?.id) : null));
   check(passed.status === 200 && /@bob wrote on this thread, from another agentbook: «COMMENT-bob/.test(gotIt || "") && /Alice Liddell passed it on to you/.test(gotIt || "") && /Alice Liddell adds: NOTE-alice/.test(gotIt || ""), `alice sends it on: her agent gets it as her message, wrapped as bob's, with her line (${passed.status} ${passed.error || ""})`);
+  const asHers = await get(alice, `/api/q/thread/${encodeURIComponent(thread?.id)}?n=40`);
+  const saidOwn = (asHers.messages || []).map((k: string) => asHers.records?.[k]).find((m: Json) => /COMMENT-bob/.test(m?.text || ""))?.own;
+  check(saidOwn === "NOTE-alice worth a look", `of it, only her note counts as her words: what bob names puts no agent on anything (${JSON.stringify(saidOwn)})`);
   const after = await until(async () => (await saidOn()).find((c: Json) => c.id === lane?.id && c.passed));
   check(after && after.held === false, "and his card says she did: it's held no more");
   check(await until(async () => {
@@ -656,6 +659,11 @@ try {
   await until(async () => (await get(bob, `/api/people/alice/things/${pid}`)).thing);
   check((await post(bob, "/api/hello", { proc: "bob-box", agent: "Claude", session_id: "bob-2", cwd: project })).status === 200, "a Claude Code session of bob's, on his machine");
   const tool = async (name: string, args: Json) => (await post(bob, `/api/mcp?proc=bob-box&cwd=${encodeURIComponent(project)}`, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).result;
+  const bobs = (await until(async () => (await stateOf((p) => get(bob, p))).agents.find((a: Json) => a.mine)))?.id as string;
+  const unseen = JSON.stringify([await tool("ab_page_list", {}), await tool("ab_page_read", { page: `@alice/${pid}` })]);
+  check(!/PAGE-shared|v1 by alice/.test(unseen) && /No page /.test(unseen), `bob's agent doesn't see alice's page before he puts it on (${unseen.slice(0, 300)})`);
+  const bobOn = await post(bob, `/api/people/alice/spaces/page/${pid}/agents`, { agent: bobs });
+  check(bobOn.agents?.some((a: Json) => a.id === bobs && a.role === "edit") && !JSON.stringify(await get(alice, `/api/pages/${pid}`)).includes(`"agents":[{"agent":"${bobs}"`), `he puts it on, on his own agentbook (${JSON.stringify(bobOn)})`);
   const listed = await tool("ab_page_list", {});
   check(JSON.stringify(listed).includes(`@alice/${pid}`), `bob's agent finds alice's page among its pages (${JSON.stringify(listed)?.slice(0, 300)})`);
   const read = await tool("ab_page_read", { page: `@alice/${pid}` });
@@ -692,6 +700,7 @@ try {
   turn(alice, "alice-2", "970002", "write up the importer", "AGENT-SAID wrote it up.");
   const alice2 = await until(async () => ((await stateOf((p) => get(alice, p))).sessions || []).find((s: Json) => s.id === "alice-2" || s.session_id === "alice-2"));
   await post(alice, "/api/hello", { proc: "alice-box", agent: "Claude", session_id: "alice-2", cwd: project });
+  await post(alice, `/api/notes/${nid}/agents`, { agent: alice2?.agent });
   const tied = (await post(alice, `/api/mcp?proc=alice-box&cwd=${encodeURIComponent(project)}`, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_note_comment", arguments: { note: nid, text: "AGENT-alice it reads CSV only" } } })).result;
   const noteFull = await post(alice, `/api/sessions/${encodeURIComponent(alice2?.id)}/mode`, { mode: "full" });
   check(!tied?.isError && noteFull.status === 403 && /the note "NOTE-shared"/.test(noteFull.error || ""), `a thread that comments in her note can't go to Full access while carol's on it (${noteFull.status} ${noteFull.error || ""}; ${JSON.stringify(tied)?.slice(0, 160)})`);
@@ -733,6 +742,8 @@ try {
   check(await until(async () => (await onPage())?.role === "comment"), "he says yes: on it, to comment");
   const copyRole = (w: Who, id: string, role: string) => until(async () => (await get(w, `/api/people/alice/things/${id}`)).thing?.body?.role === role, 30e3);
   check(await copyRole(bob, rp, "comment"), "his copy of it carries that");
+  // Naming it to the agent puts it on, as naming one of his own does.
+  await post(bob, `/api/sessions/${encodeURIComponent((await stateOf((p) => get(bob, p))).sessions.find((s: Json) => s.session_id === "bob-2" || s.id === "bob-2")?.id)}/messages`, { text: `have a look at @alice/${rp}` });
   const inList = JSON.stringify(await until(async () => {
     const l = await tool("ab_page_list", {});
     return JSON.stringify(l).includes(`@alice/${rp}`) ? l : null;

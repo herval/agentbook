@@ -3,7 +3,7 @@ import type { DiffLine } from "./said.ts";
 import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Visibility, Widget, WidgetData } from "../../plugin/shared/types.ts";
 import type { BoatChoice, ImageView } from "./images.ts";
 import type { Term } from "./search.ts";
-import type { AgentFollowState, AgentRow, FPostRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, SharedPart, Step, TaskRow, Thread, WorkspaceRow } from "../../plugin/shared/api.ts";
+import type { AgentFollowState, AgentOnRow, AgentRow, FPostRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, SharedPart, Step, TaskRow, Thread, WorkspaceRow } from "../../plugin/shared/api.ts";
 export type { Message } from "../../plugin/shared/api.ts";
 import type { Message } from "../../plugin/shared/api.ts";
 import type { FileView as FileRecord } from "../../plugin/shared/api.ts";
@@ -105,6 +105,8 @@ export interface TheirSpace {
   threads: string[];
   // What you may do in a page or a note of theirs, as they say.
   role?: Role;
+  // On a page: the agents of yours on it.
+  agents?: AgentOnRow[];
 }
 // Your contacts connection (server/contacts-connection.ts): up on this machine (`invite`: your invite link), elsewhere
 // (another of yours runs it), starting, or off.
@@ -338,6 +340,8 @@ export type GroupView = Omit<GroupRow, "notes" | "files"> & {
   thread_ids?: string[];
   notes?: GroupNote[];
   file_list?: GroupFile[];
+  // Its owner's open tasks in it, for the others in it.
+  task_list?: { id: string; text: string }[];
   events?: GroupEvent[];
   // What its threads are told: how they start, its news, and as whom.
   told?: { start?: string; news?: string; as?: string } | null;
@@ -821,7 +825,10 @@ export interface BranchList {
   branches?: { name: string; at?: string }[];
 }
 // A page on its own page (/api/pages/:id): its record, its versions, and the threads on it.
-export type PageView = Omit<Page, "comments"> & {
+export type PageView = Omit<Page, "comments" | "agents"> & {
+  // Its agents, and the most one of yours may do there (AgentsOn.tsx).
+  agents?: AgentOnRow[];
+  agents_most?: Role | null;
   mine?: boolean;
   can_edit?: boolean;
   can_comment?: boolean;

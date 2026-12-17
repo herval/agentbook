@@ -109,6 +109,18 @@ export function idHere(ref: Ref | null | undefined): string | null {
   const D = all.find((d) => !accounts.deviceById(d.id)?.revoked) || all[0];
   return D ? relay.idOf(D, ref.local) : null;
 }
+// The agents on a thing (plugin/shared/agents-on.ts) are what lets them in, so one on a machine this page doesn't know is
+// kept by its machine and its id there, never by an id that's another agent's here ("claude" is each page's first).
+const AWAY = /^\?([^/]+)\/(.+)$/;
+export const awayAgent = (ref: Ref) => `?${ref.machine}/${ref.local}`;
+const awayRef = (id: string): Ref | null => {
+  const m = AWAY.exec(id);
+  return m ? { machine: m[1], local: m[2] } : null;
+};
+export const isAway = (id: string) => AWAY.test(id);
+// The machine an agent on a thing is on and its id there, and this page's id for one kept that way, once it knows it.
+export const agentRefOf = (id: string): Ref | null => awayRef(id) || refOf(id);
+export const agentHere = (id: string): string => (isAway(id) ? idHere(awayRef(id)) || id : id);
 // A record's machine, as a spoke's view and the hubs' sending read it: null is this page's own.
 export const recordMachine = (r: { machine?: string | null } | null | undefined): string | null => r?.machine ?? own().id;
 // A workspace, page or group as your other pages know it: its id on its own machine's page, and that machine (null:

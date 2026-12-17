@@ -364,8 +364,11 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     const addBob = await call("alice", "POST", `/api/pages/${roadmap}/contributors`, { user: "bob" });
     const contributors = (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.contributors || [];
     check(addAgent.status === 400 && addBob.status === 200 && contributors.map((c) => c.user).join() === "bob", "alice's page takes bob as a contributor, not his agent");
+    const onlyHim = await bm.ask("pages/write", { post: "b-thread", agent: "claude", write: { page: roadmap, widgets: [{ id: "n", type: "note", title: "Plan", data: { text: "Not yet" } }] } });
+    const bobPuts = await call("bob", "POST", `/api/pages/${roadmap}/agents`, { agent: bobAgent });
+    check(!!onlyHim?.error && (await roadmapV()) === v0 && bobPuts.status === 200, `his being on it doesn't put his agent on: he does (${onlyHim?.error})`);
     const later = await bm.ask("pages/write", { post: "b-thread", agent: "claude", write: { page: roadmap, widgets: [{ id: "n", type: "note", title: "Plan", data: { text: "Ship it, with bob" } }] } });
-    check(later?.id === roadmap && (await roadmapV()) === v0 + 1, `and once he's on it, his agent changes it (${later?.error || "ok"})`);
+    check(later?.id === roadmap && (await roadmapV()) === v0 + 1, `and then it changes it (${later?.error || "ok"})`);
 
     // /api/health: up, and nothing of how busy anyone's machines are.
     const health = await anon("GET", "/api/health");

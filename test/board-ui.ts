@@ -122,6 +122,10 @@ try {
   };
   await thread("lark", "Dinner on Friday", "Tasca do Chico has a table for four at 20:30.", { state: "idle", turn: "end" });
   await thread("robin", "Speed up the importer", "Reading the importer's slow query.", { state: "working", turn: "start" });
+  await thread("swift", "Update the release notes", "Drafting the changes.", { state: "working", turn: "start" });
+  await req("POST", "/api/procs/p-swift/shape", { body: { verdict: "done", stage: "done", line: "Release notes published." } });
+  await req("POST", "/api/procs/p-swift/messages", { body: { from: "agent", text: "Release notes published." } });
+  await req("POST", "/api/procs/p-swift/status", { body: { state: "idle", turn: "end" } });
   await thread("heron", "Ship the queue", "The queue change is ready: tests pass.", { state: "working", turn: "start" });
   await req("POST", "/api/procs/p-heron/questions", { body: { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release, on Tuesday", "Not yet"] } });
 
@@ -133,20 +137,30 @@ try {
   const modal = `document.querySelector(".bmodal")`;
   const board = async (width: number, height: number, mobile = false, hash = "") => {
     const tab = await openTab(`${URL}/`, cookie, width, height, mobile);
-    await until(() => tab.js("!!document.querySelector('.compose, .compose-fab')"));
+    await until(() => tab.js("!!document.querySelector('.feed-shell')"));
     await tab.js(`localStorage.setItem('agentbook.feedView', 'board'); location.hash = ${JSON.stringify(hash)}`);
     await tab.cdp("Page.reload");
-    await until(() => tab.js("document.querySelectorAll('.fcard[data-thread]').length === 3"));
+    await until(() => tab.js("document.querySelectorAll('.fcard[data-thread]').length === 4"));
     return tab;
   };
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "cutout" } });
   const tab = await board(1720, 900);
   const opened = (name: string) => until(() => tab.js(`${modal}?.dataset.boardOpen === "${name}-0001" && !!${modal}.querySelector(".wb-reply")`));
   const shut = () => until(() => tab.js(`!${modal}`));
 
   const lanes = await tab.js("[...document.querySelectorAll('.fboard .board-h span:nth-child(2)')].map((h) => h.textContent).join()");
   check(lanes === "Idle,Running,Needs you,Done", `the columns, in order (${lanes})`);
-  const homes = await tab.js(`["lark", "robin", "heron"].map((n) => document.querySelector('.fcard[data-thread="' + n + '-0001"]').closest(".board-col").dataset.boardLane).join()`);
-  check(homes === "idle,running,needs", `each thread in its column (${homes})`);
+  const homes = await tab.js(`["lark", "robin", "heron", "swift"].map((n) => document.querySelector('.fcard[data-thread="' + n + '-0001"]').closest(".board-col").dataset.boardLane).join()`);
+  check(homes === "idle,running,needs,done", `each thread in its column (${homes})`);
+  // On white, a translucent white column and a finished card without an outline both disappear.
+  const edges = await tab.js(`(() => {
+    const lanes = [...document.querySelectorAll(".fboard .board-col")];
+    const shadow = el => getComputedStyle(el).boxShadow;
+    const [idle, running, needs, done] = lanes.map(lane => shadow(lane.querySelector(".fcard")));
+    return { columns: lanes.every(lane => shadow(lane) !== "none"), idle, running, needs, done };
+  })()`);
+  check(edges?.columns && edges.idle !== "none" && edges.running === edges.idle && edges.done === edges.idle, "Cutout outlines every board column and keeps the same edge on Idle, Running and Done cards");
+  check(edges?.needs && edges.needs !== "none" && edges.needs !== edges.idle, "Needs you keeps a distinct outline");
   const wide = await tab.js(`(() => { const b = document.querySelector(".fboard").getBoundingClientRect(); return { left: b.left, right: innerWidth - b.right, nav: !!document.querySelector(".shell > .col-side:not(.rail)"), menu: getComputedStyle(document.querySelector(".menu-btn")).display }; })()`);
   check(wide.left < 24 && wide.right < 24 && !wide.nav && wide.menu !== "none", `the board is the window's width, the menu behind ☰ (${JSON.stringify(wide)})`);
   await tab.click(`document.querySelector(".menu-btn")`);
@@ -156,11 +170,43 @@ try {
   await sleep(400);
   await tab.shot("board");
 
+  // Hold the first thread so even a fast machine shows the loading stroke.
+  await tab.js(`(() => {
+    const fetch = window.fetch;
+    const gate = new Promise(resolve => window.showThread = resolve);
+    window.fetch = async (url, ...args) => {
+      if (String(url).includes("/api/q/thread/")) {
+        window.fetch = fetch;
+        await gate;
+      }
+      return fetch(url, ...args);
+    };
+  })()`);
+  const scene = `${modal}?.querySelector('.loading-scene[role="status"]')`;
+  const motion = (value: string) => tab.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+  await motion("no-preference");
   // Anywhere on the card, not just its title.
   await tab.click(`${card("lark")}.querySelector(".fcard-say")`);
+  check(await until(() => tab.js(`(() => {
+    const status = ${scene}, art = status?.querySelector('svg[aria-hidden="true"]');
+    if (!art || status.textContent !== "Loading…" || !art.querySelector('path:only-child')?.getAnimations().length) return false;
+    const r = art.getBoundingClientRect(), b = ${modal}.getBoundingClientRect();
+    return r.width > 0 && Math.abs(r.x + r.width / 2 - (b.x + b.width / 2)) < 1 && Math.abs(r.y + r.height / 2 - (b.y + b.height / 2)) < 1;
+  })()`)), "a single animated stroke marks the center of the loading area");
+  await motion("reduce");
+  check(await until(() => tab.js(`${scene}?.getAnimations({ subtree: true }).length === 0 && getComputedStyle(${scene}.querySelector('span')).clipPath === 'none'`)), "reduced motion shows the still line with a loading label");
+  await tab.shot("board-loading");
+  const stroke = `getComputedStyle(${scene}.querySelector('path')).stroke`;
+  const cutout = await tab.js(stroke);
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "slip" } });
+  check(await until(() => tab.js(`${stroke} !== ${JSON.stringify(cutout)}`)), "the stroke follows a theme change while the thread loads");
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "cutout" } });
+  await motion("");
+  await tab.js("window.showThread()");
   check(await opened("lark"), "a click on a card's text opens its thread over the board");
+  check(await tab.js(`!${scene}`), "the conversation replaces the loading scene");
   const at = await tab.js(`({ hash: location.hash, cards: document.querySelectorAll('.fcard[data-thread]').length, page: !!document.querySelector('.sess-shell'), said: ${modal}.innerText.includes("Tasca do Chico has a table"), title: ${modal}.querySelector("h2").textContent })`);
-  check(at.hash.includes("open=lark-0001") && at.cards === 3 && !at.page && at.said && at.title === "Dinner on Friday", `with its conversation, the board still under it and the thread in the address (${JSON.stringify(at)})`);
+  check(at.hash.includes("open=lark-0001") && at.cards === 4 && !at.page && at.said && at.title === "Dinner on Friday", `with its conversation, the board still under it and the thread in the address (${JSON.stringify(at)})`);
   check(await tab.js(`${modal}.contains(document.activeElement) && document.querySelector("[data-view]").inert`), "the keys are the modal's while it's up");
   await tab.shot("board-open");
 
@@ -169,7 +215,7 @@ try {
   await tab.type("Book it");
   await tab.key("Escape");
   check((await shut()) && !(await tab.js("location.hash")).includes("open="), "Esc shuts it, from its box too");
-  check(await tab.js(`!document.querySelector("[data-view]").inert && document.querySelectorAll('.fcard[data-thread]').length === 3`), "and the board is there, as it was");
+  check(await tab.js(`!document.querySelector("[data-view]").inert && document.querySelectorAll('.fcard[data-thread]').length === 4`), "and the board is there, as it was");
   await tab.click(card("lark"));
   await opened("lark");
   const draft = await until(() => tab.js(`(() => { const b = ${modal}.querySelector('[data-draft="c:lark-0001"]'); return b.value || b.textContent; })()`));
@@ -245,16 +291,84 @@ try {
     })()`);
     check(joined, `${theme} joins the Send button and its menu along a straight edge`);
   }
-  await tab.click(`document.querySelector(".fb-show .fb-opt")`);
-  await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
-  await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.textContent.trim() === "Board")`);
+  const showView = async (name: string) => {
+    await tab.click(`document.querySelector(".fb-show .fb-opt")`);
+    await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
+    // The Inbox row also has an unread count.
+    await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.querySelector(".fb-nm")?.textContent === ${JSON.stringify(name)})`);
+  };
+  await showView("Board");
   await until(() => tab.js(`!!${card("heron")}`));
   await sleep(300);
   check(await tab.js(`!${modal} && !location.hash.includes("open=")`), "picking Board from the Workbench shows the board, with nothing open over it");
-  await tab.click(`document.querySelector(".fb-show .fb-opt")`);
-  await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
-  await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.textContent.trim() === "Cards")`);
+  await showView("Cards");
   check(await until(() => tab.js(`!document.querySelector(".fboard") && !!document.querySelector(".shell > .col-side:first-child .side-nav, .shell > .col-side:first-child a")`)), "Cards has the menu beside the feed again");
+
+  // Group panels also appear in a hidden copy for narrow screens. Measure only the visible cards,
+  // including the final edge after scrolling, on both sides of the group and beside the Feed and Tasks.
+  const checkSidebars = async (shell: string, name: string, count: number) => {
+    for (const theme of THEMES) {
+      await req("POST", "/api/me/prefs", { cookie, body: { theme } });
+      const edges = await until(() => tab.js(`(() => {
+        if ((document.documentElement.dataset.edition || "original") !== "${theme}") return;
+        const main = document.querySelector("${shell} > main");
+        if (!main) return;
+        const columns = [...document.querySelectorAll("${shell} > .col-side")];
+        const heads = [], sides = [];
+        for (const side of columns) {
+          const cards = [...side.querySelectorAll(".rail-card")].filter(c => c.offsetWidth);
+          heads.push(cards[0] || side);
+          if (!cards.length) continue;
+          const outer = side.getBoundingClientRect(), first = cards[0].getBoundingClientRect();
+          side.scrollTop = side.scrollHeight;
+          const bottom = outer.bottom - cards.at(-1).getBoundingClientRect().bottom;
+          side.scrollTop = 0;
+          const gap = Math.min(first.left - outer.left, outer.right - first.right, first.top - outer.top, bottom);
+          const level = first.top === main.getBoundingClientRect().top;
+          const painted = cards.every(c => getComputedStyle(c).boxShadow !== "none");
+          sides.push({ gap, level, painted });
+        }
+        if (sides.length !== ${count}) return;
+        // Page scroll and panel scroll are independent. The header must not cover a panel at the end of the page.
+        const page = document.scrollingElement;
+        page.scrollTop = page.scrollHeight;
+        const tops = heads.map(el => el.getBoundingClientRect().top);
+        const header = document.querySelector(".top").getBoundingClientRect().bottom;
+        page.scrollTop = 0;
+        const aligned = Math.max(...tops) - Math.min(...tops) < 1 && Math.min(...tops) > header;
+        return { sides, tops, ok: aligned && sides.every(s => s.gap >= 1 && s.level && s.painted) };
+      })()`));
+      check(edges?.ok, `${theme} ${name} sidebar cards keep their edges and alignment (${JSON.stringify(edges)})`);
+    }
+  };
+  await checkSidebars(".feed-shell", "Feed", 1);
+
+  // Workbench may have marked the last thread read. Keep a card in the Inbox while switching themes.
+  await req("POST", "/api/threads/heron-0001/unread", { cookie, body: {} });
+  await showView("Inbox");
+  for (const theme of THEMES) {
+    await req("POST", "/api/me/prefs", { cookie, body: { theme } });
+    const columns = await until(() => tab.js(`(() => {
+      if ((document.documentElement.dataset.edition || "original") !== "${theme}") return;
+      const inbox = document.querySelector(".feed-shell--inbox");
+      const nav = inbox?.querySelector(":scope > .col-side:first-child");
+      const card = inbox?.querySelector(".inbox-card--top");
+      const rail = inbox?.querySelector(".rail .rail-card");
+      if (!nav || !card || !rail) return;
+      const shadow = el => getComputedStyle(el).boxShadow;
+      return { nav: shadow(nav), card: shadow(card), rail: shadow(rail), border: getComputedStyle(nav).borderLeftStyle };
+    })()`));
+    if (theme === "original") check(columns?.nav === "none" && columns.border === "none", "Original keeps the plain Inbox menu");
+    else if (theme === "cutout") check(columns?.border === "solid" && columns.card === "none" && columns.rail.includes("inset"), "Cutout keeps the Inbox outlines");
+    else check(columns && columns.nav !== "none" && columns.nav === columns.card && columns.nav === columns.rail, `${theme} shadows match across all three Inbox columns`);
+  }
+
+  await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 700, deviceScaleFactor: 1, mobile: false });
+  const group = await req("POST", "/api/groups", { cookie, body: { name: "Layout" } });
+  await tab.js(`location.hash = "#/groups/${group.id}"`);
+  await checkSidebars(".gr-shell", "Group", 2);
+  await tab.js(`location.hash = "#/tasks"`);
+  await checkSidebars(".tasks-shell", "Tasks", 1);
 
   await req("POST", "/api/sessions/lark-0001/flag", { body: { archived: false }, cookie });
   await req("POST", "/api/sessions/robin-0001/flag", { body: { archived: false }, cookie });
@@ -265,6 +379,25 @@ try {
   check(fits.x === 0 && fits.y === 0 && fits.w === 390 && fits.h === 844 && fits.right <= 390 && fits.bottom <= 844, `on a phone it's the whole window, its box in view (${JSON.stringify(fits)})`);
   await sleep(300);
   await phone.shot("board-phone-open");
+
+  await phone.js(`location.hash = "#/groups/${group.id}"`);
+  await until(() => phone.js(`!!document.querySelector(".gr-shell > .rail .gr-about")`));
+  await phone.click('document.querySelector(".panel-btn")');
+  const clearsBar = await until(() => phone.js(`(() => {
+    const drawer = document.querySelector("body.drawer-right .gr-shell > .rail");
+    const cards = [...(drawer?.querySelectorAll(".rail-card") || [])].filter(c => c.offsetWidth);
+    if (!cards.length || !drawer.querySelector(".gr-about")?.offsetWidth) return;
+    const gap = cards[0].getBoundingClientRect().top - document.querySelector(".drawer-bar").getBoundingClientRect().bottom;
+    return { gap };
+  })()`));
+  check(clearsBar && clearsBar.gap >= 1, `the phone's Group drawer shows both columns below the close bar (${clearsBar?.gap}px)`);
+  const broadcast = await phone.js(`(() => {
+    const box = document.querySelector(".gr-shell > .rail .gnote-form ab-box");
+    if (!box?.offsetWidth) return;
+    const s = getComputedStyle(box);
+    return Math.min(parseFloat(s.paddingLeft), parseFloat(s.paddingTop), parseFloat(s.paddingBottom));
+  })()`);
+  check(broadcast > 0, "Broadcast leaves room around the text in the Group drawer");
 } finally {
   ws?.close();
   try {

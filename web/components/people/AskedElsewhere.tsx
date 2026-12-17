@@ -24,8 +24,8 @@ export function saidAsked(r: { asked?: boolean; user?: string } | null | undefin
 }
 
 // What someone on another agentbook can't do from there yet, though they may: said on their row, on yours, and on theirs.
-export const FROM_THERE: Record<string, Partial<Record<Role, string>>> = { page: { comment: "On another agentbook, where pages don't take comments yet", edit: "On another agentbook: their agents change it from there" }, note: { edit: "On another agentbook, where they can comment and suggest changes for now" } };
-export const FROM_HERE: Record<string, Record<Role, string>> = { page: { view: "you can view it", comment: "you can comment on it, though not from here yet", edit: "your agents can change it" }, note: { view: "you can view it", comment: "you can comment on it", edit: "you can edit it, though from here only comment for now" } };
+export const FROM_THERE: Record<string, Partial<Record<Role, string>>> = { page: { comment: "On another agentbook, where pages don't take comments yet", edit: "On another agentbook, where only the agents they add change pages" }, note: { edit: "On another agentbook, where they can comment and suggest changes for now" } };
+export const FROM_HERE: Record<string, Record<Role, string>> = { page: { view: "you can view", comment: "you can comment, though not from here yet", edit: "the agents you add can edit" }, note: { view: "you can view", comment: "you can comment", edit: "you can edit, though from here only comment for now" } };
 
 // The ones asked who haven't answered, and Cancel, for what lists who's on it (Sharing.tsx), and who of those on it is on
 // another agentbook (`away`); none without a `kind`.

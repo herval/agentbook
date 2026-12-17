@@ -147,8 +147,9 @@ route("POST", "/api/threads/:id/people/:cid/pass", async (req, res, { params }) 
   if (!p) return;
   const b = await readBody<{ note?: string | null; queue?: boolean }>(req);
   const by = req.user!.display_name || req.user!.username;
-  const text = passedText(nameOf(c.user_id), c.text, by, str(b.note, TEXT_MAX));
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, ...((b.queue ?? p.s.busy) ? { queue: true } : {}) }, {
+  const note = str(b.note, TEXT_MAX);
+  const text = passedText(nameOf(c.user_id), c.text, by, note);
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, own: note, ...((b.queue ?? p.s.busy) ? { queue: true } : {}) }, {
     after: () => {
       people().passed(c.id, now());
       changed(params.id);

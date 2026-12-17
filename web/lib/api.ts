@@ -3,7 +3,7 @@ import { sessionEnd, signCommand } from "./passkeys.ts";
 import { go, personHref } from "./route.ts";
 import { getApp } from "./store.ts";
 import { signedOut } from "./session.ts";
-import { toast } from "./toast.ts";
+import { toast, toastAlso } from "./toast.ts";
 
 export type { Reply, Said } from "../../plugin/shared/api.ts";
 import { queryUrl } from "../../plugin/shared/api.ts";
@@ -49,6 +49,8 @@ export async function post(url: string, body?: object, { quiet = false }: { quie
     if (!res.ok && sig.session && /browser's key/.test(data.error || "")) sessionEnd();
   }
   if (res.status === 401) signedOut();
+  // Agents that named put on what it was said on (the server's api/agents-on.ts), after what the caller says.
+  if (data.added_agents?.length) setTimeout(() => toastAlso(data.added_agents.join(" ")), 0);
   // One that didn't go as you have no passkey on this page to sign it with asks you to make one.
   else if (!res.ok && !(data.needs_passkey && askPasskeyFor(data.needs_passkey)) && !quiet) toast(data.error || `Something went wrong (HTTP ${res.status})`);
   return { ok: res.ok, data };

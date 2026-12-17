@@ -23,7 +23,9 @@ import { InstallSettingsBox } from "../InstallApp.tsx";
 import { ThemeBox } from "../ThemePick.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
+import { PhonesBox, ShellBox } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
+import { shell } from "../../lib/shell.ts";
 
 // Keep the selected card while navigating from a direct Passkeys link to the main Settings page.
 const useSetNav = create<{ on: string | null; jump: string | null }>(() => ({ on: null, jump: null }));
@@ -222,7 +224,7 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
       )}
       {off ? (
         <p className="muted">{off}</p>
-      ) : (
+      ) : shell() ? null : (
         <p className="set-foot">
           <button
             className="btn btn--sm"
@@ -411,7 +413,7 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
   // Vault's count: its keys, once more as Settings opens (Vault.tsx).
   const vault = useLoad<{ keys?: unknown[] }>("/api/vault", sub);
   const on = useSetNav((s) => s.on);
-  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "phone", "App"], ["appearance", "status", "Appearance"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault", vault.data?.keys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
+  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "download", "App"], ["appearance", "status", "Appearance"], ["phones", "phone", "Phones"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault", vault.data?.keys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
   const base = `${personHref(username, "settings")}`;
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
@@ -454,10 +456,13 @@ export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload:
         <ThreadPrefsBox />
       </div>
       <div>
-        <InstallSettingsBox />
+        {shell() ? <ShellBox /> : <InstallSettingsBox />}
       </div>
       <div>
         <ThemeBox />
+      </div>
+      <div>
+        <PhonesBox reload={reload} />
       </div>
       <div>
         <PasskeysBox keys={keys} reload={reload} />

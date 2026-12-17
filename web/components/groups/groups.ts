@@ -56,7 +56,7 @@ export const groupAt = (g: GroupRow, rows?: Thread[]) => [g.updated, g.last_file
 // What the group screens keep while you go between them: the new-group form (open, the thread it starts with, who
 // sees it), which groups Groups shows, a group's files by folder or newest first, which groups show their tasks and
 // WIP done, the person its owner is about to put in it (with what they'd see), and the open group as
-// /api/groups/:id has it.
+// /api/groups/:id has it, or the id of one it says isn't there (`missing`).
 export interface GroupUi {
   groupNew: boolean;
   groupNewPost: string | null;
@@ -66,8 +66,11 @@ export interface GroupUi {
   tasksDone: Record<string, boolean>;
   wipsDone: Record<string, boolean>;
   group: GroupView | null;
+  missing: string | null;
+  // One of yours going in a group others are in: who'll see it is said first (groupAsk).
+  ask: { gid: string; kind: "page" | "note" | "task"; title: string; readers: string[]; run: () => void } | null;
 }
-export const useGroupUi = create<GroupUi>(() => ({ groupNew: false, groupNewPost: null, groupNewVis: null, groupsFilter: "all", groupNewest: false, tasksDone: {}, wipsDone: {}, group: null }));
+export const useGroupUi = create<GroupUi>(() => ({ groupNew: false, groupNewPost: null, groupNewVis: null, groupsFilter: "all", groupNewest: false, tasksDone: {}, wipsDone: {}, group: null, missing: null, ask: null }));
 export const useGroupData = (id: string) => useGroupUi((s) => (s.group?.id === id ? s.group : null));
 
 // The open group: it, its folder, files, notes and threads (whose rows join the page's).
@@ -78,7 +81,7 @@ export const loadGroup = loader(async () => {
   const d = await getJSON<GroupView>(`/api/groups/${encodeURIComponent(id)}`);
   const now = getApp().route;
   if (now.name !== "group" || now.id !== id) return;
-  if (d) useGroupUi.setState({ group: d });
+  useGroupUi.setState(d ? { group: d, missing: null } : { missing: id });
   takeRows(d?.threads);
 });
 
@@ -171,11 +174,23 @@ export const thingsToAdd = (g: GroupRow, kind: "page" | "note") => {
   const here = new Set(((kind === "page" ? g.pages : g.docs) || []).map((x) => x.id));
   return (((kind === "page" ? d?.pages : d?.notes) || []) as (PageRow | NoteRow)[]).filter((r) => r.mine !== false && !r.archived && !here.has(r.id)).sort((a, b) => String(b.updated || "").localeCompare(String(a.updated || "")));
 };
+// Who else sees what's put in a group, by username: the people in it, its owner too.
+export const groupReaders = (g: GroupRow) => {
+  const me = getApp().me?.username;
+  return [...new Set([groupMine(g) ? null : g.owner, ...groupPeople(g)])].filter((u): u is string => !!u && u !== me);
+};
+// One of yours with other people in the group it's going in: who'll see it is said first, in the group's card, and it
+// goes once you say so (Home.tsx's SeeFirst).
+export function groupAsk(g: GroupRow, kind: "page" | "note" | "task", title: string, run: () => void, already = false) {
+  const readers = groupReaders(g);
+  if (already || !readers.length) return run();
+  useGroupUi.setState({ ask: { gid: g.id, kind, title, readers, run } });
+}
 // Putting one of yours in it (moving it out of any other), or taking it out.
 export async function groupThingPut(g: GroupRow, kind: "page" | "note", id: string, title: string, remove = false) {
   const was = !remove && thingIn(kind, id);
   const r = await post(`/api/groups/${encodeURIComponent(g.id)}/items`, { kind, id, ...(remove ? { remove: true } : {}) });
-  if (r.ok) toast(remove ? `Out of ${g.name}.` : `"${title}" is in ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. The group's threads hear about it with their next message.`);
+  if (r.ok) toast(remove ? `Out of ${g.name}.` : `"${title}" is in ${g.name}${was && was.id !== g.id ? `, out of ${was.name}` : ""}. `);
   return r.ok;
 }
 // A new one, by its title, in the group: an empty page, or a note.

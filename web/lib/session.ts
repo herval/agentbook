@@ -1,9 +1,11 @@
 // Signing in and out: who you are (/api/auth/me), the page's stream once you're in, and back to the sign-in page when
 // the server says you're out (a 401, the stream closed with 4401).
+import { create } from "zustand";
 import { getJSON, loader } from "./api.ts";
 import { closeLive, openLive } from "./live.ts";
 import { askPasskeyAtSignIn } from "./passkey-ask.ts";
 import { replaceHash } from "./route.ts";
+import { shell } from "./shell.ts";
 import { clearSide } from "./side.ts";
 import { getApp, setApp } from "./store.ts";
 import { toast } from "./toast.ts";
@@ -32,11 +34,26 @@ export function signInElsewhere() {
   location.href = `/api/auth/relay/start?${params}`;
 }
 
+// In agentbook's app, the phone's key signs you in (lib/shell.ts): by itself once the sign-in ran out, and from the
+// sign-in page's button after one that didn't work, which says why there.
+export const usePhoneSignIn = create<{ busy: boolean; error: string }>(() => ({ busy: false, error: "" }));
+export async function signInWithPhone() {
+  if (usePhoneSignIn.getState().busy) return;
+  usePhoneSignIn.setState({ busy: true, error: "" });
+  try {
+    await shell().request("signin", {});
+    usePhoneSignIn.setState({ busy: false });
+    await boot();
+  } catch (e) {
+    usePhoneSignIn.setState({ busy: false, error: e?.message || "Couldn't sign in." });
+  }
+}
+
 export async function boot() {
   const me = await getJSON<AuthMe>("/api/auth/me");
   setApp({ auth: me || {}, me: me?.user || null, booted: true });
   document.body.classList.toggle("signed-out", !me?.user);
-  if (!me?.user) return;
+  if (!me?.user) return void (me && shell() && signInWithPhone());
   try {
     const saved = sessionStorage.getItem(AFTER_SIGNIN_KEY);
     if (saved) {

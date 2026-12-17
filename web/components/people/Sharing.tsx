@@ -89,10 +89,11 @@ const ROLE_SAYS: Record<"page" | "note", Record<Role, string>> = {
   page: { view: "Sees the page", comment: "Sees the page and comments", edit: "Changes the page and sees your threads there" },
   note: { view: "Reads the doc", comment: "Comments and suggests changes", edit: "Writes in the doc and sees your threads there" },
 };
-// What someone may do with it, picked: a button that says it, and its menu. `who`: whose it is; without one, whoever is
-// invited next's. `least`: the ones under it are theirs anyway. `most`: none over it, where letting them do more isn't said
-// first (Sees.tsx).
-export function RolePick({ kind, role, who = "", least, most = "edit", onPick }: { kind: "page" | "note"; role: Role; who?: string; least?: Role; most?: Role; onPick: (role: Role) => void }) {
+// What someone may do with it, picked: a button that says it, and its menu. `who`: whose it is, or `agent`, an agent by
+// name (AgentsOn.tsx); without either, whoever is invited next's. `least`: the ones under it are theirs anyway. `most`:
+// none over it, where letting them do more isn't said first (Sees.tsx), or what the agent's person may do.
+export function RolePick({ kind, role, who = "", agent = "", least, most = "edit", onPick }: { kind: "page" | "note"; role: Role; who?: string; agent?: string; least?: Role; most?: Role; onPick: (role: Role) => void }) {
+  const title = `What ${agent || (who ? `@${who}` : "they")} can do`;
   const { open, setOpen, close, btn, pop } = usePickMenu<HTMLButtonElement>();
   const back = () => {
     close();
@@ -106,8 +107,8 @@ export function RolePick({ kind, role, who = "", least, most = "edit", onPick }:
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`What ${who ? `@${who}` : "they"} can do: ${ROLE_WORDS[role]}`}
-        title={who ? `What @${who} can do` : "What they can do"}
+        aria-label={`${title}: ${ROLE_WORDS[role]}`}
+        title={title}
         onMouseDown={(e) => open && e.stopPropagation()}
         onClick={() => setOpen(!open)}
       >
@@ -118,10 +119,10 @@ export function RolePick({ kind, role, who = "", least, most = "edit", onPick }:
         createPortal(
           <PickMenu
             popRef={pop}
-            title={who ? `What @${who} can do` : "What they can do"}
-            rows={ROLES.filter((r) => atLeast(most, r)).map((r) => ({ id: r, icon: ROLE_ICON[r], name: ROLE_WORDS[r], words: ROLE_SAYS[kind][r], off: !!least && !atLeast(r, least) }))}
+            title={title}
+            rows={ROLES.filter((r) => atLeast(most, r)).map((r) => ({ id: r, icon: ROLE_ICON[r], name: ROLE_WORDS[r], words: agent ? "" : ROLE_SAYS[kind][r], off: !!least && !atLeast(r, least) }))}
             on={role}
-            foot={least && least !== "view" ? `The doc it's in lets them ${least === "edit" ? "edit" : "comment on"} it already: change that there.` : "Their agents can do as much, and no more."}
+            foot={least && least !== "view" ? `${ROLE_WORDS[least]}, set on the doc around this one.` : ""}
             onPick={(r) => {
               back();
               if (r !== role) onPick(r);

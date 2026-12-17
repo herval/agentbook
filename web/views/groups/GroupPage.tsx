@@ -5,9 +5,10 @@
 // loadGroup: the group is fetched when it opens, on each stream hello, and when the chrome says something happened
 // in it (a thread joined, a file changed, a note).
 import { useEffect, useRef } from "react";
+import { Loading } from "../../components/Loading.tsx";
 import { useSided } from "../../components/Shell.tsx";
 import { GroupFiles } from "../../components/groups/Files.tsx";
-import { groupById, groupIn, loadGroup, useGroupData } from "../../components/groups/groups.ts";
+import { groupById, groupIn, loadGroup, useGroupData, useGroupUi } from "../../components/groups/groups.ts";
 import { groupLeft, groupRight, GroupTimeline } from "../../components/groups/Home.tsx";
 import { GroupHead } from "../../components/groups/parts.tsx";
 import { Keyed } from "../../components/Keyed.tsx";
@@ -24,6 +25,7 @@ export function GroupPage() {
   const data = useApp((s) => s.data);
   useApp((s) => s.rows);
   const d = useGroupData(id);
+  const missing = useGroupUi((s) => s.missing === id);
   // A group's own columns are its left one: the menu drawer has the menu.
   useSided(false);
 
@@ -41,11 +43,12 @@ export function GroupPage() {
     if (gv(was) !== gv(data)) loadGroup();
   }, [data, id]);
 
+  // One the chrome hasn't heard of may be new: it isn't there only once the server says so.
   const g = groupById(id);
   if (!g)
     return (
       <div className="shell-msg">
-        <p>{data?.groups ? "No group here, or it isn't yours to see." : "Loading…"}</p>
+        {missing ? <p>No group here, or not shared with you.</p> : <Loading />}
         <a className="btn" href="#/groups">
           Every group
         </a>
@@ -57,7 +60,7 @@ export function GroupPage() {
   const home = tab === "group" || tab === "files";
   const style = groupStyle(g);
   let body;
-  if (!home) body = tab === "members" ? <GroupMembers g={g} /> : <GroupBrief key={g.id} g={g} d={d} />;
+  if (!home) body = tab === "members" ? <GroupMembers g={g} d={d} /> : <GroupBrief key={g.id} g={g} d={d} />;
   else {
     // Narrower, the right column's cards go under the left one's; on a phone, both are in the drawer.
     const left = groupLeft(g, d);

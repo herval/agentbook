@@ -8,7 +8,7 @@ import { ARTIFACT_DATA, ARTIFACT_DATA_MAX } from "../../plugin/shared/artifacts.
 import { allRoutines, applyRoutine, diffText, everyText, keepsDocs, watcherMemo, lineDiff, linkedTo, nextAt, reachAdded, reachFrom, reachText, routineDetail, routineId, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import type { May } from "../../plugin/shared/roles.ts";
-import { mayNot, noteMay, noteRole, pageMay } from "../core/may.ts";
+import { mayNot, noteMay, noteRole, pageMay, agentMayNot, notThere } from "../core/may.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
 import { machineName, uuidv7 } from "../../plugin/shared/ids.ts";
 import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
@@ -30,6 +30,8 @@ import type { RoutineWatch, WatchEvent, WatchItem } from "../../plugin/shared/ty
 import { SELF_URL, titleOf } from "./cli.ts";
 import { notKept, pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
 import { launchId, writesPages } from "./launch.ts";
+import { routineOn } from "./agents-on.ts";
+import { actingAs, agentSees, agentSeesRoutine } from "../core/acting.ts";
 
 // A routine's version OK'd with its owner's passkey (the 428 its first try answered): what they signed, and the
 // signature.
@@ -219,7 +221,9 @@ async function routineLaunch(r: Routine, c, why) {
     if (pr) args.page_root = pr;
   }
   if (c.model) args.model = c.model;
-  const note = sr ? null : mentionNote(prompt, pagesSeenBy(routineOwnerUser(r)));
+  // What the pages it names showed, of those the agent that runs it sees.
+  const o = routineOwnerUser(r);
+  const note = sr ? null : mentionNote(prompt, pagesSeenBy(o && actingAs(o, { agent: a.id, post: null, launch: null })));
   if (note) args.note = note;
   const x = (await relay.command(a.D, "post.start", args, { by, wait: 60e3 })) as Answer;
   if (x?.error) throw new Error(x.error);
@@ -506,6 +510,7 @@ export async function answerRoutineQuestion(req: Viewer, res: Res, D: Device, q,
   const signed = r && c ? okOr428(req, res, r, c, value === q.routine.yes, b) : null;
   if (signed === false) return;
   settleRoutineQuestion(D, q, value, viewerName(req), signed);
+  if (c && value === q.routine.yes) routineOn(req, r, c.agent);
   ok(res);
 }
 
@@ -547,6 +552,7 @@ const routineActs: Record<string, (req: Req, res: Res, r: Routine) => unknown> =
     const signed = okOr428(req, res, r, c, !!b.use, b);
     if (signed === false) return;
     routineOk(r.id, c.v, !!b.use, viewerName(req), signed);
+    if (b.use) routineOn(req, r, c.agent);
     ok(res, { live_v: state.routines[r.id]?.live_v });
   },
   // Sign the version that runs, OK'd before your machines kept your passkeys: its runs carry it from now on.
@@ -713,6 +719,7 @@ async function ownerWritesRoutine(req: Req, res: Res, r: Routine | null) {
     if (signed === false) return;
     commit({ t: "routine.ok", rid, v: x.code_v, use: true, by: { user }, ...(signed ? { signed } : {}) });
   }
+  if (x.kind === "agent") routineOn(req, state.routines[rid], versionOf(state, rid, state.routines[rid].live_v)?.agent, { needs: "edit" });
   ok(res, { ...routineSummary(routineState(), state.routines[rid], routines.running), ...watching(state.routines[rid]) });
 }
 // Why a watcher's setup won't do, or null: a connector, or a machine for its check, that isn't its owner's.
@@ -772,14 +779,14 @@ function routineForAgent(rid: string, kept = true) {
 export function routinesReadForAgent(o: User, me: Asker, id: string, one) {
   if (id) {
     const p = state.pages[id];
-    if (!p || !pageReachable(p, o)) return { error: `No page "${id}". ab_page_list lists them.`, status: 404 };
+    if (!p || !pageReachable(p, o)) return notThere(o, "page", id, "ab_page_list");
     if (one) {
       if (state.routines[one]?.page !== p.id) return { error: `No routine "${one}" on "${p.title}". Leave routine out to list them.`, status: 404 };
       return routineForAgent(one, atLeast(pageMay(o, p), "edit"));
     }
     return { page: p.id, routines: routinesOfPage(routineState(), p.id, routines.running) };
   }
-  const yours = (r) => routineOwner(state.routines[r.id]) === o.id;
+  const yours = (r) => routineOwner(state.routines[r.id]) === o.id && agentSeesRoutine(o, state.routines[r.id]);
   if (one) {
     if (!state.routines[one] || !yours({ id: one })) return { error: `No routine "${one}". Leave routine out to list the ones you can see.`, status: 404 };
     return routineForAgent(one);
@@ -794,13 +801,14 @@ export function routinesReadForAgent(o: User, me: Asker, id: string, one) {
 // person's. One someone else wrote stays theirs, or the person's on agentbook. Removing archives it (archiveRoutine),
 // so a restore brings it back as it was.
 // Why an agent's person gives a page no routines, and changes none of its: they don't keep it.
-const noRoutines = (p: Page, o: User) => ({ error: `Only the people who keep "${p.title}" (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and whoever can edit it) give it routines or change them. ${notKept(p, o).error}`, status: 403 });
+const noRoutines = (p: Page, o: User) => agentMayNot(o, p.title, (u) => pageMay(u, p), "edit") || ({ error: `Only the people who keep "${p.title}" (${pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner"} and whoever can edit it) give it routines or change them. ${notKept(p, o).error}`, status: 403 });
 function routineArchiveForAgent(o: User, me: Asker, p: Page, b) {
   const rid = b.routine ? str(b.routine, 60) : "";
   const verb = b.restore ? "restore" : "remove";
   if (!rid) return { error: `Say which routine to ${verb}: its id (ab_routine_read lists them).`, status: 400 };
   const r = state.routines[rid];
-  if (!r || routineOwner(r) !== o.id || (p && r.page !== p.id)) return { error: `No routine "${rid}"${p ? ` on "${p.title}"` : ""}. ab_routine_read lists them.`, status: 404 };
+  if (!r || routineOwner(r) !== o.id || !agentSeesRoutine(o, r) || (p && r.page !== p.id)) return { error: `No routine "${rid}"${p ? ` on "${p.title}"` : ""}. ab_routine_read lists them.`, status: 404 };
+  if (r.page && state.pages[r.page] && !pageReachable(state.pages[r.page], o)) return notThere(o, "page", r.page, "ab_page_list");
   if (r.page && state.pages[r.page] && !pageKeptBy(state.pages[r.page], o)) return noRoutines(state.pages[r.page], o);
   const where = r.page ? `${pageLink(r.page)}/routines` : routineLink(r.id);
   if (!me.agent || !(r.by?.agent === me.agent || state.routine_code.some((c) => c.routine === r.id && c.by?.agent === me.agent))) {
@@ -822,7 +830,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   const agent = me.agent;
   const post = me.post;
   const p = pid ? state.pages[pid] : null;
-  if (pid && (!p || !pageReachable(p, o))) return { error: `No page "${pid}". ab_page_list lists them.`, status: 404 };
+  if (pid && (!p || !pageReachable(p, o))) return notThere(o, "page", pid, "ab_page_list");
   if (b.remove || b.restore) return routineArchiveForAgent(o, me, p, b);
   if (p && !pageKeptBy(p, o)) return noRoutines(p, o);
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
@@ -837,11 +845,13 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   }
   const name = str(b.name, 80).trim().toLowerCase();
   const threadAsked = b.thread === "this" ? post : b.thread ? str(b.thread, 300) : null;
-  if (threadAsked && (!postRef(threadAsked) || ownerOf(postRef(threadAsked).D)?.id !== o.id)) return { error: `No thread "${b.thread}". Use thread: "this" for your own.`, status: 404 };
+  const theirThread = (id: string) => !!postRef(id) && ownerOf(postRef(id).D)?.id === o.id && agentSees(o, postRef(id).id);
+  if (threadAsked && !theirThread(threadAsked)) return { error: `No thread "${b.thread}". Use thread: "this" for your own.`, status: 404 };
   const mine = (x) => !x.archived && (p ? x.page === p.id : !x.page && (x.thread || null) === threadAsked && (x.by?.agent === agent || x.agent === agent));
   let r = b.routine ? state.routines[str(b.routine, 60)] : name ? Object.values(state.routines).find((x) => mine(x) && x.name.toLowerCase() === name) : null;
   // One of theirs on another page, or on none: say where, rather than that it isn't there.
-  if (b.routine && r && routineOwner(r) === o.id && (p ? r.page !== p.id : r.page)) return { error: `"${r.name}" is ${r.page ? `on the page "${state.pages[r.page]?.title || r.page}": send page: "${r.page}" with it` : "on no page: leave page out"}.`, status: 404 };
+  if (b.routine && r && (routineOwner(r) !== o.id || !agentSeesRoutine(o, r))) r = null;
+  if (b.routine && r && (p ? r.page !== p.id : r.page)) return { error: `"${r.name}" is ${r.page ? `on the page "${(pageReachable(state.pages[r.page], o) && state.pages[r.page].title) || r.page}": send page: "${r.page}" with it` : "on no page: leave page out"}.`, status: 404 };
   if (b.routine && (!r || routineOwner(r) !== o.id)) return { error: `No routine "${b.routine}"${p ? ` on "${p.title}"` : ""}. ab_routine_read lists them; leave routine out to make one.`, status: 404 };
   if (r?.archived) return { error: `"${r.name}" is archived. Put it back first (routine and restore: true), or leave routine out to make a new one.`, status: 409 };
   let input;
@@ -863,7 +873,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
         // A routine keeps the docs it's linked to up to date, so it's linked to ones its person may change.
         if (!atLeast(noteMay(o, n), "edit")) return { error: `${mayNot(noteRole(o.id, n), "edit")} A routine is linked to the docs it keeps up to date, and "${n.title}" isn't one your person may change.`, status: 403 };
       }
-      if (l.kind === "thread" && !(postRef(l.id) && ownerOf(postRef(l.id).D)?.id === o.id)) return { error: `No thread "${l.id}" to link. Use "this" for yours.`, status: 404 };
+      if (l.kind === "thread" && !theirThread(l.id)) return { error: `No thread "${l.id}" to link. Use "this" for yours.`, status: 404 };
       if (l.kind === "agent" && !(agentRef(l.id) && ownerOf(agentRef(l.id).D)?.id === o.id)) return { error: `No agent "${l.id}" to link.`, status: 404 };
     }
   }

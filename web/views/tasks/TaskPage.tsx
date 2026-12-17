@@ -12,6 +12,7 @@ import type { TaskRow, TaskSeen, Thread } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon, type IconName } from "../../components/Icon.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { MenuPick } from "../../components/MenuPick.tsx";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
 import { LaunchRow, ThreadRow } from "../../components/ThreadRow.tsx";
@@ -471,12 +472,7 @@ function TaskSeenPage({ id }: { id: string }) {
   useWorld();
   // Its threads as rows the page has, for what it ships to say who's on each.
   useEffect(() => void (seen.data && takeRows(seen.data.threads)), [seen.data]);
-  if (seen.loading && !seen.data)
-    return (
-      <ShellMsg back={false}>
-        <p className="muted">Loading…</p>
-      </ShellMsg>
-    );
+  if (seen.loading && !seen.data) return <Loading />;
   if (seen.error || !seen.data?.task)
     return (
       <ShellMsg back={false}>

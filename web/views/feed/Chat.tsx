@@ -31,6 +31,7 @@ import type { AgentRow, FeedList, LaunchRow as Launch, Question, Scope, Thread }
 import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { ComposeFab, Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { FeedViewOnly, useBarSet } from "../../components/ScopeBar.tsx";
 import { LaunchState } from "../../components/ThreadCard.tsx";
 import { Ago } from "../../components/Time.tsx";
@@ -411,7 +412,7 @@ function ChatThread({ id }: { id: string }) {
         {t ? <Face t={t} /> : null}
         <div className="cm-title">
           <h2 className="cm-cut" title={t?.title || undefined}>
-            {first ? firstLine(first) : t ? <Hl text={t.title || threadName(t)} /> : o?.gone ? "Thread deleted" : "Loading…"}
+            {first ? firstLine(first) : t ? <Hl text={t.title || threadName(t)} /> : o?.gone ? "Thread deleted" : null}
           </h2>
           {t && !t.talk ? <p className="cm-cut">{whereIs(t)}</p> : null}
         </div>
@@ -429,7 +430,7 @@ function ChatThread({ id }: { id: string }) {
         ) : null}
       </header>
       {!t ? (
-        <div className="cm-convo" />
+        o?.gone ? null : <Loading />
       ) : t.talk ? (
         <p className="cm-none">
           <a href={threadHref(id)} onClick={() => toPage()}>

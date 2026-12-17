@@ -51,6 +51,7 @@ node test/docs-ui.ts  # a doc's tables, pictures, figures and tabs, in a real br
 node test/chatgpt.ts  # Import from ChatGPT, with a stand-in for Codex that has one in it; chatgpt-page.ts (a page as a doc), chatgpt-ui.ts (in a real browser)
 node test/slides.ts   # Slides: the format, one of Claude's, a PowerPoint file, and what the server keeps; slides-ui.ts (paged, presented and edited in a real browser)
 node test/sheets.ts   # Sheets: the format, one of Claude's, and what the server keeps; sheet-edits.ts (edits and undoing them) · sheet-calc.ts (formulas, and how long they take) · sheets-ui.ts and sheets-ui-edit.ts (in a real browser) · sheet-agent.ts (ab_sheet, and what an agent is told of one) · sheet-files.ts (Excel files and CSVs, in and out)
+node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
 node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
 node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser
 node test/live-block.ts # a live block on a page, in a doc and on a dashboard: what's set in it kept, shared and read by agents
@@ -60,6 +61,7 @@ node test/multiuser.ts # several people on one server: everything each can read 
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
+node test/phones.ts    # a phone with the app: pairing, its key on a machine, signing in again, sealed notifications, removing it
 node test/github-app.ts # signing in with GitHub: making the app, the Device Flow, renewing a sign-in, nothing of the app's secrets kept
 ```
 

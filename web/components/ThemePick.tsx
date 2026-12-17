@@ -5,7 +5,7 @@ import { THEMES, type ThemeId } from "../../plugin/shared/themes.ts";
 import { post } from "../lib/api.ts";
 import { usePref } from "../lib/hooks.ts";
 import { getApp, setApp, useApp } from "../lib/store.ts";
-import { applyTheme, THEME_PREF } from "../lib/theme.ts";
+import { applyTheme, currentEdition, currentTheme, THEME_PREF } from "../lib/theme.ts";
 import type { Theme } from "../lib/theme.ts";
 import { findEdition } from "../themes/catalog.ts";
 import type { Edition } from "../themes/catalog.ts";
@@ -30,7 +30,7 @@ function Logo({ edition }: { edition?: Edition }) {
   }
   const mask = `url("./themes/type/${edition.word}.svg")`;
   return (
-    <span className="edition-logo" aria-hidden="true" style={{ backgroundColor: edition.tile, color: edition.foreground }}>
+    <span className="edition-logo" aria-hidden="true" style={{ backgroundColor: edition.colors.top, color: edition.foreground }}>
       <img src={`./themes/art/${edition.id}.svg`} alt="" />
       <span style={{ maskImage: mask, WebkitMaskImage: mask }} />
     </span>
@@ -38,7 +38,7 @@ function Logo({ edition }: { edition?: Edition }) {
 }
 
 export function ThemeBox() {
-  const edition = useApp((s) => findEdition(s.auth.prefs?.theme));
+  const edition = useApp(currentEdition);
   const [mode, saveMode] = usePref<Theme>(THEME_PREF, "system");
   const setMode = (value: Theme) => {
     saveMode(value);
@@ -85,7 +85,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 function Gallery({ close }: { close: () => void }) {
-  const current = useApp((s) => s.auth.prefs?.theme ?? "original");
+  const current = useApp(currentTheme);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const list = useRef<HTMLDivElement>(null);
@@ -107,7 +107,7 @@ function Gallery({ close }: { close: () => void }) {
         return;
       }
       // A later change from another session can arrive before our response.
-      setApp((s) => (s.auth.prefs?.theme ?? "original") === current
+      setApp((s) => currentTheme(s) === current
         ? { auth: { ...s.auth, prefs: { ...s.auth.prefs, theme } } }
         : s);
       close();

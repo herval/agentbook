@@ -21,6 +21,7 @@ import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
 import { byName, isDash, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
+import { AgentsOn } from "../people/AgentsOn.tsx";
 import { Sharing } from "../people/Sharing.tsx";
 import { threadName } from "../../lib/agents.ts";
 
@@ -449,8 +450,8 @@ export function RoutinesTab({ p }: { p: PageRec }) {
   );
 }
 
-// Who's on it: its owner and the people they put on it, with what each may do (view it, comment on it, or change it, by
-// hand or with any agent of theirs).
+// Who's on it: its owner and the people they put on it, and the agents each of them put on it (AgentsOn), with what each
+// may do (view it, comment on it, or change it).
 export function ContributorsTab({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me);
   const data = useApp((s) => s.data);
@@ -492,9 +493,10 @@ export function ContributorsTab({ p }: { p: PageRec }) {
             owner={{ user: owner, says: made(owner) }}
             people={(p.contributors || []).map((c) => ({ user: c.user, at: c.at, role: roleOf(c), says: roleOf(c) === "edit" ? made(c.user) : null }))}
             willSee={() => ({ threads: threads() })}
-            offTip="neither they nor their agents change the page any more. What they wrote stays"
+            offTip="their agents leave with them. What they wrote stays"
             leave={{ tip: "Take yourself off it: it stops showing to you while it's private", run: leave }}
           />
+          <AgentsOn kind="page" id={p.id} name={`"${p.title}"`} mine={!!p.mine} most={p.mine ? "edit" : detail?.agents_most || null} agents={detail?.agents} />
         </section>
         {p.mine ? (
           <section className="card box">

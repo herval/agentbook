@@ -2,6 +2,7 @@
 // task, page or note of yours is asked first; an agent's page tools reach the pages elsewhere its person contributes
 // to. Until it's loaded, nobody is elsewhere.
 import type { User } from "../accounts.ts";
+import type { Viewer } from "./http.ts";
 import type { Asker } from "./types.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 
@@ -14,6 +15,8 @@ export const elsewhere = {
   pages: (_o: User): Record<string, unknown>[] => [],
   readPage: (_o: User, _id: string): Answer | null => null,
   writePage: (_o: User, _me: Asker, _b: Record<string, unknown>): Answer | null => null,
+  // The pages elsewhere a person's words name to an agent of theirs ("@alice/ledger"): it's on each from then on.
+  named: (_req: Viewer, _text: string, _agent: string): void => {},
 };
 // Whether a page id an agent gives names one elsewhere: "@alice/ledger".
 export const isElsewhere = (id: unknown) => typeof id === "string" && id.startsWith("@");

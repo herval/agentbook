@@ -1,0 +1,90 @@
+// What a person's phones should have up now (../phone-push.ts): what their agents ask and wait on, threads that stopped
+// on them, and the bell's lines they haven't seen. What the page's bell shows, less what's only worth a look when
+// you're there (a routine that's failing, a thread Auto-archive took away).
+
+import { conversationOf, stateOf } from "../../plugin/shared/store.ts";
+import { addedKey } from "../../plugin/shared/api.ts";
+import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
+import type { Question } from "../../plugin/shared/types.ts";
+import type { Want } from "../phone-push.ts";
+import { accounts, relay, state } from "../core/state.ts";
+import { allPosts, keptOff, ownerOf, threadNameOf } from "../core/refs.ts";
+import type { PostRef } from "../core/types.ts";
+import { titleOf } from "./cli.ts";
+import { addedFor } from "./views.ts";
+
+// A turn that ended longer ago than this isn't looked at again for what it asks: its line went out then, or was too
+// old to (STALE_MS there). What's up from before is (`up` below).
+const RECENT_MS = 15 * 60e3;
+const enc = encodeURIComponent;
+const threadHash = (id: string) => `/threads/${enc(id)}`;
+
+// What a question's notification offers: what its card does (choicesOf, web/components/post/Ask.tsx), when it's a tap.
+// Not a routine's OK, which Face ID signs each time: that's for the app.
+export function optionsOf(q: Pick<Question, "kind" | "options" | "routine">): { value: string; label: string; bad?: boolean }[] {
+  if (q.routine) return [];
+  if (q.kind === "permission") return [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny", bad: true }];
+  if (q.kind === "approve") return [q.options?.[0]?.label || "Approve", q.options?.[1]?.label || "Reject"].map((x, i) => ({ value: x, label: x, ...(i ? { bad: true } : {}) }));
+  if (q.kind === "choice") return (q.options || []).slice(0, 4).map((o) => ({ value: o.label, label: o.label }));
+  return [];
+}
+const cut = (s: unknown, n: number) => {
+  const t = String(s || "").trim();
+  return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
+};
+
+// `up`: what's up for them already, by key, so a thread that asked hours ago and still does stays up.
+export function wantsOf(uid: string, up: Set<string> = new Set()): { wants: Want[]; badge: number } {
+  const user = accounts.byId(uid);
+  if (!user) return { wants: [], badge: 0 };
+  const wants: Want[] = [];
+  const needy = new Set<string>();
+  const about = new Set([...up].filter((k) => k.startsWith("needs:")).map((k) => k.slice(6, k.lastIndexOf(":", k.lastIndexOf("T")))));
+  const asked = new Map<string, Question[]>(); // "<machine>|<thread there>" -> its open questions
+  for (const D of relay.devices.values()) {
+    if (ownerOf(D)?.id !== uid) continue;
+    for (const q of D.store.state.questions) if (!q.answered && q.post) asked.set(`${D.id}|${q.post}`, [...(asked.get(`${D.id}|${q.post}`) || []), q]);
+  }
+  const thread = (p: PostRef) => ({ thread: p.id, title: cut(titleOf(p.s), 120), subtitle: threadNameOf(p), hash: threadHash(p.id) });
+  const since = Date.now() - RECENT_MS;
+  for (const p of allPosts()) {
+    if (ownerOf(p.D)?.id !== uid || p.s.archived || keptOff(uid, p.id)) continue;
+    const open = asked.get(`${p.D.id}|${p.local}`) || [];
+    for (const q of open) {
+      needy.add(p.id);
+      const options = optionsOf(q);
+      wants.push({ kind: "question", key: `question:${q.id}`, ...thread(p), body: [cut(q.title, 300), cut(q.preview || q.detail, 300)].filter(Boolean).join("\n"), ...(options.length ? { question: { id: relay.idOf(p.D, q.id), options } } : {}), at: q.asked });
+    }
+    if (open.length) continue;
+    const ended = p.s.failed?.at || p.s.turn_ended;
+    if (!ended || (Date.parse(ended) < since && !about.has(p.id))) continue;
+    const { effective, asking } = stateOf(p.s, 0, 0, conversationOf(p.D.store.state, p.local).filter((m) => !m.queued));
+    if (effective !== "needs" || !asking) continue;
+    needy.add(p.id);
+    wants.push({ kind: "needs", key: `needs:${p.id}:${asking.at}`, ...thread(p), body: cut(asking.line, 400) || "Needs you", reply: !!threadCapsOf(p.s).replies, at: asking.at });
+  }
+  const gone = state.bell_dismissed?.[uid] || {};
+  let asks = 0;
+  for (const x of addedFor({ user })) {
+    const key = addedKey(x);
+    if (x.kind === "archived" || (gone[key] && gone[key] >= x.at)) continue;
+    if (x.needs) asks++;
+    if (x.seen) continue;
+    wants.push({ kind: "news", key: `news:${key}:${x.at}`, title: cut(x.title, 120), body: cut(x.text || SAYS[x.kind]?.(nameOf(x.by)) || "", 400), ...(x.kind === "news" ? { thread: x.id, hash: threadHash(x.id), reply: x.news === "turn" } : { hash: HASH[x.kind]?.(x.id) || "/" }), at: x.at });
+  }
+  return { wants, badge: needy.size + asks };
+}
+const nameOf = (username: string | null | undefined) => (username && accounts.byUsername(username)?.display_name) || username || "Someone";
+// What someone else did, for a line with no words of its own.
+const SAYS: Record<string, (who: string) => string> = {
+  task: (who) => `${who} put you on this task.`,
+  group: (who) => `${who} added you to this group.`,
+  page: (who) => `${who} shared this page with you.`,
+  thread: (who) => `${who} put you on this thread.`,
+  "contact-ask": (who) => `${who} wants to be your contact.`,
+  contact: (who) => `${who} is your contact now.`,
+  mention: (who) => `${who} named you.`,
+  comment: (who) => `${who} wrote on your thread.`,
+  space: (who) => `${who} invited you.`,
+};
+const HASH: Record<string, (id: string) => string> = { task: (id) => `/tasks/${enc(id)}`, group: (id) => `/groups/${enc(id)}`, page: (id) => `/pages/${enc(id)}`, thread: threadHash, mention: threadHash, comment: threadHash, contact: (id) => `/people/${enc(id)}`, "contact-ask": (id) => `/people/${enc(id)}` };

@@ -557,7 +557,7 @@ export function SubBox({ to, label, id, wrap = (said) => said, queue, placeholde
     const said = text.trim();
     if (!said || sending) return;
     setSending(true);
-    const r = await sayToThread(to.id, wrap(said), { queue: queue ?? queues(to) });
+    const r = await sayToThread(to.id, wrap(said), { queue: queue ?? queues(to), own: said });
     setSending(false);
     if (r.ok) setText("");
   };

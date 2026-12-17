@@ -97,7 +97,8 @@ try {
 
   // ---------- the settings ----------
   const defaults = (await me.get("/api/auth/me")).prefs;
-  check(defaults.theme === "original", "new accounts start on Original");
+  check(defaults.theme === "cutout", "new accounts start on Cutout");
+  check((await me.post("/api/me/prefs", { auto_archive: false })).prefs?.theme === "cutout", "an account with other settings still defaults to Cutout");
   const otherSession = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
   for (const theme of ["getaway", "cutout", "slip", "courier", "longhand", "original"]) {
     const saved = await me.post("/api/me/prefs", { theme });

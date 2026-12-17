@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+// A phone with agentbook's app, end to end, with a stand-in for the phone: the page shows a code, the phone claims it with
+// a key of its own, and you say yes to it, seeing the same number on both. Its key is then a passkey of yours, which a
+// laptop that takes only signed commands takes once your browser's passkey signs it in; and it signs the phone in again.
+// Its notifications: what an agent asks goes to it sealed, once, through what stands for agentbook-relay, with the
+// buttons that answer it; a 12-hour key its key signed answers from the lock screen; and what you saw to is taken back.
+// Removed, it's signed out and hears nothing more.
+// Run: node test/phones.ts
+
+import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { cliKey, spawnAgentbook, testPort, UNMARKED } from "./harness.ts";
+import { type Passkey, makePasskey, makeSession, signPayload } from "./fake-passkey.ts";
+import { qrCode } from "../web/lib/qr.ts";
+import { openNote, pairNumber, sealNote } from "../plugin/shared/phones.ts";
+import type { PhoneNote } from "../plugin/shared/phones.ts";
+import type { Json } from "./harness-types.ts";
+
+const TEST = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN = path.resolve(TEST, "..", "plugin");
+const CLI = path.join(PLUGIN, "cli", "main.mjs");
+const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-phones-")));
+const HUB_PORT = testPort(5300);
+const LAP_PORT = HUB_PORT + 100;
+const HUB = `http://127.0.0.1:${HUB_PORT}`;
+const LAP = `http://127.0.0.1:${LAP_PORT}`;
+const project = path.join(BASE, "dev", "app");
+fs.mkdirSync(project, { recursive: true });
+spawnSync("git", ["-C", project, "init", "-q", "-b", "main"]);
+const site = { origin: `http://localhost:${HUB_PORT}`, rpId: "localhost" };
+
+let failures = 0;
+const check = (cond: unknown, label: string): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const until = async <T>(fn: () => T | Promise<T>, ms = 10000) => {
+  for (const end = Date.now() + ms; ; await sleep(100)) {
+    const v = await fn();
+    if (v || Date.now() > end) return v;
+  }
+};
+
+// What stands for agentbook-relay: it keeps what it's sent, and answers as it's told.
+const pushed: Json[] = [];
+let answer = 200;
+const relay = http.createServer(async (req, res) => {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  pushed.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+  res.writeHead(answer, { "content-type": "application/json" }).end("{}");
+});
+await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
+
+const common: NodeJS.ProcessEnv = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
+for (const k of Object.keys(common)) if (/^AGENTBOOK_(PLUGIN_DIR|CHANNEL|HUB|HUB_TOKEN|SERVER|SERVER_TOKEN|TOKEN|URL|OWNER|LAUNCH_ID)$/.test(k)) delete common[k];
+const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub", AGENTBOOK_PUSH_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/push`, AGENTBOOK_PUSH_MS: "100", AGENTBOOK_PUSH_HOLD_MS: "1200" };
+const lapEnv = { ...common, AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP };
+
+// A browser, or the phone's app: each with its own sign-in.
+const APP = "agentbook-app/1 (iPhone)";
+function client(agent = "Mozilla/5.0") {
+  const me = { cookie: "" };
+  const call = async (method: string, p: string, body?: unknown): Promise<Json> => {
+    const r = await fetch(site.origin + p, { method, headers: { "user-agent": agent, ...(me.cookie ? { cookie: me.cookie } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const data: Json = await r.json().catch(() => ({}));
+    const set = r.headers.get("set-cookie");
+    if (set) me.cookie = set.split(";")[0];
+    return { status: r.status, ...data };
+  };
+  return Object.assign(me, { get: (p: string) => call("GET", p), post: (p: string, body: object = {}) => call("POST", p, body) });
+}
+const browser = client();
+const app = client(APP);
+async function signed(who: ReturnType<typeof client>, p: string, body: object, sign: (envelope: Json) => unknown) {
+  const first = await who.post(p, body);
+  if (first.status !== 428) return { first, final: first };
+  return { first, final: await who.post(p, { ...body, signed: { envelope: first.sign, sig: sign(first.sign) } }) };
+}
+function cli(args: string[]) {
+  const child = spawn(process.execPath, [CLI, ...args], { env: lapEnv, stdio: ["ignore", "pipe", "pipe"] });
+  const out = { text: "" };
+  child.stdout.on("data", (d) => (out.text += d));
+  child.stderr.on("data", (d) => (out.text += d));
+  return { child, out };
+}
+const linkOf = (link: string) => JSON.parse(Buffer.from(link.split("#v1.")[1], "base64url").toString("utf8")) as { u: string; c: string; n: string };
+const claimWith = (key: Passkey, code: string, over: object = {}) => ({ code, name: "iPhone", platform: "ios", key: { id: key.record.id, alg: key.record.alg, spki: key.record.spki }, sig: signPayload(key, { v: 1, kind: "phone.pair", code }, site), ...over });
+
+// What's sealed opens with the phone's key alone.
+{
+  const secret = Buffer.alloc(32, 7).toString("base64url");
+  const note: PhoneNote = { v: 1, kind: "news", key: "k", title: "Hello", at: new Date().toISOString() };
+  const s = sealNote(note, secret, "p1");
+  const no = (f: () => unknown) => { try { f(); return false; } catch { return true; } };
+  check(openNote(s, secret, "p1").title === "Hello" && no(() => openNote(s, Buffer.alloc(32, 8).toString("base64url"), "p1")) && no(() => openNote(s, secret, "p2")), "a notification opens with the phone's own key, for that phone, and no other");
+}
+
+// The QR code: its squares as they were when a reader (macOS's Vision) read each, at versions 1 to 25.
+{
+  const squares = (t: string) => crypto.createHash("sha256").update(qrCode(t).map((r) => r.map(Number).join("")).join("\n")).digest("base64url").slice(0, 12);
+  check(["hi", "y".repeat(60), "w".repeat(400), "r".repeat(990)].map(squares).join() === "gSQFkPOmMLA6,nXsN7yp4978r,pSULOhymk232,dtn5Azis1JUU", "the code a phone scans is drawn as a reader read it");
+}
+
+const stdio: ["ignore", "ignore", "inherit" | "ignore"] = ["ignore", "ignore", process.env.DEBUG ? "inherit" : "ignore"];
+let hub = spawnAgentbook({ env: hubEnv, stdio });
+let laptop: ReturnType<typeof cli> | null = null;
+try {
+  check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok), "a server starts");
+  const setup = await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "oscar", display_name: "Oscar" }) });
+  browser.cookie = (setup.headers.get("set-cookie") || "").split(";")[0];
+
+  // ---------- your browser's passkey, and a laptop that takes only what's signed ----------
+  const mine = makePasskey(-7, "my Mac");
+  const o = await browser.post("/api/passkeys/options");
+  await browser.post("/api/passkeys", { ...mine.record, clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: site.origin })).toString("base64url") });
+  const login = cli(["login", HUB, "--name", "laptop", "--no-start"]);
+  const code = await until(() => /code=([A-Z0-9]{4}-[A-Z0-9]{4})/.exec(login.out.text)?.[1]);
+  await browser.post("/api/devices/approve", { code, origin: site.origin, rp_id: site.rpId });
+  await new Promise((r) => login.child.on("exit", r));
+  laptop = cli(["run"]);
+  await until(async () => (await fetch(LAP + "/api/health").catch(() => null))?.ok);
+  const toCli = (p: string, body: object) => fetch(LAP + p, { method: "POST", headers: { "content-type": "application/json", ...cliKey(lapEnv.AGENTBOOK_HOME) }, body: JSON.stringify(body) }).then((r) => r.json() as Promise<Json>);
+  await toCli("/api/hello", { proc: "box-1", label: "wren", agent: "Claude", session_id: "s-1", cwd: project, root: project });
+  check(await until(async () => (await browser.get("/api/machines/laptop")).gate?.signed?.keys?.length === 1 && (await browser.get("/api/sessions/s-1")).status === 200, 15000), "a laptop takes only what your passkey signs, with a thread on it");
+  const ask = (body: object) => toCli("/api/procs/box-1/questions", body);
+
+  // ---------- pairing ----------
+  const local = await browser.post("/api/phones/pair", { origin: site.origin });
+  check(local.status === 409 && /https/.test(local.error || ""), `at localhost, which a phone can't reach, there's no code (${local.error})`);
+  // From here on the page is one a phone reaches.
+  hub.kill();
+  await new Promise((r) => hub.on("exit", r));
+  hub = spawnAgentbook({ env: { ...hubEnv, AGENTBOOK_PHONE_LOCAL: "1" }, stdio });
+  check(await until(async () => (await fetch(HUB + "/api/health").catch(() => null))?.ok), "the server starts again, as one a phone reaches");
+  await until(async () => (await browser.get("/api/machines/laptop")).online, 15000);
+  check((await app.post("/api/phones/pair", {})).status === 401, "only someone signed in gets a code");
+  const pair = await browser.post("/api/phones/pair", { origin: site.origin });
+  const link = linkOf(pair.link);
+  check(pair.status === 200 && pair.link.startsWith("agentbook://pair#v1.") && link.u === site.origin && link.c.length > 40, "the page's code says where the page is, and a code of its own");
+  check((await browser.get(`/api/phones/pair/${pair.id}`)).state === "waiting", "and waits for a phone");
+  const key = makePasskey(-7, "phone");
+  const badSig = await app.post("/api/auth/phone/claim", claimWith(key, link.c, { sig: signPayload(makePasskey(-7), { v: 1, kind: "phone.pair", code: link.c }, site) }));
+  check(badSig.status === 400 && (await app.post("/api/auth/phone/claim", claimWith(key, "x".repeat(43)))).status === 410, "a phone without the key it says, or with another code, claims nothing");
+  const claimed = await app.post("/api/auth/phone/claim", claimWith(key, link.c));
+  check(claimed.status === 200 && claimed.number === pairNumber(link.c, key.record.spki), `the phone claims it, and shows a number (${claimed.number || claimed.error})`);
+  const late = await app.post("/api/auth/phone/claim", claimWith(makePasskey(-7), link.c));
+  check(late.status === 410, "the code is good once: another phone that saw it is too late");
+  const asking = await browser.get(`/api/phones/pair/${pair.id}`);
+  check(asking.state === "asking" && asking.name === "iPhone" && asking.number === claimed.number, "the page shows the phone and the same number");
+  check((await app.post("/api/auth/phone/poll", { poll: claimed.poll })).state === "waiting" && (await app.get("/api/phones")).status === 401, "until you say yes, the phone is signed in to nothing");
+  const yes = await browser.post(`/api/phones/pair/${pair.id}/approve`);
+  check(yes.status === 200 && yes.key === key.record.id, `you say yes (${yes.error || "added"})`);
+  const added = await app.post("/api/auth/phone/poll", { poll: claimed.poll });
+  check(added.state === "added" && added.user?.name === "Oscar" && !!added.session?.token, "and the phone hears who it's signed in as");
+  check((await app.post("/api/auth/phone/poll", { poll: claimed.poll })).state === "over", "its sign-in is handed over once");
+  app.cookie = `agentbook_session=${added.session.token}`;
+  const list = (await app.get("/api/phones")).phones;
+  check(list?.length === 1 && list[0].here && !list[0].notifies && list[0].fingerprint?.length === 12, "it's the one phone in Settings");
+
+  // ---------- its key, on the laptop ----------
+  const before = await app.post("/api/sessions/s-1/messages", { text: "hi from the phone", files: [] });
+  check(before.status === 428 && !before.keys.includes(key.record.id), "the laptop doesn't take its key yet");
+  const spread = await signed(browser, `/api/passkeys/${encodeURIComponent(key.record.id)}/spread`, {}, (e) => signPayload(mine, e, site));
+  check(spread.first.status === 428 && spread.first.sign?.kind === "keys.change" && spread.final.sent?.includes("laptop"), `until your browser's passkey signs it in (${spread.final.error || JSON.stringify(spread.final.sent)})`);
+  const messages = async () => (await browser.get("/api/sessions/s-1")).messages || [];
+  const heard = (text: string) => until(async () => (await messages()).some((m) => m.text === text));
+  const sent = await signed(app, "/api/sessions/s-1/messages", { text: "hi from the phone", files: [] }, (e) => key.sign(e, site));
+  check(sent.final.status === 200 && (await heard("hi from the phone")), `then a message the phone signs reaches the thread (${sent.final.error || "ok"})`);
+
+  // ---------- signing in again ----------
+  const signin = async (k: Passkey, origin = site.origin) => {
+    const { nonce } = await app.post("/api/auth/phone/nonce");
+    return app.post("/api/auth/phone/signin", { nonce, origin, sig: signPayload(k, { v: 1, kind: "phone.signin", nonce }, { origin, rpId: new URL(origin).hostname }) });
+  };
+  const old = app.cookie;
+  const back = await signin(key);
+  check(back.status === 200 && !!back.session?.token, `its key signs it in again (${back.error || "ok"})`);
+  check((await app.get("/api/phones")).status === 401, "and the sign-in it had is over");
+  app.cookie = `agentbook_session=${back.session.token}`;
+  check(old !== app.cookie && (await app.get("/api/phones")).phones?.[0]?.here, "with the new one, it's the same phone");
+  check((await signin(mine)).status === 410 && (await signin(key, "https://elsewhere.test")).status === 400, "a key that's no phone's signs nobody in, nor one signed for another page");
+
+  // ---------- notifications ----------
+  const secret = Buffer.alloc(32, 5).toString("base64url");
+  const where = { provider: "apns", token: "ab".repeat(32), environment: "sandbox", topic: "com.useagentbook.app", secret };
+  check((await browser.post("/api/phones/push", where)).status === 403, "a browser can't say where a phone's notifications go");
+  check((await app.post("/api/phones/push", { ...where, secret: "short" })).status === 400, "nor is a key of the wrong size taken");
+  check((await app.post("/api/phones/push", where)).notifies === true, "the phone says where its notifications go");
+  const id = list[0].id;
+  const notes = () => pushed.map((p) => ({ ...p, note: openNote(p.sealed, secret, id) }));
+  const noteOf = (f: (n: PhoneNote) => boolean, ms?: number) => until(() => notes().find((p) => f(p.note)), ms);
+  await sleep(1400); // past the hold: your last click at the browser was a moment ago
+  const q = await ask({ title: "Ship it?", kind: "approve", preview: "fly deploy" });
+  const asked = await noteOf((n) => n.kind === "question");
+  check(asked?.note.body === "Ship it?\nfly deploy" && asked.note.question?.options.map((x) => x.label).join() === "Approve,Reject" && asked.note.hash === "/threads/s-1" && asked.note.badge === 1, `what an agent asks goes to the phone, with its buttons (${JSON.stringify(asked?.note)})`);
+  check(asked && !JSON.stringify({ ...asked, note: undefined }).includes("Ship") && asked.token === where.token && asked.topic === where.topic && asked.environment === "sandbox" && asked.badge === 1, "the relay is told where to, and nothing of what's in it");
+  await sleep(500);
+  check(notes().filter((p) => p.note.kind === "question").length === 1, "once");
+
+  // From the lock screen: a key its key signed for 12 hours, with no Face ID now.
+  const lock = makeSession(key, { ...site, hours: 12 });
+  const answered = await signed(app, `/api/questions/${encodeURIComponent(asked.note.question.id)}/answer`, { value: "Approve" }, (e) => lock.sign(e));
+  check(answered.first.session === 24 && answered.final.status === 200, `its 12-hour key answers from the lock screen (${answered.final.error || "ok"})`);
+  const cleared = await noteOf((n) => n.kind === "clear");
+  check(cleared?.quiet === true && cleared.note.keys?.[0] === `question:${q.id || q.qid || asked.note.key.slice(9)}` && cleared.note.badge === 0, `and what it answered is taken back off every phone (${JSON.stringify(cleared?.note)})`);
+
+  // At your desk: it waits, and doesn't go when you saw to it meanwhile.
+  await signed(browser, "/api/sessions/s-1/messages", { text: "at my desk", files: [] }, (e) => mine.sign(e, site));
+  const before2 = pushed.length;
+  await ask({ title: "Which one?", kind: "choice", options: ["A|first", "B"] });
+  await sleep(600);
+  check(pushed.length === before2, "while you're at a browser, the next one waits");
+  const held = await noteOf((n) => /Which one/.test(n.body || ""), 4000);
+  check(held?.note.question?.options.map((x) => x.value).join() === "A,B", `and goes when you didn't answer it there (${JSON.stringify(held?.note.question)})`);
+
+  // A phone the app is gone from.
+  answer = 410;
+  await browser.post(`/api/questions/${encodeURIComponent(held.note.question.id)}/answer`, { skip: true });
+  check(await until(async () => (await browser.get("/api/phones")).phones?.[0]?.notifies === false), "once Apple says the app is gone, nothing more is sent");
+
+  // ---------- removed ----------
+  // By its key, under Passkeys: the phone goes with it.
+  const second = makePasskey(-7, "second phone");
+  const again = await browser.post("/api/phones/pair", { origin: site.origin });
+  const tablet = client(APP);
+  const claim2 = await tablet.post("/api/auth/phone/claim", claimWith(second, linkOf(again.link).c));
+  await browser.post(`/api/phones/pair/${again.id}/approve`);
+  tablet.cookie = `agentbook_session=${(await tablet.post("/api/auth/phone/poll", { poll: claim2.poll })).session.token}`;
+  check((await tablet.get("/api/phones")).phones?.map((p: Json) => p.name).join() === "iPhone,iPhone 2", "a second phone is told from the first by its name");
+  const keyOff = await signed(browser, `/api/passkeys/${encodeURIComponent(second.record.id)}/remove`, {}, (e) => signPayload(mine, e, site));
+  check(keyOff.final.status === 200 && (await tablet.get("/api/phones")).status === 401 && (await browser.get("/api/phones")).phones.length === 1, `removing a phone's key removes the phone (${keyOff.final.error || "ok"})`);
+  const off = await browser.post(`/api/phones/${id}/remove`);
+  check(off.key === key.record.id && (await app.get("/api/phones")).status === 401 && (await signin(key)).status === 410, "removed, it's signed out, and its key signs it in no more");
+  const gone = await signed(browser, `/api/passkeys/${encodeURIComponent(key.record.id)}/remove`, {}, (e) => signPayload(mine, e, site));
+  check(gone.final.status === 200, `and its key comes off the laptop as any passkey does (${gone.final.error || "ok"})`);
+} catch (e) {
+  check(false, `test crashed: ${e.stack || e}`);
+} finally {
+  laptop?.child.kill();
+  hub.kill();
+  relay.close();
+}
+console.log(failures ? `\n${failures} failed` : "\nAll passed");
+process.exit(failures ? 1 : 0);

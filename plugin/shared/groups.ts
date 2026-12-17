@@ -32,6 +32,8 @@ import { pictureField } from "./picture-field.ts";
 import type { Thread } from "./api.ts";
 import type { By, Group, GroupFile, GroupItem, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
 import { saidWith } from "./guests.ts";
+import { setAgentOn } from "./agents-on.ts";
+import type { AgentSet } from "./agents-on.ts";
 import { plural } from "./text.ts";
 import { wholeName } from "./ids.ts";
 
@@ -51,6 +53,8 @@ export interface GroupReader {
   folder?: boolean;
   tools?: boolean;
   gid?: string;
+  // It's a bot that reads it, with its own tools (botserver/tools.ts).
+  bot?: boolean;
 }
 type WipGiven = Pick<GroupWip, "id" | "kind" | "title" | "ref" | "repo"> & { url?: string | null };
 // The ops applyGroup applies (below).
@@ -60,6 +64,9 @@ export type GroupOp =
   // A person put in it or taken out (`who.user`); `who.agent`: an agent listed from before members were people, taken
   // off the list (its threads stay in it). `by`: the username of whoever did it.
   | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
+  // The agents in it: put in or taken out. Its threads are told who came and went, but not who was in already when the
+  // list was filled in.
+  | { t: "group.agents"; gid: string; set: (AgentSet & { who?: string })[] }
   | { t: "group.post"; gid?: string | null; post?: string; agent?: string | null; who?: string; launch?: string; by?: By | null; title?: string; left?: string | null; put_by?: string }
   | { t: "group.note"; gid: string; nid: string; by?: By | null; text: string; for?: string | null; for_label?: string; told?: string[] }
   | { t: "group.note.remove"; gid?: string; nid: string }
@@ -202,6 +209,16 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       // A person coming in or going is news for the posts in it: who reads them changed.
       if (was === !!op.remove) ev(g.id, "member", op.remove ? (op.by === user ? `${user} left the group.` : `${op.by || "The owner"} took ${user} out of the group.`) : `${op.by || "The owner"} put ${user} in the group: they see every thread in it.`);
       g.updated = now;
+      break;
+    }
+    case "group.agents": {
+      if (!g) break;
+      // Filled in from what's there already, it's no change to show: the group keeps its place among the others.
+      for (const { who, ...s } of op.set || []) {
+        if (!setAgentOn(g, { ...s, role: undefined }, now) || s.fill) continue;
+        g.updated = now;
+        if (who) ev(g.id, "member", s.remove ? `${s.by || "The owner"} took ${who} out of the group.` : `${s.by || "The owner"} put ${who} in the group. All that agent's threads see everything here.`);
+      }
       break;
     }
     case "group.post": {
@@ -494,7 +511,7 @@ const peopleLine = (g: Group, f: GroupReader = {}): string | null => {
   if (!people.length) return null;
   return `People in it: ${[f.owner ? `${f.owner} (its owner)` : null, ...people].filter(Boolean).join(", ")}. Each of them sees every thread in it, this one too${f.work !== false ? ", its steps and changes too" : ""}: keep secrets out of it.`;
 };
-// Its tasks are its owner's: a post of someone else's in it isn't told them (they're on its owner's list, not theirs).
+// Whether a post is the group's owner's: its tasks are its owner's to tick off, though everyone in it sees them.
 const ownersPost = (f: GroupReader = {}): boolean => !f.username || !f.owner || f.username === f.owner;
 
 // The lines a post in a group is told when it starts, and again after compacting (context.ts puts them after
@@ -518,13 +535,13 @@ export function groupBlock(state: GroupRead, post: string, f: GroupReader): stri
   if (brief) out.push(`The group's brief${g.brief_by?.user ? `, from ${g.brief_by.user}` : ""}:`, indent(brief.length > 2000 ? `${brief.slice(0, 1999)}…` : brief));
   out.push(shown.length ? `The other threads in it:\n${shown.map((x) => `  ${postLine(state, x, person, f)}`).join("\n")}${others.length > shown.length ? `\n  and ${plural(others.length - shown.length, "more")}: ab_group_read lists them` : ""}` : "No other threads in it yet.");
   if (notes.length) out.push(`Messages sent to every thread in it:\n${notes.map((n) => `  ${noteLine(state, n)}`).join("\n")}`);
-  const tasks = ownersPost(f) ? tasksOf(state, g.id) : [];
-  if (tasks.length) out.push(`The group's tasks (${tasks.length} open, in ${person}'s order):\n${tasks.slice(0, 8).map((t) => `  ${taskLine(state, t)}`).join("\n")}${tasks.length > 8 ? `\n  and ${plural(tasks.length - 8, "more")}: ab_tasks lists them` : ""}\nTick one off with ab_tasks once it's really done.`);
+  const tasks = tasksOf(state, g.id);
+  if (tasks.length) out.push(`The group's tasks (${tasks.length} open, in ${f.owner || person}'s order):\n${tasks.slice(0, 8).map((t) => `  ${taskLine(state, t)}`).join("\n")}${tasks.length > 8 ? `\n  and ${plural(tasks.length - 8, "more")}: ab_group_read lists them` : ""}${ownersPost(f) ? "\nTick one off with ab_tasks once it's really done." : ""}`);
   const ws = wipsOf(state, g.id);
   if (ws.length) out.push(`The branches and pull requests ${f.owner || person} put in the group:\n${ws.slice(-8).map((w) => `  ${wipName(w)}`).join("\n")}${ws.length > 8 ? `\n  and ${plural(ws.length - 8, "more")}: ab_group_read lists them` : ""}`);
-  const pages = ownersPost(f) ? itemsOf(state, g.id, "page") : [];
+  const pages = itemsOf(state, g.id, "page");
   if (pages.length) out.push(`The group's pages, by id (ab_page_read reads one):\n${pages.slice(-8).map((it) => `  ${it.id}: "${line(it.title, 90)}"`).join("\n")}${pages.length > 8 ? `\n  and ${plural(pages.length - 8, "more")}: ab_group_read lists them` : ""}`);
-  const docs = ownersPost(f) ? itemsOf(state, g.id, "note") : [];
+  const docs = itemsOf(state, g.id, "note");
   if (docs.length) out.push(`The group's notes, by id (ab_note_read reads one):\n${docs.slice(-8).map((it) => `  ${it.id}: "${line(it.title, 90)}"`).join("\n")}${docs.length > 8 ? `\n  and ${plural(docs.length - 8, "more")}: ab_group_read lists them` : ""}`);
   const where = f.folder ? `are in ${f.dir}: read and write them there${f.tools ? " (or with ab_group_read and ab_group_write)" : ""}` : f.tools ? `are read with ab_group_read and written with ab_group_write` : `are kept on agentbook`;
   out.push(`The group's files (${files.length}${files.length ? `: ${files.slice(0, 8).map((x) => x.path).join(", ")}${files.length > 8 ? ", …" : ""}` : ""}) ${where}. Every change is kept as a version.`);
@@ -535,7 +552,7 @@ export function groupBlock(state: GroupRead, post: string, f: GroupReader): stri
 
 export function groupOverview(state: GroupRead, post: string, f: GroupReader): string | null {
   const s = state.sessions[post];
-  const g = s?.group && state.groups[s.group];
+  const g = f.gid ? state.groups[f.gid] : s?.group && state.groups[s.group];
   if (!g) return null;
   const person = f.person || "the person";
   const others = postsIn(state, g.id)
@@ -545,22 +562,18 @@ export function groupOverview(state: GroupRead, post: string, f: GroupReader): s
   const out = [`${g.emoji} ${g.name}${f.link ? `  ${f.link}` : ""}`, `Members: ${memberNames(g, person, f).join(", ")}`, ...(peopleLine(g, f) ? [peopleLine(g, f)] : []), ""];
   out.push(g.brief?.trim() ? `Brief${g.brief_by?.user ? ` (from ${g.brief_by.user}, ${ago(g.brief_at)})` : ""}:\n${indent(g.brief.trim())}` : "No brief yet.", "");
   out.push(`Other threads (${others.length}):`, ...(others.length ? others.slice(0, 30).map((x) => `  ${postLine(state, x, person, f)}`) : ["  none yet"]));
-  if (others.length) out.push('  Read one with ab_group_read({ thread: "<its name>" }).');
+  if (others.length) out.push(f.bot ? "  Read one with read: group, and thread, its name." : '  Read one with ab_group_read({ thread: "<its name>" }).');
   out.push("", `Messages sent to every thread (${notesOf(state, g.id).length}):`, ...(notesOf(state, g.id).slice(-20).map((n) => `  ${noteLine(state, n)}`) || []));
   if (!notesOf(state, g.id).length) out.push("  none yet");
-  if (ownersPost(f)) {
-    const tasks = tasksOf(state, g.id);
-    out.push("", `Tasks (${tasks.length} open):`, ...(tasks.length ? tasks.slice(0, 30).map((t) => `  ${taskLine(state, t)}`) : ["  none yet"]));
-  }
+  const tasks = tasksOf(state, g.id);
+  out.push("", `Tasks (${tasks.length} open):`, ...(tasks.length ? tasks.slice(0, 30).map((t) => `  ${taskLine(state, t)}`) : ["  none yet"]));
   const ws = wipsOf(state, g.id);
   out.push("", `WIP ${f.owner || person} put in it (${ws.length}):`, ...(ws.length ? ws.map((w) => `  ${wipName(w)}`) : ["  none yet"]));
-  if (ownersPost(f)) {
-    for (const kind of ["page", "note"] as const) {
-      const list = itemsOf(state, g.id, kind);
-      out.push("", `${kind === "page" ? "Pages" : "Notes"} (${list.length})${list.length ? `, by id (${kind === "page" ? "ab_page_read" : "ab_note_read"} reads one)` : ""}:`, ...(list.length ? list.map((it) => `  ${it.id}: "${line(it.title, 90)}"`) : ["  none yet"]));
-    }
+  for (const kind of ["page", "note"] as const) {
+    const list = itemsOf(state, g.id, kind);
+    out.push("", `${kind === "page" ? "Pages" : "Notes"} (${list.length})${list.length ? `, by id${f.bot ? "" : ` (${kind === "page" ? "ab_page_read" : "ab_note_read"} reads one)`}` : ""}:`, ...(list.length ? list.map((it) => `  ${it.id}: "${line(it.title, 90)}"`) : ["  none yet"]));
   }
-  out.push("", `Files (${files.length})${f.dir ? `, in ${f.dir}` : ""}:`);
+  out.push("", `Files (${files.length})${f.dir && !f.bot ? `, in ${f.dir}` : ""}:`);
   for (const x of files.slice(0, 60)) out.push(`  ${x.path}  v${x.v}, ${x.size} bytes, ${ago(x.at)} by ${byName(state, x.by)}`);
   if (!files.length) out.push("  none yet");
   const feed = state.group_events.filter((e) => e.group === g.id).slice(-20);

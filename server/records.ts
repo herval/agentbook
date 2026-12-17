@@ -47,11 +47,13 @@ import { canonical } from "../plugin/shared/signed.ts";
 import { isTalkId, talkGains } from "../plugin/shared/talks.ts";
 import { pollGains } from "../plugin/shared/polls.ts";
 import type { FeedPost } from "../plugin/shared/feed-posts.ts";
+import { agentsGain, mergeAgentsOn } from "../plugin/shared/agents-on.ts";
+import type { AgentOn, HasAgents } from "../plugin/shared/agents-on.ts";
 import { mergeMarks } from "../plugin/shared/marks.ts";
 import { putNote } from "../plugin/shared/notes-hubs.ts";
 import type { Note, NoteVersion, Talk, ThreadMark } from "../plugin/shared/types.ts";
 import { commit, log, state, store } from "./core/state.ts";
-import { idHere, ownMachine, recordMachine, refOf, type Ref } from "./core/machines.ts";
+import { agentHere, agentRefOf, awayAgent, idHere, isAway, ownMachine, recordMachine, type Ref } from "./core/machines.ts";
 
 export const RECORDS_PATH = "/api/cli/mesh/records";
 const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "workspaces", "talks", "thread_guests", "thread_marks", "feed_posts", "feed_sources"];
@@ -59,8 +61,9 @@ const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "w
 // and a record's rows name, by their machines (`refs_all`: one that says so for the first time had taken those as
 // they were, another machine's "claude" as its own, so it's sent every record again and puts them right). One that
 // doesn't say has older code, from before workspaces traveled.
-type Takes = RecordKind | "group_posts" | "refs_all";
-const TAKES: Takes[] = [...KINDS, "group_posts", "refs_all"];
+// `agents_on`: the agents on a page, a doc or a group (plugin/shared/agents-on.ts).
+type Takes = RecordKind | "group_posts" | "refs_all" | "agents_on";
+const TAKES: Takes[] = [...KINDS, "group_posts", "refs_all", "agents_on"];
 const BEFORE: Takes[] = ["pages", "notes", "routines", "groups", "tasks"];
 const kindsSaid = (x: unknown): Takes[] => (Array.isArray(x) ? TAKES.filter((k) => x.includes(k)) : BEFORE);
 // The ones deleted for good rather than archived: the op that deletes one, and its field for the record's id.
@@ -86,7 +89,7 @@ const byEach = (list: unknown, f: (id: string) => string, k = "by") => Array.isA
 const comments = (r: Obj, f: (id: string) => string) => {
   for (const c of Array.isArray(r.comments) ? (r.comments as Obj[]) : []) {
     by(c?.by, f);
-    ["launch", "post"].forEach((k) => at(c, k, f));
+    ["launch", "post", "agent"].forEach((k) => at(c, k, f));
     by((c?.resolved as Obj | null)?.by, f);
     byEach(c?.msgs, f);
   }
@@ -97,11 +100,13 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     byEach(p.widgets, f);
     by((p.last as Obj | null)?.by, f);
     byEach(p.recent, f);
+    each(p.agents, "agent", f);
     comments(p, f);
   },
   notes: (n, f) => {
     by(n.by, f);
     at(n, "made", f);
+    each(n.agents, "agent", f);
     const last = n.last as Obj | null;
     by(last?.by, f);
     by((last?.accepted as Obj | null)?.by, f);
@@ -114,6 +119,7 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     each(n.refs, "launch", f);
   },
   groups: (g, f) => {
+    each(g.agents, "agent", f);
     if (g.posts && typeof g.posts === "object") g.posts = Object.fromEntries(Object.entries(g.posts as Record<string, Obj>).map(([post, x]) => [f(post), (at(x, "agent", f), x)]));
   },
   routines: (r, f) => ["agent", "thread"].forEach((k) => at(r, k, f)),
@@ -195,6 +201,8 @@ interface Deps {
   taken?: (kind: RecordKind, id: string) => void;
 }
 
+// The kinds whose records say which agents are on them.
+const HAS_AGENTS = new Set<RecordKind>(["pages", "notes", "groups"]);
 const recordsOf = (kind: RecordKind) => (state[kind] || {}) as unknown as Record<string, Rec>;
 // When this page last deleted a record for good, as its log says (30 days of it), or "": a copy another page sends
 // that's no newer is one it hadn't heard was deleted (a hub handing on what it got just before), not a change.
@@ -207,7 +215,7 @@ function deletedAt(kind: RecordKind, id: string): string {
 function othersNamed(kind: RecordKind, r: Obj, m: string): Set<string> {
   const out = new Set<string>();
   IDS[kind]?.(structuredClone(r), (x) => {
-    const ref = refOf(x);
+    const ref = agentRefOf(x);
     if (ref && ref.machine !== m) out.add(x);
     return x;
   });
@@ -229,7 +237,7 @@ function travelling(kind: RecordKind, id: string): Travelling | null {
   if (kind === "groups") record.posts = postsOf(id);
   const refs: Record<string, Ref> = {};
   idsOf(kind, record, rows, (x) => {
-    const ref = refOf(x);
+    const ref = agentRefOf(x);
     if (ref) refs[x] = ref;
     return x;
   });
@@ -347,6 +355,7 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
   function take(list: unknown, from: { machine: string; hub: boolean; kinds?: unknown }): number {
     const self = ownMachine();
     const posts = kindsSaid(from.kinds).includes("group_posts");
+    const agentsOn = kindsSaid(from.kinds).includes("agents_on");
     const here = self ? isHub(self) : true;
     let n = 0;
     for (const t of Array.isArray(list) ? (list as Travelling[]) : []) {
@@ -395,7 +404,12 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
         const list = t.rows && typeof t.rows === "object" ? t.rows[part] : null;
         if (Array.isArray(list)) sentRows[part] = list.filter((r) => r && typeof r === "object");
       }
+      // The agents on it, by this page's ids: one this page doesn't know stays named by its machine, and one that came
+      // without it isn't taken (whose it is here, nobody can say).
+      const sentAgents = HAS_AGENTS.has(t.kind) && agentsOn && refs && Array.isArray(got.agents) ? (got.agents as AgentOn[]).flatMap((x) => (typeof x?.agent === "string" && typeof x.at === "string" && Object.hasOwn(refs, x.agent) ? [{ ...x, agent: idHere(refs[x.agent]) || awayAgent(refs[x.agent]) }] : [])) : [];
+      delete got.agents;
       if (refs) idsOf(t.kind, got, sentRows, (x) => (Object.hasOwn(refs, x) && idHere(refs[x])) || x);
+      if (sentAgents.length) got.agents = sentAgents;
       // A spoke's page names only its own machine's threads, agents and launches in what it sends, but those a hub
       // already put there (a thread of yours you added to its group). One more would pull another machine's thread
       // into what the spoke wrote: a group it hears, a task it's told of, a guest it reads.
@@ -413,6 +427,14 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
         }
       }
       delete got.alias;
+      // The agents on it: each entry from whoever changed it last, whichever copy is later. A page with older code
+      // doesn't say it takes them: what it sends back of them is old, or nothing.
+      if (HAS_AGENTS.has(t.kind)) {
+        const have = (mine as HasAgents | undefined)?.agents?.map((x) => (isAway(x.agent) ? { ...x, agent: agentHere(x.agent) } : x));
+        const on = mergeAgentsOn(have, sentAgents);
+        if (on?.length) got.agents = on;
+        else delete got.agents;
+      }
       const record = { ...got, machine: m, ...(id !== t.id ? { alias: t.id } : {}) } as Rec & Obj;
       if (!mine && REMOVED[t.kind] && String(record.changed || "") <= deletedAt(t.kind, id)) continue;
       if (t.kind === "notes" && mine) {
@@ -426,6 +448,8 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
       // As new and not the same: that page's is right only if the record is its machine's (not this one's).
       const same = !newer && from.machine === m && m !== self && String(record.changed || "") === String(mine.changed || "") && differs(t.kind, id, record, mine);
       const gains = !newer && ((t.kind === "talks" && talkGains(mine as unknown as Talk, record as unknown as Talk)) || (t.kind === "feed_posts" && pollGains((mine as unknown as FeedPost).poll, (record as unknown as FeedPost).poll)));
+      // An older copy that knows of an agent on it, or off it, that this one doesn't: the one here, with that.
+      const agents = !newer && !same && HAS_AGENTS.has(t.kind) && agentsGain((mine as HasAgents).agents, (record as HasAgents).agents) ? ({ ...mine, agents: (record as HasAgents).agents } as Rec & Obj) : null;
       // Its rows this page lacks, and from the page of the machine it belongs to, the ones it has that aren't the same
       // (other ids: taken before they went with refs), which take their place (`exact`).
       const exact = from.machine === m && m !== self;
@@ -442,8 +466,8 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
         });
         if (take.length) rows[part] = take;
       }
-      if (!newer && !same && !gains && !Object.keys(rows).length) continue;
-      commit({ t: "record.put", kind: t.kind, id, record: newer || same || gains ? record : null, rows, from: from.machine, ...(exact ? { exact: true } : {}) });
+      if (!newer && !same && !gains && !agents && !Object.keys(rows).length) continue;
+      commit({ t: "record.put", kind: t.kind, id, record: agents || (newer || same || gains ? record : null), rows, from: from.machine, ...(exact ? { exact: true } : {}) });
       if (newer) taken?.(t.kind, id);
       n++;
     }
@@ -475,5 +499,8 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
     delete sent[name];
     keep();
   }
-  return { take, heard, forget, soon, sendTo, due, kinds: TAKES };
+  // Whether every other hub's page keeps the agents on things (core/may.ts holds agents to those lists only then: one
+  // with older code would leave out what it put on one).
+  const agentsKept = () => pages().every((row) => !isHub(row.machine) || !!sent[row.name]?.kinds?.includes("agents_on"));
+  return { take, heard, forget, soon, sendTo, due, agentsKept, kinds: TAKES };
 }

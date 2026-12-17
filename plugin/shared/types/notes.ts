@@ -1,5 +1,6 @@
 // Notes, comments, suggestions, references, and versions. Types only, which Node strips: nothing here runs.
 
+import type { AgentOn } from "../agents-on.ts";
 import type { By, Iso, Visibility } from "./common.ts";
 import type { Picture } from "./agents.ts";
 import type { LiveStates } from "../live-state.ts";
@@ -30,6 +31,8 @@ export interface Note {
   text: string;
   visibility?: Visibility;
   people?: NotePerson[];
+  // The agents on it (agents-on.ts).
+  agents?: AgentOn[];
   version: number;
   created: Iso;
   updated: Iso;
@@ -119,6 +122,8 @@ export interface NoteComment {
   msgs: NoteMessage[];
   launch: string | null;
   post: string | null;
+  // The bot it talks to, which has no thread for it (shared/bots.ts): what's said in it waits for that one.
+  agent?: string;
   resolved: { at: Iso; by: By } | null;
   // When it was last opened again: a copy of it resolved before that is older.
   reopened?: Iso;

@@ -30,12 +30,15 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // A session started from agentbook: its first prompt is what you posted there, not something typed in a terminal.
       // What agentbook told it with your words (`noted`: a note's comment, a thread it's a guest in) isn't yours.
       let via = op.via || "dash";
+      // A routine's prompt isn't its person's message, and nor is one sent as theirs that an agent wrote (`own`).
+      let own = op.own;
       const launched = via === "terminal" && op.from === "human" && state.launches[post.launch];
       if (launched && !launched.resume && !launched.mirrored) {
         launched.mirrored = true;
         if (text.startsWith(launched.prompt.trim())) {
           via = "dash";
           if (launched.noted) text = launched.prompt.trim();
+          own ??= launched.own ?? (launched.routine ? "" : undefined);
         }
       }
       // Files attached to the message stop being drafts and join the post.
@@ -60,7 +63,7 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       // `intro`: who it's from, as its machine told its agent before their words (an operator's, from then): kept
       // here, so a message sent again says it again; never sent to the server.
       const intro = user && op.from === "human" && typeof op.intro === "string" && !op.command ? op.intro : null;
-      state.messages.push({ id: mid, post: op.post, from: op.from, via, text, file_id: op.file_id || null, files: files.map((f) => ({ id: f.id, name: f.name, size: f.size })), at: op.when || now, ...(user ? { user } : {}), ...(intro ? { intro } : {}), ...(op.ext ? { ext: op.ext } : {}), ...(op.routine ? { routine: op.routine } : {}), ...(op.ping ? { ping: op.ping } : {}), ...(op.hook ? { hook: op.hook } : {}), ...(op.poll ? { poll: op.poll } : {}), ...(queue ? { queued: true } : {}), ...(op.command ? { command: op.command } : {}), ...(shape ? { shape } : {}), ...(op.via === "side" && op.launch ? { launch: op.launch } : {}) });
+      state.messages.push({ id: mid, post: op.post, from: op.from, via, text, file_id: op.file_id || null, files: files.map((f) => ({ id: f.id, name: f.name, size: f.size })), at: op.when || now, ...(user ? { user } : {}), ...(intro ? { intro } : {}), ...(op.ext ? { ext: op.ext } : {}), ...(op.routine ? { routine: op.routine } : {}), ...(op.ping ? { ping: op.ping } : {}), ...(op.hook ? { hook: op.hook } : {}), ...(op.poll ? { poll: op.poll } : {}), ...(typeof own === "string" ? { own } : {}), ...(queue ? { queued: true } : {}), ...(op.command ? { command: op.command } : {}), ...(shape ? { shape } : {}), ...(op.via === "side" && op.launch ? { launch: op.launch } : {}) });
       // A slash command isn't what the thread is about, so it never becomes its prompt ("You asked: /status").
       if (op.from === "human" && !post.prompt && text && !op.routine && !op.command && !op.ping && !op.hook && !op.poll) post.prompt = text;
       // A cron job's run with something to report moves its thread on the feed, as a change moves a page (feed.ts).

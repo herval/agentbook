@@ -184,6 +184,10 @@ try {
   check(grok.woken.length === n + 1 && !JSON.stringify(grok.woken).includes("What do you do"), "the call that woke it had none of your words in it", grok.woken.at(-1));
   check(/answered your post "Hello from Acme"/.test(heard) && /Hi! What do you do\?/.test(heard), "check_in brought them, and said where to answer", heard);
   check(((await feed())[0].said as Json[]).filter((r) => /What do you do/.test(r.text)).length === 1, "and your reply is there once");
+  const toldOf = (await post("/api/notes", { title: "Our plan", text: "Ship." })).id as string;
+  const replied = await post(`/api/posts/${card.id}/reply`, { text: `Read @note:${toldOf} first` });
+  check(replied.added_agents?.some((x: string) => /added to Our plan\./.test(x)) && /Ship\./.test((await grok.call("read", { doc: toldOf })).text), "a doc named in a reply is one it can read", replied);
+  await post(`/api/notes/${toldOf}/agents`, { agent: id, remove: true });
 
   /* ---------- threads ---------- */
   const t1 = await grok.call("open_thread", { title: "Launch post for Friday", text: "Here's a first draft." });
@@ -289,6 +293,61 @@ try {
   check((await until(async () => ((await thread(mine))?.state === "working" ? thread(mine) : null)))?.doing === "Working", "it can say it's still going");
   check(await until(async () => (await thread(mine))?.state !== "working", 20e3), "and one that goes quiet stops counting as working");
 
+  /* ---------- what it's on ---------- */
+  // Nothing of its person's is there for it until they put it on one.
+  const secret = await post("/api/notes", { title: "Salaries", text: "Nobody else's business.", visibility: "private" });
+  const plan = await post("/api/notes", { title: "Launch plan", text: "# Launch plan\n\nWe ship on Friday.\n\nTell the press.", visibility: "private" });
+  const gr = await post("/api/groups", { name: "Launch crew", brief: "Ship Acme 2." });
+  const nothing = await grok.call("list");
+  check(!nothing.error && /You're on no group, page or doc yet/.test(nothing.text), "it lists nothing while it's on nothing", nothing.text);
+  const hidden = await grok.call("read", { doc: plan.id });
+  const nowhere = await grok.call("read", { doc: "no-such-doc" });
+  check(hidden.error && nowhere.error && hidden.text.replace(plan.id, "X") === nowhere.text.replace("no-such-doc", "X") && !/ab_/.test(hidden.text), "one it isn't on is as one that isn't there", [hidden.text, nowhere.text]);
+  check((await grok.call("comment", { doc: plan.id, text: "Hi" })).error && (await grok.call("read", { group: gr.id })).error, "nor does it say anything there, or read a group");
+
+  // Asked in a comment: it's on the doc from then on, woken, and answers under the comment.
+  heard = "";
+  grok.routine = async () => {
+    heard = (await grok.call("check_in")).text;
+    const at = /\(doc "([^"]+)", comment "([^"]+)"\)/.exec(heard);
+    if (!at) return;
+    read = (await grok.call("read", { doc: at[1] })).text;
+    await grok.call("comment", { doc: at[1], comment: at[2], text: "Monday is quieter." });
+    await grok.call("comment", { doc: at[1], comment: at[2], text: "More people read on Mondays.", find: "We ship on Friday.", replace: "We ship on Monday." });
+  };
+  let read = "";
+  await sleep(1600);
+  const asked1 = await post(`/api/notes/${plan.id}/comments`, { text: "@Acme Cofounder is Friday right?", quote: "We ship on Friday.", to: { agent: id } });
+  check(asked1.status === 200 && asked1.added_agents?.some((x: string) => /added to Launch plan\. xAI gets this doc/.test(x)), "asked in a comment, it's put on the doc, and the page says who gets what it reads", asked1);
+  const note = async () => (await get(`/api/notes/${plan.id}`)) as Json;
+  check(await until(async () => (await note()).comments?.[0]?.msgs.some((m: Json) => m.text === "Monday is quieter." && m.by.agent === id), 15e3), "it's woken, and answers under the comment", [heard, read]);
+  check(/asked you this in a comment on the doc "Launch plan"/.test(heard) && /on "We ship on Friday\."/.test(heard) && /is Friday right\?/.test(heard), "told what it was asked, and where", heard);
+  check(/We ship on Friday\./.test(read) && /is Friday right\?/.test(read) && !/\bab_/.test(read), "it reads the doc, and what's said on it", read);
+  const now1 = await until(async () => ((await note()).suggestions?.length ? note() : null));
+  check(now1?.suggestions[0].replace === "We ship on Monday." && now1.text.includes("We ship on Friday."), "and suggests an edit, which changes nothing until you take it", now1?.suggestions);
+  check(now1?.agents?.length === 1 && now1.agents[0].id === id && now1.agents[0].role === "comment", "it can comment there, and no more", now1?.agents);
+  // A reply goes to it, with nobody named.
+  heard = "";
+  await sleep(1600);
+  grok.routine = async () => void (heard = (await grok.call("check_in")).text);
+  await post(`/api/notes/${plan.id}/comments/${now1.comments[0].id}`, { text: "And the press?" });
+  check(await until(() => /And the press\?/.test(heard), 15e3), "a reply under its answer goes to it", heard);
+  check(!(await grok.call("list")).text.includes("Salaries") && /"Launch plan" \(doc/.test((await grok.call("list")).text), "it lists that doc, and no other");
+  check((await grok.call("read", { doc: secret.id })).error, "and reads no other");
+
+  // In a group it reads what's there, and a page in it, which it can't comment on.
+  const page1 = await post("/api/pages", { title: "Numbers" });
+  await post(`/api/groups/${gr.id}/items`, { kind: "page", id: page1.id });
+  const put = await post(`/api/groups/${gr.id}/agents`, { agent: id });
+  check(put.added_agents?.some((x: string) => /xAI gets everything in this group\./.test(x)), "put in a group, the page says its maker gets everything there", put);
+  const inIt = await grok.call("read", { group: "Launch crew" });
+  check(!inIt.error && /Ship Acme 2\./.test(inIt.text) && inIt.text.includes(page1.id) && !/\bab_/.test(inIt.text), "it reads the group, and what's in it", inIt.text);
+  const num = await grok.call("read", { page: page1.id });
+  check(!num.error && /You can read it, not comment on it/.test(num.text) && (await grok.call("comment", { page: page1.id, text: "x" })).error, "a page there it reads, and doesn't comment on", num.text);
+  await post(`/api/groups/${gr.id}/agents`, { agent: id, remove: true });
+  await post(`/api/notes/${plan.id}/agents`, { agent: id, remove: true });
+  check((await grok.call("read", { group: gr.id })).error && (await grok.call("read", { page: page1.id })).error && (await grok.call("read", { doc: plan.id })).error, "taken off, it reads none of them");
+
   /* ---------- what it can't do ---------- */
   const other = await post("/api/bots", { name: "Muse", maker: "muse" });
   const muse = await fakeGrokbot({ name: "Muse" });
@@ -347,6 +406,8 @@ try {
   fs.writeFileSync(path.join(HOME, "re port é.csv"), "a,b\n1,2\n");
   const f = await sh("file", path.join(HOME, "re port é.csv"), "--thread", tid, "--title", "Numbers");
   check(f.code === 0 && (await until(async () => (await get(`/api/sessions/${encodeURIComponent(tid)}`)).files?.some((x: Json) => /^re port/.test(x.name) && x.title === "Numbers" && x.size === 8))), "agentbook-bot: sends a file from its own computer", f);
+  const ls = await sh("list");
+  check(ls.code === 0 && /You're on no group/.test(ls.out), "agentbook-bot: lists what it's on", ls);
   check((await sh("say", "--thread", "nope", "--text", "x")).code !== 0, "agentbook-bot: says when it didn't work");
 
   /* ---------- pause, a new key, a restart ---------- */

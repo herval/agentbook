@@ -10,8 +10,10 @@ import type { DashAnswers, PageAt, PageEdit, PageLive, PageView } from "../../li
 import type { PageRec } from "./pages.ts";
 
 export interface PageUi {
-  // The open page in full (/api/pages/:id), and a version of it (/api/pages/:id/versions/:v).
+  // The open page in full (/api/pages/:id), or the id of one the server says isn't there (`missing`), and a version of
+  // it (/api/pages/:id/versions/:v).
   detail: PageView | null;
+  missing: string | null;
   at: PageAt | null;
   // The page being edited by hand.
   edit: PageEdit | null;
@@ -44,7 +46,7 @@ export interface PageUi {
   // A page's live routines' answers, while it's open (loadLive), by page.
   live: Record<string, PageLive>;
 }
-export const usePageUi = create<PageUi>(() => ({ detail: null, at: null, edit: null, allVersions: false, verOpen: {}, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false, making: "", dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
+export const usePageUi = create<PageUi>(() => ({ detail: null, missing: null, at: null, edit: null, allVersions: false, verOpen: {}, tblSort: {}, barFilter: "all", barState: {}, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false, making: "", dash: {}, dashPick: false, pnMenu: null, pnQuery: null, live: {} }));
 export const setPageUi = (s: Partial<PageUi> | ((s: PageUi) => Partial<PageUi>)) => usePageUi.setState(s);
 export const getPageUi = usePageUi.getState;
 
@@ -57,7 +59,7 @@ export const useTalk = (p: { can_edit?: boolean; can_comment?: boolean }): boole
 
 // Another page, or none: what was the open page's goes.
 export function leavePage() {
-  setPageUi({ detail: null, at: null, edit: null, allVersions: false, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false });
+  setPageUi({ detail: null, missing: null, at: null, edit: null, allVersions: false, barSteps: false, talk: null, part: "", talkOn: "", talkAt: null, talkRes: false });
 }
 
 // The page in full: its versions and the threads on it, whose rows the page keeps for its bar and chips. One at a
@@ -79,7 +81,7 @@ export function loadPage(id: string, tab: string, v: string | null) {
     fullPage(detail);
     if (want?.id !== id) return;
     takeRows(detail?.threads);
-    setPageUi({ ...(detail ? { detail } : {}), ...(at ? { at: { ...at, page: id, v: Number(v) } } : {}) });
+    setPageUi({ ...(detail ? { detail, missing: null } : { missing: id }), ...(at ? { at: { ...at, page: id, v: Number(v) } } : {}) });
   })().finally(() => {
     asking = null;
     if (again && want) {

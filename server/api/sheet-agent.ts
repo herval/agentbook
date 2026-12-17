@@ -16,6 +16,7 @@ import { personOf, sheetMay } from "./app-data.ts";
 import { artifactWriteForAgent, isArtifact } from "./artifacts.ts";
 import { pageLink, pageReachable } from "./pages.ts";
 import { bookOf, bookRead, editedSince, homeOf, isSheet, revOf, sheetEdit } from "./sheets.ts";
+import { notThere } from "../core/may.ts";
 
 const str = (v: unknown, n: number): string => String(v ?? "").slice(0, n);
 const ERRORS = 20; // formulas that come to an error, said in one answer
@@ -27,7 +28,7 @@ export async function sheetForAgent(D: Device, o: User, me: Asker, b: Asks): Pro
   const id = str(b.page, 60).trim();
   if (!id) return made(D, o, me, b);
   const p = state.pages[id];
-  if (!p || !pageReachable(p, o)) return { error: `No Sheet "${id}". ab_page_list lists them.`, status: 404 };
+  if (!p || !pageReachable(p, o)) return notThere(o, "Sheet", id, "ab_page_list");
   if (!isSheet(p)) return { error: isArtifact(p) ? `"${p.title}" isn't a Sheet.` : `"${p.title}" is a page, not a Sheet.`, status: 400 };
   const says = { id: p.id, title: p.title, url: pageLink(p.id) };
   if (b.edits == null) {

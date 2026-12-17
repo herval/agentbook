@@ -11,6 +11,8 @@ import type { Term } from "./search.ts";
 // machine went (it went in; it waits for the machine, `waiting`, which is `offline`; it resumed or nudged the thread).
 export interface Said {
   error?: string;
+  // The agents what was sent put on something by naming them, said: "Codex added to CVE Tracker."
+  added_agents?: string[];
   id?: string;
   mid?: string;
   lid?: string;
@@ -594,11 +596,26 @@ export function effortsOf(m: AgentModels | null | undefined, id: string | null |
 // thumbnail; "stale" once the page has filled them in from an older version of it. `oks`: its list's items waiting
 // for an OK. `role`: what its owner lets you do with it, when they put you on it (roles.ts).
 // `talk`: what's said on it, in brief (pages.ts's pageTalk): how many comments are open.
-export type PageRow = Omit<Page, "machine"> & { talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
+export type PageRow = Omit<Page, "machine" | "agents"> & { agents?: AgentOnRow[]; talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
+
+// One agent on a thing, as its panel lists it. Someone else's private one has no name: only whose it is.
+export interface AgentOnRow {
+  id: string;
+  name: string | null;
+  kind: string | null;
+  machine: string | null;
+  mine: boolean;
+  owner: string | null;
+  role?: Role;
+  at: string;
+  by: string | null;
+  // The doc it has that from, when that's one this is inside of.
+  from?: string;
+}
 
 // A note in brief (the server's noteSummary): how it starts, its words, its open comments and suggestions counted, the
 // threads it's tied to, and who's on it.
-export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people"> & {
+export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people" | "agents"> & {
   mine?: boolean;
   can_edit?: boolean;
   can_comment?: boolean;
@@ -614,7 +631,7 @@ export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people">
 };
 
 // A group, with its threads, files and notes counted (groupSummary).
-export type GroupRow = Partial<Omit<Group, "members">> & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
+export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
 // `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived

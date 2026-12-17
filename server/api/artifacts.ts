@@ -55,6 +55,8 @@ import { machineName, recordMachine } from "../core/machines.ts";
 import { xlsxOf } from "../sheet-xlsx.ts";
 import { bookRead, homeOf, isSheet, keptOfTheirs, sheetAt, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
 import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
+import { notThere, notThereYet } from "../core/may.ts";
+import { pageRowFor } from "./views.ts";
 
 const READ_PART = 100_000; // the characters of a file an agent reads at once
 const ROOTS_MAX = 8 * 1024 * 1024; // a file this big or smaller is looked through for addresses from a site's root
@@ -176,11 +178,12 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
   if (at && isArtifact(at) && pageKeptBy(at, o)) await bring(at, Object.values(at.files || {}));
   const p = id ? state.pages[id] : null;
   const title = str(b.title, 120).trim();
-  if (p && !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
+  // One it can't see is as one that isn't there, title or not (pages.ts's pageWriteForAgent).
+  if (id && !(p && pageReachable(p, o))) return notThereYet(o, "artifact", id, "artifact");
   if (p && !isArtifact(p)) return { error: `"${p.title}" is a ${p.kind === "dashboard" ? "dashboard: ab_dashboard_write" : "page of widgets: ab_page_write"} changes it.`, status: 400 };
   if (p && !pageKeptBy(p, o)) return notKept(p, o);
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
-  if (!p && !title) return { error: id ? `No artifact "${id}". Give a title to make it, or see ab_page_list.` : "A new artifact needs a title.", status: 400 };
+  if (!p && !title) return { error: "A new artifact needs a title.", status: 400 };
   if (b.files != null && b.edits != null) return { error: "Send its files whole, or edits to them, not both.", status: 400 };
   if (!p && b.files == null) return { error: b.edits != null ? "A new artifact has no files to edit yet: send them whole (path or html)." : "A new artifact needs its files: path (an HTML file, or the folder with its index.html) or html.", status: 400 };
 
@@ -241,7 +244,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
   };
   if (!p) {
     if (id && state.pages[id]) return { error: `Nothing was saved: "${id}" was made while its web pieces were fetched. Write it again.`, status: 409 };
-    const pid = pageId(id || title, (x) => !!state.pages[x]);
+    const pid = pageId(title, (x) => !!state.pages[x]);
     const from = cameFrom(b.from);
     commit({ t: "page.create", pid, kind: "artifact", files, ...(sheet?.rows ? { rows: sheet.rows } : {}), title, emoji: meta.emoji || madeOf(files).emoji, about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? broughtIn(from) : madeOf(files).said), ...(from ? { from } : {}) });
     sheet?.put(pid, by);
@@ -257,7 +260,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
 // (index.html unless it names another), READ_PART characters from `offset`, with where the next part starts.
 export async function artifactReadForAgent(o: User, me: Asker, id: string, { file = "", offset = 0 }: { file?: string; offset?: number } = {}): Promise<Reply> {
   const p = state.pages[id];
-  if (!p || !pageReachable(p, o) || !isArtifact(p)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
+  if (!p || !pageReachable(p, o) || !isArtifact(p)) return notThere(o, "page", id, "ab_page_list");
   const files = p.files || {};
   const versions = state.page_versions.filter((v) => v.page === p.id).slice(-10).reverse().map((v) => ({ v: v.v, at: v.at, by: versionBy(v.by, me.post, o), summary: v.summary }));
   const path = artifactPath(file || ARTIFACT_INDEX);
@@ -445,7 +448,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
 export async function artifactCheckForAgent(o: User, b: { page?: unknown; version?: unknown }): Promise<Reply> {
   const id = str(b.page, 60).trim();
   const p = id ? state.pages[id] : null;
-  if (!p || !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
+  if (!p || !pageReachable(p, o)) return notThere(o, "artifact", id, "ab_page_list");
   if (!isArtifact(p)) return { error: `"${p.title}" isn't an artifact: ab_artifact_check looks at one.`, status: 400 };
   const v = Number(b.version) || p.version;
   if (!filesAt(p, v)) return { error: `Version ${v} of it isn't kept.`, status: 404 };
@@ -679,7 +682,8 @@ route("POST", "/api/pages/artifact", async (req, res) => {
   const pid = pageId(title, (x) => !!state.pages[x]);
   commit({ t: "page.create", pid, kind: "artifact", files, ...(s.rows ? { rows: s.rows } : {}), title, emoji: b.emoji ? str(b.emoji, 16).trim() : madeOf(files).emoji, about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded", hand: true, ...(from ? { from } : {}) });
   s.put(pid, { user: viewerName(req) });
-  ok(res, { id: pid, version: state.pages[pid].version, ...webSaid(w) });
+  // With its row as the page's chrome lists it (yours are followed): it opens before the stream tells of it.
+  ok(res, { id: pid, version: state.pages[pid].version, page: { ...pageRowFor(req, state.pages[pid]), followed: true }, ...webSaid(w) });
 });
 route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "edit");

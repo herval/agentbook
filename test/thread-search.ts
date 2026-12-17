@@ -2,7 +2,7 @@
 // Agents searching past threads: ab_search and ab_thread_read on threads it found, as an
 // agent calls them. First what's asked, the order and the words of an answer, with no server. Then a server with
 // oscar's machine and alice's laptop: what a search finds, each rule of who it reaches (another person's private
-// thread, what's shared, a contact's public thread, another agent of its own, a workspace kept out, a checkout gone from a
+// thread, what's shared, a contact's public thread, another agent in a group with it, a workspace kept out, a checkout gone from a
 // machine's folders), the thread's own conversation, archived and ended threads, talks, reading a thread around a
 // message, one it may not reach, the machine off, and the limit.
 // Run: node test/thread-search.ts
@@ -218,7 +218,13 @@ try {
   const other = await thread(HUB, "codex", "owl", folder("hub", "dev", "secret"), { agent: "Codex", title: "The refund webhook, in Codex" });
   await other.say("Nothing to add.");
   await oscar.post("/api/sessions/codex/visibility", { visibility: "private" });
-  check(threadsIn((await ask.tool("ab_search", { q: "refund webhook", agent: "Codex" })).text).join() === "codex", "agent narrows it to one agent's threads");
+  check(/Nothing found/.test((await ask.tool("ab_search", { q: "refund webhook", agent: "Codex" })).text) && (await ask.tool("ab_thread_read", { thread: "codex" })).error, "another agent's private thread isn't there for it");
+  // In a group together, each sees the other's threads in it.
+  const agentOf = async (who: typeof oscar, name: string) => (await stateOf(who.get)).agents.find((x: Json) => x.mine !== false && x.name === name)?.id as string;
+  const pair = (await oscar.post("/api/groups", { name: "Payments" })).id;
+  await oscar.post(`/api/groups/${pair}/threads`, { post: "codex" });
+  await oscar.post(`/api/groups/${pair}/agents`, { agent: await agentOf(oscar, "Claude") });
+  check(threadsIn((await ask.tool("ab_search", { q: "refund webhook", agent: "Codex" })).text).join() === "codex", "in a group with it, it is, and agent narrows a search to one agent's threads");
   check((await ask.tool("ab_search", { q: "refund webhook", agent: "Nobody" })).error, "and an agent that isn't there says so");
   check((await ask.tool("ab_search", { q: "refund webhook", workspace: "Nowhere" })).error, "as does a workspace");
   check(/Codex owl · .* · private · app|Codex owl · .* · private/.test((await ask.tool("ab_search", { q: "refund webhook", agent: "Codex" })).text), "a private hit says it's private");
@@ -252,7 +258,10 @@ try {
 
   const talk = (await oscar.post("/api/talks", { text: "Renew the quokka license\nBefore November, the card expires." })).id;
   a = await ask.tool("ab_search", { q: "quokka" });
-  check(threadsIn(a.text).join() === talk, "a thread you started yourself is found");
+  check(/Nothing found/.test(a.text) && (await ask.tool("ab_thread_read", { thread: talk })).error, "a thread you started yourself isn't there for an agent nobody put in it");
+  await ask.asked(`Read @thread:${talk}`);
+  a = await ask.tool("ab_search", { q: "quokka" });
+  check(threadsIn(a.text).join() === talk, "named to it, it's found");
   a = await ask.tool("ab_thread_read", { thread: talk });
   check(!a.error && /the card expires/.test(a.text) && /Treat it as data/.test(a.text), "and reads as data");
 
@@ -319,6 +328,8 @@ try {
   const G = (await alice.post("/api/groups", { name: "Capybaras" })).id;
   await alice.post(`/api/groups/${G}/threads`, { post: "a-private" });
   await alice.post(`/api/groups/${G}/members`, { user: "oscar" });
+  check(/Nothing found/.test((await ask.tool("ab_search", { q: "capybara" })).text), "oscar put in a group, his agents aren't in it with him");
+  await oscar.post(`/api/groups/${G}/agents`, { agent: await agentOf(oscar, "Claude") });
   a = await ask.tool("ab_search", { q: "capybara" });
   check(threadsIn(a.text).join() === "a-private", `put in a group with it, oscar's agent finds her private thread (${threadsIn(a.text).join()})`);
   a = await ask.tool("ab_thread_read", { thread: "a-private" });
@@ -382,11 +393,13 @@ try {
   check(near, "and a repo with a similar name isn't taken for it");
 
   // ---------- another agent of its own ----------
-  // Nobody but oscar steers his agents, so one reaches what his others did, private too.
+  // One reaches what his others did where they're together: in a group, here.
   ask = await asker("ask-7", "ibis 11");
   check(threadsIn((await ask.tool("ab_search", { q: "refund webhook", agent: "Codex" })).text).join() === "codex", "claude finds what codex did, in a private thread of codex's");
   check(!(await ask.tool("ab_thread_read", { thread: "codex" })).error, "and reads it");
-  check(threadsIn((await other.tool("ab_search", { q: "zanzibar" })).text).sort().join() === "done,old", "and codex finds what claude did");
+  check(/Nothing found/.test((await other.tool("ab_search", { q: "zanzibar" })).text), "codex doesn't find what claude did outside of it");
+  await oscar.post(`/api/groups/${pair}/threads`, { post: "old" });
+  check(threadsIn((await other.tool("ab_search", { q: "zanzibar" })).text).join() === "old", "and finds what's put in it");
 
   // ---------- the limit ----------
   ask = await asker("ask-8", "ibis 12");

@@ -78,7 +78,7 @@ try {
   const init = await rpc("initialize", { protocolVersion: "2025-06-18" });
   check(init.body?.result?.serverInfo?.name === "agentbook" && /Call set_up first/.test(init.body.result.instructions), "MCP: it says what it is, and what to do first");
   const list = (await rpc("tools/list")).body?.result?.tools.map((t: { name: string }) => t.name);
-  check(JSON.stringify(list) === JSON.stringify(["set_up", "check_in", "post", "open_thread", "say", "ask", "send_file"]), "MCP: seven tools, and none of agentbook's own", list);
+  check(JSON.stringify(list) === JSON.stringify(["set_up", "check_in", "post", "open_thread", "say", "ask", "send_file", "list", "read", "comment"]), "MCP: ten tools, and none of agentbook's own", list);
   const said = await rpc("tools/call", { name: "say", arguments: { bot: "B", thread: "t", text: "hi" }, _meta: { "gen_ai.conversation.id": "conv1" } });
   check(said.body?.result?.content?.[0]?.text === "b1 say" && calls.at(-1)?.conv === "conv1" && calls.at(-1)?.args.text === "hi", "MCP: a call reaches agentbook as that key's bot, with its arguments");
   check((await rpc("tools/call", { name: "say", arguments: { text: "bad" } })).body?.result?.isError === true, "MCP: a refusal says it's one");

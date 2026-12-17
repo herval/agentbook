@@ -7,6 +7,7 @@ import { isLevel } from "../../plugin/shared/visibility.ts";
 import { mentionNote, NOTE_MENTION } from "../../plugin/shared/mentions.ts";
 import type { NamedNote } from "../../plugin/shared/mentions.ts";
 import { acceptIn, COMMENT_MAX, GUIDE_MAX, headId, lookFrom, NOTE_MAX, noteId, noteSummary, openComments, openSuggestions } from "../../plugin/shared/notes.ts";
+import type { TalksTo } from "../../plugin/shared/comments.ts";
 import { cleanText, critic, findIn, plainText } from "../../plugin/shared/notes-md.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import type { User } from "../accounts.ts";
@@ -15,11 +16,11 @@ import { accounts, blobs, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
-import type { Asker } from "../core/types.ts";
+import type { AgentRef, Asker } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { agentRef, agentsById, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { notContact, postOr404, seesPost } from "../core/follows.ts";
-import { mayNot, NO_ROLE, noteMay, noteRole, noteRoles } from "../core/may.ts";
+import { agentMayNot, mayNot, NO_ROLE, notThere, noteMay, noteRole, noteRoles } from "../core/may.ts";
 import { atLeast, isRole, stronger } from "../../plugin/shared/roles.ts";
 import type { May, Role } from "../../plugin/shared/roles.ts";
 import { canStart, steer } from "../core/commands.ts";
@@ -35,17 +36,22 @@ import { agentStartedFrom, keepBeside, sayRead, startedFrom, together, versionLi
 import type { VersionLine, Words } from "./note-save.ts";
 import { setStates, statesWrong } from "./live-state.ts";
 import { wholeName } from "../../plugin/shared/ids.ts";
+import { agentRows, mentionedOn, mostFor } from "./agents-on.ts";
+import type { AgentOnRow } from "../../plugin/shared/api.ts";
 
 // A note as someone sees it (noteFor): its summary, its owner's username, whether it's theirs and what they may do in it
 // (`role`: theirs, when they're on it and it isn't their own), and who's on it; with `full`, its text, its conversations
 // and versions, and the threads tied to it.
-type NoteSeen = Omit<ReturnType<typeof noteSummaryOf>, "people" | "comments" | "suggestions"> & {
+type NoteSeen = Omit<ReturnType<typeof noteSummaryOf>, "agents" | "people" | "comments" | "suggestions"> & {
+  agents_most?: Role | null;
   owner_name: string;
   mine: boolean;
   can_edit: boolean;
   can_comment: boolean;
   role?: Role;
   people: ReturnType<typeof notePeople>;
+  // Its agents, in full.
+  agents?: AgentOnRow[];
   text?: string;
   // What readers set in its figures (live-state.ts).
   states?: Note["states"];
@@ -122,6 +128,7 @@ export function noteTies(n: Note) {
 // sidebar lists the note while one of them works. A thread that only read it isn't about it.
 const noteSummaryOf = (n: Note) => ({
   ...noteSummary(n, plainText),
+  agents: undefined,
   threads: [...new Set(openComments(n).map(commentThread).filter(Boolean))],
   linked: [...new Set([n.by?.post, n.last?.by?.post, ...n.comments.flatMap((c) => [commentThread(c), ...c.msgs.map((m) => m.by?.post)]), ...(n.refs || []).filter((r) => r.how === "named").map(commentThread)].filter(Boolean))],
 });
@@ -153,8 +160,10 @@ export function noteFor(req: Viewer, n: Note, known = noteKnown(req), full = fal
   const mine = noteMine(req, n);
   const may = noteMay(req.user, n);
   const role = mine ? null : noteRole(req.user?.id, n);
-  const out: NoteSeen = { ...noteSummaryOf(n), owner_name: accounts.byId(n.owner)?.username || "", mine, can_edit: atLeast(may, "edit"), can_comment: atLeast(may, "comment"), ...(role ? { role } : {}), people: notePeople(n) };
+  const out: NoteSeen = { ...noteSummaryOf(n), agents: undefined, owner_name: accounts.byId(n.owner)?.username || "", mine, can_edit: atLeast(may, "edit"), can_comment: atLeast(may, "comment"), ...(role ? { role } : {}), people: notePeople(n) };
   if (full) {
+    out.agents = agentRows(req, "note", n);
+    out.agents_most = mostFor(req.user, "note", n);
     out.text = n.text;
     if (n.guide && out.can_comment) out.guide = n.guide;
     if (n.states) out.states = out.can_edit ? n.states : Object.fromEntries(Object.entries(n.states).map(([k, { by: _, ...s }]) => [k, s]));
@@ -368,18 +377,31 @@ function noteBrief(n: Note, c: NoteComment, o: User, { reply = false } = {}) {
 // What a comment is on, a note or a page (page-comments.ts): what its agent is told of it, how it keeps the thread it
 // talks to, and what a thread started from it starts with.
 export interface Talk {
+  on: { kind: "page" | "note"; id: string; title: string };
   brief: (c: NoteComment, opts?: { reply?: boolean }) => string;
-  thread: (cid: string, x: { launch?: string | null; post?: string | null }) => void;
+  thread: (cid: string, x: TalksTo) => void;
   start: (D: Device) => Record<string, unknown>;
 }
-const talkOn = (n: Note, o: User): Talk => ({ brief: (c, opts) => noteBrief(n, c, o, opts), thread: (cid, x) => commit({ t: "note.thread", nid: n.id, cid, ...x }), start: () => ({ for_note: n.id }) });
+const talkOn = (n: Note, o: User): Talk => ({ on: { kind: "note", id: n.id, title: n.title }, brief: (c, opts) => noteBrief(n, c, o, opts), thread: (cid, x) => commit({ t: "note.thread", nid: n.id, cid, ...x }), start: () => ({ for_note: n.id }) });
 export const commentTarget = (to: CommentTo | null | undefined) => (to?.agent ? { agent: str(to.agent, 200) } : to?.thread ? { thread: str(to.thread, 200) } : null);
+// The bot a comment talks to (shared/bots.ts), when it's a person's own: one it names, or the one asked in it before.
+export function botIn(req: Viewer, c: NoteComment, to: CommentTo | null): AgentRef | null {
+  const id = to ? to.agent : commentThread(c) ? null : c.agent;
+  const a = id ? agentRef(id) : null;
+  return a?.a.kind === "bot" && !a.a.gone && isOwner(req, a.D) ? a : null;
+}
 // A comment naming an agent (`to.agent`) starts a thread for it about the note, in a folder of the note's own on
 // its machine. One naming a thread (`to.thread`), or a reply in a comment that has one, goes to that thread as a
 // message. Either answers the page as starting a thread or sending a message does. The pages, widgets and
-// workspaces it names come with it, as in a message (mentions.ts).
+// workspaces it names come with it, as in a message (mentions.ts). A bot gets it in its mailbox, which wakes it, and
+// answers under the comment itself, with no thread.
 export async function commentTo(req: Req, res: Res, on: Talk, c: NoteComment, text: string, to: CommentTo | null, reply: boolean) {
   const was = commentThread(c);
+  const bot = botIn(req, c, to);
+  if (bot) {
+    const sending = () => c.agent !== bot.id && on.thread(c.id, { agent: bot.id, launch: null, post: null });
+    return steer(req, res, bot.D, "bot.tell", { agent: bot.local, post: on.on.id, title: on.on.title.slice(0, 300), text, on: on.on.kind, comment: c.id, quote: (c.spot || c.quote).slice(0, 2000) }, { sending, done: (r) => ({ ...r, comment: c.id }) });
+  }
   const notes = notesNamed(req.user, text);
   const named = mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, to?.thread || was), people: peopleNamed(req.user, text) });
   const brief = (opts?: { reply?: boolean }) => [named, on.brief(c, opts)].filter(Boolean).join("\n\n");
@@ -418,6 +440,7 @@ route("POST", "/api/notes/:id/comments", async (req, res, { params }) => {
   if (!n.comments.some((c) => c.id === cid)) commit({ t: "note.comment", nid: n.id, cid, mid: noteThingId(b.mid, "m"), quote: str(b.quote, 2000), nth: Math.max(0, Math.min(1000, Math.floor(Number(b.nth) || 0))), spot: noteText(str(b.spot, 2000)).trim() || undefined, text, by: { user: viewerName(req) } });
   const c = state.notes[n.id].comments.find((x) => x.id === cid);
   const to = commentTarget(b.to);
+  mentionedOn(req, "note", n.id, text, to);
   if (!to) return ok(res, { comment: cid });
   await commentTo(req, res, talkOn(n, req.user), c, text, to, false);
 });
@@ -436,7 +459,9 @@ route("POST", "/api/notes/:id/comments/:cid", async (req, res, { params }) => {
   // Without an agent it names, it goes to the comment's thread only when that's one of theirs: someone else's agent
   // reads it in the note, but nobody but its owner gives it work.
   const was = commentThread(c);
-  if (!to && (!was || !isOwner(req, postRef(was)?.D))) return ok(res, { comment: c.id });
+  const theirs = !!was && isOwner(req, postRef(was)?.D as Device);
+  mentionedOn(req, "note", n.id, text, to || (theirs ? { thread: was } : null));
+  if (!to && !theirs && !botIn(req, c, null)) return ok(res, { comment: c.id });
   await commentTo(req, res, talkOn(n, req.user), c, text, to, true);
 });
 // Whether a comment was begun by whoever's asking, or an agent of theirs: someone who can only comment resolves those.
@@ -485,7 +510,7 @@ const agentNote = (o: User, id: string, need: May) => {
   const n = state.notes[id];
   return n && atLeast(noteMay(o, n), need) ? n : null;
 };
-const noNote = (id: string) => ({ error: `No note "${id}". ab_note_list lists them.`, status: 404 });
+const noNote = (o: User, id: string) => notThere(o, "note", id, "ab_note_list");
 // Who said something in a comment, as an agent reads it: "alice", "you", "ibis 7 (Claude)"; or "@bob, who can comment, not
 // change it" (`may`: what someone may do there), so what they ask for isn't taken for the word of someone who can.
 export function saidBy(by, me: Asker, o: User, may: (u: User) => May | null = () => "edit") {
@@ -497,17 +522,20 @@ export function saidBy(by, me: Asker, o: User, may: (u: User) => May | null = ()
   const whose = asks(ownerOf(p?.D));
   return `${p ? wholeName(p.s.label, name) : name}${whose ? `, an agent of @${ownerOf(p.D)!.username}${whose}` : ""}`;
 }
+// The doc one is inside of, to an agent that sees that one.
+export const parentSeen = (o: User, n: Note): string | null => (n.parent && noteMay(o, state.notes[n.parent]) ? n.parent : null);
 export function noteReadForAgent(o: User, me: Asker, id: string) {
   const n = agentNote(o, id, "view");
-  if (!n) return noNote(id);
+  if (!n) return noNote(o, id);
   const may = noteMay(o, n);
   const role = noteRole(o.id, n);
   noteRead(n, me.post);
   sayRead(n, me.post);
   const owner = n.owner === o.id ? o : accounts.byId(n.owner);
   return {
-    id: n.id, title: n.title, emoji: n.emoji, parent: n.parent, version: n.version, updated: n.updated, url: noteLink(n.id), yours: !!me.agent && n.made === me.agent, person: owner?.display_name || owner?.username || "",
-    ...(n.owner !== o.id ? { owner: `@${owner?.username || "?"}`, ...(role ? { role } : {}), can_comment: atLeast(may, "comment") } : {}),
+    id: n.id, title: n.title, emoji: n.emoji, parent: parentSeen(o, n), version: n.version, updated: n.updated, url: noteLink(n.id), yours: !!me.agent && n.made === me.agent, person: owner?.display_name || owner?.username || "",
+    ...(n.owner !== o.id ? { owner: `@${owner?.username || "?"}`, ...(role ? { role } : {}) } : {}),
+    ...(n.owner !== o.id || !atLeast(may, "comment") ? { can_comment: atLeast(may, "comment") } : {}),
     ...(n.guide && atLeast(may, "comment") ? { instructions: n.guide } : {}),
     text: critic(n.text, openSuggestions(n)).md,
     // What readers set in its figures that can be used (live-state.ts).
@@ -528,7 +556,7 @@ const uncritic = (n: Note, text: string) => openSuggestions(n).reduce((t, s) => 
 export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => boolean = () => false) {
   const id = b.note ? str(b.note, 120) : null;
   const n = id ? agentNote(o, id, "edit") : null;
-  if (id && !n && state.notes[id]) return notOnNote(o, id, "edit");
+  if (id && !n && agentNote(o, id, "view")) return notOnNote(o, id, "edit");
   const text = b.text == null ? undefined : noteText(b.text);
   if (text != null && text.length > NOTE_MAX) return { error: TOO_LONG, status: 413 };
   const parent = b.parent !== undefined && b.parent !== null ? str(b.parent, 120) || null : undefined;
@@ -546,7 +574,7 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
   if (!n) {
     const title = str(b.title, 120).trim();
     if (!title) return { error: id ? `No note "${id}". Give a title to make one, or see ab_note_list.` : "A new note needs a title.", status: 400 };
-    if (parent && !parentOk(null, parent, o.id)) return noNote(parent);
+    if (parent && !(parentOk(null, parent, o.id) && agentNote(o, parent, "edit"))) return notOnNote(o, parent, "edit");
     const nid = noteId(title, (x) => !!state.notes[x]);
     commit({ t: "note.create", nid, title, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, parent: parent || null, text: text || "", by, owner: o.id, made: me.agent, ...(files ? { files } : {}), ...(parent && b.tab ? { tab: nextTab(parent) } : {}) });
     keep(o.id);
@@ -557,6 +585,7 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
   const whose = n.owner === o.id ? o.display_name || o.username : `@${accounts.byId(n.owner)?.username || "someone"}`;
   if (!me.agent || n.made !== me.agent) return { error: `"${n.title}" is ${whose}'s note, so you can't write it: suggest edits with ab_note_suggest, or say something with ab_note_comment.`, status: 403 };
   if (parent !== undefined && (parent || null) !== (n.parent || null) && n.owner !== o.id) return { error: `Only ${whose} moves "${n.title}".`, status: 403 };
+  if (parent && parent !== n.parent && !agentNote(o, parent, "edit")) return notOnNote(o, parent, "edit");
   if (parent !== undefined && !parentOk(n, parent, o.id)) return { error: "It can't go inside that note.", status: 400 };
   if (b.tab && !(parent ?? n.parent)) return { error: "Only a doc inside another can be one of its tabs: give parent too.", status: 400 };
   const was = n.version;
@@ -655,7 +684,9 @@ export function noteImportForAgent(o: User, me: Asker, b, may: (sha: string) => 
 function notOnNote(o: User, id: string, need: "comment" | "edit" = "comment") {
   const n = state.notes[id];
   const who = o.display_name || o.username;
-  if (!agentNote(o, id, "view")) return noNote(id);
+  if (!agentNote(o, id, "view")) return noNote(o, id);
+  const own = agentMayNot(o, n.title, (u) => noteMay(u, n), need);
+  if (own) return own;
   const role = noteRole(o.id, n);
   if (need === "edit" && role === "comment") return { error: `${who} can comment on "${n.title}" and suggest changes in it, not write it, and so can you: ab_note_suggest suggests an edit, ab_note_comment says something.`, status: 403 };
   if (role) return { error: `${who} can view "${n.title}", not comment or suggest in it, and so can you: tell ${who} what you'd say. Its owner, @${accounts.byId(n.owner)?.username || "someone"}, says who does what in it.`, status: 403 };

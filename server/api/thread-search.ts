@@ -8,8 +8,7 @@ import { findThreads, parseSearch, SEARCH_PER_MINUTE, searchAnswer, searchLimit 
 import { newsQuote, READ_FILES, saidWith } from "../../plugin/shared/guests.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
-import { THREAD_MENTION } from "../../plugin/shared/mentions.ts";
-import { conversationOf, fileOf, outOfMemory } from "../../plugin/shared/store.ts";
+import { fileOf, outOfMemory } from "../../plugin/shared/store.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
@@ -20,6 +19,7 @@ import type { Asker } from "../core/types.ts";
 import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { spokeAsking } from "../core/machines.ts";
 import { seesPost, seesWork, sharedOf } from "../core/follows.ts";
+import { namedThreads } from "../core/acting.ts";
 import { threadSeen, viewForReq } from "./views.ts";
 import { titleOf } from "./cli.ts";
 import { wsThreadIds } from "./workspaces.ts";
@@ -62,27 +62,8 @@ export function keptOutFrom(post: string | null | undefined): Set<string> {
   }
   return out;
 }
-// Whether the owner of `local` on `D` explicitly named `targetId` with @thread:<id> in its prompt or an
-// owner-authored message (never a peer ping or routine).
-function ownerNamedThread(D: Device, local: string, targetId: string): boolean {
-  const s = D.store.state.sessions[local];
-  if (!s) return false;
-  const has = (text: string | null | undefined): boolean => {
-    if (!text || !text.includes("@thread:")) return false;
-    for (const m of String(text).matchAll(THREAD_MENTION)) {
-      const ref = m[2];
-      if (ref === targetId) return true;
-      if (!isTalkId(ref) && postRef(ref)?.id === targetId) return true;
-    }
-    return false;
-  };
-  if (has(s.prompt)) return true;
-  const st = D.store.state;
-  for (const m of conversationOf(st, local)) if (m.from === "human" && !m.ping && !m.poll && !m.routine && has(m.text)) return true;
-  for (const m of outOfMemory(st, "messages", new Set([local]))) if (m.from === "human" && !m.ping && !m.poll && !m.routine && has(m.text)) return true;
-  return false;
-}
-// What a thread may reach. An agent acts for its person, so that's what they see, less what's kept out.
+// What a thread may reach: what its person sees and it does too (core/acting.ts), less what's kept out, but a thread they
+// named to it with @thread:<id>.
 // `found(id)`, for a search, also leaves out their contacts' public threads unless `everyone` asks for them, since
 // someone else's words are the likeliest to be written to steer an agent. `read(id)` doesn't: they see it anyway.
 // `quick(id)` is what's cheap to know, to leave out before matching.
@@ -185,7 +166,7 @@ export function foundThreadRead(D: Device, o: User, me: Asker, local: string, wa
     if (named.length > 1) return { error: `${named.length} threads are called ${want}: use the id of the one you mean, from ab_search.`, status: 400 };
     id = named[0]?.id;
   }
-  if (!id || !threadShownTo(req, id) || (!reach.read(id) && !ownerNamedThread(D, local, id))) return gone;
+  if (!id || !threadShownTo(req, id) || (!reach.read(id) && !namedThreads(me.post).at.has(id))) return gone;
   const t = threadSeen(req, id);
   if (!t) return gone;
   log("search read:", me.post, "read", id);
@@ -218,7 +199,7 @@ export async function threadFileFor(D: Device, o: User, me: Asker, local: string
   const p = f?.post ? postRef(relay.idOf(r.D, f.post)) : null;
   // Its own conversation's threads it reads whatever search keeps out, as ab_thread_read does.
   const near = me.post ? together(me.post) : [];
-  if (!p || !(near.includes(p.id) || searchReach(D, o, me, local).read(p.id) || (threadShownTo({ user: o }, p.id) && ownerNamedThread(D, local, p.id))) || !seesWork({ user: o }, p)) return gone;
+  if (!p || !(near.includes(p.id) || searchReach(D, o, me, local).read(p.id) || (threadShownTo({ user: o }, p.id) && namedThreads(me.post).at.has(p.id))) || !seesWork({ user: o }, p)) return gone;
   // A spoke's agents read files of its own threads, and of the conversation its thread is in (design/hubs-and-spokes.md).
   if (spokeAsking(D) && p.D !== D && !near.includes(p.id)) return gone;
   const got = await fileBytes(r.D, f);

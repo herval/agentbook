@@ -11,11 +11,15 @@ import type { AgentRow, NoteCommentView, NoteRow, NoteView, Question, Thread } f
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { NoteMet, NoteVersion } from "../../../plugin/shared/types.ts";
 import type { Named } from "./html.ts";
+import type { AgentOnRow } from "../../../plugin/shared/api.ts";
 
 // A note on its own page: what /api/notes/:id says beyond its summary: the threads tied to it (`ties`), its versions,
 // whether you may write or comment in it, your `role` when its owner put you on it, its owner's username and who's on it
 // (one through a note it's inside of, `from`; `least`: what they may do by those, whatever's said here).
-export type NoteFull = Omit<NoteView, "people"> & {
+export type NoteFull = Omit<NoteView, "people" | "agents"> & {
+  agents?: AgentOnRow[];
+  // The most an agent of yours may do in it.
+  agents_most?: Role | null;
   ties?: { id: string; how: string; at: string }[];
   versions?: NoteVersionRow[];
   // The version its text is, and its blocks two changes met in (`left`: the version that has what was left out).
@@ -131,7 +135,7 @@ export const noteQuestion = (c: NoteComment, questions: Question[] = getApp().da
 // The agent a comment talks to: the first that said something in it, its thread's, its launch's, or the one asked.
 export const noteCommentAgent = (c: NoteComment): string | null => {
   const s = getApp();
-  return c.msgs.find((m) => m.by?.agent)?.by.agent || (c.thread ? (s.rows[c.thread] || s.more[c.thread])?.agent : null) || (c.launch ? s.data?.launches?.find((l) => l.id === c.launch)?.agent : null) || c.asked || null;
+  return c.msgs.find((m) => m.by?.agent)?.by.agent || (c.thread ? (s.rows[c.thread] || s.more[c.thread])?.agent : null) || (c.launch ? s.data?.launches?.find((l) => l.id === c.launch)?.agent : null) || c.agent || c.asked || null;
 };
 
 // The note as the server has it. What the editor does with it is noteTake's (editor.tsx), handed in here so this file

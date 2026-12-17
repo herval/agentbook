@@ -270,6 +270,7 @@ export function createContactsCopy(d: Deps) {
       si.add(`${home} ${x.space}`);
       const had = d.people.spaceIn(home, x.space);
       if (had?.state !== x.state || had?.name !== x.name) d.people.setSpaceIn(home, x.space, x.name, x.state, x.at);
+      if (x.agents !== undefined && (had?.agents ?? null) !== (x.agents ?? null)) d.people.setSpaceAgents(home, x.space, typeof x.agents === "string" ? x.agents : null);
     }
     for (const x of d.people.spacesIn()) if (!si.has(`${x.home} ${x.space}`)) d.people.setSpaceIn(x.home, x.space, null, null, c.at);
     const st = new Set<string>();

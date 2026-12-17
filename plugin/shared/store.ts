@@ -372,6 +372,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "page.color":
       case "page.picture":
       case "page.contributor":
+      case "page.agents":
       case "page.archive":
       case "page.comment":
       case "page.reply":
@@ -389,6 +390,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "note.picture":
       case "note.visibility":
       case "note.person":
+      case "note.agents":
       case "note.comment":
       case "note.reply":
       case "note.thread":
@@ -415,6 +417,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "group.create":
       case "group.edit":
       case "group.member":
+      case "group.agents":
       case "group.post":
       case "group.note":
       case "group.note.remove":
@@ -524,7 +527,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       if (rec && rec.machine === undefined) rec.machine = (o.machine as string | null) ?? null;
       if (rec && "home" in op && rec.home === undefined) rec.home = (o.home as string | null) ?? null;
     }
-    if (op.t !== "record.put")
+    // Not the agents on one: that list is put together with another page's on its own (agents-on.ts), so a page that was
+    // away while the thing changed elsewhere doesn't have the later copy by saying who's on it.
+    if (op.t !== "record.put" && op.t !== "page.agents" && op.t !== "note.agents" && op.t !== "group.agents")
       for (const [kind, id] of recordsOfOp(op)) {
         const rec = (state[kind] as Record<string, { changed?: string }> | undefined)?.[id];
         if (rec) rec.changed = now;
@@ -873,7 +878,7 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 // Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
 // bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work
 // is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived).
-function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
+export function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
   const asking = endedAsking(said);
   const e = effective(s, open, going, asking);
   if (e === "needs") {

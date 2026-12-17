@@ -1,0 +1,191 @@
+// Phones with agentbook's app (design/mobile-app.md). A phone is paired from the page, signed in: the page shows a QR
+// code (its address and a code good once), the phone claims it with a key of its own, made in its secure hardware, and
+// you say yes to that phone on the page. Its key is then a passkey of yours like any other (./passkeys.ts): your
+// machines take it once a passkey they trust signs it in, and check what it signs as they check a browser's.
+//
+// The app shows this page in a web view, where a browser's passkeys don't work and Google doesn't sign anyone in. So the
+// phone's key does both: it signs commands, and signs the phone in again when its sign-in runs out.
+//
+// What's open to anyone (/api/auth/phone/…): claiming a code, hearing what came of it, and signing in with a phone's key.
+
+import crypto from "node:crypto";
+import { assertionRefusal, fingerprint, isKey } from "../../plugin/shared/signed.ts";
+import { PAIR_MS, PHONE_PLATFORMS, pairLink, pairNumber, platformName } from "../../plugin/shared/phones.ts";
+import type { PairPayload, PhoneClaim, PhonePush, SigninPayload } from "../../plugin/shared/phones.ts";
+import type { PasskeyKey } from "../../plugin/shared/signed.ts";
+import type { PasskeySignature } from "../../plugin/shared/types.ts";
+import { sha256 } from "../../plugin/shared/hash.ts";
+import { PUBLIC_URL } from "../config.ts";
+import { accounts, log, storage } from "../core/state.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
+import type { Req } from "../core/http.ts";
+import { live, phonePush } from "../core/services.ts";
+import { PhoneTables } from "../storage/phones.ts";
+import type { PhoneRow } from "../storage/phones.ts";
+import { deviceFor } from "../core/refs.ts";
+import { cookieToken } from "./people.ts";
+import { PAGE_OK } from "./passkeys.ts";
+import { terminals } from "./terminals.ts";
+
+export const phones = storage.use(PhoneTables);
+
+// A pairing going on: kept here, in memory, for PAIR_MS. `claim`: the phone that scanned it. `poll`: what that phone
+// hears back with. `session`: its sign-in, once you said yes, until it picks it up.
+interface Pairing {
+  id: string;
+  uid: string;
+  code: string;
+  origin: string;
+  until: number;
+  claim?: { name: string; platform: PhoneClaim["platform"]; key: PasskeyKey; number: string };
+  poll?: string;
+  phone?: string;
+  session?: { token: string; expires: string };
+}
+const pairings = new Map<string, Pairing>();
+const random = () => crypto.randomBytes(32).toString("base64url");
+const same = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const open = (found: (p: Pairing) => boolean): Pairing | null => {
+  for (const [id, p] of pairings) if (p.until <= Date.now()) pairings.delete(id);
+  return [...pairings.values()].find(found) || null;
+};
+const siteOf = (origin: string) => ({ origin, rpId: new URL(origin).hostname });
+const LOCAL = /^http:\/\/localhost(:\d+)?$/;
+// A phone can't reach this computer's own "localhost". The Simulator can (AGENTBOOK_PHONE_LOCAL=1, for tests and demos).
+const localOk = () => process.env.AGENTBOOK_PHONE_LOCAL === "1";
+
+// The page's button: a code for one phone, as a link to show as a QR code. The page's address is the one its browser
+// has, which is the one your passkeys here sign for.
+route("POST", "/api/phones/pair", async (req, res) => {
+  const { origin: raw } = await readBody<{ origin?: string }>(req);
+  const origin = str(raw, 300) || String(req.headers.origin || "");
+  if (!PAGE_OK.test(origin) || (LOCAL.test(origin) && !localOk())) {
+    const at = PUBLIC_URL.startsWith("https:") ? new URL(PUBLIC_URL).origin : null;
+    return fail(res, 409, at ? `A phone can't open ${new URL(origin || "http://localhost").host}. Open ${at} to add one.` : "A phone needs this page on https. Set up Tailscale Serve first.", at ? { at } : {});
+  }
+  for (const [id, p] of pairings) if (p.uid === req.user.id && !p.phone) pairings.delete(id);
+  const p: Pairing = { id: crypto.randomUUID(), uid: req.user.id, code: random(), origin, until: Date.now() + PAIR_MS };
+  pairings.set(p.id, p);
+  ok(res, { id: p.id, link: pairLink(origin, p.code, deviceFor(req)?.name || new URL(origin).hostname), until: new Date(p.until).toISOString() });
+});
+const mine = (req: Req, id: string) => open((p) => p.id === id && p.uid === req.user.id);
+// How it's going, for the page that shows the code: waiting for a phone, or a phone waits for your yes.
+route("GET", "/api/phones/pair/:id", (req, res, { params }) => {
+  const p = mine(req, params.id);
+  if (!p) return ok(res, { state: "over" });
+  if (p.phone) return ok(res, { state: "added" });
+  ok(res, p.claim ? { state: "asking", name: p.claim.name, platform: p.claim.platform, number: p.claim.number } : { state: "waiting" });
+});
+// Your yes: its key is a passkey of yours, and the phone is signed in. Your machines take the key as they take any new
+// passkey (the page goes on with /api/passkeys/:id/spread, signed with one they trust).
+route("POST", "/api/phones/pair/:id/approve", (req, res, { params }) => {
+  const p = mine(req, params.id);
+  if (!p?.claim || p.phone) return fail(res, 409, "That code ran out. Scan a new one.");
+  const { key, name, platform } = p.claim;
+  if (!accounts.addPasskey(p.uid, key)) return fail(res, 409, "That phone's key is someone else's.");
+  const session = accounts.startSession(p.uid, `agentbook app on ${name}`);
+  p.phone = crypto.randomUUID();
+  p.session = session;
+  phones.add({ id: p.phone, user_id: p.uid, name, platform, key: key.id, created: new Date().toISOString(), session: sha256(session.token), push: null });
+  log(`phone: ${name} added (key ${fingerprint(key.spki)})`);
+  ok(res, { phone: p.phone, key: key.id });
+});
+
+// The phone's side. Its first word: the code it scanned, its key, and the key's signature, for this page's address.
+route("POST", "/api/auth/phone/claim", async (req, res) => {
+  const b = await readBody<Partial<PhoneClaim>>(req);
+  const code = str(b.code, 100);
+  const p = code ? open((x) => same(x.code, code)) : null;
+  if (!p || p.claim) return fail(res, 410, "That code ran out. Show a new one on the computer and scan again.");
+  if (!isKey(b.key) || b.key.alg !== -7 || !PHONE_PLATFORMS.includes(b.platform)) return fail(res, 400, "This app is too old for this agentbook. Update the app.");
+  const key = { id: b.key.id, alg: b.key.alg, spki: b.key.spki };
+  const payload: PairPayload = { v: 1, kind: "phone.pair", code };
+  const why = assertionRefusal(payload, b.sig, { keys: [key], ...siteOf(p.origin) });
+  if (why) return fail(res, 400, "The phone's key didn't sign this pairing. Scan the code again.");
+  // Named as it's shown everywhere: "iPhone", or "iPhone 2" for a second one.
+  const want = str(b.name, 60).trim() || platformName(b.platform);
+  const taken = new Set(phones.of(p.uid).map((x) => x.name));
+  let name = want;
+  for (let n = 2; taken.has(name); n++) name = `${want} ${n}`;
+  p.claim = { name, platform: b.platform, key: { ...key, name: `agentbook on ${name}` }, number: pairNumber(code, key.spki) };
+  p.poll = random();
+  ok(res, { poll: p.poll, number: p.claim.number, until: new Date(p.until).toISOString() });
+});
+// What came of it. The sign-in is handed over once.
+route("POST", "/api/auth/phone/poll", async (req, res) => {
+  const poll = str((await readBody<{ poll?: string }>(req)).poll, 100);
+  const p = poll ? open((x) => !!x.poll && same(x.poll, poll)) : null;
+  if (!p) return ok(res, { state: "over" });
+  if (!p.session) return ok(res, { state: "waiting" });
+  const user = accounts.byId(p.uid);
+  pairings.delete(p.id);
+  ok(res, { state: "added", phone: p.phone, session: p.session, user: { username: user.username, name: user.display_name || user.username } });
+});
+
+// Signing in again, once the phone's sign-in ran out: a nonce for its key to sign. Nothing here says whether a key is
+// one of a phone's; signing in does.
+const nonces = new Map<string, number>();
+route("POST", "/api/auth/phone/nonce", (req, res) => {
+  const now = Date.now();
+  for (const [n, until] of nonces) if (until <= now || nonces.size > 1000) nonces.delete(n);
+  const nonce = random();
+  nonces.set(nonce, now + 2 * 60e3);
+  ok(res, { nonce });
+});
+route("POST", "/api/auth/phone/signin", async (req, res) => {
+  const b = await readBody<{ nonce?: string; origin?: string; sig?: PasskeySignature }>(req);
+  const nonce = str(b.nonce, 100);
+  const good = (nonces.get(nonce) || 0) > Date.now();
+  nonces.delete(nonce);
+  const phone = phones.byKey(str(b.sig?.key, 1400));
+  const key = phone && accounts.passkeys(phone.user_id).find((k) => k.id === phone.key);
+  if (!phone || !key) return fail(res, 410, "This phone was removed. Add the phone again from the computer.");
+  const origin = str(b.origin, 300);
+  const payload: SigninPayload = { v: 1, kind: "phone.signin", nonce };
+  // The address it says has to be the one it reached this page at, so a sign-in for another page is no good here.
+  if (!good || !PAGE_OK.test(origin) || new URL(origin).host !== req.headers.host || assertionRefusal(payload, b.sig, { keys: [key], ...siteOf(origin) })) return fail(res, 400, "Couldn't sign in with this phone's key. Try again.");
+  accounts.endSessionHashed(phone.session);
+  const session = accounts.startSession(phone.user_id, `agentbook app on ${phone.name}`);
+  phones.setSession(phone.id, sha256(session.token));
+  const user = accounts.byId(phone.user_id);
+  ok(res, { phone: phone.id, session, user: { username: user.username, name: user.display_name || user.username } });
+});
+
+// The phone a request is from, by its sign-in; null from a browser.
+export const phoneOf = (req: Req): PhoneRow | null => {
+  const token = cookieToken(req);
+  return token ? phones.bySession(sha256(token)) : null;
+};
+
+// Your phones, for Settings.
+route("GET", "/api/phones", (req, res) => {
+  const here = phoneOf(req)?.id;
+  const prints = new Map(accounts.passkeys(req.user.id, true).map((k) => [k.id, fingerprint(k.spki)]));
+  ok(res, { phones: phones.of(req.user.id).map((p) => ({ id: p.id, name: p.name, platform: p.platform, key: p.key, created: p.created, seen: p.seen, notifies: !!p.push, fingerprint: prints.get(p.key) || null, ...(p.id === here ? { here: true } : {}) })) });
+});
+// Off: signed out, and nothing more goes to it, at once. Its key comes off your machines as any passkey does, signed by
+// another (the page goes on with /api/passkeys/:id/remove).
+route("POST", "/api/phones/:id/remove", (req, res, { params }) => {
+  const p = phones.get(req.user.id, params.id);
+  if (!p) return fail(res, 404, "No such phone of yours.");
+  accounts.endSessionHashed(p.session);
+  phones.remove(p.id);
+  live.check();
+  terminals.check();
+  log(`phone: ${p.name} removed`);
+  ok(res, { key: accounts.passkeys(req.user.id, true).some((k) => k.id === p.key) ? p.key : null });
+});
+// Where this phone's notifications go, from the phone itself; `token` null for none.
+route("POST", "/api/phones/push", async (req, res) => {
+  const p = phoneOf(req);
+  if (!p) return fail(res, 403, "Only a phone with the app sets that.");
+  const b = await readBody<Partial<PhonePush>>(req);
+  if (b.token === null) {
+    phones.setPush(p.id, null);
+    return ok(res, { notifies: false });
+  }
+  const push: PhonePush = { provider: b.provider === "fcm" ? "fcm" : "apns", token: str(b.token, 4096), environment: b.environment === "sandbox" ? "sandbox" : "production", topic: str(b.topic, 200), secret: str(b.secret, 100) };
+  if (!/^[\w:.-]{16,4096}$/.test(push.token) || !/^[\w.-]{3,200}$/.test(push.topic) || Buffer.from(push.secret, "base64url").length !== 32) return fail(res, 400, "That isn't where a phone's notifications go.");
+  phonePush.keep(p, push);
+  ok(res, { notifies: true });
+});

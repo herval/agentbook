@@ -159,8 +159,10 @@ try {
   check((await owner.post(`/api/notes/${id}/write`, { parent: inside.id })).status === 400, "but not inside one that's inside it");
 
   // ---------- agents: read, write their own, not yours ----------
+  check(!(await claude.get("/notes")).notes.length && (await claude.get(`/notes/${id}`)).status === 404, "an agent doesn't see a private note it isn't on");
+  check((await owner.post(`/api/notes/${id}/agents`, { agent: "claude" })).status === 200, "its owner puts it on");
   const list = await claude.get("/notes");
-  check(list.notes?.length === 2 && list.notes.some((n) => n.id === id && !n.yours), "ab_note_list lists the person's notes");
+  check(list.notes?.length === 2 && list.notes.some((n) => n.id === id && !n.yours), "ab_note_list lists it, and the note inside");
   const read = await claude.get(`/notes/${id}`);
   check(read.text?.includes("two machines") && !read.yours && read.person === "oscar", "ab_note_read gives its markdown, and whose it is");
   const nope = await claude.post("/notes", { note: id, text: "# Mine now" });
@@ -355,8 +357,10 @@ try {
   const no = await claude.post(`/notes/${hersToo.id}/comment`, { text: "Friday works." });
   check(no.status === 403 && /isn't on "Alice's plan"/.test(no.error) && (await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 403, "but doesn't comment or suggest in it");
   await alice.post(`/api/notes/${hersToo.id}/people`, { user: "oscar" });
+  check((await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 403, "its person being on it isn't enough");
+  await owner.post(`/api/notes/${hersToo.id}/agents`, { agent: "claude" });
   const sg = await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday", why: "Fridays break." });
-  check(sg.status === 200 && (await alice.get(`/api/notes/${hersToo.id}`)).suggestions.some((x) => x.id === sg.suggestion), "once its person is on it, it suggests in it, for the people on it to accept");
+  check(sg.status === 200 && (await alice.get(`/api/notes/${hersToo.id}`)).suggestions.some((x) => x.id === sg.suggestion), "once its person puts it on, it suggests in it, for the people on it to accept");
   check((await claude.post("/notes", { note: hersToo.id, text: "x" })).status === 403, "and still writes only the notes it made");
 } catch (e) {
   console.error(e);
