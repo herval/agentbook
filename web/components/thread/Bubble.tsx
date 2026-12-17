@@ -6,6 +6,7 @@ import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, runt
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
+import { postHref } from "../post/FeedPostCard.tsx";
 import { post } from "../../lib/api.ts";
 import { waits } from "../../lib/agents.ts";
 import { ago, clock, hueVars } from "../../lib/format.ts";
@@ -154,6 +155,10 @@ export const runsOf = (s: Thread, m: Message): MdRun | null => (Array.isArray(s.
 // it's a driven thread, which its runtime goes on with (shared/runtimes.ts).
 export const resumable = (s: Thread) => !!s.session_id && (!!kindCaps(agentOf(s.agent).kind)?.resumes || !!drivenBy(s));
 // It asked you something you haven't answered (not a permission, a hook's, or a routine's).
+// What a thread was told of a poll, as its conversation says it; and whether that's left out, as the poll itself is in
+// the same conversation.
+export const pollTold = (m: Pick<Message, "poll">) => (m.poll.what === "result" ? "Poll closed" : `${m.poll.what === "remind" ? "Reminded" : "Asked"} to vote${m.poll.from ? ` by ${m.poll.from}` : ""}`);
+export const pollShown = (m: Message, s: Pick<ThreadDetail, "polls">) => !!m.poll && !m.failed && !!s.polls?.some((p) => p.id === m.poll.id);
 export const asksYou = (s: Thread) => (getApp().data?.questions || []).some((q) => q.post === s.id && !q.answered && q.kind !== "permission" && !q.hook && !q.routine);
 // Whether a reply gets its suggested replies: its thread's latest message, from its own agent (not a guest's or a
 // routine's), on a thread of yours that takes one now, with nothing asked of you that they'd talk past.
@@ -356,6 +361,27 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
       </div>
     );
   }
+  // Told of a poll: to vote in one, or how one its agent asked closed. The poll has the rest.
+  if (m.poll)
+    return (
+      <div className={`cmt cmt-rt cmt-ping ${m.failed ? "is-failed" : ""}`} data-poll-told={m.poll.id}>
+        <span className="av av--sm av--rt">
+          <Icon name="bars" />
+        </span>
+        <div className="cmt-wide">
+          <div className="cmt-bub">
+            <b>{pollTold(m)}</b>
+            <p>
+              <a href={postHref(m.poll.id)}>{m.poll.title || "The poll"}</a>
+            </p>
+          </div>
+          <div className="cmt-meta">
+            <span>{clock(m.at)}</span>
+            <Undelivered m={m} s={t} />
+          </div>
+        </div>
+      </div>
+    );
   if (m.ping) {
     const text = String(m.text || "").replace(PING_HEAD, "");
     const targetG = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;

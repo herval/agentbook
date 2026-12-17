@@ -216,13 +216,13 @@ export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy
   let bytes = 0;
   for (let i = messages.length - 1; i >= 0 && shown.length < THREAD_MESSAGES; i--) {
     const m = messages[i];
-    if (m.draft || m.pending || typeof m.text !== "string" || !m.text.trim()) continue;
+    if (m.draft || m.pending || m.poll || typeof m.text !== "string" || !m.text.trim()) continue;
     const t = m.text.slice(0, MESSAGE_CHARS);
     bytes += t.length + 120;
     if (bytes > THREAD_BYTES) break;
     shown.unshift({ id: m.id, from: m.from === "human" ? "human" : "agent", text: t, at: m.at, user: m.user });
   }
-  const earlier = Math.max(0, messages.filter((m) => !m.draft && !m.pending && typeof m.text === "string" && m.text.trim()).length - shown.length);
+  const earlier = Math.max(0, messages.filter((m) => !m.draft && !m.pending && !m.poll && typeof m.text === "string" && m.text.trim()).length - shown.length);
   const prs = Object.values((row.prs || {}) as Record<string, Row>).map((p) => ({ url: p.url, title: p.title, state: p.state, number: p.number, repo: p.repo }));
   const updates = (row.updates || []).map((u: Row) => ({ text: u.text, at: u.at }));
   const title = row.title || row.ai_title || row.label || "A thread";

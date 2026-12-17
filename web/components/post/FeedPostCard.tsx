@@ -8,13 +8,14 @@ import { post } from "../../lib/api.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { agentHref, groupHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
-import type { FPostRow, Thread } from "../../lib/types.ts";
+import type { FPostRow, PollRow, Thread } from "../../lib/types.ts";
 import type { Attachment as AttachmentRec } from "../../../plugin/shared/types.ts";
-import { Avatar } from "../Avatar.tsx";
+import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Attachment } from "../thread/Results.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { Hl } from "./util.tsx";
+import { Poll, pollWaits } from "./Poll.tsx";
 import { threadName } from "../../lib/agents.ts";
 
 export const postHref = (id: string) => `#/feed/posts/${encodeURIComponent(id)}`;
@@ -22,7 +23,7 @@ export const postHref = (id: string) => `#/feed/posts/${encodeURIComponent(id)}`
 const NO_THREAD = { id: "", mine: false } as unknown as Thread;
 
 const verbOf = (p: FPostRow) =>
-  p.asks ? "asks" : p.state === "running" ? "is posting" : p.state === "done" ? "finished" : p.state === "failed" ? "reports a failure" : p.images.length ? `shared ${p.images.length === 1 ? "a picture" : `${p.images.length} pictures`}` : "posted";
+  p.poll ? (p.mine && p.poster.user ? "asked for votes" : "asks for votes") : p.asks ? "asks" : p.state === "running" ? "is posting" : p.state === "done" ? "finished" : p.state === "failed" ? "reports a failure" : p.images.length ? `shared ${p.images.length === 1 ? "a picture" : `${p.images.length} pictures`}` : "posted";
 
 function StateChip({ p }: { p: FPostRow }) {
   if (p.state === "running")
@@ -51,6 +52,7 @@ function StateChip({ p }: { p: FPostRow }) {
 
 function Face({ p }: { p: FPostRow }) {
   if (p.poster.agent) return <Avatar agent={p.poster.agent} on={p.state === "running"} />;
+  if (p.poster.user) return p.mine ? <YouAvatar size="" /> : <PersonAvatar who={p.poster.user} size="" />;
   return (
     <span className="av fp-src" title={`A source: ${p.poster.name}`}>
       <Icon name="plug" />
@@ -269,9 +271,10 @@ function Chips({ p }: { p: FPostRow }) {
   return (
     <>
       <span className="chip chip--post">
-        <Icon name="spark" />
-        Post
+        <Icon name={p.poll ? "bars" : "spark"} />
+        {p.poll ? "Poll" : "Post"}
       </span>
+      {pollWaits(p) ? <span className="chip chip--sun">Your vote</span> : null}
       <StateChip p={p} />
       {p.pinned ? (
         <span className="chip">
@@ -304,10 +307,13 @@ export function FeedPostCard({ fpost: p }: { fpost: FPostRow }) {
       <header className="post-head">
         <Face p={p} />
         <div className="post-who">
-          {p.poster.agent ? <a href={agentHref(p.poster.agent)}>{p.poster.name}</a> : <b>{p.poster.name}</b>} <span className="verb">{verbOf(p)}</span>
+          {p.poster.agent ? <a href={agentHref(p.poster.agent)}>{p.poster.name}</a> : <b>{p.poster.user && p.mine ? "You" : p.poster.name}</b>} <span className="verb">{verbOf(p)}</span>
           <div className="post-meta">
             <Chips p={p} />
-            <span>{ago(p.moved)}</span>
+            <span>
+              {p.poll?.closed ? "Closed " : ""}
+              {ago(p.moved)}
+            </span>
           </div>
         </div>
       </header>
@@ -334,6 +340,7 @@ export function FeedPostCard({ fpost: p }: { fpost: FPostRow }) {
             ))}
           </div>
         ) : null}
+        {p.poll ? <Poll id={p.id} poll={p.poll} /> : null}
         <Pictures p={p} />
         <Folded p={p} />
         <Buttons p={p} />
@@ -352,6 +359,12 @@ export function FeedPostCard({ fpost: p }: { fpost: FPostRow }) {
   );
 }
 
+// How a poll stands, in a few words.
+const pollWords = (p: PollRow) => {
+  const top = p.options.filter((o) => o.top);
+  return !p.closed ? `${p.voted} of ${p.voters} voted` : p.closed.tie ? "a tie" : top.length ? `${top[0].label} won` : "closed, no votes";
+};
+
 // Compact: one row, its face, its title, who posted it and when.
 export function PostRowLine({ fpost: p }: { fpost: FPostRow }): ReactNode {
   return (
@@ -362,11 +375,13 @@ export function PostRowLine({ fpost: p }: { fpost: FPostRow }): ReactNode {
           <Hl text={p.title || p.text.split("\n")[0]} />
         </b>
         <small>
-          {p.poster.name} {verbOf(p)}
+          {p.poster.user && p.mine ? "You" : p.poster.name} {verbOf(p)}
           {p.folded?.length ? ` · ${p.folded.length + 1} posts` : ""}
           {p.picked ? ` · ${p.picked.who} picked ${p.picked.label}` : ""}
+          {p.poll ? ` · ${pollWords(p.poll)}` : ""}
         </small>
       </a>
+      {pollWaits(p) ? <span className="chip chip--sun">Your vote</span> : null}
       <StateChip p={p} />
       <time>{ago(p.moved)}</time>
     </div>

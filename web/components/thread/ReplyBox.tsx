@@ -28,7 +28,8 @@ import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
-import { addressing, asMentions, guestWords, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
+import { NewPoll, PollButton } from "../post/Poll.tsx";
+import { addressing, asMentions, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sentToast } from "./send.ts";
@@ -597,6 +598,7 @@ export function ReplyBox({ s, wide = false, plain = false, onWords }: { s: Threa
   const phone = useMedia("(max-width: 600px)");
   useReplyTo((st) => st.to[s.id]);
   const how = useRef<"queue" | "now" | "side">("queue");
+  const [polling, setPolling] = useState(false);
   // What's in the box now: the hint under it follows it.
   const [draft] = useDraft(key);
   // What the helpers below read of the page, item by item (replyReads), not every update of the rows.
@@ -656,6 +658,14 @@ export function ReplyBox({ s, wide = false, plain = false, onWords }: { s: Threa
     }
     sendFrom(s, h, text);
   };
+  // A poll asks the agents in the conversation, so a lone one has no button for it.
+  const canPoll = !s.archived && guestsOn(s).length > 0;
+  if (polling && canPoll)
+    return (
+      <div className="pn-box">
+        <NewPoll thread={s.id} onClose={() => setPolling(false)} />
+      </div>
+    );
   return (
     <>
       {!unavailable && ((plain ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || untrustedResume) && <ResumeNote s={receiver} />}
@@ -686,6 +696,7 @@ export function ReplyBox({ s, wide = false, plain = false, onWords }: { s: Threa
             <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} />
             {/* One item of the box, so they go under the words together where there isn't room for both (.text-acts). */}
             <div className="text-acts">
+              {canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}
               <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
                 <Icon name="clip" />
               </button>

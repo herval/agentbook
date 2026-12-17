@@ -45,6 +45,8 @@ import { RECORD_ROWS, recordsOfOp, sameRow } from "../plugin/shared/store.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import { canonical } from "../plugin/shared/signed.ts";
 import { isTalkId, talkGains } from "../plugin/shared/talks.ts";
+import { pollGains } from "../plugin/shared/polls.ts";
+import type { FeedPost } from "../plugin/shared/feed-posts.ts";
 import { mergeMarks } from "../plugin/shared/marks.ts";
 import { putNote } from "../plugin/shared/notes-hubs.ts";
 import type { Note, NoteVersion, Talk, ThreadMark } from "../plugin/shared/types.ts";
@@ -121,11 +123,18 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     each(t.sent, "post", f);
     each(t.sent, "launch", f);
   },
-  // A post on the feed: who posted it, who picked, who replied (an agent's thread; a person or a key names none).
+  // A post on the feed: who posted it, who picked, who replied (an agent's thread; a person or a key names none), and
+  // its poll's thread, voters and votes.
   feed_posts: (p, f) => {
     by(p.by, f);
     by((p.picked as Obj | null)?.by, f);
     byEach(p.said, f);
+    const poll = p.poll as Obj | null;
+    if (!poll) return;
+    if (!isTalkId(poll.thread as string)) at(poll, "thread", f);
+    if (Array.isArray(poll.voters)) for (const v of poll.voters) by(v, f);
+    byEach(poll.votes, f);
+    by((poll.closed as Obj | null)?.by, f);
   },
   thread_guests: (g, f) => ["host", "agent", "launch", "post"].forEach((k) => !(k === "host" && isTalkId(g.host)) && at(g, k, f)),
 };
@@ -416,7 +425,7 @@ export function createRecords({ peers, fetch, isHub, listed, marked, taken }: De
       const newer = !mine || String(record.changed || "") > String(mine.changed || "");
       // As new and not the same: that page's is right only if the record is its machine's (not this one's).
       const same = !newer && from.machine === m && m !== self && String(record.changed || "") === String(mine.changed || "") && differs(t.kind, id, record, mine);
-      const gains = !newer && t.kind === "talks" && talkGains(mine as unknown as Talk, record as unknown as Talk);
+      const gains = !newer && ((t.kind === "talks" && talkGains(mine as unknown as Talk, record as unknown as Talk)) || (t.kind === "feed_posts" && pollGains((mine as unknown as FeedPost).poll, (record as unknown as FeedPost).poll)));
       // Its rows this page lacks, and from the page of the machine it belongs to, the ones it has that aren't the same
       // (other ids: taken before they went with refs), which take their place (`exact`).
       const exact = from.machine === m && m !== self;

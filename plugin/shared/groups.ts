@@ -581,7 +581,7 @@ export function postForGroup(state: GroupRead, s: Thread, { person, steps = [], 
   const prs = Object.values(s.prs || {}).filter((p) => p.url && !p.off);
   if (prs.length) out.push(`Pull requests: ${prs.map((p) => p.url).join(", ")}`);
   for (const a of Object.values(s.attachments || {})) if (a.type === "note" && a.data?.text) out.push(`Note "${a.title || a.key}": ${line(a.data.text, 600)}`);
-  const msgs = state.messages.filter((m) => m.post === s.id).slice(-6);
+  const msgs = state.messages.filter((m) => m.post === s.id && !m.poll).slice(-6);
   if (msgs.length) out.push(`Last messages:\n${msgs.map((m) => `  ${m.from === "human" ? person || "the person" : wholeName(s.label, state.agents[s.agent]?.name)}: ${saidWith(m.text ? line(m.text, 300) : "", filesOf?.(m) || [])}`).join("\n")}`);
   if (steps.length) out.push(`Steps lately:\n${steps.slice(-20).map((t) => `  ${line(t, 140)}`).join("\n")}`);
   return out.join("\n");

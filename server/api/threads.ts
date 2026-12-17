@@ -26,6 +26,7 @@ import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
 import { resetPingHops, threadNewsFor } from "./guests.ts";
+import { pollNewsFor } from "./polls.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { launchId } from "./launch.ts";
 
@@ -139,7 +140,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // `broadcast`: the group it's in, whose page sent this to every thread in it (Broadcast).
   const g = !command && b.broadcast && state.group_posts[p.id]?.group === b.broadcast ? state.groups[b.broadcast] : null;
   const all = g ? `${viewerName(req) || "The person"} sent this message to every thread in the group "${g.name}", not only this one.` : null;
-  const note = [all, mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), links), command ? null : threadNewsFor(p.id)].filter(Boolean).join("\n\n");
+  const note = [all, mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
   await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}) }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });

@@ -8,7 +8,7 @@
 import { inCards, runs } from "./subs.ts";
 import type { Sub } from "./subs.ts";
 import { splitReply } from "../components/thread/reply-split.ts";
-import type { Message, Question, Scope, Thread } from "./types.ts";
+import type { FPostRow, Message, Question, Scope, Thread } from "./types.ts";
 
 // "mixed": filters no one chip is (two workspaces, two agents, a workspace's running threads), picked in another view.
 export interface ChatPlace {
@@ -78,6 +78,7 @@ export function lastLine(t: Thread, open: Question | null = null, subs: Sub[] = 
   if (open) return { who: "agent", text: plainLine(askWords(open)), at: open.asked };
   const { ask, reply } = exchangeOf(t, subs);
   if (reply) return { who: "agent", text: plainLine(saysOf(reply).line || saysOf(reply).text), at: reply.at };
+  if (ask?.poll) return { who: "", text: `${ask.poll.what === "result" ? "Poll closed" : "Asked to vote"}: ${ask.poll.title || "a poll"}`, at: ask.at };
   const ran = routineRun(ask ? ask.text : t.prompt);
   if (ran) return { who: "", text: `${ran} ran`, at: ask?.at || t.started || t.updated || "" };
   if (ask) return { who: ask.routine || ask.ping || ask.hook ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
@@ -96,7 +97,8 @@ export function birdHue(label: string | null | undefined): number {
 
 // The open thread as a chat (views/feed/ChatConvo.tsx): everything said in it, in the order it was said, each a bubble.
 // What isn't said in it but is someone's is a note, one line: another thread under it (an agent you brought in, a side
-// thread, one it started), where it last had a message, and a routine's run. Its steps, its subagents, what it ran and
+// thread, one it started), where it last had a message, and a routine's run. A poll asked in it is a card, where it was
+// asked. Its steps, its subagents, what it ran and
 // what you let it run are the Workbench's.
 export interface ChatLine {
   key: string;
@@ -109,6 +111,8 @@ export interface ChatLine {
   when: boolean;
   m?: Message;
   // A question, and what you answered it (`reply`), a line of yours.
+  // A poll asked in it.
+  poll?: FPostRow;
   q?: Question;
   reply?: boolean;
   sub?: Sub;
@@ -120,13 +124,14 @@ export const answeredByYou = (q: Question) => q.kind !== "permission" && q.value
 // `id`: the thread's. `at`: where a question goes (askSpot, components/post/Ask.tsx). `whoOf`: who wrote a message. Of
 // its open questions the first one shows, last, wherever it was asked: its answers are right under it. The next comes
 // once that's answered.
-export function chatLines({ id, messages, questions = [], subs = [], at, whoOf }: { id: string; messages: Message[]; questions?: Question[]; subs?: Sub[]; at: (q: Question) => string; whoOf: (m: Message) => string | null }): ChatLine[] {
+export function chatLines({ id, messages, questions = [], subs = [], polls = [], at, whoOf }: { id: string; messages: Message[]; questions?: Question[]; subs?: Sub[]; polls?: FPostRow[]; at: (q: Question) => string; whoOf: (m: Message) => string | null }): ChatLine[] {
   const first = firstOpen(questions);
   const shown = questions.filter((q) => q.answered && q.kind !== "permission");
   const raw: Omit<ChatLine, "more" | "when">[] = [
     ...messages.map((m) => ({ key: m.id, at: m.at, who: whoOf(m), m })),
     ...shown.map((q) => ({ key: `q:${q.id}`, at: at(q), who: q.post === id ? "" : q.post, q })),
     ...shown.filter(answeredByYou).map((q) => ({ key: `a:${q.id}`, at: q.answered! > at(q) ? q.answered! : at(q), who: "you", q, reply: true })),
+    ...polls.map((p) => ({ key: `poll:${p.id}`, at: p.created, who: null, poll: p })),
     ...subs.filter(noted).map((x) => ({ key: `sub:${x.id}`, at: x.at || x.started, who: null, sub: x })),
   ];
   raw.sort((a, b) => a.at.localeCompare(b.at));

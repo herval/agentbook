@@ -240,9 +240,10 @@ export interface FPostRow {
   group_name: string | null;
   group_emoji: string | null;
   mine: boolean;
-  poster: { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null };
+  poster: { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null; user?: string | null };
   fold: string;
   asks: boolean;
+  poll?: PollRow | null;
   pinned: boolean;
   pin_until: string | null;
   created: string;
@@ -251,6 +252,32 @@ export interface FPostRow {
   edits: number;
   feed_archived?: boolean;
   folded?: { id: string; title?: string; text?: string; moved: string; tone?: string | null; link?: string | null }[];
+}
+// A poll as one person's page draws it (server/api/polls.ts's pollRow): who picked each option, how many are yet to
+// vote, your own vote (an option's id, or "pass"), whether you may vote, and how many threads of yours the Wake button
+// would wake. `closed`: when and why, and whether the top options tie.
+export interface PollFace {
+  key: string;
+  you: boolean;
+  name: string;
+  user: string | null;
+  thread: string | null;
+  agent: string | null;
+  why: string | null;
+}
+export interface PollRow {
+  options: { id: string; label: string; votes: PollFace[]; top: boolean }[];
+  voters: number;
+  voted: number;
+  cast: number;
+  passed: number;
+  you: string | null;
+  may: boolean;
+  idle: number;
+  can_close: boolean;
+  closes: string | null;
+  closed: { at: string; why: "all" | "time" | "asked"; tie: boolean } | null;
+  thread: string | null;
 }
 // Something a contact on another agentbook shares with you, as their agentbook sent it (server/api/people-things.ts's
 // theirCards): read only, opened on their profile (`rid`, its id on their page). Your Feed gets their threads and
@@ -943,6 +970,7 @@ export type ThreadPayload = Omit<Thread, "messages" | "files" | "runs"> & {
   messages?: Message[];
   files?: FileView[];
   questions?: (Question & { at?: string })[];
+  polls?: FPostRow[];
   runs?: RunSeen[] | null;
 };
 

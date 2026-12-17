@@ -28,6 +28,7 @@ import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
+import { PollButton } from "./post/Poll.tsx";
 import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetItems, presetMenuRows, presetUsed, removePreset, renamePreset, SAVE_AS, savePreset, usePresets } from "./bar/presets.tsx";
 import type { PresetPicks } from "./bar/presets.tsx";
 import { samePreset } from "../../plugin/shared/presets.ts";
@@ -68,6 +69,8 @@ export interface ComposerProps {
   page?: string | null;
   bar?: boolean;
   group?: string | null;
+  // In a group's: its Poll button, pressed.
+  onPoll?: () => void;
   task?: string | null;
   wip?: string | null;
   // The box's placeholder, where its screen says what to start there (a branch's page, a routine's).
@@ -171,7 +174,7 @@ export function Composer(props: ComposerProps) {
   if (!data) return null;
   const m = composeModel(props, data, route, picks, lists);
   if (m.kind === "empty") return <>{m.empty}</>;
-  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} chat={!!props.chat} onStarted={props.onStarted} />;
+  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} chat={!!props.chat} onStarted={props.onStarted} onPoll={props.onPoll} />;
 }
 
 // Everything the composer shows, and what starting a thread from it sends: a port of the old composer(), with what
@@ -389,7 +392,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
-function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; sheet?: boolean; chat?: boolean; onStarted?: (lid?: string) => void }) {
+function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m: Model; sheet?: boolean; chat?: boolean; onStarted?: (lid?: string) => void; onPoll?: () => void }) {
   const { agentId, bar, dash, art, canvas, slides, take, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
@@ -1142,6 +1145,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted }: { m: Model; 
           <div className="text-box">
             {msgBox}
             {cloudBtn}
+            {onPoll ? <PollButton onClick={onPoll} /> : null}
             {attachBtn}
             <VisCorner kind="launch" id={pick} level={vis} words={words} cls=" vis-corner--box" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
             <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>

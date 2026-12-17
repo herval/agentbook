@@ -1093,7 +1093,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // What holds a queued message: a question asked after you wrote it, which you may want to answer first. One asked
   // before it, your reply sets aside as it goes in. A routine's run, a ping, a hook's wake or a slash command isn't a
   // reply: any question holds it.
-  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.hook && !m.command;
+  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.hook && !m.poll && !m.command;
   const holds = (post: string, m: Message) => state.questions.some((q) => q.post === post && asking(q) && (!reply(m) || Date.parse(q.asked) > Date.parse(m.at)));
   // Work it has going between its turns (a shell pushing or watching CI, a monitor, a subagent), which the page shows
   // as working: it hears back when that's done, in a turn of its own, and what you queue waits for that turn too. As
@@ -2797,6 +2797,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (!post) return;
       await askOr(res, "POST", `/fposts/${what}`, { write: await readBody(req), post, agent: state.sessions[post].agent });
     });
+  // Polls (ab_poll, ab_vote): posts the server keeps, told to each thread that may vote.
+  for (const what of ["put", "vote"])
+    route("POST", `/api/procs/:proc/polls/${what}`, async (req, res, { params }) => {
+      const post = postOf(res, params.proc);
+      if (!post) return;
+      await askOr(res, "POST", `/polls/${what}`, { write: await readBody(req), post, agent: state.sessions[post].agent }, 40e3);
+    });
   // Routines: a page's (`id`), or, without one, the ones the agent wrote, runs as, or are for its thread.
   const readRoutines = async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);
@@ -3625,11 +3632,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A message from you, with any files you attached. On an ended post, it resumes the conversation; while that
   // session is still starting, more messages wait for it.
   // `routine`: a routine's run, sent to its thread (from the server's scheduler, routines.ts).
+  // `poll`: what it's told of a poll (polls.ts), which goes into a turn that's running at its next step.
   // `queue`: while its turn runs, it waits in the post's queue for the turn to end (releaseNext), setting nothing
   // aside; once it's done, it goes now ({ went: true }).
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, queue = false, command = null }, c = null, from = {}) => {
+  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null }, c = null, from = {}) => {
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
@@ -3656,17 +3664,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const files = await fetchFiles(refs, post, undefined, from);
     if (!text && !files.length) return no(400, "Write something, or attach a file.");
     // An ended thread its runtime resumes (Claude Code's) resumes with your message. Another picks it up by itself.
-    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook);
+    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook, poll);
     // A command waits for the turn to end whichever way it was sent, where its runtime's never go into a turn that's
     // running (Claude Code's and Codex's; OpenClaw queues one itself).
     const between = command && rtOf(s)?.info.caps.commands === "wait";
     const waits = ((queue || between) && s.busy && !s.cloud) || (queue && goingNow(s));
-    if (!routine && !ping && !hook && !waits) setAside(post, { asks: !command });
+    if (!routine && !ping && !hook && !poll && !waits) setAside(post, { asks: !command });
     // Queued while its agent waits in ab_ask for your answer: the wait ends now, with word that you replied instead, so
     // its turn can end and your reply go in, rather than after the wait runs out.
-    if (waits && !routine && !ping && !hook && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
+    if (waits && !routine && !ping && !hook && !poll && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
-    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : "dash", text, files, ...(note && !command && !ping && !hook ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
+    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
@@ -5080,10 +5088,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // An ended thread taken up again with what you wrote, as its next prompt, by its runtime (Claude Code's: `claude
   // --resume … --bg`).
-  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null) {
+  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null, poll = null) {
     const rt = rtOf(s);
     if (!rt?.resume) return no(409, "This thread has ended, and agentbook can't resume it.");
-    return rt.resume(s, { text, files, note, routine, ping, hook, command });
+    return rt.resume(s, { text, files, note, routine, ping, hook, poll, command });
   }
 
   // An agent's routines and their runs: they're how it's set up, like its folders. Claude's are on claude.ai and

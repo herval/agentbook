@@ -1,0 +1,97 @@
+/* The mock's own: everything else is web/agentbook.css. */
+body { padding: 0 0 80px; }
+.mk { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #121821; color: #fff; font-size: 0.8125rem; }
+.mk > span { color: #ffd23f; font-weight: 600; white-space: nowrap; }
+.mk-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.1); }
+.mk-seg button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: #d5dce5; font-size: 0.8125rem; font-weight: 550; white-space: nowrap; }
+.mk-seg button[aria-pressed="true"] { background: #fff; color: #121821; }
+.mk-reset { margin-left: auto; padding: 6px 0; border: 0; background: none; color: #a9b4c2; font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 3px; }
+.mk-main { display: grid; grid-template-columns: minmax(0, 620px) minmax(0, 430px); gap: 20px; justify-content: center; width: min(1110px, 100% - 32px); margin: 18px auto 0; align-items: start; }
+#app, #how { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.mk-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.mk-head .gr-ico { width: 40px; height: 40px; border-radius: 12px; font-size: 22px; }
+.mk-head b { display: block; font-size: 1.0625rem; font-weight: 650; }
+.mk-head small { color: var(--ink-3); font-size: 0.8125rem; }
+.mk-thread { padding: 14px 16px; }
+.mk-thread h2 { margin: 0 0 12px; font-size: 1.125rem; font-weight: 650; }
+.mk-thread .comments { margin: 0; gap: 10px; }
+.mk-thread .cmt > div { max-width: 100%; }
+.mk-thread .cmt-you { justify-content: flex-end; }
+.mk-thread .cmt-you .cmt-bub { background: var(--ink); color: var(--on-ink); }
+.mk-thread .cmt:has(.pl) > div { flex: 1; }
+.mk-thread .cmt:has(.pl) .cmt-bub { width: 100%; }
+
+/* How each voter is told: the mock's explanation. */
+.how { padding: 14px 16px; }
+.how h3 { margin: 0 0 8px; font-size: 0.9375rem; font-weight: 650; }
+.how pre { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); color: var(--ink); font: 0.75rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.how pre + h3 { margin-top: 16px; }
+.lane { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; width: 100%; padding: 8px; border: 0; border-radius: 12px; background: none; text-align: left; }
+.lane + .lane { margin-top: 2px; }
+button.lane:hover { background: var(--well); }
+button.lane[aria-pressed="true"] { background: var(--well); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.lane .av { grid-row: span 2; }
+.lane b { font-size: 0.875rem; font-weight: 600; }
+.lane b small { margin-left: 6px; color: var(--ink-3); font-size: 0.78125rem; font-weight: 450; }
+.lane .told { grid-column: 2 / 4; color: var(--ink-2); font-size: 0.8125rem; }
+.lane .told.is-no { color: var(--ink-3); }
+.lane .got { color: var(--green); font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.lane .got.is-pass { color: var(--ink-3); }
+.lane .got svg.i { width: 13px; height: 13px; margin-right: 3px; vertical-align: -2px; stroke-width: 2.6; }
+
+/* ---------- what would go in agentbook.css ---------- */
+
+/* A poll: the question's options as bars (.poll-opt, a question's), each with who picked it and how many. */
+.pl { margin-top: 10px; }
+.pl .poll { margin: 0; }
+.pl .poll-opt { width: 100%; min-height: 44px; }
+.pl .poll-opt .fill { background: light-dark(#dfe4ea, #36424f); transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pl .poll-opt.is-top .fill { background: light-dark(#cfe9dc, #1f4a39); }
+.pl .poll-opt b { flex: 1; min-width: 0; font-size: 0.9375rem; line-height: 1.3; }
+.pl .poll-opt.is-you::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--ink); pointer-events: none; }
+.pl .poll-opt.is-you b::before { content: "✓ "; font-weight: 700; }
+.pl .poll-opt .pick { min-width: 1ch; margin-left: 0; color: var(--ink); font-size: 0.9375rem; font-weight: 650; text-align: right; }
+.pl.is-closed .poll-opt { cursor: default; }
+.pl.is-closed .poll-opt:not(.is-you):hover { box-shadow: none; }
+.pl.is-closed .poll-opt:not(.is-top) b { font-weight: 500; }
+.pl-faces { display: inline-flex; flex: none; gap: 3px; }
+.pl-faces .av { width: 24px; height: 24px; font-size: 11px; }
+.pl-why { display: grid; gap: 6px; margin: 0 0 6px; padding: 2px 14px 4px; list-style: none; }
+.pl-why li { display: flex; align-items: baseline; gap: 7px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.4; }
+.pl-why b { flex: none; color: var(--ink); font-weight: 600; }
+.pl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 34px; margin-top: 8px; color: var(--ink-2); font-size: 0.8125rem; }
+.pl-foot > b { color: var(--ink); font-weight: 600; }
+.pl-foot .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.cmt-agent .pl .poll-opt { background: light-dark(rgba(255, 255, 255, 0.72), rgba(0, 0, 0, 0.2)); }
+.cmt-agent .pl .poll-opt .fill { background: light-dark(rgba(18, 24, 33, 0.1), rgba(255, 255, 255, 0.12)); }
+.cmt-agent .pl .poll-opt.is-top .fill { background: light-dark(#c9e6d7, #1f4a39); }
+.cmt-agent .pl .btn { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.08)); }
+.chip--post svg.i { width: 12px; height: 12px; }
+
+/* A new poll, in a group's box or a thread's. */
+.pn { padding: 14px 16px; }
+.pn textarea, .pn input { width: 100%; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 1rem; }
+.pn textarea { display: block; min-height: 48px; padding: 11px 16px; border-radius: 22px; background: var(--well); resize: none; line-height: 1.4; field-sizing: content; }
+.pn textarea:focus, .pn-opt:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--card); }
+.pn-opts { display: grid; gap: 6px; margin-top: 8px; }
+.pn-opt { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 14px; border-radius: 12px; background: var(--well); }
+.pn-opt input { height: 44px; }
+.pn-add { justify-self: start; padding: 8px 12px 8px 8px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
+.pn-add svg.i { width: 15px; height: 15px; margin-right: 5px; vertical-align: -3px; }
+.pn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pn-bar .icon-btn.is-on { background: var(--ink); color: var(--on-ink); }
+.pn-send { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 0.8125rem; }
+
+@media (max-width: 900px) { .mk-main { grid-template-columns: minmax(0, 620px); } }
+@media (max-width: 640px) {
+  .mk { flex-wrap: wrap; gap: 4px 10px; padding: 8px 12px; }
+  .mk-seg { order: 3; flex-basis: 100%; }
+  .mk-seg button { flex: 1; padding: 0 6px; min-height: 36px; }
+  .mk-main { width: calc(100% - 20px); margin-top: 12px; }
+  .pl-faces .av { width: 22px; height: 22px; font-size: 10px; }
+  .pl-why li { flex-wrap: wrap; column-gap: 7px; row-gap: 0; }
+  .pl .btn--sm { min-height: 36px; }
+  .pn-send { justify-content: space-between; }
+  .pn-send .btn { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } .pl .poll-opt .fill { transition: none; } }

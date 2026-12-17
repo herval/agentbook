@@ -55,6 +55,8 @@ import show from "./show.ts";
 import keepOff from "./keep-off.ts";
 import feedPost from "./feed-post.ts";
 import feedRead from "./feed-read.ts";
+import poll from "./poll.ts";
+import vote from "./vote.ts";
 import vault from "./vault.ts";
 
 export const TOOLS: Tool[] = [
@@ -83,6 +85,8 @@ export const TOOLS: Tool[] = [
   reply,
   feedPost,
   feedRead,
+  poll,
+  vote,
   inbox,
   pageList,
   pageRead,

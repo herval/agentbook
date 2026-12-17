@@ -31,6 +31,7 @@ import { terminals } from "./api/terminals.ts";
 import { archiveHear, offHear } from "./api/archive.ts";
 import { hear as marksHear, startMarks } from "./api/marks.ts";
 import { hooksHear, startHooks } from "./api/hooks.ts";
+import { pollsHear, startPolls } from "./api/polls.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { archivePagesRoutines, routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
@@ -91,6 +92,7 @@ wirePeopleSpaces();
 startMarks(hubsListed, pictureFromPages);
 // What threads wait for with ab_when: fired as it happens, and swept every minute for deadlines (api/hooks.ts).
 startHooks();
+startPolls();
 startFaces(pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
@@ -122,6 +124,7 @@ whenRelay({
     offHear(D, op);
     marksHear(D, op);
     hooksHear(D, op);
+    pollsHear(D, op);
     news?.hear(D, op);
   },
 });

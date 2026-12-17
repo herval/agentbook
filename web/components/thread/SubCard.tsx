@@ -241,7 +241,7 @@ function SideConvo({ x, skip }: { x: Sub; skip?: string }) {
   const qs = useOpenQs(r.id);
   if (!read?.messages) return <p className="wk-note muted">{read?.error || "Reading its messages…"}</p>;
   // What you sent on the side starts it, and shows over its card already.
-  const said = read.messages.filter((m) => !m.queued && !(m.from === "human" && skip && m.text.trim() === skip.trim()));
+  const said = read.messages.filter((m) => !m.queued && !m.poll && !(m.from === "human" && skip && m.text.trim() === skip.trim()));
   const shown = said.slice(-MSGS_SHOWN);
   const total = typeof r.messages === "number" ? r.messages : 0;
   const hidden = (read.earlier || 0) + said.length - shown.length;

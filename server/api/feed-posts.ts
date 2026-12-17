@@ -17,6 +17,8 @@ import { agentRef, isOwner, postRef } from "../core/refs.ts";
 import { steer } from "../core/commands.ts";
 import { PUBLIC_URL } from "../config.ts";
 import { uidInGroup } from "./groups.ts";
+import { pollRow } from "./polls.ts";
+import { outcome, owes } from "../../plugin/shared/polls.ts";
 
 /* ---------- who sees one, and who posted it ---------- */
 
@@ -26,8 +28,13 @@ export function postSeen(uid: string | null | undefined, p: FeedPost | null | un
   if (p.by.source && state.feed_sources?.[p.by.source]?.muted) return false;
   return p.owner === uid || (!!p.group && !!state.groups?.[p.group] && uidInGroup(state.groups[p.group], uid));
 }
-// Who posted it, as its card says: a key's name, or an agent's (with its thread's name).
-export function posterOf(p: Pick<FeedPost, "by">): { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null } {
+// Who posted it, as its card says: a key's name, an agent's (with its thread's name), or a person's (`user`, their
+// username).
+export function posterOf(p: Pick<FeedPost, "by">): { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null; user?: string | null } {
+  if (p.by.user) {
+    const u = accounts.byId(p.by.user);
+    return { name: u?.display_name || u?.username || "Someone", agent: null, thread: null, label: null, source: null, user: u?.username || null };
+  }
   if (p.by.source) return { name: state.feed_sources?.[p.by.source]?.name || "A source", agent: null, thread: null, label: null, source: p.by.source };
   const a = p.by.agent ? agentRef(p.by.agent) : null;
   const t = p.by.post ? postRef(p.by.post) : null;
@@ -42,7 +49,7 @@ function saidName(by: PostSaidBy, me: PostBy): string {
   if ((me.source && by.source === me.source) || (me.post && by.post === me.post)) return "you";
   return by.source ? state.feed_sources?.[by.source]?.name || "a source" : agentRef(by.agent || "")?.a.name || "an agent";
 }
-const samePoster = (p: FeedPost, by: PostBy) => (by.source ? p.by.source === by.source : !!by.agent && p.by.agent === by.agent);
+const samePoster = (p: FeedPost, by: PostBy) => (!p.poll && (by.source ? p.by.source === by.source : !!by.agent && p.by.agent === by.agent));
 
 /* ---------- what a poster sends, checked ---------- */
 
@@ -232,7 +239,7 @@ async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: 
   const note = `[${what === "picked" ? "Their pick" : "A reply"} on your post "${p.title}" on their agentbook feed (${ref}). Change the post with ab_feed_post (id "${p.key || p.id}"), or answer under it with its reply; ab_feed_read reads it.]`;
   return steer(req as never, res, t.D, "post.deliver", { post: t.local, text, note }, { done: (r) => ({ ...r, told: true }) });
 }
-const postOr404 = (req: Viewer, res, id: string) => {
+export const postOr404 = (req: Viewer, res, id: string) => {
   const p = state.feed_posts?.[str(id, 80)];
   if (!p || !postSeen(req.user?.id, p)) return void fail(res, 404, "No such post");
   return p;
@@ -377,15 +384,20 @@ route("GET", "/api/source/mcp", (req, res) => fail(res, 405, "POST JSON-RPC here
 
 /* ---------- the bell ---------- */
 
-// A post that rings: one that asked for the bell, one that asks something (until it's picked), one that failed.
+// Whether a post waits on this person: its buttons, or a vote in a poll someone else asked.
+const asksYou = (p: FeedPost, uid: string): boolean => asks(p) || (p.by.user !== uid && owes(p.poll, { user: uid }));
+// A post that rings: one that asked for the bell, one that asks something (until it's picked), one that failed, and how
+// a poll of theirs closed, unless they closed it.
 bellSources.push((u, since) =>
   Object.values(state.feed_posts || {})
     .filter((p) => postSeen(u.id, p))
     .flatMap((p) => {
-      const at = p.state === "failed" ? p.updated : asks(p) ? p.moved : p.notify === "bell" ? p.created : null;
+      const c = p.poll?.closed;
+      if (c && p.by.user === u.id && c.why !== "asked") return Date.parse(c.at) > since ? [{ kind: "fpost", id: p.id, title: p.title, emoji: null, by: "Poll closed", at: c.at, text: `Poll closed: ${outcome(p.poll)}`, link: `#/feed/posts/${encodeURIComponent(p.id)}` }] : [];
+      const at = p.state === "failed" ? p.updated : asksYou(p, u.id) ? p.moved : p.notify === "bell" ? p.created : null;
       if (!at || !(Date.parse(at) > since)) return [];
       const who = posterOf(p);
-      return [{ kind: "fpost", id: p.id, title: p.title, emoji: null, by: who.name, at, text: p.state === "failed" ? `${who.name}: failed` : asks(p) ? `${who.name} asks you` : `${who.name} posted`, link: `#/feed/posts/${encodeURIComponent(p.id)}` }];
+      return [{ kind: "fpost", id: p.id, title: p.title, emoji: null, by: who.name, at, text: p.state === "failed" ? `${who.name}: failed` : asksYou(p, u.id) ? `${who.name} ${p.poll ? "asks for your vote" : "asks you"}` : `${who.name} posted`, link: `#/feed/posts/${encodeURIComponent(p.id)}` }];
     }),
 );
 
@@ -421,7 +433,8 @@ export function postRow(p: FeedPost, uid: string, archived: Record<string, strin
     mine: p.owner === uid,
     poster: posterOf(p),
     fold: foldOf(p),
-    asks: asks(p),
+    asks: asksYou(p, uid),
+    ...(p.poll ? { poll: pollRow(p, uid) } : {}),
     pinned: pinnedAt(p),
     pin_until: p.pin_until,
     created: p.created,

@@ -24,6 +24,7 @@ import { pageMine, pageNewsFor } from "./pages.ts";
 import { bring } from "../page-bytes.ts";
 import { threadOf } from "./routines.ts";
 import { threadNewsFor } from "./guests.ts";
+import { pollNewsFor } from "./polls.ts";
 import { taskNewsFor } from "./task-ship.ts";
 
 
@@ -503,7 +504,7 @@ route("POST", "/api/groups/:id/archive", async (req, res, { params }) => {
 // --- a machine's CLI, for its agents (ab_group_read, ab_group_write) and its folders ---
 export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
   if (what === "group/list") return { groups: Object.values(state.groups).filter((g) => uidInGroup(g, o.id)).map((g) => ({ id: g.id, archived: !!g.archived, files: groupFileList(g.id) })) };
-  if (what === "group/news") return { text: me.post ? [groupNewsFor(me.post), await taskNewsFor(me.post).catch(() => null), pageNewsFor(me.post), threadNewsFor(me.post)].filter(Boolean).join("\n\n") || null : null };
+  if (what === "group/news") return { text: me.post ? [groupNewsFor(me.post), await taskNewsFor(me.post).catch(() => null), pageNewsFor(me.post), threadNewsFor(me.post), pollNewsFor(me.post)].filter(Boolean).join("\n\n") || null : null };
   if (what === "group/file") {
     // A version from the machine's folder: what an agent wrote with ab_group_write, or with its own tools.
     const g = state.groups[str(b.gid, 80)];

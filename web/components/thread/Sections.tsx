@@ -93,7 +93,7 @@ export function StepsSection({ s, all, canWrite, cut = STEPS_SHOWN }: { s: Threa
 export function TimeSection({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
   const wsteps = useLiveUi((u) => u.wsteps);
   if (steps.filter((st) => st.kind === "tool").length < 3) return null;
-  const you = (s.messages || []).filter((m) => m.from === "human" && m.at).map((m) => m.at);
+  const you = (s.messages || []).filter((m) => m.from === "human" && !m.poll && m.at).map((m) => m.at);
   const waits = (s.questions || []).filter((q) => q.post === s.id && q.at).map((q): [string, string | null] => [q.at, typeof q.answered === "string" ? q.answered : null]);
   const workers = (s.workers || []).map((w) => ({ ...w, steps: wsteps[`${s.id}|${w.id}`]?.steps || null }));
   const now = s.effective === "done" ? Date.parse(s.ended || s.updated) || Date.now() : Date.now();

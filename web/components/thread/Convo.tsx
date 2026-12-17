@@ -1,6 +1,6 @@
 // A thread's conversation on its page: its messages, what its agent said while it worked, its questions, each under
 // the message it goes with (askSpot), one still open answered right there, and the edits it made, each with its diff.
-// Then, at the end, a card for each subthread, whenever it started, the one that last had a message last; but a
+// A poll asked in it is where it was asked. Then, at the end, a card for each subthread, whenever it started, the one that last had a message last; but a
 // subagent's that ended stays among the messages, where it ended (settledAt). What's a subthread's shows in its card,
 // not among the thread's own: a guest's words, what you said to it, and its questions; a side thread's messages, the first of them what you sent on the side (under which a line says how its
 // start goes, until it's a thread). Over it (on its page, in its actions' row), Thinking, Diffs and Raw output; collapsed to its last three messages unless
@@ -12,12 +12,13 @@ import { useChrome } from "../../lib/chrome.ts";
 import { loadOlder } from "../../lib/thread.ts";
 import { hasCard, inCards, runs, settledAt, startsOpen, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { Message, Question, Step, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { FPostRow, Message, Question, Step, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { AskBlock, InConvo, askSpot, askerOf } from "../post/Ask.tsx";
-import { Bubble, peekOf } from "./Bubble.tsx";
+import { PollInConvo } from "../post/Poll.tsx";
+import { Bubble, peekOf, pollShown } from "./Bubble.tsx";
 import { EditsBubble } from "./Changes.tsx";
 import { Answered } from "./guest-convo.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
@@ -86,6 +87,7 @@ interface Item {
   i?: number;
   say?: Step;
   q?: Question;
+  poll?: FPostRow;
   edits?: Step[];
   subs?: Sub[];
 }
@@ -162,7 +164,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   // What you sent on the side that isn't a thread yet has a line under it instead (SideMark).
   const subs = useSubs(t);
   const theirs = inCards(subs);
-  const own = s.messages.filter((m) => !theirs.has(m.id));
+  const own = s.messages.filter((m) => !theirs.has(m.id) && !pollShown(m, s));
   const ids = new Set(own.map((m) => m.id));
   const marked = subs.filter((x) => hasCard(x) && !(x.kind === "side" && !x.thread && x.from && ids.has(x.from)));
   const guests = new Set(subs.filter((x) => x.kind === "guest" && hasCard(x)).map((x) => x.thread?.id));
@@ -178,6 +180,8 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
     ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
     ...asks.map((x): Item => ({ at: askSpot(x, own), agent: true, open: !x.answered, q: x })),
+    // Those older than the messages read so far show once those are.
+    ...(s.polls || []).filter((p) => p.created >= from).map((p): Item => ({ at: p.created, agent: !!p.poster.agent, open: !p.poll.closed, poll: p })),
     ...(diffs ? edits : []).map((st): Item => ({ at: st.at, agent: true, edits: [st] })),
     ...ended.map((x): Item => ({ at: settledAt(x), agent: true, subs: [x] })),
   ]
@@ -228,6 +232,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
             if (c.subs) return <SubMarks key={`sub:${c.subs[0].id}`} parent={t} list={c.subs} more={after} at={c.at} start={startsOpen(c.subs[0], lastAt)} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
             if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;
+            if (c.poll) return <PollInConvo key={`poll:${c.poll.id}`} p={c.poll} />;
             if (c.q) return c.q.answered ? <Answered key={`q:${c.q.id}`} q={c.q} s={askerOf(c.q, t)} /> : (
                 <InConvo key={`q:${c.q.id}`} thread={askerOf(c.q, t)}>
                   <AskBlock q={c.q} />
