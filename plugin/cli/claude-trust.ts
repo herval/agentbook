@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { currentAgentConfig } from "./agent-context.ts";
+import { agentDirectory, currentAgentConfig } from "./agent-context.ts";
 
 const STALE_MS = 10e3; // proper-lockfile's: a lock it hasn't refreshed for this long was left behind
 const WAIT_MS = 5e3;
@@ -109,5 +109,21 @@ export async function trustFolder(dir, file = claudeConfigFile()) {
     fs.renameSync(tmp, target);
   });
   if (!isTrusted(dir, file)) throw new Error(`agentbook wrote ${key}'s trust to ${file}, but it didn't stick. Try again.`);
+  return true;
+}
+
+// Accept Claude Code's warning about Full access (its bypassPermissions), as "Yes, I accept" on it does: Claude Code
+// keeps that in the user settings of the folder it runs on (settings.json in ~/.claude, or in an agent's own folder), and
+// starts no background session in that mode before. Only ever for someone who pressed Accept on what it says. The rest
+// of the file stays as it was. Returns whether it wasn't accepted before.
+export function acceptFullAccess(file = path.join(agentDirectory("claude-code"), "settings.json")) {
+  const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
+  const settings = read(target);
+  if (settings.skipDangerousModePermissionPrompt === true) return false;
+  const mode = fs.statSync(target, { throwIfNoEntry: false })?.mode ?? 0o600;
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.agentbook-${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify({ ...settings, skipDangerousModePermissionPrompt: true }, null, 2) + "\n", { mode: mode & 0o777 });
+  fs.renameSync(tmp, target);
   return true;
 }

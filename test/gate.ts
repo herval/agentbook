@@ -181,6 +181,7 @@ try {
   check(refused(await send("folder.trust", { path: project }, "mallory"), /isn't this machine's owner/) && !trustedHere(project), "nor by someone who isn't its owner");
   const trusted = await send("folder.trust", { path: project });
   check(!refused(trusted) && trustedHere(project), `a folder it shares is trusted, as Claude Code's trust prompt there would (${JSON.stringify(trusted).slice(0, 100)})`);
+  check(refused(await send("claude.full", { lid: "l-any" }, "mallory"), /isn't this machine's owner/), "Claude Code's warning about Full access isn't accepted by someone who isn't its owner");
   const home = await trustFolder(os.homedir(), path.join(BASE, "never.json")).then(() => null, (e) => e.message);
   check(/won't trust/.test(home || "") && !fs.existsSync(path.join(BASE, "never.json")), "never the home folder, which would trust every folder under it that isn't a repo");
 
@@ -268,9 +269,10 @@ try {
   check(!refused(more) && refused(tooMany, /3 new threads an hour/), `new threads stop at the machine's limit an hour (${JSON.stringify(tooMany).slice(0, 140)})`);
 
   // ---------- turned off, and kept out ----------
-  writeGate({ ...JSON.parse(fs.readFileSync(gateFile, "utf8")), commands: { "wip.clean": false, "folder.trust": false, "runtime.install": false, "runtime.configure": false, "runtime.login": false }, starts_per_hour: 100 });
+  writeGate({ ...JSON.parse(fs.readFileSync(gateFile, "utf8")), commands: { "wip.clean": false, "folder.trust": false, "claude.full": false, "runtime.install": false, "runtime.configure": false, "runtime.login": false }, starts_per_hour: 100 });
   check(refused(await send("wip.clean", { root: project, branch: "main" }), /turned off wip\.clean/), "a kind the machine turned off is refused");
   check(refused(await send("folder.trust", { path: project }), /turned off folder\.trust/), "trusting folders in Claude Code too");
+  check(refused(await send("claude.full", { lid: "l-any" }), /turned off claude\.full/), "and accepting Claude Code's warning about Full access");
   check(refused(await send("runtime.install", { kind: "hermes" }), /turned off runtime\.install/), "a machine can turn off runtime installation in its gate");
   check(refused(await send("runtime.configure", { kind: "hermes", provider: "openrouter", model: "vendor/model", key: "fixture-key" }), /turned off runtime\.configure/), "a machine can turn off provider configuration in its gate");
   check(refused(await send("runtime.login", { kind: "antigravity", step: "start" }), /turned off runtime\.login/), "a machine can turn off provider sign-in in its gate");

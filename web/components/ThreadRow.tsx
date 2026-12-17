@@ -9,6 +9,7 @@ import { toast } from "../lib/toast.ts";
 import type { LaunchRow as Launch, PageRow, Thread } from "../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { StatusChip } from "./Chips.tsx";
+import { FullAccessBox, startAcceptPath, unacceptedStart } from "./FullAccess.tsx";
 import { Icon } from "./Icon.tsx";
 import { guestHostId, guestsOn } from "./post/PostHead.tsx";
 import { Hl } from "./post/util.tsx";
@@ -193,7 +194,8 @@ export function ArchiveLaunch({ launch: l, className, children }: { launch: Laun
   );
 }
 
-// One starting has no thread to open yet; one that couldn't start says why, with what its card offers.
+// One starting has no thread to open yet; one that couldn't start says why, with what its card offers. Why Full access
+// stopped one is in a box under its row, as what a thread needs is in a compact feed.
 export function LaunchRow({ launch: l }: { launch: Launch }) {
   const host = useApp((st) => (l.guest_of ? threadRow(l.guest_of, st) : null));
   const title = l.teleport ? l.prompt.replace(/^https:\/\//, "") : plainMentions(l.prompt.split("\n")[0]);
@@ -207,12 +209,13 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
       {l.teleport ? "Teleporting" : l.cloning ? "Cloning" : l.progress?.total ? `${Math.floor((l.progress.done / l.progress.total) * 100)}%` : "Starting"}
     </span>
   );
-  return (
+  const full = unacceptedStart(l);
+  const row = (
     <div className="act-row">
       <Avatar agent={l.agent} size="av--sm" on={!l.error} />
       <span>
         <b>{title}</b>
-        <small className={l.error ? "err" : undefined}>{l.error ? l.error : [agentOf(l.agent).name, whereWords(l.agent), guestInText(host), l.step || (l.root || "").split("/").pop()].filter(Boolean).join(" · ")}</small>
+        <small className={l.error && !full ? "err" : undefined}>{l.error && !full ? l.error : [agentOf(l.agent).name, whereWords(l.agent), guestInText(host), l.step || (l.root || "").split("/").pop()].filter(Boolean).join(" · ")}</small>
       </span>
       {chip}
       {untrustedStart(l) && <TrustButton launch={l} className="btn btn--sm btn--dark" />}
@@ -223,5 +226,14 @@ export function LaunchRow({ launch: l }: { launch: Launch }) {
       )}
       <time>{ago(l.at)}</time>
     </div>
+  );
+  if (!full) return row;
+  return (
+    <>
+      {row}
+      <div className="row-box">
+        <FullAccessBox agent={l.agent} accept={startAcceptPath(l)} />
+      </div>
+    </>
   );
 }

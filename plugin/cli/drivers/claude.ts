@@ -314,6 +314,17 @@ const reason = (out) =>
     .map((l) => l.trim())
     .find((l) => l && !/^(claude (agents|attach|logs|stop)|usage:)/i.test(l)) || "";
 
+// Full access needs Claude Code's disclaimer accepted once, and Claude Code says to run a bare `claude
+// --dangerously-skip-permissions` for that. Acceptance is kept in each Claude Code folder's own settings, so for an agent
+// with a folder of its own (CLAUDE_CONFIG_DIR) the bare command accepts for another one, and this start goes on failing:
+// the command names the folder.
+const withFolder = (why: string) => {
+  const dir = currentAgentConfig()?.configDir || process.env.CLAUDE_CONFIG_DIR;
+  if (!dir) return why;
+  const quoted = /^[\w@%+=:,./-]+$/.test(dir) ? dir : `'${dir.replace(/'/g, `'\\''`)}'`;
+  return why.replace("`claude --dangerously-skip-permissions`", () => `\`CLAUDE_CONFIG_DIR=${quoted} claude --dangerously-skip-permissions\``);
+};
+
 interface RunOpts {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
@@ -326,7 +337,7 @@ function run(args: string[], { cwd, env, timeout = 30000 }: RunOpts = {}) {
       if (err) {
         if (err.code === "ENOENT") return reject(goneOrMissing(cwd, "Claude Code isn't installed here (no `claude` command)."));
         if (err.code === "EACCES") return reject(goneOrMissing(cwd, `Claude Code can't be run here: ${err.message}`));
-        return reject(new Error(reason(out) || err.message));
+        return reject(new Error(withFolder(reason(out)) || err.message));
       }
       resolve(out);
     });
