@@ -4,6 +4,7 @@
 // that thread. Only an agent of whoever says it can be named, and it may do what they may: someone who can only comment
 // gets no change made by asking for one here.
 
+import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { openIn } from "../../plugin/shared/comments.ts";
 import { COMMENT_MAX } from "../../plugin/shared/notes.ts";
 import { boardsOf, CANVAS_JSON, screenName } from "../../plugin/shared/canvas.ts";
@@ -23,19 +24,20 @@ import { pageMay } from "../core/may.ts";
 import { pageLink, pageOr404, pageOwner, pageReachable, pageRoot } from "./pages.ts";
 
 const OPEN_MAX = 200; // open comments on one page
-export const typeOf = (p: Page): string => (p.kind === "dashboard" ? "dashboard" : p.kind !== "artifact" ? "page" : p.files?.[CANVAS_JSON] ? "canvas" : p.files?.[DECK_JSON] ? "slides" : p.files?.[DASH_JSON] ? "dashboard" : "app");
 
+const isFiles = (p: Page) => p.kind === "artifact";
 // A canvas's screens, by their files, a deck's slides, by their ids, or the datasets of a dashboard with a layout of its own, by their ids; none for
 // any other type.
 export function screensOf(p: Page): { file: string; title: string }[] {
-  const f = p.files?.[CANVAS_JSON];
-  const deck = f ? null : p.files?.[DECK_JSON];
+  const type = isFiles(p) ? typeOfPage(p) : "page";
+  const f = type === "canvas" ? p.files![CANVAS_JSON] : null;
+  const deck = type === "slides" ? p.files![DECK_JSON] : null;
   if (deck) {
     const text = (sha: string | undefined) => (sha && blobs.read(sha)?.toString("utf8")) || "";
     const says = deckSays(text(deck.sha), Object.keys(p.files || {}));
     return "error" in says ? [] : says.slides.map((id, i) => ({ file: id, title: `${i + 1}. ${slideName(text(p.files?.[slideFile(id)]?.sha), i + 1)}`.replace(/^(\d+)\. Slide \1$/, "Slide $1") }));
   }
-  const d = f ? null : p.files?.[DASH_JSON];
+  const d = type === "dashboard" ? p.files![DASH_JSON] : null;
   if (d) {
     const says = dashSays(blobs.read(d.sha)?.toString("utf8") || "");
     return "error" in says ? [] : Object.entries(says.datasets).map(([file, x]) => ({ file, title: x.title }));
@@ -57,7 +59,7 @@ function placeName(p: Page, place: string): string | null {
 // What a comment says to an agent, after its words: what it's on, and how to answer.
 function brief(p: Page, c: NoteComment, o: User, { reply = false } = {}): string {
   const who = o.display_name || o.username;
-  const type = typeOf(p);
+  const type = typeOfPage(p);
   const on = c.place ? `on its ${type === "canvas" ? "screen" : type === "slides" ? "slide" : p.kind === "dashboard" ? "panel" : type === "dashboard" ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
   const answer = `Answer in the comment with ab_note_comment (page "${p.id}", comment "${c.id}"), briefly: it shows beside the ${type}.`;
   if (reply) return `[A reply in comment ${c.id} on the ${type} "${p.title}" (${p.id}), ${on}. ${answer}]`;

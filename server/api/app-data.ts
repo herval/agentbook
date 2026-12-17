@@ -14,12 +14,13 @@
 // are: another agentbook of yours that shows the app has neither.
 
 import crypto from "node:crypto";
+import { typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactBytes, artifactPath, fileType, mb } from "../../plugin/shared/artifacts.ts";
 import { APP_JSON, ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, levelsAt, mayRead, mayWrite, merged, parentOf, pathProblem, queryFrom, rowText, runQuery } from "../../plugin/shared/app-rows.ts";
 import type { AppSays, RowsWho } from "../../plugin/shared/app-rows.ts";
 import { DASH_JSON, dashSays, datasetAsk, rowsFrom } from "../../plugin/shared/dash-page.ts";
 import type { DashSays } from "../../plugin/shared/dash-page.ts";
-import { DECK_JSON, slideId } from "../../plugin/shared/deck.ts";
+import { slideId } from "../../plugin/shared/deck.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
@@ -33,7 +34,6 @@ import { dashboards, live } from "../core/services.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { AppTables } from "../storage/app-rows.ts";
 import { filesAt, isArtifact, saveFiles } from "./artifacts.ts";
-import { typeOf } from "./page-comments.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
 
 const tables = storage.use(AppTables);
@@ -248,7 +248,7 @@ function titlesCall(viewer: Viewer, a: Data): unknown {
     refs.map((ref) => {
       const id = ref.match(/#\/pages\/([^/?#]+)/)?.[1];
       const q = state.pages[id ? decodeURIComponent(id) : ref] || Object.values(state.pages).find((x) => x.from && x.from === ref.split(/[?#]/)[0]);
-      return [ref, q && pageSees(viewer, q) ? { id: q.id, title: q.title, type: typeOf(q) } : { id: "", title: "", type: null }];
+      return [ref, q && pageSees(viewer, q) ? { id: q.id, title: q.title, type: typeOfPage(q) } : { id: "", title: "", type: null }];
     }),
   );
 }
@@ -296,7 +296,7 @@ async function publish(p: Page, u: User, a: Data): Promise<unknown> {
   if (Object.keys(files).length > ARTIFACT_FILES) throw refuse("invalid_content", `An app holds up to ${ARTIFACT_FILES} files.`, { limit: { kind: "files", max: ARTIFACT_FILES } });
   if (artifactBytes(files) > ARTIFACT_BYTES) throw refuse("too_large", `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an app may hold.`);
   const at = p.version;
-  const r = await saveFiles(p, files, u, { summary: p.files?.[DECK_JSON] ? slidesSaid(named.map(([path]) => artifactPath(path)!), files, p.files) : "Saved from its own page" });
+  const r = await saveFiles(p, files, u, { summary: typeOfFiles(p.files) === "slides" ? slidesSaid(named.map(([path]) => artifactPath(path)!), files, p.files) : "Saved from its own page" });
   if ("error" in r) throw refuse(r.status === 409 ? "conflict" : "invalid_content", r.error, r.status === 409 ? { live: String(state.pages[p.id]?.version) } : {});
   saves.set(p.id, [...lately, now]);
   // As they were kept: a save may change what one names (its web pieces, taken in).

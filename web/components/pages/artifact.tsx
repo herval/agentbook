@@ -17,6 +17,7 @@ import { Icon } from "../Icon.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
 import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
+import { typeOfFiles, typeOfPage } from "../../../plugin/shared/artifact-type.ts";
 import { bringIn } from "../../../plugin/shared/canvas.ts";
 import { unzip } from "../../../plugin/shared/unzip.ts";
 import type { PageRec } from "./pages.ts";
@@ -28,9 +29,9 @@ import { DashSources, DashStrip, filtersIn, useDash } from "./sources.tsx";
 const enc = encodeURIComponent;
 export const isArtifact = (p: { kind?: string } | null | undefined) => p?.kind === "artifact";
 // A dashboard with a layout of its own: its frame runs agentbook's dashboard code (./sources.tsx).
-export const isDashPage = (p: PageRec) => isArtifact(p) && !!p.files?.["dashboard.json"];
+export const isDashPage = (p: PageRec) => isArtifact(p) && typeOfPage(p) === "dashboard";
 // Slides: its frame runs agentbook's viewer (web/deck/), which prints and takes the whole screen.
-const isDeck = (p: PageRec) => isArtifact(p) && !!p.files?.["deck.json"] && !p.files["canvas.json"];
+const isDeck = (p: PageRec) => typeOfPage(p) === "slides";
 export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce((n, f) => n + f.size, 0);
 
 // Its link for a version (the one it's at, by default), asked for again when it gets a new one, so a frame open on
@@ -482,7 +483,7 @@ export async function uploadArtifact(folder = false) {
   pickArtifact(async ({ files, title, notes }) => {
     const res = await post<{ id: string }>("/api/pages/artifact", { files, title });
     if (!res.ok) return;
-    const slides = files["deck.json"] ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
+    const slides = typeOfFiles(files) === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
     toast([`Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
     location.hash = pageHref({ id: res.data.id });
   }, folder);

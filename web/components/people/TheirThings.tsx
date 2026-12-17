@@ -6,6 +6,7 @@
 // server/api/people-spaces.ts): a comment on a thread of theirs, yes or no to being in a group, task, page or note of
 // theirs, and once in, a note, a comment or one of your threads.
 import { useState, type ReactNode } from "react";
+import { typeOfFiles } from "../../../plugin/shared/artifact-type.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
@@ -467,7 +468,7 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
     return (
       <section className="their-page their-artifact">
         <p className="their-crumb">
-          <a href={personHref(who.username)}>@{who.username}</a> · their {b.files?.some?.((f: { path?: string }) => f.path === "canvas.json") ? "canvas" : b.files?.some?.((f: { path?: string }) => f.path === "deck.json") ? "slides" : b.files?.some?.((f: { path?: string }) => f.path === "dashboard.json") ? "dashboard" : "app"}{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
+          <a href={personHref(who.username)}>@{who.username}</a> · their {typeOfFiles(b.files)}{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
         </p>
         <h2>
           {b.emoji ? `${b.emoji} ` : ""}

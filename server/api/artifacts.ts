@@ -18,6 +18,8 @@ import zlib from "node:zlib";
 import { ARTIFACT_URL } from "../../plugin/shared/mentions.ts";
 import { diffTexts } from "../../plugin/shared/diff.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, applyEdits, artifactBytes, artifactPath, fileType, filesFrom, isText, linesChanged, mb } from "../../plugin/shared/artifacts.ts";
+import { typeOfFiles } from "../../plugin/shared/artifact-type.ts";
+import type { FilesType } from "../../plugin/shared/artifact-type.ts";
 import { unrooted } from "../../plugin/shared/artifact-roots.ts";
 import { gptLink } from "../../plugin/shared/chatgpt.ts";
 import { CANVAS_JSON, canvasProblem, canvasTitle } from "../../plugin/shared/canvas.ts";
@@ -75,7 +77,13 @@ async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner
   return r;
 }
 // What its files make it, where nobody said: its emoji, what its first version says, and its name.
-const madeOf = (files: ArtifactFiles) => (files[CANVAS_JSON] ? { emoji: "🎨", said: "Made the canvas", name: "Untitled canvas" } : files[DECK_JSON] ? { emoji: "📽️", said: "Made the slides", name: "Untitled slides" } : files[DASH_JSON] ? { emoji: "📊", said: "Made the dashboard", name: "Untitled dashboard" } : { emoji: "🧩", said: "Made the app", name: "Untitled app" });
+const MADE: Record<FilesType, { emoji: string; said: string; name: string }> = {
+  canvas: { emoji: "🎨", said: "Made the canvas", name: "Untitled canvas" },
+  slides: { emoji: "📽️", said: "Made the slides", name: "Untitled slides" },
+  dashboard: { emoji: "📊", said: "Made the dashboard", name: "Untitled dashboard" },
+  app: { emoji: "🧩", said: "Made the app", name: "Untitled app" },
+};
+const madeOf = (files: ArtifactFiles) => MADE[typeOfFiles(files)];
 // A canvas's files (plugin/shared/canvas.ts) with its viewer as their index.html: put there when a write has a
 // canvas.json and no index.html, and the newest one in place of an older one of ours. One of its own stays. A deck's
 // (plugin/shared/deck.ts) is always ours. `given`: the files as a write names them ({ [path]: { sha } }); `put` keeps
@@ -347,7 +355,8 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     return res.end(a.bytes);
   }
   // What a dashboard draws with, beside its files (../dash-frame.ts), and a deck's viewer (../deck-frame.ts).
-  const runs = files[DECK_JSON] ? await deckAsset(String(params.rest)) : files[DASH_JSON] ? await dashAsset(String(params.rest)) : null;
+  const type = typeOfFiles(files);
+  const runs = type === "slides" ? await deckAsset(String(params.rest)) : type === "dashboard" ? await dashAsset(String(params.rest)) : null;
   if (runs) {
     res.writeHead(200, { "content-type": runs.type, "content-length": runs.body.length, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" });
     return res.end(runs.body);
@@ -362,7 +371,8 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   // The frame has no origin (sandboxed), so its own loads and fetches are cross-origin ones: its files are anyone's
   // who has the link (the token is all that guards them), as a fetch from it sees them.
   const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" };
-  const deck = path === ARTIFACT_INDEX && !!files[DECK_JSON] && !files[CANVAS_JSON];
+  const deck = path === ARTIFACT_INDEX && type === "slides";
+  const dash = path === ARTIFACT_INDEX && type === "dashboard" ? files[DASH_JSON] : null;
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
     const theme = query.get("theme");
     const w = wrapper(title, `${artifactBase(params.token)}${path}?alone=1${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`, base, deck);
@@ -371,14 +381,14 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   }
   const read = (sha: string) => (l.theirs ? theirFiles.read(sha) : blobs.read(sha));
   // A deck and a dashboard are drawn with other files of theirs in them.
-  if (p) await bring(p, deck ? Object.values(files) : [f, ...(path === ARTIFACT_INDEX && files[DASH_JSON] ? [files[DASH_JSON]] : [])]);
+  if (p) await bring(p, deck ? Object.values(files) : [f, ...(dash ? [dash] : [])]);
   const kept = read(f.sha);
   if (!kept) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
   const page = () => {
     const html = kept.toString("utf8");
     if (deck) return deckDocument(html, files, (x) => read(files[x].sha));
-    const json = path === ARTIFACT_INDEX && files[DASH_JSON] ? read(files[DASH_JSON].sha) : null;
+    const json = dash ? read(dash.sha) : null;
     return json ? dashDocument(html, json.toString("utf8"), title) : html;
   };
   const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(page(), !!l.look), "utf8") : kept;
@@ -400,7 +410,7 @@ export function artifactCheckForAgent(o: User, b: { page?: unknown; version?: un
   if (!filesAt(p, v)) return { error: `Version ${v} of it isn't kept.`, status: 404 };
   const at = `${artifactBase(linkFor(p.id, v, { user: o }, true))}${ARTIFACT_INDEX}`;
   const files = filesAt(p, v)!;
-  return { title: p.title, version: v, deck: !!files[DECK_JSON] && !files[CANVAS_JSON], path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
+  return { title: p.title, version: v, deck: typeOfFiles(files) === "slides", path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
 }
 
 // What search finds an artifact by, besides its title and about: its <title>, and the words its index.html gives
@@ -428,7 +438,7 @@ export function artifactSearchText(html: string): string {
 searchArtifactsBy((p) => {
   const f = p.files?.[ARTIFACT_INDEX];
   if (!f) return "";
-  if (p.files![DECK_JSON]) return deckSearchText(p.files!);
+  if (typeOfFiles(p.files) === "slides") return deckSearchText(p.files!);
   let w = searchWords.get(f.sha);
   if (w == null) {
     const html = textOf(f.sha);
@@ -515,7 +525,7 @@ route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
     if (!buf) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
     entries.push([path, buf]);
   }
-  const deck = files[DECK_JSON] && !files[CANVAS_JSON] && !query.get("files");
+  const deck = typeOfFiles(files) === "slides" && !query.get("files");
   const one = deck || entries.length === 1;
   const has = new Map(entries);
   const body = deck ? Buffer.from(await deckAlone(has.get(ARTIFACT_INDEX)!.toString("utf8"), files, (x) => has.get(x) || null), "utf8") : one ? entries[0][1] : zipOf(entries);

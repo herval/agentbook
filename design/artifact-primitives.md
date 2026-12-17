@@ -56,7 +56,7 @@ The roles are in the one sharing component every type has (web/components/people
 | Type | Claude | ChatGPT | What ours could start from |
 |---|---|---|---|
 | **Whiteboard** | Yes | Named in its tools, not offered in this account | The Canvas viewer, which pans and zooms |
-| **Sheet** | Yes | "Coming soon" | The doc's table, plus formulas |
+| **Sheet** | Yes | "Coming soon" | A type of its own: design/sheets.md |
 | **Slides** (built) | Yes | Yes | Canvas screens in order, plus a way to present |
 
 They come last: all three are rare next to docs, web pages and canvases.
