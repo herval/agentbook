@@ -29,9 +29,9 @@ import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
 import { PollButton } from "./post/Poll.tsx";
-import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetItems, presetMenuRows, presetUsed, removePreset, renamePreset, SAVE_AS, savePreset, usePresets } from "./bar/presets.tsx";
-import type { PresetPicks } from "./bar/presets.tsx";
-import { samePreset } from "../../plugin/shared/presets.ts";
+import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, presetUsed, removePreset, renamePreset, SAVE_AS, savePreset, usePresets } from "./bar/presets.tsx";
+import type { PresetPicks, PresetPlace } from "./bar/presets.tsx";
+import { presetId, samePreset } from "../../plugin/shared/presets.ts";
 import type { AbBox } from "./MsgBox.tsx";
 import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
@@ -42,7 +42,7 @@ import { toHintText } from "./thread/Guests.tsx";
 import { putBackStaged, saidWith, stage, StagedChips, takeStaged, useStaged } from "./thread/staged.tsx";
 import { VisCorner } from "./Visibility.tsx";
 import { openAddWs } from "./workspaces/addws.ts";
-import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch } from "./worktrees/wips.ts";
+import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch, wipWs } from "./worktrees/wips.ts";
 import type { Wip } from "./worktrees/wips.ts";
 import { startTalk } from "../views/thread/talk.ts";
 import { groupStyle, pageStyle } from "../lib/format.ts";
@@ -85,9 +85,6 @@ export interface ComposerProps {
   // bar (`bar`), behind a box in its place that opens it, since the bar is a sheet itself there and the keyboard
   // pushes a box inside it off screen.
   sheet?: boolean;
-  // The chat's new thread (views/feed/Chat.tsx): only who and which workspace are picked there. Where it goes and its
-  // branch show once they're picked elsewhere, since it would start there.
-  chat?: boolean;
   onStarted?: (lid?: string) => void;
 }
 
@@ -174,7 +171,7 @@ export function Composer(props: ComposerProps) {
   if (!data) return null;
   const m = composeModel(props, data, route, picks, lists);
   if (m.kind === "empty") return <>{m.empty}</>;
-  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} chat={!!props.chat} onStarted={props.onStarted} onPoll={props.onPoll} />;
+  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} onStarted={props.onStarted} onPoll={props.onPoll} />;
 }
 
 // Everything the composer shows, and what starting a thread from it sends: a port of the old composer(), with what
@@ -287,7 +284,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
       ),
     };
   const pick = you ? "~you" : agentId || (agents.some((a) => a.id === agentPick) ? agentPick : agents.find((a) => pg && pg !== "new" && a.id === pg.by?.agent)?.id || agents[0]?.id) || "claude";
-  const agentGroups = groupAgents(agentId ? data.agents.filter((a) => a.id === agentId) : agents, data.machine);
+  if (agentId) agents = data.agents.filter((a) => a.id === agentId);
+  const agentGroups = groupAgents(agents, data.machine);
   const machineGroup = agentGroups.find((g) => g.agents.some((a) => a.id === pick));
   const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && slides ? "slides:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
   const machine = agentOf(pick).machine || data.machine;
@@ -337,6 +335,14 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   // What a menu has picked: its ticked row, else its first (as the old hidden input held).
   const valueOf = (rows: MenuRow[] | null) => (rows ? ((rows.find((r) => r.on) || rows.find((r) => "value" in r))?.value ?? "") : undefined);
   const pageValue = places.length || circles.length ? (onto ? onto.id : into ? `group:${into.id}` : "") : page ? (page === "new" ? "new" : page.id) : "";
+  // Where a preset starts here, even if saved elsewhere. "new" is a launch instruction, never a saved page id.
+  const place: PresetPlace = {};
+  if (group) place.where = `group:${group.id}`;
+  else if (page || tpKey) place.where = page && page !== "new" ? page.id : routine?.page?.id || "";
+  if (wip) {
+    place.ws = wipWs(wip) || "";
+    place.branch = place.ws ? `in:${wip.branch}` : "";
+  }
 
   return {
     kind: "form" as const,
@@ -384,6 +390,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     root: (folders && checkout?.root) || "",
     clone: folders && ws && !checkout ? ws.url || ws.repo : undefined,
     agents,
+    place,
+    chosen: picks.presetPick[draft],
     // The branch as it's picked, for a preset: its menu's value, or while its folder's branches are asked for, the pick.
     branchValue: branch ? branch.pick.value : folders && checkout?.root ? picks.branchPick[checkout.root] || "" : "",
   };
@@ -392,7 +400,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
-function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m: Model; sheet?: boolean; chat?: boolean; onStarted?: (lid?: string) => void; onPoll?: () => void }) {
+function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void; onPoll?: () => void }) {
   const { agentId, bar, dash, art, canvas, slides, take, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
@@ -495,15 +503,18 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
   const groupPicked = group?.id || pickedGroup(pageValue)?.id || null;
   const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick, visibility: visToSend(pick, vis) };
 
-  // The feed's composer has presets (bar/presets.tsx): what's picked now, as a preset would keep it, and the one you
-  // saved that's the same, if any, however you got there (the preset picked, or each setting changed to match it). The
-  // bookmark, first in the row, shows it. An agent that starts the same way every time (OpenClaw), or You, has no
-  // preset of its own here.
-  const presetsOn = canYou;
-  const current: PresetPicks = { agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "", ws: m.wsValue || "", branch: m.branchValue, where: pageValue || "", vis: visToSend(pick, vis) || "" };
-  const savedNow = presetsOn && !you ? presets.list.find((x) => samePreset(presetAsPicked(x), current)) || null : null;
+  // Offer exactly the agents in this box's Agent menu. Two presets can differ only in where they start. Keep the
+  // one picked here while its settings match, otherwise only light up a preset saved for this destination.
+  const available = presetItems(presets, m.agents, false).flatMap((x) => x.preset ? [x.preset] : []);
+  const choices = available.map((p) => presetHere(p, m.place));
+  const current: PresetPicks = {
+    agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "",
+    ws: m.wsValue || "", branch: m.branchValue, where: pageValue, vis: visToSend(pick, vis) || "", ...m.place,
+  };
+  const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
+  const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
   const newBird = nextBird(presets.list);
-  const canSave = presetsOn && !you && !fixedAgent(agentOf(pick));
+  const canSave = !you && !fixedAgent(agentOf(pick));
 
   // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
   // task's, a worktree's or a routine's own composer keeps its picks for it alone.
@@ -588,12 +599,13 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
     const modelV = model ? model.pick || undefined : undefined;
     const effortV = effort ? effort.pick || undefined : undefined;
     const modeV = mode?.pick;
+    const bird = savedNow?.bird;
     // On a branch's or a pull request's page: it starts there, with the agent, model and effort picked there, and
     // what's attached. The agent picked stays picked there.
     if (wip) {
       const w = wipById(wip.id);
       if (!w) return;
-      const extra: { agent: string; model?: string; effort?: string; mode?: string; visibility?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, visibility };
+      const extra: { agent: string; model?: string; effort?: string; mode?: string; visibility?: string; bird?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, visibility, bird };
       const staged = takeStaged("launch");
       sending(draft, true);
       setDraft(draft, "");
@@ -603,6 +615,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
         const r = await (w.kind === "pr" ? prLaunch : wipLaunch)(w, saidWith(prompt, staged), extra);
         ok = r.ok;
         if (r.ok) {
+          if (bird) void presetUsed(bird);
           setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`wip:${w.id}`]: { agent: agentIdNow } } }));
           blurIfEmpty();
           onStarted?.();
@@ -640,8 +653,6 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
     // A post for a task (not from a page's own composer, or a routine's): its agent is told which task it's for.
     const forTask = onTask ? onTask.id : own || onRoutine ? null : useSendTask.getState().forTask;
     const taskText = (forTask && taskById(forTask)?.text) || undefined;
-    // From a preset: its name, which the thread's name takes with a number ("gannet 9").
-    const bird = savedNow ? savedNow.bird : undefined;
     // It's on its way: the box is empty for the next one.
     const staged = takeStaged("launch");
     sending(draft, true);
@@ -744,11 +755,11 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
     ]),
   ];
   const ws_ = ws;
-  // The bookmark, first in the feed composer's row, opens your presets. One picked sets every field to what it keeps, and
+  // The bookmark, first in the composer's row, opens your presets. One picked sets each available field, and
   // its bird is on the bookmark. Change a field and it follows: off when no preset matches (its menu then has Save as a
   // preset), on with the other bird when one does. × on one is the only way out of your presets, and Undo puts it back.
   // With none yet, it only saves one.
-  const presetRows = presetsOn ? presetMenuRows(presetItems(presets, m.agents, false), savedNow?.bird || null, canSave && !savedNow) : [];
+  const presetRows = presetMenuRows(choices, savedNow?.bird || null, canSave && !savedNow);
   const savePicks = () => void savePreset(newBird, current).then((r) => r.ok && toast(`Saved as a preset: ${newBird}`));
   const dropPreset = (v: string) => {
     const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
@@ -762,8 +773,8 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
   };
   const pickPreset = (v: string) => {
     if (v === SAVE_AS) return savePicks();
-    const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
-    if (p) applyPreset({ key: p.bird, kind: "saved", name: p.bird, agent: p.agent, preset: p, used: "" });
+    const p = choices.find((x) => `${PRESET}${x.bird}` === v);
+    if (p) applyPreset(p, m);
   };
   const agentChip = (
     <MenuPick
@@ -801,7 +812,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
       onRename={namePreset}
       onPick={pickPreset}
     />
-  ) : canSave && !chat ? (
+  ) : canSave ? (
     <button key="save" className="opt ps-save" type="button" title="Save as a preset" aria-label="Save as a preset" data-save-preset="" onMouseDown={asSheet ? (e) => e.preventDefault() : undefined} onClick={savePicks}>
       <Icon name="bookmarkAdd" />
     </button>
@@ -883,7 +894,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
         onPick={(v) => picked("ws", v)}
       />
     ),
-    branch && (!chat || branch.pick.value !== "") && (
+    branch && (
       <MenuPick
         key="branch"
         id={`${draft}:branch`}
@@ -929,9 +940,18 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
     <MenuPick key="page" id={`${draft}:page`} label="Where it goes" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
   ) : null;
 
-  const line: ReactNode[] = (chat ? [presetChip, agentChip, wsPair, onto || into ? whereChip : null] : [presetChip, agentChip, modelPair, modeChip, wsPair, onWip, whereChip]).filter(Boolean);
-  // On a phone the bookmark, the agent and where it goes sit above the box, the rest under it on one line.
-  const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip].filter(Boolean);
+  // The sheet moves the bookmark, agent and destination above the box.
+  const options = [modelPair, modeChip, wsPair, onWip];
+  const line = (asSheet ? options : [presetChip, agentChip, ...options, whereChip]).filter(Boolean);
+  const settings = line.length ? (
+    <div className="compose-bar">
+      <div className="compose-opts">
+        <div className="launch-opts" role="group" aria-label="Thread settings">
+          {line}
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   // Who can see the new post, as the corner of its box (visButton): kept per agent like its other picks. A thread of
   // yours is no agent's: there's no private agent to keep out of it.
@@ -1001,7 +1021,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
   };
 
   const cloudBtn =
-    !page && plain && !chat ? (
+    !page && plain ? (
       <button
         className={`icon-btn${cloudOpen ? " is-on" : ""}`}
         type="button"
@@ -1088,15 +1108,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
               <div className="text-box">{msgBox}</div>
               {extras}
             </div>
-            {sheetLine.length ? (
-              <div className="compose-bar">
-                <div className="compose-opts">
-                  <div className="launch-opts" role="group" aria-label="Where it goes, and where and how it runs">
-                    {sheetLine}
-                  </div>
-                </div>
-              </div>
-            ) : null}
+            {settings}
             <div className="compose-sheet-foot">
               {cloudBtn}
               {attachBtn}
@@ -1162,15 +1174,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
           </div>
         </div>
         {extras}
-        {line.length ? (
-          <div className="compose-bar">
-            <div className="compose-opts">
-              <div className="launch-opts" role="group" aria-label="Where it goes, and where and how it runs">
-                {line}
-              </div>
-            </div>
-          </div>
-        ) : null}
+        {settings}
       </form>
     </section>
   );

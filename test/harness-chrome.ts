@@ -167,7 +167,16 @@ export async function start(name: string, port: number, span = 30, more: (home: 
     };
     // A click on what a selector finds, in the middle of it.
     const click = async (sel: string) => {
-      const at = await until(() => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`), 6000);
+      const at = await until(() => js(`(async () => {
+        const e = document.querySelector(${JSON.stringify(sel)});
+        if (!e) return null;
+        // The sticky Threads bar resizes on scroll. Leave visible controls in place and measure after the resize.
+        const bar = e.closest(".pg-bar");
+        e.scrollIntoView({ block: bar ? "nearest" : "center" });
+        if (bar) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const r = e.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      })()`), 6000);
       if (!at) return false;
       await clickAt(at.x, at.y);
       await sleep(120);

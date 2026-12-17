@@ -310,7 +310,7 @@ function BackButton() {
   );
 }
 
-// A thread to start: who and where under the box. With nothing open it's what the chat shows beside the list.
+// A thread to start. With nothing open it's what the chat shows beside the list.
 function NewThread({ asked }: { asked: boolean }) {
   const pane = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -324,7 +324,7 @@ function NewThread({ asked }: { asked: boolean }) {
       </header>
       <div className="cm-convo" />
       <div className="cm-reply">
-        <Composer chat box="New message" onStarted={(lid) => openHere(lid ? `launch:${lid}` : "", true)} />
+        <Composer box="New message" onStarted={(lid) => openHere(lid ? `launch:${lid}` : "", true)} />
       </div>
     </section>
   );
