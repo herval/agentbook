@@ -3,7 +3,7 @@
 // `bar`: in its threads bar), a group, a task, a worktree (`wip`), a dashboard (`dash`) or a routine. Its logic is
 // bar/compose-state.ts; its picks, kept in this browser, bar/compose.ts.
 import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode, TouchEvent as ReactTouchEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { groupAgents } from "../lib/agent-groups.ts";
@@ -391,6 +391,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     clone: folders && ws && !checkout ? ws.url || ws.repo : undefined,
     agents,
     place,
+    chosen: picks.presetPick[draft],
     // The branch as it's picked, for a preset: its menu's value, or while its folder's branches are asked for, the pick.
     branchValue: branch ? branch.pick.value : folders && checkout?.root ? picks.branchPick[checkout.root] || "" : "",
   };
@@ -504,14 +505,13 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
 
   // Offer exactly the agents in this box's Agent menu. Two presets can differ only in where they start. Keep the
   // one picked here while its settings match, otherwise only light up a preset saved for this destination.
-  const [chosen, setChosen] = useState<string | null>(null);
   const available = presetItems(presets, m.agents, false).flatMap((x) => x.preset ? [x.preset] : []);
   const choices = available.map((p) => presetHere(p, m.place));
   const current: PresetPicks = {
     agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "",
     ws: m.wsValue || "", branch: m.branchValue, where: pageValue, vis: visToSend(pick, vis) || "", ...m.place,
   };
-  const selected = choices.find((p) => presetId(p) === chosen && samePreset(presetAsPicked(p), current));
+  const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
   const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
   const newBird = nextBird(presets.list);
   const canSave = !you && !fixedAgent(agentOf(pick));
@@ -774,9 +774,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
   const pickPreset = (v: string) => {
     if (v === SAVE_AS) return savePicks();
     const p = choices.find((x) => `${PRESET}${x.bird}` === v);
-    if (!p) return;
-    setChosen(presetId(p));
-    applyPreset(p, m);
+    if (p) applyPreset(p, m);
   };
   const agentChip = (
     <MenuPick

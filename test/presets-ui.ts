@@ -32,11 +32,13 @@ try {
     const first = '[data-launch] .launch-opts > :is([data-save-preset], [data-pk$=":preset"]):first-child';
     check(await until(() => tab.js(`document.querySelector('${first}')?.offsetWidth > 0 && !document.querySelector('${chip("page")}')`), 5000), `${hash} shows the bookmark before typing and keeps the destination fixed`);
   };
-  const send = async (prompt: string, bird: string) => {
+  const draft = async (prompt: string, bird: string) => {
     await tab.click("[data-launch] ab-box");
     await tab.type(prompt);
     await pick("preset", `preset:${bird}`);
     check(await tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${bird}'`), `the bookmark shows ${bird}`);
+  };
+  const send = async (prompt: string, bird: string) => {
     await tab.click("[data-launch] [data-start]");
     const launch = await until(async () => (await stateOf(get)).launches.find((l: Json) => l.prompt === prompt && (l.session || l.error)), 8000);
     if (launch?.session) {
@@ -52,7 +54,15 @@ try {
   const fromGroup = await saved(`group:${group}`);
   check(fromGroup?.ws === "~group", "the first preset saves the group and the group's folder");
   await open(`#/pages/${page}/threads`);
-  const onPage = await send("List the changes", fromGroup?.bird);
+  const pagePrompt = "List the changes";
+  await draft(pagePrompt, fromGroup?.bird);
+  // The page swaps the sidebar for a sheet when the viewport narrows, then rebuilds the sidebar.
+  const resize = (width: number) => tab.cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+  await resize(390);
+  check(await until(() => tab.js(`document.querySelector('[data-compose-open]')?.textContent.includes('${pagePrompt}')`), 3000), "the phone sheet keeps the draft");
+  await resize(1440);
+  check(await until(() => tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${fromGroup?.bird}'`), 3000), "the sidebar keeps the selected preset after resizing");
+  const onPage = await send(pagePrompt, fromGroup?.bird);
   check(onPage?.session && !onPage.error && onPage.page === page && !onPage.group && onPage.root === path.join(t.HOME, "cli", "pages", page), "the group preset keeps the draft on the page and uses the page's folder", JSON.stringify(onPage));
 
   await open(`#/pages/${page}/threads`);
@@ -63,7 +73,9 @@ try {
   check(fromPage?.ws === ws && fromPage.mode === "plan", "the page bookmark saves the page, workspace and mode");
   await open(`#/groups/${group}`);
   await pick("preset", `preset:${fromGroup?.bird}`);
-  const inGroup = await send("Plan the release", fromPage?.bird);
+  const groupPrompt = "Plan the release";
+  await draft(groupPrompt, fromPage?.bird);
+  const inGroup = await send(groupPrompt, fromPage?.bird);
   check(inGroup?.session && !inGroup.error && inGroup.group === group && !inGroup.page && inGroup.root === t.project && inGroup.mode === "plan", "the page preset starts in the open group with the saved workspace and mode", JSON.stringify(inGroup));
   check(!t.errors.length, "no browser errors", t.errors.join("\n"));
 } catch (e) {

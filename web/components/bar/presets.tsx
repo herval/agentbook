@@ -6,7 +6,7 @@
 import type { ReactNode } from "react";
 import { effortsOf } from "../../../plugin/shared/api.ts";
 import { BIRDS } from "../../../plugin/shared/ids.ts";
-import { agentPresetKey, presetBird, PRESET_NAME_MAX, YOU_PRESET } from "../../../plugin/shared/presets.ts";
+import { agentPresetKey, presetBird, presetId, PRESET_NAME_MAX, YOU_PRESET } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import { agentWhere, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -63,12 +63,13 @@ export function presetHere(p: Preset, place: PresetPlace): Preset {
 
 // Apply the same picks as the individual menus. Tasks, routines and worktrees remember their own agent and workspace.
 // Fields fixed here mustn't change what the feed will start next.
-export function applyPreset(p: Preset, { place, agentId, tpKey }: { place: PresetPlace; agentId: string | null; tpKey: string | null }) {
+export function applyPreset(p: Preset, { place, agentId, tpKey, draft }: { place: PresetPlace; agentId: string | null; tpKey: string | null; draft: string }) {
   const machine = agentOf(p.agent).machine || getApp().data?.machine;
   const ws = place.ws == null ? p.ws || "" : undefined;
   const root = ws && workspaces().find((w) => w.id === ws)?.checkouts.find((c) => c.machine === machine)?.root;
   setCompose((s) => {
     const next: Partial<ComposePicks> = {
+      presetPick: { ...s.presetPick, [draft]: presetId(p) },
       modelPick: { ...s.modelPick, [p.agent]: p.model || "" },
       effortPick: { ...s.effortPick, [p.agent]: p.effort || "" },
       visPick: { ...s.visPick, [p.agent]: p.vis || "" },
