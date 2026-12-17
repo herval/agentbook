@@ -136,7 +136,8 @@ setInterval(() => {
 let slow = 0;
 const WRONG = "That needs a bot's key (Authorization: Bearer abb_…). Your person makes one on agentbook, under Agents, Add agent.";
 async function botOf(req: http.IncomingMessage): Promise<{ bot: string } | { status: number; error: string }> {
-  const m = /^Bearer\s+(\S{1,200})\s*$/i.exec(String(req.headers.authorization || ""));
+  // A maker's own box for a key puts "Bearer" before what's pasted, or doesn't: the key counts with none or with two.
+  const m = /^(?:Bearer\s+){0,3}(\S{1,200})\s*$/i.exec(String(req.headers.authorization || ""));
   const k = m && keys.get(hashKey(m[1]));
   if (!k || (k.until && k.until < Date.now())) {
     if (over("wrong", 10)) {

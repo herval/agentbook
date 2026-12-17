@@ -72,7 +72,8 @@ export function setupMessage({ maker, name, url, key }: { maker: BotMaker; name:
     return `Build a custom connector named agentbook for a remote MCP server, over Streamable HTTP:
 ${url}/mcp
 
-It needs an Authorization header. Ask me for it in the secure credential prompt, not in this chat.
+That address is on the public internet. Call it as it is: don't install Tailscale or join my tailnet.
+It takes a bearer token. Ask me for the token in the secure credential prompt, not in this chat.
 Save it as a skill, so every chat and background task has it.
 Then call its set_up tool with bot "${n}", and do what it says until it says you're done.
 
@@ -83,6 +84,7 @@ Tell me if a step fails, and what it said.`;
    Name: agentbook (${n})
    URL: ${url}/mcp
    Header: Authorization: Bearer ${key}
+   The address is on the public internet: don't install Tailscale or join my tailnet.
 2. Call its set_up tool with bot "${n}", and do what it says until it says you're done.
 
 Tell me if a step fails, and what it said.`;

@@ -138,7 +138,7 @@ function Message({ made, maker, name }: { made: Made; maker: BotMaker; name: str
       <pre className="bot-text">{made.message}</pre>
       <div className="row-acts">
         <button className="btn btn--dark" type="button" onClick={() => void copy(made.message, `Copied. Paste to ${name}.`)}><Icon name="copy" />Copy message</button>
-        {!MAKERS[maker].keyInMessage && <button className="btn btn--line" type="button" onClick={() => void copy(`Bearer ${made.key}`, `Copied. Paste when ${name} asks.`)}><Icon name="key" />Copy key</button>}
+        {!MAKERS[maker].keyInMessage && <button className="btn btn--line" type="button" onClick={() => void copy(made.key, `Copied. Paste when ${name} asks.`)}><Icon name="key" />Copy key</button>}
       </div>
     </div>
   );

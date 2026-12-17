@@ -294,6 +294,7 @@ try {
   const muse = await fakeGrokbot({ name: "Muse" });
   muse.read(other.message);
   check(!other.message.includes(other.key) && /secure credential prompt/.test(other.message), "Muse's message keeps the key out of the chat");
+  check([made, other].every((x) => /don't install Tailscale or join my tailnet/.test(x.message)), "and a bot is told the address needs no tailnet", other.message);
   muse.use(other.key);
   check((await muse.call("say", { thread: tid, text: "hi" })).error && (await muse.call("send_file", { thread: tid, name: "a", text: "b" })).error, "one bot can't write on another's thread");
   const stolen = await muse.call("post", { id: pid, reply: "hi" });

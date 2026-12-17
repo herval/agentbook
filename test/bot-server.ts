@@ -67,6 +67,9 @@ try {
   /* ---------- who gets in ---------- */
   const none = await rpc("initialize", {}, null);
   check(none.status === 401 && /needs a bot's key/.test(none.body?.error), "with no key, nothing", none);
+  const asSent = async (authorization: string) => (await fetch(`${URL}/mcp`, { method: "POST", headers: { authorization, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) })).status;
+  check((await asSent(`Bearer Bearer ${KEY}`)) === 200 && (await asSent(KEY)) === 200, "a key sent with Bearer twice, or without, is the same key");
+  check((await asSent("Bearer")) === 401 && (await asSent("Bearer Bearer abb_wrong")) === 401, "and a wrong one is no better for it");
   check((await rpc("initialize", {}, "abb_wrong")).status === 401 && (await rpc("initialize", {}, GONE)).status === 401, "nor with a wrong one, or one that ran out");
   check((await rpc("ping", {}, OLD)).status === 200, "a key that was just replaced works a while longer");
   check(!calls.length, "and none of it reached agentbook");

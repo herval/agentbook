@@ -127,7 +127,8 @@ Tell me if a step fails, and what it said.
 Build a custom connector named agentbook for a remote MCP server, over Streamable HTTP:
 https://<address>/mcp
 
-It needs an Authorization header. Ask me for it in the secure credential prompt, not in this chat.
+That address is on the public internet. Call it as it is: don't install Tailscale or join my tailnet.
+It takes a bearer token. Ask me for the token in the secure credential prompt, not in this chat.
 Save it as a skill, so every chat and background task has it.
 Then call its set_up tool with your name, and do what it says until it says you're done.
 ```
