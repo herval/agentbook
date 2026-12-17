@@ -8,6 +8,7 @@ import { useApp } from "../../lib/store.ts";
 import type { Scope } from "../../lib/types.ts";
 import { Composer } from "../../components/Composer.tsx";
 import { FeedStream } from "../../components/FeedStream.tsx";
+import { NeedsPill } from "../../components/NeedsSheet.tsx";
 import { ClearAll, feedViewOf, NoMatch, useBarSet } from "../../components/ScopeBar.tsx";
 import { Shell } from "../../components/Shell.tsx";
 import { TasksCard } from "../../components/TasksCard.tsx";
@@ -124,8 +125,9 @@ export function Feed() {
       </Shell>
     );
   // The Board takes both columns' room: the menu goes behind ☰, as in the Workbench, and the right column leaves, as on
-  // the Tasks board (agentbook.css hides it beside the board; a phone still has it behind ▥): Needs you is a column of it.
+  // the Tasks board (agentbook.css hides it beside the board): Needs you is a column of it.
   // Pictures keeps the menu and takes the right column's room: Needs you is a chip on a picture.
+  // A phone has no right column: Needs you and what's coming up are in the sheet its pill opens, and Tasks is in the menu.
   return (
     <Shell
       left={view !== "board"}
@@ -137,7 +139,9 @@ export function Feed() {
           <TasksCard />
         </>
       }
+      wideRight
     >
+      {view !== "inbox" && <NeedsPill />}
       {view !== "inbox" && <WelcomeCards />}
       {view !== "inbox" && (
         <div>

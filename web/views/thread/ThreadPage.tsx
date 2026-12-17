@@ -234,7 +234,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
   return (
     <div className="sess-shell">
       <main>
-        <p className="crumbs">
+        <p className="crumbs crumbs--thread">
           <a href={agentHref(s.agent)}>{agentName(s.agent)}</a>
           <span className="sep">/</span>
           <a href={agentHref(s.agent)}>Threads</a>

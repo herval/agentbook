@@ -1093,6 +1093,98 @@ const feedFound = await iphone.js<{ focused: boolean; top: number | null }>(`({ 
 check(feedFound.focused && !!feedFind.card && feedFound.top === feedFind.card.top, `tapping a feed filter focuses its find box without moving the page (${JSON.stringify({ ...feedFound, was: feedFind.card })})`);
 await iphone.js(`document.activeElement?.blur(); document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); scrollTo(0, 0)`);
 
+/* ---------- a phone's bar, its menu, what needs you, and its filters ---------- */
+// You, the wordmark in the middle and search: one button on each side. Your picture opens the menu, with the rows the
+// feed's right column has on a wider screen, and Esc shuts it.
+const phoneHas = async (test: string) => {
+  for (let i = 0; i < 40; i++) {
+    if (await iphone.js<boolean>(`!!(${test})`)) return true;
+    await sleep(100);
+  }
+  return false;
+};
+const esc = () => iphone.js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+await iphone.load(`${BASE}/#/`);
+for (const width of [320, 390, 430, 768]) {
+  await iphone.cdp("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 3, mobile: true });
+  await sleep(150);
+  const bar = await iphone.js<{ off: number; left: number; right: number }>(`(() => {
+    const seen = (q) => [...document.querySelectorAll(q)].filter((b) => b.getBoundingClientRect().width).length;
+    const r = document.querySelector('.top .wordmark').getBoundingClientRect();
+    return { off: Math.round(Math.abs((r.left + r.right) / 2 - innerWidth / 2)), left: seen('.top-left button, .top-left a'), right: seen('.top-right button, .top-right a') };
+  })()`);
+  check(bar.off <= 1 && bar.left === 1 && bar.right === 1, `at ${width}px the wordmark is in the middle of the bar, with one button on each side (${JSON.stringify(bar)})`);
+}
+await iphone.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+await iphone.click(".top-you");
+await phoneHas(`document.body.classList.contains('drawer-left')`);
+const phoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.drawer--left .nav--top > li')].map((li) => (li.querySelector('a, button')?.textContent || '').replace(/\\d+$/, '').trim())`);
+await esc();
+const menuShut = await phoneHas(`!document.body.classList.contains('drawer-left')`);
+await sleep(300); // out of the pill's way
+check(["Feed", "Tasks", "Groups", "Machines", "Agents", "Routines"].every((x) => phoneMenu.includes(x)) && menuShut, `your picture opens the menu, with Tasks and Routines in it, and Esc shuts it (${phoneMenu.join(", ")})`);
+
+// What needs you: a pill with how many, on the feed alone; its sheet lists as many, and one opens its thread.
+const pill = await iphone.js<{ says: string; clear: boolean }>(`(() => {
+  const p = document.querySelector('.needs-pill'), a = p?.getBoundingClientRect(), b = document.querySelector('[data-compose-fab]')?.getBoundingClientRect();
+  return { says: p?.textContent || '', clear: !!a && !!b && a.right < b.left };
+})()`);
+await iphone.click(".needs-pill");
+await phoneHas(`document.querySelector('.sheet .rail-need-row')`);
+const needRows = await iphone.js<number>(`document.querySelectorAll('.sheet .rail-need-row').length`);
+check(pill.clear && needRows > 1 && pill.says === `${needRows} need you`, `the feed's pill says how many need you, beside the pencil, and its sheet lists them all (${JSON.stringify({ ...pill, needRows })})`);
+await esc();
+const needsShut = await phoneHas(`!document.querySelector('.sheet')`);
+await iphone.click(".needs-pill");
+await iphone.click('.sheet .rail-need-row[href^="#/threads/"], .sheet a.rail-need-row');
+const needOpens = await phoneHas(`!document.querySelector('.sheet') && /^#\\/threads\\//.test(location.hash)`);
+check(needsShut && needOpens, `Esc shuts the sheet, and one of its rows opens its thread and shuts it too (${JSON.stringify({ needsShut, needOpens })})`);
+
+// A thread's bar: Back, its agent and how it's doing, and ▥. Back goes past the thread's own tabs, to where the feed was;
+// a thread opened from its address goes back to the feed.
+await iphone.load(`${BASE}/#/`);
+const FINCH = "finch-0000-4000-8000-demo-finch";
+// A real tap on its card: with 50 pages behind it, Chrome drops the oldest nobody touched, and Back would miss the feed.
+const watch = `.posts article[data-thread="${FINCH}"] .post-acts a[href^="#/threads/"]`;
+const feedWas = await iphone.js<number>(`(document.querySelector(${JSON.stringify(watch)}).scrollIntoView({ block: 'center' }), Math.round(scrollY))`);
+await iphone.click(watch);
+await phoneHas(`document.querySelector('.top-thread')`);
+const threadBar = await iphone.js<{ says: string; logo: boolean; crumbs: boolean }>(`({ says: document.querySelector('.top-thread')?.innerText.replace(/\\s+/g, ' ') || '', logo: !!document.querySelector('.top .wordmark'), crumbs: !!document.querySelector('.crumbs')?.getBoundingClientRect().height })`);
+await iphone.js(`location.hash = '#/threads/${FINCH}?messages=all'`);
+await sleep(400);
+await iphone.click(".top-back");
+const backAtFeed = await phoneHas(`/^#\\/(\\?|$)/.test(location.hash || '#/') && Math.abs(scrollY - ${feedWas}) < 60`);
+check(threadBar.says.startsWith("Claude finch") && /Working|Needs you/.test(threadBar.says) && !threadBar.logo && !threadBar.crumbs && feedWas > 100 && backAtFeed, `a thread's bar has its agent and how it's doing in place of the wordmark and breadcrumbs, and Back goes to the feed where it was (${JSON.stringify({ ...threadBar, backAtFeed, feedWas, y: await iphone.js(`scrollY`) })})`);
+await iphone.load(`${BASE}/#/threads/${FINCH}`);
+await iphone.click(".top-back");
+check(await phoneHas(`/^#\\/(\\?|$)/.test(location.hash || '#/') && document.querySelector('.posts article')`), "Back on a thread opened from its address goes to the feed");
+
+// Its cards: one line of chips, with the rest behind how many there are; all of a card's buttons on one line.
+const short = await iphone.js<{ lines: number; says: string; acts: number } | null>(`(() => {
+  const a = document.querySelector('.posts article[data-thread="${FINCH}"]');
+  const tops = (q) => new Set([...a.querySelectorAll(q)].filter((e) => e.getBoundingClientRect().height).map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2))).size;
+  return a && { lines: tops('.post-meta > *'), says: a.querySelector('.pm-more')?.textContent || '', acts: tops('.post-acts > *') };
+})()`);
+await iphone.click(`.posts article[data-thread="${FINCH}"] .pm-more`);
+const chips = await iphone.js<number>(`document.querySelectorAll('.posts article[data-thread="${FINCH}"] .post-meta > :is(.chip, .put-in)').length`);
+check(short?.lines === 1 && short.acts === 1 && /^\+[1-9]/.test(short.says) && chips > Number(short.says.slice(1)), `a card's chips are on one line, its buttons too, and +N shows the rest (${JSON.stringify({ ...short, chips })})`);
+
+// Filter: every menu of the list but its title's, in a sheet; a pick shuts it and shows on the button, whose × clears it.
+const pickIn = async (menu: string, row: string) => {
+  await iphone.click(".fb-filter .fb-opt");
+  await iphone.click(`.sheet [data-fs="${menu}"]`);
+  await iphone.click(`.sheet ${row}`);
+  return phoneHas(`!document.querySelector('.sheet')`);
+};
+const filterBar = await iphone.js<number>(`document.querySelectorAll('.list-head .fb-f:not(.fb-title)').length`);
+const statusShut = await pickIn("status", ".fb-row:nth-child(3)");
+const one = await iphone.js<string>(`document.querySelector('.fb-filter')?.textContent || ''`);
+await pickIn("agent", ".fb-row:nth-child(1) .fb-nm");
+const two = await iphone.js<string>(`document.querySelector('.fb-filter')?.textContent || ''`);
+await iphone.click(".fb-filter .fb-x");
+const cleared = await phoneHas(`document.querySelector('.fb-filter')?.textContent === 'Filter' && !/status|agent/.test(location.hash)`);
+check(filterBar === 1 && statusShut && one.startsWith("Running") && two === "2 filters" && cleared, `the list's filters are one button, which says the one picked, or how many, and clears them (${JSON.stringify({ filterBar, statusShut, one, two, cleared })})`);
+
 /* ---------- a page's threads on a phone: their box opens the feed's sheet ---------- */
 // A box to type in inside the bar's own sheet went off screen once the keyboard came up, leaving the bar blank above it.
 await iphone.load(`${BASE}/#/pages/reliability-platform/threads`);
@@ -1669,10 +1761,10 @@ await sleep(300);
 // beside the drawer: the scrim's strip at the screen's left edge
 for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: 10, y: 500, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
 const wbP4 = await wbPhoneWait((v) => !v.side);
-await iphone.click('.fb-show .fb-opt');
-await sleep(150);
-const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.fb-show .fb-row')].map((el) => el.textContent?.trim() || '')`);
-check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.includes("Workbench"), `on a phone ▥ opens the Workbench's right pane as a drawer, a tap beside it shuts it, and the view menu has Workbench (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
+await iphone.click('.fb-filter .fb-opt');
+await iphone.click('.sheet [data-fs="view"]');
+const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.sheet .fb-row')].map((el) => el.textContent?.trim() || '')`);
+check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.includes("Workbench"), `on a phone ▥ opens the Workbench's right pane as a drawer, a tap beside it shuts it, and Filter's Show as has Workbench (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
 await iphone.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
 
 /* ---------- "Just you" posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */

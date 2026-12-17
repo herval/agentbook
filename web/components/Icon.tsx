@@ -98,6 +98,7 @@ export const ICONS = {
   sheet: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9.5h18M3 14.5h18M9.5 4.5v15"/>',
   board: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="7" rx="1.4"/>',
   timeline: '<path d="M12 3v18"/><circle cx="12" cy="7" r="1.8"/><circle cx="12" cy="16" r="1.8"/><path d="M10.2 7H4.5M13.8 16h5.7"/>',
+  filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',
   sort: '<path d="M7.5 18.5v-13M4.5 8.5l3-3 3 3M16.5 5.5v13M13.5 15.5l3 3 3-3"/>',
 };
 export type IconName = keyof typeof ICONS;

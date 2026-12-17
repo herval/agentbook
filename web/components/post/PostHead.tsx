@@ -4,6 +4,7 @@
 // corner.
 import { agentWhere, inCloud, machineInfo, machineOf, many, postOwner, repoName, threadName, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
+import { PHONE, useMedia } from "../../lib/chrome.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
@@ -11,7 +12,8 @@ import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { statusSubOf } from "../../lib/sub-status.ts";
 import { statusSubVerb } from "../../lib/subs.ts";
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "../../lib/types.ts";
@@ -484,6 +486,35 @@ export function GuestFaces({ thread: s }: { thread: Thread }) {
 // `page`: its card in a list, which names the note it's about and its guests; its own view shows those in full under
 // its title and head. Both have its tasks, page and group as chips, with + to put it in one.
 const NO_WS: unknown[] = [];
+// A card's chips on a phone, on one line: where it runs, when and its status (`shown`), then how many more there are,
+// which shows them all. The rest are drawn all the same, hidden, and counted there: most draw nothing, or several, and
+// only they know. The + that puts the thread on something isn't one.
+function ShortMeta({ shown, onAll, children }: { shown: ReactNode; onAll: () => void; children: ReactNode }) {
+  const rest = useRef<HTMLSpanElement>(null);
+  const [n, setN] = useState(0);
+  useLayoutEffect(() => {
+    const el = rest.current;
+    const count = () => setN(el ? [...el.children].filter((c) => !c.matches(".pk")).length : 0);
+    count();
+    const mo = new MutationObserver(count);
+    if (el) mo.observe(el, { childList: true });
+    return () => mo.disconnect();
+  }, []);
+  return (
+    <div className="post-meta post-meta--short">
+      {shown}
+      <span className="pm-rest" ref={rest}>
+        {children}
+      </span>
+      {n > 0 && (
+        <button className="chip chip--more pm-more" type="button" aria-label={`${n} more`} title={`${n} more`} onClick={onAll}>
+          +{n}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
   // Its workspace, as its chip says it (WsChip): a workspace is made anew whenever its folders change, which they do
   // on its threads' turns, and drew every card's head again.
@@ -502,6 +533,39 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
   const note = useThreadNote(page ? s.id : null);
   const sub = useApp((st) => statusSubOf(s, st));
   const owner = postOwner(s);
+  const phone = useMedia(PHONE);
+  const [allChips, setAllChips] = useState(false);
+  // Its chips, in their order on a wide screen: where it runs, what it's on, when, its status, and what else it does.
+  const machine = <MachineChip thread={s} />;
+  const where = s.repo ? !ws && trackable(s) ? <TrackChip thread={s} /> : <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} /> : null;
+  const on = (
+    <>
+      <PutChips thread={s} />
+      {note && <NoteChip note={note} />}
+      {s.branch && s.branch !== "HEAD" && <BranchChip thread={s} />}
+      <FromChip thread={s} />
+      {page && <GuestOfChip hostId={guestHostId(s)} />}
+    </>
+  );
+  const when = (
+    <span className={s.unread ? (s.effective === "needs" ? "time--needs" : "time--unread") : undefined} title={`Started ${new Date(s.started).toLocaleString()}`}>
+      {ago(s.state === "done" && s.ended ? s.ended : s.updated)}
+    </span>
+  );
+  const status = <StatusChip thread={s} />;
+  const after = (
+    <>
+      <WhereChip thread={s} />
+      <LoopChip thread={s} />
+      {page && <GuestFaces thread={s} />}
+      {seen(s).routine && (
+        <a className="chip chip--loop" href={myRoutineHref(seen(s).routine.id)} title={`A run of the routine ${seen(s).routine.name}`}>
+          <Icon name="repeat" />
+          {seen(s).routine.name}
+        </a>
+      )}
+    </>
+  );
   return (
     <header className="post-head">
       <a href={agentHref(s.agent)}>
@@ -560,33 +624,36 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           )}
         </a>{" "}
         <span className="verb">{s.effective === "waiting" ? `is waiting for @${owner}` : sub ? statusSubVerb(sub) : verb(s)}</span>
-        <div className="post-meta">
-          {s.pinned && (
-            <span className="pinned" title="Pinned">
-              <Icon name="pin" />
-            </span>
-          )}
-          <MachineChip thread={s} />
-          {s.repo && (!ws && trackable(s) ? <TrackChip thread={s} /> : <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} />)}
-          <PutChips thread={s} />
-          {note && <NoteChip note={note} />}
-          {s.branch && s.branch !== "HEAD" && <BranchChip thread={s} />}
-          <FromChip thread={s} />
-          {page && <GuestOfChip hostId={guestHostId(s)} />}
-          <span className={s.unread ? (s.effective === "needs" ? "time--needs" : "time--unread") : undefined} title={`Started ${new Date(s.started).toLocaleString()}`}>
-            {ago(s.state === "done" && s.ended ? s.ended : s.updated)}
-          </span>
-          <StatusChip thread={s} />
-          <WhereChip thread={s} />
-          <LoopChip thread={s} />
-          {page && <GuestFaces thread={s} />}
-          {seen(s).routine && (
-            <a className="chip chip--loop" href={myRoutineHref(seen(s).routine.id)} title={`A run of the routine ${seen(s).routine.name}`}>
-              <Icon name="repeat" />
-              {seen(s).routine.name}
-            </a>
-          )}
-        </div>
+        {page && phone && !allChips ? (
+          <ShortMeta
+            shown={
+              <>
+                {where || machine}
+                {when}
+                {status}
+              </>
+            }
+            onAll={() => setAllChips(true)}
+          >
+            {where && machine}
+            {on}
+            {after}
+          </ShortMeta>
+        ) : (
+          <div className="post-meta">
+            {s.pinned && (
+              <span className="pinned" title="Pinned">
+                <Icon name="pin" />
+              </span>
+            )}
+            {machine}
+            {where}
+            {on}
+            {when}
+            {status}
+            {after}
+          </div>
+        )}
       </div>
     </header>
   );

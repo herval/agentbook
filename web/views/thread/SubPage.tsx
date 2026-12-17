@@ -44,7 +44,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
     if (x?.thread) location.replace(threadHref(x.thread.id));
   }, [x?.thread?.id]);
   const crumbs = (
-    <p className="crumbs">
+    <p className="crumbs crumbs--thread">
       <a href={agentHref(t.agent)}>{agentName(t.agent)}</a>
       <span className="sep">/</span>
       <a href={threadHref(t.id)}>{t.label}</a>
