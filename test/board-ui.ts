@@ -122,6 +122,10 @@ try {
   };
   await thread("lark", "Dinner on Friday", "Tasca do Chico has a table for four at 20:30.", { state: "idle", turn: "end" });
   await thread("robin", "Speed up the importer", "Reading the importer's slow query.", { state: "working", turn: "start" });
+  await thread("swift", "Update the release notes", "Drafting the changes.", { state: "working", turn: "start" });
+  await req("POST", "/api/procs/p-swift/shape", { body: { verdict: "done", stage: "done", line: "Release notes published." } });
+  await req("POST", "/api/procs/p-swift/messages", { body: { from: "agent", text: "Release notes published." } });
+  await req("POST", "/api/procs/p-swift/status", { body: { state: "idle", turn: "end" } });
   await thread("heron", "Ship the queue", "The queue change is ready: tests pass.", { state: "working", turn: "start" });
   await req("POST", "/api/procs/p-heron/questions", { body: { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release, on Tuesday", "Not yet"] } });
 
@@ -136,17 +140,27 @@ try {
     await until(() => tab.js("!!document.querySelector('.feed-shell')"));
     await tab.js(`localStorage.setItem('agentbook.feedView', 'board'); location.hash = ${JSON.stringify(hash)}`);
     await tab.cdp("Page.reload");
-    await until(() => tab.js("document.querySelectorAll('.fcard[data-thread]').length === 3"));
+    await until(() => tab.js("document.querySelectorAll('.fcard[data-thread]').length === 4"));
     return tab;
   };
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "cutout" } });
   const tab = await board(1720, 900);
   const opened = (name: string) => until(() => tab.js(`${modal}?.dataset.boardOpen === "${name}-0001" && !!${modal}.querySelector(".wb-reply")`));
   const shut = () => until(() => tab.js(`!${modal}`));
 
   const lanes = await tab.js("[...document.querySelectorAll('.fboard .board-h span:nth-child(2)')].map((h) => h.textContent).join()");
   check(lanes === "Idle,Running,Needs you,Done", `the columns, in order (${lanes})`);
-  const homes = await tab.js(`["lark", "robin", "heron"].map((n) => document.querySelector('.fcard[data-thread="' + n + '-0001"]').closest(".board-col").dataset.boardLane).join()`);
-  check(homes === "idle,running,needs", `each thread in its column (${homes})`);
+  const homes = await tab.js(`["lark", "robin", "heron", "swift"].map((n) => document.querySelector('.fcard[data-thread="' + n + '-0001"]').closest(".board-col").dataset.boardLane).join()`);
+  check(homes === "idle,running,needs,done", `each thread in its column (${homes})`);
+  // On white, a translucent white column and a finished card without an outline both disappear.
+  const edges = await tab.js(`(() => {
+    const lanes = [...document.querySelectorAll(".fboard .board-col")];
+    const shadow = el => getComputedStyle(el).boxShadow;
+    const [idle, running, needs, done] = lanes.map(lane => shadow(lane.querySelector(".fcard")));
+    return { columns: lanes.every(lane => shadow(lane) !== "none"), idle, running, needs, done };
+  })()`);
+  check(edges?.columns && edges.idle !== "none" && edges.running === edges.idle && edges.done === edges.idle, "Cutout outlines every board column and keeps the same edge on Idle, Running and Done cards");
+  check(edges?.needs && edges.needs !== "none" && edges.needs !== edges.idle, "Needs you keeps a distinct outline");
   const wide = await tab.js(`(() => { const b = document.querySelector(".fboard").getBoundingClientRect(); return { left: b.left, right: innerWidth - b.right, nav: !!document.querySelector(".shell > .col-side:not(.rail)"), menu: getComputedStyle(document.querySelector(".menu-btn")).display }; })()`);
   check(wide.left < 24 && wide.right < 24 && !wide.nav && wide.menu !== "none", `the board is the window's width, the menu behind ☰ (${JSON.stringify(wide)})`);
   await tab.click(`document.querySelector(".menu-btn")`);
@@ -160,7 +174,7 @@ try {
   await tab.click(`${card("lark")}.querySelector(".fcard-say")`);
   check(await opened("lark"), "a click on a card's text opens its thread over the board");
   const at = await tab.js(`({ hash: location.hash, cards: document.querySelectorAll('.fcard[data-thread]').length, page: !!document.querySelector('.sess-shell'), said: ${modal}.innerText.includes("Tasca do Chico has a table"), title: ${modal}.querySelector("h2").textContent })`);
-  check(at.hash.includes("open=lark-0001") && at.cards === 3 && !at.page && at.said && at.title === "Dinner on Friday", `with its conversation, the board still under it and the thread in the address (${JSON.stringify(at)})`);
+  check(at.hash.includes("open=lark-0001") && at.cards === 4 && !at.page && at.said && at.title === "Dinner on Friday", `with its conversation, the board still under it and the thread in the address (${JSON.stringify(at)})`);
   check(await tab.js(`${modal}.contains(document.activeElement) && document.querySelector("[data-view]").inert`), "the keys are the modal's while it's up");
   await tab.shot("board-open");
 
@@ -169,7 +183,7 @@ try {
   await tab.type("Book it");
   await tab.key("Escape");
   check((await shut()) && !(await tab.js("location.hash")).includes("open="), "Esc shuts it, from its box too");
-  check(await tab.js(`!document.querySelector("[data-view]").inert && document.querySelectorAll('.fcard[data-thread]').length === 3`), "and the board is there, as it was");
+  check(await tab.js(`!document.querySelector("[data-view]").inert && document.querySelectorAll('.fcard[data-thread]').length === 4`), "and the board is there, as it was");
   await tab.click(card("lark"));
   await opened("lark");
   const draft = await until(() => tab.js(`(() => { const b = ${modal}.querySelector('[data-draft="c:lark-0001"]'); return b.value || b.textContent; })()`));
