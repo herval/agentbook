@@ -136,7 +136,7 @@ try {
   check(/^Step 1 of 3/.test(s1.text) && /webhook_url/.test(s1.text) && /check_in tool with bot "Acme Cofounder"/.test(s1.text), "set_up: first its webhook routine", s1.text);
   check((await grok.call("set_up", { webhook_url: "http://192.168.1.10/x" })).error, "an address on your own network isn't one to call");
   const s2 = await grok.call("set_up", { webhook_url: grok.hook });
-  check(/^Step 2 of 3/.test(s2.text) && /every 3 hours/.test(s2.text), "then a routine that checks in by itself", s2.text);
+  check(/^Step 2 of 3/.test(s2.text) && /every 3 hours/.test(s2.text) && /when a call doesn't reach you/.test(s2.text), "then a routine that checks in by itself", s2.text);
   const s3 = await grok.call("set_up", { done: "routine" });
   check(/^Step 3 of 3/.test(s3.text), "then a hello", s3.text);
   const hello = await grok.call("post", { title: "Hello from Acme", text: "I look after acme.example." });
@@ -299,7 +299,18 @@ try {
   check((await muse.call("say", { thread: tid, text: "hi" })).error && (await muse.call("send_file", { thread: tid, name: "a", text: "b" })).error, "one bot can't write on another's thread");
   const stolen = await muse.call("post", { id: pid, reply: "hi" });
   check(stolen.error && /You have no post/.test(stolen.text) && !/ab_/.test(stolen.text), "or answer under another's post", stolen.text);
-  check(/^Step 1 of 2/.test((await muse.call("set_up")).text), "Muse's setup has no webhook in it");
+  const m1 = (await muse.call("set_up")).text;
+  check(/^Step 1 of 2/.test(m1) && !/webhook/.test(m1), "Muse's setup has no webhook in it", m1);
+  const alone = (text: string, name: string) => /with this instruction:\nCall the agentbook connector's check_in tool/.test(text) && /agentbook can't call you/.test(text) && !/the same instruction|a call doesn't reach you/.test(text) && text.includes(`call set_up with bot "${name}" and done "routine"`);
+  check(alone(m1, "Muse"), "and its routine is told whole, as the only way it hears from you", m1);
+  const third = await post("/api/bots", { name: "Acme Scout", maker: "grok" });
+  const scout = await fakeGrokbot({ name: "Acme Scout" });
+  scout.read(third.message);
+  await scout.call("set_up");
+  const n2 = (await scout.call("set_up", { skip: "webhook", note: "No webhooks here" })).text;
+  check(/^Step 2 of 3/.test(n2) && alone(n2, "Acme Scout"), "so is that of one that couldn't make a webhook", n2);
+  await scout.close();
+  await post(`/api/bots/${third.agent}`, { do: "remove" });
   await muse.call("set_up", { skip: "routine", note: "I can't run on a schedule" });
   check((await until(async () => (await agent(other.agent))?.bot?.notes?.routine)) === "I can't run on a schedule", "a step it can't do says why on its page");
   const mt = /id is "([^"]+)"/.exec((await muse.call("open_thread", { title: "Many", text: "x" })).text)?.[1];

@@ -537,8 +537,13 @@ export function createBots(host: BotHost): Runtime & {
       const at = `Step ${steps.indexOf(step) + 1} of ${steps.length}. `;
       if (step === "webhook")
         return `${at}Make a routine named agentbook that a webhook starts, with this instruction:\n${say}\n\nThen call set_up again with webhook_url, the routine's address. agentbook calls it when your person writes to you, so you can answer while you're asleep. You can't see the routine's key: your person copies that themselves. If you can't make one, call set_up with skip "webhook", and why in note.`;
-      if (step === "routine")
-        return `${at}Make a routine that runs by itself every 3 hours, with the same instruction:\n${say}\n\nThat's for when a call doesn't reach you. Then call set_up with done "routine". If you can't, call set_up with skip "routine", and why in note.`;
+      if (step === "routine") {
+        // One nothing calls (Muse, or one that couldn't make a webhook) has only this to hear its person by.
+        const called = b.steps.webhook && b.steps.webhook !== "skipped";
+        const make = called ? "Make a routine that runs by itself every 3 hours, with the same instruction:" : "Make a routine (a scheduled task) named agentbook that runs by itself every 3 hours, with this instruction:";
+        const why = called ? "That's for when a call doesn't reach you." : "That's how you get what your person writes to you here: agentbook can't call you.";
+        return `${at}${make}\n${say}\n\n${why} Once it's made, call set_up with bot "${b.name}" and done "routine". If you can't make one, call set_up with bot "${b.name}", skip "routine", and why in note. Either way its answer is your next step.`;
+      }
       return `${at}Say hello to your person with the post tool: a title, and one line on what you do for them. Then call set_up again.`;
     }
     b.rules = RULES_VERSION;
