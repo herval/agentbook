@@ -5437,7 +5437,8 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .fb-row .gr-ico { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
 .fb-menu.fb-menu--ctx { width: 290px; }
 .gnote-form { margin: 0 0 8px; }
-.gnote-form textarea { min-height: 40px; padding: 10px 4px 10px 16px; font-size: 0.90625rem; }
+.gnote-form ab-box { min-height: 40px; padding: 10px 4px 10px 16px; font-size: 0.90625rem; }
+.gnote-form ab-box:empty { text-wrap: balance; }
 .gnote-form .icon-btn { width: 32px; height: 32px; margin: 4px 0; }
 .gnote-form .compose-reach { margin: 6px 4px 0; }
 .gnote-ask { margin: 8px 2px 0; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.8125rem; }

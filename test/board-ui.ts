@@ -345,6 +345,13 @@ try {
     return { gap };
   })()`));
   check(clearsBar && clearsBar.gap >= 1, `the phone's Group drawer shows both columns below the close bar (${clearsBar?.gap}px)`);
+  const broadcast = await phone.js(`(() => {
+    const box = document.querySelector(".gr-shell > .rail .gnote-form ab-box");
+    if (!box?.offsetWidth) return;
+    const s = getComputedStyle(box);
+    return Math.min(parseFloat(s.paddingLeft), parseFloat(s.paddingTop), parseFloat(s.paddingBottom));
+  })()`);
+  check(broadcast > 0, "Broadcast leaves room around the text in the Group drawer");
 } finally {
   ws?.close();
   try {
