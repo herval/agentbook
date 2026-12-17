@@ -32,6 +32,7 @@ import { writable } from "../../components/thread/diff-view.tsx";
 import { FileChip } from "../../components/thread/FileChip.tsx";
 import { WithRow } from "../../components/thread/Guests.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
+import { BgTasks } from "../../components/thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
 import { useSubs } from "../../components/thread/Subs.tsx";
 import { SubTabs, leaveTabs, pickTab, useSubTabs } from "../../components/thread/SubTabs.tsx";
@@ -333,7 +334,10 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               {x ? (
                 <SubFoot parent={t} x={x} />
               ) : (
-                <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
+                <>
+                  <BgTasks s={t} />
+                  <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
+                </>
               )}
             </div>
           </Keyed>

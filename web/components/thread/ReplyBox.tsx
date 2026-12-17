@@ -25,6 +25,8 @@ import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
 import { ShareAsk, askToShare } from "../Visibility.tsx";
 import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
+import { unaccepted } from "../../../plugin/shared/full-access.ts";
+import { FullAccessBox, startAcceptPath } from "../FullAccess.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
@@ -500,6 +502,8 @@ export function ResumeNote({ s }: { s: Thread }) {
         }
       />
     );
+  // Nor did anyone accept Full access for its agent: the same, by those messages or here.
+  if (unaccepted(l?.error)) return (Array.isArray(s.messages) ? s.messages : s.last_messages || []).some((m) => unaccepted(m.failed?.error)) ? null : <FullAccessBox agent={s.agent} accept={s.mine !== false ? startAcceptPath(l) : undefined} />;
   if (!resting) return null;
   if (l?.error) return <ErrorBox title={`Couldn't ${asleep ? "wake" : "resume"} this thread`} text={l.error} />;
   if (l && s.launch !== l.id && !(s.failed && Date.parse(s.failed.at) >= Date.parse(l.at)) && Date.now() - Date.parse(l.at) < 90e3)
@@ -688,7 +692,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
   const fresh = named.host || named.to.length ? null : freshOf(s);
   const gone_ = useGoneFolder(receiver);
   const done = receiver.state === "done";
-  const untrustedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && !!untrustedIn(x.error)));
+  const refusedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && (!!untrustedIn(x.error) || unaccepted(x.error))));
   const showRecipient = hasReplyPicker(s);
   const hasMentions = named.host || named.to.length > 0;
   const selected = showRecipient && !hasMentions ? replyPerson(s) : null;
@@ -748,7 +752,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
     );
   return (
     <>
-      {!unavailable && ((plain ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || untrustedResume) && <ResumeNote s={receiver} />}
+      {!unavailable && ((plain ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || refusedResume) && <ResumeNote s={receiver} />}
       {!plain && <NextBar thread={s} />}
       <ShareAsk thread={s} />
       <form

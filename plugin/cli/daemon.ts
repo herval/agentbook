@@ -56,7 +56,8 @@ import { runtimeProviders } from "./runtime-providers.ts";
 import { createGoogleSignin } from "./google-signin.ts";
 import { createGrokSignin } from "./grok-signin.ts";
 import { isProviderRuntime } from "../shared/runtime-providers.ts";
-import { trustFolder } from "./claude-trust.ts";
+import { acceptFullAccess, trustFolder } from "./claude-trust.ts";
+import { unaccepted } from "../shared/full-access.ts";
 import { branches, clone, cloneTarget, cloneUrl, commitsSince, currentBranch, goneFolder, placeOf, prepare, remoteOf, repoKey, restoreFolder, scanCheckouts, showCommit } from "./git.ts";
 import { createGate, real, retiredThread } from "./gate.ts";
 import { pinOf } from "./signatures.ts";
@@ -4841,19 +4842,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // names (the one it checked: the session's own, for one it wakes).
   const UNTRUSTED = /^Workspace not trusted\. Run `claude` in /;
   const untrustedIn = (error) => /^Workspace not trusted\. Run `claude` in (.+?) once and accept/.exec(error || "")?.[1] || null;
-  // A thread whose session Claude Code wouldn't wake or resume because it didn't trust its folder (`l`, the start that
-  // failed), once it does: your messages that couldn't wake it go again, as Try again sends them, or what you wrote
-  // to an ended one resumes it. (The server puts the start that failed away once this answers, so it's done once.)
-  const trustingFor = new Set(); // posts whose folder is being trusted
-  async function trustAndWake(l: Launch, dir: string) {
+  // A thread whose session Claude Code wouldn't wake or resume (`l`, the start that failed), once what it refused for is
+  // put right (`fix`: its folder trusted, Full access accepted): your messages that couldn't wake it for the same
+  // (`same`) go again, as Try again sends them, or what you wrote to an ended one resumes it. (The server puts the start
+  // that failed away once this answers, so it's done once.)
+  const fixingFor = new Set(); // posts it's being put right for
+  async function fixAndWake(l: Launch, same: (error: string | null | undefined) => boolean, fix: () => Promise<void>) {
     const s = state.sessions[l.post];
-    if (!s || !UNTRUSTED.test(l.error || "")) return no(409, "It didn't fail for want of trust.");
-    if ((untrustedIn(l.error) || l.root) !== dir) return no(409, "That thread is in another folder.");
-    if (trustingFor.has(s.id)) return {};
-    trustingFor.add(s.id);
+    if (fixingFor.has(s.id)) return {};
+    fixingFor.add(s.id);
     try {
-      if (await withAgentConfig(configOfAgent(s.agent), () => trustFolder(dir))) log(`trusted ${dir} in Claude Code`);
-      const stuck = conversationOf(state, s.id).filter((m) => m.from === "human" && /Workspace not trusted\. Run `claude` in /.test(m.failed?.error || ""));
+      await fix();
+      const stuck = conversationOf(state, s.id).filter((m) => m.from === "human" && same(m.failed?.error));
       for (const m of stuck) commit({ t: "message.retry", post: s.id, mid: m.id });
       // Claude Code stopped an idle one before it refused to wake it: asleep now (syncRuntime), so it's woken.
       if (stuck.length) await syncRuntime().then(deliverQueued);
@@ -4862,7 +4862,42 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     } catch (e) {
       return no(500, e.message);
     } finally {
-      trustingFor.delete(s.id);
+      fixingFor.delete(s.id);
+    }
+  }
+  async function trustAndWake(l: Launch, dir: string) {
+    const s = state.sessions[l.post];
+    if (!s || !UNTRUSTED.test(l.error || "")) return no(409, "It didn't fail for want of trust.");
+    if ((untrustedIn(l.error) || l.root) !== dir) return no(409, "That thread is in another folder.");
+    return fixAndWake(l, (error) => /Workspace not trusted\. Run `claude` in /.test(error || ""), async () => {
+      if (await withAgentConfig(configOfAgent(s.agent), () => trustFolder(dir))) log(`trusted ${dir} in Claude Code`);
+    });
+  }
+  // A start Claude Code refused, made again in `cwd` once what it refused for is put right (`fix`), with what it was
+  // given: the same start, so its card goes back to starting.
+  async function fixAndStart(l: Launch, cwd: string, fix: () => Promise<void>) {
+    const sideOf = l.side_of ? state.sessions[l.side_of] : null;
+    const sideRt = sideOf && !sideOf.cloud ? rtOf(sideOf) : null;
+    if (l.side_of) {
+      if (!sideOf) return no(404, "No such thread");
+      if (!sideRt?.fork || !sideRt.info.caps.side || !sideOf.session_id || state.agents[sideOf.agent]?.kind !== sideRt.id) return no(409, "Only a Claude Code or Codex thread on this machine can go on in a side thread.");
+      const refused = sideRt.fork.refuse?.(sideOf);
+      if (refused) return no(409, refused);
+    }
+    commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
+    try {
+      await fix();
+      if (l.side_of && sideOf && sideRt?.fork) {
+        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd, prompt: withFiles(l.prompt, l.files), lid: l.id, dirs: extraDirs(sideOf), ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(sideOf.mode ? { mode: sideOf.mode } : {}), ...(l.mode && l.mode !== sideOf.mode ? { modePick: l.mode } : {}) });
+        commit({ t: "launch.started", lid: l.id, session: r.id });
+        log(`${sideOf.label}: started a side thread (${r.id})`);
+        return { lid: l.id };
+      }
+      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd, prompt: withFiles(l.prompt, l.files), lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
+      return { lid: l.id };
+    } catch (e) {
+      commit({ t: "launch.fail", lid: l.id, error: e.message });
+      return no(500, e.message);
     }
   }
   // A folder you added as a workspace, trusted in Claude Code (see trustHere). With `lid`: a Claude Code session
@@ -4875,30 +4910,29 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (l && (!UNTRUSTED.test(l.error || "") || !l.named || l.resume || l.teleport || l.archived)) return no(409, "It didn't fail for want of trust.");
     const launchDir = l ? l.cwd || l.root : null;
     if (l && dir !== (untrustedIn(l.error) || launchDir) && dir !== launchDir) return no(409, "That start was in another folder.");
-    const sideOf = l?.side_of ? state.sessions[l.side_of] : null;
-    const sideRt = sideOf && !sideOf.cloud ? rtOf(sideOf) : null;
-    if (l?.side_of) {
-      if (!sideOf) return no(404, "No such thread");
-      if (!sideRt?.fork || !sideRt.info.caps.side || !sideOf.session_id || state.agents[sideOf.agent]?.kind !== sideRt.id) return no(409, "Only a Claude Code or Codex thread on this machine can go on in a side thread.");
-      const refused = sideRt.fork.refuse?.(sideOf);
-      if (refused) return no(409, refused);
-    }
-    if (l) commit({ t: "launch.retry", lid: l.id }); // first, so a second tap finds it starting
-    try {
+    const trust = async () => {
       if (await withAgentConfig(configOfAgent(l?.agent), () => trustFolder(dir))) log(`trusted ${dir} in Claude Code`);
-      if (!l) return { trusted: dir };
-      if (l.side_of && sideOf && sideRt?.fork) {
-        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd: launchDir || dir, prompt: withFiles(l.prompt, l.files), lid: l.id, dirs: extraDirs(sideOf), ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(sideOf.mode ? { mode: sideOf.mode } : {}), ...(l.mode && l.mode !== sideOf.mode ? { modePick: l.mode } : {}) });
-        commit({ t: "launch.started", lid: l.id, session: r.id });
-        log(`${sideOf.label}: started a side thread (${r.id})`);
-        return { lid: l.id };
-      }
-      commit({ t: "launch.started", lid: l.id, session: (await withAgentConfig(configOfAgent(l.agent), () => claude.start({ cwd: launchDir || dir, prompt: withFiles(l.prompt, l.files), lid: l.id, model: l.model || undefined, effort: l.effort || undefined, mode: l.mode || undefined, dirs: l.group ? [groupDir(l.group)] : [] }))).id });
-      return { lid: l.id };
+    };
+    if (l) return fixAndStart(l, launchDir || dir, trust);
+    try {
+      await trust();
+      return { trusted: dir };
     } catch (e) {
-      if (l) commit({ t: "launch.fail", lid: l.id, error: e.message });
       return no(500, e.message);
     }
+  };
+  // Claude Code's warning about Full access accepted, for the agent of a start it refused until then (full-access.ts):
+  // a new thread or a side thread starts again, and a thread it wouldn't wake or resume goes on.
+  commands["claude.full"] = async ({ lid }) => {
+    const l = state.launches[lid];
+    if (!l) return no(404, "No such start.");
+    const s = l.resume ? state.sessions[l.post] : null;
+    if (!unaccepted(l.error) || l.archived || l.teleport || (l.resume ? !s : !l.named)) return no(409, "Full access isn't what stopped that start.");
+    const accept = async () => {
+      const agent = s?.agent || l.agent;
+      if (withAgentConfig(configOfAgent(agent), () => acceptFullAccess())) log(`${state.agents[agent]?.name || agent}: Full access accepted in Claude Code`);
+    };
+    return s ? fixAndWake(l, unaccepted, accept) : fixAndStart(l, l.cwd || l.root, accept);
   };
 
   // This machine's folders, for picking one to add: the folders in `path` (your home folder to start), each

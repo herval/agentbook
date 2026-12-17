@@ -1333,7 +1333,7 @@ body.compose-sheet-open { overflow: hidden; }
 .stab:focus-visible { outline: 2px solid var(--ink-3); outline-offset: -3px; border-radius: 8px; }
 .stab > span:not(.av) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stab > svg.i { flex: none; width: 16px; height: 16px; color: var(--ink-3); }
-.stab .pulse { background: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); }
+:is(.stab, .bgt) .pulse { background: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); }
 .stab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .stab-dot.is-needs { background: var(--sun); box-shadow: 0 0 0 1.5px var(--sun-edge); }
 .stab-dot.is-new { background: var(--unread); }
@@ -1345,17 +1345,53 @@ body.compose-sheet-open { overflow: hidden; }
 .spane-h > .sr-m { flex: none; order: 0; margin: 0; }
 :root .spane > .post-acts.post-acts { margin: 0; }
 .spane-b { min-width: 0; }
-.spane .wk-steps, .spane .wk-out, .spane .wk-note { margin-left: 0; margin-right: 0; }
+.spane .wk-note { margin-left: 0; margin-right: 0; }
 .spane-res { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--well); color: var(--ink-2); font-size: 0.875rem; overflow-wrap: anywhere; }
 .spane-res.err { background: light-dark(#fbe9e5, color-mix(in srgb, var(--red) 14%, var(--card))); color: var(--red); }
 .spane-acts { margin: 0 0 0 36px; }
-/* one that's over, where that happened in the conversation: a line, which opens it */
+/* its agent's background tasks while they run (BgTasks.tsx): a row each at the conversation's end, over the box. One
+   with steps or output opens under its row. */
+.bgt { container-type: inline-size; min-width: 0; margin: 0 0 0 36px; padding: 0; border: 1px solid color-mix(in srgb, var(--hue) 22%, var(--line)); border-radius: 14px; background: color-mix(in srgb, var(--hue) 4%, var(--card)); list-style: none; }
+.bgt > li + li { border-top: 1px solid color-mix(in srgb, var(--hue) 14%, var(--line)); }
+.bgt-h { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 5px 3px 3px; }
+.bgt-t { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0 8px 0 10px; border: 0; border-radius: 11px; background: none; color: inherit; font: inherit; font-size: 0.84375rem; text-align: left; }
+button.bgt-t { cursor: pointer; }
+button.bgt-t:hover { background: color-mix(in srgb, var(--hue) 7%, transparent); }
+.bgt-t > svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.bgt-t > svg.chev { transition: transform 0.15s; }
+.bgt-t[aria-expanded="true"] > svg.chev { transform: rotate(180deg); }
+.bgt-t > b { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.bgt-t > small { flex: 0 100 auto; min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 0.78125rem; text-overflow: ellipsis; white-space: nowrap; }
+.bgt-t > .sr-m { flex: none; order: 0; margin: 0 0 0 auto; }
+/* on a phone, or in a narrow column: its name on a line, how long and what it's on under that */
+@container (max-width: 460px) {
+  .bgt-t { flex-wrap: wrap; row-gap: 0; padding-top: 4px; padding-bottom: 5px; }
+  .bgt-t > b { flex: 1 1 calc(100% - 62px); }
+  .bgt-t > .sr-m { order: 1; margin-left: 38px; }
+  .bgt-t > small { flex: 1 1 0; order: 2; }
+}
+.bgt-b { padding: 0 12px 10px 14px; }
+:is(.wb-chat, .bar-body) .bgt { margin-left: 0; }
+:is(.bgt-b, .sline-b) :is(.wk-steps, .wk-out, .wk-note) { margin: 0; }
+.bgt-res { margin: 6px 0 0; padding: 8px 12px; border-radius: 12px; background: var(--well); color: var(--ink-2); font-size: 0.84375rem; overflow-wrap: anywhere; }
+.bgt-res.err { background: light-dark(#fbe9e5, color-mix(in srgb, var(--red) 14%, var(--card))); color: var(--red); }
+.bgt-more { width: 100%; min-height: 34px; padding: 0 13px; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
+.bgt-more:hover { color: var(--ink); }
+@media (max-width: 600px) {
+  .bgt { margin-left: 0; }
+}
+/* one that's over, where that happened in the conversation: a line, which opens */
 .sline { display: flex; align-items: center; justify-self: start; gap: 6px; min-width: 0; max-width: calc(100% - 36px); margin: 0 0 0 36px; padding: 3px 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
 .sline:hover { color: var(--ink); }
 .sline.err { color: var(--red); }
 .sline > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sline > svg.i { flex: none; width: 14px; height: 14px; }
-.bar-body .sline { max-width: 100%; margin-left: 0; }
+p.sline { cursor: default; }
+p.sline:hover { color: var(--ink-3); }
+.sline > svg.chev { transition: transform 0.15s; }
+.sline[aria-expanded="true"] > svg.chev { transform: rotate(180deg); }
+.sline-b { min-width: 0; margin: 0 0 4px 36px; }
+:is(.wb-chat, .bar-body) :is(.sline, .sline-b) { max-width: 100%; margin-left: 0; }
 /* a subthread's row in the side column (Subs.tsx), one for every kind */
 .subs-rail { margin: 0; padding: 0; list-style: none; }
 .sr { display: flex; align-items: center; gap: 4px; padding-right: 6px; }

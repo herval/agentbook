@@ -153,7 +153,8 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 /* Threads and composers. */
 :root[data-edition] .cmt-bub { border-radius: var(--ab-mini); font-size: .91875rem; line-height: 1.45; }
 :root[data-edition] .cmt-agent:not(.cmt-say) .cmt-bub { background: color-mix(in srgb, var(--ab-active) 82%, var(--card)); }
-:root[data-edition] .cmt-in .text-box, :root[data-edition] .compose--rail .text-box { border-radius: var(--ab-shape); }
+:root[data-edition] .cmt-in .text-box, :root[data-edition] .compose--rail .text-box, :root[data-edition] .bgt { border-radius: var(--ab-shape); }
+:root[data-edition] .bgt-t { border-radius: calc(var(--ab-shape) - 3px); }
 :root[data-edition] .compose--rail .compose-send { background-color: var(--ab-cta); color: var(--ab-label); border-radius: var(--ab-shape); }
 :root[data-edition] .cmt-in .text-box :is(textarea, ab-box) { border-radius: inherit; }
 :root[data-form=round] .cmt-bub { border-radius: 17px; border-top-left-radius: 5px; }

@@ -1,11 +1,9 @@
 // A subthread open in its tab (SubTabs.tsx), in place of its thread's conversation and box: what it's about, and its
-// buttons (SubHead); what's in it (SubBody): a subagent's own words with the tool
-// steps between them folded, what a command printed, what runs in a process, or a thread of its own's conversation as
-// its page has it, its latest messages with its question still open; and its box (SubFoot), which writes to it when it
-// takes messages, else to its parent about it. A person's (someone elsewhere who wrote on the thread) is what they wrote
-// and what you wrote back, each message of theirs held until you send it on to the agent or take it down, and once sent
-// on, the agent's answer; its box replies to them. On a thread of a person's own, theirs is a card among its messages
-// (PersonCard).
+// buttons (SubHead); what's in it (SubBody): its conversation as its page has it, its latest messages with its question
+// still open; and its box (SubFoot), which writes to it. A person's (someone elsewhere who wrote on the thread) is what
+// they wrote and what you wrote back, each message of theirs held until you send it on to the agent or take it down, and
+// once sent on, the agent's answer; its box replies to them. On a thread of a person's own, theirs is a card among its
+// messages (PersonCard). Its agent's background tasks aren't threads, so none opens here: BgTasks.tsx has them.
 import { Fragment, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
@@ -15,9 +13,9 @@ import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { useReadInView } from "../../lib/read.ts";
-import { SUB_KINDS, firstPara, hrefOf, runs, saidRuns, talks } from "../../lib/subs.ts";
+import { SUB_KINDS, firstPara, hrefOf, runs, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { Message, PersonSaid, Question, Step, StepsRead, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { Message, PersonSaid, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { passedFrom } from "../../../plugin/shared/people-said.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
@@ -30,7 +28,8 @@ import { Since } from "../Time.tsx";
 import { AskBlock, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, typedText } from "./Bubble.tsx";
 import { FileChip } from "./FileChip.tsx";
-import { GoingOut, StepLi, readGoing, useWorkerSteps, workerGoing } from "./Live.tsx";
+import { BgTasks } from "./BgTasks.tsx";
+import { goingNow } from "./Live.tsx";
 import { foldPics, knownFiles } from "./msg-pics.ts";
 import { QueueTray, ReplyBox, WaitTray, queues, sendAbout, useSending } from "./ReplyBox.tsx";
 import { archivable, archiveThread } from "./Actions.tsx";
@@ -100,18 +99,8 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
 export function SubBody({ parent, x, whole = false, card = false }: { parent: Thread; x: Sub; whole?: boolean; card?: boolean }) {
   const thread = !!x.thread && x.can.open === "thread";
   if (thread) return <ThreadConvo key={x.id} parent={parent} x={x} whole={whole} card={card} />;
-  const body = x.worker ? (
-    <SubSaid t={parent} x={x} />
-  ) : x.person ? (
+  const body = x.person ? (
     <PersonConvo parent={parent} x={x} />
-  ) : x.going ? (
-    <SubOutput t={parent} x={x} />
-  ) : x.left ? (
-    <div className="wk-out">
-      <div className="wk-out-box">
-        <pre>{x.left.now}</pre>
-      </div>
-    </div>
   ) : runs(x) ? (
     <p className="wk-note muted">{x.now || "Starting…"}</p>
   ) : null;
@@ -134,80 +123,11 @@ const InFold = ({ x, card, top, children }: { x: Sub; card: boolean; top?: React
     </>
   );
 
-// The box under it: the one its own page has, for a thread of its own; a reply to a person; else one that writes to its
-// parent about it. None where it takes no messages.
+// The box under it: the one its own page has, for a thread of its own; a reply to a person. None where it takes no
+// messages.
 export function SubFoot({ parent, x }: { parent: Thread; x: Sub }) {
   if (x.person) return mayAct(parent) ? <PersonBox t={parent} p={x.person} held={x.person.notes.filter((n) => n.held)} to={agentTo(parent)} /> : null;
-  if (x.can.say === "direct") return <SideBox r={x.thread} name={x.name} />;
-  return x.can.say === "parent" && parent.mine !== false ? <SubAsk t={parent} x={x} /> : null;
-}
-
-/* ---------- a subagent: its words, with the steps between them folded ---------- */
-
-function SubSaid({ t, x }: { t: Thread; x: Sub }) {
-  const w = x.worker;
-  const got = useWorkerSteps(t, w, w.n != null);
-  if (w.n == null) return <p className="muted sub-note">The steps aren't kept where agentbook can read them.{x.now ? ` It's on: ${x.now}` : ""}</p>;
-  return <SaidSteps x={x} got={got} going={workerGoing(w)} thread={t.id} />;
-}
-
-const RUNS_SHOWN = 6;
-// `thread`: whose steps they are, for the files and pages they name.
-function SaidSteps({ x, got, going, thread }: { x: Sub; got: StepsRead | null | undefined; going: boolean; thread?: string }) {
-  const [all, setAll] = useState(false);
-  const [unfolded, setUnfolded] = useState<Set<number>>(() => new Set());
-  if (!got?.steps) return <p className="wk-note muted">{got?.error || "Reading the steps…"}</p>;
-  if (!got.steps.length) return <p className="wk-note muted">{got.gone ? "The history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
-  const list = saidRuns(got.steps, going);
-  const from = all ? 0 : Math.max(0, list.length - RUNS_SHOWN);
-  const before = (got.n || 0) - got.steps.filter((st) => st.kind === "tool").length; // its machine keeps its latest only
-  const unfold = (i: number) => setUnfolded((u) => new Set(u).add(i));
-  return (
-    <ol className="steps wk-steps subx-steps">
-      {from > 0 ? (
-        <li className="more">
-          <button type="button" data-sub-earlier={x.id} onClick={() => setAll(true)}>
-            Show earlier steps
-          </button>
-        </li>
-      ) : before > 0 ? (
-        <li className="more">{before === 1 ? "1 earlier step" : `${before} earlier steps`} not kept</li>
-      ) : null}
-      {list.slice(from).map((r, j) => {
-        const i = from + j;
-        if ("said" in r) return <Said key={r.said.id || `s${i}`} st={r.said} />;
-        const last = i === list.length - 1;
-        // A run of one shows as it is; so does one with an error in it, and one you opened.
-        if (r.tools.length === 1 || unfolded.has(i) || r.tools.some((st) => st.error)) return r.tools.map((st, k) => <StepLi key={st.id || `${i}.${k}`} st={st} going={going && last && k === r.tools.length - 1} thread={thread} />);
-        return (
-          <li key={`f${i}`} className="more subx-fold">
-            <button type="button" data-sub-fold={i} onClick={() => unfold(i)} title={r.tools.map((st) => st.title).join("\n")}>
-              <Icon name="down" />
-              {r.tools.length} steps
-            </button>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-function Said({ st }: { st: Step }) {
-  return (
-    <li className="said">
-      <span>{st.text}</span>
-      <time>{clock(st.at)}</time>
-    </li>
-  );
-}
-
-// The end of what a command or a monitor printed, read when it opens; Refresh reads it again.
-export function SubOutput({ t, x }: { t: Thread; x: Sub }) {
-  const g = x.going;
-  useEffect(() => {
-    if (g.out) readGoing(t.id, g.id);
-  }, [t.id, g.id, g.out]);
-  if (!g.out) return <p className="muted sub-note">The machine can't read what it prints.</p>;
-  return <GoingOut s={t} g={g} />;
+  return x.can.say === "direct" ? <SideBox r={x.thread} name={x.name} /> : null;
 }
 
 /* ---------- a thread of its own: its latest messages, its question, what it's on ---------- */
@@ -215,7 +135,8 @@ export function SubOutput({ t, x }: { t: Thread; x: Sub }) {
 const MSGS_SHOWN = 3;
 const MSGS_MOST = 200; // as many as q/thread gives at once
 // Its conversation, as its own page has it: its messages, its questions answered in place, what it's on while it works,
-// what waits to go in, and Bring back. A guest's are what its parent's conversation has of it until they're read.
+// what waits to go in, its own background tasks, and Bring back. A guest's are what its parent's conversation has of it
+// until they're read.
 function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole: boolean; card: boolean }) {
   const r = x.thread;
   const asked = usePanes((st) => st.n[r.id] || 0);
@@ -266,7 +187,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
           <WaitingElsewhere thread={s} />
         </InConvo>
       )}
-      {x.state === "running" && (
+      {x.state === "running" && !goingNow(r) && (
         <div className="cmt cmt-now" data-sub-now={x.id}>
           <Avatar agent={r.agent} size="av--sm" />
           <div className="live">
@@ -278,6 +199,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
       )}
       <WaitTray s={s} list={s.waiting} compact={card} />
       <QueueTray s={s} queue={own.filter((m) => m.queued)} compact={card} />
+      <BgTasks s={s} />
     </>
   );
 }
@@ -533,8 +455,8 @@ function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: Pers
 
 /* ---------- the box ---------- */
 
-// To its parent, about it, as a message from you (which waits for a turn that's running to end): what the box under
-// a subagent, a command or a process writes, since those hear only from their parent.
+// To its parent, about it, as a message from you (which waits for a turn that's running to end): what the box on the page
+// of a subagent, a command or a process writes (SubPage), since those hear only from their parent.
 // A subagent still running is only reached through its parent, which passes what you wrote on to it (its machine tells
 // it which of its subagents are running and how to reach each), so it goes now rather than waiting for the parent's
 // turn, and for that subagent, to end. About anything else, it waits for the parent's turn as any message does.

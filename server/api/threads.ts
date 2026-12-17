@@ -5,6 +5,7 @@ import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { isMode, RUNTIMES, runtimeOfThread, threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import { RUN_CODE_MAX } from "../../plugin/shared/protocol.ts";
+import { unaccepted } from "../../plugin/shared/full-access.ts";
 import type { Device } from "../relay.ts";
 import type { Session } from "../../plugin/shared/types.ts";
 import { blobs, commit, relay, state, work } from "../core/state.ts";
@@ -485,6 +486,26 @@ route("POST", "/api/sessions/:id/messages/:mid/trust", async (req, res, { params
   const l = /Workspace not trusted\. Run `claude` in /.test(m.failed?.error || "") && Object.values(p.D.store.state.launches).filter((x) => x.resume && x.post === p.local && UNTRUSTED.test(x.error || "") && !x.archived).at(-1);
   if (!l) return fail(res, 409, "It didn't fail for want of trust.");
   await steer(req, res, p.D, "folder.trust", trustArgs(l), { done: archiveWake(p.D, l) });
+});
+// The same two, for a session Claude Code refused in Full access because nobody accepted its warning about that mode
+// (plugin/shared/full-access.ts): its machine accepts it for that agent, as "Yes, I accept" there would, and goes on.
+route("POST", "/api/launches/:id/accept", async (req, res, { params }) => {
+  const r = relay.resolve(params.id);
+  const l = r && r.D.store.state.launches[r.local];
+  if (!l) return fail(res, 404, "No such start.");
+  if (!isOwner(req, r.D)) return fail(res, 403, "Only an agent's owner can do that.");
+  if (!unaccepted(l.error) || l.archived || (l.resume ? !l.post : !l.named || l.teleport)) return fail(res, 409, "Full access isn't what stopped that start.");
+  await steer(req, res, r.D, "claude.full", { lid: l.id }, { done: archiveWake(r.D, l) });
+});
+route("POST", "/api/sessions/:id/messages/:mid/accept", async (req, res, { params }) => {
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  const r = relay.resolve(params.mid);
+  const m = r && r.D === p.D && conversationOf(p.D.store.state, p.local).find((x) => x.id === r.local);
+  if (!m) return fail(res, 404, "No such message");
+  const l = unaccepted(m.failed?.error) && Object.values(p.D.store.state.launches).filter((x) => x.resume && x.post === p.local && unaccepted(x.error) && !x.archived).at(-1);
+  if (!l) return fail(res, 409, "Full access isn't what stopped that message.");
+  await steer(req, res, p.D, "claude.full", { lid: l.id }, { done: archiveWake(p.D, l) });
 });
 // Retry, on a start that couldn't start for any other reason (no `claude` command, git losing its connection): the
 // start it was, sent again as it went (its folder, worktree, files, mode, what its pages and tasks said), through its
