@@ -77,6 +77,18 @@ try {
   await draft(groupPrompt, fromPage?.bird);
   const inGroup = await send(groupPrompt, fromPage?.bird);
   check(inGroup?.session && !inGroup.error && inGroup.group === group && !inGroup.page && inGroup.root === t.project && inGroup.mode === "plan", "the page preset starts in the open group with the saved workspace and mode", JSON.stringify(inGroup));
+
+  // Keep the same tab. The feed's destination lasts until a reload.
+  await tab.go("#/");
+  await pick("preset", `preset:${fromGroup?.bird}`);
+  const inCheckout = () => tab.js(`document.querySelector('${chip("page")}')?.textContent.includes('Checkout')`);
+  check(await inCheckout(), "on the feed a preset sets the destination too");
+  await tab.js(`location.hash = "#/pages/${page}/threads"`);
+  await until(() => tab.js(`!!document.querySelector('.pg-bar ${chip("preset")}')`), 4000);
+  await pick("preset", `preset:${fromPage?.bird}`);
+  check(await tab.js(`document.querySelector('.pg-bar ${chip("preset")}.is-on')?.textContent === '${fromPage?.bird}'`), "the page switched presets");
+  await tab.js('location.hash = "#/"');
+  check(await until(inCheckout, 4000), "a choice on the page leaves the feed's destination alone");
   check(!t.errors.length, "no browser errors", t.errors.join("\n"));
 } catch (e) {
   check(false, "presets in Chrome", String(e.stack || e));
