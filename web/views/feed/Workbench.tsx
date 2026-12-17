@@ -52,7 +52,6 @@ import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/t
 import { PrLines, prsOf, subPrsOf } from "../../components/thread/Results.tsx";
 import { ThreadSide, WhereRows } from "../../components/thread/Side.tsx";
 import { SubDock, useSubs } from "../../components/thread/Subs.tsx";
-import { SwitchChips } from "../../components/thread/Switch.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
@@ -794,7 +793,6 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
       <div className="wb-reply">
         <div className="wb-replycard comments">
           <ReplyBox s={t} wide />
-          <SwitchChips s={t} />
         </div>
       </div>
     </>

@@ -785,7 +785,7 @@ export function createCodex(): Runtime {
   // thread works on, untouched. The copy works where the thread works, with agentbook's tools as itself (`launch:`
   // until its post is there, as a thread agentbook starts). Codex gives it the thread's name too: it's named after
   // what you sent, there and here.
-  async function side({ id, cwd, prompt, shown = prompt, lid, effort, mode, dirs = [] }: SideRequest) {
+  async function side({ id, cwd, prompt, shown = prompt, lid, model, effort, mode, modePick, dirs = [] }: SideRequest) {
     await connect();
     cwd = startFolder(cwd || thread(id).cwd || post(id)?.cwd || "");
     const extra = equip(ctx, `launch:${lid}`, cwd);
@@ -793,7 +793,7 @@ export function createCodex(): Runtime {
     siding.set(id, (siding.get(id) || 0) + 1);
     let t: CodexThread;
     try {
-      const r = await loading("thread/fork", { threadId: id, cwd, excludeTurns: true, ...modeSettings(mode) }, extra);
+      const r = await loading("thread/fork", { threadId: id, cwd, excludeTurns: true, ...(model ? { model } : {}), ...modeSettings(modePick || mode) }, extra);
       const name = short(String(shown).split("\n")[0], 80) || "Side thread";
       t = { ...r.thread, name, preview: shown };
       const th = thread(t.id);

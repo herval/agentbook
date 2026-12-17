@@ -34,7 +34,6 @@ import { SubDock } from "../../components/thread/Subs.tsx";
 import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
-import { SwitchChips } from "../../components/thread/Switch.tsx";
 import { PlanSection, ResultsSection } from "../../components/thread/Results.tsx";
 import { Sec, resetSecs } from "../../components/thread/Sec.tsx";
 import { ImagesSection, MachineOff, StepsSection, TimeSection } from "../../components/thread/Sections.tsx";
@@ -291,7 +290,6 @@ function ThreadBody({ detail }: { detail: ThreadDetail }) {
           <Keyed k="reply">
             <div className="comments">
               <ReplyBox s={t} wide />
-              <SwitchChips s={t} />
             </div>
           </Keyed>
         </article>

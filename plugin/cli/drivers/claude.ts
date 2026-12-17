@@ -681,8 +681,8 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   // message (`--resume … --fork-session`). Claude Code copies the conversation into the new session's transcript as
   // it was, ids and times kept, then writes the prompt; the session it came from goes on as it was, running or not.
   // It works in the same folder, on the model, effort and permission mode the other was saved with when it runs in the
-  // background (else in the thread's mode).
-  async function fork({ sessionId, cwd, prompt, lid, mode, dirs = [] }: Omit<ResumeOpts, "label" | "model" | "effort" | "modePick">) {
+  // background (else in the thread's mode), or on what was picked for it (`model`, `effort`, `modePick`).
+  async function fork({ sessionId, cwd, prompt, lid, model, effort, mode, modePick, dirs = [] }: Omit<ResumeOpts, "label">) {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw folderTrouble(cwd) || new Error(`No folder at ${cwd}`);
     if (!info(sessionId)) await refresh().catch(() => {});
     const a = info(sessionId);
@@ -692,8 +692,9 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
       return i >= 0 && saved[i + 1] ? [name, String(saved[i + 1])] : [];
     };
     const env = cleanEnv({ AGENTBOOK_LAUNCH_ID: lid });
-    const kept = keep("--permission-mode");
-    const flags = [...IN_PLACE, ...keep("--model"), ...keep("--effort"), ...(kept.length ? kept : modeArgs(mode)), ...dirArgs(dirs)];
+    const kept = modePick ? modeArgs(modePick) : keep("--permission-mode");
+    // Another model without an effort picked takes its own default: the other's may be one it doesn't have.
+    const flags = [...IN_PLACE, ...(model ? ["--model", model] : keep("--model")), ...(effort ? ["--effort", effort] : model ? [] : keep("--effort")), ...(kept.length ? kept : modeArgs(mode)), ...dirArgs(dirs)];
     await trustGroupDirs(dirs, log);
     const r = backgrounded(await run([asArg(prompt), "--resume", sessionId, "--fork-session", "--bg", ...pluginArgs(), ...flags, ...toolArgs()], { cwd, env }));
     refresh();

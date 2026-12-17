@@ -167,7 +167,7 @@ check(await js(`[...document.querySelectorAll('[data-sub-card="w:ea1"] [data-sub
 check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] li.run')?.innerText.includes('Benchmark the orders endpoint')`), "the step it's on shows, out of its run");
 await click('[data-sub-card="w:ea1"] [data-sub-fold]');
 check((await text('[data-sub-card="w:ea1"] .subx-steps')).includes("Read list.ts core-api/src/orders"), "a folded run opens on a click, each file by name, its folder after it");
-check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-card="w:ea1"] [data-sub-ask] textarea')?.placeholder === 'Write to this subagent, through Claude egret'`), "it has Stop, and a box that writes to it through egret, while it runs");
+check(await js(`!!document.querySelector('[data-sub-card="w:ea1"] [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-card="w:ea1"] [data-sub-ask] ab-box')?.getAttribute('data-ph') === 'Write to this subagent, through Claude egret'`), "it has Stop, and a box that writes to it through egret, while it runs");
 
 check(!(await open("w:ea2")) && !(await js(`!!document.querySelector('[data-sub-card="w:ea2"] .subx-body')`)), "one that ended starts closed");
 check((await text('[data-sub-card="w:ea3"] .subx-res')).includes("API Error: overloaded"), "one that failed says why, closed");
@@ -261,8 +261,8 @@ await api("/api/procs/demo-piper/status", { state: "idle", turn: "end" });
 check(await until(`[...document.querySelectorAll('[data-sub-card="${PIPER}"] [data-sub-msg]')].some((m) => m.innerText.includes('without CONCURRENTLY'))`), "piper's reply shows in its card");
 check(await js(`[...document.querySelectorAll('#convo [data-msg]')].every((m) => !m.innerText.includes('without CONCURRENTLY'))`), "and not among egret's own messages");
 check(await js(cardLast), "its card is still the last, below what egret said");
-const gbox = `[data-sub-card="${PIPER}"] [data-sub-ask="${PIPER}"] textarea`;
-check((await js<string>(`document.querySelector(${JSON.stringify(gbox)})?.placeholder`)) === "Write to piper", "its box writes to piper");
+const gbox = `[data-sub-card="${PIPER}"] form[data-comment="${PIPER}"] ab-box`;
+check(await until(`!!document.querySelector(${JSON.stringify(gbox)})`), "its box is the one on its own page, which writes to piper");
 await click(gbox);
 await cdp("Input.insertText", { text: "Split it into its own migration" });
 await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
@@ -321,7 +321,7 @@ if (process.env.SHOT_BAR) fs.writeFileSync(process.env.SHOT_BAR, Buffer.from((aw
 
 // Its card doesn't move as it ends, and keeps what you're writing in its box; what egret says after goes below it, and
 // piper's card, a guest's, stays under that.
-const abox = '[data-sub-card="w:ea1"] [data-sub-ask] textarea';
+const abox = '[data-sub-card="w:ea1"] [data-sub-ask] ab-box';
 check(await load(`/threads/${EGRET}`, `[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('The ledger audit is done'))`), "egret's page, with one subagent running");
 check((await rows()).endsWith(`| The ledger audit is | w:ea1 | ${PIPER}`), `its card is under what egret last said (${await rows()})`);
 if (!(await open("w:ea1"))) await click('[data-sub-card="w:ea1"] [data-sub-toggle]');

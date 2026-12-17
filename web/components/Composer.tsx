@@ -1158,6 +1158,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
             <VisCorner kind="launch" id={pick} level={vis} words={words} cls=" vis-corner--box" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
             <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
               <Icon name="arrowUp" />
+              <span className="q-lbl">{on ? "Starting…" : "Start"}</span>
             </button>
           </div>
         </div>

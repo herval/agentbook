@@ -322,7 +322,7 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
     // A side thread is a fork of its saved conversation.
     fork: {
       refuse: (s) => (s.transcript && !fs.existsSync(s.transcript) ? "Claude Code has no conversation saved for this thread, so there's nothing to go on from." : null),
-      side: ({ id, cwd, prompt, lid, mode, dirs }) => claude.fork({ sessionId: id, cwd, prompt, lid, mode, dirs }),
+      side: ({ id, cwd, prompt, lid, model, effort, mode, modePick, dirs }) => claude.fork({ sessionId: id, cwd, prompt, lid, model, effort, mode, modePick, dirs }),
     },
     // A session in the background or one that ended switches when agentbook wakes or resumes it; one in a terminal
     // picks its model there.

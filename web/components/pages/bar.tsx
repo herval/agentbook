@@ -32,7 +32,6 @@ import { SubMarks, SubsLine, useSubs } from "../thread/Subs.tsx";
 import { hasCard, inCards, settledAt, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "../thread/ReplyBox.tsx";
-import { SwitchChips } from "../thread/Switch.tsx";
 import { barHref, barSort, barWhen, FILTERS, inFilter, onPageMachine, pageThreadIds, plainMentions, shelf } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { RestoreBtn } from "./tabs.tsx";
@@ -612,7 +611,6 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
           <WaitTray s={s} list={s.waiting} />
           <QueueTray s={s} queue={queue} />
           <ReplyBox s={s} />
-          <SwitchChips s={s} />
         </div>
       </Keyed>
     </>
