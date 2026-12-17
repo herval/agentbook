@@ -1,5 +1,5 @@
-// The feed composer's presets (plugin/shared/presets.ts): its Agent menu lists them first, and one picked stands in
-// for the whole row of settings, its name on the bookmark. A save icon before the row keeps what's picked as one.
+// The feed composer's presets (plugin/shared/presets.ts): the bookmark, first in its row, lists them, and one picked
+// sets the whole row of settings, its name on the bookmark. Save as a preset, at the menu's foot, keeps what's picked.
 // Kept with your account (/api/me/presets), so your phone and your Mac have the same ones. Composer.tsx draws them; a
 // thread's @ list (thread/guest-rows.ts) brings them in. Agents that start the same way every time (an OpenClaw agent:
 // its folder and model are OpenClaw's) are presets under their own names there.
@@ -158,17 +158,16 @@ function whereWords(where: string | undefined): string {
 // what happens then). A thread of your own has no agent, so no dot.
 export const PresetFace = ({ agent, size = "av--xs" }: { agent: string | null; size?: string }) => (agent ? <AgentFace agent={agent} size={size} /> : <YouAvatar size={size} />);
 
-// The Agent menu's Presets (Composer.tsx): yours, last used first, each by its name with what it sets underneath; the
-// one that matches what's picked ticked, the pencil gives one another name, and × takes one out. At their foot, when
-// none matches, Save these as a preset (`saveAs`, the bird it gets).
-export function presetMenuRows(list: Preset[], used: PresetItem[], matching: string | null, saveAs: string | null): MenuRow[] {
-  const birds = new Set(list.map((p) => p.bird));
+// The bookmark's menu (Composer.tsx): yours, last used first, each by its name with what it sets underneath; the one that
+// matches what's picked ticked, the pencil gives one another name, and × takes one out. With `save`, Save as a preset at
+// their foot. None of yours: no rows.
+export function presetMenuRows(used: PresetItem[], matching: string | null, save: boolean): MenuRow[] {
   const rows: MenuRow[] = used
-    .filter((x) => x.kind === "saved" && birds.has(x.key))
-    .map((x) => ({ value: `${PRESET}${x.key}`, text: x.name, sub: picksWords(presetAsPicked(x.preset), false).join(" · "), face: <PresetFace agent={x.agent} />, match: x.key === matching, rename: PRESET_NAME_MAX, remove: "Remove" }));
-  if (saveAs) rows.push({ value: SAVE_AS, text: "Save these as a preset", sub: `Keep what's picked as ${saveAs}, to pick in one go`, face: <Icon name="bookmarkAdd" /> });
-  return rows.length ? [{ divider: "Presets" }, ...rows] : [];
+    .filter((x) => x.kind === "saved")
+    .map((x) => ({ value: `${PRESET}${x.key}`, text: x.name, sub: picksWords(presetAsPicked(x.preset), false).join(" · "), face: <PresetFace agent={x.agent} />, on: x.key === matching, rename: PRESET_NAME_MAX, remove: "Remove" }));
+  if (save && rows.length) rows.push({ value: SAVE_AS, text: "Save as a preset", face: <Icon name="bookmarkAdd" /> });
+  return rows;
 }
-// The values of the Agent menu's rows that aren't an agent: a preset (its name after it), and Save.
+// The values of its rows: a preset (its name after it), and Save.
 export const PRESET = "preset:";
 export const SAVE_AS = "~save";

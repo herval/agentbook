@@ -744,12 +744,11 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
     ]),
   ];
   const ws_ = ws;
-  // In the feed's composer the Agent menu has your presets first, then the agents. A preset picked sets every field to
-  // what it keeps, and the bookmark beside the menu turns on with its bird. Change a field and it follows: off when no
-  // preset matches (click it to keep these as a new one), on with the other bird when one does. On, it opens your
-  // presets, to switch to another. × on one, in either menu, is the only way out of your presets, and Undo puts it back.
-  const presetRows = presetsOn ? presetMenuRows(presets.list, presetItems(presets, m.agents, false), savedNow?.bird || null, canSave && !savedNow ? newBird : null) : [];
-  const agentMenu: MenuRow[] = presetRows.length ? [...presetRows, { divider: "Agents" }, ...agentRows] : agentRows;
+  // The bookmark, first in the feed composer's row, opens your presets. One picked sets every field to what it keeps, and
+  // its bird is on the bookmark. Change a field and it follows: off when no preset matches (its menu then has Save as a
+  // preset), on with the other bird when one does. × on one is the only way out of your presets, and Undo puts it back.
+  // With none yet, it only saves one.
+  const presetRows = presetsOn ? presetMenuRows(presetItems(presets, m.agents, false), savedNow?.bird || null, canSave && !savedNow) : [];
   const savePicks = () => void savePreset(newBird, current).then((r) => r.ok && toast(`Saved as a preset: ${newBird}`));
   const dropPreset = (v: string) => {
     const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
@@ -761,57 +760,52 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
     const r = await renamePreset(v.slice(PRESET.length), name);
     return r.ok ? null : r.data.error || "Couldn't rename the preset.";
   };
-  const pickAgent = (v: string) => {
-    if (v.startsWith(PRESET)) {
-      const p = presets.list.find((x) => x.bird === v.slice(PRESET.length));
-      if (p) applyPreset({ key: p.bird, kind: "saved", name: p.bird, agent: p.agent, preset: p, used: "" });
-      return;
-    }
+  const pickPreset = (v: string) => {
     if (v === SAVE_AS) return savePicks();
-    picked("agent", v);
+    const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
+    if (p) applyPreset({ key: p.bird, kind: "saved", name: p.bird, agent: p.agent, preset: p, used: "" });
   };
   const agentChip = (
     <MenuPick
       key="agent"
       id={`${draft}:agent`}
       label="Agent"
-      what={presetRows.length ? "preset or agent" : undefined}
       title={you ? "A thread of yours: the agents you @ in it join it" : agentName(pick)}
       face={who}
-      rows={agentMenu}
+      rows={agentRows}
       set={you}
       keepFocus={asSheet}
       back
-      onRemove={dropPreset}
-      onRename={namePreset}
-      onPick={pickAgent}
+      onPick={(v) => picked("agent", v)}
     />
   );
-  const saveChip = !canSave ? null : savedNow ? (
+  const presetChip = presetRows.length ? (
     <MenuPick
       key="preset"
       id={`${draft}:preset`}
       label="Preset"
       cls="ps-pk"
-      btnClass="opt ps-save is-on"
+      btnClass={`opt ps-save${savedNow ? " is-on" : ""}`}
+      menuClass="ps-menu"
       face={
         <>
-          <Icon name="bookmark" />
-          <span className="opt-v">{savedNow.bird}</span>
+          <Icon name={savedNow ? "bookmark" : "bookmarkOff"} />
+          {savedNow && <span className="opt-v">{savedNow.bird}</span>}
         </>
       }
-      rows={presetRows.filter((r) => r.value?.startsWith(PRESET)).map((r) => ({ ...r, on: r.match }))}
+      rows={presetRows}
+      none={!savedNow}
       keepFocus={asSheet}
       back
       onRemove={dropPreset}
       onRename={namePreset}
-      onPick={pickAgent}
+      onPick={pickPreset}
     />
-  ) : (
+  ) : canSave && !chat ? (
     <button key="save" className="opt ps-save" type="button" title="Save as a preset" aria-label="Save as a preset" data-save-preset="" onMouseDown={asSheet ? (e) => e.preventDefault() : undefined} onClick={savePicks}>
       <Icon name="bookmarkAdd" />
     </button>
-  );
+  ) : null;
   const modelPair = pair(
     "model-options",
     null,
@@ -935,7 +929,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
     <MenuPick key="page" id={`${draft}:page`} label="Where it goes" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
   ) : null;
 
-  const line: ReactNode[] = (chat ? [agentChip, wsPair, onto || into ? whereChip : null] : [saveChip, agentChip, modelPair, modeChip, wsPair, onWip, whereChip]).filter(Boolean);
+  const line: ReactNode[] = (chat ? [presetChip, agentChip, wsPair, onto || into ? whereChip : null] : [presetChip, agentChip, modelPair, modeChip, wsPair, onWip, whereChip]).filter(Boolean);
   // On a phone the bookmark, the agent and where it goes sit above the box, the rest under it on one line.
   const sheetLine: ReactNode[] = [modelPair, modeChip, wsPair, onWip].filter(Boolean);
 
@@ -1081,7 +1075,7 @@ function ComposeForm({ m, sheet = false, chat = false, onStarted, onPoll }: { m:
               <div className="compose-sheet-grab" aria-hidden="true" />
               <div className="compose-sheet-head">
                 <div className="compose-sheet-picks">
-                  {saveChip}
+                  {presetChip}
                   {agentChip}
                   {whereChip}
                 </div>

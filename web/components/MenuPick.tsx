@@ -28,8 +28,6 @@ export interface MenuRow {
   remove?: string;
   // A pencil that puts a box where its name is, which takes this many letters: the menu's onRename hears the new one.
   rename?: number;
-  // Ticked, as what's picked matches it (a preset the picks add up to), but not the chip's own pick.
-  match?: boolean;
 }
 export interface MenuPickProps {
   id: string;
@@ -280,10 +278,10 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
           ) : (
             <button
               key={i}
-              className={`fb-row fb-row--one${r.on || r.match ? " is-on" : ""}${r.off ? " is-off" : ""}`}
+              className={`fb-row fb-row--one${r.on ? " is-on" : ""}${r.off ? " is-off" : ""}`}
               type="button"
               role="menuitemradio"
-              aria-checked={!!(r.on || r.match)}
+              aria-checked={!!r.on}
               aria-disabled={r.off ? true : undefined}
               hidden={hidden}
               data-pk-value={valueOf(r)}
@@ -333,7 +331,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
                 </span>
               ) : null}
               <span className="fb-on">
-                {(r.on || r.match) && <Icon name="check" />}
+                {r.on && <Icon name="check" />}
                 {r.on && unpick && <Icon name="x" />}
               </span>
             </button>

@@ -1047,8 +1047,8 @@ body.compose-sheet-open { overflow: hidden; }
 .ps-amber { color: var(--sun-ink); font-weight: 600; }
 .ps-full { display: inline-flex; align-self: center; color: var(--sun-ink); }
 .ps-full svg.i { width: 14px; height: 14px; }
-/* first in the row, left of the agent (on a phone's sheet, in the top row): save what's picked as a preset; on, with its
-   bird, when it's one of yours already, and then it opens your presets */
+/* first in the row, left of the agent (on a phone's sheet, in the top row): opens your presets; on, with its bird, when
+   what's picked is one of them */
 .compose--rail .opt.ps-save { justify-content: center; width: 1.8125rem; padding: 0; }
 .compose--rail .opt.ps-save.is-on { width: auto; padding: 0 10px 0 8px; background: var(--ink); color: var(--on-ink); }
 .compose--rail .opt.ps-save.is-on:is(:hover, [aria-expanded="true"]) { background: var(--ink-2); color: var(--on-ink); }
@@ -1056,10 +1056,17 @@ body.compose-sheet-open { overflow: hidden; }
 .compose--rail .opt.ps-save.is-on .opt-v { font-weight: 650; }
 @media (max-width: 560px) { .compose--rail .opt.ps-save:not(.is-on) { width: 1.75rem; } }
 /* the sheet's top row doesn't scroll: a long preset name gives way to the agent's */
-.compose--sheet .compose-sheet-picks .ps-save { flex: none; }
-.compose--sheet .compose-sheet-picks .ps-pk { flex: 0 99999 auto; min-width: 2.375rem; }
-/* the agent menu's presets: a name, what it sets under it, a pencil to rename it and × to take it out */
-.fb-menu:has(.fb-nm--two) { width: 360px; }
+.compose--sheet .compose-sheet-picks :is(.ps-save, .ps-pk) { flex: none; }
+.compose--sheet .compose-sheet-picks .ps-pk:has(> .is-on) { flex: 0 99999 auto; min-width: 2.375rem; }
+/* its menu: a name, what it sets under it, a pencil to rename it and × to take it out. As wide as the longest line needs;
+   where there's no room (a phone), the line wraps rather than being cut */
+.fb-menu.ps-menu { max-width: min(680px, calc(100vw - 32px)); }
+.ps-menu .fb-sub { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
+/* Save as a preset stays at its foot while the presets scroll */
+.ps-menu .fb-list:has([data-pk-value="~save"]) { scroll-padding-bottom: 40px; }
+.ps-menu .fb-row[data-pk-value="~save"] { position: sticky; bottom: 0; padding-block: 9px; box-shadow: 0 -1px 0 var(--line); border-radius: 0 0 9px 9px; }
+.ps-menu .fb-row[data-pk-value="~save"]:not(:hover, :focus-visible) { background: var(--card); }
+.ps-menu .fb-row > svg.i { margin: 0 2px; }
 .pk-menu .fb-list > .pk-div:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }
 .fb-row:has(.fb-nm--two) { align-items: flex-start; }
 .fb-row:has(.fb-nm--two) > :is(.av, svg.i) { margin-top: 1px; }
