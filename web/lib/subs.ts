@@ -42,8 +42,7 @@ export interface Sub {
   // The message it started under (what you sent on the side).
   from?: string | null;
   // When it last had a message (what it said, what you said to it), else when it started: on its parent's page its card
-  // is under the conversation, the latest last (a subagent's only until it ends: settledAt); on a feed card, at that
-  // time in it.
+  // is under the conversation, the latest last (only until it's over: settledAt); on a feed card, at that time in it.
   at: string;
   // A guest's messages, as its parent's conversation has them: what it said there and what you said to it. A person's:
   // what you sent on to its agent of theirs, and its agent's answers. They show in its card, not among its parent's own.
@@ -270,10 +269,15 @@ export const fullName = (x: Sub) => (x.title && x.title !== x.name ? `${x.name}:
 // with no start to place it by. What has a card isn't in the dock.
 export const hasCard = (x: Sub) => !!x.started;
 
-// Where the card of a subagent that ended stays in its parent's conversation: when it ended. It's under the conversation
-// while it runs, so it stays where it was as it ends, and what's said after goes below it. Null for one still under the
-// conversation: a subagent that runs, and every other kind, which can still be written to.
-export const settledAt = (x: Sub): string | null => (x.kind === "subagent" && !runs(x) ? x.ended || x.started : null);
+// Where the card of a subthread that's over stays in its parent's conversation: when a subagent ended, or when a thread
+// of its own (a side thread, a task, a guest) was archived. It's under the conversation until then, so it stays where it
+// was as it ends, and what's said after goes below it. Null for one still under the conversation: one that runs or
+// needs you, and every other that can still be written to. Unarchived, it's under the conversation again.
+export function settledAt(x: Sub): string | null {
+  if (runs(x)) return null;
+  if (x.kind === "subagent") return x.ended || x.started;
+  return x.thread?.archived ? x.thread.archived_at || x.at : null;
+}
 
 // Its parent's messages that are a subthread's, which show in its card and not among its parent's own: a guest's
 // (what it said, what you said to it), and what you sent on the side once that's a thread of its own (it starts it).
@@ -290,8 +294,9 @@ export function inCards(subs: Sub[]): Set<string> {
 // and a box.
 export const talks = (x: Sub) => (!!x.thread && (x.kind === "guest" || x.kind === "side" || x.kind === "task")) || x.kind === "person";
 // Whether its card starts open on its parent's page: a conversation that's going, or that had a message since its
-// parent's own last one (`lastAt`). The cards are between that message and the reply box, so the rest start as a line.
-export const startsOpen = (x: Sub, lastAt: string) => talks(x) && (runs(x) || x.at >= lastAt);
+// parent's own last one (`lastAt`). The cards are between that message and the reply box, so the rest start as a line,
+// as does one that's archived (settledAt), wherever it is.
+export const startsOpen = (x: Sub, lastAt: string) => talks(x) && !settledAt(x) && (runs(x) || x.at >= lastAt);
 
 // The dock's order: running first, oldest first; then the ended, newest first.
 export function dockOrder(list: Sub[]): Sub[] {
@@ -327,6 +332,8 @@ export function subLine(x: Sub): string {
   return x.result || SUB_KINDS[x.kind];
 }
 export const STATE_WORDS: Record<SubState, string> = { starting: "Starting", running: "Running", needs: "Needs you", idle: "Idle", done: "Done", failed: "Failed", stopped: "Stopped" };
+// Its state in a word, on its card and its row: a thread of its own that's archived says so, not that it's idle.
+export const stateWord = (x: Sub) => (x.state === "idle" && x.thread?.archived ? "Archived" : STATE_WORDS[x.state]);
 
 // The thread a subthread that's a thread of its own is under: the one it went on from or that started it, or the one
 // it's a guest in (not a thread of a person's own, whose guests are its agents; not once it was taken out).

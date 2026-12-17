@@ -1,5 +1,5 @@
 // A thread's subthreads on the page (lib/subs.ts has what they are): one row for every kind (SubRow), a card under
-// the conversation, or among its messages once a subagent ended, that opens in place (SubMarks, SideMark, SubCard.tsx),
+// the conversation, or among its messages once it's over (settledAt), that opens in place (SubMarks, SideMark, SubCard.tsx),
 // the Subthreads dock by the reply box for those with no card (SubDock), the line on a card (SubsLine), and the side
 // column's list (SubsCard). A row opens its card when the conversation shows it, else the subthread's page: a thread of its own opens its page, a subagent, a
 // command or a process its page under its parent (SubPage).
@@ -9,7 +9,7 @@ import { post } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
 import { agentOf, threadRow, useApp, type AppState } from "../../lib/store.ts";
 import { useShallow } from "zustand/react/shallow";
-import { STATE_WORDS, SUB_KINDS, dockOrder, fullName, hasCard, hrefOf, runs, subLine, subsOf } from "../../lib/subs.ts";
+import { SUB_KINDS, dockOrder, fullName, hasCard, hrefOf, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
 import { guestsOn } from "../post/PostHead.tsx";
 import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
@@ -109,7 +109,7 @@ export function BringBack({ parent, x }: { parent: Thread; x: Sub }) {
   );
 }
 
-// How long it's run, or how it ended and when.
+// How long it's run, or how it ended and when, or when it was archived.
 export function SubMeta({ x }: { x: Sub }) {
   // A person's: when they (or you) last wrote, not how long it's been going.
   if (x.person) return <span className="sr-m">{x.at ? ago(x.at) : null}</span>;
@@ -121,10 +121,10 @@ export function SubMeta({ x }: { x: Sub }) {
         {x.started ? <Since since={x.started} /> : null}
       </span>
     );
-  const at = x.ended || x.thread?.updated || x.started;
+  const at = settledAt(x) || x.ended || x.thread?.updated || x.started;
   return (
     <span className="sr-m">
-      {STATE_WORDS[x.state]}
+      {stateWord(x)}
       {at ? ` · ${ago(at)}` : ""}
     </span>
   );
@@ -202,7 +202,7 @@ export function SubDock({ s }: { s: Thread }) {
 export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   // Short: what it's on while it runs, else how it is (its reply, if any, shows under it, or on its row).
-  const say = runs(x) ? subLine(x) : x.thread?.reply && x.state === "idle" ? "Replied" : x.state === "failed" && x.result ? `Failed · ${x.result}` : STATE_WORDS[x.state];
+  const say = runs(x) ? subLine(x) : x.thread?.reply && x.state === "idle" ? "Replied" : x.state === "failed" && x.result ? `Failed · ${x.result}` : stateWord(x);
   const body = (
     <>
       <span className="sub-mark-arr" aria-hidden="true">

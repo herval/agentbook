@@ -1,7 +1,7 @@
 // A thread's conversation on its page: its messages, what its agent said while it worked, its questions, each under
 // the message it goes with (askSpot), one still open answered right there, and the edits it made, each with its diff.
-// A poll asked in it is where it was asked. Then, at the end, a card for each subthread, whenever it started, the one that last had a message last; but a
-// subagent's that ended stays among the messages, where it ended (settledAt). What's a subthread's shows in its card,
+// A poll asked in it is where it was asked. Then, at the end, a card for each subthread, whenever it started, the one that last had a message last; but one
+// that's over stays among the messages, where a subagent ended or a thread of its own was archived (settledAt). What's a subthread's shows in its card,
 // not among the thread's own: a guest's words, what you said to it, and its questions; a side thread's messages, the first of them what you sent on the side (under which a line says how its
 // start goes, until it's a thread). Over it (on its page, in its actions' row), Thinking, Diffs and Raw output; collapsed to its last three messages unless
 // you ask for all of them.
@@ -160,7 +160,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const t = s as unknown as Thread;
   const workNotes = saidWhileWorking(s, { steps, turn });
   const edits = steps.filter(changedFiles);
-  // Its subthreads: a card each, with what's its in it, under the conversation, or where it ended in it (a subagent's).
+  // Its subthreads: a card each, with what's its in it, under the conversation, or where it ended or was archived in it.
   // What you sent on the side that isn't a thread yet has a line under it instead (SideMark).
   const subs = useSubs(t);
   const theirs = inCards(subs);
@@ -171,7 +171,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const asks = qs.filter((x) => !guests.has(x.post));
   // What you sent on the side whose subthread is still starting: its line is under it.
   const going = new Set(subs.filter((x) => x.kind === "side" && !x.thread && runs(x) && x.from).map((x) => x.from));
-  // Subagents that ended before the messages read so far show once those are ("Show earlier messages").
+  // Those over before the messages read so far show once those are ("Show earlier messages").
   const from = (detail.older && s.messages[0]?.at) || "";
   const ended = marked.filter((x) => settledAt(x) && settledAt(x) >= from);
   // Its agent's pictures in its replies (msg-pics.ts).
