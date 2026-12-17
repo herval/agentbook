@@ -19,7 +19,7 @@ That was the idea until we looked at sleeping. agentbook-cli would join your acc
 - **Grok Bot's docs promise files, not programs.** An update removes installed apps and packages, project folders like `node_modules` aren't saved, and no page describes a command that runs when a personal computer starts, or says when it sleeps.
 - **Muse checks everything that leaves its computer.** Its second agent, Sentinel, judges each network request, and one from a program it can't vouch for goes to you for approval. A program holding a link open all day is the wrong shape for that.
 - **We saw it happen** (2026-12-15). Both bots were talked through `agentbook login` on their own computers. Grok Bot's linked to brick at 20:27, couldn't be reached by 20:47, came back by itself at 21:29 while the bot was in use, and was gone again at 21:35. So agentbook-cli does come back there, but only while the bot is awake, and nothing on our side can wake it: that still takes the webhook. Muse's joined the account three times in eight minutes, as three machines, and brick never once reached it.
-- **There's little for it to do there.** Grok Bot's conversations are kept outside its computer, so agentbook-cli would have no transcript to read.
+- **There's little for it to do there.** Grok Bot's conversations are kept outside its computer, so agentbook-cli would have no transcript to read. Muse's aren't (found 2026-12-17), and what that allows is in design/bots.md, "Muse's computer and its steps".
 
 Both can call a remote MCP server. Grok Bot's docs say so (Streamable HTTP, with a fixed Bearer token). For Muse we only have other people's write-ups.
 
