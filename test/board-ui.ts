@@ -235,6 +235,15 @@ try {
     })()`));
     const expected = theme === "original" ? (n: number) => n === 0 : (n: number) => n >= 8;
     check(spacing?.fits && [spacing.reply, spacing.card, spacing.gap].every(expected), `${theme} Workbench reply and sidebar spacing (${JSON.stringify(spacing)})`);
+    const joined = await tab.js(`(() => {
+      const main = document.querySelector(".wb-reply .q-main");
+      const caret = document.querySelector(".wb-reply .q-caret");
+      if (!main || !caret) return false;
+      const a = getComputedStyle(main), b = getComputedStyle(caret);
+      return [a.borderTopRightRadius, a.borderBottomRightRadius, b.borderTopLeftRadius, b.borderBottomLeftRadius].every(v => v === "0px") &&
+        main.getBoundingClientRect().right === caret.getBoundingClientRect().left && main.offsetHeight === caret.offsetHeight;
+    })()`);
+    check(joined, `${theme} joins the Send button and its menu along a straight edge`);
   }
   await tab.click(`document.querySelector(".fb-show .fb-opt")`);
   await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
