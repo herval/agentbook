@@ -1,13 +1,14 @@
 // A screen's layout: the left column (the menu: LeftNav), the screen's middle, and its right column (`right`, "rail"),
 // as agentbook.css lays out .shell. Below 1180px the left column is the menu drawer instead (App draws it), and below
-// 860px the right column is a drawer behind ▥. A screen with no left column of its own (a thread, a profile) passes
+// 860px the right column is a drawer behind ▥, or isn't there at all (`wideRight`: what it has is elsewhere on a phone:
+// the Needs you sheet, the menu, the page itself). A screen with no left column of its own (a thread, a profile) passes
 // left={false}, and the menu drawer has it at any width.
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { MENU, setChrome, useMedia } from "../lib/chrome.ts";
 import { LeftNav } from "./LeftNav.tsx";
 
-export function Shell({ left = true, right = null, children, mainClass = "feed", className = "shell", style }: { left?: boolean; right?: ReactNode; children: ReactNode; mainClass?: string; className?: string; style?: React.CSSProperties }) {
+export function Shell({ left = true, right = null, wideRight = false, children, mainClass = "feed", className = "shell", style }: { left?: boolean; right?: ReactNode; wideRight?: boolean; children: ReactNode; mainClass?: string; className?: string; style?: React.CSSProperties }) {
   const menu = useMedia(MENU);
   const sided = left && !menu;
   useSided(sided);
@@ -15,7 +16,7 @@ export function Shell({ left = true, right = null, children, mainClass = "feed",
     <div className={className} style={style}>
       {left && <aside className="col-side">{sided && <LeftNav />}</aside>}
       <main className={mainClass}>{children}</main>
-      {right != null && <aside className="col-side rail">{right}</aside>}
+      {right != null && <aside className={`col-side rail${wideRight ? " rail--wide" : ""}`}>{right}</aside>}
     </div>
   );
 }

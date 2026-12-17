@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from "react
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { agentName, hiddenAgent, workspaces } from "../lib/agents.ts";
-import { setChrome, useChrome } from "../lib/chrome.ts";
+import { PHONE, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
 import { loadFeed } from "../lib/feed.ts";
 import { groupStyle, pageStyle, plural } from "../lib/format.ts";
 import { useDismiss, usePref } from "../lib/hooks.ts";
@@ -17,6 +17,7 @@ import { Avatar, ThingFace } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
+import { Sheet } from "./Sheet.tsx";
 import { ctxN, feedScope, feedSort, feedStatus, feedViewOf, HERE, hereAsk, hereFilterOf, hereScopeOf, hereSort, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
 import type { FeedSort, FeedView, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
 import { inScope, ticked } from "./tasks/tasks.ts";
@@ -102,15 +103,17 @@ function useBarState(name: ScopeName, feedProp?: FeedList | null) {
     if (H) narrowHere(route, sc);
     else narrowTo(name as "feed" | "tasks" | "worktrees", sc, addr(status), sortAddr(sort));
   };
-  const clearAll = () => {
+  // No status, and only `left` of the scope.
+  const clearTo = (left: Scope) => {
     if (name === "feed") {
       keep(first);
-      keepScope(NO_SCOPE);
+      keepScope(left);
     }
-    if (H) narrowHere(route, { ...NO_SCOPE }, first);
-    else narrowTo(name as "feed" | "tasks" | "worktrees", { ...NO_SCOPE }, null, sortAddr(sort));
+    if (H) narrowHere(route, left, first);
+    else narrowTo(name as "feed" | "tasks" | "worktrees", left, null, sortAddr(sort));
   };
-  return { route, F, scope, here, status, sort, lens, first, statusSet, setStatus, setSort, keepScope, narrow, clearAll, H };
+  const clearAll = () => clearTo({ ...NO_SCOPE });
+  return { route, F, scope, here, status, sort, lens, first, statusSet, setStatus, setSort, keepScope, narrow, clearAll, clearTo, H };
 }
 type BarState = ReturnType<typeof useBarState>;
 
@@ -143,26 +146,23 @@ export function NoMatch() {
   );
 }
 
-// `title`: the Feed's page menu as its list's title, "Feed" or the page's or group's name.
-// `wordless`: with nothing picked, just its icon (the Feed's page menu in the top bar, where "Feed" says nothing).
-function FbButton({ name, k, b, agents, pages, groups, title, wordless }: { name: ScopeName; k: "status" | "agent" | "workspace" | "page"; b: BarState; agents: AgentRow[]; pages: PageRow[]; groups: GroupRow[]; title?: boolean; wordless?: boolean }) {
-  const m = FB[k];
-  const open = useBar((s) => s.open === k);
-  const close = useCallback(() => setBar({ open: null }), []);
-  const ref = useDismiss<HTMLDivElement>(open, close);
+type MenuKey = keyof typeof FB;
+interface Things {
+  agents: AgentRow[];
+  pages: PageRow[];
+  groups: GroupRow[];
+}
+// What one of the menus has picked: whether anything is, its names, how they show on a button (null with none), and
+// what takes them out.
+function pickedIn(k: MenuKey, b: BarState, { agents, pages, groups }: Things) {
   const { scope, lens, F, status } = b;
   const list = k === "agent" || k === "workspace" ? listOf(k, agents) : [];
   const set = k === "status" ? b.statusSet : scope[k].length > 0 || (k === "page" && scope.group.length > 0);
   const pageOf = (id: string) => pages.find((p) => p.id === id);
   const groupOf = (id: string) => groups.find((g) => g.id === id);
-  const names = k === "status" ? "" : k === "page" ? [...scope.page.map((id) => pageOf(id)?.title), ...scope.group.map((id) => groupOf(id)?.name)].filter(Boolean).join(", ") : scope[k].map((id) => list.find((x) => x.id === id)).filter(Boolean).map((x) => x.name).join(", ");
-  const none = (
-    <>
-      {title ? null : <Icon name={m.icon} />}
-      {wordless ? null : <span>{m.label}</span>}
-    </>
-  );
-  let face: ReactNode = none;
+  const st = k === "status" && b.statusSet ? lens.states().find(([x]) => x === status) : undefined;
+  const names = k === "status" ? st?.[1] || "" : k === "page" ? [...scope.page.map((id) => pageOf(id)?.title), ...scope.group.map((id) => groupOf(id)?.name)].filter(Boolean).join(", ") : scope[k].map((id) => list.find((x) => x.id === id)).filter(Boolean).map((x) => x.name).join(", ");
+  let face: ReactNode = null;
   if (k === "page") {
     const ps = scope.page.map(pageOf).filter(Boolean);
     const gs = scope.group.map(groupOf).filter(Boolean);
@@ -186,8 +186,7 @@ function FbButton({ name, k, b, agents, pages, groups, title, wordless }: { name
         </>
       );
   } else if (k === "status") {
-    const st = lens.states().find(([x]) => x === status);
-    if (b.statusSet && st)
+    if (st)
       face = (
         <>
           <Mark f={st[0]} />
@@ -209,17 +208,34 @@ function FbButton({ name, k, b, agents, pages, groups, title, wordless }: { name
       );
   }
   const clear = () => (k === "status" ? b.setStatus(b.first) : b.narrow({ ...scope, [k]: [], ...(k === "page" ? { group: [] } : {}) }));
+  return { set, names, face, list, clear };
+}
+
+// `title`: the Feed's page menu as its list's title, "Feed" or the page's or group's name.
+// `wordless`: with nothing picked, just its icon (the Feed's page menu in the top bar, where "Feed" says nothing).
+function FbButton({ name, k, b, title, wordless, ...things }: Things & { name: ScopeName; k: MenuKey; b: BarState; title?: boolean; wordless?: boolean }) {
+  const m = FB[k];
+  const open = useBar((s) => s.open === k);
+  const close = useCallback(() => setBar({ open: null }), []);
+  const ref = useDismiss<HTMLDivElement>(open, close);
+  const { set, names, face, list, clear } = pickedIn(k, b, things);
+  const none = (
+    <>
+      {title ? null : <Icon name={m.icon} />}
+      {wordless ? null : <span>{m.label}</span>}
+    </>
+  );
   return (
     <div className={`fb-f${set ? " is-set" : ""}${title ? " fb-title" : ""}`} ref={ref}>
-      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={wordless && !set ? m.label : undefined} title={set && names ? `${k === "page" ? "Just" : `${m.label}:`} ${names}` : m.tip} onClick={() => flushSync(() => setBar({ open: open ? null : k, find: "" }))}>
-        {face}
+      <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={wordless && !set ? m.label : undefined} title={set && names && k !== "status" ? `${k === "page" ? "Just" : `${m.label}:`} ${names}` : m.tip} onClick={() => flushSync(() => setBar({ open: open ? null : k, find: "" }))}>
+        {face || none}
       </button>
       {set && (
         <button className="fb-x" type="button" aria-label={m.any} title={m.any} onClick={clear}>
           <Icon name="x" />
         </button>
       )}
-      {open && <FbMenuBox name={name} k={k} b={b} list={list} pages={pages} groups={groups} clear={clear} />}
+      {open && <FbMenuBox name={name} k={k} b={b} list={list} pages={things.pages} groups={things.groups} clear={clear} />}
     </div>
   );
 }
@@ -227,8 +243,9 @@ function FbButton({ name, k, b, agents, pages, groups, title, wordless }: { name
 // A menu: its rows, each with how many it would show; a long list gets a box to find one in, and Enter there shows
 // just the first it finds. A status closes its menu once picked, and so does an agent's, a workspace's or a page's
 // name: it shows just that one (or all again, if it was the only one). Its box, or ⌘-clicking it, adds it to the
-// ones picked or takes it out, and keeps the menu open.
-function FbMenuBox({ name, k, b, list, pages, groups, clear }: { name: ScopeName; k: "status" | "agent" | "workspace" | "page"; b: BarState; list: Listed[]; pages: PageRow[]; groups: GroupRow[]; clear: () => void }) {
+// ones picked or takes it out, and keeps the menu open. `sheet`: in the phone's sheet (FilterSheet), where its find box
+// waits for a tap: the keyboard would cover what it lists.
+function FbMenuBox({ name, k, b, list, pages, groups, clear, sheet = false }: { name: ScopeName; k: MenuKey; b: BarState; list: Listed[]; pages: PageRow[]; groups: GroupRow[]; clear: () => void; sheet?: boolean }) {
   const m = FB[k];
   const find = useBar((s) => s.find);
   const { scope, lens, F, status } = b;
@@ -236,7 +253,7 @@ function FbMenuBox({ name, k, b, list, pages, groups, clear }: { name: ScopeName
   // Its find box takes the focus as it opens, without moving the page: opened within the tap (flushSync in FbButton),
   // so on a phone the keyboard comes up with it.
   const findRef = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => findRef.current?.focus({ preventScroll: true }), []);
+  useLayoutEffect(() => void (sheet || findRef.current?.focus({ preventScroll: true })), []);
   const words = find.trim().toLowerCase();
   const fits = (text: string) => !words || text.toLowerCase().includes(words);
   const what = k === "page" ? "a page or a group" : `${k === "agent" ? "an" : "a"} ${m.label.toLowerCase()}`;
@@ -398,11 +415,35 @@ const FEED_SORTS_MENU: [FeedSort, string, string, "needs" | IconName][] = [
   ["needs", "Needs you first", "Needs you", "needs"],
   ["oldest", "Oldest first", "Oldest", "history"],
 ];
+const sortOf = (sort: FeedSort) => FEED_SORTS_MENU.find(([k]) => k === sort) || FEED_SORTS_MENU[0];
+const SortRows = ({ sort, onPick, close }: { sort: FeedSort; onPick: (s: FeedSort) => void; close: () => void }) => (
+  <div className="fb-menu" role="menu" aria-label="Sort by">
+    <div className="fb-list">
+      {FEED_SORTS_MENU.map(([k, l, , mark]) => (
+        <button
+          key={k}
+          className={`fb-row fb-row--one${sort === k ? " is-on" : ""}`}
+          type="button"
+          role="menuitemradio"
+          aria-checked={sort === k}
+          onClick={() => {
+            onPick(k);
+            close();
+          }}
+        >
+          <span className="fb-mark">{mark === "needs" ? <i className="fb-dot fb-dot--needs" /> : <Icon name={mark} />}</span>
+          <span className="fb-nm">{l}</span>
+          <span className="fb-on">{sort === k && <Icon name="check" />}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+);
 function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) => void }) {
   const open = useBar((s) => s.open === "sort");
   const close = useCallback(() => setBar({ open: null }), []);
   const ref = useDismiss<HTMLDivElement>(open, close);
-  const [, label, short] = FEED_SORTS_MENU.find(([k]) => k === sort) || FEED_SORTS_MENU[0];
+  const [, label, short] = sortOf(sort);
   const set = sort !== "started";
   return (
     <div className={`fb-f fb-sort${set ? " is-set" : ""}`} ref={ref}>
@@ -410,29 +451,7 @@ function FeedSortMenu({ sort, onPick }: { sort: FeedSort; onPick: (s: FeedSort) 
         <Icon name="sort" />
         <span className={set ? "fb-v" : undefined}>{short}</span>
       </button>
-      {open && (
-        <div className="fb-menu" role="menu" aria-label="Sort by">
-          <div className="fb-list">
-            {FEED_SORTS_MENU.map(([k, l, , mark]) => (
-              <button
-                key={k}
-                className={`fb-row fb-row--one${sort === k ? " is-on" : ""}`}
-                type="button"
-                role="menuitemradio"
-                aria-checked={sort === k}
-                onClick={() => {
-                  onPick(k);
-                  close();
-                }}
-              >
-                <span className="fb-mark">{mark === "needs" ? <i className="fb-dot fb-dot--needs" /> : <Icon name={mark} />}</span>
-                <span className="fb-nm">{l}</span>
-                <span className="fb-on">{sort === k && <Icon name="check" />}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      {open && <SortRows sort={sort} onPick={onPick} close={close} />}
     </div>
   );
 }
@@ -450,14 +469,17 @@ const FEED_VIEWS: [FeedView, IconName, string][] = [
   ["chat", "comment", "Chat"],
 ];
 const FEED_ONLY: FeedView[] = ["board", "inbox", "workbench", "chat"];
-function FeedViewMenu({ F, inbox, status, setStatus }: { F: FeedList | null; inbox: boolean; status: string; setStatus: (f: string) => void }) {
+interface ViewsOf {
+  F: FeedList | null;
+  inbox: boolean;
+  status: string;
+  setStatus: (f: string) => void;
+}
+const viewOf = (kept: string, inbox: boolean, status: string) => FEED_VIEWS.find(([k]) => k === feedViewOf(kept, inbox, status)) || FEED_VIEWS[0];
+function ViewRows({ F, inbox, status, setStatus, close }: ViewsOf & { close: () => void }) {
   const [kept, setView] = usePref("feedView", "cards");
-  const on = feedViewOf(kept, inbox, status);
-  const open = useBar((s) => s.open === "view");
-  const close = useCallback(() => setBar({ open: null }), []);
-  const ref = useDismiss<HTMLDivElement>(open, close);
+  const [on] = viewOf(kept, inbox, status);
   const counts = useUnreadCounts();
-  const [, ico, label] = FEED_VIEWS.find(([k]) => k === on) || FEED_VIEWS[0];
   const pick = (k: FeedView) => {
     // The thread another view has open would come up over the board.
     const r = getApp().route;
@@ -469,39 +491,121 @@ function FeedViewMenu({ F, inbox, status, setStatus }: { F: FeedList | null; inb
     if (k !== "cards" && k !== "inbox" && F?.ask && F.next && F.list.length < 100) loadFeed(F.ask, { more: true, n: 100 - F.list.length });
   };
   return (
+    <div className="fb-menu" role="menu" aria-label="Show as">
+      <div className="fb-list">
+        {FEED_VIEWS.filter(([k]) => inbox || !FEED_ONLY.includes(k)).map(([k, i, l]) => (
+          <button key={k} className={`fb-row fb-row--one${on === k ? " is-on" : ""}`} type="button" role="menuitemradio" aria-checked={on === k} onClick={() => pick(k)}>
+            <span className="fb-mark">
+              <Icon name={i} />
+            </span>
+            <span className="fb-nm">{l}</span>
+            {k === "inbox" && counts.total > 0 && <span className="fb-n">{counts.total}</span>}
+            <span className="fb-on">{on === k && <Icon name="check" />}</span>
+          </button>
+        ))}
+      </div>
+      {inbox && counts.updates > 0 && (
+        <div className="fb-foot">
+          <button
+            type="button"
+            title="Mark unread updates read (keeps Needs you)"
+            onClick={() => {
+              void markAllRead();
+              close();
+            }}
+          >
+            Mark all read
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+function FeedViewMenu(v: ViewsOf) {
+  const [kept] = usePref("feedView", "cards");
+  const open = useBar((s) => s.open === "view");
+  const close = useCallback(() => setBar({ open: null }), []);
+  const ref = useDismiss<HTMLDivElement>(open, close);
+  const [, ico, label] = viewOf(kept, v.inbox, v.status);
+  return (
     <div className="fb-f fb-show" ref={ref}>
       <button className="fb-opt" type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Show as ${label}`} title={`${label}: show the feed as cards, compact rows, a board, inbox, pictures, a workbench or a chat`} onClick={() => setBar({ open: open ? null : "view", find: "" })}>
         <Icon name={ico} />
       </button>
-      {open && (
-        <div className="fb-menu" role="menu" aria-label="Show as">
-          <div className="fb-list">
-            {FEED_VIEWS.filter(([k]) => inbox || !FEED_ONLY.includes(k)).map(([k, i, l]) => (
-              <button key={k} className={`fb-row fb-row--one${on === k ? " is-on" : ""}`} type="button" role="menuitemradio" aria-checked={on === k} onClick={() => pick(k)}>
-                <span className="fb-mark">
-                  <Icon name={i} />
-                </span>
-                <span className="fb-nm">{l}</span>
-                {k === "inbox" && counts.total > 0 && <span className="fb-n">{counts.total}</span>}
-                <span className="fb-on">{on === k && <Icon name="check" />}</span>
-              </button>
-            ))}
-          </div>
-          {inbox && counts.updates > 0 && (
-            <div className="fb-foot">
-              <button
-                type="button"
-                title="Mark unread updates read (keeps Needs you)"
-                onClick={() => {
-                  void markAllRead();
-                  close();
-                }}
-              >
-                Mark all read
-              </button>
+      {open && <ViewRows {...v} close={close} />}
+    </div>
+  );
+}
+
+// On a phone every menu of the bar but its title's is behind one button, Filter, which says what's picked: the one
+// thing, or how many. It opens a sheet (Sheet.tsx) with a row for each menu and what that has picked, and a row opens
+// its menu in the sheet, with Back. A pick closes the sheet, as it closes a menu.
+const SHEET = "filter";
+function FilterButton({ name, keys, b, sorts, inbox, ...things }: Things & { name: ScopeName; keys: MenuKey[]; b: BarState; sorts: boolean; inbox: boolean }) {
+  const at = useBar((s) => (s.open === SHEET ? "" : s.open?.startsWith(`${SHEET}:`) ? s.open.slice(SHEET.length + 1) : null));
+  const [kept] = usePref("feedView", "cards");
+  const close = useCallback(() => setBar({ open: null, find: "" }), []);
+  const to = (k: string) => setBar({ open: k ? `${SHEET}:${k}` : SHEET, find: "" });
+  const rows = keys.map((k) => ({ k, ...pickedIn(k, b, things) }));
+  const picked = rows.filter((r) => r.set);
+  const face = picked.length === 1 ? picked[0].face : null;
+  // The page or group the list's title names stays.
+  const clear = () => (picked.length === 1 ? picked[0].clear() : b.clearTo(keys.includes("page") ? { ...NO_SCOPE } : { ...NO_SCOPE, page: b.scope.page, group: b.scope.group }));
+  const [, viewIcon, viewLabel] = viewOf(kept, inbox, b.status);
+  const row = (k: string, icon: IconName, label: string, value: string, set: boolean) => (
+    <button key={k} className={`fs-row${set ? " is-set" : ""}`} type="button" data-fs={k} onClick={() => to(k)}>
+      <Icon name={icon} />
+      <b>{label}</b>
+      <span>{value}</span>
+      <Icon name="next" />
+    </button>
+  );
+  const open = rows.find((r) => r.k === at);
+  const title = open ? FB[open.k].label : at === "sort" ? "Sort" : "Show as";
+  return (
+    <div className={`fb-f fb-filter${picked.length ? " is-set" : ""}`}>
+      <button className="fb-opt" type="button" aria-haspopup="dialog" aria-expanded={at != null} aria-label={picked.length ? `Filter: ${picked.map((r) => r.names).join(", ")}` : undefined} onClick={() => to("")}>
+        {face || (
+          <>
+            <Icon name="filter" />
+            <span className="fb-v">{picked.length ? plural(picked.length, "filter") : "Filter"}</span>
+          </>
+        )}
+      </button>
+      {picked.length ? (
+        <button className="fb-x" type="button" aria-label="Clear" title="Clear" onClick={clear}>
+          <Icon name="x" />
+        </button>
+      ) : null}
+      {at != null && (
+        <Sheet
+          label={at ? title : "Filter"}
+          onClose={close}
+          head={
+            at ? (
+              <div className="fs-head">
+                <button className="icon-btn" type="button" aria-label="Back" title="Back" onClick={() => to("")}>
+                  <Icon name="back" />
+                </button>
+                <b>{title}</b>
+              </div>
+            ) : null
+          }
+        >
+          {open ? (
+            <FbMenuBox name={name} k={open.k} b={b} list={open.list} pages={things.pages} groups={things.groups} clear={open.clear} sheet />
+          ) : at === "sort" ? (
+            <SortRows sort={b.sort} onPick={b.setSort} close={close} />
+          ) : at === "view" ? (
+            <ViewRows F={b.F} inbox={inbox} status={b.status} setStatus={b.setStatus} close={close} />
+          ) : (
+            <div className="fs-list">
+              {rows.map((r) => row(r.k, FB[r.k].icon, r.k === "page" ? "Page or group" : FB[r.k].label, r.names || "Any", r.set))}
+              {sorts && row("sort", "sort", "Sort", sortOf(b.sort)[1], b.sort !== "started")}
+              {sorts && row("view", viewIcon, "Show as", viewLabel, false)}
             </div>
           )}
-        </div>
+        </Sheet>
       )}
     </div>
   );
@@ -558,12 +662,13 @@ export function FeedViewOnly({ feed }: { feed: FeedList | null }) {
 // workspace's or a group's page: its menus (HERE). `acts`: Tasks' Connectors and List / Board, Worktrees' List /
 // Timeline, a group's Add a thread, the Workbench's Group by. `bare`: on the page's background, above a list of cards, rather than inside the one
 // card that is the list. `sticky`: stays under the top bar as the list scrolls. `after`: what hangs under it (the
-// Feed's "N new"). `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store). `untitled`: the
+// Feed's "N new"). On a phone, the menus but the title's are one button, Filter. `feed`: the list it narrows, where it isn't the page's (q/feed's, in the store). `untitled`: the
 // Feed's bar with no title, its page menu a ⌂ before the others (the Workbench's, in the top bar).
 export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky, after, empty, untitled }: { name: ScopeName; acts?: ReactNode; feed?: FeedList | null; title?: string; h1?: boolean; bare?: boolean; sticky?: boolean; after?: ReactNode; empty?: boolean; untitled?: boolean }) {
   const b = useBarState(name, feed);
   const data = useApp((s) => s.data);
   const q = useChrome((c) => c.q);
+  const phone = useMedia(PHONE);
   const { scope, route } = b;
   useScopeSync(name, b);
   const agents = data?.agents || [];
@@ -574,7 +679,7 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
   const hideFilters = !!empty && !set;
   const feedHead = name === "feed";
   const titled = feedHead && !untitled;
-  const keys = hideFilters ? [] : ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as ("status" | "agent" | "workspace" | "page")[]).filter((k) => !(titled && k === "page"));
+  const keys = hideFilters ? [] : ((H ? HERE[name] : ["page", "agent", "workspace", "status"]) as MenuKey[]).filter((k) => !(titled && k === "page"));
   // A page's threads say just the number, beside "Threads"; Tasks and Worktrees say what kind.
   // People's: everything it shows, of every kind.
   const count = feedHead || hideFilters ? "" : H ? (b.F && b.F.ask === hereAsk(name, route.id, b.here, b.status, q, b.sort) ? String(name === "people" ? b.F.counts.states[b.status] || 0 : b.F.counts.threads) : "") : fbCount(name, b.lens, scope, b.status);
@@ -585,16 +690,22 @@ export function ScopeBar({ name, acts, feed, title = "Threads", h1, bare, sticky
         {titled ? <FbButton name={name} k="page" b={b} agents={agents} pages={pages} groups={groups} title /> : untitled ? null : <H1 className="lh-h">{title}</H1>}
         {count ? <span className={`lh-count${H ? " lh-count--n" : ""}`}>{count}</span> : null}
       </div>
-      {keys.map((k) => (
-        <FbButton key={k} name={name} k={k} b={b} agents={agents} pages={pages} groups={groups} wordless={untitled && k === "page"} />
-      ))}
-      {set > 1 && (
-        <button className="fb-clear" type="button" onClick={b.clearAll}>
-          Clear all
-        </button>
+      {phone ? (
+        (keys.length > 0 || feedHead || H) && <FilterButton name={name} keys={keys} b={b} agents={agents} pages={pages} groups={groups} sorts={feedHead || H} inbox={feedHead} />
+      ) : (
+        <>
+          {keys.map((k) => (
+            <FbButton key={k} name={name} k={k} b={b} agents={agents} pages={pages} groups={groups} wordless={untitled && k === "page"} />
+          ))}
+          {set > 1 && (
+            <button className="fb-clear" type="button" onClick={b.clearAll}>
+              Clear all
+            </button>
+          )}
+        </>
       )}
       {acts}
-      {feedHead || H ? (
+      {!phone && (feedHead || H) ? (
         <>
           <FeedSortMenu sort={b.sort} onPick={b.setSort} />
           <FeedViewMenu F={b.F} inbox={feedHead} status={b.status} setStatus={b.setStatus} />

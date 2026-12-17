@@ -124,7 +124,7 @@ export function People() {
   const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard).data?.contacts ?? null;
   const following = contacts?.filter((c) => c.following).length ?? 0;
   return (
-    <Shell className="shell feed-shell people-shell" right={<Following contacts={contacts} me={me} />}>
+    <Shell className="shell feed-shell people-shell" right={<Following contacts={contacts} me={me} />} wideRight>
       <div className="page-head people-head">
         <h1 className="page-h">People</h1>
         {contacts ? <span className="page-sub">{following === 1 ? "What the person you follow shares with you" : following ? `What the ${following} people you follow share with you` : "What people you follow share with you"}</span> : null}

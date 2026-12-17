@@ -30,6 +30,8 @@ export interface Chrome {
   // What the search box says: the feed and the lists narrow to it.
   q: string;
   bellOpen: boolean;
+  // What needs you, as a phone's sheet (NeedsSheet.tsx).
+  needsOpen: boolean;
   gotoOpen: boolean;
   themesOpen: boolean;
   gotoInitial: string;
@@ -41,7 +43,7 @@ export interface Chrome {
   full: boolean;
   fullEnd: HTMLElement | null;
 }
-export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, gotoOpen: false, themesOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
+export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, needsOpen: false, gotoOpen: false, themesOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
 export const setChrome = (c: Partial<Chrome>) => useChrome.setState(c);
 export const openDrawer = (side: "left" | "right") => setChrome({ drawer: useChrome.getState().drawer === side ? null : side });
 export const closeDrawer = () => setChrome({ drawer: null });

@@ -21,6 +21,7 @@ import type { AgentRow, PageData, Route, Scope, Thread } from "../lib/types.ts";
 import { Avatar, ThingFace } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
+import { waitingRoutines } from "./bar/bell.ts";
 import { cleanScope, hasScope } from "./bar/scope.ts";
 import { InstallSidebarLink } from "./InstallApp.tsx";
 import { GrIco, PgIco } from "./tasks/Chips.tsx";
@@ -30,8 +31,10 @@ import { GrIco, PgIco } from "./tasks/Chips.tsx";
 // and `notes` for the ones being worked on, and `place-open:<id>` for a place's threads, which start folded, so theirs
 // says which you've opened).
 type Folded = Record<string, boolean>;
-const useFolded = (): [Folded, (key: string) => void] => {
-  const [folded, setFolded] = usePref<Folded>("sideFolded", {});
+// A phone's menu keeps its own, and starts with every list folded, so the whole menu fits on the screen.
+const PHONE_FOLDED: Folded = { groups: true, artifacts: true, machines: true, agents: true };
+const useFolded = (phone: boolean): [Folded, (key: string) => void] => {
+  const [folded, setFolded] = usePref<Folded>(phone ? "phoneFolded" : "sideFolded", phone ? PHONE_FOLDED : {});
   return [folded, (key) => setFolded({ ...folded, [key]: !folded[key] })];
 };
 // The sidebar's agents as switches, to pick which to show. It stays as you go from page to page.
@@ -112,11 +115,13 @@ const NAV_TABS: { key: string; href: string; ico: IconName; label: string; place
 // tabs on your profile; Tasks and WIP, cards on top of the feed's right column; People, Groups and Artifacts, rows between
 // Feed and Machines (NAV_TABS), the last two folding the ones your agents are working on (usePlacesNav). Machines has a "!" while this page's machine isn't syncing your others (the relay doesn't answer
 // it, or a link stopped trying).
-export function LeftNav() {
+// `phone`: in a phone's menu, which also has Tasks and Routines: the feed's right column and the number on your picture
+// have them on a wider screen.
+export function LeftNav({ phone = false }: { phone?: boolean }) {
   const route = useRoute();
   const me = useApp((s) => s.me?.username || "");
   const data = useApp((s) => s.data);
-  const [folded, fold] = useFolded();
+  const [folded, fold] = useFolded(phone);
   const [feedFilter] = usePref("feedFilter", "all");
   const [feedSort] = usePref("feedSort", "started");
   const [feedScopePref] = usePref<Scope>("feedScope", NO_SCOPE);
@@ -127,6 +132,7 @@ export function LeftNav() {
   const agents = useAgentsNav(folded, fold);
   const places = usePlacesNav(folded, fold);
   const r = route.name;
+  const waits = waitingRoutines(data).length;
   const trouble = me ? data?.mesh_trouble : null;
   const feedBadge = counts.total ? (
     <span
@@ -144,12 +150,25 @@ export function LeftNav() {
   return (
     <ul className="nav nav--top">
       <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" n={feedBadge} on={r === "feed"} folded={folded} onFold={fold} />
+      {phone && <NavRow k="tasks" href={scopeHref("tasks")} ico="tasks" label="Tasks" on={["tasks", "task"].includes(r)} folded={folded} onFold={fold} />}
       {NAV_TABS.map((t) => {
         const sub = t.place ? places[t.place] : undefined;
         return <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me) && !sub?.holds} fold={sub ? t.key : ""} sub={sub} folded={folded} onFold={fold} />;
       })}
       <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={trouble ? `Not syncing: ${trouble}` : "Your machines, each with its threads that are running or need you"} n={trouble ? <span className="nav-unread-pill nav-unread-pill--sun">!</span> : null} on={r === "machine" || (r === "person" && route.tab === "machines" && route.id === me)} fold="machines" sub={machines} folded={folded} onFold={fold} />
       <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={(r === "person" && route.tab === "agents" && route.id === me) || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />
+      {phone && me && (
+        <NavRow
+          k="routines"
+          href={personHref(me, "routines")}
+          ico="repeat"
+          label="Routines"
+          n={waits ? <span className="nav-unread-pill nav-unread-pill--sun" title={`${plural(waits, "routine")} waiting for your OK`}>{waits}</span> : null}
+          on={(r === "person" && route.tab === "routines" && route.id === me) || r === "myroutine"}
+          folded={folded}
+          onFold={fold}
+        />
+      )}
       <InstallSidebarLink />
     </ul>
   );

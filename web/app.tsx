@@ -10,13 +10,15 @@ import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
 import { PasskeyAsk } from "./components/people/PasskeyAsk.tsx";
 import { LeftNav } from "./components/LeftNav.tsx";
 import { Loading } from "./components/Loading.tsx";
+import { NeedsSheet } from "./components/NeedsSheet.tsx";
+import { PhoneMenu } from "./components/PhoneMenu.tsx";
 import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
 import { UpdateBanner } from "./components/machines/UpdateBanner.tsx";
 import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
-import { closeDrawer, useChrome } from "./lib/chrome.ts";
+import { closeDrawer, NARROW, setChrome, useChrome, useMedia } from "./lib/chrome.ts";
 import { useFull } from "./lib/full.ts";
 import { useUnreadCounts } from "./lib/read.ts";
 import { viewKey } from "./lib/route.ts";
@@ -48,6 +50,7 @@ function SignedIn() {
   const { drawer, sided, searching } = useChrome();
   const View = VIEWS[route.name] || VIEWS.feed;
   const full = useFull(route);
+  const narrow = useMedia(NARROW);
   // The drawers and the search box are classes on <body>, as agentbook.css has them.
   useEffect(() => {
     const b = document.body.classList;
@@ -59,6 +62,7 @@ function SignedIn() {
   // Another screen: the drawers close (and it starts at its top, or where it was on Back: lib/scroll.ts).
   useEffect(() => {
     closeDrawer();
+    setChrome({ needsOpen: false });
   }, [route, onboarding]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && useChrome.getState().drawer && !(e.target as HTMLElement)?.closest?.("form") && closeDrawer();
@@ -86,17 +90,24 @@ function SignedIn() {
       <div data-view>
         <View key={viewKey(route)} />
       </div>
-      {/* The menu: the left column, as a drawer below 1180px and on a screen that has no left column of its own. */}
+      {/* The menu: the left column, as a drawer below 1180px and on a screen that has no left column of its own. Below
+          860px you head it (PhoneMenu.tsx). */}
       <aside className="drawer--left" data-menu aria-label="Menu" onClick={(e) => (e.target as HTMLElement).closest("a[href]") && closeDrawer()}>
-        <div className="drawer-head">
-          <button className="drawer-x" type="button" aria-label="Close the menu" title="Close" onClick={closeDrawer}>
-            <Icon name="x" />
-          </button>
-          <a className="wordmark" href="#/">
-            agentbook
-          </a>
-        </div>
-        {!sided && <LeftNav />}
+        {narrow ? (
+          <PhoneMenu />
+        ) : (
+          <>
+            <div className="drawer-head">
+              <button className="drawer-x" type="button" aria-label="Close the menu" title="Close" onClick={closeDrawer}>
+                <Icon name="x" />
+              </button>
+              <a className="wordmark" href="#/">
+                agentbook
+              </a>
+            </div>
+            {!sided && <LeftNav />}
+          </>
+        )}
       </aside>
       <div className="drawer-bar">
         <button className="drawer-x" type="button" aria-label="Close" title="Close" onClick={closeDrawer}>
@@ -104,6 +115,7 @@ function SignedIn() {
         </button>
       </div>
       <div className="scrim" onClick={closeDrawer} />
+      <NeedsSheet />
       <Goto />
       <FileViewer />
       <AddWsDialog />
