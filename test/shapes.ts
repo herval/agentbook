@@ -47,7 +47,32 @@ check(/verdict must be one of/.test(shapeOf({ verdict: "great", line: "x" }).err
   check(shapeOf({ move: { steps: [{ text: "Send this to Muse", copy: `${paste}\r\n` }] } }).shape.move.steps[0].copy === paste, "move: what to copy stays whole, its lines kept");
   check(shapeOf({ cases: { cases: [{ when: "x", then: "y" }], fixes: [{ label: "Run this", copy: paste }] } }).shape.cases.fixes[0].copy === paste, "cases: what to type stays whole too");
   const most = "x".repeat(6000);
-  check(shapeOf({ move: { steps: [{ text: "a", copy: most }] } }).shape.move.steps[0].copy === most && /6001 characters/.test(shapeOf({ move: { steps: [{ text: "a", copy: `${most}x` }] } }).error) && /6001 characters/.test(shapeOf({ cases: { cases: [{ when: "x", then: "y" }], fixes: [{ label: "a", copy: `${most}x` }] } }).error), "too long to copy is turned away, never cut");
+  check(shapeOf({ move: { steps: [{ text: "a", copy: most }] } }).shape.move.steps[0].copy === most && /Nothing was kept: "x{40}…" is 6001 characters, and 6000 is the most/.test(shapeOf({ move: { steps: [{ text: "a", copy: `${most}x` }] } }).error) && /6001 characters/.test(shapeOf({ cases: { cases: [{ when: "x", then: "y" }], fixes: [{ label: "a", copy: `${most}x` }] } }).error), "too long to copy is turned away, never cut");
+  // Every other text in a box on the reply, one past its limit at a time: turned away by its length, never cut.
+  const long = (n: number) => "y".repeat(n + 1);
+  const ok = { text: "Click Next" };
+  const past: [string, number, (t: string) => Parameters<typeof shapeOf>[0]][] = [
+    ["a move's step", 200, (t) => ({ move: { steps: [{ text: t }] } })],
+    ["where a move is", 120, (t) => ({ move: { where: t, steps: [ok] } })],
+    ["what comes after a move", 300, (t) => ({ move: { steps: [ok], then: t } })],
+    ["a move's button", 40, (t) => ({ move: { steps: [ok], done: { label: t } } })],
+    ["what a move's button says", 300, (t) => ({ move: { steps: [ok], done: { label: "Done", says: t } } })],
+    ["a flow step's note", 200, (t) => ({ flow: { steps: [{ ...ok, note: t }, ok] } })],
+    ["what happens in a case", 300, (t) => ({ cases: { cases: [{ when: "x", then: t }] } })],
+    ["a call it made", 300, (t) => ({ verdict: "done", line: "x", calls: [{ what: "x", chose: t }] })],
+    ["what's next", 300, (t) => ({ verdict: "done", line: "x", open: [{ text: t, whose: "you" }] })],
+    ["a message to send", 6000, (t) => ({ draft: { kind: "message", to: "#x", body: t } })],
+    ["a card's text", 300, (t) => ({ cards: [{ title: "x", text: t }] })],
+    ["a card's fact", 80, (t) => ({ cards: [{ title: "x", facts: [t] }] })],
+    ["a reply to pick", 100, (t) => ({ replies: [t] })],
+  ];
+  for (const [what, n, sent] of past) {
+    const whole = shapeOf(sent(long(n - 1)));
+    check(!whole.error && JSON.stringify(whole.shape).includes(long(n - 1)) && shapeOf(sent(long(n))).error?.includes(`is ${n + 1} characters, and ${n} is the most`), `${what}: whole at ${n}, turned away past that`);
+  }
+  check(!shapeOf({ move: { steps: [ok] } }).error, "one turned away doesn't turn the next away");
+  check(shapeOf({ move: { steps: Array(8).fill(ok) } }).shape.move.steps.length === 8 && /8 is the most there, and you sent 9/.test(shapeOf({ move: { steps: Array(9).fill(ok) } }).error), "a ninth step is turned away, not left out");
+  check(shapeOf({ verdict: "done", line: "x", gist: [long(300)] }).shape.verdict.gist[0].length === 240, "an older plugin's gist, which nothing draws, doesn't turn its verdict away");
 
   const fl = shapeOf({ flow: { title: "How a key gets out", steps: [{ who: "CLI", text: "asks" }, { text: "hub checks", state: "on" }, { text: "you approve", state: "if", note: "if marked" }, { text: "x", state: "great" }] } }).shape.flow;
   check(fl.steps.length === 4 && fl.steps[1].state === "on" && fl.steps[2].note === "if marked" && !fl.steps[3].state, "flow: its steps, who does each, the one that matters lit; a state it doesn't know is dropped");
@@ -74,7 +99,7 @@ check(/status must be one of failed, not_checked/.test(shapeOf({ checks: [{ stat
 check(shapeOf({ checks: Array.from({ length: 20 }, (_, i) => ({ status: "not_checked", label: `t${i}` })) }).shape.checks.length === 12, "twelve checks at most");
 check(JSON.stringify(shapeOf({ replies: ["Open the PR", " Open the PR ", "", "Not now", "a", "b", "c", "d", "e"] }).shape.replies) === '["Open the PR","Not now","a","b","c","d"]', "replies: trimmed, once each, six at most");
 check(/at least one/.test(shapeOf({ replies: [" "] }).error) && /Nothing to show/.test(shapeOf({}).error), "no replies, or nothing at all, is turned away");
-check("x".repeat(500).slice(0, 200) === shapeOf({ verdict: "found", line: "x".repeat(500) }).shape.verdict.line, "a long line is cut");
+check(/is 500 characters, and 200 is the most/.test(shapeOf({ verdict: "found", line: "x".repeat(500) }).error), "a line past 200 characters is turned away, not cut");
 
 // ---------- what it made or found: drafts, cards, slots, its path, what matters ----------
 const g = shapeOf({ verdict: "found", line: "x", gist: ["one", " two ", "", "three", "four"] }).shape.verdict;

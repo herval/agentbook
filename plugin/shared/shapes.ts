@@ -127,17 +127,19 @@ export const FRAMES: ("desktop" | "phone")[] = ["desktop", "phone"];
 
 // One of `xs`.
 const oneOf = <T extends string>(xs: readonly T[], v: unknown): v is T => (xs as readonly unknown[]).includes(v);
-const text = (v: unknown, max?: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
-// Text whose lines matter (an email's body): its lines kept, each trimmed at the end.
-const body = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, max) : "");
-// Text to copy (a message to paste somewhere, a command): as it was sent, its lines kept. Never cut, as half of it is
-// wrong once pasted: one too long is turned away (longCopy), for its agent to send again.
-const copyText = (v: unknown): string => (typeof v === "string" ? v.replace(/\r\n?/g, "\n").trim() : "");
-const longCopy = (rows: unknown): string | null => {
-  const n = Math.max(0, ...(Array.isArray(rows) ? rows : []).map((x) => copyText(x?.copy).length));
-  return n > LIMITS.copy ? `a copy is ${n} characters, and ${LIMITS.copy} is the most: hand it over as a file (ab_file) and have the step say so` : null;
+// What ran past its limit in what shapeOf is checking. Nothing an agent sent is cut for the person to read half of:
+// shapeOf turns the call away, saying which text and how long it may be, and the agent sends it again.
+const tooLong: string[] = [];
+const within = (t: string, max?: number): string => {
+  if (max && t.length > max) tooLong.push(`"${t.slice(0, 40).replace(/\s+/g, " ").trim()}…" is ${t.length} characters, and ${max} is the most there`);
+  return t;
 };
-const list = (v: unknown, n: number, max: number): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;]\s*/) : []).map((x) => text(x, max)).filter(Boolean).slice(0, n);
+const text = (v: unknown, max?: number): string => (typeof v === "string" ? within(v.replace(/\s+/g, " ").trim(), max) : "");
+// Text whose lines matter (an email's body): its lines kept, each trimmed at the end.
+const body = (v: unknown, max: number): string => (typeof v === "string" ? within(v.replace(/\r\n?/g, "\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim(), max) : "");
+// Text to copy (a message to paste somewhere, a command): as it was sent, its lines kept.
+const copyText = (v: unknown): string => (typeof v === "string" ? within(v.replace(/\r\n?/g, "\n").trim(), LIMITS.copy) : "");
+const list = (v: unknown, n: number, max?: number): string[] => (Array.isArray(v) ? v : typeof v === "string" ? v.split(/[,;]\s*/) : []).map((x) => text(x, max)).filter(Boolean).slice(0, n);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null);
 const webUrl = (v: unknown): string | null => (typeof v === "string" && /^https:\/\/[^\s"'<>]+$/i.test(v.trim()) ? v.trim().slice(0, 1000) : null);
 // When something is: a time it can read (ISO, "2026-10-30T15:00"), kept as it was written.
@@ -177,8 +179,8 @@ function draftOf(d: DraftGiven | null | undefined): { error?: string; draft?: Dr
     return { draft: { kind: "handover", to: text(d.to, 200).replace(/^@/, ""), ...(text(d.title, 200) ? { title: text(d.title, 200) } : {}), body: body(d.body, LIMITS.body), action } };
   }
   if (!text(d.to, 200)) return fail("a message needs who or where it goes: \"#releases\", \"Lena on Slack\"");
-  if (!body(d.body, 4000)) return fail("a message needs its text");
-  return { draft: { kind: "message", to: text(d.to, 200), via: text(d.via, 60) || null, body: body(d.body, 4000), action } };
+  if (!body(d.body, LIMITS.body)) return fail("a message needs its text");
+  return { draft: { kind: "message", to: text(d.to, 200), via: text(d.via, 60) || null, body: body(d.body, LIMITS.body), action } };
 }
 
 function cardOf(c: CardGiven | null | undefined): { error?: string; card?: Card } {
@@ -187,7 +189,7 @@ function cardOf(c: CardGiven | null | undefined): { error?: string; card?: Card 
   if (text(c.text, 300)) card.text = text(c.text, 300);
   if (pictureOf(c.image)) card.image = pictureOf(c.image);
   if (webUrl(c.url)) card.url = webUrl(c.url);
-  const facts = list(c.facts, 5, 40);
+  const facts = list(c.facts, 5, 80);
   if (facts.length) card.facts = facts;
   if (text(c.badge, 60)) card.badge = text(c.badge, 60);
   if (c.price != null) {
@@ -317,11 +319,13 @@ function waysOf(v: unknown): [first: ShapeAct | null, more: ShapeAct[]] {
   const [first = null, ...more] = acts.slice(0, LIMITS.ways);
   return [first, more];
 }
-// Rows an agent sent: a list, each checked by `one` (null: it's turned away, saying `need`).
+// Rows an agent sent: a list, each checked by `one` (null: it's turned away, saying `need`). More than `most` are turned
+// away too: a step left out is one the person never hears of.
 function rowsOf<T>(v: unknown, most: number, need: string, one: (x: any) => T | null): { error?: string; rows?: T[] } {
   if (!Array.isArray(v) || !v.length) return fail(need);
+  if (v.length > most) return fail(`${most} is the most there, and you sent ${v.length}: ${need}`);
   const rows: T[] = [];
-  for (const x of v.slice(0, most)) {
+  for (const x of v) {
     const r = one(x && typeof x === "object" ? x : typeof x === "string" ? { text: x } : {});
     if (!r) return fail(need);
     rows.push(r);
@@ -345,8 +349,6 @@ const openOf = (v: unknown) =>
   });
 function moveOf(m: ShapeGiven["move"]): { error?: string; move?: Move } {
   if (!m || typeof m !== "object") return fail("move must be { where?, steps, then? }");
-  const long = longCopy(m.steps);
-  if (long) return fail(long);
   const r = rowsOf(m.steps, LIMITS.moves, "steps must be a list of { text, copy?, link? }: what they do, in order", (x) => {
     const t = text(x.text, 200);
     if (!t) return null;
@@ -360,7 +362,7 @@ function flowOf(f: ShapeGiven["flow"]): { error?: string; flow?: Flow } {
   const r = rowsOf(f?.steps, LIMITS.flow, 'a flow needs steps: [{ who?, text, state?: "on", "done" or "if", note? }], in order', (x) => {
     const t = text(x.text, LIMITS.row);
     if (!t) return null;
-    return { ...(text(x.who, 30) ? { who: text(x.who, 30) } : {}), text: t, ...(oneOf(FLOW_STATES, x.state) ? { state: x.state } : {}), ...(text(x.note, 60) ? { note: text(x.note, 60) } : {}) };
+    return { ...(text(x.who, 30) ? { who: text(x.who, 30) } : {}), text: t, ...(oneOf(FLOW_STATES, x.state) ? { state: x.state } : {}), ...(text(x.note, 200) ? { note: text(x.note, 200) } : {}) };
   });
   if (r.error) return r;
   if (r.rows.length < 2) return fail("a flow takes 2 steps or more");
@@ -374,8 +376,6 @@ function casesOf(c: ShapeGiven["cases"]): { error?: string; cases?: Cases } {
     return { when: w, then: t, ...(oneOf(TONES, x.tone) ? { tone: x.tone } : {}) };
   });
   if (r.error) return r;
-  const long = longCopy(c.fixes);
-  if (long) return fail(long);
   const fixes = (Array.isArray(c.fixes) ? c.fixes : []).slice(0, LIMITS.fixes).map((x) => ({ label: text(x?.label, 60), copy: copyText(x?.copy) })).filter((x) => x.label && x.copy);
   return { cases: { ...(text(c.title, 120) ? { title: text(c.title, 120) } : {}), cases: r.rows, ...(fixes.length ? { fixes } : {}) } };
 }
@@ -420,8 +420,10 @@ function clipOf(c: ShapeGiven["clip"]): { error?: string; clip?: Clip } {
 
 // What it sent ({ verdict, line, gist }, { checks }, { replies }, { draft }, { cards }, { slots }, { stages },
 // { items, source? }, { compare }, { diagram }, { chart }), checked and trimmed, as { shape } with the parts it sent
-// (and `notes`, what was left out of it); or { error } saying what's wrong, so it can send it again right.
+// (and `notes`, what was left out of it); or { error } saying what's wrong, so it can send it again right: a text past
+// its limit is (tooLong), never cut.
 export function shapeOf(b: ShapeGiven): ShapeResult {
+  tooLong.length = 0;
   const shape: TurnShape = {};
   const notes: string[] = [];
   if (b.verdict != null) {
@@ -439,7 +441,7 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
       }
     }
     // `gist`: from older plugins, kept and not drawn: the reply itself shows under the line.
-    const gist = list(b.gist, LIMITS.gist, 240);
+    const gist = list(b.gist, LIMITS.gist).map((g) => g.slice(0, 240));
     shape.verdict = { kind: b.verdict, line, ...(stage ? { stage } : {}), ...(gist.length ? { gist } : {}) };
     // The calls it made and what's still open: rows on its reply, sent with its verdict. A `stands` from an agent told
     // of it before it went is let go: nothing draws it.
@@ -531,6 +533,7 @@ export function shapeOf(b: ShapeGiven): ShapeResult {
     if (r.error) return fail(r.error);
     (shape as Record<string, unknown>)[k] = r[k];
   }
+  if (tooLong.length) return fail(`Nothing was kept: ${tooLong[0]}. Send it again shorter, or hand a long text over as a file (ab_file).`);
   if (!Object.keys(shape).length) return fail("Nothing to show: send a verdict and its line, checks, replies, a draft, cards, slots, stages, items, a compare, a diagram, a chart, a move, or a flow, cases, parts, wording or a clip.");
   return { shape, ...(notes.length ? { notes } : {}) };
 }

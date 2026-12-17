@@ -81,7 +81,7 @@ import type { GptPage, GptSite } from "../shared/chatgpt.ts";
 import { filesFromDisk, refusal } from "./artifact-files.ts";
 import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
-import { localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
+import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
 import { createWork } from "./work.ts";
 import { createHistory, outOf } from "./history.ts";
@@ -2208,7 +2208,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const s = state.sessions[post];
     const box = from === "agent" && via === "terminal" && s && !s.shape?.replies ? rtOf(s)?.wrapUp?.(s) || null : null;
     if (box) {
-      const r = box.replies.length ? shapeOf({ replies: box.replies }) : null;
+      // One too long for a button is left out: nobody is there to send it again shorter.
+      const replies = box.replies.filter((x) => x.trim().length <= SHAPE_LIMITS.reply);
+      const r = replies.length ? shapeOf({ replies }) : null;
       if (r?.shape) commit({ t: "session.shape", post, shape: r.shape });
       if (box.ask && !text.includes(box.ask)) text = str(`${text}\n\n${box.ask}`, 12000);
     }
