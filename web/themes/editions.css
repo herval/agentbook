@@ -113,9 +113,6 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition]:not([data-form=mono]) .inbox-card[aria-hidden="true"] { box-shadow: none; opacity: 1; }
 :root[data-edition]:not([data-form=mono]) .feed-shell--inbox :is(.posts, .inbox-deck) { overflow-x: visible; }
 :root[data-edition]:not([data-form=mono]) .inbox-stack-wrap { margin-inline: -12px; padding-inline: 12px; }
-@media (min-width: 861px) {
-  :root[data-edition]:not([data-form=mono]) .feed-shell--inbox > .rail { box-sizing: content-box; margin: -12px; padding: 12px; }
-}
 
 /* Keep the title and actions on one line at phone widths. */
 @media (max-width: 740px) {
