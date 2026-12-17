@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { levelsAt, mayRead, mayWrite, appSays, pathProblem, runQuery, queryFrom, merged } from "../plugin/shared/app-rows.ts";
+import { levelsAt, mayRead, mayWrite, appSays, pathProblem, runQuery, queryFrom, merged, rowsMark } from "../plugin/shared/app-rows.ts";
 import type { AppSays, RowsWho } from "../plugin/shared/app-rows.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
 
@@ -33,8 +33,12 @@ const ids = (q: object) => runQuery(R, queryFrom(q)).map((r) => r.id).join("");
 check(ids({}) === "abcd" && ids({ order: ["n"] }) === "bcad" && ids({ order: ["n", "desc"], limit: 2 }) === "ac" && ids({ where: [["n", ">=", 2]] }) === "ac" && ids({ where: [["tags", "array-contains", "y"]] }) === "c" && ids({ where: [["n", "in", [1, 2]]] }) === "bc" && ids({ where: [["n", "!=", 1]] }) === "ac" && ids({ where: [["s", "<", 5]] }) === "", "a query filters, orders and cuts as claude.ai's does");
 check(JSON.stringify(merged({ a: { b: 1, c: 2 }, l: [1, 2] }, { a: { b: 3 }, l: [9] })) === '{"a":{"b":3,"c":2},"l":[9]}', "an update merges objects and replaces lists");
 
+check(rowsMark(["a", "b"]) !== rowsMark(["b", "a"]) && rowsMark(["ab"]) !== rowsMark(["a", "b"]) && rowsMark([]) === rowsMark([]) && new Set(Array.from({ length: 5000 }, (_, i) => rowsMark([`r${i}`, "x"]))).size === 5000, "a mark tells rows in another order, or others, apart");
+
 /* ---------- the server, as several people ---------- */
 
+const QUIET = 1500;
+process.env.AGENTBOOK_ROWS_QUIET_MS = String(QUIET);
 const t = await start("app-data", 7430, 25);
 const { req, cookie } = t;
 const b64 = (s: string) => Buffer.from(s).toString("base64");
@@ -98,6 +102,28 @@ try {
   check(ps[b.me.id].name === "" && ps[o.me.id].name === "Oscar" && (await use("user.profiles", { ids: [b.me.id] })).value[b.me.id].name === "Bob" && ps.u_nobody.name === "" && /^data:image/.test(ps.u_nobody.avatarUrl), "a person is named only to someone who knows them", JSON.stringify(ps).slice(0, 300));
   check((await use("user.search", { q: "ali" })).value.map((x: { name: string }) => x.name).join() === "Alice", "and found by name");
 
+  /* ---------- only what changed ---------- */
+  const ask = async (args: object, as = cookie) => (await use("db.query", { path: "list", order: ["n"], ...args }, as)).value as { rows: { id: string; rev: number }[]; rev: number; ids?: string[] };
+  const named = (r: { rows: { id: string }[] }) => r.rows.map((x) => x.id).join("");
+  for (const [i, k] of ["a", "b", "c"].entries()) await use("db.set", { path: `list/${k}`, data: { n: i } });
+  const first = await ask({ since: 0 });
+  const mark = rowsMark(["a", "b", "c"]);
+  const still = await ask({ since: first.rev, mark });
+  check(named(first) === "abc" && !first.ids && named(still) === "" && !still.ids && still.rev === first.rev, "asked again with nothing changed, no row is sent", JSON.stringify([first, still]));
+  await use("db.set", { path: "list/b", data: { n: 1, x: 1 } });
+  const one = await ask({ since: first.rev, mark });
+  check(named(one) === "b" && !one.ids && one.rev > first.rev, "one row changed, one row is sent", JSON.stringify(one));
+  await use("db.set", { path: "list/a", data: { n: 9 } });
+  const moved = await ask({ since: one.rev, mark });
+  check(named(moved) === "a" && moved.ids?.join("") === "bca", "one that moves comes with the new order", JSON.stringify(moved));
+  await use("db.delete", { path: "list/c" });
+  const less = await ask({ since: moved.rev, mark: rowsMark(["b", "c", "a"]) });
+  check(named(less) === "" && less.ids?.join("") === "ba" && less.rev > moved.rev, "one deleted is gone from the order, and its rev isn't given again", JSON.stringify(less));
+  check(named(await ask({ since: less.rev + 100, mark })) === "ba", "a rev from after a backup was put back gets every row");
+  const held = (await use("db.get", { path: "list/b" })).value;
+  check((await use("db.get", { path: "list/b", since: held.rev })).value.same === true && (await use("db.get", { path: "list/a", since: held.rev })).value.data.n === 9, "a row asked again is sent only if it changed");
+  for (const k of ["a", "b"]) await use("db.delete", { path: `list/${k}` });
+
   /* ---------- an agent ---------- */
   const tool = (args: object) => req("POST", "/api/procs/box-1/artifacts/data", { body: { artifact: id, ...args } });
   const all = await tool({});
@@ -158,6 +184,38 @@ try {
   const f1b = await t.frame(/api\/artifact/, [f1.id, f2.id, f2b!.id]);
   check(f1b && (await until(async () => (await f1b.js(`document.getElementById("title").textContent`)) === "Board two", 6000)), "a whole new page reloads the one that saved it");
   await tab.shot("app-data");
+
+  /* ---------- its rows in its versions ---------- */
+  type V = { v: number; summary: string; rows_only?: boolean; restored?: number; by: object; changes: { w: string; text: string }[] };
+  const detail = async () => (await req("GET", `/api/pages/${id}`, { cookie })) as unknown as { version: number; files_v: number; moved: string; rows?: { n: number }; history: V[] };
+  const rowsOfAll = async () => (await tool({ path: "tasks", order: ["at"] })).rows.map((r: { data: { text: string } }) => r.data.text).join("|");
+  const settled = (was: number) => until(async () => (await detail()).version > was, QUIET * 4);
+  await until(async () => !!(await detail()).history[0].rows_only, QUIET * 4);
+  const d0 = await detail();
+  check(d0.history[0].rows_only && /changed$/.test(d0.history[0].summary) && d0.history.every((h) => !JSON.stringify(h).includes("data/users")), "its rows, quiet for a while, are kept in a version", JSON.stringify(d0.history.slice(0, 3)));
+  const before = await rowsOfAll();
+  await f1b!.js("window.mark = 'still'");
+  await tool({ writes: [{ path: "tasks/two", delete: true }, { path: "tasks/new", data: { text: "Later", at: 9 } }] });
+  await use("db.set", { path: `${mine}/note`, data: { text: "private, changed" } }, alice);
+  check(await settled(d0.version), "a change to them makes another");
+  const d1 = await detail();
+  check(d1.version === d0.version + 1 && d1.history[0].summary === "2 rows changed" && d1.files_v === d0.files_v && d1.moved === d0.moved, "one version for the lot, that says how many, and nobody's own row is counted or moves it up the feed", JSON.stringify([d1.history[0], d1.files_v, d0.files_v, d1.moved, d0.moved]));
+  await sleep(500);
+  check((await f1b!.js("window.mark")) === "still", "the open page doesn't reload for a version of its rows");
+  const back = await req("POST", `/api/pages/${id}/restore`, { cookie, body: { v: d0.version } });
+  check(back.status === 200 && back.changed === true && (await rowsOfAll()) === before, "restoring the one before puts its rows back", `${back.text} ${before} / ${await rowsOfAll()}`);
+  check(await until(async () => (await list(f1b!)) === before, 3000) && (await f1b!.js("window.mark")) === "still", "on the open page too, without a reload", String(await list(f1b!)));
+  check((await use("db.get", { path: `${mine}/note` }, alice)).value.data.text === "private, changed", "what's a person's own stays as they have it");
+  check((await detail()).history[0].restored === d0.version, "as a version that says so");
+  await req("POST", `/api/pages/${id}/restore`, { cookie, body: { v: d1.version } });
+  check((await rowsOfAll()) === "From alice|Later", "and a restore is undone the same way", await rowsOfAll());
+  await tool({ writes: [{ path: "tasks/late", data: { text: "Not kept yet", at: 10 } }] });
+  await req("POST", `/api/pages/${id}/restore`, { cookie, body: { v: d0.version } });
+  const d2 = await detail();
+  check(d2.history[1].rows_only && d2.history[0].restored === d0.version && (await rowsOfAll()) === before, "rows not kept yet are kept before a restore takes them", JSON.stringify(d2.history.slice(0, 2)));
+  await req("POST", `/api/pages/${id}/restore`, { cookie, body: { v: v1 } });
+  check((await rowsOfAll()) === before && (await detail()).files_v === (await detail()).version, "restoring a version with other files leaves the rows as they are");
+  await req("POST", `/api/pages/${id}/restore`, { cookie, body: { v: d0.version } });
 
   /* ---------- an old version, a canvas's screen, and a look ---------- */
   await tab2.go("#/");

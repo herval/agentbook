@@ -169,11 +169,11 @@ export function stamp<T extends Op>(op: T): T {
   }
   const who = makerOf(op);
   if (!who) return op;
-  return { ...op, machine: machineFor(who), ...(op.t === "routine.write" ? { home: own().id } : {}) };
+  return { ...op, machine: machineFor(who), ...(op.t === "routine.write" || (op.t === "page.create" && (op as Extract<Op, { t: "page.create" }>).kind === "artifact") ? { home: own().id } : {}) };
 }
-// Whether a routine fires on this page: one page only, or it would fire once on each hub that keeps it. The page of
-// the machine it belongs to; for a machine with no page, the page it was made on (where that machine's agents ask).
-// One whose machine this page doesn't know of any more (removed from your account) doesn't fire anywhere.
+// Whether a routine fires on this page: one page only, or it would fire once on each hub that keeps it. An app's rows are
+// kept on one page the same way (server/api/app-data.ts). The page of the machine it belongs to; for a machine with no
+// page, the page it was made on (where that machine's agents ask). One whose machine this page doesn't know of any more (removed from your account) doesn't fire anywhere.
 export function firesHere(r: { machine?: string | null; home?: string | null }): boolean {
   // With no list signed, records stay where they are, so each fires where it is, as before there were hubs.
   if (!hubs()) return true;

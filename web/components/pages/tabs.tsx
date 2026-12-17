@@ -189,21 +189,22 @@ export function VersionsTab({ p }: { p: PageRec }) {
       </a>
     );
   };
-  // A routine's refreshes in a row fold into one row, which opens.
+  // A routine's refreshes in a row fold into one row, which opens, and so do the changes to an app's rows.
+  const same = (v: PageVersionRow) => (v.rows_only ? "rows" : v.by?.routine || "");
   const rows: ReactNode[] = [];
   for (let i = 0; i < shown.length; ) {
     const v = shown[i];
     let j = i;
-    while (v.by?.routine && j + 1 < shown.length && shown[j + 1].by?.routine === v.by.routine) j++;
+    while (same(v) && j + 1 < shown.length && same(shown[j + 1]) === same(v)) j++;
     const run = shown.slice(i, j + 1);
     if (run.length >= 3 && !run.some((x) => x.v === cur?.v || x.v === p.version) && !verOpen[v.v])
       rows.push(
         <button key={`fold:${v.v}`} className="ver-fold ver-fold--rt" type="button" onClick={() => setPageUi({ verOpen: { ...getPageUi().verOpen, [v.v]: true } })}>
           <span className="dots">
-            <Icon name="repeat" />
+            <Icon name={v.rows_only ? "sheet" : "repeat"} />
           </span>
           <span>
-            {routineName(p, v.by.routine)} refreshed it {run.length} times
+            {v.rows_only ? "Rows changed" : `${routineName(p, v.by.routine)} refreshed the ${typeOfPage(p)}`} {run.length} times
             <small>
               {when(run.at(-1).at)} to {when(run[0].at)} (v{run.at(-1).v} to v{run[0].v})
             </small>

@@ -54,9 +54,11 @@ const LINES_MAX = 1024 * 1024; // a text file this big or smaller gets its lines
 
 export const isArtifact = (p: Pick<Page, "kind"> | null | undefined): boolean => p?.kind === "artifact";
 
-// An artifact's files at version `v`: its own when that's the one it's at, else its copy in that version.
+// The version its files last changed in. Ones since are of its rows (./app-history.ts), its title or the like.
+export const filesV = (p: Page): number => p.files_v ?? p.version;
+// An artifact's files at version `v`: its own when they haven't changed since, else its copy in that version.
 export function filesAt(p: Page, v: number | null = null): ArtifactFiles | null {
-  if (!v || v === p.version) return p.files || null;
+  if (!v || (v >= filesV(p) && v <= p.version)) return p.files || null;
   return state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot.files || null;
 }
 const textOf = (sha: string): string | null => blobs.read(sha)?.toString("utf8") ?? null;
@@ -191,14 +193,14 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
   }
   // Its web pieces, taken in now: the frame has no network.
   let web: WebPieces | null = null;
-  const v0 = p?.version;
+  const v0 = p && filesV(p);
   if (files && files !== p?.files) {
     const r = await withWeb(files, p?.files || null, o.id, D.id);
     if ("error" in r) return { error: `Nothing was saved: ${r.error}`, status: 400 };
     web = r;
     files = r.files;
     // Its page may have changed while the pieces came: a write to what it is now, not to what it was.
-    if (p && (state.pages[p.id]?.version !== v0 || state.pages[p.id]?.archived)) return { error: `Nothing was saved: "${p.title}" changed while its web pieces were fetched. Write it again.`, status: 409 };
+    if (p && (!state.pages[p.id] || filesV(state.pages[p.id]) !== v0 || state.pages[p.id].archived)) return { error: `Nothing was saved: "${p.title}" changed while its web pieces were fetched. Write it again.`, status: 409 };
   }
   // Its files are its owner's too, so they stay if whoever wrote them goes (blobs.forget).
   for (const f of Object.values(files || {})) blobs.claim(f.sha, owner);
@@ -645,8 +647,8 @@ route("POST", "/api/pages/:id/source", async (req, res, { params }) => {
   if (!isArtifact(p)) return fail(res, 400, "It isn't an artifact.");
   if (p.archived) return fail(res, 400, "It's archived.");
   const b = await readBody<{ base?: unknown; path?: unknown; text?: unknown; remove?: unknown }>(req);
-  const v0 = p.version;
-  if (Number(b.base) !== v0) return fail(res, 409, `It's at v${v0} now, changed since you opened it. Open it again to change it.`);
+  const v0 = filesV(p);
+  if (!(Number(b.base) >= v0 && Number(b.base) <= p.version)) return fail(res, 409, `Couldn't save: the files changed in v${v0}, after you opened this page. Reload to see v${p.version}.`);
   const path = artifactPath(b.path);
   if (!path) return fail(res, 400, "That can't be a file's path in an artifact: relative, with no \"..\", hidden files or odd characters.");
   const files = { ...(p.files || {}) };
@@ -674,14 +676,15 @@ route("POST", "/api/pages/:id/source", async (req, res, { params }) => {
 });
 // New files for one, saved by hand or by its own page (./app-data.ts), as a version by `u`: its viewer and web pieces as
 // any write's. Refused when it changed since `v0`, the version they were made from.
-export async function saveFiles(p: Page, files: ArtifactFiles, u: User, { summary, v0 = p.version }: { summary: string; v0?: number }): Promise<{ version: number; changed: boolean } | { error: string; status: number }> {
+export async function saveFiles(p: Page, files: ArtifactFiles, u: User, { summary, v0 = filesV(p) }: { summary: string; v0?: number }): Promise<{ version: number; changed: boolean } | { error: string; status: number }> {
   const wrong = withViewer(files, (buf) => blobs.put(buf, u.id));
   if (wrong) return { error: wrong.error, status: 400 };
   const w = await withWeb(files, p.files || null, u.id);
   if ("error" in w) return { error: w.error, status: 400 };
   const now = state.pages[p.id];
-  if (now?.version !== v0 || now.archived) return { error: `It's at v${now?.version} now, changed while it was saved. Open it again to change it.`, status: 409 };
+  if (!now || filesV(now) !== v0 || now.archived) return { error: !now || now.archived ? `Couldn't save: ${now ? "archived" : "deleted"} meanwhile.` : `Couldn't save: someone else saved v${now.version} at the same moment. Reload to see v${now.version}.`, status: 409 };
   for (const f of Object.values(w.files)) blobs.claim(f.sha, pageOwner(p)!);
+  const was = now.version;
   commit({ t: "page.write", pid: p.id, by: { user: u.username }, hand: true, files: w.files, summary });
-  return { version: state.pages[p.id].version, changed: state.pages[p.id].version !== v0, ...webSaid(w) };
+  return { version: state.pages[p.id].version, changed: state.pages[p.id].version !== was, ...webSaid(w) };
 }

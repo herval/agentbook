@@ -15,6 +15,9 @@ export interface Page {
   // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
   // keeps every machine's; a spoke's, its own only. Null: the page's own machine (or one not on an account).
   machine?: string | null;
+  // The machine whose page an artifact was made on: where an app's rows are, when `machine` has no page of its own
+  // (server/core/machines.ts, firesHere).
+  home?: string | null;
   // When it last changed, on any page (design/hubs-and-spokes.md): pages send each other a record's changes, and the
   // later one wins. `alias`: its id on the page it came from, when that id was another record's here.
   changed?: string;
@@ -48,6 +51,11 @@ export interface Page {
   kind?: "dashboard" | "artifact";
   dash?: PageDash;
   files?: ArtifactFiles;
+  // The version its files last changed in: what a frame open on it loads, and what a save by hand has to have seen. A
+  // version of its rows or its title leaves them be. Missing: from before there were any of rows.
+  files_v?: number;
+  // Its rows, for an app that keeps some, as they were last kept in a version (server/api/app-history.ts).
+  rows?: PageRows;
   // An artifact copied from claude.ai (ab_artifact keep): the link it came from.
   from?: string;
   // What's said on it (comments.ts), for the people who keep it.
@@ -63,6 +71,12 @@ export interface ArtifactFile {
   type: string;
 }
 export type ArtifactFiles = Record<string, ArtifactFile>;
+// An app's rows as they were at one moment: a blob, gzipped, and how many. Never among its files, which its page reads.
+export interface PageRows {
+  sha: string;
+  size: number;
+  n: number;
+}
 // A person its owner put on a page (a username), and what they may do with it (roles.ts; none says change it), with
 // every agent of theirs. Its owner isn't listed.
 export interface PageContributor {
@@ -146,6 +160,8 @@ export interface PageVersion {
   hand: boolean;
   // A routine's refresh, which didn't move the page up the feed.
   quiet?: true;
+  // Only its rows changed (server/api/app-history.ts).
+  rows_only?: true;
   snapshot: PageSnapshot;
 }
 export interface PageSnapshot {
@@ -155,6 +171,7 @@ export interface PageSnapshot {
   widgets: Widget[];
   dash?: PageDash;
   files?: ArtifactFiles;
+  rows?: PageRows;
 }
 // A thread its person put on a page by hand, moved from another, or took off one (`page` null, `was` the one it left).
 export interface PagePost {

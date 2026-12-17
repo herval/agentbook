@@ -36,14 +36,14 @@ export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce(
 
 // Its link for a version (the one it's at, by default), asked for again when it gets a new one, so a frame open on
 // it shows what an agent just wrote.
-function useArtifactLink(p: PageRec, v: number | null): { url: string | null; error: string | null; retry: () => void } {
+function useArtifactLink(p: PageRec, v: number): { url: string | null; error: string | null; retry: () => void } {
   const [tries, setTries] = useState(0);
   const retry = () => setTries((n) => n + 1);
   const [got, setGot] = useState<{ key: string; url: string | null; error: string | null }>({ key: "", url: null, error: null });
-  const key = `${p.id}@${v || p.version}#${tries}`;
+  const key = `${p.id}@${v}#${tries}`;
   useEffect(() => {
     let off = false;
-    fetch(`/api/pages/${enc(p.id)}/artifact${v ? `?v=${v}` : ""}`)
+    fetch(`/api/pages/${enc(p.id)}/artifact?v=${v}`)
       .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => ({})) }))
       .then(({ ok, body }) => !off && setGot({ key, url: ok ? body.url : null, error: ok ? null : body.error || `Couldn't open ${p.title}.` }))
       .catch(() => !off && setGot({ key, url: null, error: `Couldn't open ${p.title}: agentbook isn't answering.` }));
@@ -58,12 +58,14 @@ function useArtifactLink(p: PageRec, v: number | null): { url: string | null; er
 // When it saves some of its own files (claude.use("artifact"), app-use.ts) it stays as it is, on the version it loaded:
 // its page has what it saved. So it does while it says there's something in it not saved yet (a deck being changed).
 export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }) {
-  const own = useRef({ page: p.id, loaded: p.version, saving: false, held: false, saved: 0 });
-  if (own.current.page !== p.id) own.current = { page: p.id, loaded: p.version, saving: false, held: false, saved: 0 };
+  // The version its files last changed in: one of its rows since has nothing new to load.
+  const at = p.files_v ?? p.version;
+  const own = useRef({ page: p.id, loaded: at, saving: false, held: false, saved: 0 });
+  if (own.current.page !== p.id) own.current = { page: p.id, loaded: at, saving: false, held: false, saved: 0 };
   const o = own.current;
   const [, again] = useState(0);
-  if (!v && !o.saving && !o.held && p.version > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: p.version, saved: 0 });
-  const { url, error, retry } = useArtifactLink(p, v ?? (o.loaded === p.version ? null : o.loaded));
+  if (!v && !o.saving && !o.held && at > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: at, saved: 0 });
+  const { url, error, retry } = useArtifactLink(p, v ?? o.loaded);
   const ref = useRef<HTMLIFrameElement>(null);
   const end = useChrome((s) => s.fullEnd);
   const dash = useDash(ref, p);

@@ -23,7 +23,7 @@ import { statesOf, withState } from "./live-state.ts";
 import { WIDGET_MAX, WIDGETS, WIDTHS, cleanData, noteLines } from "./widgets.ts";
 import { isPanel, rangeLabel } from "./dashboards.ts";
 import { mb } from "./artifacts.ts";
-import type { ArtifactFiles, By, Iso, Launch, NoteComment, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
+import type { ArtifactFiles, By, Iso, Launch, NoteComment, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageRows, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
 
 // A widget as an agent or a person gives it (JSON), before widgetFrom checks it.
 export interface WidgetGiven {
@@ -56,9 +56,12 @@ export interface PageWrite {
 }
 // The ops applyPage applies (above).
 export type PageOp =
-  | { t: "page.create"; pid: string; machine?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; from?: string; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
+  | { t: "page.create"; pid: string; machine?: string | null; home?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; from?: string; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
   | (PageWrite & { t: "page.write"; pid: string; by: By; summary?: string; hand?: boolean; quiet?: boolean })
-  | { t: "page.restore"; pid: string; v: number; by: By }
+  // `rows`: put back with it, as they're kept now (server/api/app-history.ts).
+  | { t: "page.restore"; pid: string; v: number; by: By; rows?: PageRows }
+  // An app's rows as they are now; `changed`, how many were since the last time.
+  | { t: "page.rows"; pid: string; rows: PageRows; changed: number; by: By }
   // What a reader set in one of its html widgets (live-state.ts), by its id; null: nothing.
   | { t: "page.state"; pid: string; wid: string; value: unknown; by?: string | null }
   | { t: "page.visibility"; pid: string; visibility?: unknown; show_work?: unknown }
@@ -387,15 +390,17 @@ export const pagePublic = (p: Pick<Page, "visibility"> | null | undefined): bool
 /* ---------- applying the ops (the store calls this) ---------- */
 
 const keep = (w: Widget): Widget => ({ id: w.id, type: w.type, title: w.title, width: w.width, stack: w.stack || null, data: w.data, ...panelOf(w), v: w.v, at: w.at, by: w.by });
-const snapshot = (p: Page): PageSnapshot => ({ title: p.title, emoji: p.emoji, about: p.about, widgets: p.widgets.map(keep), ...(p.dash ? { dash: p.dash } : {}), ...(p.files ? { files: { ...p.files } } : {}) });
+const snapshot = (p: Page): PageSnapshot => ({ title: p.title, emoji: p.emoji, about: p.about, widgets: p.widgets.map(keep), ...(p.dash ? { dash: p.dash } : {}), ...(p.files ? { files: { ...p.files } } : {}), ...(p.rows ? { rows: p.rows } : {}) });
 
 // Save the page as it is now as its next version. `changes` were worked out against how it was. A routine's
 // refresh (routines.ts) is `quiet`: the page doesn't move up the feed (`moved` stays), and it doesn't count
 // among the times it was updated today.
-function addVersion(state: Pick<State, "page_versions">, p: Page, { at, by, summary, changes, restored = null, hand = false, quiet = false }: { at: Iso; by: By; summary?: string; changes: PageChange[]; restored?: number | null; hand?: boolean; quiet?: boolean }): void {
+function addVersion(state: Pick<State, "page_versions">, p: Page, { at, by, summary, changes, restored = null, hand = false, quiet = false, rows = false }: { at: Iso; by: By; summary?: string; changes: PageChange[]; restored?: number | null; hand?: boolean; quiet?: boolean; rows?: boolean }): void {
+  if (p.kind === "artifact" && rows) p.files_v ??= p.version || 1;
   p.version = (p.version || 0) + 1;
+  if (p.kind === "artifact" && (p.files_v == null || changes.some((c) => c.file))) p.files_v = p.version;
   for (const w of p.widgets) if (!w.v || changes.some((c) => c.id === w.id && c.kind !== "removed")) Object.assign(w, { v: p.version, at, by });
-  const v: PageVersion = { id: `${p.id}@${p.version}`, page: p.id, v: p.version, at, by, summary: summary || autoSummary(changes, restored), changes, restored, hand, ...(quiet ? { quiet: true as const } : {}), snapshot: snapshot(p) };
+  const v: PageVersion = { id: `${p.id}@${p.version}`, page: p.id, v: p.version, at, by, summary: summary || autoSummary(changes, restored), changes, restored, hand, ...(quiet ? { quiet: true as const } : {}), ...(rows ? { rows_only: true as const } : {}), snapshot: snapshot(p) };
   state.page_versions.push(v);
   if (quiet) p.moved ||= p.updated;
   else p.moved = at;
@@ -404,16 +409,16 @@ function addVersion(state: Pick<State, "page_versions">, p: Page, { at, by, summ
   if (!quiet) p.recent = [...(p.recent || []), { v: p.version, at, by }].slice(-30);
   keepVersions(state, p.id);
 }
-// Only the newest versions of each page stay: its newest 300 that no routine wrote, and of each routine's, its
-// newest 48 and the last of each day for 90 days.
+// Only the newest versions of each page stay: its newest 300 that no routine wrote, and of each routine's, and of its
+// rows', its newest 48 and the last of each day for 90 days.
 export const ROUTINE_VERSIONS_KEPT = 48;
 function keepVersions(state: Pick<State, "page_versions">, pid: string): void {
   const mine = state.page_versions.filter((x) => x.page === pid);
   const drop = new Set<PageVersion>();
-  const theirs = mine.filter((x) => !x.by?.routine);
+  const theirs = mine.filter((x) => !x.by?.routine && !x.rows_only);
   for (const x of theirs.slice(0, Math.max(0, theirs.length - VERSIONS_KEPT))) drop.add(x);
   const byRoutine: Record<string, PageVersion[]> = {};
-  for (const x of mine) if (x.by?.routine) (byRoutine[x.by.routine] ||= []).push(x);
+  for (const x of mine) if (x.rows_only || x.by?.routine) (byRoutine[x.rows_only ? "" : x.by.routine] ||= []).push(x);
   const since = Date.now() - 90 * 864e5;
   for (const list of Object.values(byRoutine)) {
     if (list.length <= ROUTINE_VERSIONS_KEPT) continue;
@@ -496,10 +501,21 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       const v = p && state.page_versions.find((x) => x.page === p.id && x.v === op.v);
       if (!v) break;
       const changes = changesBetween(snapshot(p), v.snapshot);
+      if (op.rows) {
+        changes.push({ w: "Rows", kind: "changed", text: plural(op.rows.n, "row") });
+        p.rows = op.rows;
+      }
       if (!changes.length) break;
       Object.assign(p, { title: v.snapshot.title, emoji: v.snapshot.emoji, about: v.snapshot.about, widgets: v.snapshot.widgets.map((w) => ({ ...w })), ...(v.snapshot.dash ? { dash: v.snapshot.dash } : {}), ...(v.snapshot.files ? { files: { ...v.snapshot.files } } : {}) });
       keepStates(p);
       addVersion(state, p, { at: now, by: op.by, changes, restored: op.v, hand: true });
+      break;
+    }
+    case "page.rows": {
+      if (!p) break;
+      p.rows = op.rows;
+      const said = op.changed ? plural(op.changed, "row") : "Rows";
+      addVersion(state, p, { at: now, by: op.by, summary: `${said} changed`, changes: [{ w: "Rows", kind: "changed", text: `${said} changed, ${op.rows.n} in all` }], quiet: true, rows: true });
       break;
     }
     case "page.state": {

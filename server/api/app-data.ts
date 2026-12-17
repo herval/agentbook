@@ -10,18 +10,18 @@
 // - downloads: agentbook's page saves the file itself; nothing of it comes here.
 //
 // Agents read and write the same rows with ab_artifact_data, as their person: what the rules let them, they do.
-// The rows stay when the app gets a new version, and when an older one is restored. They're kept where the app's files
-// are: another agentbook of yours that shows the app has neither.
+// The rows stay when the app gets a new version. What they were is kept in its versions too, and may come back with one
+// (./app-history.ts). They're kept on one agentbook, its machine's (here): another of yours shows the app without them.
 
 import crypto from "node:crypto";
 import { typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactBytes, artifactPath, fileType, mb } from "../../plugin/shared/artifacts.ts";
-import { APP_JSON, ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, levelsAt, mayRead, mayWrite, merged, parentOf, pathProblem, queryFrom, rowText, runQuery } from "../../plugin/shared/app-rows.ts";
+import { APP_JSON, ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, levelsAt, mayRead, mayWrite, merged, parentOf, pathProblem, queryFrom, rowText, rowsMark, runQuery } from "../../plugin/shared/app-rows.ts";
 import type { AppSays, RowsWho } from "../../plugin/shared/app-rows.ts";
 import { DASH_JSON, dashSays, datasetAsk, rowsFrom } from "../../plugin/shared/dash-page.ts";
 import type { DashSays } from "../../plugin/shared/dash-page.ts";
 import { slideId } from "../../plugin/shared/deck.ts";
-import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
+import type { ArtifactFiles, By, Page, PageRows } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import { pictureBytes } from "../avatars.ts";
@@ -29,11 +29,14 @@ import { accounts, blobs, commit, state, storage } from "../core/state.ts";
 import { contactsOf } from "../core/follows.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
+import { firesHere, machineName, recordMachine } from "../core/machines.ts";
 import { viewerName } from "../core/refs.ts";
 import { dashboards, live } from "../core/services.ts";
 import type { Asker, Reply } from "../core/types.ts";
+import { bring } from "../page-bytes.ts";
 import { AppTables } from "../storage/app-rows.ts";
-import { filesAt, isArtifact, saveFiles } from "./artifacts.ts";
+import { keepRows, putBack, rowsIn, rowsNow, rowsTouched, rulesBy } from "./app-history.ts";
+import { filesAt, filesV, isArtifact, saveFiles } from "./artifacts.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
 
 const tables = storage.use(AppTables);
@@ -95,7 +98,11 @@ function saysOf(p: Page): AppSays {
   }
   return s;
 }
-const here = (p: Page) => !!p.files?.[ARTIFACT_INDEX] && blobs.has(p.files[ARTIFACT_INDEX].sha);
+rulesBy((p) => saysOf(p).rules);
+// Whether this is the agentbook that keeps its rows: its machine's, as for what a routine of it does (firesHere), or one
+// that has some already. Its files are on every agentbook of yours (../page-bytes.ts), and its rows on one, or each would
+// take its own.
+const here = (p: Page) => !!p.files?.[ARTIFACT_INDEX] && blobs.has(p.files[ARTIFACT_INDEX].sha) && (firesHere(p) || tables.rev(p.id).rev > 0);
 
 /* ---------- its rows ---------- */
 
@@ -118,6 +125,21 @@ function getRow(R: Rows, path: string): Row | null {
   if (!mayRead(saysOf(R.page).rules, path, R.who)) return null;
   const r = tables.row(R.key, path);
   return r && { id: idOf(path), rev: r.rev, data: JSON.parse(r.body) as Data };
+}
+// The same for a page that listens: what it has (`since`, its row's rev) isn't sent again.
+function getRowSince(R: Rows, path: string, since: number): Row | { same: true } | null {
+  const r = getRow(R, path);
+  return r && since && r.rev === since ? { same: true } : r;
+}
+// A query asked again by a page that has its rows as of `since`, whose ids in order make `mark`: the rows changed since,
+// and the ids now when they aren't those. A rev the app hasn't reached (a backup put back) has nothing to go by.
+function getRowsSince(R: Rows, path: string, a: Data): { rows: Row[]; rev: number; ids?: string[] } {
+  const all = getRows(R, path, a);
+  const { rev } = tables.rev(R.key);
+  const since = Number(a.since) || 0;
+  if (!since) return { rows: all, rev };
+  const ids = all.map((r) => r.id);
+  return { rows: since > rev ? all : all.filter((r) => r.rev > since), rev, ...(rowsMark(ids) === a.mark ? {} : { ids }) };
 }
 function getRows(R: Rows, path: string, query: unknown): Row[] {
   const q = queryFrom(query);
@@ -157,7 +179,26 @@ function writeRows(R: Rows, writes: Write[]): void {
     }
     return paths;
   });
-  if (touched.length) changed(R.key, touched);
+  if (!touched.length) return;
+  changed(R.key, touched);
+  rowsTouched(R.key, touched, JSON.parse(R.by) as By);
+}
+// The rows a version had, put back as `u` restores it, where they come back with it (./app-history.ts says when): what
+// its rows are now, for the restore to name, or null when they stay as they are.
+export async function rowsBack(p: Page, v: number, u: User): Promise<{ rows: PageRows } | { error: string } | null> {
+  const then = state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot;
+  if (!then?.rows) return null;
+  const same = (a: ArtifactFiles = {}, b: ArtifactFiles = {}) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((f) => a[f]?.sha === b[f]?.sha);
+  if (!same(then.files, p.files)) return null;
+  if (!here(p)) return { error: `Couldn't restore v${v}: the rows are on ${machineName(recordMachine(p)) || "another machine"}.` };
+  const why = await bring(p, [then.rows]);
+  const rows = why ? null : rowsIn(then.rows);
+  if (!rows) return { error: `Couldn't restore v${v}: ${why || "agentbook doesn't have those rows any more."}` };
+  await keepRows(p.id);
+  const at = putBack(p.id, rows, saysOf(p).rules, whoOf(p, u), { user: u.username });
+  if (!at.length) return null;
+  changed(p.id, at.map((x) => `${x}/any`));
+  return { rows: await rowsNow(p) };
 }
 
 // A row held for a moment, by one of those who ask (acquire): one editor at a time, a seat claimed once. Kept in memory:
@@ -226,8 +267,8 @@ function use(p: Page, u: User, name: string, look = false): unknown {
   return { me: { ...profileOf(u, u.id), isOwner: who.level === "owner", canEdit: edits }, can: { "data.write": shared, "files.write": edits, "assets.write": edits, "people.add": false }, nobody: nobody("") };
 }
 function rowsCall(R: Rows, op: string, a: Data): unknown {
-  if (op === "db.get") return getRow(R, need(a.path, true));
-  if (op === "db.query") return { rows: getRows(R, need(a.path, false), a) };
+  if (op === "db.get") return getRowSince(R, need(a.path, true), Number(a.since) || 0);
+  if (op === "db.query") return a.since == null ? { rows: getRows(R, need(a.path, false), a) } : getRowsSince(R, need(a.path, false), a);
   if (op === "db.set" || op === "db.update" || op === "db.delete") return void writeRows(R, [{ path: String(a.path ?? ""), data: a.data, how: op.slice(3) as Write["how"] }]);
   if (op === "db.acquire") return acquire(R, a);
   throw new RowsError("capability_removed", `agentbook has no "${op}".`);
@@ -273,8 +314,10 @@ async function publish(p: Page, u: User, a: Data): Promise<unknown> {
   if (!named.length) throw refuse("invalid_content", "There's nothing to save.");
   if (whole && !/^\s*<!doctype html/i.test(a.html as string)) throw refuse("invalid_content", "A page starts with <!doctype html>.");
   const live = String(p.version);
+  const base = Number(a.base);
+  const fresh = base >= filesV(p) && base <= p.version;
   const careful = !whole && named.every(([, f]) => f && Object.hasOwn(f, "ifMatch"));
-  if (!careful && Number(a.base) !== p.version) throw refuse("conflict", `It's at v${p.version} now.`, { live });
+  if (!careful && !fresh) throw refuse("conflict", `It's at v${p.version} now.`, { live });
   if (careful) {
     const paths = named.filter(([path, f]) => (files[path]?.sha ?? null) !== (f!.ifMatch ?? null)).map(([path, f]) => ({ path, expected: f!.ifMatch ?? null, actual: files[path]?.sha ?? null }));
     if (paths.length) throw refuse("conflict", `${paths.map((x) => x.path).join(", ")} changed since.`, { live, paths });
@@ -295,14 +338,13 @@ async function publish(p: Page, u: User, a: Data): Promise<unknown> {
   }
   if (Object.keys(files).length > ARTIFACT_FILES) throw refuse("invalid_content", `An app holds up to ${ARTIFACT_FILES} files.`, { limit: { kind: "files", max: ARTIFACT_FILES } });
   if (artifactBytes(files) > ARTIFACT_BYTES) throw refuse("too_large", `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an app may hold.`);
-  const at = p.version;
   const r = await saveFiles(p, files, u, { summary: typeOfFiles(p.files) === "slides" ? slidesSaid(named.map(([path]) => artifactPath(path)!), files, p.files) : "Saved from its own page" });
   if ("error" in r) throw refuse(r.status === 409 ? "conflict" : "invalid_content", r.error, r.status === 409 ? { live: String(state.pages[p.id]?.version) } : {});
   saves.set(p.id, [...lately, now]);
   // As they were kept: a save may change what one names (its web pieces, taken in).
   for (const path of Object.keys(shas)) shas[path] = state.pages[p.id]?.files?.[path]?.sha || shas[path];
   // Whether this view has what's now saved: not when others saved between.
-  return { version: String(r.version), ...(careful ? { shas } : {}), alone: Number(a.base) === at };
+  return { version: String(r.version), ...(careful ? { shas } : {}), alone: fresh };
 }
 
 // What a deck's viewer saved, in its versions: the slides someone changed there by hand.
@@ -454,7 +496,7 @@ export function artifactDataForAgent(_D: Device, o: User, me: Asker, b: Data): R
   const p = id ? state.pages[id] : null;
   if (!p || !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
   if (!isArtifact(p)) return { error: `"${p.title}" isn't an app: only an app keeps rows.`, status: 400 };
-  if (!here(p)) return { error: `"${p.title}" is kept on another of your person's agentbooks: its files and rows are there.`, status: 409 };
+  if (!here(p)) return { error: `"${p.title}" is kept on another of your person's agentbooks: its rows are there.`, status: 409 };
   const R = rowsOf(p, o, { agent: me.agent, post: me.post });
   const says = saysOf(p);
   const base = { id: p.id, title: p.title, url: pageLink(p.id), me: R.who.self, level: R.who.level };

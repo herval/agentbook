@@ -1,7 +1,8 @@
 // What apps keep (server/api/app-data.ts): each app's rows, a JSON object at a path (plugin/shared/app-rows.ts), and the
 // files its page was given (assets), whose bytes are blobs. storage.use(AppTables).
 //
-// `rev` goes up by one with every row written, in any app: a row with the same rev hasn't changed.
+// `rev` goes up by one with every row an app writes or drops (app_revs), and never back: a row with the same rev hasn't
+// changed, and what changed since a rev is what's above it.
 
 import type { DatabaseSync } from "../../plugin/shared/storage/sqlite.ts";
 import { transaction } from "../../plugin/shared/storage/sqlite.ts";
@@ -29,6 +30,11 @@ export class AppTables {
      create index app_rows_parent on app_rows (app, parent);
      create index app_rows_rev on app_rows (rev);
      create table app_assets (app text not null, id text not null, sha text not null, type text not null, size integer not null, at text not null, by text not null, primary key (app, id))`,
+    // Before this, a rev was one more than the highest among every app's rows, so dropping the newest gave its rev again.
+    // `saved`: the rev its rows had as they were last kept in a version (server/api/app-history.ts).
+    `create table app_revs (app text primary key, rev integer not null, saved integer not null default 0);
+     insert into app_revs (app, rev, saved) select app, max(rev), max(rev) from app_rows group by app;
+     drop index app_rows_rev`,
   ];
 
   #db: DatabaseSync;
@@ -53,14 +59,31 @@ export class AppTables {
     const r = this.#db.prepare("select count(*) n, coalesce(sum(size), 0) b from app_rows where app = ?").get(app) as { n: number; b: number };
     return { rows: Number(r.n), bytes: Number(r.b) };
   }
+  // The rev of its last change, and the one its rows had as they were last kept in a version.
+  rev(app: string): { rev: number; saved: number } {
+    const r = this.#db.prepare("select rev, saved from app_revs where app = ?").get(app) as { rev: number; saved: number } | undefined;
+    return { rev: Number(r?.rev ?? 0), saved: Number(r?.saved ?? 0) };
+  }
+  #next(app: string): number {
+    return Number((this.#db.prepare("insert into app_revs (app, rev) values (?, 1) on conflict (app) do update set rev = rev + 1 returning rev").get(app) as { rev: number }).rev);
+  }
+  saved(app: string, rev: number): void {
+    this.#db.prepare("update app_revs set saved = ? where app = ?").run(rev, app);
+  }
+  // The apps whose rows changed since they were last kept in a version.
+  unsaved(): string[] {
+    return (this.#db.prepare("select app from app_revs where rev > saved").all() as { app: string }[]).map((r) => r.app);
+  }
   put(app: string, path: string, body: string, at: string, by: string): number {
-    const rev = Number((this.#db.prepare("select coalesce(max(rev), 0) + 1 n from app_rows").get() as { n: number }).n);
+    const rev = this.#next(app);
     const parent = path.slice(0, path.lastIndexOf("/"));
     this.#db.prepare("insert into app_rows (app, path, parent, body, size, at, by, rev) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (app, path) do update set body = excluded.body, size = excluded.size, at = excluded.at, by = excluded.by, rev = excluded.rev").run(app, path, parent, body, Buffer.byteLength(body), at, by, rev);
     return rev;
   }
   remove(app: string, path: string): boolean {
-    return Number(this.#db.prepare("delete from app_rows where app = ? and path = ?").run(app, path).changes) > 0;
+    const gone = Number(this.#db.prepare("delete from app_rows where app = ? and path = ?").run(app, path).changes) > 0;
+    if (gone) this.#next(app);
+    return gone;
   }
   // Several writes as one: all of them, or none when one throws.
   together<T>(fn: () => T): T {
@@ -69,10 +92,12 @@ export class AppTables {
   // One app's rows under another name (a look at it tries them out: ab_artifact_check), and everything of one, gone.
   copy(from: string, to: string): void {
     this.#db.prepare("insert or replace into app_rows (app, path, parent, body, size, at, by, rev) select ?, path, parent, body, size, at, by, rev from app_rows where app = ?").run(to, from);
+    this.#db.prepare("insert or replace into app_revs (app, rev, saved) select ?, rev, saved from app_revs where app = ?").run(to, from);
   }
   forget(app: string): void {
     this.#db.prepare("delete from app_rows where app = ?").run(app);
     this.#db.prepare("delete from app_assets where app = ?").run(app);
+    this.#db.prepare("delete from app_revs where app = ?").run(app);
   }
   // What one person kept for themselves in every app (data/users/<their id>/…), gone with their account.
   forgetPerson(self: string): void {
@@ -84,7 +109,7 @@ export class AppTables {
   }
   // Every app whose name starts with `prefix`, gone.
   forgetAll(prefix: string): void {
-    this.#db.prepare("delete from app_rows where substr(app, 1, ?) = ?").run(prefix.length, prefix);
+    for (const t of ["app_rows", "app_revs"]) this.#db.prepare(`delete from ${t} where substr(app, 1, ?) = ?`).run(prefix.length, prefix);
   }
 
   asset(app: string, id: string): AssetRow | null {

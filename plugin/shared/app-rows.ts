@@ -236,6 +236,22 @@ export function runQuery<T extends { id: string; data: Record<string, unknown> }
   return q.limit ? out.slice(0, q.limit) : out;
 }
 
+// A mark of a query's rows by their ids, in order. A page that asks again sends its rows' (`mark`) and the rev they were
+// read at (`since`), and gets only the rows changed since, with the ids in order when the mark isn't the same: one cell
+// typed in a long list sends one row. The page's copy is this one's own text (server/app-bridge.ts), so no types in it.
+export const rowsMark = ((ids) => {
+  let a = 7;
+  let b = 11;
+  for (const id of ids) {
+    for (let i = 0; i <= id.length; i++) {
+      const c = i < id.length ? id.charCodeAt(i) : 47;
+      a = Math.imul(a ^ c, 2654435761);
+      b = Math.imul(b ^ c, 1597334677) + (a >>> 15);
+    }
+  }
+  return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+}) as (ids: string[]) => string;
+
 // What's wrong with an app's agentbook.json among its files, or null (a write is refused with it).
 export function appProblem(files: ArtifactFiles | Record<string, { sha?: unknown }>, textOf: (sha: string) => string | null): string | null {
   const f = (files as Record<string, { sha?: unknown }>)[APP_JSON];

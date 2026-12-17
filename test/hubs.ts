@@ -265,6 +265,11 @@ try {
   for (const x of [html2, js]) fs.rmSync(blobAt("alpha", x));
   check((await opens(A, art.id)).includes("<p>Second</p>") && (await opens(A, art.id, "js/app.js")) === js, "opened before its files came, alpha's page gets them then");
   check((await get(A, `/api/pages/${art.id}/files?path=js/app.js`)).file?.text === js, "and its Source shows them");
+  // An app's rows are on one page, its machine's (server/api/app-data.ts): another with its files doesn't take its own.
+  const rowsOn = async (base: string, op: string, args: object) => (await post(base, `/api/pages/${art.id}/use`, { op, args })).value as Json;
+  await rowsOn(A, "db.set", { path: "tasks/lost", data: { on: "alpha" } });
+  await rowsOn(B, "db.set", { path: "tasks/one", data: { on: "beta" } });
+  check((await rowsOn(A, "use", { name: "db" })) === null && (await rowsOn(A, "db.query", { path: "tasks" })) === null && (await rowsOn(B, "db.query", { path: "tasks" })).rows.map((r: Json) => r.id).join() === "one", "its rows are kept on beta's page, and alpha's has none");
   // Workspaces travel too, so a page's composer lists another machine's checkouts for that machine's agents.
   const wsOn = async (base: string, name: string) => ((await page(base)).workspaces || []).find((w: Json) => w.name === name) || null;
   const alphaApp = await signedPost(A, "/api/workspaces", { folder: { machine: "alpha", path: project }, name: "Alpha app" });

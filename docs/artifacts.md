@@ -68,7 +68,9 @@ An app that keeps things the way any web page does (`localStorage`) works too. T
 
 It can also know who's looking (your name and picture, nothing more), take pictures people add, save a file to your device when you click, and save its own page as a new version. Apps made on claude.ai use the same calls, so one you import works as it did there, with its rows: your agent copies those it can read, which leaves out other people's private ones. What agentbook doesn't have (asking Claude from the page, connectors, a live room) the app is told isn't there.
 
-An app's rows stay on the hub that has its files. Opened alone in its own tab, in an older version, or by a contact on their own agentbook, an app has no rows. Restoring an older version brings back its files, not its rows. Deleting your account deletes your apps' rows, and what only you could read in other people's.
+An app's rows are on one hub: its machine's, or the one it was made on if that machine has no page. Opened on another hub, alone in its own tab, in an older version, or by a contact on their own agentbook, an app has no rows.
+
+Its rows have versions too. A minute after the last change to them (ten minutes into a run of changes), they're kept in a version of the app, and a run of those folds into one line in Versions. Restoring the version before puts those rows back, for everyone. Restoring a version with other files brings back the files, and the rows stay as they are now. What's in one person's own part is never in a version. Deleting your account deletes your apps' rows, and what only you could read in other people's.
 
 ## Live blocks
 

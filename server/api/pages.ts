@@ -29,6 +29,7 @@ import { sendWebPicture, webPictures } from "./queries.ts";
 import { alike, inWorkspace, onTaskPage, pagesOfTask, postLabel, taskId, tickForAgent } from "./tasks.ts";
 import { routines, routinesArchivedWith } from "./routines.ts";
 import { blobOk, byYou } from "./groups.ts";
+import { rowsBack } from "./app-data.ts";
 import { writesPages } from "./launch.ts";
 import { wholeName } from "../../plugin/shared/ids.ts";
 import { atLeast, isRole, roleOf } from "../../plugin/shared/roles.ts";
@@ -316,8 +317,10 @@ route("POST", "/api/pages/:id/restore", async (req, res, { params }) => {
   if (!p) return;
   const v = Number((await readBody<{ v?: number }>(req)).v);
   if (!state.page_versions.some((x) => x.page === p.id && x.v === v)) return fail(res, 404, "That version isn't kept any more.");
+  const back = p.kind === "artifact" ? await rowsBack(p, v, req.user as User) : null;
+  if (back && "error" in back) return fail(res, 503, back.error);
   const before = p.version;
-  commit({ t: "page.restore", pid: p.id, v, by: { user: viewerName(req) } });
+  commit({ t: "page.restore", pid: p.id, v, by: { user: viewerName(req) }, ...back });
   ok(res, { version: p.version, changed: p.version !== before });
 });
 route("POST", "/api/pages/:id/visibility", async (req, res, { params }) => {

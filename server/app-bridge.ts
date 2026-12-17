@@ -12,11 +12,14 @@
 // args }), which answers ({ type: "used", id, value or error }) and says when rows changed ({ type: "changed", at }). A
 // screen inside a canvas asks the viewer it's in, whose own copy of this passes it up and the answer back down. With no
 // page of agentbook's around it (opened alone in a tab, a contact's app), nothing answers: every ability is null.
+// What's listened to is asked again as rows change, and only the rows changed since come back (app-rows.ts, rowsMark).
 // A look at it (ab_artifact_check: `look`) asks the server by its link, which tries it on a copy of the rows. A
 // dashboard's runtime (web/dash/main.ts) makes its calls the same way, by `agentbookFrame`.
 //
 // It's collapsed to one line as it's put in a page (page-frame.ts), so no line has a comment and each statement ends
 // itself.
+
+import { rowsMark } from "../plugin/shared/app-rows.ts";
 
 export const CLAUDE_BRIDGE_JS = `(() => {
   const look = false;
@@ -64,6 +67,22 @@ export const CLAUDE_BRIDGE_JS = `(() => {
     docs.forEach((d, i) => { if (!at.has(d.id)) changes.push({ type: "added", doc: d, oldIndex: -1, newIndex: i }); else if (before[at.get(d.id)] !== d) changes.push({ type: "modified", doc: d, oldIndex: at.get(d.id), newIndex: i }); });
     return Object.freeze({ docs, size: docs.length, empty: !docs.length, metadata: META, docChanges: () => changes.slice() });
   };
+  const rowsMark = ${String(rowsMark)};
+  const since = (args) => {
+    let held = null;
+    const ask = () => (held ? { ...args, since: held.rev, mark: rowsMark(held.ids) } : { ...args, since: 0 });
+    const take = (v) => {
+      const known = held && held.rev <= v.rev ? held.rows : new Map();
+      const ids = v.ids || (held ? held.ids : v.rows.map((r) => r.id));
+      const rows = new Map();
+      for (const r of v.rows) known.set(r.id, r);
+      for (const id of ids) if (known.has(id)) rows.set(id, known.get(id));
+      if (rows.size !== ids.length) { held = null; return null; }
+      held = { rev: v.rev, ids, rows };
+      return [...rows.values()];
+    };
+    return { ask, take };
+  };
   const listen = (op, args, col, make, next, error) => {
     if (typeof next !== "function") throw new TypeError("onSnapshot takes a function.");
     const s = { col, on: true, busy: false, again: false, last: null };
@@ -76,9 +95,10 @@ export const CLAUDE_BRIDGE_JS = `(() => {
       try {
         do {
           s.again = false;
-          const v = await call(op, args);
+          const v = await call(op, args());
           if (!s.on) return;
           const r = make(v, s.last);
+          if (r === undefined) { s.again = true; continue; }
           if (r === s.last) continue;
           s.last = r;
           try { next(r); } catch (e) { reportError(e); }
@@ -117,7 +137,7 @@ export const CLAUDE_BRIDGE_JS = `(() => {
       update: async (data) => write("db.update", plain(data)),
       delete: () => write("db.delete"),
       acquire: async (o) => call("db.acquire", { ...(o && o.data !== undefined ? { data: plain(o.data) } : {}), path, holder: o && o.holder, ttlMs: o && o.ttlMs }).then(wrote(col)),
-      onSnapshot: (next, error) => { const cache = new Map(); return listen("db.get", { path }, col, (r, was) => { const s = snapOf(cache, id, r); return was && !was.exists && !s.exists ? was : s; }, next, error); },
+      onSnapshot: (next, error) => { const cache = new Map(); let at = 0; return listen("db.get", () => ({ path, since: at }), col, (r, was) => { if (r && r.same) return was; at = r ? r.rev : 0; const s = snapOf(cache, id, r); return was && !was.exists && !s.exists ? was : s; }, next, error); },
       collection: (sub) => listRef(path + "/" + sub),
     });
   };
@@ -126,7 +146,7 @@ export const CLAUDE_BRIDGE_JS = `(() => {
     orderBy: (field, dir) => Object.freeze(query(path, { ...q, order: [field, dir || "asc"] })),
     limit: (n) => Object.freeze(query(path, { ...q, limit: n })),
     get: async () => call("db.query", plain({ ...q, path })).then((r) => listOf(new Map(), r.rows, null)),
-    onSnapshot: (next, error) => { const cache = new Map(); return listen("db.query", plain({ ...q, path }), path, (r, was) => listOf(cache, r.rows, was), next, error); },
+    onSnapshot: (next, error) => { const cache = new Map(); const part = since(plain({ ...q, path })); return listen("db.query", part.ask, path, (r, was) => { const rows = part.take(r); return rows ? listOf(cache, rows, was) : undefined; }, next, error); },
   });
   const listRef = (given) => {
     const path = pathOf(given, false);

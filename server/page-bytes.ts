@@ -52,9 +52,9 @@ export function bytesFor(machine: string, sha: string): Buffer | null {
   const goes = (r: Rec | undefined) => !!r && (!!deps?.isHub(machine) || recordMachine(r) === machine);
   const names = (files: Record<string, Named> | null | undefined) => Object.values(files || {}).some((f) => f.sha === sha);
   const named =
-    Object.values(state.pages).some((p) => names(p.files) && goes(p)) ||
+    Object.values(state.pages).some((p) => (names(p.files) || p.rows?.sha === sha) && goes(p)) ||
     Object.values(state.notes).some((n) => names(n.files) && goes(n)) ||
-    state.page_versions.some((v) => names(v.snapshot.files) && goes(state.pages[v.page])) ||
+    state.page_versions.some((v) => (names(v.snapshot.files) || v.snapshot.rows?.sha === sha) && goes(state.pages[v.page])) ||
     state.group_files.some((v) => v.sha === sha && goes(state.groups[v.group]));
   return named ? blobs.read(sha) : null;
 }

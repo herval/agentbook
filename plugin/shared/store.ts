@@ -362,6 +362,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "page.create":
       case "page.write":
       case "page.restore":
+      case "page.rows":
       case "page.state":
       case "page.visibility":
       case "page.color":
