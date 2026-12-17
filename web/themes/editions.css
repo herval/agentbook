@@ -98,7 +98,19 @@
 :root[data-form=mono] .inbox-card { border-inline-color: var(--ab-rule); border-bottom-color: var(--ab-rule); border-radius: var(--ab-corner); box-shadow: none; }
 :root[data-form=mono] .inbox-card--back { opacity: 1; }
 :root[data-form=mono] .triage-btn { border-radius: var(--ab-mini); box-shadow: inset 0 0 0 1px var(--ab-rule); }
-:root[data-form=mono] .triage-btn--later { color: light-dark(var(--later), var(--later-soft)); }
+:root:is([data-form=mono], [data-edition=longhand]) .triage-btn--later { color: light-dark(var(--later), var(--later-soft)); }
+
+/* Let Longhand's shadows extend into the gutters. The stack still clips cards as they swipe away. */
+:root[data-edition=longhand] .feed-shell--inbox > .col-side:first-child { padding: 10px; border-radius: var(--ab-corner); background: var(--card); }
+:root[data-edition=longhand] .feed-shell--inbox :is(.col-side:first-child, .rail-card, .inbox-card--top, .inbox-empty) {
+  box-shadow: 0 1px 3px light-dark(rgb(30 45 85 / 10%), rgb(0 0 0 / 32%)), 0 6px 14px -4px light-dark(rgb(35 56 110 / 17%), rgb(0 0 0 / 44%));
+}
+:root[data-edition=longhand] .inbox-card[aria-hidden="true"] { box-shadow: none; opacity: 1; }
+:root[data-edition=longhand] .feed-shell--inbox :is(.posts, .inbox-deck) { overflow-x: visible; }
+:root[data-edition=longhand] .inbox-stack-wrap { margin-inline: -12px; padding-inline: 12px; }
+@media (min-width: 861px) {
+  :root[data-edition=longhand] .feed-shell--inbox > .rail { box-sizing: content-box; margin: -12px; padding: 12px; }
+}
 
 /* Keep the title and actions on one line at phone widths. */
 @media (max-width: 740px) {
