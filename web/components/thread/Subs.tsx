@@ -27,9 +27,10 @@ import { SubCard, openSubCard } from "./SubCard.tsx";
 import type { ThreadX } from "./types.ts";
 
 // A thread's subthreads as the page has them now: on its own page, the threads it started with their replies
-// (overlaid with their rows, which change live); anywhere else, the rows the page has. Its guests: its roster (on its
-// page and its feed card), with their rows, and the rows that say they're in it (where it has no roster). A thread
-// of a person's own has none: its guests are its agents, each with its line there (GuestLive).
+// (overlaid with their rows, which change live), and the rows of those it started since; anywhere else, the rows the
+// page has. Its guests: its roster (on its page and its feed card), with their rows, and the rows that say they're in
+// it (where it has no roster). A thread of a person's own has none: its guests are its agents, each with its line
+// there (GuestLive).
 //
 // It reads only the rows it shows (each kept while the rows are shallow-equal), so a card draws again when one of them
 // changes, not on every update of the rows as it did on every card.
@@ -38,18 +39,22 @@ export function useSubs(s: Thread): Sub[] {
   const launches = useApp((st) => st.data?.launches);
   const roster = s.talk ? NONE : guestsOn(detail || s);
   const rowOf = (st: AppState, id: string) => st.rows[id] || st.more[id];
-  const started = useApp(useShallow((st) => (detail ? detail.startedThreads.map((r) => rowOf(st, r.id)) : rowsKin(st).started.get(s.id) || NONE)));
+  const read = detail?.startedThreads || NONE;
+  const started = useApp(useShallow((st) => read.map((r) => rowOf(st, r.id))));
+  const kin = useApp(useShallow((st) => rowsKin(st).started.get(s.id) || NONE));
   const rostered = useApp(useShallow((st) => roster.map((g) => rowOf(st, g.id))));
   const hosted = useApp(useShallow((st) => (s.talk ? NONE : rowsKin(st).guests.get(s.id) || NONE)));
   return useMemo(() => {
-    const live = detail ? detail.startedThreads.map((r, i) => ({ ...r, ...(started[i] || {}), reply: r.reply })) : (started as Thread[]);
+    const live = read.map((r, i) => ({ ...r, ...(started[i] || {}), reply: r.reply }) as Thread);
+    // Its page reads them once, as it opens: one that started since is only among the rows.
+    for (const r of kin) if (!live.some((x) => x.id === r.id)) live.push(r);
     const messages = detail ? detail.messages : (s.last_messages as Message[] | undefined) || [];
     const guests = roster.map((g, i) => ({ ...g, ...(rostered[i] || {}), live: g.live, at: (g as { at?: string }).at }) as Thread);
     for (const r of hosted) if (!guests.some((g) => g.id === r.id)) guests.push(r);
     // What people elsewhere wrote on it: all of it on its page; on a card, only what's held for you.
     const people = detail?.people_said || s.people_said || heldNotes(s);
     return subsOf(s, { started: live, launches, messages, guests, agentName: (id) => agentOf(id).name, people });
-  }, [s, detail, launches, started, rostered, hosted]); // roster comes from s and detail
+  }, [s, detail, launches, started, kin, rostered, hosted]); // read and roster come from s and detail
 }
 // A card's: what's held for you, as its row has it.
 export const heldNotes = (s: Thread): PersonSaid[] => (s.held_people || []).map((h) => ({ id: h.id, who: h.who, handle: null, name: null, from: "them", text: h.text, at: h.at, passed: null, held: true }));
@@ -198,30 +203,16 @@ export function SubDock({ s }: { s: Thread }) {
   );
 }
 
-// Where they started, in the conversation: a line each, a link to it, under what started them.
-export function SubMark({ parent, x }: { parent: Thread; x: Sub }) {
-  const href = x.can.open ? hrefOf(parent.id, x) : null;
-  // Short: what it's on while it runs, else how it is (its reply, if any, shows under it, or on its row).
-  const say = runs(x) ? subLine(x) : x.thread?.reply && x.state === "idle" ? "Replied" : x.state === "failed" && x.result ? `Failed · ${x.result}` : stateWord(x);
-  const body = (
-    <>
+// Under what you sent on the side, while it starts: how that goes ("Starting", its step, the machine it waits for), not
+// its name, which is your words until it's a thread.
+export function SubMark({ x }: { x: Sub }) {
+  return (
+    <span className="sub-mark" data-sub-mark={x.id}>
       <span className="sub-mark-arr" aria-hidden="true">
         ↳
       </span>
       <span className={`rt-dot rt-dot--${dotOf(x)}`} />
-      <b title={fullName(x)}>{x.name}</b>
-      <small className={x.state === "failed" ? "err" : undefined} title={say}>
-        {x.thread ? `${SUB_KINDS[x.kind]} · ${say}` : say}
-      </small>
-    </>
-  );
-  return href ? (
-    <a className="sub-mark" href={href} data-sub-mark={x.id}>
-      {body}
-    </a>
-  ) : (
-    <span className="sub-mark" data-sub-mark={x.id}>
-      {body}
+      <b>{subLine(x)}</b>
     </span>
   );
 }
@@ -259,11 +250,9 @@ export function SideMark({ m, s }: { m: Message; s: Thread }) {
     <div className="side-mark">
       {x.thread ? (
         <SubCard parent={s} x={x} skip={m.text} />
-      ) : (
-        <div className="sub-marks">
-          <SubMark parent={s} x={x} />
-        </div>
-      )}
+      ) : runs(x) ? (
+        <SubMark x={x} />
+      ) : null}
       {untrusted ? (
         <ErrorBox
           className="err-box--compact"

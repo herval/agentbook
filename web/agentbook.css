@@ -1235,17 +1235,13 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
   .sr-btn { flex-wrap: wrap; row-gap: 0; }
   .sr-m { order: 1; flex-basis: 100%; margin: 0 0 0 17px; }
 }
-/* where each started, in the conversation: a line each, a link to it */
 .cmt-marks.is-more { margin-top: -4px; }
 .cmt-marks.is-more > .av { visibility: hidden; }
-.sub-marks { display: grid; gap: 1px; min-width: 0; }
+/* under what you sent on the side, while it starts: how that goes */
 .sub-mark { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0 -8px; padding: 3px 8px; border-radius: 9px; color: var(--ink-2); font-size: 0.84375rem; }
-a.sub-mark:hover { background: var(--well); text-decoration: none; }
 .sub-mark-arr { flex: none; color: var(--ink-3); }
 .sub-mark .rt-dot { flex: none; }
 .sub-mark b { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--ink); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.sub-mark small { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 0.78125rem; text-overflow: ellipsis; white-space: nowrap; }
-.sub-mark small.err { color: var(--red); }
 .side-mark { margin-top: 6px; }
 .side-mark > .err-box { margin-top: 4px; margin-bottom: 4px; }
 /* on a card: one line for those running, a link to them */

@@ -9,7 +9,8 @@
 // own, and a box that writes to them (ibis's the reply box its own page has); the one with the latest message is
 // last. One whose parent has said more since starts as a line, but doesn't fold while you're on the page. Archived, it
 // folds and stays where it was archived, with what's said after below it, until it's brought back. Open in a
-// page's threads column, a thread has the same cards there, under it, closed.
+// page's threads column, a thread has the same cards there, under it, closed. One you send on the side while the page is
+// open has a line that says how its start goes, then its card, with nothing reloaded.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
 import { type ChildProcess, spawnSync } from "node:child_process";
@@ -385,6 +386,36 @@ check((await boxValue()) === "Check the index first\nthen run it", "on a phone, 
 await click(`form[data-comment="${EGRET}"] button[type="submit"]`);
 check(await until(`!document.querySelector(${JSON.stringify(rbox)}).value`), "and its Send button sends it");
 await cdp("Emulation.setTouchEmulationEnabled", { enabled: false });
+
+/* ---------- one you send on the side while you're on its parent ---------- */
+
+// Under what you sent, a line says how its start goes, without your words again. Once it's up, its card is under the
+// conversation and what you sent is in it, with the page left as it is: nothing reads the thread again.
+const DUNNOCK = "dunnock-0000-4000-8000-demo-dunnock";
+const SIDE = "Is there a newer version of marked, or a faster one?";
+const shot = async (file: string | undefined) => {
+  if (!file) return;
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 430, height: 930, deviceScaleFactor: 2, mobile: true });
+  await js(`[...document.querySelectorAll('#convo > .cmt')].at(-1).scrollIntoView({ block: 'center' })`);
+  await sleep(400);
+  fs.writeFileSync(file, Buffer.from((await cdp("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+};
+fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), DUNNOCK);
+check(await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-card="${IBIS}"]')`), "quail's page again");
+check(await js(`fetch('/api/sessions/${QUAIL}/messages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ${JSON.stringify(SIDE)}, side: true }) }).then((r) => r.ok)`), "sent on the side, with the page open");
+const sideMark = `[...document.querySelectorAll('#convo [data-msg]')].find((m) => m.innerText.includes(${JSON.stringify(SIDE)}))?.querySelector('[data-sub-mark]')`;
+check(await until(`!!${sideMark}`), "a line under it says how its start goes");
+const markText = await js<string>(`${sideMark}?.innerText || ""`);
+check(/Starting/.test(markText) && !markText.includes("marked"), `"Starting", not what you sent again (${markText.replace(/\s+/g, " ")})`);
+await shot(process.env.SHOT_STARTING);
+await api("/api/hello", { proc: "demo-dunnock", label: "dunnock", agent: "Claude", session_id: DUNNOCK, cwd: platform, root: platform, host: "orchard", pid: 1011 });
+await api("/api/procs/demo-dunnock/messages", { from: "human", via: "terminal", text: SIDE });
+await api("/api/procs/demo-dunnock/status", { state: "working", turn: "start" });
+check(await until(`!!document.querySelector('#convo [data-sub-card="${DUNNOCK}"]')`), "once it's up, its card shows, with the page still open");
+check(await js(`!${sideMark} && [...document.querySelectorAll('#convo [data-msg]')].every((m) => !m.innerText.includes(${JSON.stringify(SIDE)}))`), "in place of what you sent and its line");
+check(await until(`[...document.querySelectorAll('[data-sub-card="${DUNNOCK}"] [data-sub-msg]')].some((m) => m.innerText.includes(${JSON.stringify(SIDE)}))`), "which starts it, in its card");
+await shot(process.env.SHOT_STARTED);
 
 check(!errors.length, `no error on the page${errors.length ? `: ${errors[0]}` : ""}`);
 console.log(failures ? `\n${failures} failed` : "\nall passed");
