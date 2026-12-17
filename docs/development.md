@@ -35,6 +35,7 @@ node test/said.ts     # a comment on diff lines, and marks on a picture, as a me
 node test/hub.ts      # a server and a laptop's CLI: threads, messages that wait, the gate's log
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
+node test/main-branch.ts # a workspace's main branch kept up to date: only forward, never over a change, off when its switch is
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
 node test/relay.ts    # what the server keeps of what it reads from a machine
 node test/migrate.ts  # moving in: an old data folder imported, its CLI bringing its threads

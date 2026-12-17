@@ -37,13 +37,18 @@ function placeIn(root, wt) {
 // The same WIP on every machine has its own id: a project's branch on one machine.
 export const wipId = (machine, root, branch) => crypto.createHash("sha1").update(`${machine}\0${root}\0${branch}`).digest("hex").slice(0, 12);
 
-// The branch work lands on: the one origin's HEAD names, else main or master, else the one the project's
-// folder is on.
-async function baseOf(root) {
+// A project's main branch: the one origin's HEAD names, else main or master. Null when it has none of them.
+export async function mainOf(root: string): Promise<string | null> {
   const has = (b) => git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${b}`], 3000).then(() => true, () => false);
   const origin = await git(root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], 3000).catch(() => "");
   const named = origin.replace(/^origin\//, "");
   for (const b of [named, "main", "master"]) if (b && (await has(b))) return b;
+  return null;
+}
+// The branch work lands on: that one, else the one the project's folder is on.
+async function baseOf(root) {
+  const main = await mainOf(root);
+  if (main) return main;
   const here = await git(root, ["rev-parse", "--abbrev-ref", "HEAD"], 3000).catch(() => "");
   return here && here !== "HEAD" ? here : null;
 }

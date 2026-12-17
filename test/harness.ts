@@ -107,10 +107,11 @@ export function spawnAgentbook({ env = process.env, stdio = "ignore" }: { env?: 
   // Claude Desktop's session records (cli/desktop.ts) are the test's own, or none: never this Mac's.
   // No test's machine goes on iroh through the internet: one that links machines over iroh says local (test/mesh.ts).
   // Nor has a contacts connection (server/contacts-connection.ts) unless it says so (test/people.ts).
+  // Nor fetches its checkouts' main branch (cli/main-branch.ts) unless it says how often (test/main-branch.ts).
   const dsh = env.AGENTBOOK_DSH ?? (env.AGENTBOOK_DSH_BIN ? null : "0");
   const agy = env.AGENTBOOK_AGY ?? (env.AGENTBOOK_AGY_BIN ? null : "0");
   const grok = env.AGENTBOOK_GROK ?? (env.AGENTBOOK_GROK_BIN ? null : "0");
-  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
+  const child = spawn(process.execPath, ["--import", path.join(HERE, "harness-strip.ts"), path.join(HERE, "harness-front.ts"), JSON.stringify({ root, people: TEST_PEOPLE })], { env: { ...env, AGENTBOOK_HARNESS_SERVER_PORT: String(own.server), AGENTBOOK_HARNESS_CLI_PORT: String(own.cli), AGENTBOOK_SECRET_KEY: env.AGENTBOOK_SECRET_KEY ?? SECRET_KEY, AGENTBOOK_DESKTOP_DIRS: env.AGENTBOOK_DESKTOP_DIRS ?? "", AGENTBOOK_IROH: env.AGENTBOOK_IROH ?? "0", AGENTBOOK_CONTACTS: env.AGENTBOOK_CONTACTS ?? "0", AGENTBOOK_MAIN_MS: env.AGENTBOOK_MAIN_MS ?? "0", ...(dsh ? { AGENTBOOK_DSH: dsh } : {}), ...(agy ? { AGENTBOOK_AGY: agy } : {}), ...(grok ? { AGENTBOOK_GROK: grok } : {}) }, stdio: [...io, "ipc"] });
   const kill = child.kill.bind(child);
   // Once harness-front.ts has stopped by itself (a half stopped), its channel is closed: send() would throw the test
   // down asynchronously, as an unhandled "error", instead of letting it say what failed.

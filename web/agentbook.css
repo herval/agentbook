@@ -3395,6 +3395,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .cn-repo-seg button { padding: 3px 7px; font-size: 0.71875rem; }
 
 .ws-issues-sec { display: grid; gap: 8px; }
+.ws-stuck { grid-template-columns: minmax(0, 1fr); margin-top: 12px; overflow-wrap: anywhere; }
 .ws-issues-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .ws-issues-head b { font-size: 0.875rem; font-weight: 600; }
 .ws-issues-note { display: block; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.4; }

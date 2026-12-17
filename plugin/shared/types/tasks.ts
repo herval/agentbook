@@ -28,6 +28,8 @@ export interface Workspace {
   worktrees?: Record<string, Visibility>;
   // Kept out of agent search.
   search_off?: true;
+  // Its checkouts' main branch isn't kept up to date with the remote's (plugin/cli/main-branch.ts). On unless it says so.
+  main_off?: true;
   // Per-remote GitHub issue-to-task sync mode ("off" overrides legacy connector-wide sync).
   sync_issues?: WorkspaceIssueSync;
   // What its WIP showed, from before.

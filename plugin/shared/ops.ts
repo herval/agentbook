@@ -161,7 +161,7 @@ export type WorkspaceOp =
   | { t: "workspace.add"; wid: string; machine?: string | null; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility; sync_issues?: Workspace["sync_issues"] }
   // Its level (null: private), or with `branch`, one of its worktrees' (null: as the workspace).
   | { t: "workspace.visibility"; wid: string; visibility: Visibility | null; branch?: string }
-  | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean; sync_issues?: Workspace["sync_issues"] | null }
+  | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean; main_off?: boolean; sync_issues?: Workspace["sync_issues"] | null }
   // `machine`: the one it belonged to (core/machines.ts stamps it), so its removal reaches the pages that had it.
   | { t: "workspace.remove"; wid: string; machine?: string | null };
 

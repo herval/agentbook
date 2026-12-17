@@ -94,6 +94,7 @@ import * as mcp from "./mcp.ts";
 import { contextText, fromServer } from "./context.ts";
 import { createTranscripts, describeTool } from "./transcript.ts";
 import { cleanUp, discard, listWip, wipDetail, wipDiff } from "./wip.ts";
+import { syncMain } from "./main-branch.ts";
 import { conversationOf, createStore, fileOf, foldedInto, helloLaunch, keepsNothing, PASSING_ERRORS, publicState, queued, CLI_HOME, HOME } from "../shared/store.ts";
 import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
 import { machineName, namesThread } from "../shared/ids.ts";
@@ -948,7 +949,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const many = { posts: branchesByRoot(), working: () => (working ||= workingDirs()) };
     return [...byRoot.values()].map((f) => {
       const known = gitFacts(f.root);
-      return { ...f, machine: MACHINE, ...(known.remote || {}), branch: known.branch, ...((f.sessions && branchesOf(f.root)) || {}), ...(f.sessions ? { wip: wipOf(f.root, false, many) } : {}) };
+      return { ...f, machine: MACHINE, ...(known.remote || {}), branch: known.branch, ...((f.sessions && branchesOf(f.root)) || {}), ...(f.sessions ? { wip: wipOf(f.root, false, many) } : {}), ...(mains.get(f.root)?.why ? { main_stuck: mains.get(f.root).why } : {}) };
     });
   }
 
@@ -1077,6 +1078,57 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     return c.data;
   }
+
+  // The main branch of each checkout its server says (prefs' `main`: those of workspaces that keep it up to date),
+  // fetched and moved forward every few minutes, one checkout at a time (main-branch.ts). One that can't be is tried
+  // less and less often, up to an hour apart, and the page says why (`why`, in its folder's row). Only checkouts this
+  // machine knows and shares, whatever its server says. AGENTBOOK_MAIN_MS: how often (0: never).
+  const MAIN_MS = Number(process.env.AGENTBOOK_MAIN_MS ?? 5 * 60e3);
+  const MAIN_RETRY_MAX = 3600e3;
+  const mains = new Map<string, { due: number; fails: number; why: string | null }>(); // by root
+  // An agent works in a checkout: mid-turn there (or asking, mid-turn), and not in a worktree inside it.
+  const workedIn = (dir: string) => {
+    const at = real(dir);
+    const waiting = Object.values(state.sessions).filter((s) => s.cwd && !s.cloud && !s.asleep && s.state === "waiting").map((s) => s.cwd);
+    return [...workingDirs(), ...waiting].some((d) => {
+      const top = placeOf(d)?.top;
+      return !!top && real(top) === at;
+    });
+  };
+  let syncingMains = false;
+  async function syncMains() {
+    if (syncingMains || !started || !(MAIN_MS > 0)) return;
+    syncingMains = true;
+    const kept = (): string[] => prefs.main || [];
+    try {
+      for (const root of [...mains.keys()]) if (!kept().includes(root)) mains.delete(root);
+      for (const root of kept()) {
+        const was = mains.get(root);
+        if (was && Date.now() < was.due) continue;
+        if (!gitFacts(root).remote || (await gate.pathRefusal(root))) continue;
+        const r = await syncMain(root, workedIn);
+        // Turned off while it was read.
+        if (!kept().includes(root)) continue;
+        const why = r.state === "stuck" ? r.why : null;
+        const fails = why ? (was?.fails || 0) + 1 : 0;
+        mains.set(root, { due: Date.now() + Math.min(MAIN_MS * 2 ** Math.max(0, fails - 1), Math.max(MAIN_MS, MAIN_RETRY_MAX)), fails, why });
+        if (r.state === "moved") {
+          log(`${root}: ${r.branch} moved from ${r.from.slice(0, 7)} to ${r.to.slice(0, 7)}`);
+          wipOf(root, true);
+          branchesOf(root, true);
+        }
+        if (why !== (was?.why || null)) {
+          if (why) log(`${root}: ${r.branch} isn't up to date: ${why}`);
+          pageChanged();
+        }
+      }
+    } catch (e) {
+      log(`main branches: ${e.message}`);
+    } finally {
+      syncingMains = false;
+    }
+  }
+  if (MAIN_MS > 0) setInterval(syncMains, Math.min(MAIN_MS, 30e3)).unref();
 
   /* ---------- a post's pull requests, as its transcript and its agent name them ---------- */
 
@@ -5733,7 +5785,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     },
     // Its owner's settings, as the server says with each poll.
     setPrefs(p) {
-      const next = { private_terminals: !!p?.private_terminals, agent_thread_titles: !!p?.agent_thread_titles, git_github: !!p?.git_github, cloud: !!p?.cloud, vault: typeof p?.vault === "string" ? p.vault : "", hold: Number(p?.hold) || 0 };
+      const next = { private_terminals: !!p?.private_terminals, agent_thread_titles: !!p?.agent_thread_titles, git_github: !!p?.git_github, cloud: !!p?.cloud, vault: typeof p?.vault === "string" ? p.vault : "", hold: Number(p?.hold) || 0, main: Array.isArray(p?.main) ? p.main.filter((x) => typeof x === "string") : [] };
       // Its person's Vault changed (a key added, replaced or removed): what was held goes, so the next command asks.
       const vaulted = next.vault !== (prefs.vault || "");
       if (vaulted) vaultHeld.clear();
@@ -5753,8 +5805,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         setGitHelper(next.git_github);
         setGhShim(next.git_github);
       }
-      if (!terminals && !titles && !git && !paced && !vaulted && !held) return;
+      // The checkouts whose main branch is kept up to date: a new one now, and one that's off says no more of it.
+      const was: string[] = prefs.main || [];
+      const followed = next.main.join("\n") !== was.join("\n");
+      if (!terminals && !titles && !git && !paced && !vaulted && !held && !followed) return;
       prefs = next;
+      if (followed) {
+        const off = was.filter((root) => !next.main.includes(root) && mains.get(root)?.why);
+        for (const root of off) mains.delete(root);
+        if (off.length) pageChanged();
+        setTimeout(syncMains, 0).unref();
+      }
       if (paced) uplink?.infoChanged();
       if (terminals) {
         log(`private terminals: ${next.private_terminals ? "on: only threads started in agentbook are on it" : "off"}`);
