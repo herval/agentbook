@@ -30,7 +30,7 @@ function Logo({ edition }: { edition?: Edition }) {
   }
   const mask = `url("./themes/type/${edition.word}.svg")`;
   return (
-    <span className="edition-logo" aria-hidden="true" style={{ backgroundColor: edition.tile, color: edition.foreground }}>
+    <span className="edition-logo" aria-hidden="true" style={{ backgroundColor: edition.colors.top, color: edition.foreground }}>
       <img src={`./themes/art/${edition.id}.svg`} alt="" />
       <span style={{ maskImage: mask, WebkitMaskImage: mask }} />
     </span>
