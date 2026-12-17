@@ -186,12 +186,14 @@ try {
     },
   })) as { id: string; created?: boolean; error?: string; tests?: { lines?: string[] } };
   check(dash.created === true && !!dash.tests?.lines?.some((l) => /^dots: \d+ rows, the first/.test(l)), "a dashboard takes a panel with code of its own, and says what it was given", dash.error || JSON.stringify(dash.tests));
+  // In front of the phone's tab: Chrome draws nothing in one that's hidden, so its frames never say how tall they are.
+  await tab.cdp("Page.bringToFront");
   await tab.go(`#/pages/${dash.id}`);
   const d = (await t.frame(/\/frame\/dots/))!;
   check(/^\d+ readings, in/.test(String(await until(() => d.js(`document.getElementById("n")?.textContent || null`), 8000))), "it draws its query's answer", await d?.js("document.body.innerText"));
   const had = await d.js("window.times");
-  await sleep(300);
-  check((await d.js("innerWidth - document.documentElement.clientWidth")) === 0 && (await d.js("document.documentElement.scrollHeight - innerHeight")) === 0, "its frame is as tall as it is, with no scrollbar", await d.js("[innerWidth, document.documentElement.clientWidth, innerHeight, document.documentElement.scrollHeight].join()"));
+  const fits = () => d.js("innerHeight > 0 && innerWidth === document.documentElement.clientWidth && document.documentElement.scrollHeight === innerHeight");
+  check(await until(fits, 5000), "its frame is as tall as it is, with no scrollbar", await d.js("[innerWidth, document.documentElement.clientWidth, innerHeight, document.documentElement.scrollHeight].join()"));
   await tab.shot("live-panel");
   check(had >= 1, "as each comes", String(had));
   const seen = (await req("GET", `/api/pages/${dash.id}`, { cookie })) as { widgets: { id: string; data?: object; shape?: { html?: string } }[] };
