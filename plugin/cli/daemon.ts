@@ -69,7 +69,9 @@ import { forgetLeftovers } from "./leftovers.ts";
 import { artifactLinks } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
 import { dataOf, dataRead, readsData } from "./claude-data.ts";
-import { docOf, docRead } from "./claude-doc.ts";
+import { bookIn, docOf, docRead } from "./claude-doc.ts";
+import { bookRead, sheetOf } from "./claude-sheet.ts";
+import { lastPart } from "./session-record.ts";
 import { createChatGpt, Why } from "./chatgpt.ts";
 import { localDisk } from "./tools/disk.ts";
 import type { GptPage, GptSite } from "../shared/chatgpt.ts";
@@ -2411,6 +2413,20 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         return null;
       }
     };
+    // A Sheet (claude-sheet.ts): a workbook in place of a doc's tabs.
+    const book = bookIn(got.doc);
+    if (book) {
+      const slug = got.doc!.slug || lastPart(url);
+      const sheet = sheetOf(got.books[book] || bookRead(), `ref { "object": "node", "id": "${book}" }, container { "kind": "project", "id": "${slug}" }, engine "workbook"`);
+      if ("error" in sheet) return fail(res, 400, sheet.error);
+      if ("need" in sheet) return ok(res, { need: sheet.need, kind: "sheet" });
+      const files = await noteFilesUp(res, Object.fromEntries(Object.entries(sheet.files).map(([p, x]) => [p, Buffer.from(x)])));
+      if (!files) return;
+      const title = str(b.title) || String(got.doc!.name || "").trim() || "Claude sheet";
+      const made = await ask("POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write: b.into ? { artifact: str(b.into), summary: "Brought again from claude.ai", files } : { title, from: url, files } }, 60e3);
+      if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
+      return ok(res, { id: made.id, version: made.version, url: made.url, kind: "sheet", title, tabs: sheet.tabs, rows: sheet.rows, notes: sheet.notes });
+    }
     // A dashboard (claude-data.ts): its database was read, where a doc has none.
     if (readsData(data) && !got.doc) {
       const d = dataOf(data, url, read, Array.isArray(b.skip) ? b.skip.map(String) : []);

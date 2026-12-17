@@ -13,7 +13,8 @@ import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { levelsAt, mayWrite, parentOf } from "../../plugin/shared/app-rows.ts";
 import type { RowRule, RowsWho } from "../../plugin/shared/app-rows.ts";
-import type { By, Page, PageRows } from "../../plugin/shared/types.ts";
+import { SHAPE } from "../../plugin/shared/sheet.ts";
+import type { ArtifactFiles, By, Page, PageRows } from "../../plugin/shared/types.ts";
 import { blobs, commit, log, state, storage } from "../core/state.ts";
 import { pageOwner } from "../core/may.ts";
 import { AppTables } from "../storage/app-rows.ts";
@@ -32,6 +33,9 @@ const due = new Map<string, { since: number; timer: NodeJS.Timeout; paths: Set<s
 let rulesOf: (p: Page) => RowRule[] = () => [];
 // What the app's rules are: ./app-data.ts, which imports this, says.
 export const rulesBy = (f: typeof rulesOf) => void (rulesOf = f);
+// Its files with what its rows say in them (a Sheet's sheet.json), or null when they're right: ./sheets.ts says.
+let filesNow: (p: Page) => ArtifactFiles | null = () => null;
+export const filesBy = (f: typeof filesNow) => void (filesNow = f);
 
 // Rows changed (`paths`), by someone: kept once it's been quiet, or busy long enough.
 export function rowsTouched(app: string, paths: string[], by: By): void {
@@ -66,9 +70,10 @@ async function keep(app: string): Promise<boolean> {
   const kept = await rowsNow(p);
   if (!state.pages[app] || kept.sha === p.rows?.sha) return false;
   const rules = rulesOf(p);
-  const n = d ? [...d.paths].filter((x) => levelsAt(rules, x, "")).length : 0;
+  const n = d ? [...d.paths].filter((x) => x !== SHAPE && levelsAt(rules, x, "")).length : 0;
+  const files = filesNow(p);
   const was = new Set(state.page_versions.filter((v) => v.page === app && v.snapshot.rows).map((v) => v.snapshot.rows!.sha));
-  commit({ t: "page.rows", pid: app, rows: kept, by: d?.by || p.last?.by || p.by, changed: n });
+  commit({ t: "page.rows", pid: app, rows: kept, by: d?.by || p.last?.by || p.by, changed: n, ...(files ? { files } : {}) });
   // The ones no version has any more, of this app or another whose rows were the same.
   for (const v of state.page_versions) was.delete(v.snapshot.rows?.sha || "");
   for (const sha of was) blobs.remove(sha);
@@ -79,10 +84,14 @@ export async function rowsNow(p: Page): Promise<PageRows> {
   const { rev } = tables.rev(p.id);
   const rules = rulesOf(p);
   const rows = tables.rows(p.id).filter((r) => levelsAt(rules, r.path, ""));
-  const buf = await gzip(`{"rows":[${rows.map((r) => `[${JSON.stringify(r.path)},${r.body}]`).join(",")}]}`);
-  const sha = blobs.put(buf, pageOwner(p));
+  const kept = await keptOf(rows.map((r) => [r.path, r.body]), pageOwner(p)!);
   tables.saved(p.id, rev);
-  return { sha, size: buf.length, n: rows.length };
+  return kept;
+}
+// Rows, each its path and its body, as a blob of `owner`'s.
+export async function keptOf(rows: [path: string, body: string][], owner: string): Promise<PageRows> {
+  const buf = await gzip(`{"rows":[${rows.map(([path, body]) => `[${JSON.stringify(path)},${body}]`).join(",")}]}`);
+  return { sha: blobs.put(buf, owner), size: buf.length, n: rows.filter(([path]) => path !== SHAPE).length };
 }
 // Changed, and stopped before they were kept: now, once it's started.
 setTimeout(() => {

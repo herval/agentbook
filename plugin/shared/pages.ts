@@ -53,15 +53,18 @@ export interface PageWrite {
   dash?: PageDash;
   // An artifact's files, all of them: the ones a write leaves out are gone.
   files?: ArtifactFiles;
+  // A Sheet's rows, where a write of its files makes them others (server/api/sheets.ts), as they're kept.
+  rows?: PageRows;
 }
 // The ops applyPage applies (above).
 export type PageOp =
-  | { t: "page.create"; pid: string; machine?: string | null; home?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; from?: string; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
+  | { t: "page.create"; pid: string; machine?: string | null; home?: string | null; title: string; emoji?: string; color?: PageColor | null; about?: string; visibility?: unknown; by: By; owner?: string | null; contributors?: PageContributor[]; kind?: string; dash?: PageDash; files?: ArtifactFiles; rows?: PageRows; from?: string; widgets?: WidgetWritten[]; summary?: string; hand?: boolean }
   | (PageWrite & { t: "page.write"; pid: string; by: By; summary?: string; hand?: boolean; quiet?: boolean })
   // `rows`: put back with it, as they're kept now (server/api/app-history.ts).
   | { t: "page.restore"; pid: string; v: number; by: By; rows?: PageRows }
-  // An app's rows as they are now; `changed`, how many were since the last time.
-  | { t: "page.rows"; pid: string; rows: PageRows; changed: number; by: By }
+  // An app's rows as they are now; `changed`, how many were since the last time. `files`: its files, where they say what
+  // its rows do (a Sheet's sheet.json).
+  | { t: "page.rows"; pid: string; rows: PageRows; changed: number; by: By; files?: ArtifactFiles }
   // What a reader set in one of its html widgets (live-state.ts), by its id; null: nothing.
   | { t: "page.state"; pid: string; wid: string; value: unknown; by?: string | null }
   | { t: "page.visibility"; pid: string; visibility?: unknown; show_work?: unknown }
@@ -478,7 +481,7 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       if (p) break;
       // `owner`: the person whose page it is (who made it, or whose agent did), on a server many people use.
       // A dashboard (`kind`) has panels that hold queries, and its variables and range (`dash`: dashboards.ts).
-      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.from ? { from: op.from } : {}) } : {}) };
+      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.rows ? { rows: op.rows } : {}), ...(op.from ? { from: op.from } : {}) } : {}) };
       state.pages[op.pid] = page;
       const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}), ...(page.files ? { files: {} } : {}) };
       // Stamped with this version as it's saved (addVersion).
@@ -491,8 +494,9 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       const before = snapshot(p);
       const after = written(p, op);
       const changes = changesBetween(before, after);
+      if (op.rows && op.rows.sha !== p.rows?.sha) changes.push({ w: "Rows", kind: "changed", text: plural(op.rows.n, "row") });
       if (!changes.length) break;
-      Object.assign(p, { title: after.title, emoji: after.emoji, about: after.about, widgets: after.widgets as Widget[], ...(after.dash ? { dash: after.dash } : {}), ...(after.files ? { files: after.files } : {}) });
+      Object.assign(p, { title: after.title, emoji: after.emoji, about: after.about, widgets: after.widgets as Widget[], ...(after.dash ? { dash: after.dash } : {}), ...(after.files ? { files: after.files } : {}), ...(op.rows ? { rows: op.rows } : {}) });
       keepStates(p);
       addVersion(state, p, { at: now, by: op.by, summary: op.summary, changes, hand: !!op.hand, quiet: !!op.quiet });
       break;
@@ -513,9 +517,11 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
     }
     case "page.rows": {
       if (!p) break;
-      p.rows = op.rows;
       const said = op.changed ? plural(op.changed, "row") : "Rows";
-      addVersion(state, p, { at: now, by: op.by, summary: `${said} changed`, changes: [{ w: "Rows", kind: "changed", text: `${said} changed, ${op.rows.n} in all` }], quiet: true, rows: true });
+      const was = snapshot(p);
+      const files = op.files ? changesBetween(was, { ...was, files: op.files }) : [];
+      Object.assign(p, { rows: op.rows, ...(op.files ? { files: op.files } : {}) });
+      addVersion(state, p, { at: now, by: op.by, summary: `${said} changed`, changes: [{ w: "Rows", kind: "changed", text: `${said} changed, ${op.rows.n} in all` }, ...files], quiet: true, rows: true });
       break;
     }
     case "page.state": {

@@ -14,6 +14,8 @@ import type { Block } from "../shared/notes-md.ts";
 import { figureHtml } from "../shared/doc-figure.ts";
 import { unentity } from "../shared/jsx.ts";
 import { noteFileName } from "../shared/notes.ts";
+import { bookRead, bookTakes } from "./claude-sheet.ts";
+import type { BookRead } from "./claude-sheet.ts";
 import { answeredIn, lastPart, untagged } from "./session-record.ts";
 
 /* ---------- what the session read ---------- */
@@ -25,6 +27,8 @@ export interface DocRead {
   // Each tab's tree, and each widget, by node id; `outline`: only its outline was read.
   trees: Record<string, { xml: string; outline: boolean }>;
   widgets: Record<string, Obj>;
+  // A Claude Sheet's workbook, by its node id (claude-sheet.ts).
+  books: Record<string, BookRead>;
   // What it says of a file it cites, by blob id ({ asset, mime, name… }).
   blobs: Record<string, Obj>;
   comments: Obj[];
@@ -61,7 +65,7 @@ function answersIn(text: string): Obj[] {
 // `record`: the conversation's, as text (JSONL). `open`: a file the record says a result was saved in, as text, or null
 // when it isn't one of this conversation's.
 export function docRead(record: string, url: string, open: (p: string) => string | null): DocRead {
-  const r: DocRead = { doc: null, trees: {}, widgets: {}, blobs: {}, comments: [], commented: false, saved: {}, inline: {} };
+  const r: DocRead = { doc: null, trees: {}, widgets: {}, books: {}, blobs: {}, comments: [], commented: false, saved: {}, inline: {} };
   const id = lastPart(url);
   const ids = new Set([id, id.split("-").pop() || id]);
   const ours = (frame: Obj | undefined, container: Obj | undefined) => [frame?.url, frame?.artifactUrl].map(lastPart).concat([frame?.slug, container?.id]).some((x) => x && (ids.has(x) || id.endsWith(`-${x}`)));
@@ -82,12 +86,19 @@ export function docRead(record: string, url: string, open: (p: string) => string
       if (input.ref?.object === "project" && ours(a.frame, { id: input.ref.id })) {
         if (a.frame?.slug) ids.add(a.frame.slug);
         r.doc = { ...(a.value || {}), files: a.files || a.value?.files || [], slug: a.frame?.slug || "" };
+        // A Sheet's own read lists its sheets too.
+        const book = bookIn(r.doc);
+        if (book && a.workbook?.readSheets) bookTakes((r.books[book] ||= bookRead()), { kind: "readSheets" }, a.workbook.readSheets);
       } else if (!ours(a.frame, input.container)) continue;
       else if (input.object === "utterance") {
         r.comments = Array.isArray(a.rows) ? a.rows : [];
         r.commented = true;
       } else if (input.ref?.object === "node") {
         const node = String(input.ref.id);
+        if (input.engine === "workbook" || /"?kind"?:\s*"read(Sheets|Cells|CellFormats)"/.test(JSON.stringify(input.payload || "").replace(/\\/g, ""))) {
+          bookTakes((r.books[node] ||= bookRead()), input.payload, a.value || a.data);
+          continue;
+        }
         const xml = a.data?.xml ?? a.value?.xml;
         if (typeof xml === "string") {
           const outline = /^<doc\b[^>]*\boutline='true'/.test(xml) || /<gap\b/.test(xml);
@@ -99,6 +110,12 @@ export function docRead(record: string, url: string, open: (p: string) => string
   }
   return r;
 }
+
+// The node of its workbook, when it's a Sheet and not a doc.
+export const bookIn = (doc: Obj | null): string | null => {
+  const f = ((doc?.files || []) as Obj[]).find((x) => x.content?.engine === "workbook");
+  return f?.content?.id ? String(f.content.id) : null;
+};
 
 /* ---------- its tree, as blocks ---------- */
 

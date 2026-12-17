@@ -32,10 +32,12 @@ export const isArtifact = (p: { kind?: string } | null | undefined) => p?.kind =
 export const isDashPage = (p: PageRec) => isArtifact(p) && typeOfPage(p) === "dashboard";
 // Slides: its frame runs agentbook's viewer (web/deck/), which prints and takes the whole screen.
 const isDeck = (p: PageRec) => typeOfPage(p) === "slides";
+// A Sheet: its frame hears of every change to its rows, so it loads once (web/sheet/).
+const isSheet = (p: PageRec) => typeOfPage(p) === "sheet";
 export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce((n, f) => n + f.size, 0);
 
-// Its link for a version (the one it's at, by default), asked for again when it gets a new one, so a frame open on
-// it shows what an agent just wrote.
+// Its link for a version (0: as it is now), asked for again when it gets a new one, so a frame open on it shows what an
+// agent just wrote.
 function useArtifactLink(p: PageRec, v: number): { url: string | null; error: string | null; retry: () => void } {
   const [tries, setTries] = useState(0);
   const retry = () => setTries((n) => n + 1);
@@ -43,7 +45,7 @@ function useArtifactLink(p: PageRec, v: number): { url: string | null; error: st
   const key = `${p.id}@${v}#${tries}`;
   useEffect(() => {
     let off = false;
-    fetch(`/api/pages/${enc(p.id)}/artifact?v=${v}`)
+    fetch(`/api/pages/${enc(p.id)}/artifact${v ? `?v=${v}` : ""}`)
       .then(async (r) => ({ ok: r.ok, body: await r.json().catch(() => ({})) }))
       .then(({ ok, body }) => !off && setGot({ key, url: ok ? body.url : null, error: ok ? null : body.error || `Couldn't open ${p.title}.` }))
       .catch(() => !off && setGot({ key, url: null, error: `Couldn't open ${p.title}: agentbook isn't answering.` }));
@@ -65,7 +67,7 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
   const o = own.current;
   const [, again] = useState(0);
   if (!v && !o.saving && !o.held && at > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: at, saved: 0 });
-  const { url, error, retry } = useArtifactLink(p, v ?? o.loaded);
+  const { url, error, retry } = useArtifactLink(p, v ?? (isSheet(p) ? 0 : o.loaded));
   const ref = useRef<HTMLIFrameElement>(null);
   const end = useChrome((s) => s.fullEnd);
   const dash = useDash(ref, p);

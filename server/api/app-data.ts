@@ -37,6 +37,7 @@ import { bring } from "../page-bytes.ts";
 import { AppTables } from "../storage/app-rows.ts";
 import { keepRows, putBack, rowsIn, rowsNow, rowsTouched, rulesBy } from "./app-history.ts";
 import { filesAt, filesV, isArtifact, saveFiles } from "./artifacts.ts";
+import { isSheet, rowsReady, sheetCall } from "./sheets.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
 
 const tables = storage.use(AppTables);
@@ -150,6 +151,7 @@ function getRows(R: Rows, path: string, query: unknown): Row[] {
 type Write = { path: string; data?: unknown; how: "set" | "update" | "delete" };
 // Its writes, all of them or none. A row someone may not write is refused as claude.ai refuses it.
 function writeRows(R: Rows, writes: Write[]): void {
+  if (isSheet(R.page)) throw bad(`"${R.page.title}" is a Sheet: ab_sheet writes its cells.`);
   const { rules } = saysOf(R.page);
   const now = new Date().toISOString();
   const touched = tables.together(() => {
@@ -188,8 +190,10 @@ function writeRows(R: Rows, writes: Write[]): void {
 export async function rowsBack(p: Page, v: number, u: User): Promise<{ rows: PageRows } | { error: string } | null> {
   const then = state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot;
   if (!then?.rows) return null;
+  // A Sheet is its rows: they come back with any version of it.
   const same = (a: ArtifactFiles = {}, b: ArtifactFiles = {}) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((f) => a[f]?.sha === b[f]?.sha);
-  if (!same(then.files, p.files)) return null;
+  if (!isSheet(p) && !same(then.files, p.files)) return null;
+  if (isSheet(p)) await rowsReady(p);
   if (!here(p)) return { error: `Couldn't restore v${v}: the rows are on ${machineName(recordMachine(p)) || "another machine"}.` };
   const why = await bring(p, [then.rows]);
   const rows = why ? null : rowsIn(then.rows);
@@ -227,6 +231,7 @@ function acquire(R: Rows, b: Data): unknown {
 // The pages with an app open that read its rows: each is told, on its stream, which collections changed, of those with
 // a row in them it may read. What changed it asks for again.
 const watching = new Map<string, Map<string, Viewer>>();
+export const rowsChanged = (page: string, paths: string[]): void => changed(page, paths);
 function changed(key: string, paths: string[]): void {
   const on = watching.get(key);
   const p = state.pages[key];
@@ -425,6 +430,7 @@ route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   if (!isArtifact(p)) return fail(res, 404, "It isn't an app.");
+  if (isSheet(p)) await rowsReady(p);
   if (!here(p)) return ok(res, { value: null });
   const b = await readBody<{ op?: unknown; args?: unknown; live?: unknown; v?: unknown }>(req);
   const op = str(b.op, 40);
@@ -441,6 +447,7 @@ route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
       return ok(res, { value: true });
     }
     if (op === "dash.query") return ok(res, { value: await datasetCall(p, a, Number(b.v) || null) });
+    if (isSheet(p) && op.startsWith("sheet.")) return ok(res, { value: sheetCall(p, op, a) ?? null });
     const value = op.startsWith("db.") ? rowsCall(rowsOf(p, u, { user: viewerName(req) }), op, a) : op === "user.profiles" || op === "user.search" ? peopleCall(p, u, op, a) : op === "artifact.metadata" ? titlesCall(req, a) : op === "artifact.publish" ? await publish(p, u, a) : op === "assets.upload" || op === "assets.list" || op === "assets.delete" ? await assetsCall(p, u, op, a) : rowsCall(rowsOf(p, u, {}), op, a);
     ok(res, { value: value ?? null });
   } catch (e) {

@@ -10,12 +10,13 @@ Everything kept in agentbook that's made to be read, used or looked at is an **a
 | **App** | HTML of its own, in a frame with no network: an explainer, a tool, a game, a report |
 | **Canvas** | Screens laid out side by side, to pan, zoom and open one at a time: a redesign, a flow, directions to choose from |
 | **Slides** | A deck to page through, present and edit, one slide at a time |
+| **Sheet** | A workbook of tabs, its cells in a grid: numbers, dates, checkboxes, dropdowns, formulas |
 
 The pills on top narrow the list to one type, and **Show** to yours, the ones shared with you, the ones waiting on you, the ones with open comments, the ones copied from Claude or ChatGPT, or the archived ones. Both are in the address (`#/artifacts?type=doc&show=archived`), so a link opens the same list. With eight or more, a box finds one by its words.
 
 **New** starts one: a doc by its title, the others by asking an agent. **Import** brings in one made elsewhere, private until you share it:
 
-- **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Slides come as slides you can present and edit, with their pictures, fonts, speaker notes, steps and transitions; their comments don't come. Whiteboards and sheets don't come yet. It's a copy: what changes on claude.ai later doesn't reach it.
+- **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Slides come as slides you can present and edit, with their pictures, fonts, speaker notes, steps and transitions; their comments don't come. Sheets come as sheets, with their tabs, header rows, dropdowns, checkboxes, people, formats and formulas; charts, pivot tables, merged cells and comments don't, and the answer says which a sheet had. Whiteboards don't come yet. It's a copy: what changes on claude.ai later doesn't reach it.
 - **From ChatGPT**: a list of the pages, sites and slides in your ChatGPT, to pick from, read through Codex on a machine of yours where it's signed in with ChatGPT. No agent and no model is asked, and agentbook only reads: nothing on ChatGPT changes. A **page** comes as a doc, with its callouts, tables, formulas, pictures, live figures as they were set, prompts (as questions with an Ask button), comments, what it tells the agent that keeps it (as the doc's instructions), and the pages inside it as docs inside. Paste a link to bring one that's shared with you. A **site** that's only built files comes as an app. One with a server of its own goes to an agent, which builds a copy where its code is and tells you what can't work here. A site whose code isn't on any of your machines can't come, since ChatGPT hands its code only to what may also change it. **Slides** come through PowerPoint, since agentbook can't read a deck there directly: download the deck as PowerPoint in ChatGPT, then choose the file on its row. Videos, sounds, PDFs and Office files stay on ChatGPT, with a link. Sheets and whiteboards don't come yet. The row says what didn't come.
 - **A .zip or an HTML file**, or **a folder**: no agent needed. What a build names from the root of its site (`/assets/app.js`) is found where it is. The .zip claude.ai gives for a Design canvas comes as a canvas.
 - **A PowerPoint file** (.pptx), wherever it was made: it comes as slides (more under Slides, below).
@@ -45,6 +46,12 @@ It's kept as files: a `deck.json` with the title and the order, a `deck.css` for
 A **PowerPoint** file is read in your browser, not sent anywhere to be converted. Text, pictures, shapes, lines, tables, charts (bars, lines, areas, pies), speaker notes, hidden slides and links come, at their places and in their colours. Animations, transitions, sound, video and SmartArt that has no picture of its own don't, and the notice after the import says what was left out. agentbook doesn't save a deck as PowerPoint yet.
 
 An app, a canvas or a deck holds up to 512 files and 48 MB.
+
+## Sheets
+
+A sheet opens on its grid, with its tabs under it. The bar across the top shows all of what the cell you're at holds: its formula, or the whole of a long text. The arrow keys move, Shift with them selects, and what's selected is summed at the bottom right and copies into any other sheet. ⌘F finds a cell, one out of view too. A tab of 50,000 rows scrolls as a short one does, with its frozen rows and columns in place. Each tab has its own link.
+
+It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for each row of the sheet, so the rows have what any app's have: they change on every open page at once, and each version of the sheet has them as they were then. Download gives a .zip of both, which Import brings back.
 
 ## Dashboards
 

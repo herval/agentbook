@@ -11,6 +11,7 @@
 
 import { artifactPath } from "./artifacts.ts";
 import { DECK_JSON, deckSays, slideFile } from "./deck.ts";
+import { SHEET_JSON, SHEET_ROWS } from "./sheet.ts";
 
 export const CANVAS_JSON = "canvas.json";
 type Files = Record<string, Uint8Array>;
@@ -104,7 +105,7 @@ export function extOf(b: Uint8Array): string {
 
 export interface BroughtIn {
   files: Files;
-  kind: "canvas" | "slides" | "app";
+  kind: "canvas" | "slides" | "sheet" | "app";
   title: string;
   // What it names that isn't in what was given: its screens, and uploads kept on claude.ai.
   missing: string[];
@@ -117,9 +118,15 @@ export interface BroughtIn {
 // - A Design canvas's own files, as Claude's tools read them: project/… and artifact-type/dc-runtime.js, which each
 //   screen loads as ./support.js. Its project folder becomes the root, with the runtime by each screen.
 // - Claude's Slides (project/deck.json, deck.css, slides/), or a deck downloaded from here: deck.ts.
+// - A Sheet downloaded from here, or written as files: sheet.json, with its rows.json (sheet.ts).
 // - Anything else with an index.html: as it is.
 export function bringIn(given: Files): BroughtIn | { error: string } {
   const paths = Object.keys(given);
+  const sheetAt = paths.find((p) => /(^|\/)sheet\.json$/.test(p) && given[p.slice(0, -SHEET_JSON.length) + SHEET_ROWS]);
+  if (sheetAt) {
+    const under = sheetAt.slice(0, -SHEET_JSON.length);
+    return { files: { [SHEET_JSON]: given[sheetAt], [SHEET_ROWS]: given[under + SHEET_ROWS] }, kind: "sheet", title: "", missing: [], uploads: [] };
+  }
   const deckAt = paths.filter((p) => /(^|\/)deck\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
   if (deckAt && paths.some((p) => p.startsWith(`${deckAt.slice(0, -DECK_JSON.length)}slides/`))) return deckIn(given, deckAt.slice(0, -DECK_JSON.length));
   // Where it starts: the folder of its canvas.json or index.html that's nearest the top.
@@ -129,7 +136,7 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
   let root = canvasAt ?? roots[0];
   // One HTML file by itself is its index.html, whatever its name.
   const alone = !root && html.length === 1 ? html[0] : null;
-  if (!root && !alone) return { error: "No index.html, canvas.json or deck.json there." };
+  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json or sheet.json there." };
   root = (alone || root).split("/").slice(0, -1).join("/");
   const under = root ? `${root}/` : "";
   const files: Files = {};

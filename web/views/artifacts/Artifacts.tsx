@@ -52,7 +52,7 @@ export function Artifacts() {
   // Making one: opened by New, or there while its type has none yet or a draft is waiting in its composer.
   const key = ASKED[type as ArtType] || "";
   const [draft] = useDraft(key || "page:new");
-  const open: ArtType | "take" | "" = making || (type && (!here.length || (key && draft)) ? type : "");
+  const open: ArtType | "take" | "" = making || (type && type !== "sheet" && (!here.length || (key && draft)) ? type : "");
   const start = (t: ArtType | "take") => {
     setPageUi({ making: t });
     setTimeout(() => document.querySelector<HTMLElement>(t === "doc" ? ".at-doc-new input" : ".ls-page .compose ab-box")?.focus(), 30);
@@ -114,7 +114,7 @@ export function Artifacts() {
           ) : (
             <Menu className="at-menu at-new" label="New" button={<span className="btn btn--dark"><Icon name="plus" />New</span>}>
               {(close) =>
-                ART_TYPES.map((x) => (
+                ART_TYPES.filter((x) => x.key !== "sheet").map((x) => (
                   <button key={x.key} className="fb-row" type="button" role="menuitem" data-new={x.key} onClick={() => (close(), start(x.key))}>
                     <Icon name={x.ico} />
                     <span className="fb-nm">{x.one}</span>

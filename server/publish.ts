@@ -34,6 +34,7 @@ import { pictureTravels } from "./avatars.ts";
 import { threadSeen, viewForReq } from "./api/views.ts";
 import { widgetCode } from "./live-block.ts";
 import { sha256 } from "../plugin/shared/hash.ts";
+import { SHEET_JSON, SHEET_KEPT } from "../plugin/shared/sheet.ts";
 
 export type RecordType = (typeof RECORD_TYPES)[number];
 export interface Rec {
@@ -291,6 +292,8 @@ function workRecord(thread: string, turn: number, steps: Row[], changes: Row | n
 export function pageRecord(p: Row, named: Named, role: Role | null = null): Rec {
   if (p.kind === "artifact") {
     const files = Object.entries((p.files || {}) as Record<string, Row>).map(([path, f]) => ({ path, sha: f.sha, size: f.size, type: f.type }));
+    // A Sheet's cells are its rows, so they go with it, as they were last kept (api/sheets.ts).
+    if (p.rows && p.files?.[SHEET_JSON]) files.push({ path: SHEET_KEPT, sha: p.rows.sha, size: p.rows.size, type: "application/gzip" });
     return rec("page", p.id, { kind: "artifact", title: p.title, ...(role ? { role } : {}), emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: [], files }, mentioned(named, p.title, p.about));
   }
   const widgets = (p.widgets || []).filter((w: Row) => !w.query).slice(0, PAGE_WIDGETS);
@@ -304,7 +307,7 @@ export function pageRecord(p: Row, named: Named, role: Role | null = null): Rec 
 }
 // The bytes of a file of a page someone may see, by its sha256: one of an artifact's, or an html widget's code.
 export function fileOfPage(p: Row, sha: string): Buffer | null | "blob" {
-  if (p.kind === "artifact") return Object.values((p.files || {}) as Record<string, Row>).some((f) => f.sha === sha) ? "blob" : null;
+  if (p.kind === "artifact") return Object.values((p.files || {}) as Record<string, Row>).some((f) => f.sha === sha) || (p.files?.[SHEET_JSON] && p.rows?.sha === sha) ? "blob" : null;
   for (const w of (p.widgets || []) as Row[]) {
     if (w.type !== "html" || w.query) continue;
     const code = widgetCode(w);

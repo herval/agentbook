@@ -54,6 +54,10 @@ export class AppTables {
   paths(app: string): { path: string; size: number }[] {
     return (this.#db.prepare("select path, size from app_rows where app = ? order by path").all(app) as unknown as { path: string; size: number }[]).map((r) => ({ ...r }));
   }
+  // Those written after `rev`. What went since isn't among them.
+  since(app: string, rev: number): { path: string; body: string }[] {
+    return (this.#db.prepare("select path, body from app_rows where app = ? and rev > ? order by path").all(app, rev) as unknown as { path: string; body: string }[]).map((r) => ({ ...r }));
+  }
   // How many rows an app has, and their bytes together.
   size(app: string): { rows: number; bytes: number } {
     const r = this.#db.prepare("select count(*) n, coalesce(sum(size), 0) b from app_rows where app = ?").get(app) as { n: number; b: number };
