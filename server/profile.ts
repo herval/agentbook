@@ -1,8 +1,8 @@
-// Your profile on every page of yours: your name, bio and picture, as you set them on one of your machines' pages, go
+// Your profile on every page of yours: your name, bio, picture and theme, as you set them on one of your machines' pages, go
 // to every other page linked to it (server/mesh.ts), a spoke's too, as the person is the same on all of them
 // (mesh.ts, samePerson). Without this a page kept what it had when it first linked, and never a picture.
 //
-// - Set here (POST /api/me, /api/me/avatar): kept with when (`edited`), and sent over iroh to every page linked to this
+// - Set here (POST /api/me, /api/me/avatar, /api/me/prefs): kept with when (`edited`), and sent over iroh to every page linked to this
 //   one, with the picture's bytes when it's one, as a page can't show a picture it doesn't have.
 // - Taken from another page (`take`): each one set there later than here is set here, field by field, as marks are
 //   (plugin/shared/marks.ts); a picture only with its bytes, which must be the picture it says.
@@ -12,6 +12,7 @@
 //   a minute later. One with older code (404) gets it as this page next changes it, or as it sends its own.
 // Only between pages of one person: a page takes it for its own person only, from a machine of theirs linked to it.
 
+import { isTheme, type ThemeId } from "../plugin/shared/themes.ts";
 import { emojiOf } from "../plugin/shared/pictures.ts";
 import { canonical } from "../plugin/shared/signed.ts";
 import { LONG_AGO, replaces } from "../plugin/shared/marks.ts";
@@ -19,12 +20,12 @@ import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import type { Avatar, Iso } from "../plugin/shared/types.ts";
 
 export const PROFILE_PATH = "/api/cli/mesh/profile";
-export const PROFILE_FIELDS = ["display_name", "bio", "avatar"] as const;
+export const PROFILE_FIELDS = ["display_name", "bio", "avatar", "theme"] as const;
 export type ProfileField = (typeof PROFILE_FIELDS)[number];
 type Mark = { v: string | Avatar | null; at: Iso };
 export type ProfileMarks = Partial<Record<ProfileField, Mark>>;
 // The person as this page keeps them: what's unset is null (a name: their username shows).
-export type Profile = { display_name: string | null; bio: string | null; avatar: Avatar | null };
+export type Profile = { display_name: string | null; bio: string | null; avatar: Avatar | null; theme?: ThemeId };
 
 interface Deps {
   // This page's person, and their profile here.
@@ -49,6 +50,7 @@ function clean(f: ProfileField, v: unknown): Mark["v"] | undefined {
   // A name: none ("") shows their username.
   if (f === "display_name") return typeof v === "string" && v.trim().length <= 60 ? v.trim() : undefined;
   if (f === "bio") return typeof v === "string" && v.trim().length <= 500 ? v.trim() : undefined;
+  if (f === "theme") return isTheme(v) ? v : undefined;
   if (v === null) return null;
   const a = v as Avatar;
   if (!a || typeof a !== "object") return undefined;

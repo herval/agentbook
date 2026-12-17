@@ -1,6 +1,8 @@
 // Add-to-Home-Screen banner, sidebar action, modal guide, and Settings card for keeping agentbook
 // handy as a mobile Home Screen app, desktop standalone app, pinned tab, or bookmark.
 import { useState } from "react";
+import { useApp } from "../lib/store.ts";
+import { findEdition } from "../themes/catalog.ts";
 import { closeDrawer } from "../lib/chrome.ts";
 import { usePref } from "../lib/hooks.ts";
 import { installGuide } from "../lib/install.ts";
@@ -10,7 +12,11 @@ import { toast } from "../lib/toast.ts";
 import { Dialog } from "./Dialog.tsx";
 import { Icon } from "./Icon.tsx";
 
-const APP_ICON = "./icons/scamper-192.png";
+function AppIcon({ size }: { size: number }) {
+  const edition = useApp((s) => findEdition(s.auth.prefs?.theme));
+  const src = edition ? `./themes/icons/${edition.id}.png` : "./icons/scamper-192.png";
+  return <img className="install-ico" src={src} alt="" width={size} height={size} />;
+}
 
 function appOriginUrl(): string {
   if (typeof window === "undefined") return "";
@@ -76,7 +82,7 @@ export function InstallBanner() {
   return (
     <div className="install-banner" data-install-banner role="region" aria-label={g.bannerTitle}>
       <div className="install-banner-in">
-        <img className="install-ico" src={APP_ICON} alt="" width={26} height={26} />
+        <AppIcon size={26} />
         <div className="install-copy">
           <b>{g.bannerTitle}</b>
           <span>
@@ -156,7 +162,7 @@ export function InstallDialog() {
     <Dialog open={dialogOpen} onClose={closeInstallDialog} label={g.dialogTitle} className="viewer modal modal--install">
       <header className="viewer-h">
         <span className="viewer-t install-dlg-head">
-          <img className="install-ico" src={APP_ICON} alt="" width={28} height={28} />
+          <AppIcon size={28} />
           <b>{g.dialogTitle}</b>
         </span>
         <button type="button" className="icon-btn" aria-label="Close" onClick={closeInstallDialog}>

@@ -36,6 +36,7 @@ import { ghFor, workspaceView } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
 import { boxOf, boxesFor, runsOn } from "./machines.ts";
+import { prefsOf } from "./prefs.ts";
 import { accountNames, meshStatus } from "./mesh.ts";
 import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
@@ -174,6 +175,7 @@ export interface View {
   // For this page's own person: what wants a look in how it links their machines (server/mesh.ts status), or null.
   mesh_trouble?: string | null;
   machines_gone?: string[];
+  prefs?: PageData["prefs"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
@@ -362,9 +364,10 @@ export function viewForReq(req: Viewer): View {
   // "This machine": your first that's on, else the one seen last.
   v.machine = firstMachine(yours)?.name || null;
   if (req.user && req.user.id === ACCOUNT?.person) v.mesh_trouble = meshStatus().trouble;
-  // Their composer's presets, so a page that's open hears of one saved on another, or on another hub.
+  // Keep settings and composer presets up to date on the person's other open pages.
   if (req.user) {
     const { list, used } = bookOf(state.prefs?.[req.user.id]);
+    v.prefs = prefsOf(req.user.id);
     v.presets = { list, used };
   }
   for (const m of v.machines) m.here = m.name === v.machine;

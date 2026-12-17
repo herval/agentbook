@@ -1,5 +1,6 @@
 // Server-only store state reducer: bell, feed archive, prefs, cloud sandboxes, shared boxes, images, news (store.ts).
 
+import { isTheme } from "../themes.ts";
 import type { ServerOp } from "../ops.ts";
 import { bookOf, MAX_PRESETS, mergePresets, presetGone, presetId, samePreset, samePresetName } from "../presets.ts";
 import type { ImageDef, Iso, State } from "../types.ts";
@@ -92,9 +93,12 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
       break;
     }
     case "prefs.set": {
-      // Account settings are off until their owner enables them.
       if (!op.user) break;
       const p = ((state.prefs ||= {})[op.user] ||= {});
+      if (isTheme(op.theme) && p.theme !== op.theme) {
+        p.theme = op.theme;
+        p.theme_at = now;
+      }
       for (const k of ["auto_archive", "private_terminals", "agent_thread_titles"]) {
         if (typeof op[k] !== "boolean" || !!p[k] === op[k]) continue;
         p[k] = op[k];

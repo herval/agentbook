@@ -97,6 +97,18 @@ try {
 
   // ---------- the settings ----------
   const defaults = (await me.get("/api/auth/me")).prefs;
+  check(defaults.theme === "original", "new accounts start on Original");
+  const otherSession = as((await req("POST", "/api/auth/test-person", { body: { username: "oscar" } })).cookie);
+  for (const theme of ["getaway", "cutout", "slip", "courier", "longhand", "original"]) {
+    const saved = await me.post("/api/me/prefs", { theme });
+    check(saved.prefs?.theme === theme && (await otherSession.get("/api/auth/me")).prefs?.theme === theme, `oscar's other session reads ${theme}`);
+  }
+  for (const theme of ["classic", "bitmap", "constructor", ["slip"], null, 0]) {
+    const bad = await me.post("/api/me/prefs", { theme, auto_archive: true });
+    check(bad.status === 400, `invalid theme rejected: ${JSON.stringify(theme)}`);
+  }
+  const unchanged = (await me.get("/api/auth/me")).prefs;
+  check(unchanged.theme === "original" && !unchanged.auto_archive, "an invalid theme changes no settings");
   check(defaults.auto_archive === false && defaults.private_terminals === false && defaults.agent_thread_titles === false, "thread settings start off");
   check((await me.post("/api/me/prefs", {})).status === 400 && (await me.post("/api/me/prefs", { auto_archive: "yes" })).status === 400 && (await me.post("/api/me/prefs", { agent_thread_titles: "true" })).status === 400, "a change says which setting, true or false");
 

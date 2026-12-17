@@ -1,6 +1,6 @@
 // JSON contracts and query URLs shared by agentbook-server and its browser. No server or DOM imports.
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { BotView } from "./bots.ts";
@@ -512,6 +512,7 @@ export interface PageData {
   boxes?: BoxRow[];
   // On this page's own person's: what wants a look in how this page's machine links their machines, or null.
   mesh_trouble?: string | null;
+  prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles">;
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and

@@ -25,7 +25,7 @@ export type WebAssets = Map<string, WebAsset>;
 declare const AGENTBOOK_WEB: Record<string, { type: string; b64?: string; gz?: string }> | undefined;
 
 const WEB = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "web");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".map": "application/json", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
 // The files served as they are, beside the code esbuild builds.
 const STATIC = [
   "index.html", "theme.js", "privacy.html", "agentbook.css", "manifest.webmanifest",
@@ -35,6 +35,44 @@ const STATIC = [
 
 let built: { at: number; assets: WebAssets; stamp: string } | null = null;
 let building: Promise<WebAssets> | null = null;
+
+// Include only the art used by the catalog. Fonts are emitted by esbuild from themes/fonts.css.
+// Keep each manifest beside the default so the app id, scope and start URL stay the same.
+function themeAssets(assets: WebAssets): void {
+  const editions = JSON.parse(fs.readFileSync(path.join(WEB, "themes", "catalog.json"), "utf8"));
+  const manifest = JSON.parse(assets.get("manifest.webmanifest").body.toString());
+  function add(file: string) {
+    if (!assets.has(file)) assets.set(file, { type: TYPES[path.extname(file)], body: fs.readFileSync(path.join(WEB, file)) });
+    return assets.get(file);
+  }
+  for (const e of editions) {
+    const art = add(`themes/art/${e.id}.svg`);
+    // Reuse the scalable art with a safe inset for launchers that crop to a circle or another shape.
+    const icon = `themes/icons/${e.id}-mask.svg`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
+      <rect width="100" height="100" fill="${e.tile}"/>
+      <g transform="translate(14 14) scale(.72)">${art.body}</g>
+    </svg>`;
+    assets.set(icon, { type: TYPES[".svg"], body: Buffer.from(svg) });
+    add(`themes/tabs/${e.id}.svg`);
+    add(`themes/type/${e.word}.svg`);
+    const png = `themes/icons/${e.id}.png`;
+    add(png);
+    const app = {
+      ...manifest,
+      theme_color: e.colors.top,
+      background_color: e.colors.base,
+      icons: [
+        { src: `./${png}`, sizes: "192x192", type: "image/png" },
+        { src: `./${icon}`, sizes: "any", type: "image/svg+xml", purpose: "any maskable" },
+      ],
+    };
+    assets.set(`theme-${e.id}.webmanifest`, { type: TYPES[".webmanifest"], body: Buffer.from(JSON.stringify(app)) });
+  }
+  for (const name of fs.readdirSync(path.join(WEB, "themes", "licenses"))) {
+    if (name.endsWith(".txt")) add(`themes/licenses/${name}`);
+  }
+}
 
 // The newest change under web/, to know when to build again.
 function newest(dir = WEB): number {
@@ -147,6 +185,7 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
   for (const f of mermaid.outputFiles) assets.set(`mermaid/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of alone.outputFiles) assets.set(`${path.basename(path.dirname(f.path))}/${path.basename(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of STATIC) assets.set(f, { type: TYPES[path.extname(f)] || "application/octet-stream", body: fs.readFileSync(path.join(WEB, f)) });
+  themeAssets(assets);
   // index.html links app.css: there's one even while no code imports a stylesheet.
   if (!assets.has("app.css")) assets.set("app.css", { type: TYPES[".css"], body: Buffer.alloc(0) });
   if (dir) {
@@ -229,7 +268,7 @@ export async function webAssets(): Promise<WebAssets> {
 // What to send of `a` to a browser that says it takes `accepts` (its Accept-Encoding): its text gzipped when it takes
 // that (every browser does), a fifth of the size; the rest (fonts, already compressed) as it is.
 export function sent(a: WebAsset, accepts: string | undefined): { body: Buffer; gzip: boolean } {
-  if (!/\bgzip\b/.test(accepts || "") || !/^(text\/|application\/json)/.test(a.type) || a.body.length < 1024) return { body: a.body, gzip: false };
+  if (!/\bgzip\b/.test(accepts || "") || !/^(text\/|application\/json|image\/svg\+xml)/.test(a.type) || a.body.length < 1024) return { body: a.body, gzip: false };
   a.gz ||= zlib.gzipSync(a.body);
   return { body: a.gz, gzip: true };
 }

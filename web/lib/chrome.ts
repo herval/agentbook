@@ -31,6 +31,7 @@ export interface Chrome {
   q: string;
   bellOpen: boolean;
   gotoOpen: boolean;
+  themesOpen: boolean;
   gotoInitial: string;
   // ▥'s name and badge: what's on top of the screen's right column, and how many threads it has.
   panel: { title: string; n?: number; needs?: boolean } | null;
@@ -40,7 +41,7 @@ export interface Chrome {
   full: boolean;
   fullEnd: HTMLElement | null;
 }
-export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, gotoOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
+export const useChrome = create<Chrome>(() => ({ drawer: null, sided: false, searching: false, q: "", bellOpen: false, gotoOpen: false, themesOpen: false, gotoInitial: "", panel: null, topMid: null, full: false, fullEnd: null }));
 export const setChrome = (c: Partial<Chrome>) => useChrome.setState(c);
 export const openDrawer = (side: "left" | "right") => setChrome({ drawer: useChrome.getState().drawer === side ? null : side });
 export const closeDrawer = () => setChrome({ drawer: null });

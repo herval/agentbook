@@ -76,6 +76,8 @@ try {
   const font = await get(PAGE_PORT, "/fonts/Geist-Variable.woff2");
   check(font?.ok && font.headers.get("content-type") === "font/woff2", "and its fonts");
 
+  const themeLogo = await get(PAGE_PORT, "/themes/art/getaway.svg");
+  check(themeLogo?.ok && themeLogo.headers.get("content-type") === "image/svg+xml" && (await themeLogo.text()).includes("<svg"), "the bundle includes the theme artwork");
   const favicon = await get(PAGE_PORT, "/favicon.ico");
   const touchIcon = await get(PAGE_PORT, "/apple-touch-icon.png");
   const manifest = await get(PAGE_PORT, "/manifest.webmanifest");

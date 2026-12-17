@@ -36,11 +36,12 @@ export function fullPage(p: { id: string; version: number; widgets?: Widget[] } 
   if (side.records[`page:${p.id}`]) build(["page"]);
 }
 
-// Your composer's presets, as the page keeps them (auth.presets), when one was saved, used or taken out on another
-// page of yours, or on another hub.
-function hearPresets() {
-  const { presets } = side.data;
-  if (presets && getApp().auth) setApp((s) => ({ auth: { ...s.auth, presets } }));
+// Another session may have changed account settings or composer presets.
+function hearSettings() {
+  const { prefs, presets } = side.data;
+  if ((prefs || presets) && getApp().me) setApp((s) => ({
+    auth: { ...s.auth, prefs: prefs ?? s.auth.prefs, presets: presets ?? s.auth.presets },
+  }));
 }
 function build(kinds: string[]) {
   const d = { ...(getApp().data || {}), ...side.data } as PageData;
@@ -75,15 +76,16 @@ export const loadSide = loader(async () => {
   clearTimeout(retry);
   side.loading = true;
   side.held.length = 0;
-  const liveId = getApp().liveId;
+  const { liveId, me } = getApp();
   const q = await query("/api/q/side", { ...(liveId ? { live: liveId } : {}) }, { signal: AbortSignal.timeout(SIDE_MS) })
     .catch(() => null)
     .finally(() => (side.loading = false));
+  if (me?.id !== getApp().me?.id) return;
   if (!q) return again(liveId, loadSide);
   if (liveId && !q.watching) again(liveId, restartLive);
   else tries = 0;
   Object.assign(side, { v: q.watching || 0, records: q.records, order: q.order, data: q.data });
-  hearPresets();
+  hearSettings();
   build([...Object.keys(SIDE_KINDS), "thread"]);
   for (const d of side.held.splice(0)) heardSide(d);
 });
@@ -108,7 +110,7 @@ export function heardSide(d: SideDelta) {
   Object.assign(side.order, d.order || {});
   if (d.data) {
     side.data = d.data;
-    hearPresets();
+    hearSettings();
   }
   build([...kinds]);
 }

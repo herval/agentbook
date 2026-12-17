@@ -50,10 +50,11 @@ export function Goto() {
   return open ? <GotoBox /> : null;
 }
 
-function openAddAction(place: GoPlace) {
-  if (place.key !== "screen:connect" && place.key !== "screen:addws") return false;
+function openDialogAction(place: GoPlace) {
+  if (!["screen:connect", "screen:addws", "screen:themes"].includes(place.key)) return false;
   closeGoto();
-  if (place.key === "screen:addws") openAddWs();
+  if (place.key === "screen:themes") setChrome({ themesOpen: true });
+  else if (place.key === "screen:addws") openAddWs();
   else openAddAgent();
   return true;
 }
@@ -214,7 +215,7 @@ function GotoBox() {
     if (item.kind === "filter") return filterFeed();
     if (item.kind === "place") {
       if (inNewTab) return void window.open(item.place.href, "_blank");
-      if (openAddAction(item.place)) return;
+      if (openDialogAction(item.place)) return;
       closeGoto();
       location.hash = item.place.href;
       return;
@@ -352,7 +353,7 @@ function GotoPlaceRow({ p, snippet, i, on, terms, pick }: { p: GoPlace; snippet?
         style={p.style}
         tabIndex={-1}
         onClick={(e) => {
-          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && openAddAction(p)) e.preventDefault();
+          if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && openDialogAction(p)) e.preventDefault();
           else setTimeout(closeGoto);
         }}
         onMouseMove={() => !on && pick(i)}

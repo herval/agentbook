@@ -563,11 +563,12 @@ const profile = createProfile({
   person: () => ACCOUNT?.person || null,
   profileOf: (uid) => {
     const u = storage.use(AccountTables).userById(uid);
-    return u && !u.deleted ? { display_name: u.display_name, bio: u.bio, avatar: accounts.byId(uid)?.avatar || null } : null;
+    return u && !u.deleted ? { display_name: u.display_name, bio: u.bio, avatar: accounts.byId(uid)?.avatar || null, theme: state.prefs?.[uid]?.theme } : null;
   },
   setProfile: (uid, p) => {
     if (p.display_name != null || p.bio != null) accounts.updateProfile(uid, { display_name: p.display_name, bio: p.bio });
     if (p.avatar !== undefined) accounts.setAvatar(uid, p.avatar);
+    if (p.theme !== undefined) commit({ t: "prefs.set", user: uid, theme: p.theme });
   },
   peers: () => storage.use(PeerTables).list(),
   fetch: (row, p, init) => mesh.peerFetch(row, p, init),
@@ -575,12 +576,12 @@ const profile = createProfile({
   pictures: { has: hasPicture, read: pictureBytes, save: savePicture },
   took: (fields) => {
     if (fields.includes("avatar")) prunePictures(allAgents());
-    connection.profileChanged();
+    if (fields.some((f) => f !== "theme")) connection.profileChanged();
     pushLive();
   },
   log,
 });
-// You changed your name, bio or picture on this page (api/people.ts).
+// You changed your name, bio, picture or theme on this page (api/people.ts).
 export const profileEdited = (fields: ProfileField[]) => profile.edited(fields);
 // What changed while this page was off, to pages linked since, and to one whose machine is back (with newer code,
 // maybe, that takes it now).

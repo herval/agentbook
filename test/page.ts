@@ -381,7 +381,7 @@ check(!await desktop.js(`document.querySelector('.set-nav a[href*="settings/agen
 // The theme: Settings' Appearance card pins Dark over a light OS, the pick outlives a reload (theme.js applies it
 // before the page draws), every card on the feed is dark under it, and System hands it back to the OS.
 const themeNow = `({ theme: document.documentElement.dataset.theme || 'system', bg: getComputedStyle(document.body).backgroundColor, bar: document.querySelector('meta[name="theme-color"]')?.content })`;
-await desktop.click('#set-appearance .theme-pick button[title="Always dark"]');
+await desktop.click('#set-appearance .theme-pick button[value="dark"]');
 const pinned = await desktop.js<{ theme: string; bg: string; bar: string }>(themeNow);
 check(pinned?.theme === "dark" && pinned.bg === "rgb(17, 22, 29)" && pinned.bar === "#1a212b", `Settings' Appearance pins the dark theme (${JSON.stringify(pinned)})`);
 await desktop.load(`${BASE}/#/`);
@@ -391,9 +391,27 @@ const darkCards = await desktop.js<{ theme: string; light: string[] }>(`({ theme
 }).map((e) => e.className) })`);
 check(darkCards?.theme === "dark" && darkCards.light.length === 0, `the dark theme outlives a reload, and every card on the feed is dark in it (${JSON.stringify(darkCards)})`);
 await desktop.open("#/people/demo/settings");
-await desktop.click('#set-appearance .theme-pick button[title="Follow the system"]');
+await desktop.click('#set-appearance .theme-pick button[value="system"]');
 const system = await desktop.js<{ theme: string; bg: string }>(themeNow);
 check(system?.theme === "system" && system.bg === "rgb(237, 239, 242)", `System hands the theme back to the OS (${JSON.stringify(system)})`);
+
+// A saved theme follows the account to an open tab, survives a fresh load, and resets from either tab.
+const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async () => {
+  for (let i = 0; i < 60; i++) {
+    if ((document.documentElement.dataset.edition || "original") === ${JSON.stringify(theme)}) return true;
+    await new Promise(r => setTimeout(r, 100));
+  }
+  return false;
+})()`);
+await desktop.click("#set-appearance .edition-open");
+check(await desktop.js(`Array.from(document.querySelectorAll('.edition-grid button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
+await desktop.click('.edition-grid button[value="getaway"]');
+check(await editionOn(iphone, "getaway"), "an open phone page hears the desktop's new theme");
+await iphone.load(`${BASE}/#/people/demo/settings`);
+check(await editionOn(iphone, "getaway") && await iphone.js(`document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/getaway.svg')`), "the theme and tab icon survive a reload");
+await iphone.click("#set-appearance .edition-open");
+await iphone.click('.edition-grid button[value="original"]');
+check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's default icon");
 
 /* ---------- the screens ---------- */
 

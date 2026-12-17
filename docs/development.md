@@ -40,6 +40,7 @@ node test/relay.ts    # what the server keeps of what it reads from a machine
 node test/migrate.ts  # moving in: an old data folder imported, its CLI bringing its threads
 node test/backup.ts   # a backup while a machine syncs: every database at one moment, so a restored server asks for what it lost
 node test/preview.ts  # previews on their own origin
+node test/themes.ts   # the theme catalog, artwork, light and dark contrast, and install icons
 node test/server-isolation.ts # the line between server and CLI: nothing crosses it
 node test/storage.ts  # the database: importing an old log, surviving a kill, the files folder
 node test/one-storage.ts # storage.db: the databases from before folded in once, each store's own rows, an update's copy

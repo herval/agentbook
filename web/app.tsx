@@ -1,8 +1,9 @@
 // The page: the top bar, the screen the address names (views/index.ts), the menu drawer, and what floats over them
 // (the toast, ⌘K). Signed out, the sign-in page instead.
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { FileViewer } from "./components/FileViewer.tsx";
 import { FullHead } from "./components/Full.tsx";
+import { ThemeDialog } from "./components/ThemePick.tsx";
 import { Goto } from "./components/Goto.tsx";
 import { Icon, IconSprite } from "./components/Icon.tsx";
 import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
@@ -17,6 +18,8 @@ import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, useChrome } from "./lib/chrome.ts";
 import { useFull } from "./lib/full.ts";
 import { viewKey } from "./lib/route.ts";
+import { applyEdition } from "./lib/theme.ts";
+import { findEdition } from "./themes/catalog.ts";
 import { useApp } from "./lib/store.ts";
 import { SignIn } from "./views/auth/SignIn.tsx";
 import { VIEWS } from "./views/index.ts";
@@ -24,6 +27,8 @@ import { VIEWS } from "./views/index.ts";
 export function App() {
   const booted = useApp((s) => s.booted);
   const me = useApp((s) => s.me);
+  const edition = useApp((s) => s.me ? findEdition(s.auth.prefs?.theme) : undefined);
+  useLayoutEffect(() => applyEdition(edition), [edition]);
   const hasData = useApp((s) => !!s.data);
   return (
     <>
@@ -105,6 +110,7 @@ function SignedIn() {
       <AddWsDialog />
       <AddAgentDialog />
       <InstallDialog />
+      <ThemeDialog />
       <PasskeyAsk />
     </>
   );

@@ -82,7 +82,7 @@ try {
   check((await (await call(`/api/files/${up.id}`)).text()) === "some notes", "and download from there");
 
   // Account settings (server-only store state) survive a checkpoint and clean restart.
-  const setPrefs = await post("/api/me/prefs", { auto_archive: true, agent_thread_titles: true });
+  const setPrefs = await post("/api/me/prefs", { auto_archive: true, agent_thread_titles: true, theme: "courier" });
   check(setPrefs.prefs?.auto_archive === true && setPrefs.prefs?.agent_thread_titles === true, "account thread settings turn on");
 
   // A clean stop writes a checkpoint, so the next start replays nothing.
@@ -91,6 +91,7 @@ try {
   server = await start();
   const meAfter = await get("/api/auth/me");
   check((await stateOf(get)).sessions.length === 2, "a clean stop and start keeps everything, sign-ins included");
+  check(meAfter.prefs?.theme === "courier", "the account theme survives a checkpoint and restart");
   check(meAfter.prefs?.auto_archive === true && meAfter.prefs?.agent_thread_titles === true && meAfter.prefs?.private_terminals === false, "account thread settings survive a checkpoint and clean restart");
 } catch (e) {
   failures++;

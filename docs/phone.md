@@ -44,3 +44,9 @@ Once running agent work has finished, restart to load the settings:
 **4. Open that same HTTPS URL on the computer and phone.** Keep Tailscale connected on both. Sign in with the Google account that enrolled this computer in agentbook. In **Settings → Passkeys**, add a phone passkey if needed and check that the target machine reports it as **Trusted**. If it awaits approval, approve it from a device with a trusted key, or use the displayed **Recover access** command on the target machine. A passkey for `localhost` does not work for the Tailscale hostname.
 
 **5. Try it over cellular.** Turn the phone's Wi-Fi off, leave Tailscale on, and start a harmless thread. Confirm its reply, send a follow-up, and check Stop during a disposable turn. Keep the page's computer and the selected agent's computer awake and online. After a reboot, start agentbook again with `./bin/agentbook webui --no-open`; Serve's `--bg` route persists, but it does not start agentbook.
+
+## Appearance
+
+Choose **Settings → Appearance → Theme** on your phone or computer. Your account remembers the choice across sessions. Open pages update as soon as they receive the change. **Original** restores the default look.
+
+**System**, **Light** and **Dark** are separate choices for each browser. A Home Screen shortcut can keep the icon from installation until you add the shortcut again.

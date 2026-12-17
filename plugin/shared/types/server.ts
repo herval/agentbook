@@ -1,5 +1,6 @@
 // Follows and server-only store records (prefs, bell news, cloud sandboxes, images, shared machines). Types only.
 
+import type { ThemeId } from "../themes.ts";
 import type { Iso } from "./common.ts";
 import type { VerdictKind } from "./shapes.ts";
 import type { PrLineKind } from "./threads.ts";
@@ -48,8 +49,10 @@ export type FeedArchived = Record<string, string>;
 
 /* ---------- the server's own ---------- */
 
-// A person's thread settings and when each last changed.
+// A person's settings and when each last changed.
 export interface Prefs {
+  theme?: ThemeId;
+  theme_at?: Iso;
   auto_archive?: boolean;
   auto_archive_at?: Iso;
   private_terminals?: boolean;

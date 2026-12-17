@@ -81,6 +81,7 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   ["machines", "Machines", "laptop", () => myTab("machines"), "computers devices disconnect", "Your profile"],
   ["connectors", "Connectors", "plug", () => connectorsHref(), "github linear datadog boat integrations", "Your settings"],
   ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys", "Your profile"],
+  ["themes", "Themes", "status", () => myTab("settings"), "appearance colors fonts logos trenchcoats"],
   ["connect", "Add agents", "plus", () => myTab("agents") + "?open=add", "machine agents install provider openclaw gateway"],
   ["cloud-agents", "Cloud agents", "cloud", () => myTab("agents") + "?open=cloud", "connect api keys key token devin claude agent"],
   ["addws", "Add a workspace", "plus", () => "#/workspaces/new", "repo folder"],

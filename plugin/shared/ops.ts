@@ -8,6 +8,7 @@
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
 import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
+import type { ThemeId } from "./themes.ts";
 import type { GroupOp } from "./groups.ts";
 import type { Mode } from "./runtimes.ts";
 import type { GuestOp } from "./guests.ts";
@@ -237,7 +238,7 @@ export type ServerOp =
   | { t: "feed.archive"; user: string; page?: string; task?: string; fpost?: string; moved?: string; on?: boolean }
   // A thread started on a routine from its page (`key`, which routine; `lid`, the start it went out as).
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
-  | ({ t: "prefs.set"; user: string } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
+  | ({ t: "prefs.set"; user: string; theme?: ThemeId } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
   // The composer's presets: one saved (one the same as it, kept instead), one removed (by its name, `bird`), one
   // given another name (`to`), and a thread started from one (`key`: its name, `agent:<id>`, or "~you"); and another
   // hub's, merged with the ones here (mergePresets), by this page's ids.

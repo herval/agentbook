@@ -106,10 +106,27 @@ beta.profile.edited(["display_name"]);
 await sleep(50);
 check(alpha.me.display_name === "Oscar O.", "and back");
 
+// Only an explicit choice travels to another linked page. A reset must travel too.
+check(!beta.profile.marks()?.theme, "the default theme has no edit time");
+alpha.me.theme = "getaway";
+alpha.profile.edited(["theme"]);
+await alpha.profile.sendTo(alpha.row);
+check(beta.me.theme === "getaway", "a theme reaches the same person's other machine");
+const firstTheme = beta.profile.marks()?.theme;
+beta.me.theme = "original";
+beta.profile.edited(["theme"]);
+await beta.profile.sendTo(beta.row);
+check(String(alpha.me.theme) === "original", "Original resets both machines");
+beta.profile.take({ person: UID, set: { theme: firstTheme } }, "alpha");
+check(beta.me.theme === "original", "a delayed theme cannot undo the reset");
+
 // ---------- older, or not right ----------
 const old = { person: UID, set: { bio: { v: "Old bio", at: "2020-01-01T00:00:00.000Z" } } };
 check(JSON.stringify(beta.profile.take(old, "alpha")) === '{"took":[]}' && beta.me.bio === "Builds things", "a bio set before the one here changes nothing");
 const later = new Date(Date.now() + 60e3).toISOString();
+beta.profile.take({ person: UID, set: { theme: { v: "bitmap", at: later } } }, "alpha");
+beta.profile.take({ person: "another", set: { theme: { v: "slip", at: later } } }, "alpha");
+check(beta.me.theme === "original", "unknown themes and another person's theme are ignored");
 const bare = { person: UID, set: { avatar: { v: { image: pic1.image.replace(/^./, "f"), type: "image/png" }, at: later } } };
 beta.profile.take(bare, "alpha");
 check(beta.me.avatar === null, "a picture without its bytes isn't taken");

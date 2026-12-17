@@ -1,3 +1,4 @@
+import { prefsOf } from "./prefs.ts";
 import type { Device } from "../relay.ts";
 import { accounts, commit, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -157,11 +158,6 @@ function archiveClean(p: PostRef, slept: boolean, by: string | null) {
 
 /* ---------- your settings: Auto-archive ---------- */
 
-// A person's settings (prefs.set): each off until they turn it on.
-export function prefsOf(uid: string) {
-  const p = (uid && state.prefs?.[uid]) || {};
-  return { auto_archive: !!p.auto_archive, private_terminals: !!p.private_terminals, agent_thread_titles: !!p.agent_thread_titles };
-}
 // What a machine's poll carries of its person's thread settings.
 // And, on a machine in a cloud sandbox, that git signs in to GitHub as them (gitGithub).
 // `cloud`: it's linked to a sandbox, so it says whether it's busy (cloud.ts, "sleeping").
