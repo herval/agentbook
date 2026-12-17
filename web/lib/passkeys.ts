@@ -1,6 +1,7 @@
 // Passkeys: what signs what your machines run. A machine of yours that keeps your
 // passkeys takes some commands only signed: the server says what to sign, and post() (api.ts) sends it again signed.
 import { getJSON, post } from "./api.ts";
+import { shell } from "./shell.ts";
 import { useApp } from "./store.ts";
 import { toast } from "./toast.ts";
 import type { Passkeys } from "./types.ts";
@@ -16,6 +17,7 @@ export function canonicalJson(v) {
 }
 // Why this page can't use passkeys, or null when it can: they need https (or localhost) and a browser that has them.
 export function passkeysOff() {
+  if (shell()) return null; // the phone's own key signs
   if (!window.PublicKeyCredential || !navigator.credentials?.create) return "This browser can't use passkeys.";
   if (!window.isSecureContext || /^[\d.]+$|^\[/.test(location.hostname)) return "Passkeys work on this page once it's on https, or at localhost rather than an IP address.";
   return null;
@@ -23,6 +25,8 @@ export function passkeysOff() {
 // Your passkey's signature on what a machine of yours takes only signed: WebAuthn's, over the SHA-256 of its
 // canonical JSON. `keys`: the passkeys that may sign it.
 export async function signWithPasskey(what, keys = []) {
+  const app = shell();
+  if (app) return app.request("sign", { what: canonicalJson(what), keys, hours: 0 });
   const off = passkeysOff();
   if (off) throw new Error(`Not signed: ${off}`);
   if (!keys?.length) throw new Error("No registered passkey is trusted for this action. Open Settings → Passkeys to approve or recover one.");
@@ -67,6 +71,11 @@ async function sessionStore(mode, fn) {
 }
 // The browser's key now, or null: yours, not run out. Without IndexedDB (a private window), this tab's own.
 export async function sessionNow() {
+  const app = shell();
+  if (app) {
+    const s = await app.request("session", {}).catch(() => null);
+    return s ? { user: S.me?.username, envelope: { expires: s.expires } } : null;
+  }
   if (sessionHeld === undefined) sessionHeld = await sessionStore("readonly", (s) => s.get("current")).catch(() => null) || null;
   const s = sessionHeld;
   if (!s || s.user !== S.me?.username || !(Date.parse(s.envelope?.expires) > Date.now())) return null;
@@ -80,6 +89,8 @@ async function sessionKeep(s) {
 // for no longer than its machine takes, with a few minutes left), else with a new one your passkey signs now; with
 // the passkey itself where a browser's key won't do.
 export async function signCommand(what, keys = [], hours = 0) {
+  const app = shell();
+  if (app) return app.request("sign", { what: canonicalJson(what), keys, hours: what?.machine ? Math.min(SESSION_HOURS, hours) : 0 });
   if (!(hours > 0) || !window.crypto?.subtle || !what?.machine) return signWithPasskey(what, keys);
   let s = await sessionNow();
   const ok = (x) => x && keys.includes(x.sig.key) && Date.parse(x.envelope.expires) - Date.now() > 10 * 60e3 && Date.parse(x.envelope.expires) - Date.parse(x.envelope.at) <= hours * 3600e3;
@@ -96,7 +107,7 @@ export async function signCommand(what, keys = [], hours = 0) {
   return { key: s.sig.key, session: { envelope: s.envelope, sig: s.sig }, signature: b64u(signature) };
 }
 // Ask again: the browser's key goes, and the next command asks for your passkey.
-export const sessionEnd = () => sessionKeep(null);
+export const sessionEnd = async () => void (await (shell()?.request("forget", {}) ?? sessionKeep(null)));
 // When a time later today or tomorrow comes: "21:40", "tomorrow at 09:40".
 export function untilText(iso) {
   const d = new Date(iso);

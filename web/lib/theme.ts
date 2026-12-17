@@ -4,6 +4,7 @@
 // the browser's bar) hears of every change through onThemeChange.
 import type { Edition } from "../themes/catalog.ts";
 import { bars, tokens } from "../themes/palette.ts";
+import { tellShell } from "./shell.ts";
 
 export type Theme = "system" | "light" | "dark";
 
@@ -53,6 +54,7 @@ export function applyTheme(theme: Theme): void {
   if (theme === "system") delete root.dataset.theme;
   else root.dataset.theme = theme;
   syncBar(theme);
+  tellShell("theme", { theme });
   for (const fn of listeners) fn();
 }
 

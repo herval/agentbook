@@ -206,6 +206,8 @@ export function createAccounts(storage: Storage) {
     return publicUser(row);
   }
   const endSession = (token: string | null | undefined) => token && rows.deleteSession(sha256(token));
+  // One known only by its token's hash (a phone's: server/storage/phones.ts).
+  const endSessionHashed = (hash: string | null | undefined) => hash && rows.deleteSession(hash);
   const endAllSessions = (uid: string, except?: string | null) => rows.deleteSessionsOf(uid, except ? sha256(except) : "");
 
   /* ---------- someone who leaves ---------- */
@@ -417,6 +419,7 @@ export function createAccounts(storage: Storage) {
     startSession,
     sessionUser,
     endSession,
+    endSessionHashed,
     endAllSessions,
     remove,
     admins,

@@ -50,3 +50,15 @@ Once running agent work has finished, restart to load the settings:
 Choose **Settings → Appearance → Theme** on your phone or computer. Your account remembers the choice across sessions. Open pages update as soon as they receive the change. **Original** restores the default look.
 
 **System**, **Light** and **Dark** are separate choices for each browser. A Home Screen shortcut can keep the icon from installation until you add the shortcut again.
+
+## The iPhone app
+
+The page works in Safari as it is. The app (the `agentbook-ios` repo) adds what a web page can't do on a phone: notifications with Allow, Deny and Reply on the lock screen, Face ID in place of a browser's passkey, and agentbook in the share sheet. It shows this same page, from your hub, so it needs Tailscale on as Safari does, and updates when your hub does.
+
+**Add the phone.** On the computer, at the HTTPS URL above, open **Settings → Phones → Add phone**, and scan the code with the app. The same number shows on both; press **Add** on the computer. Your passkey signs the phone's key in on each of your machines. A machine that's off takes the key once you approve it under **Passkeys**.
+
+**Signing.** The phone makes a key in its Secure Enclave, used with Face ID or the passcode. One Face ID signs commands for 12 hours, as in a browser; a routine's OK and a change of keys ask each time.
+
+**Notifications.** What an agent asks, a thread that stopped on you, and the bell's news. Answer from the notification while the 12 hours last; after that its buttons open the app. Seen to anywhere, one goes off the phone. While you're at a browser, a notification waits 30 seconds, and doesn't come if you answered there. They're sealed between your hub and your phone: agentbook-relay and Apple pass them on and can't read them. They come from the hub you paired with, so not while that one is off.
+
+**Remove** (Settings → Phones) signs the phone out at once, and takes its key off your machines.
