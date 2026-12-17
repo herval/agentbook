@@ -435,7 +435,7 @@ export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; sta
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (target?.closest("input, textarea, select, [contenteditable], [role=menu]")) return;
       if (e.key.toLowerCase() === "z" && undo) {
         e.preventDefault();
         undo.run();
@@ -450,7 +450,7 @@ export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; sta
         handleKeepUnread(current);
       } else if (e.key.toLowerCase() === "r") {
         e.preventDefault();
-        topRef.current?.querySelector<HTMLElement>(".inbox-card-dock textarea, .inbox-card-dock input")?.focus();
+        topRef.current?.querySelector<HTMLElement>(".inbox-card-dock [data-draft]")?.focus();
       }
     };
     document.addEventListener("keydown", onKey);

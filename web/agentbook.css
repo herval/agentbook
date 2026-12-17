@@ -970,7 +970,8 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 /* Option 3 single-row chip rail composer: inline circular submit button + non-wrapping paired pill chips. */
 .compose--rail { padding: 12px 14px 10px; }
 .compose--rail .text-box { padding-right: 5px; }
-.compose--rail .compose-send { display: grid; flex: none; place-items: center; width: 32px; height: 32px; margin: 6px 0 6px 2px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--on-ink); }
+.compose--rail .compose-send { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 32px; height: 32px; margin: 6px 0 6px 2px; padding: 0; border: 0; border-radius: 16px; background: var(--ink); color: var(--on-ink); font: inherit; font-size: 0.8125rem; font-weight: 600; }
+.compose--rail .compose-send:has(.q-lbl) { padding: 0 13px 0 11px; }
 .compose--rail .compose-send:hover { background: color-mix(in srgb, var(--ink) 88%, var(--card)); }
 .compose--rail .compose-send:disabled { opacity: 0.45; pointer-events: none; }
 .compose--rail .compose-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
@@ -1002,7 +1003,7 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
   .compose--rail .text-box { gap: 1px; padding-right: 4px; }
   .compose--rail :is(textarea, ab-box) { min-height: 40px; padding: 9px 4px 9px 13px; font-size: 0.90625rem; }
   .compose--rail .text-box .icon-btn { width: 30px; height: 32px; margin: 4px 0; }
-  .compose--rail .compose-send { width: 30px; height: 30px; margin: 5px 0 5px 2px; }
+  .compose--rail .compose-send { min-width: 30px; height: 30px; margin: 5px 0 5px 2px; }
   .compose--rail .launch-opts { gap: 5px; }
   .compose--rail .launch-opts .opt { height: 1.75rem; padding: 0 8px; font-size: 0.75rem; }
   .compose--rail .launch-opts .opt-sub { display: none; }
@@ -1255,7 +1256,11 @@ body.compose-sheet-open { overflow: hidden; }
 .cmt-opts.is-static { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .cmt-opts.is-static .opt { padding: 0 6px; color: var(--ink-3); font-weight: 500; }
 .cmt-opts.is-static .opt svg.i { width: 15px; height: 15px; }
+/* Where nothing puts room between a box and its chips. */
+:is(.inbox-card-dock, .ask-row-more) .cmt-opts { margin-top: 4px; }
 @media (max-width: 700px) { .cmt-opts { margin-left: 34px; } }
+/* A phone: from the card's edge, so the four fit on a line. */
+@media (max-width: 600px) { .cmt-opts { margin-left: 0; } .cmt-opts .opt { padding: 0 5px; } .cmt-opts .opt-more { display: none; } }
 
 .ask { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--sun-card); box-shadow: inset 0 0 0 1px var(--sun-edge); }
 .ask .ask-flag { margin: 0 0 6px !important; }
@@ -2042,9 +2047,10 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-waiting .cmt-bub, .cmt-waiting .cmt-bub:hover { border-color: var(--line-2); cursor: default; }
 .cmt-waiting .btn { flex: none; }
 .q-clamp { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-/* Reply box send controls: always a dark primary button (matching the composer), expanding into a split pill
-   when queueing or Send on the side is available. Holding ⌘ previews Send now while working; ⌘⇧ previews On the side. */
-.cmt-in .text-box .reply-send { display: inline-grid; flex: none; place-items: center; width: 30px; height: 30px; margin: 4px 1px 4px 2px; padding: 0; border-radius: 50%; }
+/* Reply box send controls: always a dark primary button (matching the composer) that says what it does in words (on a
+   phone, its icon: below), expanding into a split pill when queueing or a new subthread is available. Holding ⌘
+   previews Send now while working; ⌘⇧ previews New subthread. */
+.cmt-in .text-box .reply-send { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; height: 1.875rem; margin: 4px 1px 4px 2px; padding: 0 12px 0 10px; border-radius: 15px; font-size: 0.8125rem; }
 .cmt-in .text-box .reply-send svg.i { width: 15px; height: 15px; stroke-width: 2.3; }
 /* The box's buttons, beside the words while those keep 11rem; where they can't (a page's threads bar, a phone, a button
    that names its agent), under them on a line of their own, Attach on the left and Send on the right. The words take
@@ -2055,17 +2061,17 @@ svg.rs-price .low { fill: var(--green); }
 .q-split { position: relative; display: flex; flex: 0 1 auto; min-width: 0; max-width: 22rem; margin: 4px 1px 4px 2px; }
 .q-split svg.i { width: 15px; height: 15px; }
 .q-main { position: relative; display: inline-grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; height: 1.875rem; padding: 0 10px 0 12px; border-radius: 15px 0 0 15px; font-size: 0.8125rem; }
-.q-main--icon { padding: 0 7px 0 10px; }
-.q-main--icon .q-face:first-child svg.i, .q-face--now svg.i { stroke-width: 2.3; }
+.q-main:not(.send-to-agent)[data-how="now"] .q-face:first-child svg.i, .q-face--now svg.i { stroke-width: 2.3; }
 .q-face { display: inline-flex; grid-area: 1 / 1; align-items: center; justify-content: center; gap: 6px; transition: transform 0.16s ease, opacity 0.16s ease; }
 .q-face--now { transform: translateY(80%); opacity: 0; }
 .now-held .is-queueing:is(:focus-within, :hover) .q-face { transform: translateY(-80%); opacity: 0; }
 .now-held .is-queueing:is(:focus-within, :hover) .q-face--now { transform: none; opacity: 1; }
-/* With Shift too, where the thread takes messages on the side: On the side comes in instead. */
-.q-face--side { transform: translateY(80%); opacity: 0; }
+/* With Shift too, where the thread can start a subthread: New subthread comes in instead. The longest words of the
+   three, so they take no room until then: the button grows for them. */
+.q-face--side { width: 0; transform: translateY(80%); opacity: 0; white-space: nowrap; }
 .now-held.side-held .is-queueing:is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face--now { transform: translateY(-80%); opacity: 0; }
 .now-held.side-held .has-side:not(.is-queueing):is(:focus-within, :hover) .q-main:has(.q-face--side) .q-face:not(.q-face--side) { transform: translateY(-80%); opacity: 0; }
-.now-held.side-held :is(.is-queueing, .has-side):is(:focus-within, :hover) .q-face--side { transform: none; opacity: 1; }
+.now-held.side-held :is(.is-queueing, .has-side):is(:focus-within, :hover) .q-face--side { width: auto; transform: none; opacity: 1; }
 .q-caret { height: 30px; padding: 0 8px 0 6px; border-radius: 0 15px 15px 0; box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.18); }
 .q-caret svg.i { transition: transform 0.15s; }
 .q-caret[aria-expanded="true"] svg.i { transform: rotate(180deg); }
@@ -2081,14 +2087,16 @@ svg.rs-price .low { fill: var(--green); }
 .q-row kbd { flex: none; padding: 0 5px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-2); font: 500 0.71875rem/1.6 var(--mono); }
 .q-div { height: 1px; margin: 5px 4px; background: var(--line); }
 .q-note { padding: 4px 9px 6px; color: var(--ink-3); font-size: 0.75rem; font-weight: 500; }
-/* Where there's little room beside the text (a page's threads bar, a phone), Enqueue is its clock and Send now its
-   arrow; the placeholder and the menu say the words. A queued message keeps Send now and Remove beside it, and
-   is tapped to edit. A queue's Send next and Clear have no icon, so they keep their words. */
-.bar-reply .q-split .q-lbl { display: none; }
-.bar-reply .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
-@media (max-width: 600px) {
-  .q-split .q-lbl { display: none; }
+/* On a phone, with little room beside the text, Enqueue is its clock and Send its arrow; the placeholder and the menu
+   say the words. A computer has them however narrow its window is: the buttons go under the text (.text-acts). */
+@media (max-width: 600px) and (hover: none) {
+  :is(.q-split, .reply-send, .compose-send) .q-lbl { display: none; }
   .q-main:not(.send-to-agent) { padding: 0 6px 0 10px; }
+  .cmt-in .text-box .reply-send:not(.send-to-agent) { width: 1.875rem; padding: 0; border-radius: 50%; }
+}
+/* A queued message there keeps Send now and Remove beside it, and is tapped to edit. A queue's Send next and Clear
+   have no icon, so they keep their words. */
+@media (max-width: 600px) {
   .q-acts [data-queue-edit] { display: none; }
   .q-btns .btn:has(svg.i) .q-lbl { display: none; }
 }
@@ -5532,9 +5540,7 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .fb-row .gr-ico { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
 .fb-menu.fb-menu--ctx { width: 290px; }
 .gnote-form { margin: 0 0 8px; }
-.gnote-form ab-box { min-height: 40px; padding: 10px 4px 10px 16px; font-size: 0.90625rem; }
 .gnote-form ab-box:empty { text-wrap: balance; }
-.gnote-form .icon-btn { width: 32px; height: 32px; margin: 4px 0; }
 .gnote-form .compose-reach { margin: 6px 4px 0; }
 .gnote-ask { margin: 8px 2px 0; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.8125rem; }
 .gnote-ask p { margin: 0 0 8px; color: var(--ink); line-height: 1.4; }

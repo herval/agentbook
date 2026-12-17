@@ -238,8 +238,9 @@ export function ToHint({ threadId, text, talk = false, picked = null }: { thread
 // What you wrote in a thread's box to the agents it names: a guest gets it as a message (waiting for its turn to end,
 // while it works, unless you send it now), an agent that isn't in the thread joins it with it, and the thread's own
 // agent gets it only when it's named too. A guest thread routes invites and peer mentions into its parent conversation.
-// Files go with the first. -> the last answer, as post() gives it.
-export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, files, queue, now }: { text: string; files: string[]; queue?: boolean; now?: boolean }): Promise<Reply> {
+// Files go with the first. `how`: the model, effort and mode picked for an agent that joins, "" for its default. -> the
+// last answer, as post() gives it.
+export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, files, queue, now, how }: { text: string; files: string[]; queue?: boolean; now?: boolean; how?: { model: string; effort: string; mode: string } }): Promise<Reply> {
   const s = threadForReply(id);
   const parent = guestParent(s);
   const where = parent ? parentTitle(parent) : "this thread";
@@ -272,7 +273,7 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
   for (const t of to) {
     const [kind, tid] = [t.slice(0, t.indexOf(":")), t.slice(t.indexOf(":") + 1)];
     if (kind === "agent") {
-      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: tid, text, mode: launchMode(tid, getCompose().modePick)?.pick }))) return r;
+      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { agent: tid, text, ...(how ? { model: how.model || undefined, effort: how.effort || undefined } : {}), mode: how?.mode || launchMode(tid, getCompose().modePick)?.pick }))) return r;
       if (fixedAgent(agentOf(tid))) void presetUsed(agentPresetKey(tid));
       toast(`${agentOf(tid).name} joins ${where}, in a thread of its own.`, openParent);
     } else if (kind === "preset") {

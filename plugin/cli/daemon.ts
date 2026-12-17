@@ -3737,7 +3737,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // thread's conversation so far with what you wrote, in the background, in the same folder, while this thread goes on
   // as it was (busy, idle or ended) and never hears of it. This thread shows what you sent, with the side thread's
   // launch; the side thread is started from it (started_from) and its own from what you wrote (side_at).
-  commands["post.side"] = async ({ post, text = "", files: refs = [], note = null, own = undefined }, _c = null, from = {}) => {
+  // `model`, `effort`, `mode`: picked for the side thread, which else runs on what this thread does.
+  commands["post.side"] = async ({ post, text = "", files: refs = [], note = null, own = undefined, model: askedModel, effort: askedEffort, mode: askedMode }, _c = null, from = {}) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // Its runtime forks it: Codex's through thread/fork, Claude Code's from its saved conversation.
@@ -3746,14 +3747,21 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const refused = rt.fork.refuse?.(s);
     if (refused) return no(409, refused);
     if (!String(text).trim()) return no(400, "Write what the side thread should do.");
+    const model = modelName(askedModel) || undefined;
+    if (askedModel && !model) return no(400, "Not a model name.");
+    const effort = askedEffort ? String(askedEffort).trim() : undefined;
+    if (effort && !/^[a-z]+$/.test(effort)) return no(400, "Not an effort level.");
+    const modePick = askedMode ? rt.info.caps.modes.find((x) => x === askedMode) : undefined;
+    if (askedMode && !modePick) return no(400, `${rt.info.name} has no such mode.`);
+    const mode = modePick || s.mode;
     const files = await fetchFiles(refs, null, undefined, from);
     const lid = launchId();
     const cwd = resumeDir(s);
-    commit({ t: "launch.add", lid, agent: s.agent, root: s.root || cwd, ...(cwd !== (s.root || cwd) ? { cwd } : {}), prompt: text, files, named: true, side_of: post, ...(typeof own === "string" ? { own } : {}), ...(s.visibility ? { visibility: s.visibility } : {}), ...(s.mode ? { mode: s.mode } : {}) });
+    commit({ t: "launch.add", lid, agent: s.agent, root: s.root || cwd, ...(cwd !== (s.root || cwd) ? { cwd } : {}), prompt: text, files, named: true, side_of: post, ...(typeof own === "string" ? { own } : {}), ...(s.visibility ? { visibility: s.visibility } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}) });
     commit({ t: "message.add", post, from: "human", via: "side", text, launch: lid, ...(typeof own === "string" ? { own } : {}) });
     try {
       const prompt = withFiles([text, note].filter(Boolean).join("\n\n"), files);
-      const r = await rt.fork.side({ id: s.session_id, cwd, prompt, ...(note ? { shown: withFiles(text, files) } : {}), lid, dirs: extraDirs(s), ...(s.mode ? { mode: s.mode } : {}) });
+      const r = await rt.fork.side({ id: s.session_id, cwd, prompt, ...(note ? { shown: withFiles(text, files) } : {}), lid, dirs: extraDirs(s), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(s.mode ? { mode: s.mode } : {}), ...(modePick ? { modePick } : {}) });
       commit({ t: "launch.started", lid, session: r.id });
       log(`${s.label}: started a side thread (${r.id})`);
       return { lid };
@@ -4828,7 +4836,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (await withAgentConfig(configOfAgent(l?.agent), () => trustFolder(dir))) log(`trusted ${dir} in Claude Code`);
       if (!l) return { trusted: dir };
       if (l.side_of && sideOf && sideRt?.fork) {
-        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd: launchDir || dir, prompt: withFiles(l.prompt, l.files), lid: l.id, dirs: extraDirs(sideOf), ...(l.mode || sideOf.mode ? { mode: l.mode || sideOf.mode } : {}) });
+        const r = await sideRt.fork.side({ id: sideOf.session_id, cwd: launchDir || dir, prompt: withFiles(l.prompt, l.files), lid: l.id, dirs: extraDirs(sideOf), ...(l.model ? { model: l.model } : {}), ...(l.effort ? { effort: l.effort } : {}), ...(sideOf.mode ? { mode: sideOf.mode } : {}), ...(l.mode && l.mode !== sideOf.mode ? { modePick: l.mode } : {}) });
         commit({ t: "launch.started", lid: l.id, session: r.id });
         log(`${sideOf.label}: started a side thread (${r.id})`);
         return { lid: l.id };

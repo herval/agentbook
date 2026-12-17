@@ -55,7 +55,6 @@ import { ThreadSide, WhereRows } from "../../components/thread/Side.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
 import { useSubs } from "../../components/thread/Subs.tsx";
 import { SubTabs, leaveTabs, useSubTabs } from "../../components/thread/SubTabs.tsx";
-import { SwitchChips } from "../../components/thread/Switch.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
@@ -815,10 +814,7 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
           {x ? (
             <SubFoot parent={t} x={x} />
           ) : (
-            <>
-              <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
-              <SwitchChips s={t} />
-            </>
+            <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
           )}
         </div>
       </div>

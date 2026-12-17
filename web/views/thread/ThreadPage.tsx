@@ -38,7 +38,6 @@ import { SubTabs, leaveTabs, pickTab, useSubTabs } from "../../components/thread
 import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
-import { SwitchChips } from "../../components/thread/Switch.tsx";
 import { PlanSection, ResultsSection } from "../../components/thread/Results.tsx";
 import { Sec, resetSecs } from "../../components/thread/Sec.tsx";
 import { ImagesSection, MachineOff, StepsSection, TimeSection } from "../../components/thread/Sections.tsx";
@@ -334,10 +333,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               {x ? (
                 <SubFoot parent={t} x={x} />
               ) : (
-                <>
-                  <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
-                  <SwitchChips s={t} />
-                </>
+                <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
               )}
             </div>
           </Keyed>

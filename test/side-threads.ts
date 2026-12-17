@@ -190,6 +190,22 @@ try {
   check(a[a.indexOf("--model") + 1] === "opus" && a[a.indexOf("--effort") + 1] === "high" && a.includes("--settings"), "on the model and effort it was saved with, working where it is");
   check(!calls().slice(mark).some((c) => c.args[0] === "stop"), "and the thread isn't stopped for it");
 
+  // Picked for it: the side thread's own model, effort and mode, over what the thread runs on.
+  check((await post(`/api/sessions/${ID}/messages`, { text: "On another model", side: true, model: "not a model!" })).status === 400, "a model that isn't a name is refused");
+  check((await post(`/api/sessions/${ID}/messages`, { text: "On another model", side: true, mode: "sideways" })).status === 400, "so is a mode there isn't");
+  // (its fork never says hello: the one above is what the rest is about)
+  const picked = calls().length;
+  const onSonnet = await post(`/api/sessions/${ID}/messages`, { text: "On another model", side: true, model: "sonnet", effort: "low", mode: "plan" });
+  const p = (await until(() => calls().slice(picked).find((c) => c.args.includes("--fork-session"))))?.args || [];
+  const flag = (args: string[], name: string) => args.flatMap((x, i) => (x === name ? [args[i + 1]] : [])).join();
+  check(flag(p, "--model") === "sonnet" && flag(p, "--effort") === "low" && flag(p, "--permission-mode") === "plan", `the side thread starts on the model, effort and mode picked for it (${p.slice(1).join(" ").slice(0, 200)})`);
+  const pl = (await stateOf(get)).launches.find((l) => l.id === onSonnet.lid);
+  check(pl?.model === "sonnet" && pl.effort === "low" && pl.mode === "plan" && pl.side_of === ID, "and its launch says so");
+  const bare = calls().length;
+  await post(`/api/sessions/${ID}/messages`, { text: "On another model alone", side: true, model: "haiku" });
+  const h = (await until(() => calls().slice(bare).find((c) => c.args.includes("--fork-session"))))?.args || [];
+  check(flag(h, "--model") === "haiku" && !h.includes("--effort"), "a model alone starts at its own default effort, not the thread's");
+
   // The fork says hello, takes its prompt, works and answers.
   const ST = await until(() => fs.existsSync(fileOf(SIDE)) && fileOf(SIDE));
   check(!!ST && fs.readFileSync(ST, "utf8").includes('"uuid":"a1"'), "its transcript starts with the thread's conversation");

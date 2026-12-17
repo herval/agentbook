@@ -12,6 +12,7 @@ import { reEsc } from "../../lib/format.ts";
 import { addressedIn, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
 import { getPresets, presetAsPicked, presetItems, repoWords, settingsWords } from "../bar/presets.tsx";
 import { branchRequest } from "../bar/compose-state.ts";
+import { useSides } from "./side-read.ts";
 
 // Who's in a thread, and how each is doing: the core area's (post/PostHead.tsx), as the thread's head shows them.
 export { guestsOn, guestWords, together };
@@ -264,10 +265,68 @@ export function asMentions(id: string, text: string): string {
 
 // The composer keeps an explicit recipient per thread. Unlike a handover, this changes only where its messages
 // go. A removed guest remains an invalid selection until you choose again: never silently send its draft to the host.
-export const useReplyTo = create<{ to: Record<string, string> }>(() => ({ to: {} }));
-export const setReplyTo = (id: string, recipient: string) => useReplyTo.setState((s) => ({ to: { ...s.to, [id]: recipient } }));
+// `fresh`: an agent or a model picked that nobody in the conversation is or runs on, so what you write starts a
+// subthread on it (NewSub). Picking who it goes to drops that.
+export const useReplyTo = create<{ to: Record<string, string>; fresh: Record<string, NewSub> }>(() => ({ to: {}, fresh: {} }));
+export const setReplyTo = (id: string, recipient: string) => useReplyTo.setState((s) => ({ to: { ...s.to, [id]: recipient }, fresh: without(s.fresh, id) }));
+// Back to the thread's own agent, with nothing picked.
+export const clearReplyTo = (id: string) => useReplyTo.setState((s) => ({ to: without(s.to, id), fresh: without(s.fresh, id) }));
+export const setFresh = (id: string, sub: NewSub | null) => useReplyTo.setState((s) => ({ fresh: sub ? { ...s.fresh, [id]: sub } : without(s.fresh, id) }));
+function without<T>(all: Record<string, T>, id: string): Record<string, T> {
+  const { [id]: _gone, ...rest } = all;
+  return rest;
+}
+// A subthread to start from a thread's box. `from`: the thread whose conversation it goes on from (a side thread), on
+// the same agent; null for another agent, which joins the conversation in a thread of its own (a guest). `model`,
+// `effort`, `mode`: what it runs on; "" for what `from` runs on, or the agent's default. `by`: the menu it was picked
+// in; one picked as another model is dropped once the thread's own model is picked again.
+export interface NewSub {
+  agent: string;
+  from: string | null;
+  by: "agent" | "model";
+  model: string;
+  effort: string;
+  mode: string;
+}
 export const replyPeople = (s: Thread) => together(s).filter((x) => x.id === s.id || s.mine !== false);
-export const replyPerson = (s: Thread, picked = useReplyTo.getState().to) => replyPeople(s).find((x) => x.id === (picked[s.id] || s.id)) || null;
+// Who's in a thread's conversation, for its box's agent menu: who a reply can go to (replyPeople), for a guest's the
+// others in the conversation it's in, then the threads it started, the latest first.
+export interface CallPerson {
+  id: string;
+  agent?: string | null;
+  label?: string | null;
+  name: string;
+  effective?: string;
+}
+export function callPeople(s: Thread, st: AppState = getApp()): CallPerson[] {
+  if (s.mine === false) return [];
+  const own: CallPerson[] = replyPeople(s);
+  const parent = guestParent(s);
+  const peers: CallPerson[] = parent ? together(parent).filter((x) => x.id !== s.id) : [];
+  const out = [...own, ...peers];
+  for (const r of startedOf(s, st)) if (!out.some((x) => x.id === r.id)) out.push({ id: r.id, agent: r.agent, label: r.label, name: r.label, effective: r.effective });
+  return out;
+}
+// The threads a thread started (side threads, tasks) that can be written to, the latest first: its page's, as their
+// rows have them now, and those that started since.
+function startedOf(s: Thread, st: AppState): Thread[] {
+  const read = st.open?.detail?.id === s.id ? st.open.detail.startedThreads || [] : [];
+  const rows = new Map<string, Thread>(read.map((r) => [r.id, { ...r, ...threadRow(r.id, st) }]));
+  for (const r of rowsKin(st).started.get(s.id) || []) rows.set(r.id, r);
+  return [...rows.values()].filter((r) => r.mine !== false && r.label && !r.archived && !r.hidden && !r.cloud).sort((a, b) => (b.updated || b.started || "").localeCompare(a.updated || a.started || ""));
+}
+// What the agent menu reads of the page (callPeople, and the agents a subthread can start with), item by item, so it
+// draws again only when one of them changes.
+export const callReads = (s: Thread, st: AppState = getApp()): unknown[] => [...replyReads(s, "", st), ...startedOf(s, st).map((r) => threadRow(r.id, st)), st.data?.agents];
+export const replyPerson = (s: Thread, picked = useReplyTo.getState().to) => {
+  const id = picked[s.id] || s.id;
+  return replyPeople(s).find((x) => x.id === id) || (id === s.id ? null : callPeople(s).find((x) => x.id === id)) || null;
+};
+// The subthread a box is set to start, while the thread it goes on from is still in the conversation.
+export const freshOf = (s: Thread): NewSub | null => {
+  const sub = useReplyTo.getState().fresh[s.id];
+  return sub && (!sub.from || sub.from === s.id || callPeople(s).some((x) => x.id === sub.from)) ? sub : null;
+};
 export const hasReplyPicker = (s: Thread) => replyPeople(s).length > 1 || !!useReplyTo.getState().to[s.id];
 // @mentions remain explicit addresses, and can name several agents or bring a new one in. Slash command arguments
 // aren't addresses: commands belong to the selected recipient, even when their arguments contain an @name.
@@ -294,6 +353,9 @@ export function replyReads(s: Thread, text: string, st: AppState = getApp()): un
     out.push(host, st.data?.launches, ...theirs, ...guestsOn(host).map((g) => threadForReply(g.id, st)));
     for (const x of [host, ...theirs, ...guestsOn(host)]) if (x) agents.add(x.agent);
   }
+  // The one picked that isn't a guest (a side thread), and what was read of it.
+  const to = useReplyTo.getState().to[s.id];
+  if (to && to !== s.id) out.push(threadForReply(to, st), useSides.getState().side[to]?.rec);
   for (const id of agents) {
     const a = agentOf(id, st.data);
     out.push(a.name, a.kind, a.inactive, a.hidden, a.offline);
@@ -311,7 +373,8 @@ export function replyThreads(s: Thread, text: string): Thread[] {
       const id = t.slice(7);
       const g = roster.find((g) => g.id === id);
       const row = threadForReply(id);
-      return g ? { ...row, ...g } : row;
+      // A thread it started is only a row here: its record says how it runs.
+      return g ? { ...row, ...g } : row && { ...useSides.getState().side[id]?.rec, ...row };
     }).filter(Boolean),
   ];
 }

@@ -7,12 +7,12 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { drivenBy, machineOf, postOwner, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
-import { pickFile, post, sendStaged } from "../../lib/api.ts";
+import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { sendingDone, sendingStarted, useMedia } from "../../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
 import { dvQuote, saidShort } from "../../lib/said.ts";
-import { agentOf, getApp, useApp } from "../../lib/store.ts";
+import { agentOf, getApp, useApp, useThreadRow } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { webUrl } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
@@ -20,7 +20,7 @@ import type { Held, Message, Thread } from "../../lib/types.ts";
 import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
-import { MsgBox } from "../MsgBox.tsx";
+import { SendBox, SendButton } from "../SendBox.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
 import { ShareAsk, askToShare } from "../Visibility.tsx";
@@ -29,15 +29,18 @@ import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
-import { addressing, asMentions, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
+import { addressing, asMentions, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
-import { sentToast } from "./send.ts";
-import { StagedChips, putBackStaged, saidWith, stage, stagedOf, takeStaged } from "./staged.tsx";
+import { sayToThread, sentToast } from "./send.ts";
+import { StagedChips, putBackStaged, saidWith, stagedOf, takeStaged } from "./staged.tsx";
+import { useSideRead } from "./side-read.ts";
+import { SwitchChips } from "./Switch.tsx";
+import type { NewSub } from "./guest-rows.ts";
 import type { ThreadX } from "./types.ts";
 
 // The boxes sending now, by their draft key: their buttons wait.
-const useSending = create<Record<string, boolean>>(() => ({}));
+export const useSending = create<Record<string, boolean>>(() => ({}));
 function sending(key: string, on: boolean) {
   useSending.setState({ [key]: on });
   if (on) sendingStarted();
@@ -63,7 +66,7 @@ const NOW_KEY = MAC ? "⌘" : "Ctrl+"; // Send now's key, as the box and its men
 const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
 
 // Holding Send now's key (⌘, Ctrl off a Mac) a moment turns Enqueue into Send now, in the box you're in or over,
-// and with Shift too, turns the button into On the side where the thread takes that.
+// and with Shift too, turns the button into New subthread where the thread takes that.
 // Not when it comes with another key (⌘V, ⌘A), and not once the window loses it (⌘Tab).
 let nowHeld: ReturnType<typeof setTimeout> | null = null;
 const nowLetGo = () => {
@@ -94,8 +97,11 @@ interface SendRecipient {
 }
 
 // Dark split send button used whenever there is more than one way to send or more than one agent in the thread:
-// switching recipients ("Send to <agent>"), working (Enqueue / Send now), or Send on the side. Holding ⌘ previews
-// Send now while working, and ⌘⇧ previews On the side wherever `side` is enabled.
+// switching recipients ("Send to <agent>"), working (Enqueue / Send now), or starting a subthread. Holding ⌘ previews
+// Send now while working, and ⌘⇧ previews New subthread wherever `side` is enabled.
+// It says what it does in words; on a phone, only where they tell one agent or way from another (.q-lbl hides there).
+// `fresh`: an agent or a model nobody here has is picked, so the button starts a subthread, and the menu goes back to
+// sending to who's here.
 // Each menu row calls `onPick` or `onRecipient` directly instead of submitting the form, because closing the menu
 // removes the clicked button before the browser dispatches a submit event.
 function SendSplit({
@@ -104,6 +110,7 @@ function SendSplit({
   queueing,
   when,
   side,
+  fresh = false,
   recipient,
   showRecipient,
   selectedId,
@@ -118,6 +125,7 @@ function SendSplit({
   queueing: boolean;
   when: string;
   side: boolean;
+  fresh?: boolean;
   recipient?: string;
   showRecipient?: boolean;
   selectedId?: string | null;
@@ -155,14 +163,17 @@ function SendSplit({
     </button>
   );
   const hasPick = !!recipients?.length;
-  const mainClass = `btn btn--dark q-main${showRecipient ? " send-to-agent" : !queueing ? " q-main--icon" : ""}`;
-  const label = queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : showRecipient ? (recipient ? `Send to ${recipient}` : "Choose who receives this draft") : "Send";
-  const title = queueing
-    ? `${label} — goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send it now${side ? `, ${NOW_KEY}Shift to start a subthread with it` : ""}`
+  const mainClass = `btn btn--dark q-main${showRecipient || fresh ? " send-to-agent" : ""}`;
+  const says = (words: string) => <span className={showRecipient ? undefined : "q-lbl"}>{words}</span>;
+  const label = fresh ? "New subthread" : queueing ? (recipient ? `Enqueue for ${recipient}` : "Enqueue") : showRecipient ? (recipient ? `Send to ${recipient}` : "Choose who receives this draft") : "Send";
+  const title = fresh
+    ? `${label} (Enter)`
+    : queueing
+    ? `${label}: goes in ${when} (Enter). Hold ${NOW_KEY.replace("+", "")} to send now${side ? `, ${NOW_KEY}Shift for a new subthread` : ""}`
     : showRecipient && !recipient
       ? "That agent left. Choose who receives this draft."
       : side
-        ? `${label} (Enter). Hold ${NOW_KEY}Shift to start a subthread with it`
+        ? `${label} (Enter). Hold ${NOW_KEY}Shift for a new subthread`
         : `${label} (Enter)`;
   const menuLabel = hasPick ? "Send to or ways to send" : "Ways to send";
   const sideNote = recipient ? `Goes on from ${recipient}, beside it` : "Goes on from here, beside this thread";
@@ -188,7 +199,7 @@ function SendSplit({
       <button
         className={mainClass}
         type="submit"
-        data-how={queueing ? "queue" : "now"}
+        data-how={fresh ? "new" : queueing ? "queue" : "now"}
         title={title}
         aria-label={label}
         disabled={off}
@@ -198,33 +209,27 @@ function SendSplit({
           else if (queueing) onHow("now");
         }}
       >
-        {queueing ? (
-          <>
-            <span className="q-face">
-              <Icon name="clock" />
-              {showRecipient && recipient ? <span>Enqueue for {recipient}</span> : <span className="q-lbl">Enqueue</span>}
-            </span>
-            <span className="q-face q-face--now" aria-hidden="true">
-              <Icon name="arrowUp" />
-              {showRecipient && recipient ? <span>Send to {recipient}</span> : <span className="q-lbl">Send now</span>}
-            </span>
-            {side && (
-              <span className="q-face q-face--side" aria-hidden="true">
-                <Icon name="side" />
-                {showRecipient ? <span>On the side</span> : <span className="q-lbl">On the side</span>}
-              </span>
-            )}
-          </>
+        {fresh ? (
+          <span className="q-face">
+            <Icon name="side" />
+            <span>{label}</span>
+          </span>
         ) : (
           <>
             <span className="q-face">
-              <Icon name="arrowUp" />
-              {showRecipient && <span>{recipient ? `Send to ${recipient}` : "Choose agent"}</span>}
+              <Icon name={queueing ? "clock" : "arrowUp"} />
+              {says(queueing ? label : showRecipient && !recipient ? "Choose agent" : label)}
             </span>
+            {queueing && (
+              <span className="q-face q-face--now" aria-hidden="true">
+                <Icon name="arrowUp" />
+                {says(recipient ? `Send to ${recipient}` : "Send now")}
+              </span>
+            )}
             {side && (
               <span className="q-face q-face--side" aria-hidden="true">
                 <Icon name="side" />
-                {showRecipient && <span>On the side</span>}
+                {says("New subthread")}
               </span>
             )}
           </>
@@ -519,13 +524,17 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   if (!text && !staged.length) return;
   // Resolve against today's thread, including a guest that may have left since this box rendered.
   const current = threadForReply(id) || s;
+  // An agent or a model picked that nobody here has starts a subthread, unless the box names who it's to.
+  const at = replyMentions(id, text);
+  const fresh = at.host || at.to.length ? null : freshOf(current);
+  if (fresh) return startFresh(current, fresh, key, text, staged);
   const named = replyTargets(current, text);
   if (!named) return toast("That agent left this thread. Choose who receives this draft.");
   const receivers = replyThreads(current, text);
   const receiver = receivers.length === 1 ? receivers[0] : current;
   if (how === "side") {
     if (receivers.length !== 1 || !sideOk(receiver)) return toast("Choose one recipient to start a subthread from.");
-    return sendSide(receiver, key, text, staged);
+    return void sendSide(receiver, key, text, staged);
   }
   // A slash command its agent runs goes as one, and waits for a turn that's running to end; one it can't run from
   // here, or that needs what it takes, stays in the box, saying so.
@@ -561,8 +570,40 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
     }
   }
 }
-// On the side (sideOk): a side thread goes on from its conversation with this, and the thread never hears of it.
-async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
+// What a box about one of a thread's workers says (SubPane.tsx: a subagent, a command), sent to the thread in `wrap`'s
+// words. `queue`: whether it waits for the thread's turn to end; by default, while it works.
+export async function sendAbout(to: Thread, key: string, wrap: (said: string) => string, queue = queues(to), typed?: string) {
+  if (useSending.getState()[key]) return;
+  const text = (typed ?? getDraft(key)).trim();
+  const staged = stagedOf(key);
+  if (!text && !staged.length) return;
+  sending(key, true);
+  setDraft(key, "");
+  takeStaged(key);
+  let r: Reply = { ok: false };
+  try {
+    const said = saidWith(text, staged);
+    r = await sayToThread(to.id, wrap(said), { queue, files: await sendStaged(staged, to.id), own: said });
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    sending(key, false);
+    if (!r.ok) {
+      putBack(key, text);
+      putBackStaged(key, staged);
+    }
+  }
+}
+// The subthread picked in its agent or model menu, started: on the same agent, a side thread that goes on from the
+// conversation it was picked in; another agent joins the conversation, in a thread of its own. Then the box is back to
+// who it wrote to before.
+async function startFresh(s: Thread, sub: NewSub, key: string, text: string, staged: File[]) {
+  if (sub.from) {
+    const from = sub.from === s.id ? s : replyThreads(s, "").find((r) => r.id === sub.from) || threadForReply(sub.from);
+    if (!from) return toast("The thread is gone. Pick another agent.");
+    if (await sendSide(from, key, text, staged, { model: sub.model || undefined, effort: sub.effort || undefined, mode: sub.mode || undefined })) setFresh(s.id, null);
+    return;
+  }
   if (!text) return toast("Say what the subthread should do.");
   if (text.startsWith("/")) return toast("A subthread starts from words, not a slash command.");
   sending(key, true);
@@ -570,10 +611,38 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
   takeStaged(key);
   let r: Reply = { ok: false };
   try {
-    const files = await sendStaged(staged, s.id);
-    r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: saidWith(text, staged), files, side: true });
+    const files = await sendStaged(staged, guestParent(s)?.id || s.id);
+    r = await sendToGuests(s.id, { to: [`agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, text), staged), files, how: sub });
     if (r.ok) {
-      toast(r.data.queued ? waits(r.data, "the subthread starts") : "Started a subthread: it goes on from here, beside this thread.");
+      setFresh(s.id, null);
+      if (getApp().route.name === "session") reloadThread();
+      void askToShare(s.id, text);
+    }
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    sending(key, false);
+    if (!r.ok) {
+      putBack(key, text);
+      putBackStaged(key, staged);
+    }
+  }
+}
+// On the side (sideOk): a side thread goes on from its conversation with this, and the thread never hears of it. `how`:
+// the model, effort and mode picked for it, else the thread's. -> whether it went.
+async function sendSide(s: Thread, key: string, text: string, staged: File[], how: { model?: string; effort?: string; mode?: string } = {}): Promise<boolean> {
+  const no = (why: string) => (toast(why), false);
+  if (!text) return no("Say what the subthread should do.");
+  if (text.startsWith("/")) return no("A subthread starts from words, not a slash command.");
+  sending(key, true);
+  setDraft(key, "");
+  takeStaged(key);
+  let r: Reply = { ok: false };
+  try {
+    const files = await sendStaged(staged, s.id);
+    r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: saidWith(text, staged), files, side: true, ...how });
+    if (r.ok) {
+      toast(r.data.queued ? waits(r.data, "the subthread starts") : "Subthread started.");
       reloadThread();
     } else if (r.data?.lid) {
       reloadThread();
@@ -587,17 +656,24 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[]) {
       putBackStaged(key, staged);
     }
   }
+  return r.ok || !!r.data?.lid;
 }
 
-// `wide`: a box with room to say which does what (a thread's own page, on a wide screen). `plain`: a chat's box
-// (views/feed/ChatConvo.tsx), which says who it writes to and has one way to send. `name`: who it writes to, where
-// a thread's tabs make that more than one (SubTabs.tsx). `onWords`: what's written answers the question that's open, and
-// goes there.
+// The same box wherever a thread is written to: its page, the Workbench, its card and its row on the feed, the Inbox,
+// the Chat, a page's bar and a subthread's tab, with who it goes to and what they run on under it (Switch.tsx).
+// `wide`: one with room to say which key does what (a thread's own page, on a wide screen). `plain`: a chat's
+// (views/feed/ChatConvo.tsx), which says who it writes to and has nothing about the thread over it. `name`: who it
+// writes to, where a thread's tabs make that more than one (SubTabs.tsx). `onWords`: what's written to its agent
+// answers the question that's open, and goes there.
 export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => void }) {
   const key = `c:${s.id}`;
   const busy = useSending((x) => !!x[key]);
   const phone = useMedia("(max-width: 600px)");
-  useReplyTo((st) => st.to[s.id]);
+  const picked = useReplyTo((st) => st.to[s.id]);
+  useReplyTo((st) => st.fresh[s.id]);
+  // One picked that it started is only a row here: its record says how it runs.
+  const pickedRow = useThreadRow(picked && picked !== s.id ? picked : null);
+  useSideRead(pickedRow || null);
   const how = useRef<"queue" | "now" | "side">("queue");
   const [polling, setPolling] = useState(false);
   // What's in the box now: the hint under it follows it.
@@ -608,15 +684,18 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
   const targets = replyTargets(s, draft);
   const receivers = replyThreads(s, draft);
   const receiver = receivers.length === 1 ? receivers[0] : s;
+  // The subthread it starts, when an agent or a model nobody here has is picked.
+  const fresh = named.host || named.to.length ? null : freshOf(s);
   const gone_ = useGoneFolder(receiver);
   const done = receiver.state === "done";
   const untrustedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && !!untrustedIn(x.error)));
   const showRecipient = hasReplyPicker(s);
   const hasMentions = named.host || named.to.length > 0;
-  const people = showRecipient ? replyPeople(s) : [];
   const selected = showRecipient && !hasMentions ? replyPerson(s) : null;
-  const canPickRecipient = showRecipient && !hasMentions;
-  const personName = (id: string, fallbackAgent?: string | null) => people.find((p) => p.id === id)?.name || agentOf(fallbackAgent).name;
+  // Who its button can send to: the agents here, and one of the threads it started while that's who it writes to.
+  const people = !showRecipient && !fresh ? [] : [...replyPeople(s), ...(selected && !replyPeople(s).some((p) => p.id === selected.id) ? [selected] : [])];
+  const canPickRecipient = (showRecipient && !hasMentions) || !!fresh;
+  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || agentOf(fallbackAgent).name;
   const recipient = targets ? [...(targets.host ? [personName(s.id, s.agent)] : []), ...targets.to.map((t) => t.startsWith("thread:") ? personName(t.slice(7), receivers.find((r) => r.id === t.slice(7))?.agent) : targetName(t))].join(" and ") : "";
   const recipientRows: SendRecipient[] = canPickRecipient
     ? people.map((p) => {
@@ -626,7 +705,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
           agent: p.agent,
           name: p.name,
           sub: [detail, guestWords(p as Thread)].filter(Boolean).join(" · "),
-          active: selected?.id === p.id,
+          active: !fresh && selected?.id === p.id,
           working: p.effective === "working" || p.effective === "starting",
         };
       })
@@ -644,16 +723,16 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
       </p>
     ) : receiver.rt?.blocked ? <p className="ended muted">{receiver.rt.blocked}</p> : done && !resumable(receiver) ? <p className="ended muted">This thread has ended.</p> : null;
   if (unavailable && !showRecipient && !named.to.length) return unavailable;
-  const q = receivers.some(queues);
+  const q = !fresh && receivers.some(queues);
   const gone = (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
-  const placeholder = !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
-  const off = busy || gone || !targets || !!unavailable;
-  const sideTo = receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
+  const placeholder = fresh ? `What should ${agentOf(fresh.agent).name} do?` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
+  const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
+  const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
     how.current = "queue";
     const words = (text ?? getDraft(key)).trim();
-    if (onWords && words && !stagedOf(key).length) {
+    if (onWords && words && !fresh && h !== "side" && (!picked || picked === s.id) && !stagedOf(key).length) {
       setDraft(key, "");
       return onWords(words);
     }
@@ -691,50 +770,38 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
         }}
       >
         {unavailable}
-        <div className="cmt-in">
-          <YouAvatar />
-          <div className="text-box">
-            <MsgBox draft={key} placeholder={placeholder} label={showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} />
-            {/* One item of the box, so they go under the words together where there isn't room for both (.text-acts). */}
-            <div className="text-acts">
-              {canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}
-              <button className="icon-btn" type="button" aria-label="Attach files" disabled={gone} onClick={() => pickFile((files) => stage(key, files), true)}>
-                <Icon name="clip" />
-              </button>
-              {(!plain && (q || sideTo)) || canPickRecipient ? (
-                <SendSplit
-                  off={off}
-                  caretOff={canPickRecipient ? busy : off}
-                  queueing={q}
-                  when={between ? "once it's done with what it has going" : "when this turn ends"}
-                  side={sideTo}
-                  recipient={showRecipient ? recipient : undefined}
-                  showRecipient={showRecipient}
-                  selectedId={selected?.id ?? null}
-                  recipients={recipientRows}
-                  mentioned={hasMentions}
-                  onHow={(h) => (how.current = h)}
-                  onPick={(h) => go(h)}
-                  onRecipient={(rid) => {
-                    setReplyTo(s.id, rid);
-                    if (!phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(`form[data-comment="${CSS.escape(s.id)}"] .text-box [contenteditable], form[data-comment="${CSS.escape(s.id)}"] .text-box textarea`)?.focus());
-                  }}
-                />
-              ) : (
-                <button className={`btn btn--dark reply-send${showRecipient ? " send-to-agent" : ""}`} type="submit" aria-label={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} title={showRecipient ? `Send to ${recipient || "the selected recipient"}` : "Send"} disabled={off}>
-                  <Icon name="arrowUp" />
-                  {showRecipient && <span>Send to {recipient || "…"}</span>}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
+          {q || sideTo || canPickRecipient ? (
+            <SendSplit
+              off={off}
+              caretOff={canPickRecipient ? busy : off}
+              queueing={q}
+              when={between ? `once ${name || "the agent"} is done` : "when this turn ends"}
+              side={sideTo}
+              fresh={!!fresh}
+              recipient={showRecipient ? recipient : undefined}
+              showRecipient={showRecipient}
+              selectedId={selected?.id ?? null}
+              recipients={recipientRows}
+              mentioned={hasMentions}
+              onHow={(h) => (how.current = h)}
+              onPick={(h) => go(h)}
+              onRecipient={(rid) => {
+                setReplyTo(s.id, rid);
+                if (!phone) requestAnimationFrame(() => document.querySelector<HTMLElement>(`form[data-comment="${CSS.escape(s.id)}"] .text-box [contenteditable], form[data-comment="${CSS.escape(s.id)}"] .text-box textarea`)?.focus());
+              }}
+            />
+          ) : (
+            <SendButton to={showRecipient ? recipient || "…" : undefined} named={showRecipient} off={off} />
+          )}
+        </SendBox>
         {/* A key each: sharing receiver.id, React lost the list on every key typed and left it on the page for good. */}
-        {targets && !unavailable && <CmdPop key={`pop:${receiver.id}`} threadId={receiver.id} draftKey={key} />}
-        {targets && !unavailable && <CmdNote key={`note:${receiver.id}`} threadId={receiver.id} draftKey={key} working={q} />}
-        {showRecipient && !targets ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} />}
+        {targets && !unavailable && !fresh && <CmdPop key={`pop:${receiver.id}`} threadId={receiver.id} draftKey={key} />}
+        {targets && !unavailable && !fresh && <CmdNote key={`note:${receiver.id}`} threadId={receiver.id} draftKey={key} working={q} />}
+        {showRecipient && !targets && !fresh ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} />}
         <StagedChips draftKey={key} />
       </form>
+      <SwitchChips s={s} />
     </>
   );
 }

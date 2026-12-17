@@ -201,7 +201,7 @@ check(await js(`[...document.querySelectorAll('${EA1} [data-sub-fold]')].map((b)
 check(await js(`!!document.querySelector('${EA1} li.run')?.innerText.includes('Benchmark the orders endpoint')`), "the step it's on shows, out of its run");
 await click(`${EA1} [data-sub-fold]`);
 check((await text(`${EA1} .subx-steps`)).includes("Read list.ts core-api/src/orders"), "a folded run opens on a click, each file by name, its folder after it");
-check(await js(`!!document.querySelector('${EA1} [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-ask] textarea')?.placeholder === 'Write to this subagent'`), "it has Stop, and a box that writes to it, while it runs");
+check(await js(`!!document.querySelector('${EA1} [data-sub-stop="w:ea1"]') && document.querySelector('[data-sub-ask] ab-box')?.dataset.ph === 'Write to this subagent'`), "it has Stop, and a box that writes to it, while it runs");
 check((await acts(".post--full")) === "Watch,Stop" && !(await has(".post--full .post-text", ABOUT)), `a subagent's only buttons are Watch and Stop, and what egret is about isn't over it (${await acts(".post--full")})`);
 await pick("");
 check((await on()) === "own" && (await js(`!!document.querySelector('#convo')`)) && (await boxOf(EGRET)) === "box", "egret's own tab goes back to its conversation and box");
@@ -381,7 +381,7 @@ await shot(process.env.SHOT_BAR);
 
 // With its tab open, it stays, with what you're writing in its box. Once you leave it, it's a line where it ended, and
 // what egret says after goes below that.
-const abox = '[data-sub-ask="w:ea1"] textarea';
+const abox = '[data-sub-ask="w:ea1"] ab-box';
 check(await load(`/threads/${EGRET}`, `!!document.querySelector('[data-sub-tab="w:ea1"]')`), "egret's page, with one subagent running");
 await pick("w:ea1");
 await click(abox);
