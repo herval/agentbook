@@ -47,7 +47,7 @@ Once running agent work has finished, restart to load the settings:
 
 ## Appearance
 
-Choose **Settings → Appearance → Theme** on your phone or computer. Your account remembers the choice across sessions. Open pages update as soon as they receive the change. **Original** restores the default look.
+**Cutout** is the default until you choose a theme. Choose **Settings → Appearance → Theme** on your phone or computer. Your account remembers the choice across sessions, including **Original**. Open pages update as soon as they receive the change.
 
 **System**, **Light** and **Dark** are separate choices for each browser. A Home Screen shortcut can keep the icon from installation until you add the shortcut again.
 

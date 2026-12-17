@@ -1,5 +1,5 @@
 // Built-in themes, palettes and packaged assets. test/page.ts drives the picker.
-import { THEMES, isTheme } from "../plugin/shared/themes.ts";
+import { DEFAULT_THEME, THEMES, isTheme, themeOrDefault } from "../plugin/shared/themes.ts";
 import assert from "node:assert/strict";
 import { buildWeb } from "../server/web-assets.ts";
 import { editions, findEdition } from "../web/themes/catalog.ts";
@@ -16,6 +16,18 @@ function asset(name: string, type: string): Buffer {
 const original = JSON.parse(asset("manifest.webmanifest", "application/manifest+json").toString());
 const css = asset("app.css", "text/css").toString();
 asset("theme.js", "text/javascript");
+assert.equal(DEFAULT_THEME, "cutout");
+assert.equal(themeOrDefault(undefined), DEFAULT_THEME);
+assert.equal(themeOrDefault("unrecognized"), DEFAULT_THEME);
+for (const theme of THEMES) assert.equal(themeOrDefault(theme), theme);
+const html = asset("index.html", "text/html").toString();
+const initial = bars(findEdition(DEFAULT_THEME));
+assert.ok(html.includes(`href="./themes/tabs/${DEFAULT_THEME}.svg"`));
+assert.ok(html.includes(`href="./themes/icons/${DEFAULT_THEME}.png"`));
+assert.ok(html.includes(`href="./theme-${DEFAULT_THEME}.webmanifest"`));
+for (const mode of ["light", "dark"] as const) {
+  assert.ok(html.toLowerCase().includes(`content="${initial[mode].toLowerCase()}" media="(prefers-color-scheme: ${mode})"`));
+}
 assert.deepEqual(THEMES, ["getaway", "cutout", "slip", "courier", "longhand", "original"]);
 assert.deepEqual(editions.map((e) => e.id), THEMES.filter((id) => id !== "original"));
 assert.deepEqual(editions.map((e) => e.name), ["Getaway", "Cutout", "Slip", "Courier", "Longhand"]);

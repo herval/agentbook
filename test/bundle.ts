@@ -78,14 +78,18 @@ try {
 
   const themeLogo = await get(PAGE_PORT, "/themes/art/getaway.svg");
   check(themeLogo?.ok && themeLogo.headers.get("content-type") === "image/svg+xml" && (await themeLogo.text()).includes("<svg"), "the bundle includes the theme artwork");
-  const favicon = await get(PAGE_PORT, "/favicon.ico");
-  const touchIcon = await get(PAGE_PORT, "/apple-touch-icon.png");
+  const favicon = await get(PAGE_PORT, "/themes/tabs/cutout.svg");
+  const touchIcon = await get(PAGE_PORT, "/themes/icons/cutout.png");
+  const cutout = await get(PAGE_PORT, "/theme-cutout.webmanifest");
   const manifest = await get(PAGE_PORT, "/manifest.webmanifest");
-  check(html.includes('href="./favicon.ico"') && favicon?.ok && favicon.headers.get("content-type") === "image/x-icon", "the page's favicon ships in the bundle");
-  check(html.includes('rel="apple-touch-icon"') && touchIcon?.ok && touchIcon.headers.get("content-type") === "image/png", "the iOS home screen icon ships in the bundle");
+  check(html.includes('href="./themes/tabs/cutout.svg"') && favicon?.ok && favicon.headers.get("content-type") === "image/svg+xml", "the page's favicon ships in the bundle");
+  check(html.includes('rel="apple-touch-icon" href="./themes/icons/cutout.png"') && touchIcon?.ok && touchIcon.headers.get("content-type") === "image/png", "the iOS home screen icon ships in the bundle");
   check(html.includes('name="apple-mobile-web-app-capable" content="yes"') && html.includes('name="apple-mobile-web-app-title" content="agentbook"'), "the page includes iOS standalone home screen meta tags");
+  const initial = cutout?.ok ? await cutout.json() : null;
+  check(html.includes('href="./theme-cutout.webmanifest"') && cutout?.headers.get("content-type") === "application/manifest+json" && initial?.display === "standalone" && initial.icons?.some((icon: { purpose?: string }) => icon.purpose?.includes("maskable")), "the page advertises Cutout for installation");
+  check((await get(PAGE_PORT, "/favicon.ico"))?.headers.get("content-type") === "image/x-icon" && (await get(PAGE_PORT, "/apple-touch-icon.png"))?.headers.get("content-type") === "image/png", "Original's icons remain available");
   const appInfo = manifest?.ok ? await manifest.json() : null;
-  check(html.includes('href="./manifest.webmanifest"') && manifest?.headers.get("content-type") === "application/manifest+json" && appInfo?.display === "standalone" && appInfo.icons?.some((icon: { purpose?: string }) => icon.purpose === "maskable"), "the page advertises a standalone app with a maskable icon");
+  check(manifest?.headers.get("content-type") === "application/manifest+json" && appInfo?.display === "standalone" && appInfo.icons?.some((icon: { purpose?: string }) => icon.purpose === "maskable"), "Original keeps its standalone app and maskable icon");
   for (const icon of appInfo?.icons || []) {
     const response = await get(PAGE_PORT, new URL(icon.src, manifest!.url).pathname);
     const png = response?.ok ? Buffer.from(await response.arrayBuffer()) : null;

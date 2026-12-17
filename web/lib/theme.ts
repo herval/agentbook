@@ -2,7 +2,9 @@
 // in this browser ("agentbook.theme"). theme.js applies it before the first paint; a live OS switch needs no
 // JavaScript while it is System, because the CSS media query follows it. What draws its own colors (the terminal,
 // the browser's bar) hears of every change through onThemeChange.
-import type { Edition } from "../themes/catalog.ts";
+import { DEFAULT_THEME, themeOrDefault } from "../../plugin/shared/themes.ts";
+import { findEdition, type Edition } from "../themes/catalog.ts";
+import type { AppState } from "./store.ts";
 import { bars, tokens } from "../themes/palette.ts";
 import { tellShell } from "./shell.ts";
 
@@ -12,7 +14,16 @@ export type Theme = "system" | "light" | "dark";
 export const THEME_PREF = "theme";
 export const THEME_KEY = `agentbook.${THEME_PREF}`;
 
-let active: Edition | undefined;
+// Sign-out clears the person before the next auth response replaces the previous preferences.
+export function currentTheme(s: AppState) {
+  return themeOrDefault(s.me ? s.auth.prefs?.theme : undefined);
+}
+
+export function currentEdition(s: AppState) {
+  return findEdition(currentTheme(s));
+}
+
+let active = findEdition(DEFAULT_THEME);
 
 export function readTheme(): Theme {
   try {
@@ -59,7 +70,6 @@ export function applyTheme(theme: Theme): void {
 }
 
 export function applyEdition(edition?: Edition): void {
-  if (edition === active) return;
   active = edition;
   const root = document.documentElement;
   // An edition never supplies user input. Both palettes come exclusively from the built-in catalog.

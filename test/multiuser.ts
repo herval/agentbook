@@ -226,8 +226,8 @@ try {
   const bob = await join("bob");
   check(setup.ok && (await alice.get("/api/auth/me")).user?.username === "alice" && (await bob.get("/api/auth/me")).user?.username === "bob", "oscar runs the hub; alice and bob are on it");
   await alice.post("/api/me/prefs", { theme: "longhand" });
-  check((await alice.get("/api/q/side")).data?.prefs?.theme === "longhand" && (await bob.get("/api/q/side")).data?.prefs?.theme === "original", "each live view carries only the signed-in person's theme");
-  check((await bob.get("/api/auth/me")).prefs?.theme === "original", "alice's theme leaves bob's settings alone");
+  check((await alice.get("/api/q/side")).data?.prefs?.theme === "longhand" && (await bob.get("/api/q/side")).data?.prefs?.theme === "cutout", "each live view carries only the signed-in person's theme");
+  check((await bob.get("/api/auth/me")).prefs?.theme === "cutout", "alice's theme leaves bob's settings alone");
   // alice and bob are each other's contacts, so each sees what the other makes public; oscar is neither's.
   await bob.post("/api/people/alice/contact", { act: "ask" });
   await alice.post("/api/people/bob/contact", { act: "yes" });
@@ -478,7 +478,7 @@ try {
   // `dismissed`, what was taken off Needs you, `ui`, which code the page should be running, for
   // his bell; `machines_gone`, his own machines logged out; `prefs`, his settings; `presets`, his composer's.)
   const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running", "machines_gone", "prefs", "presets"].includes(k));
-  check(Object.keys(bobState.prefs).sort().join() === "agent_thread_titles,auto_archive,private_terminals,theme" && bobState.prefs.theme === "original", "only bob's active settings reach his page");
+  check(Object.keys(bobState.prefs).sort().join() === "agent_thread_titles,auto_archive,private_terminals,theme" && bobState.prefs.theme === "cutout", "only bob's active settings reach his page");
   check(!extra.length && bobState.questions.every((q) => q.post === "b1"), `and the page's state has nothing else: no drivers, no home folder, no questions but his own${extra.length ? ` (has ${extra.join(", ")})` : ""}`);
   check(!hers.pinned && herState.sessions.find((s) => s.id === "a2")?.pinned, "alice's pins are hers");
   check(bobState.machines.some((m) => m.name === "laptop") && !bobState.machines.find((m) => m.name === "laptop")?.home, "now alice has a public post, her laptop is in bob's list, without its home folder");

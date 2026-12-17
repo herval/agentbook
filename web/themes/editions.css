@@ -1,5 +1,8 @@
 @import "./fonts.css";
 
+/* Match Cutout's page color while the app and the account preferences load. */
+body:has(> #root:empty) { background: light-dark(#fff, #101111); }
+
 /* Without an edition the original agentbook styles apply unchanged. */
 :root[data-edition] {
   --ab-lock-gap: 6px;
