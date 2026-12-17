@@ -9,6 +9,7 @@ import { go, useRoute, workspaceHref } from "../../lib/route.ts";
 import { takeRows, useApp } from "../../lib/store.ts";
 import type { WorkspaceSeen } from "../../lib/types.ts";
 import { Composer } from "../../components/Composer.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { HereNone } from "../../components/ScopeBar.tsx";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
 import { TasksCard } from "../../components/TasksCard.tsx";
@@ -30,7 +31,7 @@ export function WorkspacePage() {
   const data = useApp((s) => s.data);
   const w = data?.workspaces ? (workspaces().find((x) => x.id === id) as WsFull | undefined) : undefined;
   if (!w && data?.workspaces) return <Seen id={id} />;
-  if (!w) return <ShellMsg>Loading…</ShellMsg>;
+  if (!w) return <ShellMsg><Loading /></ShellMsg>;
   return <Mine w={w} tab={tab} />;
 }
 
@@ -92,7 +93,7 @@ function Mine({ w, tab }: { w: WsFull; tab: string }) {
 function Seen({ id }: { id: string }) {
   const L = useLoad<WorkspaceSeen>(`/api/workspaces/${encodeURIComponent(id)}`, id);
   useEffect(() => void takeRows(L.data?.threads), [L.data]);
-  if (L.loading && !L.data) return <ShellMsg back={false}>Loading…</ShellMsg>;
+  if (L.loading && !L.data) return <Loading />;
   if (!L.data?.workspace)
     return (
       <ShellMsg>

@@ -26,7 +26,7 @@ async function make(box: string, button: string, name: string, head: string) {
   await tab.type(name);
   await tab.js(`(() => {
     window.said = [];
-    const look = () => { const p = document.querySelector(".shell-msg p")?.textContent; if (p && window.said.at(-1) !== p) window.said.push(p); };
+    const look = () => { const p = document.querySelector('.shell-msg p, .shell-msg [role="status"]')?.textContent; if (p && window.said.at(-1) !== p) window.said.push(p); };
     new MutationObserver(look).observe(document.body, { childList: true, subtree: true, characterData: true });
   })()`);
   await tab.click(button);

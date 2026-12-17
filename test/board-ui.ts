@@ -170,9 +170,41 @@ try {
   await sleep(400);
   await tab.shot("board");
 
+  // Hold the first thread so even a fast machine shows the loading stroke.
+  await tab.js(`(() => {
+    const fetch = window.fetch;
+    const gate = new Promise(resolve => window.showThread = resolve);
+    window.fetch = async (url, ...args) => {
+      if (String(url).includes("/api/q/thread/")) {
+        window.fetch = fetch;
+        await gate;
+      }
+      return fetch(url, ...args);
+    };
+  })()`);
+  const scene = `${modal}?.querySelector('.loading-scene[role="status"]')`;
+  const motion = (value: string) => tab.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+  await motion("no-preference");
   // Anywhere on the card, not just its title.
   await tab.click(`${card("lark")}.querySelector(".fcard-say")`);
+  check(await until(() => tab.js(`(() => {
+    const status = ${scene}, art = status?.querySelector('svg[aria-hidden="true"]');
+    if (!art || status.textContent !== "Loading…" || !art.querySelector('path:only-child')?.getAnimations().length) return false;
+    const r = art.getBoundingClientRect(), b = ${modal}.getBoundingClientRect();
+    return r.width > 0 && Math.abs(r.x + r.width / 2 - (b.x + b.width / 2)) < 1 && Math.abs(r.y + r.height / 2 - (b.y + b.height / 2)) < 1;
+  })()`)), "a single animated stroke marks the center of the loading area");
+  await motion("reduce");
+  check(await until(() => tab.js(`${scene}?.getAnimations({ subtree: true }).length === 0 && getComputedStyle(${scene}.querySelector('span')).clipPath === 'none'`)), "reduced motion shows the still line with a loading label");
+  await tab.shot("board-loading");
+  const stroke = `getComputedStyle(${scene}.querySelector('path')).stroke`;
+  const cutout = await tab.js(stroke);
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "slip" } });
+  check(await until(() => tab.js(`${stroke} !== ${JSON.stringify(cutout)}`)), "the stroke follows a theme change while the thread loads");
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "cutout" } });
+  await motion("");
+  await tab.js("window.showThread()");
   check(await opened("lark"), "a click on a card's text opens its thread over the board");
+  check(await tab.js(`!${scene}`), "the conversation replaces the loading scene");
   const at = await tab.js(`({ hash: location.hash, cards: document.querySelectorAll('.fcard[data-thread]').length, page: !!document.querySelector('.sess-shell'), said: ${modal}.innerText.includes("Tasca do Chico has a table"), title: ${modal}.querySelector("h2").textContent })`);
   check(at.hash.includes("open=lark-0001") && at.cards === 4 && !at.page && at.said && at.title === "Dinner on Friday", `with its conversation, the board still under it and the thread in the address (${JSON.stringify(at)})`);
   check(await tab.js(`${modal}.contains(document.activeElement) && document.querySelector("[data-view]").inert`), "the keys are the modal's while it's up");

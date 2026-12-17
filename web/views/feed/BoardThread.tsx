@@ -13,6 +13,7 @@ import { getApp, useApp } from "../../lib/store.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { threadQs } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
@@ -125,7 +126,7 @@ export function BoardThread({ id, close }: { id: string; close: () => void }) {
             <Icon name="x" />
           </button>
         </header>
-        {detail ? <OpenConvo key={id} detail={detail} /> : <p className="wb-note muted">{o?.gone ? "Thread not found." : "Loading…"}</p>}
+        {detail ? <OpenConvo key={id} detail={detail} /> : o?.gone ? <p className="wb-note muted">Thread not found.</p> : <Loading />}
       </section>
     </div>,
     document.body,

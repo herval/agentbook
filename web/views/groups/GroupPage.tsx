@@ -5,6 +5,7 @@
 // loadGroup: the group is fetched when it opens, on each stream hello, and when the chrome says something happened
 // in it (a thread joined, a file changed, a note).
 import { useEffect, useRef } from "react";
+import { Loading } from "../../components/Loading.tsx";
 import { useSided } from "../../components/Shell.tsx";
 import { GroupFiles } from "../../components/groups/Files.tsx";
 import { groupById, groupIn, loadGroup, useGroupData, useGroupUi } from "../../components/groups/groups.ts";
@@ -47,7 +48,7 @@ export function GroupPage() {
   if (!g)
     return (
       <div className="shell-msg">
-        <p>{missing ? "No group here, or not shared with you." : "Loading…"}</p>
+        {missing ? <p>No group here, or not shared with you.</p> : <Loading />}
         <a className="btn" href="#/groups">
           Every group
         </a>

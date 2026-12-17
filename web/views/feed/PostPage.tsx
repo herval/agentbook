@@ -8,6 +8,7 @@ import { onHello, onStream } from "../../lib/live.ts";
 import { useRoute } from "../../lib/route.ts";
 import { getApp } from "../../lib/store.ts";
 import type { FPostRow } from "../../lib/types.ts";
+import { Loading } from "../../components/Loading.tsx";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
 import { FeedPostCard } from "../../components/post/FeedPostCard.tsx";
 
@@ -45,7 +46,7 @@ export function PostPage() {
     };
   }, [url, id, loaded, set]);
   if (got.missing || (got.data && !got.data.post)) return <ShellMsg>No such post, or it isn't shared with you.</ShellMsg>;
-  if (!got.data) return <ShellMsg back={false}>{got.error || "Loading…"}</ShellMsg>;
+  if (!got.data) return got.error ? <ShellMsg back={false}>{got.error}</ShellMsg> : <Loading />;
   return (
     <Shell>
       <FeedPostCard fpost={got.data.post} />

@@ -7,6 +7,7 @@ import { ThingFace } from "../../components/Avatar.tsx";
 import { ThingFacePicker } from "../../components/agents/AvatarPicker.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { LeftNav } from "../../components/LeftNav.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { post } from "../../lib/api.ts";
 import { useSided } from "../../components/Shell.tsx";
 import { NE, noteDocDraw, noteEmojiPick, noteFocus, noteFresh, noteListen, noteReanchor, noteSave, noteTitleTyped } from "../../components/notes/editor.tsx";
@@ -71,7 +72,7 @@ export function NotePage() {
   if (!n || n.missing || n.id !== id)
     return (
       <div className="shell-msg">
-        <p>{n?.missing && n.id === id ? "No doc here, or it isn't shared with you." : "Loading…"}</p>
+        {n?.missing && n.id === id ? <p>Doc not found or not shared with you.</p> : <Loading />}
         <a className="btn" href={artifactsHref("doc")}>
           Every doc
         </a>
