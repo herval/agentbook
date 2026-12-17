@@ -106,6 +106,9 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   for (const part of ["group_notes", "group_files", "group_events"] as const) keepUnless(s, part, (x) => groups.has(x.group));
   drop(s.group_posts, Object.keys(s.group_posts || {}).filter((k) => groups.has(s.group_posts[k]?.group) || posts.has(k)));
 
+  // Their agents, on other people's.
+  for (const x of [...Object.values(s.pages || {}), ...Object.values(s.notes || {}), ...Object.values(s.groups || {})]) if (Array.isArray(x.agents)) x.agents = x.agents.filter((a) => !agents.has(a.agent));
+
   // When they last opened the bell, and what they dismissed from it.
   if (s.bell_seen) delete s.bell_seen[uid];
   if (s.bell_cleared) delete s.bell_cleared[uid];

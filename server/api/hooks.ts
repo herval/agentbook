@@ -22,6 +22,7 @@ import { allPosts, ownerOf, postRef } from "../core/refs.ts";
 import { linkedHere, needsKeys, signingOf } from "../core/commands.ts";
 import { primaryHere } from "../core/machines.ts";
 import { live } from "../core/services.ts";
+import { agentSees, agentSeesTask } from "../core/acting.ts";
 import { together } from "./guests.ts";
 import { readPrNow, repoOfThread } from "./prs.ts";
 
@@ -159,7 +160,7 @@ export async function whenFor(D: Device, o: User | null, me: Asker, b: Record<st
       subjects.push(subjectOf(want, `${pr.repo}#${pr.number}${r.card.title ? ` (${r.card.title})` : ""}`));
     }
   } else if (x.on === "thread") {
-    const theirs = [...allPosts()].filter((p) => ownerOf(p.D)?.id === o.id);
+    const theirs = [...allPosts()].filter((p) => ownerOf(p.D)?.id === o.id && agentSees(o, p.id, p));
     for (const ref of x.refs) {
       const hit = theirs.filter((p) => p.id === ref || p.local === ref || namesThread(ref, p.s.label, p.agent?.name));
       if (hit.length > 1) return { error: `More than one of ${person}'s threads is "${ref}": name it by its id (${hit.slice(0, 5).map((p) => `${nameOf(p)}: ${p.id}`).join("; ")}).`, status: 400 };
@@ -168,7 +169,7 @@ export async function whenFor(D: Device, o: User | null, me: Asker, b: Record<st
       subjects.push(subjectOf(hit[0].id, nameOf(hit[0])));
     }
   } else {
-    const theirs = Object.values(state.tasks).filter((t) => seesTask(t, o.id));
+    const theirs = Object.values(state.tasks).filter((t) => seesTask(t, o.id) && agentSeesTask(o, t));
     for (const ref of x.refs) {
       const byId = theirs.filter((t) => t.id === ref);
       const lower = ref.toLowerCase();

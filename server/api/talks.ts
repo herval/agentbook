@@ -17,6 +17,7 @@ import type { Res, Viewer } from "../core/http.ts";
 import { agentRef, isOwner, postRef, takesFolders, viewerName } from "../core/refs.ts";
 import { isContact, sharedOf, threadPeople, threadPeopleRows, throughOf } from "../core/follows.ts";
 import { canStart, steer } from "../core/commands.ts";
+import { agentSees } from "../core/acting.ts";
 import { viewForReq } from "./views.ts";
 import { postLink } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
@@ -35,7 +36,7 @@ export const talkOf = (id: string) => (isTalkId(id) && state.talks?.[id]) || nul
 export const talkMine = (req: Viewer, t: Talk) => !!req.user && !!t && t.owner === req.user.id;
 // Who reads it: its owner, its owner's contacts once it's public (and not archived), and the people it's shared with
 // (sharedOf: the people on it, and on a task, group, page or note it's in).
-export const talkSeen = (req: Viewer, t: Talk) => !!t && (talkMine(req, t) || (levelOf(t.visibility) === "public" && !t.archived && isContact(req, t.owner)) || sharedOf(req, t.id) !== undefined);
+export const talkSeen = (req: Viewer, t: Talk) => !!t && (talkMine(req, t) || (levelOf(t.visibility) === "public" && !t.archived && isContact(req, t.owner)) || sharedOf(req, t.id) !== undefined) && agentSees(req.user, t.id, null, levelOf(t.visibility) === "public");
 function talkOr404(req: Viewer, res: Res, id: string, need = "see") {
   const t = talkOf(id);
   if (!talkSeen(req, t)) return void fail(res, 404, "No such thread");

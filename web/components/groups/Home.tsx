@@ -1,14 +1,13 @@
 // A group's Group tab, as a page has its Page: its feed in the middle, newest first, under the box that starts a thread
 // in it; who's in it, its files and what it's for on the left; its tasks, its WIP and the notes to its threads on the
 // right. Ported from the old page's groupTimeline, groupAddThread, groupLeft, groupRight, groupTasks and groupWipCard.
-import { useState } from "react";
-import type { FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { artifactsHref } from "../../lib/artifacts.ts";
-import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref } from "../../lib/route.ts";
-import { allRows, threadRow, useApp } from "../../lib/store.ts";
+import { groupHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, taskHref } from "../../lib/route.ts";
+import { agentOf, allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, GroupView, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
@@ -16,6 +15,7 @@ import { Composer } from "../Composer.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
+import { MsgBox } from "../MsgBox.tsx";
 import { NewPoll } from "../post/Poll.tsx";
 import { HereNone } from "../ScopeBar.tsx";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
@@ -29,7 +29,7 @@ import type { GroupPr } from "./groups.ts";
 import { ByFace, WipDot } from "./parts.tsx";
 import { ThreadsElsewhere } from "../people/AskedElsewhere.tsx";
 import { FeedStream } from "../FeedStream.tsx";
-import { threadLabelled, threadName } from "../../lib/agents.ts";
+import { listWords, threadLabelled, threadName } from "../../lib/agents.ts";
 
 // Adding files to it (`dir`: the folder they go in), each as it's read: its threads hear about each.
 export function groupUpload(g: GroupRow, dir = "") {
@@ -249,23 +249,25 @@ function FilesCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   );
 }
 
-// The right of a group: its tasks, WIP, pages and notes (its owner's), and Broadcast, which anyone in it sends.
+// The right of a group: its tasks, pages and notes (its owner's, which everyone in it sees), its WIP (its owner's alone),
+// and Broadcast, which anyone in it sends.
 export function groupRight(g: GroupRow, d: GroupView | null) {
   if (!groupIn(g)) return [];
   const mine = groupMine(g);
   return [
     { key: "elsewhere", node: mine ? <ThreadsElsewhere kind="group" id={g.id} card /> : null },
-    { key: "tasks", node: mine ? <GroupTasks g={g} /> : null },
+    { key: "tasks", node: mine ? <GroupTasks g={g} /> : <OwnersTasks g={g} d={d} /> },
     { key: "wips", node: mine ? <GroupWipCard g={g} /> : null },
-    { key: "pages", node: mine ? <GroupThingsCard g={g} kind="page" /> : null },
-    { key: "docs", node: mine ? <GroupThingsCard g={g} kind="note" /> : null },
+    { key: "pages", node: <GroupThingsCard g={g} kind="page" /> },
+    { key: "docs", node: <GroupThingsCard g={g} kind="note" /> },
     { key: "notes", node: <BroadcastCard g={g} d={d} /> },
   ];
 }
 
-// Broadcast: a box that sends a message to every thread of yours in it that isn't archived (each as if you'd written
+// Broadcast: a box that sends a message to every thread of yours in the group that isn't archived (each as if you'd written
 // it there, told it went to the whole group), and the latest ones sent, each deletable by its owner or by whoever
-// sent it. Someone else's threads in it hear it with the next message each gets. To more than BROADCAST_ASK threads,
+// sent it. Someone else's threads in it hear it with the next message each gets. An agent of yours named in it is put in
+// the group, and starts a thread there when it has none. To more than BROADCAST_ASK threads,
 // it asks once more first, in the card: each one it reaches starts a turn, an ended one too.
 const BROADCAST_ASK = 10;
 function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
@@ -279,10 +281,10 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const others = live.filter((s) => !reach.includes(s));
   const mine = groupMine(g);
   const notes = d?.notes || [];
-  const send = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const t = text.trim();
-    if (!t) return e.currentTarget.querySelector("textarea")?.focus();
+  const box = useRef<HTMLElement>(null);
+  const send = async (said = text) => {
+    const t = said.trim();
+    if (!t) return box.current?.focus();
     if (sending) return;
     if (reach.length > BROADCAST_ASK && !ask) return setAsk(true);
     setAsk(false);
@@ -292,12 +294,16 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
       const one = async (s: Thread) => ((await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: t, files: [], broadcast: g.id })).ok ? s.id : null);
       const first = reach.length ? await one(reach[0]) : null;
       const told = [first, ...(await Promise.all(reach.slice(1).map(one)))].filter(Boolean);
-      const res = await post<{ reaches?: string[] }>(`/api/groups/${encodeURIComponent(g.id)}/notes`, { text: t, told });
+      const res = await post<{ reaches?: string[]; starts?: string[] }>(`/api/groups/${encodeURIComponent(g.id)}/notes`, { text: t, told });
       if (!res.ok && !told.length) return;
+      // An agent of yours named in what you said, with no thread in the group yet, answers in a new one. One at a time, as
+      // each may ask for your passkey.
+      const began: string[] = [];
+      for (const agent of res.data?.starts || []) if ((await post("/api/launch", { prompt: t, agent, group: g.id })).ok) began.push(agentOf(agent).name);
       setText("");
       const missed = reach.length - told.length;
-      const later = res.data?.reaches?.length ? ` ${res.data.reaches.join(", ")} hear it with their next message.` : "";
-      toast(`${told.length ? `Sent to ${plural(told.length, "thread")}.` : "Sent."}${missed ? ` ${plural(missed, "thread")} couldn't take it.` : ""}${later}`);
+      const later = res.data?.reaches?.length ? ` ${res.data.reaches.join(", ")} will get your message with their next one.` : "";
+      toast(`${told.length ? `Sent to ${plural(told.length, "thread")}.` : "Sent."}${missed ? ` Couldn't send to ${plural(missed, "thread")}.` : ""}${began.length ? ` Started ${listWords(began)}.` : ""}${later}`);
       loadGroup();
     } finally {
       setSending(false);
@@ -312,26 +318,22 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
     <section className="card rail-card gnotes">
       <h3 className="rail-h">Broadcast</h3>
       {g.archived ? null : (
-        <form className="gnote-form" onSubmit={send}>
+        <form
+          className="gnote-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send();
+          }}
+        >
           <div className="text-box">
-            <textarea
-              rows={1}
-              value={text}
-              onChange={(e) => {
-                setText(e.target.value);
-                setAsk(false);
-              }}
-              onKeyDown={(e) => e.key === "Escape" && ask && setAsk(false)}
-              placeholder="A message to every thread in it…"
-              aria-label="A message to every thread in the group that isn't archived"
-            />
-            <button className="icon-btn" type="submit" aria-label="Send it to every thread" title="Send it to every thread" disabled={sending}>
+            <MsgBox draft={`group-note:${g.id}`} placeholder="Message every thread, or @ an agent" label="Message to every thread in the group" boxRef={box} onInput={() => setAsk(false)} onKeyDown={(e) => e.key === "Escape" && ask && setAsk(false)} onSend={(t) => void send(t)} />
+            <button className="icon-btn" type="submit" aria-label="Send" title="Send" disabled={sending}>
               <Icon name="send" />
             </button>
           </div>
           {ask ? (
             <div className="gnote-ask" role="alert">
-              <p>Send it to all {plural(reach.length, "thread")}? Each one starts a turn, the ended ones too.</p>
+              <p>Each of the {plural(reach.length, "thread")} starts a turn, the ended ones too.</p>
               <div className="gnote-ask-acts">
                 <button className="btn btn--sm btn--dark" type="submit" autoFocus>
                   Send to {plural(reach.length, "thread")}
@@ -343,8 +345,8 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
             </div>
           ) : (
             <p className="compose-reach">
-              {reach.length ? `Sends a message to all ${plural(reach.length, "thread")} in it that aren't archived: ${names(reach)}` : "Sends a message to every thread in it that isn't archived. There are none yet."}
-              {others.length ? `. ${names(others)} hear it with their next message.` : ""}
+              {reach.length ? `To ${names(reach)}.` : "No threads yet."}
+              {others.length ? ` To ${names(others)} with their next message.` : ""}
             </p>
           )}
         </form>
@@ -367,6 +369,66 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
         </div>
       ))}
     </section>
+  );
+}
+
+// Its owner's tasks in it, to anyone else in it: each opens on its own page.
+function OwnersTasks({ g, d }: { g: GroupRow; d: GroupView | null }) {
+  const tasks = d?.task_list || [];
+  if (!tasks.length) return null;
+  return (
+    <section className="card rail-card gwip">
+      <h3 className="rail-h">
+        <span>
+          Tasks<span className="n">{tasks.length}</span>
+        </span>
+      </h3>
+      <ul className="gwips">
+        {tasks.map((t) => (
+          <li key={t.id}>
+            <a href={taskHref(t.id)}>
+              <span className="wip-dot">
+                <Icon name="tasks" />
+              </span>
+              <span className="t">{t.text}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+// Who'll see one of yours once it's in the group, before it goes (groups.ts's groupAsk): in the card it's put in from.
+function SeeFirst({ g, kind }: { g: GroupRow; kind: "page" | "note" | "task" }) {
+  const ask = useGroupUi((s) => (s.ask?.gid === g.id && s.ask.kind === kind ? s.ask : null));
+  const go = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (ask) go.current?.focus({ preventScroll: true });
+  }, [ask]);
+  if (!ask) return null;
+  const close = () => useGroupUi.setState({ ask: null });
+  return (
+    <div className="gnote-ask" role="alertdialog" aria-label={`Put "${ask.title}" in ${g.name}`} onKeyDown={(e) => e.key === "Escape" && close()}>
+      <p>
+        {listWords(ask.readers.map((u) => `@${u}`))} will see "{ask.title}".
+      </p>
+      <div className="gnote-ask-acts">
+        <button
+          ref={go}
+          className="btn btn--sm btn--dark"
+          type="button"
+          onClick={() => {
+            close();
+            ask.run();
+          }}
+        >
+          Put in {g.name}
+        </button>
+        <button className="icon-btn" type="button" aria-label="Close" title="Close" onClick={close}>
+          <Icon name="x" />
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -428,6 +490,7 @@ function GroupTasks({ g }: { g: GroupRow }) {
           />
         </form>
       )}
+      <SeeFirst g={g} kind="task" />
       {open.length ? (
         <ul className="task-list" data-task-list>
           {open.map(row)}
@@ -574,9 +637,11 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
   const words = kind === "page" ? "Pages" : "Docs";
   const one = kind === "page" ? "page" : "doc";
   const href = (id: string) => (kind === "page" ? pageHref(id) : noteHref(id));
+  const mine = groupMine(g);
+  if (!mine && !list.length) return null;
   const out = (id: string, title: string) =>
-    g.archived ? null : (
-      <button className="icon-btn" type="button" aria-label="Take it out of the group" title="Take it out of the group" onClick={() => groupThingPut(g, kind, id, title, true)}>
+    g.archived || !mine ? null : (
+      <button className="icon-btn" type="button" aria-label="Take out" title="Take out" onClick={() => groupThingPut(g, kind, id, title, true)}>
         <Icon name="x" />
       </button>
     );
@@ -593,11 +658,13 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           {words}
           {list.length ? <span className="n">{list.length}</span> : null}
         </span>
-        <span className="rail-acts">
-          <a href={artifactsHref(kind === "page" ? "" : "doc", "mine")}>All yours</a>
-        </span>
+        {mine ? (
+          <span className="rail-acts">
+            <a href={artifactsHref(kind === "page" ? "" : "doc", "mine")}>All yours</a>
+          </span>
+        ) : null}
       </h3>
-      {g.archived ? null : (
+      {g.archived || !mine ? null : (
         <FindBox
           kind={kind}
           gid={g.id}
@@ -615,11 +682,12 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           }
         />
       )}
-      {list.length || gone.length ? (
+      <SeeFirst g={g} kind={kind} />
+      {list.length || (mine && gone.length) ? (
         <ul className="gwips">
           {list.map((x) => (
             <li key={x.id} style={x.by ? hueVars(x.by.agent || "claude") : undefined}>
-              <a href={href(x.id)} title={`${x.title}. ${x.put ? "You put it in the group" : `${threadLabelled(x.by)} ${kind === "page" ? "keeps" : "made"} it`}`}>
+              <a href={href(x.id)} title={`${x.title}. ${x.put ? `From ${mine ? "you" : `@${g.owner}`}` : `${kind === "page" ? "Kept" : "Made"} by ${threadLabelled(x.by)}`}`}>
                 <ThingFace kind={kind} of={x} className="gi-ico" />
                 <span className="t">{x.title}</span>
                 <span className="m">{x.put ? agoText(x.at) : threadLabelled(x.by)}</span>
@@ -627,7 +695,7 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
               {x.put ? out(x.id, x.title) : null}
             </li>
           ))}
-          {gone.map((x) => (
+          {(mine ? gone : []).map((x) => (
             <li key={x.id} className="is-gone">
               <span className="gw-row" title={`${x.title}: archived, or not yours to see now`}>
                 <span className="gi-ico" aria-hidden="true">

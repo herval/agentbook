@@ -22,7 +22,7 @@ import { ghFor } from "./prs.ts";
 import { pageOwner, pageSeen, threadPages } from "./pages.ts";
 import { commentThread } from "./notes.ts";
 import { noteKeepers, pageKeepers } from "../core/may.ts";
-import { groupOwner, groupPeople, groupSeen, groupUids, myGroup, uidInGroup, whoOf } from "./groups.ts";
+import { groupOwner, groupPeople, groupSeen, groupUids, inGroup, myGroup, uidInGroup, whoOf } from "./groups.ts";
 import { talkMine, talkOf, talkSeen } from "./talks.ts";
 import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
 
@@ -38,7 +38,7 @@ export const peopleOn = (t: Task) => [t.owner, ...(t.people || []).map((x) => x.
 export const onTask = (t: Task, uid: string) => !!t && !!uid && (t.owner === uid || (t.people || []).some((x) => x.user === uid));
 // Whether someone not on a task sees it by its link: a public one, to its owner's contacts; never one that's gone, or a
 // to-do its thread keeps.
-const taskShownTo = (req: Viewer, t: Task) => !!t && !t.removed && !t.scope && seenAt(t.visibility, isContact(req, t.owner));
+const taskShownTo = (req: Viewer, t: Task) => !!t && !t.removed && !t.scope && (seenAt(t.visibility, isContact(req, t.owner)) || (!!t.group && inGroup(req, state.groups[t.group])));
 export const taskSeen = (req: Viewer, t: Task) => !!t && !t.removed && (onTask(t, req.user?.id) || (!!req.user && taskShownTo(req, t)));
 // A task as a request may reach it: "see" (on it, or a public one), "work" (on it: put it in their own order, their
 // threads on it, Leave) or "own" (its owner: everything else, ticking it off too). 404 for one they may not see, 403 for one they see but
@@ -279,10 +279,10 @@ route("POST", "/api/tasks/:id/page", async (req, res, { params }) => {
 // its agent, then in its workspace), then the rest in their order; and the ones ticked in the last day, so it can
 // untick a slip. `me` is its post as the tasks know it: { post, launch, agent, root, remote, machine }, the page's ids.
 export const AGENT_TASKS = 40;
-export function tasksForAgent(owner, me: Asker) {
+export function tasksForAgent(owner, me: Asker, sees: (t: Task) => boolean = () => true) {
   // Another thread's to-dos are that thread's (scope "thread"): not on the person's list. The ones shared with them
   // are, saying whose.
-  const mine = Object.values(state.tasks).filter((t) => onTask(t, owner) && !t.removed && (!t.scope || (t.owner === owner && t.from === me.post)));
+  const mine = Object.values(state.tasks).filter((t) => onTask(t, owner) && !t.removed && (!t.scope || (t.owner === owner && t.from === me.post)) && sees(t));
   const name = (id) => accounts.byId(id)?.username || "someone";
   const whose = (t) => (t.owner !== owner || t.people?.length ? { owner: t.owner === owner ? null : name(t.owner), with: peopleOn(t).filter((u) => u !== owner).map(name) } : {});
   const wsOf = new Map(Object.values(state.workspaces).filter((w) => w.owner === owner).map((w) => [w.id, w]));

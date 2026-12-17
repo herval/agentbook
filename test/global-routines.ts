@@ -347,7 +347,7 @@ try {
   r = await agent("box-2").post("/routines", { kind: "agent", name: "Codex digest", prompt: "Summarize the day.", schedule: "0 18 * * *" });
   const theirs = r.id;
   r = await claude.post("/routines", { routine: theirs, remove: true });
-  check(r.status === 403 && /isn't one you wrote \(Codex made it\)/.test(r.error) && (await owner.get(`/api/routines/${theirs}`)).status === 200, "nor another agent's");
+  check(r.status === 404 && (await owner.get(`/api/routines/${theirs}`)).status === 200, "nor another agent's, which it doesn't see");
 
   // One deleted before removing archived (an old log's routine.remove) comes back archived on the next start,
   // rebuilt from the log with its versions, runs and memo.

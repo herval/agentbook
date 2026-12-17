@@ -286,7 +286,7 @@ async function landNext(t: Task) {
   const asking = `${t.id}|${key}`;
   if (landingAsking.has(asking)) return;
   landingAsking.add(asking);
-  const x = (await relay.command(p.D, "post.deliver", { post: p.local, text: PR_LAND(t, next, before && (before.kind === "pr" ? before.ref : `the branch ${before.ref}`)) }, { by, wait: 60e3 }).catch((e) => ({ error: e.message })).finally(() => landingAsking.delete(asking))) as Answer;
+  const x = (await relay.command(p.D, "post.deliver", { post: p.local, text: PR_LAND(t, next, before && (before.kind === "pr" ? before.ref : `the branch ${before.ref}`)), own: "" }, { by, wait: 60e3 }).catch((e) => ({ error: e.message })).finally(() => landingAsking.delete(asking))) as Answer;
   commit({ t: "task.asked", tid: t.id, id: key, post: x?.error ? null : p.id, text: x?.error ? `Couldn't ask ${threadNameOf(p)} to land ${name}, next in order: ${x.error}` : `Asked ${threadNameOf(p)} to land ${name}, next in order.` });
 }
 

@@ -32,6 +32,7 @@ import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
 import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/types.ts";
 import type { OpKind, OpOf } from "../plugin/shared/ops.ts";
 import type { Mode, RuntimeId } from "../plugin/shared/runtimes.ts";
+import type { BotMaker } from "../plugin/shared/bots.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { BlobTables } from "./storage/blobs.ts";
 import { RelayTables } from "./storage/relay.ts";
@@ -261,6 +262,8 @@ export type AgentInfo = {
   // How agentbook reaches it (plugin/cli/runtimes/runtime.ts's Link).
   link?: { state: string; connected?: boolean; error?: string | null; since?: Iso | null } | null;
   offline?: boolean;
+  // A bot's (shared/bots.ts): of what it shows, whose it is.
+  bot?: { maker: BotMaker } | null;
 };
 // An op as onChange hears of it: of a machine's store (`t`, its kind there), or a post's work.
 export type ChangeOp = { t: string; at?: Iso; post?: string; [field: string]: unknown };

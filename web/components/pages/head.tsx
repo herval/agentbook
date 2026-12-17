@@ -131,13 +131,11 @@ function TidyBtn({ p }: { p: PageRec }) {
   );
 }
 
-// Who sees it and who changes it, from where you stand: yours, or someone else's that you're on or that's public.
-function whoDoes(p: PageRec): string {
+// Who sees it, when it's yours: who's on it, and as what, is on People. Someone else's says what you may do by its title.
+function whoSees(p: PageRec): string {
   if (p.archived) return "Archived: off the feed and the sidebar.";
-  const edit = "by hand or with any agent of yours";
-  if (p.mine !== false) return levelOf(p.visibility) === "public" ? "You, the people on it and your contacts can see it. Whoever you let edit it changes it, with any agent of theirs, as you do." : "Only you and the people on it see it. Whoever you let edit it changes it, with any agent of theirs, as you do.";
-  if (p.can_edit) return `You can change it, ${edit}.`;
-  return p.can_comment ? `You can comment on it, ${edit}. @${p.owner} and the people who can edit it change it.` : `You can see it and use it. @${p.owner} and the people who can edit it change it.`;
+  if (p.mine === false) return "";
+  return levelOf(p.visibility) === "public" ? "Visible to you, your contacts, and the people and agents on the page." : "Visible to you, and the people and agents on the page.";
 }
 
 export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
@@ -221,7 +219,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                 ) : null}
               </p>
               {p.about ? <p className="pg-about">{p.about}</p> : null}
-              <p className="prof-vis">{whoDoes(p)}</p>
+              {whoSees(p) ? <p className="prof-vis">{whoSees(p)}</p> : null}
               <div className="prof-now">
                 {dash ? <DashChips p={p} /> : null}
                 {art ? (

@@ -45,7 +45,7 @@ export interface ReplyCx {
 export async function goAhead(id: string, keys: string[], text: string, clear?: () => void) {
   if (actedNow(keys)) return;
   markActed(keys, true);
-  const r = await sayToThread(id, text, { toastIt: false });
+  const r = await sayToThread(id, text, { toastIt: false, own: "" });
   if (!r.ok) markActed(keys, false);
   else clear?.();
 }

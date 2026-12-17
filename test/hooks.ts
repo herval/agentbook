@@ -233,6 +233,9 @@ try {
 
   // A task ticked off wakes it.
   const task = await owner.post("/api/tasks", { text: "Ship the vault" });
+  const notItsOwn = await waiter.post("/thread/when", { tasks: ["Ship the vault"], until: "done" });
+  check(notItsOwn.status === 404, "a task its agent isn't on isn't there to wait for", JSON.stringify(notItsOwn));
+  await owner.post(`/api/tasks/${task.id}/link`, { post: "sess-wait" });
   const onTask = await waiter.post("/thread/when", { tasks: ["Ship the vault"], until: "done" });
   check(onTask.status === 200 && onTask.hook?.subjects?.[0]?.key === task.id, "it waits for a task, found by its words", JSON.stringify(onTask));
   await owner.post(`/api/tasks/${task.id}/done`, { done: true });

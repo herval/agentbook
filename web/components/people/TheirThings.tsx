@@ -24,6 +24,7 @@ import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
 import { threadName } from "../../lib/agents.ts";
 import { ROLE_VERB, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
+import { AgentsOn } from "./AgentsOn.tsx";
 import { FROM_HERE } from "./AskedElsewhere.tsx";
 
 const enc = encodeURIComponent;
@@ -464,6 +465,8 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
 // artifact of theirs, in its frame.
 function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person }) {
   const b = t.body;
+  const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
+  const on = spaces.data?.spaces.find((x) => x.space === `page:${t.id}` && x.state === "in");
   if (b.kind === "artifact")
     return (
       <section className="their-page their-artifact">
@@ -497,6 +500,7 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
           {w.type === "html" ? <TheirWidgetFrame username={who.username} page={t.id} w={w} /> : DRAWN.has(w.type) ? <WidgetBody w={{ type: w.type as WidgetType, title: w.title || "", data: unpictured(w.data || {}) as never }} /> : <p className="muted">A {w.type} widget, which shows on their own page only.</p>}
         </section>
       ))}
+      {on ? <AgentsOn kind="page" id={t.id} at={`/api/people/${enc(who.username)}/spaces/page/${enc(t.id)}`} name={b.title || "A page"} mine={false} most={on.role || "edit"} agents={on.agents} onChange={spaces.reload} /> : null}
     </section>
   );
 }

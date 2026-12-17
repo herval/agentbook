@@ -1,5 +1,5 @@
 // Bots (Grok Bot, Muse: design/bots.md), as a runtime: each is an agent its person added on the page, with a key of its
-// own, and everything it does comes in through the bot server (../../../botserver/) as one of seven tools. Nothing here
+// own, and everything it does comes in through the bot server (../../../botserver/) as one of its ten tools. Nothing here
 // starts a bot or reads what it's doing: a thread has what it says, and what its person sends waits in its mailbox
 // until it checks in, which a call to its webhook asks it to (wake.ts).
 //
@@ -23,8 +23,9 @@ import { addSay, blank, liveOf, short, summaryOf } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 import type { Runtime, RuntimeContext, StartRequest } from "../runtime.ts";
 import type { Opened, PublicAddress } from "./address.ts";
-import { createBotStore, botServerDir, hintOf, newKey } from "./store.ts";
+import { createBotStore, botServerDir, hintOf, newKey, No, no } from "./store.ts";
 import type { Bot, Waiting } from "./store.ts";
+import { askAs, listed, readAs, whyNot } from "./things.ts";
 import { canWake, createWaker, hostOf, markOf, webhookProblem } from "./wake.ts";
 
 export const BOTS_PORT = () => Number(process.env.AGENTBOOK_BOTS_PORT || 4311);
@@ -40,11 +41,12 @@ const GIVEN_MS = 7 * 86400e3;
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 // How much of each a bot may do: so many in so long. One that went wrong, or was talked into it, stops there.
-const MOST: Record<"say" | "ask" | "post" | "send_file", [number, number, string]> = {
+const MOST: Record<"say" | "ask" | "post" | "send_file" | "comment", [number, number, string]> = {
   say: [60, HOUR, "an hour"],
   ask: [20, HOUR, "an hour"],
   post: [40, HOUR, "an hour"],
   send_file: [50, DAY, "a day"],
+  comment: [60, HOUR, "an hour"],
 };
 const FILE_BYTES_A_DAY = 250 * 1024 * 1024;
 
@@ -57,10 +59,6 @@ export interface BotHost {
   changed(): void;
   address: PublicAddress;
 }
-class No extends Error {}
-const no = (why: string): never => {
-  throw new No(why);
-};
 const asText = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max) : "");
 const asList = (x: unknown, max: number, each: number) => (Array.isArray(x) ? x : typeof x === "string" && x ? [x] : []).map((v) => asText(v, each)).filter(Boolean).slice(0, max);
 const isUrl = (s: string) => /^https?:\/\/[^\s]+$/i.test(s);
@@ -75,10 +73,21 @@ export interface NewKey {
   url: string;
 }
 
+// What its person said under a post of its, or asked it in a comment (`on`, `comment`: the comment's id) on a page or a
+// doc, whose id is `post`.
+export interface Told {
+  post: string;
+  title: string;
+  text: string;
+  on?: "page" | "note";
+  comment?: string;
+  quote?: string;
+}
+
 export function createBots(host: BotHost): Runtime & {
   add(x: { name: string; maker: string }): NewKey & { bot: Bot };
   change(id: string, x: { do: string; url?: string; key?: string; at?: string }): Promise<Record<string, unknown>>;
-  tell(id: string, x: { post: string; title: string; text: string }): void;
+  tell(id: string, x: Told): void;
   view(id: string): BotView | null;
   addressNow(): BotAddress;
   setAddress(on: boolean): Promise<BotAddress>;
@@ -382,6 +391,31 @@ export function createBots(host: BotHost): Runtime & {
       } else return no("Give the file's text, or its url. For a file on your own computer, use agentbook-bot: set_up says how.");
       return `"${name}" is on the thread.`;
     },
+    list: ({ bot: b }) => listed(askAs(host, b.id)),
+    async read({ bot: b, args }) {
+      const w = { page: asText(args.page, 200), doc: asText(args.doc, 200), group: asText(args.group, 200), thread: asText(args.thread, 200), file: asText(args.file, 500), from: args.from };
+      if (!w.page && !w.doc && !w.group && !w.thread) return no("Say what to read: a page, a doc, a group or a thread, by its id. list says what you can read.");
+      return readAs(askAs(host, b.id), w);
+    },
+    async comment({ bot: b, args }) {
+      const page = asText(args.page, 200);
+      const doc = asText(args.doc, 200);
+      const text = asText(args.text, 4000);
+      const on = asText(args.on, 2000);
+      const find = typeof args.find === "string" ? args.find : "";
+      const under = asText(args.comment, 80);
+      if (!page === !doc) return no("Say where: a page, or a doc, by its id.");
+      if (find && page) return no("An edit can be suggested on a doc only. On a page, say what you'd change in text.");
+      if (!text && !find) return no("Say something: text is empty.");
+      count(b, "comment");
+      const ask = askAs(host, b.id);
+      const r = find
+        ? await ask("/notes/suggest", { note: doc, find, replace: typeof args.replace === "string" ? args.replace : "", why: text, comment: under || null })
+        : await ask("/notes/comment", { ...(page ? { page, ...(on ? { place: on } : {}) } : { note: doc, ...(on ? { quote: on } : {}) }), text, comment: under || null });
+      if (r.error) return no(whyNot(r));
+      if (under) answered(b, "comment", under);
+      return find ? `Suggested. Your person accepts it or not, in the comment "${r.comment}".` : under ? "Said it there." : `Said it. The comment's id is "${r.comment}": use it to answer there.`;
+    },
   };
 
   /* ---------- its threads ---------- */
@@ -455,6 +489,10 @@ export function createBots(host: BotHost): Runtime & {
     if (w.stop) return `${head}On your thread "${thread(w.ref)?.title || w.title || "untitled"}" (id "${w.ref}"), ${clock(w.at)}:\n${w.text}`;
     const files = (w.files || []).map((f) => `\nFile: ${f.name} (${Math.max(1, Math.round(f.size / 1024))} KB), for a day at ${base()}/f/${f.token}`).join("");
     if (w.kind === "post") return `${head}Your person answered your post "${w.title}" (id "${w.ref}"), ${clock(w.at)}:\n${w.text}\nAnswer with post: id "${w.ref}", and reply.`;
+    if (w.kind === "comment" && w.on) {
+      const it = w.on.kind === "note" ? "doc" : "page";
+      return `${head}Your person asked you this in a comment on the ${it} "${w.title}" (${it} "${w.on.id}", comment "${w.ref}")${w.on.quote ? `, on "${short(w.on.quote, 400)}"` : ""}, ${clock(w.at)}:\n${w.text}\nRead the ${it} with read: ${it} "${w.on.id}". Answer with comment: ${it} "${w.on.id}", comment "${w.ref}", and text.${w.on.kind === "note" ? " To have words in it changed, give find and replace too." : ""}`;
+    }
     const s = thread(w.ref);
     const before = ctx.state.messages
       .filter((m) => m.post === w.ref && m.text && m.at < w.at)
@@ -759,7 +797,8 @@ To send a file from your own computer, get the command-line tool: curl -fsS ${ba
     change,
     tell: (id, x) => {
       const b = of(id) as Bot;
-      put(b, { kind: "post", ref: x.post, title: x.title, text: x.text });
+      if (x.on && x.comment) put(b, { kind: "comment", ref: x.comment, title: x.title, text: x.text, on: { kind: x.on, id: x.post, ...(x.quote ? { quote: x.quote } : {}) } });
+      else put(b, { kind: "post", ref: x.post, title: x.title, text: x.text });
     },
     view,
     addressNow,

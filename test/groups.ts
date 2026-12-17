@@ -294,7 +294,7 @@ try {
   // ---------- an agent puts a thread in one (ab_group_add) ----------
   // heron is in no group now; osprey and gull are in Reliability.
   const which = await heron.post("/group/threads", {});
-  check(which.status === 400 && /this thread isn't in one\. oscar's groups: .*"agentbook 0\.4" \(agentbook-0-4\)/.test(which.error) && /"Reliability" \(reliability\)/.test(which.error), "an agent in no group that names none is told which groups there are");
+  check(which.status === 400 && /this thread isn't in one\. [^]*"agentbook 0\.4" \(agentbook-0-4\)/.test(which.error) && !/Reliability/.test(which.error), `a thread in no group that names none is told the groups its agent is in, and no others (${which.error})`);
   check((await heron.post("/group/threads", { group: "Launch" })).status === 404, "and one that isn't there is refused");
   const joined = await heron.post("/group/threads", { group: "agentbook 0.4" });
   check(joined.status === 200 && /This thread is in the group "agentbook 0\.4" now/.test(joined.text) && (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group === id, "an agent puts its own thread in a group, by the group's name");
@@ -302,6 +302,9 @@ try {
   const stays = await osprey.post("/group/threads", { thread: "heron" });
   check(stays.status === 409 && /heron "Tasks in a sheet on phones" is in the group "agentbook 0\.4"\. Say move: true/.test(stays.error) && (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group === id, "an agent doesn't take another thread out of a group it's in, unless it says move");
   await prompted(gull);
+  const notIn = await osprey.post("/group/threads", { thread: "heron", move: true });
+  check(notIn.status === 403 && /Codex isn't in "Reliability"/.test(notIn.error) && (await heron.post("/group/threads", { group: "Reliability", move: true })).status === 404, `an agent puts no agent in a group, itself neither (${notIn.error})`);
+  await owner.post("/api/groups/reliability/agents", { agent: "codex" });
   const moved = await osprey.post("/group/threads", { thread: "heron", move: true });
   check(moved.status === 200 && /heron is in the group "Reliability" now, out of "agentbook 0\.4"/.test(moved.text) && (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-b")?.group === "reliability", "with move, it puts another thread of the person's in its own group, by that thread's name");
   check(/Codex heron joined the group: "Tasks in a sheet on phones"\. Claude osprey put it in\./.test(await prompted(gull)), "and the group's threads hear who put it in");

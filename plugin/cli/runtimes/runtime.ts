@@ -467,6 +467,8 @@ export interface ResumeRequest {
   // What it's told of a poll (plugin/shared/polls.ts).
   poll?: PollWake | null;
   command?: string | null;
+  // Of `text`, what its person wrote, when that isn't all of it (a message's `own`).
+  own?: string;
 }
 
 // Something a thread has going between its turns, as its runtime lists it.

@@ -12,6 +12,8 @@ import { store } from "./state.ts";
 // machine's owner, when its CLI asks).
 export interface Viewer {
   user?: User | null;
+  // Who this request put on what ("Codex added to CVE Tracker."), for the page to say (api/agents-on.ts).
+  added?: string[];
 }
 // A request, with who's signed in and its body once it was read (readBody).
 export interface Req extends IncomingMessage, Viewer {
@@ -47,8 +49,13 @@ export function send(res: Res, status: number, body: unknown, type = "applicatio
   res.writeHead(status, { ...head, "content-encoding": how, vary: "accept-encoding" });
   res.end(out);
 }
-export const ok = (res: Res, body: unknown = { ok: true }) => send(res, 200, body);
-export const fail = (res: Res, status: number, error: string, extra: object = {}) => send(res, status, { error, ...extra });
+// With what it put on things, whatever it answers.
+const withAdded = (res: Res, body: unknown) => {
+  const added = (res.req as Req | undefined)?.added;
+  return added?.length && body && typeof body === "object" && !Array.isArray(body) ? { ...body, added_agents: added } : body;
+};
+export const ok = (res: Res, body: unknown = { ok: true }) => send(res, 200, withAdded(res, body));
+export const fail = (res: Res, status: number, error: string, extra: object = {}) => send(res, status, withAdded(res, { error, ...extra }));
 
 // A request's body: its JSON, as what its route takes (`T`, what the page sends), or its bytes (`raw`).
 export function readBody(req: Req, raw: true): Promise<Buffer>;

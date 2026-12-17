@@ -18,10 +18,11 @@ export function sentToast(r: Reply, id: string, what = "it gets this") {
   else if (r.data.nudged) toast(nudgedLine(threadRow(id)));
 }
 
-// Send `text` to thread `id` as your message. `queue`: hold it for after the turn (by default, while it works).
-export async function sayToThread(id: string, text: string, { queue, files = [], toastIt = true }: { queue?: boolean; files?: string[]; toastIt?: boolean } = {}): Promise<Reply> {
+// Send `text` to thread `id` as your message. `queue`: hold it for after the turn (by default, while it works). `own`: what
+// you wrote of it, when that isn't all ("" for a button its agent made).
+export async function sayToThread(id: string, text: string, { queue, files = [], toastIt = true, own }: { queue?: boolean; files?: string[]; toastIt?: boolean; own?: string } = {}): Promise<Reply> {
   const q = queue ?? threadRow(id)?.effective === "working";
-  const r: Reply = await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text, files, ...(q ? { queue: true } : {}) }).catch((err) => (toast(err.message), { ok: false }));
+  const r: Reply = await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text, files, ...(q ? { queue: true } : {}), ...(own === undefined ? {} : { own }) }).catch((err) => (toast(err.message), { ok: false }));
   if (toastIt) sentToast(r, id);
   if (r.ok && getApp().open?.id === id) reloadThread();
   return r;

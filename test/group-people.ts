@@ -171,7 +171,7 @@ try {
   check((await oscar.post(`/api/groups/${G}/files`, { path: "CLAUDE.md", text: "Keep the import idempotent." })).status === 200, "and oscar does");
   const hisPage = await oscar.post("/api/pages", { title: "Ledger import costs" });
   await oscar.post(`/api/groups/${G}/items`, { kind: "page", id: hisPage.id });
-  check((await oscar.get(`/api/groups/${G}`)).pages?.[0]?.id === hisPage.id && !("pages" in (await alice.get(`/api/groups/${G}`))) && !((await groupIn(alice, G)) as { pages?: unknown }).pages, "a page he put in it is his: she doesn't see it there");
+  check((await oscar.get(`/api/groups/${G}`)).pages?.[0]?.id === hisPage.id && (await alice.get(`/api/groups/${G}`)).pages?.[0]?.id === hisPage.id && (await alice.get(`/api/pages/${hisPage.id}`)).can_edit === false && (await bob.get(`/api/pages/${hisPage.id}`)).status === 404, "a page he put in it shows to her, to read, and to nobody else");
   const ownersOnly = await Promise.all([alice.post(`/api/groups/${G}/visibility`, { visibility: "public" }), alice.post(`/api/groups/${G}/archive`, { archived: true }), alice.post(`/api/groups/${G}/members`, { user: "bob" }), alice.post(`/api/groups/${G}/wips`, { wip: { id: "x-pr1", kind: "pr", title: "x", ref: "#1", repo: "app" } }), alice.post(`/api/groups/${G}/items`, { kind: "page", id: hisPage.id, remove: true })]);
   check(ownersOnly.every((r) => r.status === 403) && !(await groupIn(bob, G)) && (await oscar.get(`/api/groups/${G}`)).pages?.length === 1, "who sees it, Archive, who's in it, its WIP and its pages are his: 403");
   check((await oscar.post(`/api/groups/${G}/members`, { agent: "claude" })).status === 400 && (await groupIn(oscar, G)).members.every((m) => m.user), "its members are people: an agent isn't put in it");
@@ -197,7 +197,7 @@ try {
   check(/This thread is in the group "Ledger import"/.test(herTold) && /oscar \(its owner\)/.test(herTold) && /@oscar's Claude wren "Import the ledger"/.test(herTold), "her thread is told the group, its owner and his thread in it, as his");
   check(/The group's brief, from alice:/.test(herTold) && /UI by alice\./.test(herTold), "and its brief");
   const task = await oscar.post("/api/tasks", { text: "Write the import's release notes", group: G });
-  check(task.status === 200 && /The group's tasks/.test((await wren.get("/context")).text || "") && !/The group's tasks|release notes/.test((await finch.get("/context")).text || ""), "its tasks are oscar's: his thread is told them, hers isn't");
+  check(task.status === 200 && /The group's tasks/.test((await wren.get("/context")).text || "") && /The group's tasks[^]*release notes/.test((await finch.get("/context")).text || ""), "its tasks show to everyone in it: his thread is told them, and hers");
   await prompted(finch);
   await wren.post("/updates", { text: "Parsed both date formats." });
   // What changed in it is one line for every thread in it: the owner's threads by name, anyone else's with whose.
@@ -211,7 +211,7 @@ try {
   })) || "";
   check(/@alice's Claude finch: Drew the import table\./.test(heardHers), "and his hears hers, as hers");
   const overview = (await finch.get("/group")).text || "";
-  check(/People in it: oscar \(its owner\), alice/.test(overview) && /@oscar's Claude wren/.test(overview) && !/Tasks \(/.test(overview), "ab_group_read gives her thread the group, without his tasks");
+  check(/People in it: oscar \(its owner\), alice/.test(overview) && /@oscar's Claude wren/.test(overview) && /Tasks \(/.test(overview) && /release notes/.test(overview), "ab_group_read gives her thread the group, with its tasks");
 
   // ---------- its folder on her laptop ----------
   check(!!(await until(() => fs.existsSync(path.join(BASE, "alice", "cli", "groups", G, "ui", "plan.md")))), "its files are in the group's folder on her laptop too");
@@ -281,7 +281,7 @@ try {
   check(hersWrote.status === 200 && hersWrote.changed, "her agent changes it, as she keeps it");
   await oscar.post(`/api/pages/${P}/contributors`, { user: "alice", remove: true });
   check(!(await sees(alice, "h1")) && !(await sees(oscar, "a1")), "taken off it, she doesn't see his thread, nor he hers");
-  check((await finch.post("/pages", { page: P, widgets: [{ id: "ui", type: "note", data: { text: "Mine again." } }] })).status === 403, "and her agents can't change it any more");
+  check((await finch.post("/pages", { page: P, widgets: [{ id: "ui", type: "note", data: { text: "Mine again." } }] })).status === 404, "and her agents don't see it any more");
   const refused = await alice.post("/api/launch", { prompt: "One more.", agent: herAgent, page: P });
   check(refused.status === 403 && /Only the people who keep/.test(refused.error || ""), "so she can't start one there any more");
 

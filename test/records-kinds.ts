@@ -215,7 +215,7 @@ try {
   check(JSON.parse(written?.data || "{}").by?.agent === "beta~claude", `and written so, though versions are written once (${written?.data?.slice(0, 80)})`);
   check(records.take([betaPage(true)], { machine: PEER.machine, hub: true, kinds: ALL }) === 0, "once");
   // Alpha's own page, as new, from beta's page with other ids: this page's is right.
-  const planAsBeta = { kind: "pages", id: "plan", record: { ...structuredClone(state.pages.plan), machine: ME }, rows: {}, refs: { claude: { machine: PEER.machine, local: "claude" } } };
+  const planAsBeta = { kind: "pages", id: "plan", record: { ...structuredClone(state.pages.plan), machine: ME, agents: undefined }, rows: {}, refs: { claude: { machine: PEER.machine, local: "claude" } } };
   check(records.take([planAsBeta], { machine: PEER.machine, hub: true, kinds: ALL }) === 0 && state.pages.plan.by.agent === "claude", "a copy of this machine's page as new as this one, naming beta's Claude, changes nothing");
   // A page that took records before they all went with refs says it takes them now: it gets every record again.
   says = ALL.filter((k) => k !== "refs_all");

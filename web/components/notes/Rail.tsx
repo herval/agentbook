@@ -339,6 +339,15 @@ export function NoteLive({ c }: { c: NoteComment }) {
       </div>
     );
   }
+  // A bot comes when it's woken, or when it next checks in.
+  if (c.agent && !id && !c.resolved && c.msgs.at(-1)?.by?.user)
+    return (
+      <div className="cc-live" style={hueVars(c.agent)}>
+        <span>
+          <b>{agentOf(c.agent).name}</b> hasn't answered yet
+        </span>
+      </div>
+    );
   return null;
 }
 // A comment's box: what's typed in it is kept (by comment) while the rail is drawn again. Enter sends it, Shift-Enter

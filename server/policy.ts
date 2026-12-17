@@ -16,8 +16,8 @@
 // - Pages, groups, tasks, notes, workspaces and worktrees are a person's, and private or public, as visibility.ts says.
 // - A page (pages.ts) is private (its owner and the people on it) or public (its owner's contacts too). Someone on it
 //   has a role (plugin/shared/roles.ts): they can view it, comment on it too, or edit it. Only the people who keep it
-//   (its owner, and whoever can edit it) change it, by hand or with any agent of theirs, and only its owner says who's on
-//   it, what each may do and who sees it; core/may.ts answers what someone may do. Others see which agent and which post
+//   (its owner, and whoever can edit it) change it, by hand or with an agent of theirs they put on it (core/acting.ts), and only its
+//   owner says who's on it, what each may do and who sees it; core/may.ts answers what someone may do. Others see which agent and which post
 //   wrote what only for agents and posts they may see. The people who keep it see every thread on it that's one of
 //   theirs, a private one too, with its work, as for a group or a shared task (main.ts, pageShares); someone who can view
 //   or comment on it doesn't.
@@ -262,9 +262,10 @@ export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person =
       members: (g.members || []).map((m) => pick(m, ["user", "at"])),
       last_file: g.last_file ? groupFileFor(g.last_file, agentShown, postShown) : null,
       wips: (g.wips || []).map((w) => ({ ...w, by: knownBy(w.by, agentShown, postShown) })),
-      // Its pages and notes are its owner's, as its tasks are.
-      pages: undefined,
-      docs: undefined,
+      // Its pages and notes are its owner's, and everyone in it sees them (core/may.ts).
+      pages: (g.pages || []).map((x) => ({ ...x, by: knownBy(x.by, agentShown, postShown) })),
+      docs: (g.docs || []).map((x) => ({ ...x, by: knownBy(x.by, agentShown, postShown) })),
+      agents: undefined,
     };
   }
   if (!seenAt(g.visibility, contact) || g.archived) return null;
@@ -346,7 +347,7 @@ export interface PageView extends Page {
 }
 // A page as a viewer sees it (pageFor): whose, whether it's theirs, whether they may change it or comment on it, and their
 // role when its owner put them on it (null: a contact, who sees it being public).
-export interface PageSeen extends PageView {
+export interface PageSeen extends Omit<PageView, "agents"> {
   owner: string;
   mine: boolean;
   can_edit: boolean;
@@ -355,13 +356,13 @@ export interface PageSeen extends PageView {
 }
 // A page as a viewer sees it (`viewer`: their username), or null if they may not. Its owner may do anything; someone on it
 // sees it, private or archived too, and does what their role says; its owner's contacts (`contact`) may look, if it's
-// public. `postShown`: whether they may see a post, by its id, to say which post wrote what.
-export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolean, ownerName: string, viewer: string | null, postShown: Shown = () => false, contact = false): PageSeen | null {
+// public, and so does whoever is in the group it's in (`grouped`). `postShown`: whether they may see a post, by its id, to say which post wrote what.
+export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolean, ownerName: string, viewer: string | null, postShown: Shown = () => false, contact = false, grouped = false): PageSeen | null {
   if (owner) return { ...p, owner: ownerName, mine: true, can_edit: true, can_comment: true };
   const role = viewer ? pageRole(p, viewer) : null;
   const editor = role === "edit";
   const comments = atLeast(role, "comment");
-  if (!role && (!seenAt(p.visibility, contact) || p.archived)) return null;
+  if (!role && !grouped && (!seenAt(p.visibility, contact) || p.archived)) return null;
   const agentShown = (id: string) => contact && agentPublic(agents.get(id));
   const known = (by: By) => {
     if (!by || typeof by !== "object") return by;

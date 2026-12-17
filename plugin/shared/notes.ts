@@ -27,9 +27,11 @@
 
 import type { By, Iso, Note, NoteAccepted, NoteComment, NoteFile, NoteHead, NoteLook, NoteMet, NoteSuggestion, NoteVersion, State } from "./types.ts";
 import { openIn, replyIn, resolveIn, startComment, threadOf } from "./comments.ts";
-import type { Said } from "./comments.ts";
+import type { Said, TalksTo } from "./comments.ts";
 import { accept } from "./notes-md.ts";
 import { movedNth } from "./notes-merge.ts";
+import { madeBy, setAgentOn } from "./agents-on.ts";
+import type { AgentSet } from "./agents-on.ts";
 import { roleKept, roleOf } from "./roles.ts";
 import type { Role } from "./roles.ts";
 import { levelOf } from "./visibility.ts";
@@ -65,9 +67,11 @@ export type NoteOp =
   | { t: "note.visibility"; nid: string; visibility: unknown }
   // `by`: the username of who did it. `role`: what they may do in it (none: as it was, and to edit for someone new).
   | { t: "note.person"; nid: string; user: string; role?: Role; remove?: boolean; by?: string | null }
+  // The agents on it: put on, given another role or taken off.
+  | { t: "note.agents"; nid: string; set: AgentSet[] }
   | ({ t: "note.comment"; nid: string; cid: string; quote?: string; nth?: number; spot?: string; post?: string | null } & Said)
   | ({ t: "note.reply"; nid: string; cid: string } & Said)
-  | { t: "note.thread"; nid: string; cid: string; launch?: string | null; post?: string | null }
+  | ({ t: "note.thread"; nid: string; cid: string } & TalksTo)
   | { t: "note.resolve"; nid: string; cid: string; resolved?: boolean; by: By }
   | ({ t: "note.suggest"; nid: string; sid: string; cid: string; find: string; replace?: string; nth?: number; met?: boolean } & Said)
   | { t: "note.settle"; nid: string; sid: string; keep?: boolean; quote?: string; by: By; hub?: string | null }
@@ -213,7 +217,7 @@ export function applyNote(state: NoteState, op: NoteOp, now: Iso): void {
       // `owner`: the person whose note it is; `made`: the agent that made it, which may write it straight away
       // (it keeps it). `parent`: the note it's inside of.
       // Its `last` is its first version's, set just below.
-      const note = { id: op.nid, title: op.title || "Untitled", emoji: op.emoji || "📄", parent: op.parent || null, owner: op.owner || null, by: op.by, made: op.made || null, workspace: op.workspace || null, page: op.page || null, text: op.text || "", visibility: levelOf(op.visibility), people: [], version: 0, created: now, updated: now, archived: null, comments: [], suggestions: [], rev: 1, ...(op.files ? { files: op.files } : {}), ...(op.from ? { from: op.from } : {}), ...(op.tab != null ? { tab: op.tab } : {}) } as Note;
+      const note = { id: op.nid, title: op.title || "Untitled", emoji: op.emoji || "📄", parent: op.parent || null, owner: op.owner || null, by: op.by, made: op.made || null, workspace: op.workspace || null, page: op.page || null, ...madeBy(op.made || op.by?.agent, now), text: op.text || "", visibility: levelOf(op.visibility), people: [], version: 0, created: now, updated: now, archived: null, comments: [], suggestions: [], rev: 1, ...(op.files ? { files: op.files } : {}), ...(op.from ? { from: op.from } : {}), ...(op.tab != null ? { tab: op.tab } : {}) } as Note;
       state.notes[op.nid] = note;
       addVersion(state, note, { at: now, by: op.by, hand: !!op.hand, hub: op.hub });
       break;
@@ -271,6 +275,9 @@ export function applyNote(state: NoteState, op: NoteOp, now: Iso): void {
       setAt(n, now, "people");
       break;
     }
+    case "note.agents":
+      for (const s of op.set || []) setAgentOn(n, s, now);
+      break;
     case "note.comment":
       if (startComment(n.comments, op, now)) n.updated = now;
       break;

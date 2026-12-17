@@ -10,13 +10,14 @@ import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, GroupView } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
-import { groupMine, groupPeople, groupThreads, loadGroup } from "./groups.ts";
+import { groupIn, groupMine, groupPeople, groupThreads, loadGroup } from "./groups.ts";
+import { AgentsOn } from "../people/AgentsOn.tsx";
 import { Sharing } from "../people/Sharing.tsx";
 import { threadName } from "../../lib/agents.ts";
 
-// Who's in it: its owner and the people its owner put in it, each with every agent of theirs. Its owner invites people
-// and takes them out (Sharing); anyone in it Leaves.
-export function GroupMembers({ g }: { g: GroupRow }) {
+// Who's in it: its owner and the people its owner put in it, and the agents each of them put in it (AgentsOn). Its owner
+// invites people and takes them out (Sharing); anyone in it Leaves.
+export function GroupMembers({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const me = useApp((s) => s.me?.username);
   useApp((s) => s.rows);
   const ts = groupThreads(g);
@@ -50,6 +51,7 @@ export function GroupMembers({ g }: { g: GroupRow }) {
             offTip="their threads leave with them, and the group's threads stop showing to them"
             leave={{ tip: "Leave it: your threads here leave with you, and you stop seeing its threads", run: leave }}
           />
+          <AgentsOn kind="group" id={g.id} name={g.name} mine={mine} most={groupIn(g) ? "edit" : null} closed={!!g.archived} agents={d?.agents} onChange={loadGroup} />
         </section>
       </div>
     </div>

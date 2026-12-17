@@ -40,6 +40,14 @@ export interface User {
   created: Iso;
   disabled?: Iso;
   deleted?: Iso;
+  // On the copy an agent of theirs asks with (core/acting.ts), never on their account: which one asks, and from where.
+  as?: Acting;
+}
+// The agent that asks, by the page's id (null: nobody knows which), and its thread and start.
+export interface Acting {
+  agent: string | null;
+  post: string | null;
+  launch: string | null;
 }
 // What a change to someone's account answers: what it made, or why it couldn't (`status`: the HTTP status to say).
 export interface Made {

@@ -275,7 +275,10 @@ try {
   check((await pageOn(byDelta.id)).machine === "delta", `delta's agent's page is delta's (${(await pageOn(byDelta.id)).machine})`);
   check((await pageOn(byHand.id)).machine === "alpha", `the one made by hand on alpha's page is alpha's (${(await pageOn(byHand.id)).machine})`);
   const listed = async () => ((await fromDelta("GET", `/api/procs/${dProc}/pages`)).pages || []).map((x: Json) => x.id);
-  check((await listed()).includes(byHand.id), "before any hubs are signed, delta's agents see both");
+  check(!(await listed()).includes(byHand.id), "which delta's agents don't see, not being on it");
+  const deltas = (await threadOn("delta-1"))?.agent;
+  const putOn = await post(A, `/api/pages/${byHand.id}/agents`, { agent: deltas });
+  check(putOn.status === 200 && (await listed()).includes(byHand.id), `put on it, before any hubs are signed, delta's agent sees both (${deltas} ${putOn.error || ""})`);
   const hubsAsk = await post(A, "/api/mesh/hubs", { hubs: [loginOf("alpha").machine] });
   const hubsMade = hubsAsk.status === 428 ? await post(A, "/api/mesh/hubs", { hubs: [loginOf("alpha").machine], signed: { envelope: hubsAsk.sign, sig: signPayload(laptop, hubsAsk.sign, onA) } }) : hubsAsk;
   check(hubsMade.status === 200, `oscar makes alpha the only hub, signed on alpha's page: delta is a spoke (${hubsMade.status} ${hubsMade.error || ""})`);

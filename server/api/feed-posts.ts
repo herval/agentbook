@@ -16,7 +16,8 @@ import { bellSources } from "../core/bell.ts";
 import { agentRef, isOwner, postRef } from "../core/refs.ts";
 import { steer } from "../core/commands.ts";
 import { PUBLIC_URL } from "../config.ts";
-import { uidInGroup } from "./groups.ts";
+import { seesGroup, uidInGroup } from "./groups.ts";
+import { groupList } from "./agent-threads.ts";
 import { pollRow } from "./polls.ts";
 import { outcome, owes } from "../../plugin/shared/polls.ts";
 import { BOT_PICTURES_MOST, sendWebPicture } from "./queries.ts";
@@ -185,7 +186,7 @@ export function postPut(o: User, by: PostBy, b: Record<string, unknown>, now = D
   if (b.to !== undefined) {
     const gid = b.to === null || b.to === "" || b.to === "me" ? null : str(b.to, 120);
     const g = gid ? state.groups?.[gid] : null;
-    if (gid && (!g || g.archived || !uidInGroup(g, o.id))) return { error: `${o.display_name || o.username} isn't in a group "${gid}". ab_group_read names theirs.`, status: 404 };
+    if (gid && (!g || g.archived || !seesGroup(o, g))) return { error: `You can't post to a group "${gid}".${groupList(o)}`, status: 404 };
     fields.group = gid;
   }
   if (!p) {
@@ -246,14 +247,16 @@ async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: 
   };
   const t = p.by.post ? postRef(p.by.post) : null;
   const bot = !t && p.by.agent ? agentRef(p.by.agent) : null;
+  // A button's words are whoever posted it's, not the person's.
+  const own = what === "picked" ? { own: "" } : {};
   if (bot?.a.kind === "bot" && !bot.a.gone && isOwner(req, bot.D))
-    return steer(req as never, res, bot.D, "bot.tell", { agent: bot.local, post: p.key || p.id, title: p.title.slice(0, 300), text }, { done: (r) => ({ ...r, told: true }), sending });
+    return steer(req as never, res, bot.D, "bot.tell", { agent: bot.local, post: p.key || p.id, title: p.title.slice(0, 300), text, ...own }, { done: (r) => ({ ...r, told: true }), sending });
   if (!t || !isOwner(req, t.D)) {
     sending();
     return ok(res, { ok: true, told: false });
   }
   const note = `[${what === "picked" ? "Their pick" : "A reply"} on your post "${p.title}" on their agentbook feed (${ref}). Change the post with ab_feed_post (id "${p.key || p.id}"), or answer under it with its reply; ab_feed_read reads it.]`;
-  return steer(req as never, res, t.D, "post.deliver", { post: t.local, text, note }, { done: (r) => ({ ...r, told: true }), sending });
+  return steer(req as never, res, t.D, "post.deliver", { post: t.local, text, note, ...own }, { done: (r) => ({ ...r, told: true }), sending });
 }
 export const postOr404 = (req: Viewer, res, id: string) => {
   const p = state.feed_posts?.[str(id, 80)];

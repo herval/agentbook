@@ -59,6 +59,8 @@ export interface Launch {
   routine?: RoutineRef | null;
   // What it was told is agentbook's words for someone's (a note's comment, a thread it's a guest in).
   noted?: boolean;
+  // Of its prompt, what its person wrote, when that isn't all of it (a message's `own`).
+  own?: string;
   // Who started it, when that isn't the machine's owner.
   user?: string;
   // A side thread's: the thread it goes on from.
@@ -190,6 +192,9 @@ export interface Message {
   hook?: HookWake;
   // What it's told of a poll (polls.ts): to vote, or how one it asked closed. Not the owner's words.
   poll?: PollWake;
+  // Of its text, what its person wrote, when that isn't all of it: "" for a button its agent made, or their line over
+  // what someone else said. Only their words put an agent on what they name (server/api/agents-on.ts).
+  own?: string;
   // One of yours waiting for its thread's turn to end.
   queued?: true;
   // It waited in the queue.

@@ -53,6 +53,9 @@ import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/watchers.ts";
 import { agentsOffPages } from "./api/pages.ts";
+import { fillAllAgents, toldIn } from "./api/agents-on.ts";
+import { sayTold } from "./core/commands.ts";
+import { sayAgentsKept } from "./core/acting.ts";
 import "./api/notes.ts";
 import "./api/note-files.ts";
 import "./api/page-comments.ts";
@@ -82,10 +85,12 @@ import "./api/open.ts";
 import "./api/signin.ts";
 import "./api/test-people.ts";
 import "./api/upgrades.ts";
-import { hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
+import { agentsKept, hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
+sayTold(toldIn);
+sayAgentsKept(agentsKept);
 wirePeopleThings();
 wirePeopleComments();
 wirePeopleSpaces();
@@ -297,10 +302,11 @@ export function listen() {
         log(`archivePagesRoutines: ${e.message}`);
       }
       try {
+        fillAllAgents();
         agentsOffPages();
         agentsOutOfGroups();
       } catch (e) {
-        log(`people only: ${e.message}`);
+        log(`agents on things: ${e.message}`);
       }
       routines.start();
       contactsFromFollows();

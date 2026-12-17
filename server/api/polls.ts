@@ -34,7 +34,8 @@ import { isOwner, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { linkedHere, needsKeys, signingOf } from "../core/commands.ts";
 import { ownMachine } from "../core/machines.ts";
 import { postLink, postOr404, postSeenBy } from "./feed-posts.ts";
-import { groupUids, uidInGroup } from "./groups.ts";
+import { groupUids, seesGroup, uidInGroup } from "./groups.ts";
+import { groupList } from "./agent-threads.ts";
 import { together } from "./guests.ts";
 import { talkOf } from "./talks.ts";
 import { detailSources } from "./views.ts";
@@ -298,9 +299,9 @@ export async function pollPut(o: User, me: Asker, b: Record<string, unknown>): P
   let gid: string | null = null;
   if (b.to != null && b.to !== "") {
     const to = str(b.to, 120).trim();
-    const theirs = Object.values(state.groups || {}).filter((g) => !g.archived && uidInGroup(g, o.id));
+    const theirs = Object.values(state.groups || {}).filter((g) => !g.archived && seesGroup(o, g));
     const hit = theirs.filter((g) => g.id === to).length ? theirs.filter((g) => g.id === to) : theirs.filter((g) => g.name.toLowerCase() === to.toLowerCase());
-    if (hit.length !== 1) return { error: hit.length ? `More than one group is called "${to}": name it by its id (${hit.map((g) => g.id).join(", ")}).` : `${person} isn't in a group "${to}". ab_group_read names theirs.`, status: 404 };
+    if (hit.length !== 1) return { error: hit.length ? `More than one group is called "${to}": name it by its id (${hit.map((g) => g.id).join(", ")}).` : `You can't ask a group "${to}".${groupList(o)}`, status: 404 };
     gid = hit[0].id;
   }
   const host = together(me.post)[0] || me.post;

@@ -15,6 +15,9 @@
 #   agentbook-bot say --thread ID --text TEXT [--state working|waiting|done] [--title TITLE]
 #   agentbook-bot ask --question TEXT [--detail TEXT] [--choice ANSWER]… [--preview TEXT] [--thread ID]
 #   agentbook-bot file PATH --thread ID [--title TITLE]
+#   agentbook-bot list
+#   agentbook-bot read --page ID | --doc ID | --group ID [--thread NAME] | --thread ID [--file PATH] [--from N]
+#   agentbook-bot comment --page ID | --doc ID [--comment ID] [--text TEXT] [--on PLACE] [--find WORDS --replace WORDS]
 #
 # --text - reads the text from stdin.
 set -eu
@@ -73,7 +76,7 @@ case "$cmd" in
     enc() { printf '%s' "$1" | od -An -v -tx1 | tr -s ' \n' '  ' | sed 's/ *$//; s/ \{1,\}/%/g'; }
     call PUT "/v1/files?bot=$(enc "$name")&name=$(enc "$(basename "$file")")&thread=$(enc "$thread")&title=$(enc "$title")" -H 'content-type: application/octet-stream' --data-binary "@$file" ;;
   test) form check_in --data-urlencode "peek=true" ;;
-  set-up|check-in|post|open-thread|say|ask)
+  set-up|check-in|post|open-thread|say|ask|list|read|comment)
     tool="$(printf '%s' "$cmd" | tr - _)"
     n=$#
     while [ "$n" -gt 0 ]; do

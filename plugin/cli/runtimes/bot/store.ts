@@ -11,13 +11,22 @@ import type { BotMaker, BotStep } from "../../../shared/bots.ts";
 import type { Iso } from "../../../shared/types.ts";
 import type { Opened } from "./address.ts";
 
-// Something waiting for a bot: a message on a thread, or a reply (or a picked button) under a post of its.
+// What a bot, or its page, is told instead of an answer.
+export class No extends Error {}
+export const no = (why: string): never => {
+  throw new No(why);
+};
+
+// Something waiting for a bot: a message on a thread, a reply (or a picked button) under a post of its, or what it was
+// asked in a comment on a page or a doc.
 export interface Waiting {
   id: string;
   at: Iso;
-  kind: "thread" | "post";
-  // The thread's id, or the post's, as the bot knows it.
+  kind: "thread" | "post" | "comment";
+  // The thread's id, the post's or the comment's, as the bot knows it.
   ref: string;
+  // For a comment: the page or the doc it's on, by id, and the words, the line or the widget there.
+  on?: { kind: "page" | "note"; id: string; quote?: string };
   title: string;
   text: string;
   files?: { name: string; size: number; token: string }[];

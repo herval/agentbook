@@ -96,9 +96,9 @@ const $$ = <E extends Element = HTMLElement>(sel: string, root: ParentNode = doc
 const docOf = () => (NE.doc?.isConnected ? NE.doc : null);
 const noteNow = () => getNote().note;
 const elOf = (t: EventTarget | null): HTMLElement | null => (t instanceof HTMLElement ? t : t instanceof Node ? t.parentElement : null);
-// The agents you can @ in a note: yours whose runtime gives their threads agentbook's tools (shared/runtimes.ts).
+// The agents you can @ in a note: yours that answer in a comment (shared/runtimes.ts).
 const takesNotes = (kind: string | null | undefined) => !!kindCaps(kind || DEFAULT_KIND)?.writesPages;
-export const noteAgents = () => sortAgents((getApp().data?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && takesNotes(a.kind)));
+export const noteAgents = () => sortAgents((getApp().data?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && !!kindCaps(a.kind || DEFAULT_KIND)?.comments));
 // Running threads of those agents, which a comment or a line can hand itself to.
 const noteThreads = () =>
   allRows()
@@ -1308,7 +1308,7 @@ function noteCommentOn(raw: string, at: number) {
 // filled with an agent to ask and the question, for you to send or change.
 export function noteAskAbout(i: number, text: string) {
   const n = noteNow();
-  const a = noteAgents().find((x) => x.id === n?.made) || noteAgents()[0];
+  const a = noteAgents().find((x) => x.id === n?.made) || noteAgents().find((x) => takesNotes(x.kind)) || noteAgents()[0];
   if (!n || !noteSays(n)) return void toast("Only the people who can comment on this doc ask agents about it.");
   if (!a) return void toast("No agent of yours can work in a doc yet.");
   if (!text) return;

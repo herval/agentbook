@@ -105,7 +105,7 @@ export const uploadsOf = (req: Viewer, ids: unknown) =>
 // A message from you, with any files you attached (uploaded first). On an ended post, it resumes the
 // conversation. On a machine that's off, it waits for it.
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
-  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; queue?: boolean; broadcast?: string }>(req);
+  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; queue?: boolean; broadcast?: string; own?: string }>(req);
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
   const files = uploadsOf(req, b.files);
@@ -113,26 +113,31 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // agent gets a note on what each page and widget it names showed (mentions.ts), of the pages its sender may see.
   const seen = pagesSeenBy(req.user);
   const onPage = postPage(p.id, null, null, req.user)?.id;
-  const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), onPage ? seen[onPage] : null));
+  const named = (t: unknown) => agentsByMachine(req.user, expandMentions(str(t, 12000), onPage ? seen[onPage] : null));
+  const text = named(b.text);
+  // `own`: of its text, what they wrote themselves, when that isn't all of it: a button its agent made says the agent's
+  // words, and only a person's put an agent on what they name.
+  const own = typeof b.own === "string" ? { own: named(b.own) } : {};
+  const said = own.own ?? text;
   if (!text && !files.length) return fail(res, 400, "Write something, or attach a file.");
   if (!threadCapsOf(p.s).replies) return fail(res, 409, `${placeOf(p.s)} takes replies on its own page.`);
   // `side`: on the side, a side thread that goes on from its conversation so far, which this
   // thread never hears of. Its owner's alone, in words: what it names of pages and widgets comes with it, as a note.
   if (b.side) {
     if (/^\s*\//.test(text)) return fail(res, 400, "A side thread starts from words, not a slash command.");
-    const note = mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { tasks: {}, groups: {}, notes: notesNamed(req.user, text), threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true }), people: peopleNamed(req.user, text) });
-    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}) }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+    const note = mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), people: peopleNamed(req.user, said) });
+    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...own }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
   const command = typeof b.command === "string" && /^[\w:.-]{1,100}$/.test(b.command) ? b.command : null;
   // A task or a group it names: the thread goes on it, or in it (mentionLinks), and its agent is told so.
-  const links = command ? { tasks: {}, groups: {} } : await mentionLinks(req, p, text);
+  const links = command ? { tasks: {}, groups: {} } : await mentionLinks(req, p, said);
   // A note, thread or agent it names: its agent is told what each is, and the thread shows on any note.
   if (!command) {
-    links.notes = notesNamed(req.user, text);
-    links.threads = threadsNamed(req, text);
-    links.agents = agentsNamed(req, text, p.id, { ping: true });
-    links.people = peopleNamed(req.user, text);
+    links.notes = notesNamed(req.user, said);
+    links.threads = threadsNamed(req, said);
+    links.agents = agentsNamed(req, said, p.id, { ping: true });
+    links.people = peopleNamed(req.user, said);
   }
   noteRefs(links.notes, { post: p.id });
   // What the others in its conversation said since it last heard (its guests, or the thread it's a guest in) comes with
@@ -140,10 +145,10 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // `broadcast`: the group it's in, whose page sent this to every thread in it (Broadcast).
   const g = !command && b.broadcast && state.group_posts[p.id]?.group === b.broadcast ? state.groups[b.broadcast] : null;
   const all = g ? `${viewerName(req) || "The person"} sent this message to every thread in the group "${g.name}", not only this one.` : null;
-  const note = [all, mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
+  const note = [all, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}) }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
 });
 // The slash commands its agent can run from here, from its machine: what the / list in its reply box shows.
 route("GET", "/api/sessions/:id/commands", async (req, res, { params }) => {

@@ -60,6 +60,9 @@ export interface RuntimeCaps {
   tools: "sure" | "likely" | "none";
   // Whether its threads write pages and notes (ab_page_write, ab_note_*), so it can be asked to.
   writesPages: boolean;
+  // Whether it can be asked in a comment on a page or a doc, and answers there: with agentbook's tools, or a bot with its
+  // own (ab_note_comment, botserver/tools.ts's comment).
+  comments: boolean;
   // Whether its threads work in their group's folder here.
   groupFolders: boolean;
   // Whether a thread can go on in a side thread (a fork of it).
@@ -182,6 +185,7 @@ const LOCAL: RuntimeCaps = {
   askWaitMax: 0,
   tools: "likely",
   writesPages: true,
+  comments: true,
   groupFolders: false,
   side: false,
   models: false,
@@ -328,7 +332,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "devin",
     name: "Devin",
     procs: ["devin"],
-    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", tools: "none", writesPages: false, guests: false, routines: false, mcps: false },
+    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, attach: "upload", tools: "none", writesPages: false, comments: false, guests: false, routines: false, mcps: false },
     about: "Agent in Devin's cloud",
     setup: {
       fields: [
@@ -356,7 +360,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Claude Code",
     place: "claude.ai",
     procs: ["claudecloud"],
-    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, tools: "none", writesPages: false, delivery: { midTurn: "steer", idle: "send" }, guests: false, routines: false, mcps: false },
+    caps: { ...LOCAL, discovers: "own", where: "repo", localFiles: false, tools: "none", writesPages: false, comments: false, delivery: { midTurn: "steer", idle: "send" }, guests: false, routines: false, mcps: false },
     placeWords: { runs: "In the cloud", chip: "Runs in the cloud, on claude.ai", open: "Open on claude.ai" },
   },
   "codex-cloud": {
@@ -364,7 +368,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Codex",
     place: "Codex Cloud",
     procs: ["codexcloud"],
-    caps: { ...LOCAL, where: "repo", localFiles: false, tools: "none", writesPages: false, guests: false, routines: false, replies: false, applies: true, mcps: false },
+    caps: { ...LOCAL, where: "repo", localFiles: false, tools: "none", writesPages: false, comments: false, guests: false, routines: false, replies: false, applies: true, mcps: false },
     placeWords: { runs: "In Codex Cloud", chip: "Runs in Codex Cloud", open: "Open in Codex Cloud" },
   },
 };

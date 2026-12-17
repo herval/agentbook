@@ -106,7 +106,7 @@ export type AgentOp =
 
 export type LaunchOp =
   // A thread started from agentbook, until its session says hello (store.ts's apply says what each field is for).
-  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; user?: string | null; side_of?: string; bird?: string | null } & Omit<Where, "repo">)
+  | ({ t: "launch.add"; lid: string; agent: string; prompt: string; files?: string[]; post?: string | null; resume?: boolean; named?: boolean; teleport?: string | null; visibility?: Visibility | null; cloning?: string | null; step?: string | null; task?: string | null; page?: string | null; group?: string | null; model?: string | null; effort?: string | null; mode?: Mode | null; routine?: RoutineRef | null; noted?: boolean; own?: string; user?: string | null; side_of?: string; bird?: string | null } & Omit<Where, "repo">)
   | { t: "launch.cloned"; lid: string }
   // What it's doing before its session is up, and how far it got (`done` of `total` files).
   | { t: "launch.step"; lid: string; step: string | null; done?: number; total?: number }
@@ -137,7 +137,7 @@ export type MessageOp =
   // `ext`: its id in the agent's own record; `queue`:
   // one of yours that waits for the turn to end; `resume`: it resumes the thread; `intro`, `note`: what its machine
   // tells the agent before and after your words.
-  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; hook?: HookWake | null; poll?: PollWake | null; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; launch?: string; pins?: Record<string, string> }
+  | { t: "message.add"; post: string; mid?: string; from: "human" | "agent"; via?: string; text?: string; file_id?: string | null; files?: string[]; when?: Iso; ext?: string; resume?: string | null; routine?: RoutineRef | null; ping?: PingRef | null; hook?: HookWake | null; poll?: PollWake | null; queue?: boolean; command?: string; user?: string | null; intro?: string; note?: string; own?: string; launch?: string; pins?: Record<string, string> }
   | { t: "message.release"; post: string; mid: string }
   | { t: "message.files"; post: string; ext: string; files: string[] }
   | { t: "message.text"; post: string; ext: string; text: string }

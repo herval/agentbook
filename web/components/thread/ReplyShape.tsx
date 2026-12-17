@@ -536,7 +536,7 @@ export function QuickRow({ s, m, picks }: { s: Thread; m: Message; picks: string
   const send = async (text: string) => {
     if (quickSentNow(m.id)) return;
     markQuickSent(m.id, true);
-    const r = await sayToThread(s.id, text);
+    const r = await sayToThread(s.id, text, { own: "" });
     if (!r.ok) markQuickSent(m.id, false);
   };
   return (

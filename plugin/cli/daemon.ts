@@ -41,6 +41,7 @@ import { createAcpStore } from "./runtimes/acp/store.ts";
 import { createClaudeAgent } from "./runtimes/claude-agent/claude-agent.ts";
 import { createDevin } from "./runtimes/devin/devin.ts";
 import { createBots } from "./runtimes/bot/bot.ts";
+import type { Told } from "./runtimes/bot/bot.ts";
 import { createPublicAddress } from "./runtimes/bot/address.ts";
 import type { BotView } from "../shared/bots.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
@@ -2922,11 +2923,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   // --- agents, through the MCP server (ab_group_read, ab_group_write) ---
-  // The group (no query), one thread in it (`thread`: its name or id), or a file in it (`file`, `v`).
+  // The group it's in (no query) or another its agent is in (`group`: its name or id), one thread in it (`thread`: its
+  // name or id), or a file in it (`file`, `v`).
   route("GET", "/api/procs/:proc/group", async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
-    await askOr(res, "POST", "/group/read", { post, agent: state.sessions[post].agent, thread: query.get("thread") || null, file: query.get("file") || null, v: query.get("v") || null, dir: state.sessions[post].group ? groupFiles.dirOf(state.sessions[post].group).replace(os.homedir(), "~") : null }, undefined, "group");
+    const gid = str(query.get("group"), 200).trim() || null;
+    const own = gid ? null : state.sessions[post].group;
+    await askOr(res, "POST", "/group/read", { post, agent: state.sessions[post].agent, gid, thread: query.get("thread") || null, file: query.get("file") || null, v: query.get("v") || null, dir: own ? groupFiles.dirOf(own).replace(os.homedir(), "~") : null }, undefined, "group");
   });
   // ab_thread_read: the conversation it's in, with guests (the server keeps who's a guest where), or a file handed
   // over in one (`file`), which may be on another machine.
@@ -3685,7 +3689,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // aside; once it's done, it goes now ({ went: true }).
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null }, c = null, from = {}) => {
+  // `own`: of `text`, what you wrote, when that isn't all of it (a message's `own`).
+  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null, own = undefined }, c = null, from = {}) => {
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
@@ -3712,7 +3717,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const files = await fetchFiles(refs, post, undefined, from);
     if (!text && !files.length) return no(400, "Write something, or attach a file.");
     // An ended thread its runtime resumes (Claude Code's) resumes with your message. Another picks it up by itself.
-    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook, poll);
+    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook, poll, own);
     // A command waits for the turn to end whichever way it was sent, where its runtime's never go into a turn that's
     // running (Claude Code's and Codex's; OpenClaw queues one itself).
     const between = command && rtOf(s)?.info.caps.commands === "wait";
@@ -3722,7 +3727,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // its turn can end and your reply go in, rather than after the wait runs out.
     if (waits && !routine && !ping && !hook && !poll && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
-    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
+    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
@@ -3732,7 +3737,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // thread's conversation so far with what you wrote, in the background, in the same folder, while this thread goes on
   // as it was (busy, idle or ended) and never hears of it. This thread shows what you sent, with the side thread's
   // launch; the side thread is started from it (started_from) and its own from what you wrote (side_at).
-  commands["post.side"] = async ({ post, text = "", files: refs = [], note = null }, _c = null, from = {}) => {
+  commands["post.side"] = async ({ post, text = "", files: refs = [], note = null, own = undefined }, _c = null, from = {}) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // Its runtime forks it: Codex's through thread/fork, Claude Code's from its saved conversation.
@@ -3744,8 +3749,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const files = await fetchFiles(refs, null, undefined, from);
     const lid = launchId();
     const cwd = resumeDir(s);
-    commit({ t: "launch.add", lid, agent: s.agent, root: s.root || cwd, ...(cwd !== (s.root || cwd) ? { cwd } : {}), prompt: text, files, named: true, side_of: post, ...(s.visibility ? { visibility: s.visibility } : {}), ...(s.mode ? { mode: s.mode } : {}) });
-    commit({ t: "message.add", post, from: "human", via: "side", text, launch: lid });
+    commit({ t: "launch.add", lid, agent: s.agent, root: s.root || cwd, ...(cwd !== (s.root || cwd) ? { cwd } : {}), prompt: text, files, named: true, side_of: post, ...(typeof own === "string" ? { own } : {}), ...(s.visibility ? { visibility: s.visibility } : {}), ...(s.mode ? { mode: s.mode } : {}) });
+    commit({ t: "message.add", post, from: "human", via: "side", text, launch: lid, ...(typeof own === "string" ? { own } : {}) });
     try {
       const prompt = withFiles([text, note].filter(Boolean).join("\n\n"), files);
       const r = await rt.fork.side({ id: s.session_id, cwd, prompt, ...(note ? { shown: withFiles(text, files) } : {}), lid, dirs: extraDirs(s), ...(s.mode ? { mode: s.mode } : {}) });
@@ -4353,8 +4358,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return { agent: bot.id, ...made, address: bots.addressNow() };
   });
   commands["bot.change"] = async ({ agent, do: what, url, key, at }) => botDone(() => bots.change(agent, { do: what, url, key, at }));
-  commands["bot.tell"] = async ({ agent, post, title, text }) => botDone(() => {
-    bots.tell(agent, { post, title, text });
+  commands["bot.tell"] = async ({ agent, own: _, ...told }) => botDone(() => {
+    bots.tell(agent, told as Told);
     return {};
   });
   commands["bot.address"] = async ({ on }) => botDone(async () => ({ address: await bots.setAddress(!!on) }));
@@ -5029,7 +5034,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const url = cloneUrl(str(b.clone, 1000));
       if (!url) return no(400, "That isn't a repo agentbook can clone.");
       const job = cloneHere(url);
-      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: b.note ? true : undefined });
+      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: b.note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined });
       (async () => {
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
@@ -5071,7 +5076,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Who can see it, when it differs from its agent: kept on the post once its session registers.
     const visibility = isLevel(b.visibility) ? b.visibility : undefined;
     if (make) m = makeWorktree(root, cwd, onBranch, make);
-    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: b.note ? true : undefined, ...(m ? { step: WORKTREE_STEP } : {}) });
+    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: b.note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, ...(m ? { step: WORKTREE_STEP } : {}) });
     // A new worktree is checked out first, which can take minutes (in a 62k-file monorepo), so this answers right
     // away and the post shows how far the checkout got (every second or so), then starting, or why it couldn't.
     if (m) {
@@ -5156,10 +5161,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // An ended thread taken up again with what you wrote, as its next prompt, by its runtime (Claude Code's: `claude
   // --resume … --bg`).
-  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null, poll = null) {
+  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null, poll = null, own: string | undefined = undefined) {
     const rt = rtOf(s);
     if (!rt?.resume) return no(409, "This thread has ended, and agentbook can't resume it.");
-    return rt.resume(s, { text, files, note, routine, ping, hook, poll, command });
+    return rt.resume(s, { text, files, note, routine, ping, hook, poll, command, own });
   }
 
   // An agent's routines and their runs: they're how it's set up, like its folders. Claude's are on claude.ai and

@@ -27,7 +27,7 @@ import { isSpokePage, linkedHere } from "../core/commands.ts";
 import { recordMachine, spokeAsking } from "../core/machines.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
-import { threadPeople, throughOf } from "../core/follows.ts";
+import { seesPost, threadPeople, throughOf } from "../core/follows.ts";
 import { apis, connectors, dashboards, live, vault } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { address } from "./people.ts";
@@ -42,11 +42,13 @@ import { artifactDataForAgent } from "./app-data.ts";
 import { sheetForAgent } from "./sheet-agent.ts";
 import { artifactCheckForAgent, artifactReadForAgent, artifactWriteForAgent, isArtifact } from "./artifacts.ts";
 import { pageCommentForAgent } from "./page-comments.ts";
-import { noteCommentForAgent, noteImportForAgent, noteLink, noteReadForAgent, noteSuggestForAgent, noteWriteForAgent } from "./notes.ts";
-import { noteMay, noteRole, pageKeepers } from "../core/may.ts";
+import { noteCommentForAgent, noteImportForAgent, noteLink, noteReadForAgent, noteSuggestForAgent, noteWriteForAgent, parentSeen } from "./notes.ts";
+import type { Share } from "../../plugin/shared/api.ts";
+import { noteMay, noteRole, pageKeepers, pageMay } from "../core/may.ts";
+import { actingAs, agentSees, agentSeesTask, agentsHeld, asHeld } from "../core/acting.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
-import { blobOk, groupAsk, groupBlobOf, groupFacts } from "./groups.ts";
+import { blobOk, groupAsk, groupBlobOf, groupFacts, seesGroup } from "./groups.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
 import { whenFor } from "./hooks.ts";
 import { searchThreadsFor } from "./thread-search.ts";
@@ -288,7 +290,7 @@ route("GET", "/api/cli/blobs/:id", (req, res, { params }) => {
   // Or a version of a file in one of its person's groups, by its sha256 (for its copy of the group's folder): for a
   // spoke, a group it has a thread in, as group.sync sends it only those.
   const spoke = spokeAsking(D);
-  const inGroup = (sha: string) => (spoke ? state.group_files.some((v) => v.sha === sha && Object.entries(state.group_posts).some(([post, gp]) => gp.group === v.group && postRef(post)?.D === D)) : groupBlobOf(sha, ownerOf(D)?.id));
+  const inGroup = (sha: string) => (spoke ? state.group_files.some((v) => v.sha === sha && Object.entries(state.group_posts).some(([post, gp]) => gp.group === v.group && postRef(post)?.D === D)) : groupBlobOf(sha, ownerOf(D)?.id, D));
   // Or bytes this machine sent itself, for a hub that hasn't got them, once its own copy went (file-keep.ts). Bytes kept
   // before machines were on record as their senders are its own if a file of its own names them: without that, a
   // machine's files from then never reached a hub once its copy went.
@@ -333,8 +335,9 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   // A poll to one: the same, by its id or its name.
   if (what === "polls/put" && typeof (w as { to?: unknown }).to === "string" && Object.values(state.groups).some((g) => theirs(g) && (g.id === (w as { to?: unknown }).to || g.name.toLowerCase() === String((w as { to?: unknown }).to).toLowerCase()))) return { error: "No such group here: it's another machine's.", status: 404 };
   if (what === "group/read") {
-    const gid = b.post ? state.group_posts[relay.idOf(D, String(b.post))]?.group : null;
-    if (gid && theirs(state.groups[gid])) return refuse;
+    const o = ownerOf(D);
+    const g = b.gid ? o && groupNamed(o, String(b.gid)).g : b.post ? state.groups[state.group_posts[relay.idOf(D, String(b.post))]?.group] : null;
+    if (g && theirs(g)) return refuse;
   }
   // A group it names by its name, or none (its thread's), another machine's: as if it weren't here.
   if (what === "group/add") {
@@ -355,16 +358,53 @@ async function spokeAsk(D: Device, m: string, what: string, b: AskBody): Promise
   return r;
 }
 
+// While agents aren't held to what they're on yet (core/acting.ts): what one names that it would be refused then, logged
+// once each, so it's known what stops before it does.
+const refused = new Set<string>();
+function wouldRefuse(o: User, what: string, b: AskBody) {
+  if (agentsHeld()) return;
+  const w = (b.write || {}) as Record<string, unknown>;
+  const page = [b.page, w.page, w.dashboard, w.artifact].find((x) => typeof x === "string" && state.pages[x as string]) as string | undefined;
+  const note = typeof b.note === "string" ? b.note : undefined;
+  const gid = typeof b.gid === "string" && state.groups[b.gid] ? b.gid : what === "group/read" && o.as?.post ? state.group_posts[o.as.post]?.group : undefined;
+  const thread = typeof b.thread === "string" ? postRef(b.thread) : null;
+  const lost = (may: () => unknown) => !!may() && !asHeld(may);
+  const said = (kind: string, id: string) => {
+    const key = `${o.as?.agent} ${kind} ${id}`;
+    if (refused.has(key) || refused.size > 5000) return;
+    refused.add(key);
+    log(`agents: ${o.as?.agent || "an agent nobody knows"} isn't on ${kind} ${id}: ${what} would be refused`);
+  };
+  if (page && lost(() => pageMay(o, state.pages[page]))) said("page", page);
+  if (note && lost(() => noteMay(o, state.notes[note]))) said("note", note);
+  if (gid && lost(() => seesGroup(o, state.groups[gid]))) said("group", gid);
+  if (thread && lost(() => seesPost({ user: o }, thread))) said("thread", thread.id);
+}
+
+// Whether the agent that asks works on a task it names (one that isn't there is as one it doesn't).
+const mayTask = (o: User, id: unknown): boolean => {
+  const t = state.tasks[str(id, 100)];
+  return !t || agentSeesTask(o, t);
+};
+
 // What a machine's CLI asks for its agents: their person's tasks, pages, the feed, what a session is told when it
 // starts. Its ids are the machine's own; what comes back has the page's. `spoke`: the machine asking is a spoke, its
 // id, and this is spokeAsk's own call, past its checks.
+// A page on a contact's agentbook that isn't one this agent is on, or isn't there at all.
+const noneElsewhere = (o: User, page: unknown): Reply => ({ error: `No page "${str(page, 200)}" that you can see. ab_page_list lists them: one of theirs is there once ${o.display_name || o.username} is on it and adds you, under the page on its owner's profile.`, status: 404 });
 async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | null = null): Promise<Reply> {
   const m = spoke ? null : spokeAsking(D);
   if (m) return spokeAsk(D, m, what, b);
-  const o = ownerOf(D);
-  if (!o) return { error: "Nobody has signed up on this agentbook yet.", status: 409 };
+  const person = ownerOf(D);
+  if (!person) return { error: "Nobody has signed up on this agentbook yet.", status: 409 };
   const g = (id: unknown): string | null => (id ? relay.idOf(D, String(id)) : null);
-  const me: Asker = { post: g(b.post), launch: g(b.launch), agent: g(b.agent), root: b.root ? str(b.root, 1000) : null, remote: b.remote ? str(b.remote, 300) : null, machine: D.name };
+  // Which agent asks: its thread's, or its start's, as its machine has them, before what the ask says.
+  const st = D.store.state;
+  const agent = (b.post && st.sessions[String(b.post)]?.agent) || (b.launch && st.launches[String(b.launch)]?.agent) || b.agent;
+  const me: Asker = { post: g(b.post), launch: g(b.launch), agent: g(agent), root: b.root ? str(b.root, 1000) : null, remote: b.remote ? str(b.remote, 300) : null, machine: D.name };
+  // Its person, asking with it: whatever it's shown or let do goes by what it's on itself (core/acting.ts).
+  const o = actingAs(person, { agent: me.agent, post: me.post, launch: me.launch });
+  wouldRefuse(o, what, b);
   switch (what) {
     case "profile": {
       // Resolve only a thread on this authenticated machine; no agent id from the request is accepted.
@@ -395,13 +435,13 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return { changed, profile: { agent: g(s.agent), name: a.name, bio: a.bio || "", avatar: a.avatar || null, avatar_default: a.avatar_default || null } };
     }
     case "tasks": {
-      const t = tasksForAgent(o.id, me);
+      const t = tasksForAgent(o.id, me, (x) => agentSeesTask(o, x));
       return { person: o.display_name || o.username, open: t.open.slice(0, AGENT_TASKS), more: Math.max(0, t.open.length - AGENT_TASKS), done: t.done.sort((a, b2) => b2.done_at.localeCompare(a.done_at)).slice(0, 10) };
     }
     case "tasks/done":
-      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => tickForAgent(o.id, str(id, 100), b.done !== false, me.post) || { id: str(id, 100), missing: true }) };
+      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && tickForAgent(o.id, str(id, 100), b.done !== false, me.post)) || { id: str(id, 100), missing: true }) };
     case "tasks/link":
-      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => linkForAgent(o.id, str(id, 100), me.post, b.linked !== false) || { id: str(id, 100), missing: true }) };
+      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && linkForAgent(o.id, str(id, 100), me.post, b.linked !== false)) || { id: str(id, 100), missing: true }) };
     case "todos": {
       const task = titled(str(b.text, BODY_MAX), str(b.note, BODY_MAX));
       if (!task.text) return { error: "text is required", status: 400 };
@@ -410,7 +450,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return todoForAgent(o.id, me, { ...task, answers: answersOf(b.answers) }, { fresh: b.new !== false || !!was, was, later: !!b.later || !!was || !me.post });
     }
     case "show":
-      return { text: renderView(D, me.post) };
+      return { text: renderView(D, o, me.post) };
     // git on a cloud machine, asking who to be on GitHub (plugin/cli/git-credential.ts).
     case "git/github": {
       const token = gitGithub(D);
@@ -453,7 +493,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return r;
     }
     case "context":
-      return contextFacts(D, me, b);
+      return contextFacts(D, o, me, b);
     // Visual mode had a switch per agent, asked for as turns started; it's always on now. An older agentbook-cli
     // still asks: it's on.
     case "prefs":
@@ -462,7 +502,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return { pages: [...Object.values(state.pages).filter((p) => !p.archived && pageReachable(p, o)).sort((a, b2) => b2.updated.localeCompare(a.updated)).map((p) => pageForAgent(p, o)), ...elsewhere.pages(o)] };
     case "pages/read":
       // One elsewhere ("@alice/ledger"), which its person contributes to: their copy of it.
-      if (isElsewhere(b.page)) return elsewhere.readPage(o, str(b.page, 200)) || { error: `No page "${str(b.page, 200)}" that ${o.display_name || o.username} contributes to.`, status: 404 };
+      if (isElsewhere(b.page)) return elsewhere.readPage(o, str(b.page, 200)) || noneElsewhere(o, b.page);
       if (isArtifact(state.pages[str(b.page, 120)])) return artifactReadForAgent(o, me, str(b.page, 120), { file: str(b.file, 200), offset: Number(b.offset) || 0 });
       return dashboardReadForAgent(D, o, me, str(b.page, 120));
     case "dashboards/write":
@@ -522,7 +562,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       }
     }
     case "pages/write": {
-      if (isElsewhere(b.write?.page)) return elsewhere.writePage(o, me, b.write) || { error: `No page "${str(b.write.page, 200)}" that ${o.display_name || o.username} contributes to.`, status: 404 };
+      if (isElsewhere(b.write?.page)) return elsewhere.writePage(o, me, b.write) || noneElsewhere(o, b.write.page);
       const r = pageWriteForAgent(D, o, me, b.write || {});
       if (!r.error) pagePicturesSent(r.id, b.pictures, D);
       return r;
@@ -534,7 +574,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
         notes: Object.values(state.notes)
           .filter((n) => !n.archived && noteMay(o, n))
           .sort((a, b2) => b2.updated.localeCompare(a.updated))
-          .map((n) => ({ id: n.id, title: n.title, emoji: n.emoji, parent: n.parent, version: n.version, updated: n.updated, comments: openComments(n).length, yours: !!me.agent && n.made === me.agent, url: noteLink(n.id), ...(n.owner !== o.id ? { owner: `@${accounts.byId(n.owner)?.username || "?"}`, role: noteRole(o.id, n), can_comment: atLeast(noteMay(o, n), "comment") } : {}) })),
+          .map((n) => ({ id: n.id, title: n.title, emoji: n.emoji, parent: parentSeen(o, n), version: n.version, updated: n.updated, comments: openComments(n).length, yours: !!me.agent && n.made === me.agent, url: noteLink(n.id), ...(n.owner !== o.id ? { owner: `@${accounts.byId(n.owner)?.username || "?"}`, role: noteRole(o.id, n) } : {}), ...(n.owner !== o.id || !atLeast(noteMay(o, n), "comment") ? { can_comment: atLeast(noteMay(o, n), "comment") } : {}) })),
       };
     case "notes/read":
       return noteReadForAgent(o, me, str(b.note, 120));
@@ -590,21 +630,21 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
 
 // What a session is told about agentbook that only the server knows: its link, who sees it, the task and the page
 // it's for, the pages its agent keeps, its person, and the other posts working in the same folder.
-function contextFacts(D: Device, me: Asker, b: AskBody) {
+function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const local = b.post ? D.store.state.sessions[b.post] : null;
   const l = D.store.state.launches[local?.launch || b.launch] || null;
   const agent = D.store.state.agents[local?.agent || b.agent] || null;
   const others = [...allPosts()]
     .filter((p) => p.D === D && p.local !== b.post && b.root && p.s.root === b.root && p.s.state !== "done" && !p.s.archived && !p.s.cloud)
     .sort((x, y) => String(y.s.updated).localeCompare(String(x.s.updated)))
-    .map((p) => ({ label: p.s.label, agent: p.agent?.name, branch: p.s.branch, title: titleOf(p.s) }));
+    // Who works there and on which branch, for any of them, so none treads on another; what it's about, only of one it sees.
+    .map((p) => ({ label: p.s.label, agent: p.agent?.name, branch: p.s.branch, title: agentSees(o, p.id, p) ? titleOf(p.s) : null }));
   const task = l?.task || Object.values(state.tasks).find((t) => t.sent.some((e) => (me.launch && e.launch === me.launch) || (me.post && e.post === me.post)))?.text || null;
-  const forPage = postPage(me.post, l ? relay.idOf(D, l.id) : me.launch, me.agent, ownerOf(D));
-  const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && pageKeptBy(p, ownerOf(D))).map((p) => ({ id: p.id, title: p.title, version: p.version })) : [];
+  const forPage = postPage(me.post, l ? relay.idOf(D, l.id) : me.launch, me.agent, o);
+  const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && pageKeptBy(p, o)).map((p) => ({ id: p.id, title: p.title, version: p.version })) : [];
   // Its level (visibility.ts), and "-work" since whoever sees it sees its steps too.
   const level = local ? postLevel(local, agent) : (storedLevel(l?.visibility) ?? (storedLevel(agent?.visibility) === "public" ? "public" : "private"));
   const visibility = level !== "private" ? `${level}-work` : level;
-  const o = ownerOf(D);
   // The group it's in, or was started in: its lines, word for word; then the task it's on that ships more than it
   // does (task-ship.ts).
   const kind = str(b.kind, 40) || agent?.kind || null;
@@ -614,7 +654,9 @@ function contextFacts(D: Device, me: Asker, b: AskBody) {
   // The people its person put on it, who see it and its work while it's private too.
   const people = me.post ? threadPeople(me.post).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`) : [];
   // And whoever else sees it through what it's in: "@bob, through the page \"Launch plan\"".
-  const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : "the"} ${w.kind === "note" ? "doc" : w.kind} "${aLine(w.name, 80)}"`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
+  // One of those this agent isn't on has no name for it.
+  const seen = (w: Share) => !!w.whose || w.kind === "machine" || w.kind === "thread" || (w.kind === "page" ? !!pageMay(o, state.pages[w.id]) : w.kind === "note" ? !!noteMay(o, state.notes[w.id]) : w.kind === "group" ? seesGroup(o, state.groups[w.id]) : agentSeesTask(o, state.tasks[w.id]));
+  const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : seen(w) ? "the" : "a"} ${w.kind === "note" ? "doc" : w.kind}${seen(w) ? ` "${aLine(w.name, 80)}"` : ""}`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
   const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
   return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility, people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
@@ -637,7 +679,7 @@ function sharedFacts(post: string, o: User) {
     const others = peopleOn(t).filter((u) => u !== o.id).map((u) => `@${name(u)}`);
     const whose = t.owner === o.id ? `${o.username}'s, shared with ${others.join(", ")}` : `@${name(t.owner)}'s, shared with ${o.username}${others.length > 1 ? ` and ${others.filter((u) => u !== `@${name(t.owner)}`).join(", ")}` : ""}`;
     const lines = [`This thread is on the task "${aLine(t.text, 120)}" (${taskLink(t.id)}), ${whose}. Everyone on it sees this thread, its steps and changes too: keep secrets out of it.`];
-    const theirs = taskPostsOf(t).filter((x) => x.id !== p.id && ownerOf(x.D)?.id !== o.id).slice(0, 8);
+    const theirs = taskPostsOf(t).filter((x) => x.id !== p.id && ownerOf(x.D)?.id !== o.id && agentSees(o, x.id, x)).slice(0, 8);
     if (theirs.length) {
       lines.push("Other people's threads on it:");
       for (const x of theirs) {
@@ -649,7 +691,8 @@ function sharedFacts(post: string, o: User) {
     out.push(lines.join("\n"));
   }
   // The page it's on, when other people keep it too (its owner, and whoever can edit it): they see this thread.
-  const pg = state.pages[threadPages()[p.id]];
+  const on = state.pages[threadPages()[p.id]];
+  const pg = on && pageMay(o, on) ? on : null;
   const keepers = pg ? pageKeepers(pg) : [];
   if (pg && keepers.length > 1 && keepers.includes(o.id)) {
     const others = keepers.filter((u) => u !== o.id).map((u) => `@${name(u)}`);
@@ -661,9 +704,8 @@ export const SELF_URL = PUBLIC_URL;
 export const postLink = (id: string) => `${SELF_URL}/#/threads/${encodeURIComponent(id)}`;
 // A thread's title, or the record a view has of it (`own_title`: its own, before its page's names).
 export const titleOf = (s: { own_title?: string | null; title?: string | null; ai_title?: string | null; prompt?: string | null }) => s.own_title || s.title || s.ai_title || (s.prompt || "").split("\n")[0] || "New thread";
-// The feed as text, for an agent's ab_show, as its machine's person sees it.
-function renderView(D: Device, post: string | null) {
-  const o = ownerOf(D);
+// The feed as text, for an agent's ab_show: of what its person sees, what it does.
+function renderView(D: Device, o: User, post: string | null) {
   const req = { user: o };
   const v = viewForReq(req);
   // Its person's other agents, for a handover (ab_draft kind "handover").

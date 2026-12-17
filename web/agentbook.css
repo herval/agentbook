@@ -2749,6 +2749,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 /* where and who a task is for, under it while you add or edit it */
 .task-for { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px 4px; min-width: 0; margin: -5px 0 0 -6px; }
 .task-edit .task-for { margin: 6px 0 2px -2px; }
+.task-seen { flex-basis: 100%; padding: 0 6px; color: var(--ink-2); font-size: 0.78125rem; }
 .task-for .opt { max-width: 100%; height: 1.625rem; padding: 0 4px 0 6px; border-radius: 7px; font-size: 0.78125rem; }
 .task-for .opt svg.i { width: 14px; height: 14px; }
 .task-for .opt svg.caret { width: 12px; height: 12px; }
@@ -4700,6 +4701,7 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 /* Who's on something of yours, wherever it's shared (Sharing.tsx): its rows are .ctb's. --sm: in a panel or a rail. */
 .sharing-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 0.875rem; font-weight: 650; }
 .sharing-h .muted { font-weight: 500; }
+.sharing + .sharing { margin-top: 20px; }
 .sharing--sm .ctb { gap: 10px; padding: 7px 0; border-top: 0; }
 .sharing--sm .ctb b { font-size: 0.875rem; }
 .sharing .ctb a { color: inherit; }
@@ -5432,6 +5434,7 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .gnote-ask { margin: 8px 2px 0; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.8125rem; }
 .gnote-ask p { margin: 0 0 8px; color: var(--ink); line-height: 1.4; }
 .gnote-ask-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.gwip .gnote-ask { margin: 4px 0 10px; }
 .gr-add-files { margin-top: 10px; }
 .compose-reach { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 0.8125rem; }
 .compose-reach svg.i { width: 15px; height: 15px; color: var(--ink-3); }

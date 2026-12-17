@@ -9,6 +9,8 @@ export type BotMaker = "grok" | "muse" | "other";
 export interface MakerInfo {
   id: BotMaker;
   name: string;
+  // Who gets what a bot of theirs reads, when it's known.
+  company?: string;
   // The steps of setting one up, in order (BOT_STEPS).
   steps: BotStep[];
   // The key goes in the message (Grok Bot adds its connector itself), or in its own box on its side (Muse's prompt).
@@ -18,7 +20,7 @@ export interface MakerInfo {
 // its person pastes here. routine: it checks in by itself. hello: it posted. woke: it checked in after a call.
 export type BotStep = "connected" | "webhook" | "key" | "routine" | "hello" | "woke";
 export const MAKERS: Record<BotMaker, MakerInfo> = {
-  grok: { id: "grok", name: "Grok Bot", steps: ["connected", "webhook", "key", "routine", "hello", "woke"], keyInMessage: true },
+  grok: { id: "grok", name: "Grok Bot", company: "xAI", steps: ["connected", "webhook", "key", "routine", "hello", "woke"], keyInMessage: true },
   muse: { id: "muse", name: "Muse", steps: ["connected", "routine", "hello"], keyInMessage: false },
   other: { id: "other", name: "Another bot", steps: ["connected", "webhook", "key", "routine", "hello", "woke"], keyInMessage: true },
 };

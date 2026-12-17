@@ -22,6 +22,9 @@ export const linkedHere = (D: Device) => !!storage.use(PeerTables).get(D.name);
 let spoke: () => boolean = () => false;
 export const isSpokePage = (): boolean => spoke();
 export const sayIfSpoke = (f: () => boolean) => void (spoke = f);
+// What a person sends an agent of theirs puts it on what that names (api/agents-on.ts's toldIn, said by main.ts).
+let told: (req: Viewer, D: Device, kind: string, args: Record<string, unknown>) => void = () => {};
+export const sayTold = (f: typeof told) => void (told = f);
 // A machine of yours that keeps your passkeys says so in its gate's summary: its id for what's signed for it, the
 // page its keys sign on, and the kinds it takes only signed. Null for one that keeps none. Another machine of yours
 // linked to this one: the keys it took for this page, or null until it took any.
@@ -135,7 +138,10 @@ export async function steer(req: Req, res: Res, D: Device, kind: string, args: R
   if (inactive) return fail(res, inactive.status, inactive.error);
   const signed = await signedOr428(req, res, D, kind, args, { wait });
   if (signed === false) return;
+  // What of it they wrote (`own`) is this request's to say: a machine too old to take that has it left out of what's signed.
+  const { own } = args;
   if (signed) args = signed.envelope.args;
+  told(req, D, kind, { ...args, ...(own === undefined ? {} : { own }) });
   sending?.(args);
   const r = (await relay.command(D, kind, args, { by: viewerName(req), wait, signed })) as Answer;
   // A start that waits keeps its id, so its task follows it, and it shows on the feed meanwhile.

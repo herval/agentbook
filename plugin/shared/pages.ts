@@ -12,7 +12,9 @@
 // page.archive) with applyPage(); routes check and shape what goes into them with the helpers here.
 
 import { openIn, replyIn, resolveIn, startComment, threadOf } from "./comments.ts";
-import type { Said, SaidNew } from "./comments.ts";
+import type { Said, SaidNew, TalksTo } from "./comments.ts";
+import { madeBy, setAgentOn } from "./agents-on.ts";
+import type { AgentSet } from "./agents-on.ts";
 import { roleKept, roleOf } from "./roles.ts";
 import type { Role } from "./roles.ts";
 import { levelOf, storedLevel } from "./visibility.ts";
@@ -74,12 +76,14 @@ export type PageOp =
   // A person put on it (`who.user`), or what they may do with it changed (`role`; none: as it was, and to edit for
   // someone new), or taken off; `who.agent`: an agent listed from before contributors were people, taken off.
   | { t: "page.contributor"; pid: string; who?: { agent?: string; user?: string } | null; role?: Role; remove?: boolean; by?: string | null }
+  // The agents on it: put on, given another role or taken off.
+  | { t: "page.agents"; pid: string; set: AgentSet[] }
   | { t: "page.archive"; pid: string; archived?: unknown }
   // What's said on it, by the people who keep it and their agents (comments.ts).
   | ({ t: "page.comment"; pid: string } & SaidNew)
   | ({ t: "page.reply"; pid: string; cid: string } & Said)
   | { t: "page.resolve"; pid: string; cid: string; resolved?: boolean; by: By }
-  | { t: "page.thread"; pid: string; cid: string; launch?: string | null; post?: string | null }
+  | ({ t: "page.thread"; pid: string; cid: string } & TalksTo)
   | { t: "page.post"; pid?: string | null; post: string; was?: string | null; by?: By | null }
   | { t: "page.told"; pid?: undefined; post: string };
 export interface TaskItem {
@@ -481,7 +485,7 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       if (p) break;
       // `owner`: the person whose page it is (who made it, or whose agent did), on a server many people use.
       // A dashboard (`kind`) has panels that hold queries, and its variables and range (`dash`: dashboards.ts).
-      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.rows ? { rows: op.rows } : {}), ...(op.from ? { from: op.from } : {}) } : {}) };
+      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], ...madeBy(op.by?.agent, now), widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.rows ? { rows: op.rows } : {}), ...(op.from ? { from: op.from } : {}) } : {}) };
       state.pages[op.pid] = page;
       const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}), ...(page.files ? { files: {} } : {}) };
       // Stamped with this version as it's saved (addVersion).
@@ -553,6 +557,9 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
       else if (op.role) p.contributors = p.contributors.map((c) => (c.user === op.who.user ? { user: c.user, ...roleKept(roleOf(op)), at: c.at, by: c.by } : c));
       break;
     }
+    case "page.agents":
+      for (const s of p ? op.set || [] : []) setAgentOn(p, s, now);
+      break;
     case "page.archive": {
       if (p) p.archived = op.archived ? now : null;
       break;

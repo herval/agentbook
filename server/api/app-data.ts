@@ -39,6 +39,7 @@ import { keepRows, putBack, rowsIn, rowsNow, rowsTouched, rulesBy } from "./app-
 import { filesAt, filesV, isArtifact, saveFiles } from "./artifacts.ts";
 import { isSheet, openBy, rowsReady, sheetCall, tellBy } from "./sheets.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
+import { notThere } from "../core/may.ts";
 
 const tables = storage.use(AppTables);
 const ASSET_BYTES = 32 * 1024 * 1024;
@@ -51,7 +52,8 @@ const bad = (message: string) => new RowsError("invalid_argument", message);
 
 // A person as an app knows them: an id that's the same for them in every app here, and says nothing of who they are.
 export const appUserId = (uid: string) => `u_${crypto.createHash("sha256").update(`agentbook app user ${uid}`).digest("base64url").replace(/[-_]/g, "x").slice(0, 22)}`;
-const levelOf = (p: Page, u: Pick<User, "id" | "username">): RowsWho["level"] => (pageOwner(p) === u.id ? "owner" : pageKeptBy(p, u) ? "admin" : "view");
+// An agent of theirs is who they are there when it may change the app, else it only looks (pageKeptBy).
+const levelOf = (p: Page, u: Pick<User, "id" | "username" | "as">): RowsWho["level"] => (!pageKeptBy(p, u) ? "view" : pageOwner(p) === u.id ? "owner" : "admin");
 const whoOf = (p: Page, u: Pick<User, "id" | "username">): RowsWho => ({ level: levelOf(p, u), self: appUserId(u.id) });
 
 const COLORS = ["#2a78d6", "#c2410c", "#15803d", "#a16207", "#be185d", "#0f766e", "#4a3aa7", "#b91c1c"];
@@ -507,7 +509,7 @@ const READ_CHARS = 60_000;
 export function artifactDataForAgent(_D: Device, o: User, me: Asker, b: Data): Reply {
   const id = str(b.page, 60).trim();
   const p = id ? state.pages[id] : null;
-  if (!p || !pageReachable(p, o)) return { error: `No artifact "${id}". ab_page_list lists them.`, status: 404 };
+  if (!p || !pageReachable(p, o)) return notThere(o, "artifact", id, "ab_page_list");
   if (!isArtifact(p)) return { error: `"${p.title}" isn't an app: only an app keeps rows.`, status: 400 };
   if (!here(p)) return { error: `"${p.title}" is kept on another of your person's agentbooks: its rows are there.`, status: 409 };
   const R = rowsOf(p, o, { agent: me.agent, post: me.post });

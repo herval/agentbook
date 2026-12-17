@@ -23,6 +23,7 @@ import { noteRefs, notesNamed } from "./notes.ts";
 import { routineOr404, routineState, routines } from "./routines.ts";
 import { inGroup } from "./groups.ts";
 import { flagsSoon } from "./task-ship.ts";
+import { putOn, routineOn } from "./agents-on.ts";
 
 // A thread to start (/api/launch): what to say, to which agent on which machine, and where. `task`: the task it's for,
 // by its words.
@@ -177,6 +178,9 @@ route("POST", "/api/launch", async (req, res, { query }) => {
     if (namedTasks.length) flagsSoon(req.user.id);
     if (r.lid) noteRefs(named.notes, { launch: r.lid });
   };
+  // On the page it's for, and what its routine keeps, to change them (the rest of what it's started for: steer).
+  if (page && page !== "new") putOn(req, "page", page, relay.idOf(D, agent), { needs: "edit" });
+  if (myRoutine) routineOn(req, myRoutine, relay.idOf(D, agent), { needs: "edit" });
   await steer(req, res, D, "post.start", args, { wait: 60e3, done: (r) => ({ ...r, lid: relay.idOf(D, r.lid || lid) }), after });
 });
 

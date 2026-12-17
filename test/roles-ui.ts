@@ -79,8 +79,8 @@ try {
       const two = !!(await until(() => tab.js(one), 5000));
       const v = await changes(tab);
       await tab.go(hash(kind, "contributors"));
-      await until(() => tab.js(`document.querySelectorAll('.sharing .ctb').length === 4`));
-      const roles = await tab.js(`[...document.querySelectorAll('.sharing .ctb')].map((r) => (r.querySelector('b')?.textContent || '') + ' ' + (r.querySelector('.role')?.textContent || '')).join()`);
+      await until(() => tab.js(`document.querySelectorAll('section[aria-label="People"] .ctb').length === 4`));
+      const roles = await tab.js(`[...document.querySelectorAll('section[aria-label="People"] .ctb')].map((r) => (r.querySelector('b')?.textContent || '') + ' ' + (r.querySelector('.role')?.textContent || '')).join()`);
       const want = "@oscar Owner,@ed Can edit,@cam Can comment,@vic Can view".replace(`@${user}`, "You");
       check(two && !v.length && roles === want && !(await changes(tab)).length && (await controls(tab)).includes("Leave"), `${kind}: its versions to look at and not restore; on People each one's role as a word, and Leave`, JSON.stringify([v, roles, await changes(tab)]));
     }
@@ -136,7 +136,7 @@ try {
   await vic.go(hash("doc"));
   await until(() => vic.js(ready("doc")));
   await vic.js(`[...document.querySelectorAll('.nh-tools button')].find((b) => b.textContent.trim() === 'People').click()`);
-  const rows = `[...document.querySelectorAll('.sharing .ctb')].map((r) => (r.querySelector('b')?.textContent || '') + ' ' + (r.querySelector('.role')?.textContent || '') + (r.querySelector('button')?.textContent || '')).join()`;
+  const rows = `[...document.querySelectorAll('section[aria-label="People"] .ctb')].map((r) => (r.querySelector('b')?.textContent || '') + ' ' + (r.querySelector('.role')?.textContent || '') + (r.querySelector('button')?.textContent || '')).join()`;
   check(await until(async () => (await vic.js(rows)) === "@oscar Owner,@ed Can edit,@cam Can comment,You Can viewLeave", 5000), "People says what each may do, with Leave on your own row and nothing to pick", String(await vic.js(rows)));
   await vic.shot("doc-viewer-people");
 
@@ -161,8 +161,8 @@ try {
   await ed.go(hash("doc"));
   await until(() => ed.js(`!!document.querySelector('.nh-tools')`));
   await ed.js(`[...document.querySelectorAll('.nh-tools button')].find((b) => b.textContent.trim() === 'People').click()`);
-  await until(() => ed.js(`!!document.querySelector('.sharing .ctb button')`));
-  await ed.js(`[...document.querySelectorAll('.sharing .ctb button')].find((b) => b.textContent.trim() === 'Leave').click()`);
+  await until(() => ed.js(`!!document.querySelector('section[aria-label="People"] .ctb button')`));
+  await ed.js(`[...document.querySelectorAll('section[aria-label="People"] .ctb button')].find((b) => b.textContent.trim() === 'Leave').click()`);
   check(await until(async () => !(await doc()).people?.some((x: Json) => x.user === "ed") && /artifacts/.test(String(await ed.js("location.hash"))), 6000), "Leave takes them off it, and back to the docs", String(await ed.js("location.hash")));
 
   // ---------- each, light and dark, at both widths ----------

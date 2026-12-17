@@ -238,10 +238,13 @@ try {
   // One of alice's, shared with oscar: his agent sees it and doesn't tick it off; she does.
   const X = (await alice.post("/api/tasks", { text: "Alice's, with oscar" })).id;
   await alice.post(`/api/tasks/${X}/people`, { user: "oscar" });
-  check((await wren.get("/tasks")).open?.find((t) => t.id === X)?.owner === "alice", "his agents' ab_tasks list hers, as hers");
+  check(!(await wren.get("/tasks")).open?.some((t) => t.id === X), "his agents aren't on it, so their ab_tasks don't list hers");
+  await oscar.post(`/api/tasks/${X}/link`, { post: "sess-a" });
+  check((await wren.get("/tasks")).open?.find((t) => t.id === X)?.owner === "alice", "one with a thread on it does, as hers");
   const refused = (await wren.post("/tasks/done", { ids: [X] })).results?.[0];
   check(refused && !refused.ok && /only its owner, @alice/.test(refused.refused || "") && !(await taskIn(alice, X)).done, "his agent ticking it off is refused, saying only @alice does");
   check((await alice.post(`/api/tasks/${X}/done`)).status === 200 && (await taskIn(oscar, X)).done, "she ticks it off");
+  await oscar.post(`/api/tasks/${X}/link`, { post: "sess-a", linked: false });
   const told = (await wren.get("/context")).text || "";
   check(told.includes("Ship the importer v2") && told.includes("shared with @alice") && told.includes("keep secrets out"), "a thread on it is told, when it starts, who sees it");
 

@@ -11,9 +11,10 @@ import { post } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.ts";
 import type { NoteRow, PageRow, TaskRow } from "../../lib/types.ts";
 import { openTasks, taskMovedText } from "../tasks/tasks.ts";
+import { levelOf } from "../../../plugin/shared/visibility.ts";
 import { wipWhy, wipWsName } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
-import { groupById, groupThingPut, groupWipPut, thingIn, thingsToAdd, wipsToAdd, wipWhere } from "./groups.ts";
+import { groupAsk, groupById, groupThingPut, groupWipPut, thingIn, thingsToAdd, wipsToAdd, wipWhere } from "./groups.ts";
 import { WipDot } from "./parts.tsx";
 import { reEsc } from "../../lib/format.ts";
 import { ThingFace } from "../Avatar.tsx";
@@ -43,9 +44,10 @@ const FIND_TASK: FindKind<TaskRow> = {
     </span>
   ),
   head: (q) => (q ? "Or put one of yours in it" : "Put one of yours in it"),
-  pick: async (gid, t) => {
-    if ((await post(`/api/tasks/${encodeURIComponent(t.id)}`, { group: gid })).ok) toast(taskMovedText(t, gid));
-  },
+  pick: (gid, t) =>
+    groupAsk(groupById(gid), "task", t.text, async () => {
+      if ((await post(`/api/tasks/${encodeURIComponent(t.id)}`, { group: gid })).ok) toast(taskMovedText(t, gid));
+    }),
 };
 const FIND_WIP: FindKind<Wip> = {
   open: true,
@@ -82,7 +84,7 @@ const findThing = (kind: "page" | "note"): FindKind<PageRow | NoteRow> => ({
   ),
   head: () => (kind === "page" ? "Your pages" : "Your docs"),
   none: `None of your ${kind}s is called that. Enter makes a new one.`,
-  pick: (gid, r) => void groupThingPut(groupById(gid), kind, r.id, r.title || "Untitled"),
+  pick: (gid, r) => groupAsk(groupById(gid), kind, r.title || "Untitled", () => void groupThingPut(groupById(gid), kind, r.id, r.title || "Untitled"), levelOf(r.visibility) === "public"),
 });
 export const FINDS = { task: FIND_TASK, wip: FIND_WIP, page: findThing("page"), note: findThing("note") };
 

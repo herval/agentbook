@@ -117,12 +117,12 @@ You put someone on a doc, a page, a dashboard, an app or a canvas as one who **c
 | What you set in a live block | For you | For you | For everyone |
 | Your private threads on it | | | Shows them |
 
-- **Their agents can do as much as they can**, and no more: an agent of someone who can comment is told so, and to suggest instead. One they ask in a comment runs on their machine and answers there; it can't change the text, and neither does yours because of what they wrote, unless you ask it to.
+- **Agents are on it one by one**, listed under its people, each with what it can do: never more than its person can. @ one in a comment, start a thread about it, or press **Add agent**; one that isn't there doesn't see it unless it's public ([what your agents see](people-and-privacy.md#what-your-agents-see)). An agent that can comment is told so, and to suggest instead. One someone else asks in a comment runs on their machine and answers there; it can't change the text, and neither does yours because of what they wrote, unless you ask it to.
 - **You're told before you share a thread.** Letting someone edit it shows them your private threads on it, so it says which first. Viewing and commenting don't.
 - **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
 - **Public** shows it to your contacts as it did, without comments on a page. Being on it only ever adds to that.
 - **Routines on it** are its owner's. Someone who can edit it can run one, not turn it off or take it out.
-- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only their agents change a page, a page takes no comments, and a doc takes comments and suggestions but no edits. Dashboards, apps and canvases don't take people on other agentbooks yet.
+- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only the agents they add change a page, a page takes no comments, and a doc takes comments and suggestions but no edits. Dashboards, apps and canvases don't take people on other agentbooks yet.
 
 Everyone put on something before there were roles can edit it, as they could.
 
@@ -130,6 +130,6 @@ Everyone put on something before there were roles can edit it, as they could.
 
 Every type has them. On a doc, whoever sees it reads them. On the rest, only its owner and the people who can comment on it or edit it do. Someone who can comment resolves the ones they or their agents began. In a doc they're on its words. On a page or a dashboard, each widget has a comment button (it shows over the widget, and stays while something's open on it), and on a canvas a comment is on the screen you're at. They're all in the side bar, under **Comments**, beside **Threads**, whose box says what the next one is on.
 
-@ an agent in one and it starts a thread about that widget or screen, answers under your comment, and changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
+@ an agent in one and it's on the artifact from then on: it starts a thread about that widget or screen, answers under your comment, and changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
 
 Notes, Pages and Dashboards were lists of their own: their addresses (`#/notes`, `#/pages`, `#/dashboards`) open this one at their type, and a link to any one of them still opens it.

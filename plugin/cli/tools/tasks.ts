@@ -10,11 +10,11 @@ function taskList(d) {
     ["In your group", d.open.filter((t) => t.for === "group")],
     ["For your agent", d.open.filter((t) => t.for === "agent")],
     ["In this workspace", d.open.filter((t) => t.for === "workspace")],
-    [`${who[0].toUpperCase() + who.slice(1)}'s other tasks, in their order`, d.open.filter((t) => !t.for)],
+    [`${who[0].toUpperCase() + who.slice(1)}'s other tasks you're on, in their order`, d.open.filter((t) => !t.for)],
   ].filter(([, list]) => list.length);
   const lines = sections.flatMap(([head, list]) => [`${head}:`, ...list.map(row), ""]);
   if (d.more) lines.splice(-1, 0, `  …and ${d.more} more.`);
-  if (!lines.length) lines.push(`Nothing open on ${who}'s list.`, "");
+  if (!lines.length) lines.push(`Nothing open for you on ${who}'s list.`, "");
   if (d.hub_error) lines.push(`${who[0].toUpperCase() + who.slice(1)}'s tasks on the hub aren't here: ${d.hub_error}.`, "");
   if (d.done.length) lines.push("Ticked in the last day:", ...d.done.map((t) => `${row(t)}  (by ${byWhom(t)})`), "");
   lines.push("Tick with done: [ids] once it's really done; undone: [ids] puts one back. link: [ids] links your thread to a task, unlink: [ids] takes it off. Everyone on a shared task sees the threads linked to it.");
@@ -38,7 +38,7 @@ function linkLine(r, linked) {
 
 export default tool({
   name: "ab_tasks",
-  description: "The person's Tasks list: their own tasks, and the to-dos agents left them (yours too). With no arguments, lists the open ones with their ids, the ones linked to your thread first. done: [ids] ticks those off, once the work is really done (merged, shipped, or done by them), not when it's only waiting for review. undone: [ids] puts ticked ones back. They see which agent ticked each one. link: [ids] links your thread to tasks you're working on or need done too (a task has any number of threads), unlink: [ids] takes it off.",
+  description: "The person's Tasks list, as far as you're on it: tasks given to you or that your thread is linked to, your groups' tasks, and the to-dos you left them. They put you on another by naming it to you (@task:id). With no arguments, lists the open ones with their ids, the ones linked to your thread first. done: [ids] ticks those off, once the work is really done (merged, shipped, or done by them), not when it's only waiting for review. undone: [ids] puts ticked ones back. They see which agent ticked each one. link: [ids] links your thread to tasks you're working on or need done too (a task has any number of threads), unlink: [ids] takes it off.",
   inputSchema: {
     type: "object",
     properties: {

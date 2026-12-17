@@ -8,12 +8,14 @@
 //   ones, and the others are a suggestion beside them. With no version in common the later text stays; the other is in
 //   its versions.
 // - Its settings (who sees it, who's on it, where it is, how it looks…): each from whoever set it last (`set`).
+// - The agents on it: each from whoever put it on or took it off last (agents-on.ts).
 // - Comments and what's said in them, suggestions, files, what was set in its figures, and the threads that read it: all
 //   of both. A comment resolved here and opened again there is as it was last; a suggestion settled on one is settled.
 //
 // A machine with agentbook from before this has no clocks and takes the later copy whole, as ever. What it wrote is put
 // together here too, from the last version both had.
 import type { Iso, Note, NoteComment, NoteRef, NoteSuggestion, NoteVersion } from "./types.ts";
+import { mergeAgentsOn } from "./agents-on.ts";
 import { asSuggestion, mergeText, movedNth, placesOf } from "./notes-merge.ts";
 import { headKnown, headRow, nameOf, setMet, versionId } from "./notes.ts";
 import { plainText } from "./notes-md.ts";
@@ -164,6 +166,8 @@ export function mergeNote(here: Note, got: Note, rowsHere: NoteVersion[], rowsGo
     refs: united(old.refs, now.refs, (r) => r.post || `launch ${r.launch}`, ref),
   };
   if (!words.text.head) delete note.head;
+  const agents = mergeAgentsOn(old.agents, now.agents);
+  if (agents) note.agents = agents;
   for (const k of ["files", "states", "refs"] as const) if (!old[k] && !now[k]) delete note[k];
   if (set) note.set = set;
   for (const k of SET) {
