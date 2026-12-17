@@ -314,7 +314,8 @@ route("POST", "/api/groups", async (req, res) => {
   commit({ t: "group.create", gid, owner: req.user.id, name, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: str(b.brief, 8000), visibility: levelOf(b.visibility), by: byYou(req) });
   if (post) await groupPost(gid, post, byYou(req));
   await syncGroup(gid, { wait: 15e3 });
-  ok(res, { id: gid });
+  // With the group as the page's chrome lists it: its page opens on it before the stream tells of it.
+  ok(res, { id: gid, group: groupSeen(req, state.groups[gid], groupSummary(groupState(), state.groups[gid])) });
 });
 route("POST", "/api/groups/:id", async (req, res, { params }) => {
   const g = groupOr404(req, res, params.id, "in");

@@ -10,7 +10,7 @@ import { useApp } from "../../lib/store.ts";
 import { BarDock, barLinks, flashWidgets, PageBar, useBarShown } from "../../components/pages/bar.tsx";
 import { PageHead } from "../../components/pages/head.tsx";
 import { pageById } from "../../components/pages/pages.ts";
-import { leavePage, loadPage } from "../../components/pages/state.ts";
+import { leavePage, loadPage, usePageUi } from "../../components/pages/state.ts";
 import { ContributorsTab, PageTab, RoutinesTab, VersionsTab } from "../../components/pages/tabs.tsx";
 import { SourceTab } from "../../components/pages/artifact.tsx";
 import { pageStyle } from "../../lib/format.ts";
@@ -22,6 +22,7 @@ export function PageView() {
   const r = useRoute();
   const data = useApp((s) => s.data);
   const p = pageById(r.id, data);
+  const missing = usePageUi((s) => s.missing === r.id);
   const shown = useBarShown(p);
   const sheet = useMedia(BAR_SHEET);
   const [folded] = usePref("barFolded", "0");
@@ -57,10 +58,11 @@ export function PageView() {
     wShown = location.hash;
     requestAnimationFrame(() => flashWidgets([r.w]));
   });
+  // One the chrome hasn't heard of may be new: it isn't there only once the server says so.
   if (!p)
     return (
       <div className="shell-msg">
-        <p>{data?.pages ? "Nothing here, or it isn't yours to see." : "Loading…"}</p>
+        <p>{missing ? "No artifact here, or not shared with you." : "Loading…"}</p>
         <a className="btn" href={artifactsHref()}>
           Every artifact
         </a>

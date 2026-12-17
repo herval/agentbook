@@ -8,6 +8,7 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { fileSize, plural, webUrl } from "../../lib/format.ts";
 import { pageHref } from "../../lib/route.ts";
+import { heardMade } from "../../lib/side.ts";
 import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import { toast } from "../../lib/toast.ts";
@@ -21,6 +22,7 @@ import { typeOfFiles, typeOfPage } from "../../../plugin/shared/artifact-type.ts
 import { bringIn } from "../../../plugin/shared/canvas.ts";
 import { SHEET_FILE, SHEET_JSON, blankShape, shapeText } from "../../../plugin/shared/sheet.ts";
 import { unzip } from "../../../plugin/shared/unzip.ts";
+import type { PageRow } from "../../lib/types.ts";
 import type { PageRec } from "./pages.ts";
 import { setPageUi, usePageUi } from "./state.ts";
 import { answerUse, readsNoMore } from "./app-use.ts";
@@ -505,17 +507,20 @@ const sheetPlace = () => {
 export async function makeSheet(title: string) {
   const at = sheetPlace();
   const files = { [SHEET_JSON]: await base64(new TextEncoder().encode(shapeText(blankShape(at.locale, at.timeZone)))) };
-  const res = await post<{ id: string }>("/api/pages/artifact", { files, title: title || "Untitled Sheet" });
-  if (res.ok) location.hash = pageHref({ id: res.data.id });
+  const res = await post<{ id: string; page?: PageRow }>("/api/pages/artifact", { files, title: title || "Untitled Sheet" });
+  if (!res.ok) return;
+  heardMade("page", res.data.page);
+  location.hash = pageHref({ id: res.data.id });
 }
 // Upload one as a new artifact of yours, and open it.
 export const uploadArtifact = (folder = false) => pickArtifact(takeIn, folder);
 async function takeIn({ files, title, notes }: { files: Record<string, string>; title: string; notes: string[] }) {
-  const res = await post<{ id: string }>("/api/pages/artifact", { files, title });
+  const res = await post<{ id: string; page?: PageRow }>("/api/pages/artifact", { files, title });
   if (!res.ok) return;
   const type = typeOfFiles(files);
   const slides = type === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
   toast([type === "sheet" ? `Imported ${title || "the Sheet"}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
+  heardMade("page", res.data.page);
   location.hash = pageHref({ id: res.data.id });
 }
 // And one dropped on Artifacts.

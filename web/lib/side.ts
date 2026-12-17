@@ -5,7 +5,7 @@
 import { loader, query } from "./api.ts";
 import { restartLive } from "./live.ts";
 import { getApp, setApp } from "./store.ts";
-import type { PageData, PageRow, SideRecord, TaskRow, Thread, Widget } from "./types.ts";
+import type { GroupRow, PageData, PageRow, SideRecord, TaskRow, Thread, Widget } from "./types.ts";
 
 const SIDE_KINDS = { agent: "agents", page: "pages", note: "notes", group: "groups", machine: "machines", workspace: "workspaces", task: "tasks", routine: "routines", connector: "connectors", question: "questions", launch: "launches", folder: "folders" };
 // What q/side sent, and the stream since: records by `type:id`, each kind's keys in order, what isn't a record, and
@@ -113,6 +113,16 @@ export function heardSide(d: SideDelta) {
     hearSettings();
   }
   build([...kinds]);
+}
+
+// A group or a page you just made, as the server answered: in the chrome now, so its screen opens on it. The stream
+// tells of it too, a little later.
+export function heardMade(kind: "group" | "page", r: GroupRow | PageRow | undefined) {
+  if (!r || side.records[`${kind}:${r.id}`]) return;
+  const k = `${kind}:${r.id}`;
+  side.records[k] = r;
+  side.order[kind] = [k, ...(side.order[kind] || []).filter((x) => x !== k)];
+  build([kind]);
 }
 
 // Forget the chrome (signed out).
