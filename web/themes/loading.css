@@ -1,0 +1,26 @@
+/* Let the top bar and any install/update banners take their space before centering a page.
+   The board, chat and Workbench already give the conversation the remaining height. */
+#root:has(> [data-view] > .loading-scene, > [data-view] > .shell-msg > .loading-scene) {
+  display: flex; flex-direction: column; min-height: 100dvh;
+}
+#root > .loading-scene { min-height: 100dvh; }
+[data-view]:has(> .loading-scene, > .shell-msg > .loading-scene) { display: grid; flex: 1; align-items: center; }
+.shell-msg:has(> .loading-scene) { width: 100%; margin-block: 0; }
+.bmodal-h:has(+ .loading-scene) { position: absolute; align-self: flex-end; border-bottom: 0; }
+.loading-scene {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 12px; color: var(--ab-a, var(--ink));
+}
+.loading-scene svg { width: min(108px, 100%); min-height: 0; }
+
+/* A single pen stroke. With motion off, keep the full line and the loading label visible. */
+@media (prefers-reduced-motion: no-preference) {
+  .loading-scene span { position: absolute; clip-path: inset(50%); }
+  /* Leave a little space past both round caps so there's no stray dot between strokes. */
+  .loading-scene path { stroke-dasharray: 100 102; animation: scribble 1.8s cubic-bezier(.32, .18, .55, .94) .1s infinite backwards; }
+}
+@keyframes scribble {
+  0% { stroke-dashoffset: 101; }
+  55%, 65% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -101; }
+}

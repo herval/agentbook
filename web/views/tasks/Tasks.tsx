@@ -206,6 +206,7 @@ export function Tasks() {
           <ConnectorsCard />
         </>
       }
+      wideRight
     >
       <TaskComposer scope={scope} />
       {board ? (

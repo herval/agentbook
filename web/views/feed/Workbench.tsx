@@ -35,6 +35,7 @@ import { StatusChip } from "../../components/Chips.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { setBar, useBar } from "../../components/bar/scope.ts";
 import { FeedMore, LaunchState } from "../../components/ThreadCard.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
@@ -673,7 +674,7 @@ function WbOpen({ id, start, grip }: { id: string; start: Launch | null; grip: R
     ) : (
       <div className="wb-mid">
         <BareHead />
-        <p className="wb-note muted">{o?.gone ? "This thread isn't on agentbook any more." : "Loading…"}</p>
+        {o?.gone ? <p className="wb-note muted">Thread not found.</p> : <Loading />}
       </div>
     );
   if (detail.talk)

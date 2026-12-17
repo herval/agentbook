@@ -32,6 +32,17 @@ function legible(color: string, background: string): string {
   return target;
 }
 
+// Selected text's background: the theme's own color, darkened (lightened in dark mode) until it shows on every surface
+// with text on it, as a browser's own selection does.
+export const SELECT_CONTRAST = 1.4;
+function selection(color: string, ink: string, surfaces: string[]): string {
+  for (let i = 0; i < 50; i++) {
+    const shade = mix(color, ink, i / 50);
+    if (surfaces.every((s) => contrast(shade, s) >= SELECT_CONTRAST)) return shade;
+  }
+  return ink;
+}
+
 export function bars(e?: Edition) {
   if (!e) return { light: "#ffffff", dark: "#1a212b" };
   const p = e.colors;
@@ -54,12 +65,13 @@ export function tokens(e: Edition, dark: boolean) {
   const tint = dark ? mix(card, primary, 0.12) : mix(card, tile, 0.17);
   const active = dark ? mix(card, primary, 0.23) : mix(card, tile, 0.25);
   const accent = legible(legible(primary, card), active);
+  const bg = dark ? p.night : p.base;
+  const well = mix(card, ink, dark ? 0.075 : 0.048);
   // A colored backing keeps the art intact on a contrasting header, particularly in dark mode.
   const backed = dark;
   const squared = font.form === "stamp" || font.form === "mono";
   return {
-    bg: dark ? p.night : p.base, card, ink,
-    well: mix(card, ink, dark ? 0.075 : 0.048), hover: mix(card, ink, dark ? 0.13 : 0.084),
+    bg, card, ink, well, hover: mix(card, ink, dark ? 0.13 : 0.084),
     "ink-2": mix(ink, card, dark ? 0.23 : 0.245), "ink-3": mix(ink, card, dark ? 0.31 : 0.328),
     "on-ink": dark ? p.ink : card,
     line: mix(card, ink, dark ? 0.15 : 0.117), "line-2": mix(card, ink, dark ? 0.24 : 0.21),
@@ -74,7 +86,7 @@ export function tokens(e: Edition, dark: boolean) {
     "ab-size": `${font.size / 16}rem`,
     "ab-corner": `${font.radius}px`, "ab-mini": `${font.small}px`, "ab-shape": squared ? `${font.small}px` : "999px",
     "ab-top": top, "ab-logo": logo, "ab-top-field": field, "ab-muted": Math.min(contrast(muted, press), contrast(muted, field), contrast(muted, top)) >= 4.5 ? muted : logo,
-    "ab-press": press, "ab-active": active, "ab-tint": tint, "ab-a": accent, "ab-cta": primary,
+    "ab-press": press, "ab-active": active, "ab-tint": tint, "ab-select": selection(dark ? active : tile, ink, [bg, card, well, tint, active]), "ab-a": accent, "ab-cta": primary,
     "ab-label": legible(dark ? p.ink : p.label, primary),
     "ab-rule": mix(card, ink, dark ? 0.4 : 0.67), "ab-badge": tile, "ab-badge-ink": legible(foreground, tile),
     "ab-tile": backed ? tile : "transparent", "ab-pad": backed ? "7%" : "0%",

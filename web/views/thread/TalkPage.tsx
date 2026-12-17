@@ -403,7 +403,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
   return (
     <div className="sess-shell">
       <main>
-        <p className="crumbs">
+        <p className="crumbs crumbs--thread">
           <a href={s.mine === false ? personHref(s.owner) : "#/"}>{owner}</a>
           <span className="sep">/</span>
           <a href="#/">Threads</a>

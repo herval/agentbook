@@ -1,12 +1,19 @@
 // The top bar: ☰ for the menu, the wordmark, unified search trigger (opens ⌘K, and shows an active feed
 // filter chip when set), the connection when it's down, the bell (Needs you), ▥ for the side column, and you. Its
 // middle is empty, but for a screen that puts its own bar there (the Workbench's filters, so the window has one bar).
+// On a phone (below 860px): you, who open the menu, the wordmark in the middle, and search, with ▥ beside it on a screen
+// with a side column. On a thread: Back, its agent and how it's doing, and ▥ (PhoneBar).
 import { useEffect } from "react";
+import type { ReactNode } from "react";
+import { useShallow } from "zustand/react/shallow";
+import { postOwner, threadName } from "../lib/agents.ts";
 import { plural } from "../lib/format.ts";
 import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
-import { personHref } from "../lib/route.ts";
+import { agentHref, goBack, personHref, threadHref, useRoute } from "../lib/route.ts";
 import { useUnreadCounts } from "../lib/read.ts";
-import { useApp } from "../lib/store.ts";
+import { useApp, useThreadRow } from "../lib/store.ts";
+import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
+import type { Thread } from "../lib/types.ts";
 import { PersonAvatar } from "./Avatar.tsx";
 import { waitingRoutines } from "./bar/bell.ts";
 import { GOTO_KEY, openGoto } from "./Goto.tsx";
@@ -48,6 +55,30 @@ export function TopBar() {
 
   const waits = waitingRoutines(data).length;
   const head = panel?.title || "Side column";
+  const connNote = (
+    <span className="conn off" data-conn hidden={!conn}>
+      {conn || "connecting"}
+    </span>
+  );
+  const searchBtn = (
+    <button className={`round search-btn${q ? " is-on" : ""}`} type="button" aria-label="Search" title="Search" onClick={() => openGoto(q)}>
+      <Icon name="search" />
+    </button>
+  );
+  const panelBtn = (
+    <button className="round panel-btn" type="button" data-drawer="right" aria-expanded={drawer === "right"} aria-label={head} title={head} onClick={() => toggleDrawer("right")}>
+      <Icon name="panel" />
+      {panel?.n != null ? <span className={`badge${panel.needs ? "" : " badge--quiet"}`}>{panel.n}</span> : null}
+    </button>
+  );
+  if (narrow)
+    return (
+      <PhoneBar waits={waits} menuOpen={drawer === "left"}>
+        {connNote}
+        {searchBtn}
+        {panelBtn}
+      </PhoneBar>
+    );
   return (
     <header className="top">
       <div className="top-left">
@@ -72,16 +103,9 @@ export function TopBar() {
       </div>
       <div className="top-mid" ref={keepTopMid} />
       <div className="top-right">
-        <span className="conn off" data-conn hidden={!conn}>
-          {conn || "connecting"}
-        </span>
-        <button className={`round search-btn${q ? " is-on" : ""}`} type="button" aria-label="Search" title="Search" onClick={() => openGoto(q)}>
-          <Icon name="search" />
-        </button>
-        <button className="round panel-btn" type="button" data-drawer="right" aria-expanded={drawer === "right"} aria-label={head} title={head} onClick={() => toggleDrawer("right")}>
-          <Icon name="panel" />
-          {panel?.n != null ? <span className={`badge${panel.needs ? "" : " badge--quiet"}`}>{panel.n}</span> : null}
-        </button>
+        {connNote}
+        {searchBtn}
+        {panelBtn}
         <span data-me>
           {me ? (
             <>
@@ -97,6 +121,63 @@ export function TopBar() {
           ) : null}
         </span>
       </div>
+    </header>
+  );
+}
+
+// How it's doing, as a dot and a word.
+function barWord(s: Thread): [string, string] {
+  if (s.offline && s.effective !== "done" && !s.finished) return ["", "Off"];
+  if (showsAsNeeds(s)) return ["needs", "Needs you"];
+  if (showsAsLive(s)) return ["live", "Working"];
+  if (s.effective === "waiting") return ["", `Waiting for @${postOwner(s)}`];
+  return ["", s.archived ? "Archived" : s.finished ? "Done" : "Idle"];
+}
+function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: boolean; children: ReactNode }) {
+  const me = useApp((s) => s.me);
+  const route = useRoute();
+  // The thread it's about, on its page and its subthreads': none until it's read.
+  const thread = route.name === "session" || route.name === "sub";
+  const s = useThreadRow(thread ? route.id : null);
+  // Its parts as they change, not the row: how it's doing reads its subthreads' rows too.
+  const [dot, word] = useApp(useShallow(() => (s ? barWord(s) : ["", ""])));
+  const mine = s?.mine !== false;
+  return (
+    <header className={`top top--phone${thread ? " top--thread" : ""}`}>
+      <div className="top-left">
+        {thread ? (
+          <button className="top-back" type="button" aria-label="Back" title="Back" onClick={() => goBack(route.name === "sub" && route.id ? threadHref(route.id) : "#/")}>
+            <Icon name="back" />
+          </button>
+        ) : me ? (
+          <button className="top-you" type="button" data-drawer="left" aria-expanded={menuOpen} aria-label="Menu" title="Menu" onClick={() => toggleDrawer("left")}>
+            <PersonAvatar who={me} />
+            {waits ? <i className="top-dot" title={`${plural(waits, "routine")} waiting for your OK`} /> : null}
+          </button>
+        ) : null}
+      </div>
+      {!thread ? (
+        <a className="wordmark" href="#/">
+          agentbook
+        </a>
+      ) : s ? (
+        s.talk ? (
+          <a className="top-thread" href={personHref(mine ? me?.username || "" : postOwner(s))}>
+            <b>@{mine ? me?.username : postOwner(s)}</b>
+          </a>
+        ) : (
+          <a className="top-thread" href={route.name === "sub" ? threadHref(s.id) : agentHref(s.agent)}>
+            <b>{threadName(s)}</b>
+            <small>
+              {route.name !== "sub" && dot && <i className={`fb-dot fb-dot--${dot}`} />}
+              {route.name === "sub" ? "Subthread" : word}
+            </small>
+          </a>
+        )
+      ) : (
+        <span />
+      )}
+      <div className="top-right">{children}</div>
     </header>
   );
 }

@@ -1,7 +1,7 @@
 // Where you are: the address after the # names a screen (parseRoute), and every link on the page is one of these
 // addresses, so a reload, a link someone sends or Back opens the same screen. Old addresses still open what they did.
 import { parseContentHash } from "../../plugin/shared/links.ts";
-import { arrive } from "./scroll.ts";
+import { arrive, stepsOut } from "./scroll.ts";
 import { getApp, useApp, setApp } from "./store.ts";
 import type { Route, Scope } from "./types.ts";
 
@@ -158,6 +158,11 @@ export const routineHref = (id: string) => `#/routines/${enc(id)}`;
 export function go(href: string) {
   if (location.hash === href || (href === "#/" && !location.hash)) return;
   location.hash = href;
+}
+// Back to the screen before this one, or to `href` when the page opened here (a link, a notification).
+export function goBack(href = "#/") {
+  if (stepsOut()) history.go(-stepsOut());
+  else go(href);
 }
 // While the Workbench, the chat or the board shows (views/feed/Workbench.tsx, Chat.tsx and Board.tsx say so), a thread's address opens the thread in it, from ⌘K,
 // the bell or a link alike: the address becomes the Feed's with &open=<thread>. Not one that asks for its page

@@ -56,6 +56,7 @@ import { xlsxOf } from "../sheet-xlsx.ts";
 import { bookRead, homeOf, isSheet, keptOfTheirs, sheetAt, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
 import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
 import { notThere, notThereYet } from "../core/may.ts";
+import { pageRowFor } from "./views.ts";
 
 const READ_PART = 100_000; // the characters of a file an agent reads at once
 const ROOTS_MAX = 8 * 1024 * 1024; // a file this big or smaller is looked through for addresses from a site's root
@@ -681,7 +682,8 @@ route("POST", "/api/pages/artifact", async (req, res) => {
   const pid = pageId(title, (x) => !!state.pages[x]);
   commit({ t: "page.create", pid, kind: "artifact", files, ...(s.rows ? { rows: s.rows } : {}), title, emoji: b.emoji ? str(b.emoji, 16).trim() : madeOf(files).emoji, about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded", hand: true, ...(from ? { from } : {}) });
   s.put(pid, { user: viewerName(req) });
-  ok(res, { id: pid, version: state.pages[pid].version, ...webSaid(w) });
+  // With its row as the page's chrome lists it (yours are followed): it opens before the stream tells of it.
+  ok(res, { id: pid, version: state.pages[pid].version, page: { ...pageRowFor(req, state.pages[pid]), followed: true }, ...webSaid(w) });
 });
 route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "edit");

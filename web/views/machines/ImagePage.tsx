@@ -10,6 +10,7 @@ import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { ImagesView } from "../../lib/types.ts";
 import type { ImageDef } from "../../../plugin/shared/types.ts";
+import { Loading } from "../../components/Loading.tsx";
 import { ImageBuilds, ImageCatalog, ImageDelete, ImageHead, ImageMachines, ImageRepos, ImageSettings, ImageSteps } from "../../components/machines/Image.tsx";
 
 export function ImagePage() {
@@ -54,9 +55,9 @@ export function ImagePage() {
   };
 
   const failed = L.error && !d ? L.error : null;
+  if (!d && !failed) return <Loading />;
   let body;
-  if (!d && !failed) body = <p className="muted">Loading…</p>;
-  else if (failed || !img)
+  if (failed || !img)
     body = (
       <section className="card box">
         <p className="auth-err">{failed || "No such image of yours."}</p>

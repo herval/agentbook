@@ -393,8 +393,7 @@ export function viewForReq(req: Viewer): View {
   // Pages: every page they may see.
   const agents = agentsById();
   v.pages = Object.values(state.pages)
-    .filter((p) => pageSeen(req, p.id))
-    .map((p) => named(pageFor(pageSummaryOf(p), agents, pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)), true)))
+    .map((p) => pageRowFor(req, p, agents))
     .filter(Boolean)
     .sort((a, b) => b.updated.localeCompare(a.updated));
   // A dashboard's card and tile draw its own view's last answers, small, without asking its sources (dashboards.ts).
@@ -510,6 +509,10 @@ export function viewForReq(req: Viewer): View {
   return v;
 }
 const pageSummaryOf = (p: Page) => ({ ...p, agents: undefined as Page["agents"], comments: undefined as Page["comments"], talk: pageTalk(p), versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: routinesOfPage(routineState(), p.id, routines?.running) });
+// A page's row as a request's person sees it, or null when they may not. (Whether it's on their feed, and a dashboard's
+// card, the view adds.)
+export const pageRowFor = (req: Viewer, p: Page, agents = agentsById()) =>
+  pageSeen(req, p.id) ? named(pageFor(pageSummaryOf(p), agents, pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)), true)) : null;
 
 // Your tasks, and the ones shared with you: the open ones, and the ones done in the last two
 // weeks. A task sent to an agent on another machine learns its session here, from the view of every machine that only

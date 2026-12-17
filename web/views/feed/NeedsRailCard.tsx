@@ -69,11 +69,13 @@ function InviteRow({ x }: { x: BellLine }) {
   );
 }
 
-export function NeedsRailCard() {
+// `all`: every one, in a phone's sheet (NeedsSheet.tsx), which scrolls; the column beside the feed has the first few.
+export function NeedsRailCard({ all = false }: { all?: boolean }) {
   const { questions, asking, failed, invites, needs } = useBellLists();
   const rows = useApp((s) => s.rows);
   if (!needs) return null;
   const qPostIds = new Set(questions.map((q) => q.post));
+  const first = <T,>(xs: T[], n: number) => (all ? xs : xs.slice(0, n));
   const askOnly = asking.filter((s) => !qPostIds.has(s.id) && !rows[s.id]?.archived);
   return (
     <section className="card rail-card" aria-label="Needs you">
@@ -86,16 +88,16 @@ export function NeedsRailCard() {
         </button>
       </div>
       <div className="rail-need-list">
-        {questions.slice(0, 5).map((q) => (
+        {first(questions, 5).map((q) => (
           <QuestionRow key={q.id} q={q} />
         ))}
-        {askOnly.slice(0, 4).map((s) => (
+        {first(askOnly, 4).map((s) => (
           <AskingRow key={s.id} s={s} />
         ))}
-        {failed.slice(0, 3).map((f) => (
+        {first(failed, 3).map((f) => (
           <FailingRow key={f.key} f={f} />
         ))}
-        {invites.slice(0, 4).map((x) => (
+        {first(invites, 4).map((x) => (
           <InviteRow key={`${x.kind}:${x.id}:${x.at}`} x={x} />
         ))}
       </div>

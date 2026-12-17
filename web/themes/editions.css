@@ -11,7 +11,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
   --ab-head-sm: calc(var(--ab-size) - .147rem);
 }
 :root[data-edition] body { font-family: var(--font); color: var(--ink); background: var(--bg); }
-:root[data-edition] ::selection { background: var(--ab-active); color: var(--ink); }
+:root[data-edition] ::selection { background: var(--ab-select); color: var(--ink); }
 :root[data-edition] .top { background: var(--ab-top); box-shadow: 0 1px 0 color-mix(in srgb, var(--ab-logo) 15%, transparent); }
 :root[data-edition] .wordmark {
   display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--ab-lock-gap); position: relative;
@@ -38,15 +38,18 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .top .top-mid > .list-head :is(.lh-h, .fb-title .fb-opt, button:not([role="menuitem"]), .lh-count) { color: var(--ab-logo); }
 :root[data-edition] .top .top-mid > .list-head :is(.fb-menu, .menu, .seg) button { color: var(--ink); }
 :root[data-edition] .top .top-mid > .list-head .seg .is-on { color: var(--on-ink); }
-:root[data-edition] .top .me .you { --hue: var(--ab-top); --tint: var(--ab-logo); }
+:root[data-edition] .top :is(.me, .top-you) .you { --hue: var(--ab-top); --tint: var(--ab-logo); }
 :root[data-edition] .top .me-badge, :root[data-edition] .round .badge { box-shadow: 0 0 0 2px var(--ab-top); }
 :root[data-edition] .you { --hue: var(--ab-a); --tint: var(--ab-active); }
+:root[data-edition] .pm-me .you { --hue: var(--bg); --tint: var(--ink); }
+:root[data-edition] .top-dot { box-shadow: 0 0 0 2px var(--ab-top); }
+:root[data-edition] .top :is(.top-you, .top-back, .top-thread) { color: var(--ab-logo); }
 :root[data-edition] :is(.card, .pin-cover) { border-radius: var(--ab-corner); }
 :root[data-edition] :is(.btn, .nav a, .nav-head, .post-acts button, .post-acts a, .live, .search, .seg, .chip, .pill, .token, .fb-row, .opt, .composer-chip) { border-radius: var(--ab-mini); }
 :root[data-edition] :is(.card, .compose, .box) :is(.btn--dark, .pill.is-on), :root[data-edition] .compose-fab { background-color: var(--ab-cta); color: var(--ab-label); }
 :root[data-edition] :is(.btn--dark, .pill.is-on, .compose-fab):enabled:hover { filter: brightness(.94); }
-:root[data-edition] :is(.btn--dark, .compose-fab, .pill) { border-radius: var(--ab-shape); }
-:root[data-edition] .compose-fab { box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 17%, transparent), 0 0 0 2px var(--card); }
+:root[data-edition] :is(.btn--dark, .compose-fab, .needs-pill, .pill) { border-radius: var(--ab-shape); }
+:root[data-edition] :is(.compose-fab, .needs-pill) { box-shadow: 0 3px 10px color-mix(in srgb, var(--ink) 17%, transparent), 0 0 0 2px var(--card); }
 :root[data-edition] .nav .is-on { background: var(--ab-active); color: var(--ab-a); box-shadow: none; }
 :root[data-edition] .post:not(.post--ask) .post-meta .chip:not([class*="chip--"]) { background: var(--ab-tint); color: var(--ink-2); }
 :root[data-edition] .post--read { opacity: 1; background: var(--card); }
@@ -88,13 +91,14 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-form=stamp] .post-title { padding-top: 10px; border-top: 3px double var(--line-2); }
 :root[data-form=mono] :is(.card:not(.post--ask), .nav a.is-on) { box-shadow: 0 0 0 1px var(--ab-rule); }
 :root[data-form=mono] .top { box-shadow: 0 1px 0 var(--ab-logo); }
-:root[data-form=mono] ::selection { background: light-dark(var(--ink), var(--ab-active)); color: light-dark(var(--card), var(--ink)); }
+:root[data-form=mono] ::selection { background: light-dark(var(--ink), var(--ab-select)); color: light-dark(var(--card), var(--ink)); }
 :root[data-form=mono] .nav a.is-on { background: var(--ink); color: var(--card); }
 :root[data-form=mono] .nav a.is-on > .ico { color: inherit; }
 :root[data-form=mono] .post-title { letter-spacing: -.04em; }
 :root[data-form=round] .card:not(.post--ask) { box-shadow: 0 1px 4px rgb(22 24 38 / 5%), 0 0 0 1px var(--line); }
 :root[data-form=round] :is(.nav a, .nav-head, .post-meta .chip, .search) { border-radius: 20px; }
-:root[data-form=round] .compose-fab { background: var(--ab-badge); color: var(--ab-badge-ink); box-shadow: 0 0 0 1.5px var(--ink), 0 2px 0 1.5px var(--ink); }
+:root[data-form=round] .compose-fab { background: var(--ab-badge); color: var(--ab-badge-ink); }
+:root[data-form=round] :is(.compose-fab, .needs-pill) { box-shadow: 0 0 0 1.5px var(--ink), 0 2px 0 1.5px var(--ink); }
 :root[data-form=round] .post-who > b { font-weight: 800; }
 
 /* White board columns and completed cards need visible edges on Cutout's white page.

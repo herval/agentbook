@@ -61,4 +61,6 @@ The page works in Safari as it is. The app (the `agentbook-ios` repo) adds what 
 
 **Notifications.** What an agent asks, a thread that stopped on you, and the bell's news. Answer from the notification while the 12 hours last; after that its buttons open the app. Seen to anywhere, one goes off the phone. While you're at a browser, a notification waits 30 seconds, and doesn't come if you answered there. They're sealed between your hub and your phone: agentbook-relay and Apple pass them on and can't read them. They come from the hub you paired with, so not while that one is off.
 
+**The icon** is your theme's, and follows when you pick another, here or on the computer (the next time the app is open). iOS puts up an alert of its own each time.
+
 **Remove** (Settings → Phones) signs the phone out at once, and takes its key off your machines.

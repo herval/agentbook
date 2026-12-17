@@ -15,6 +15,7 @@ import type { ContactsList, Passkeys, Person, PersonView, Sees, TheirThings as T
 import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
+import { Loading } from "../../components/Loading.tsx";
 import { LevelChip, levelOf } from "../../components/Visibility.tsx";
 import { PersonNow } from "../../components/agents/AgentNow.tsx";
 import { AgentGroups } from "../../components/agents/AgentList.tsx";
@@ -136,9 +137,7 @@ export function PersonPage() {
         </a>
       </div>
     ) : (
-      <div className="shell-msg">
-        <p className="muted">Loading…</p>
-      </div>
+      <Loading />
     );
 
   const tab = me ? (["pages", "sees"].includes(route.tab) ? "threads" : route.tab) : route.tab === "sees" && person.data && !contact ? "threads" : ["settings", "contacts", "workspaces", "routines", "machines"].includes(route.tab) ? "threads" : route.tab;

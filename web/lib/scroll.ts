@@ -8,15 +8,21 @@
 
 const KEY = "agentbook.places";
 const STATE = "abPlace";
+// How many steps Back leave this screen, for a thread's Back button on a phone: past its own tabs and filters, to the
+// screen before it. 0: there's none, the page opened here.
+const STEPS = "abSteps";
 // A place being put back waits this long for its screen to grow tall enough, unless you scroll first.
 const WAIT = 3000;
 const KEEP = 100;
 
 let places: Record<string, number> = {};
 let here = "";
+let steps = 0;
 let want: { y: number; until: number } | null = null;
 
 const newKey = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const stepsOf = (state: unknown): number => (state && typeof state === "object" && Number((state as Record<string, unknown>)[STEPS])) || 0;
+export const stepsOut = () => steps;
 const keyOf = (state: unknown): string => (state && typeof state === "object" && typeof (state as Record<string, unknown>)[STATE] === "string" ? (state as Record<string, string>)[STATE] : "");
 
 function save() {
@@ -41,6 +47,7 @@ export function initScroll() {
     places = JSON.parse(sessionStorage.getItem(KEY) || "{}") || {};
   } catch {}
   here = keyOf(history.state);
+  steps = stepsOf(history.state);
   if (here && places[here] != null) {
     want = { y: places[here], until: performance.now() + WAIT };
     requestAnimationFrame(reach);
@@ -66,10 +73,13 @@ export function arrive(sameScreen: boolean) {
   if (here && !want) places[here] = Math.round(scrollY);
   // Back or Forward: where it was. A new entry, or one whose place is gone: a new screen starts at its top.
   const y = k && places[k] != null ? places[k] : sameScreen ? null : 0;
-  if (k) here = k;
-  else {
+  if (k) {
+    here = k;
+    steps = stepsOf(history.state);
+  } else {
     here = newKey();
-    history.replaceState({ ...(history.state || {}), [STATE]: here }, "");
+    steps = !sameScreen ? 1 : steps && steps + 1;
+    history.replaceState({ ...(history.state || {}), [STATE]: here, [STEPS]: steps }, "");
     const keys = Object.keys(places);
     for (const old of keys.slice(0, Math.max(0, keys.length - KEEP))) delete places[old];
   }

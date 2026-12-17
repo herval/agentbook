@@ -6,6 +6,8 @@ html,body{height:100%;margin:0}
 body{overflow:hidden;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
 button,input,textarea{font:inherit;color:inherit}
 [hidden]{display:none!important}
+/* The line for an agentbook that has no grid (plugin/shared/sheet.ts): not for this one, whose grid is on the way. */
+#sheet-old{display:none}
 a{color:var(--blue);text-decoration:none}
 a:hover{text-decoration:underline}
 #app{display:flex;flex-direction:column;height:100%}
