@@ -7,6 +7,7 @@ import { usePref } from "../../lib/hooks.ts";
 import { artifactsHref } from "../../lib/artifacts.ts";
 import { useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
+import { Loading } from "../../components/Loading.tsx";
 import { BarDock, barLinks, flashWidgets, PageBar, useBarShown } from "../../components/pages/bar.tsx";
 import { PageHead } from "../../components/pages/head.tsx";
 import { pageById } from "../../components/pages/pages.ts";
@@ -60,7 +61,7 @@ export function PageView() {
   if (!p)
     return (
       <div className="shell-msg">
-        <p>{data?.pages ? "Nothing here, or it isn't yours to see." : "Loading…"}</p>
+        {data?.pages ? <p>Page not found or not shared with you.</p> : <Loading />}
         <a className="btn" href={artifactsHref()}>
           Every artifact
         </a>

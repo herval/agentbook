@@ -1337,7 +1337,7 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
     const look = () => {
       const mid = document.querySelector('.wb > .wb-mid');
       const first = document.querySelector('.wb-chat .cmt');
-      window.__wbFrames.push({ note: document.querySelector('.wb-mid .wb-note')?.textContent || '', card: !!document.querySelector('.wb-mid .card.post'), w: mid ? Math.round(mid.getBoundingClientRect().width) : 0, top: first ? Math.round(first.getBoundingClientRect().top) : -1, title: document.querySelector('.wb-mid .wb-title')?.textContent || '', who: !!document.querySelector('.wb-head .wb-who'), hash: location.hash });
+      window.__wbFrames.push({ note: mid?.querySelector('.wb-note, .loading-scene')?.textContent || '', card: !!document.querySelector('.wb-mid .card.post'), w: mid ? Math.round(mid.getBoundingClientRect().width) : 0, top: first ? Math.round(first.getBoundingClientRect().top) : -1, title: document.querySelector('.wb-mid .wb-title')?.textContent || '', who: !!document.querySelector('.wb-head .wb-who'), hash: location.hash });
       if (window.__wbFrames.length < 2000) requestAnimationFrame(look);
     };
     look();

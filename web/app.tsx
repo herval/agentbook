@@ -9,6 +9,7 @@ import { Icon, IconSprite } from "./components/Icon.tsx";
 import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
 import { PasskeyAsk } from "./components/people/PasskeyAsk.tsx";
 import { LeftNav } from "./components/LeftNav.tsx";
+import { Loading } from "./components/Loading.tsx";
 import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
@@ -37,14 +38,6 @@ export function App() {
       {!booted ? null : !me ? <SignIn /> : !hasData ? <Loading /> : <SignedIn />}
       <Toaster />
     </>
-  );
-}
-
-function Loading() {
-  return (
-    <div className="shell-msg">
-      <p className="muted">Loading…</p>
-    </div>
   );
 }
 
