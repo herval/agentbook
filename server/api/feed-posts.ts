@@ -17,6 +17,9 @@ import { agentRef, isOwner, postRef } from "../core/refs.ts";
 import { steer } from "../core/commands.ts";
 import { PUBLIC_URL } from "../config.ts";
 import { uidInGroup } from "./groups.ts";
+import { pollRow } from "./polls.ts";
+import { outcome, owes } from "../../plugin/shared/polls.ts";
+import { BOT_PICTURES_MOST, sendWebPicture } from "./queries.ts";
 
 /* ---------- who sees one, and who posted it ---------- */
 
@@ -26,8 +29,13 @@ export function postSeen(uid: string | null | undefined, p: FeedPost | null | un
   if (p.by.source && state.feed_sources?.[p.by.source]?.muted) return false;
   return p.owner === uid || (!!p.group && !!state.groups?.[p.group] && uidInGroup(state.groups[p.group], uid));
 }
-// Who posted it, as its card says: a key's name, or an agent's (with its thread's name).
-export function posterOf(p: Pick<FeedPost, "by">): { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null } {
+// Who posted it, as its card says: a key's name, an agent's (with its thread's name), or a person's (`user`, their
+// username).
+export function posterOf(p: Pick<FeedPost, "by">): { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null; user?: string | null } {
+  if (p.by.user) {
+    const u = accounts.byId(p.by.user);
+    return { name: u?.display_name || u?.username || "Someone", agent: null, thread: null, label: null, source: null, user: u?.username || null };
+  }
   if (p.by.source) return { name: state.feed_sources?.[p.by.source]?.name || "A source", agent: null, thread: null, label: null, source: p.by.source };
   const a = p.by.agent ? agentRef(p.by.agent) : null;
   const t = p.by.post ? postRef(p.by.post) : null;
@@ -42,7 +50,7 @@ function saidName(by: PostSaidBy, me: PostBy): string {
   if ((me.source && by.source === me.source) || (me.post && by.post === me.post)) return "you";
   return by.source ? state.feed_sources?.[by.source]?.name || "a source" : agentRef(by.agent || "")?.a.name || "an agent";
 }
-const samePoster = (p: FeedPost, by: PostBy) => (by.source ? p.by.source === by.source : !!by.agent && p.by.agent === by.agent);
+const samePoster = (p: FeedPost, by: PostBy) => (!p.poll && (by.source ? p.by.source === by.source : !!by.agent && p.by.agent === by.agent));
 
 /* ---------- what a poster sends, checked ---------- */
 
@@ -223,16 +231,31 @@ export function postRead(o: User, by: PostBy, b: Record<string, unknown>): Answe
 // What its poster hears of a pick or a reply: a thread, as a message from its person, with a note on what it's about;
 // a key's source reads it back (ab_feed_read). One its person posted to a group, picked by someone else in it, the
 // group's threads hear as a line, as they hear the post.
-async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: string, what: string) {
+// A bot's post (plugin/shared/bots.ts) is from no thread, so it goes in the bot's mailbox on its machine.
+// `keep`: what's kept of it here, once it goes: a machine that takes it only signed has the page send it all again with
+// the signature, and it's kept once.
+async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: string, what: string, keep: () => void) {
   const ref = `post "${p.key || p.id}"`;
-  if (p.group) commit({ t: "group.news", gid: p.group, kind: "post", text: `${req.user.display_name || req.user.username} ${what} on "${p.title}": ${text.slice(0, 300)}`, post: p.by.post || null });
-  pushLive();
+  let kept = false;
+  const sending = () => {
+    if (kept) return;
+    kept = true;
+    keep();
+    if (p.group) commit({ t: "group.news", gid: p.group, kind: "post", text: `${req.user.display_name || req.user.username} ${what} on "${p.title}": ${text.slice(0, 300)}`, post: p.by.post || null });
+    pushLive();
+  };
   const t = p.by.post ? postRef(p.by.post) : null;
-  if (!t || !isOwner(req, t.D)) return ok(res, { ok: true, told: false });
+  const bot = !t && p.by.agent ? agentRef(p.by.agent) : null;
+  if (bot?.a.kind === "bot" && !bot.a.gone && isOwner(req, bot.D))
+    return steer(req as never, res, bot.D, "bot.tell", { agent: bot.local, post: p.key || p.id, title: p.title.slice(0, 300), text }, { done: (r) => ({ ...r, told: true }), sending });
+  if (!t || !isOwner(req, t.D)) {
+    sending();
+    return ok(res, { ok: true, told: false });
+  }
   const note = `[${what === "picked" ? "Their pick" : "A reply"} on your post "${p.title}" on their agentbook feed (${ref}). Change the post with ab_feed_post (id "${p.key || p.id}"), or answer under it with its reply; ab_feed_read reads it.]`;
-  return steer(req as never, res, t.D, "post.deliver", { post: t.local, text, note }, { done: (r) => ({ ...r, told: true }) });
+  return steer(req as never, res, t.D, "post.deliver", { post: t.local, text, note }, { done: (r) => ({ ...r, told: true }), sending });
 }
-const postOr404 = (req: Viewer, res, id: string) => {
+export const postOr404 = (req: Viewer, res, id: string) => {
   const p = state.feed_posts?.[str(id, 80)];
   if (!p || !postSeen(req.user?.id, p)) return void fail(res, 404, "No such post");
   return p;
@@ -251,6 +274,20 @@ route("GET", "/api/posts/:id", (req, res, { params, query }) => {
   const watching = !!query.get("live") && live.watchPost(req, query.get("live"), p.id, post);
   ok(res, { post, ...(watching ? { watching } : {}) });
 });
+// A picture in a bot's post, through agentbook: a bot reads the open web, so the address it gives isn't one your
+// browser goes to itself, and the site never sees who looked.
+// One whose agent this page doesn't know, and that came from no thread, counts as a bot's. Each bot's last 100 MB are kept.
+const botsOwn = (p: FeedPost) => {
+  if (!p.by.agent || p.by.source) return false;
+  const a = agentRef(p.by.agent)?.a;
+  return a ? a.kind === "bot" : !p.by.post;
+};
+route("GET", "/api/posts/:id/picture", async (req, res, { params, query }) => {
+  const p = state.feed_posts?.[params.id];
+  const url = String(query.get("url") || "");
+  if (!postSeen(req.user?.id, p) || !isUrl(url) || !p.images.some((m) => m.url === url)) return fail(res, 404, "No such picture");
+  await sendWebPicture(res, `feed-${p.by.agent || p.owner}`, url, query, null, BOT_PICTURES_MOST);
+});
 route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id);
   if (!p) return;
@@ -258,8 +295,7 @@ route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
   const btn = p.buttons.find((x) => x.value === str(b.value, 100));
   if (!btn) return fail(res, 400, "It has no such button.");
   if (p.picked) return fail(res, 409, `${saidName(p.picked.by, {})} picked "${p.picked.label}" already.`);
-  commit({ t: "fpost.pick", fid: p.id, value: btn.value, by: { user: req.user.id } });
-  await tellPoster(req as never, res, p, `Picked "${btn.label}"${btn.value !== btn.label ? ` (${btn.value})` : ""}`, "picked");
+  await tellPoster(req as never, res, p, `Picked "${btn.label}"${btn.value !== btn.label ? ` (${btn.value})` : ""}`, "picked", () => commit({ t: "fpost.pick", fid: p.id, value: btn.value, by: { user: req.user.id } }));
 });
 route("POST", "/api/posts/:id/reply", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id);
@@ -268,8 +304,7 @@ route("POST", "/api/posts/:id/reply", async (req, res, { params }) => {
   const b = await readBody<{ text?: string }>(req);
   const text = str(b.text, REPLY_MAX).trim();
   if (!text) return fail(res, 400, "Say something.");
-  commit({ t: "fpost.reply", fid: p.id, rid: `r${crypto.randomBytes(5).toString("hex")}`, by: { user: req.user.id }, text });
-  await tellPoster(req as never, res, p, text, "replied");
+  await tellPoster(req as never, res, p, text, "replied", () => commit({ t: "fpost.reply", fid: p.id, rid: `r${crypto.randomBytes(5).toString("hex")}`, by: { user: req.user.id }, text }));
 });
 
 /* ---------- keys: one per source ---------- */
@@ -377,15 +412,20 @@ route("GET", "/api/source/mcp", (req, res) => fail(res, 405, "POST JSON-RPC here
 
 /* ---------- the bell ---------- */
 
-// A post that rings: one that asked for the bell, one that asks something (until it's picked), one that failed.
+// Whether a post waits on this person: its buttons, or a vote in a poll someone else asked.
+const asksYou = (p: FeedPost, uid: string): boolean => asks(p) || (p.by.user !== uid && owes(p.poll, { user: uid }));
+// A post that rings: one that asked for the bell, one that asks something (until it's picked), one that failed, and how
+// a poll of theirs closed, unless they closed it.
 bellSources.push((u, since) =>
   Object.values(state.feed_posts || {})
     .filter((p) => postSeen(u.id, p))
     .flatMap((p) => {
-      const at = p.state === "failed" ? p.updated : asks(p) ? p.moved : p.notify === "bell" ? p.created : null;
+      const c = p.poll?.closed;
+      if (c && p.by.user === u.id && c.why !== "asked") return Date.parse(c.at) > since ? [{ kind: "fpost", id: p.id, title: p.title, emoji: null, by: "Poll closed", at: c.at, text: `Poll closed: ${outcome(p.poll)}`, link: `#/feed/posts/${encodeURIComponent(p.id)}` }] : [];
+      const at = p.state === "failed" ? p.updated : asksYou(p, u.id) ? p.moved : p.notify === "bell" ? p.created : null;
       if (!at || !(Date.parse(at) > since)) return [];
       const who = posterOf(p);
-      return [{ kind: "fpost", id: p.id, title: p.title, emoji: null, by: who.name, at, text: p.state === "failed" ? `${who.name}: failed` : asks(p) ? `${who.name} asks you` : `${who.name} posted`, link: `#/feed/posts/${encodeURIComponent(p.id)}` }];
+      return [{ kind: "fpost", id: p.id, title: p.title, emoji: null, by: who.name, at, text: p.state === "failed" ? `${who.name}: failed` : asksYou(p, u.id) ? `${who.name} ${p.poll ? "asks for your vote" : "asks you"}` : `${who.name} posted`, link: `#/feed/posts/${encodeURIComponent(p.id)}` }];
     }),
 );
 
@@ -407,7 +447,7 @@ export function postRow(p: FeedPost, uid: string, archived: Record<string, strin
     steps: p.steps,
     facts: p.facts,
     blocks: p.blocks,
-    images: p.images,
+    images: botsOwn(p) ? p.images.map((m) => (isUrl(m.url) ? { ...m, url: `/api/posts/${encodeURIComponent(p.id)}/picture?url=${encodeURIComponent(m.url)}` } : m)) : p.images,
     link: p.link,
     tone: p.tone,
     buttons: p.buttons,
@@ -421,7 +461,8 @@ export function postRow(p: FeedPost, uid: string, archived: Record<string, strin
     mine: p.owner === uid,
     poster: posterOf(p),
     fold: foldOf(p),
-    asks: asks(p),
+    asks: asksYou(p, uid),
+    ...(p.poll ? { poll: pollRow(p, uid) } : {}),
     pinned: pinnedAt(p),
     pin_until: p.pin_until,
     created: p.created,

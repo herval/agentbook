@@ -25,6 +25,7 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 - [DeepSeek Harness](agents/deepseek.md)
 - [Antigravity](agents/antigravity.md)
 - [Grok](agents/grok.md)
+- [Bots](agents/bots.md): Grok Bot, Muse, and others that call agentbook.
 - [In the cloud](agents/cloud.md): Claude Agent, Devin, Codex Cloud and Claude Code cloud sessions.
 
 ## Running it

@@ -151,8 +151,8 @@ try {
     { id: "d3", name: "tower-2-oscar", created: at, online: true, sent: { orchard: { behind: 3, all_at: null } } },
   ];
   let hubs: Json = { signed: null, here: "hub", can: true, machines: [{ id: "m1", name: "orchard", hub: true, page: true }, { id: "m2", name: "tower-sandbox", hub: true, page: true }, { id: "m3", name: "tower-2-oscar", hub: false, page: false }] };
-  const door = { ...(real.door || {}), machine: "tower-sandbox", state: "up" };
-  fakes.set("GET /api/people/oscar", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, hubs, door } }));
+  const connection = { ...(real.connection || {}), machine: "tower-sandbox", state: "up" };
+  fakes.set("GET /api/people/oscar", () => ({ json: { ...real, status: undefined, cookie: undefined, devices, hubs, connection } }));
   const signed: Json[] = [];
   fakes.set("POST /api/mesh/hubs", (body) => {
     const b = JSON.parse(body || "{}");
@@ -172,7 +172,7 @@ try {
   check(/No hub picked yet/.test(String(await tab.js(NOTE))), `the tab says no hub is picked yet (${await tab.js(NOTE)})`);
   check(/3 changes from tower-2-oscar aren't here yet/.test(String(await tab.js(cardText("orchard")))), "a hub's card says how many changes of another machine it lacks");
   const sandbox = String(await tab.js(cardText("tower-sandbox")));
-  check(/contacts reach you here/.test(sandbox) && /runs its own page/.test(sandbox) && !/door|Its own server/.test(sandbox), `its facts say what they mean (${sandbox.slice(0, 160)})`);
+  check(/contacts reach you here/.test(sandbox) && /runs its own page/.test(sandbox) && !/connection|Its own server/.test(sandbox), `its facts say what they mean (${sandbox.slice(0, 160)})`);
   await tab.shot("hubs-unset");
 
   // ---------- Hub on orchard: one press asks this page to sign [it] ----------

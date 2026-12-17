@@ -7,7 +7,8 @@
 // page. quail's side thread ibis and egret's guest piper are threads of their own: their cards start open, with their
 // messages (what you sent on the side, what you wrote to the guest, its replies), none of them among the thread's
 // own, and a box that writes to them (ibis's the reply box its own page has); the one with the latest message is
-// last. One whose parent has said more since starts as a line, but doesn't fold while you're on the page. Open in a
+// last. One whose parent has said more since starts as a line, but doesn't fold while you're on the page. Archived, it
+// folds and stays where it was archived, with what's said after below it, until it's brought back. Open in a
 // page's threads column, a thread has the same cards there, under it, closed.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
@@ -334,6 +335,30 @@ await api("/api/procs/demo-egret/messages", { from: "agent", text: "One query pe
 check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('One query per order'))`), "egret says what came of it");
 check((await rows()).endsWith(`| w:ea1 | One query per order | ${PIPER}`), `under its card (${await rows()})`);
 if (process.env.SHOT_DONE) fs.writeFileSync(process.env.SHOT_DONE, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: await js(`(() => { const r = document.querySelector('#convo').getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: r.width + 20, height: r.height + 20, scale: 2 }; })()`) })).result.data, "base64"));
+
+/* ---------- one you archive while you're on its parent ---------- */
+
+// quail's side thread ibis, archived: its card folds where it is, and what quail says after goes below it. Brought back,
+// it's under the conversation again. The same in a page's threads column.
+const flag = (id: string, archived: boolean) => js<boolean>(`fetch('/api/sessions/${id}/flag', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ archived: ${archived} }) }).then((r) => r.ok)`);
+check(await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-card="${IBIS}"]')`), "quail's page, with ibis in it");
+check((await rows()).endsWith(`| ${IBIS}`) && (await open(IBIS)), `ibis's card is under it, open (${await rows()})`);
+check(await flag(IBIS, true), "ibis is archived");
+check(await until(`document.querySelector('[data-sub-card="${IBIS}"] [data-sub-toggle]')?.getAttribute('aria-expanded') === 'false'`), "its card folds");
+const stateOfIbis = () => text(`#convo [data-sub-card="${IBIS}"] .sr-m`);
+check((await stateOfIbis()).startsWith("Archived ·") && (await text(`[data-subs-card] [data-sub="${IBIS}"] .sr-m`)).startsWith("Archived ·"), `and says Archived, as its row in the side column does (${await stateOfIbis()})`);
+await sleep(1100);
+await api("/api/procs/demo-quail/messages", { from: "agent", text: "DOMPurify is in now." });
+check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) => m.innerText.includes('DOMPurify is in now'))`), "quail says something after");
+const under = `| ${IBIS} | DOMPurify is in now`;
+check((await rows()).includes(under) && !(await rows()).endsWith(IBIS), `under ibis's card, which stays where it was archived (${await rows()})`);
+if (process.env.SHOT_ARCHIVED) fs.writeFileSync(process.env.SHOT_ARCHIVED, Buffer.from((await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: await js(`(() => { const r = document.querySelector('#convo').getBoundingClientRect(); return { x: r.left - 10, y: r.top + scrollY - 10, width: r.width + 20, height: r.height + 20, scale: 2 }; })()`) })).result.data, "base64"));
+check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-card="${IBIS}"]')`)) && (await rows()).includes(under) && !(await open(IBIS)), "opened again too, as a line");
+check(await load(`/pages/reliability-platform/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-card="${IBIS}"]')`), "in a page's threads column, quail has ibis's card");
+check(await js(`(() => { const card = document.querySelector('${BAR} [data-sub-card="${IBIS}"]'); const said = [...document.querySelectorAll('${BAR} [data-msg]')].find((m) => m.innerText.includes('DOMPurify is in now')); return !!said && !!(card.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), "where it was archived there too");
+check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-card="${IBIS}"]')`)) && (await flag(IBIS, false)), "ibis is brought back");
+check(await until(`[...document.querySelectorAll('#convo > .cmt')].at(-1)?.querySelector('[data-sub-card="${IBIS}"]') != null`), "its card is under the conversation again");
+check(!(await stateOfIbis()).includes("Archived"), `and no longer says Archived (${await stateOfIbis()})`);
 
 /* ---------- a reply box: Enter sends on a computer, and is a new line on a phone ---------- */
 

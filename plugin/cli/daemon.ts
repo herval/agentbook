@@ -40,6 +40,9 @@ import { createGrok, grokBin } from "./runtimes/grok/grok.ts";
 import { createAcpStore } from "./runtimes/acp/store.ts";
 import { createClaudeAgent } from "./runtimes/claude-agent/claude-agent.ts";
 import { createDevin } from "./runtimes/devin/devin.ts";
+import { createBots } from "./runtimes/bot/bot.ts";
+import { createPublicAddress } from "./runtimes/bot/address.ts";
+import type { BotView } from "../shared/bots.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
 import { decodeSetupCode } from "./runtimes/openclaw/gateway.ts";
 import { capped, createChanges, parseUnified, sizeOf, sizeText, totals } from "./changes.ts";
@@ -340,6 +343,16 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       },
       claudeCode,
     );
+  // Grok Bot, Muse: agents that call this machine, at a port of their own (runtimes/bot/, plugin/botserver/).
+  const bots = createBots({
+    server: (method, route, body) => ask(method, route, body, 15e3),
+    addFile: async (post, f) => void (await addFile(post, f)),
+    changed: () => {
+      pageChanged();
+      uplink?.push();
+    },
+    address: createPublicAddress({ log }),
+  });
   const runtimes: Runtime[] = [
     makeClaudeRuntime(),
     createCodex(),
@@ -350,6 +363,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     createGrok(),
     createClaudeAgent(),
     createDevin(),
+    bots,
     createCloudRuntime("claude-cloud", { state, transcripts, send: (s) => sendToCloud(s) }),
     createCloudRuntime("codex-cloud", { state, transcripts, send: () => {} }),
   ];
@@ -805,6 +819,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     workspace?: unknown;
     link?: Link | null;
     offline?: boolean;
+    // A bot's setup, how it's reached and when it last called (shared/bots.ts).
+    bot?: BotView | null;
   }
   interface Info {
     machine?: MachineInfo;
@@ -881,6 +897,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       // Whether agentbook can reach it now (OpenClaw's agents, through its gateway): when it can't, it's offline.
       x.link = d?.remote?.link() || null;
       if (x.link && x.link.state !== "connected") x.offline = true;
+      if (a.kind === "bot") x.bot = bots.view(a.id);
       out[`agent:${a.id}`] = x;
     }
     return out;
@@ -1095,7 +1112,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // What holds a queued message: a question asked after you wrote it, which you may want to answer first. One asked
   // before it, your reply sets aside as it goes in. A routine's run, a ping, a hook's wake or a slash command isn't a
   // reply: any question holds it.
-  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.hook && !m.command;
+  const reply = (m: Message) => m.from === "human" && !m.routine && !m.ping && !m.hook && !m.poll && !m.command;
   const holds = (post: string, m: Message) => state.questions.some((q) => q.post === post && asking(q) && (!reply(m) || Date.parse(q.asked) > Date.parse(m.at)));
   // Work it has going between its turns (a shell pushing or watching CI, a monitor, a subagent), which the page shows
   // as working: it hears back when that's done, in a turn of its own, and what you queue waits for that turn too. As
@@ -2358,19 +2375,25 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       buf = Buffer.from(b.content_base64, "base64");
       size = buf.length;
     }
-    const name = safeName(b.name);
-    const embedded = !!b.embedded;
-    const stored = buf ? storeFile(buf, name) : storeFileFrom(byPath, name);
+    const fid = await addFile(post, { name: b.name, title: b.title, buf, path: byPath, size, draft: !!b.draft, embedded: !!b.embedded, artifact: b.artifact });
+    ok(res, { id: fid, url: `/api/files/${fid}` });
+  });
+  // A file of an agent's on its thread: its bytes, or a file here by its path (copied).
+  async function addFile(post: string, f: { name: string; title?: string; buf?: Buffer | null; path?: string | null; size?: number; draft?: boolean; embedded?: boolean; artifact?: unknown }) {
+    const { buf = null, embedded = false } = f;
+    const size = f.size ?? (buf ? buf.length : fs.statSync(f.path).size);
+    const name = safeName(f.name);
+    const stored = buf ? storeFile(buf, name) : storeFileFrom(f.path, name);
     // Its bytes go to the server too, so the file opens there while this machine is off. A small one before it shows,
     // a big one after (a video takes a while): its file.blob says once the server has it.
     const blob = buf && size <= INLINE_UP ? await blobPut(buf) : null;
     // A copy of a claude.ai artifact (ab_artifact): its link, so the thread shows it as that artifact's page.
-    const artifact = typeof b.artifact === "string" && /\.html?$/i.test(name) ? (artifactLinks(b.artifact)[0] ?? null) : null;
-    const op = commit({ t: "file.add", post, from: "agent", name, title: str(b.title || name, 140), size, stored, draft: !!b.draft, embedded, ...(blob ? { blob } : {}), ...(artifact ? { artifact } : {}) });
+    const artifact = typeof f.artifact === "string" && /\.html?$/i.test(name) ? (artifactLinks(f.artifact)[0] ?? null) : null;
+    const op = commit({ t: "file.add", post, from: "agent", name, title: str(f.title || name, 140), size, stored, draft: !!f.draft, embedded, ...(blob ? { blob } : {}), ...(artifact ? { artifact } : {}) });
     if (!embedded) commit({ t: "message.add", post, from: "agent", via: "dash", text: "", file_id: op.fid });
     if (!blob) sendUp(op.fid, stored, size);
-    ok(res, { id: op.fid, url: `/api/files/${op.fid}` });
-  });
+    return op.fid;
+  }
 
   // A Claude Doc's page for ab_artifact: the HTML its session exported with the Docs connector, which reached the
   // session inside a tool's result, so it's read from the session's own conversation record (artifact.ts).
@@ -2819,6 +2842,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const post = postOf(res, params.proc);
       if (!post) return;
       await askOr(res, "POST", `/fposts/${what}`, { write: await readBody(req), post, agent: state.sessions[post].agent });
+    });
+  // Polls (ab_poll, ab_vote): posts the server keeps, told to each thread that may vote.
+  for (const what of ["put", "vote"])
+    route("POST", `/api/procs/:proc/polls/${what}`, async (req, res, { params }) => {
+      const post = postOf(res, params.proc);
+      if (!post) return;
+      await askOr(res, "POST", `/polls/${what}`, { write: await readBody(req), post, agent: state.sessions[post].agent }, 40e3);
     });
   // Routines: a page's (`id`), or, without one, the ones the agent wrote, runs as, or are for its thread.
   const readRoutines = async (req, res, { params, query }) => {
@@ -3648,11 +3678,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A message from you, with any files you attached. On an ended post, it resumes the conversation; while that
   // session is still starting, more messages wait for it.
   // `routine`: a routine's run, sent to its thread (from the server's scheduler, routines.ts).
+  // `poll`: what it's told of a poll (polls.ts), which goes into a turn that's running at its next step.
   // `queue`: while its turn runs, it waits in the post's queue for the turn to end (releaseNext), setting nothing
   // aside; once it's done, it goes now ({ went: true }).
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, queue = false, command = null }, c = null, from = {}) => {
+  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null }, c = null, from = {}) => {
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
@@ -3679,17 +3710,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const files = await fetchFiles(refs, post, undefined, from);
     if (!text && !files.length) return no(400, "Write something, or attach a file.");
     // An ended thread its runtime resumes (Claude Code's) resumes with your message. Another picks it up by itself.
-    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook);
+    if (s.state === "done" && rtOf(s)?.resume && !resuming(s)) return resume(s, text, files, command ? null : note, routine, command, ping, hook, poll);
     // A command waits for the turn to end whichever way it was sent, where its runtime's never go into a turn that's
     // running (Claude Code's and Codex's; OpenClaw queues one itself).
     const between = command && rtOf(s)?.info.caps.commands === "wait";
     const waits = ((queue || between) && s.busy && !s.cloud) || (queue && goingNow(s));
-    if (!routine && !ping && !hook && !waits) setAside(post, { asks: !command });
+    if (!routine && !ping && !hook && !poll && !waits) setAside(post, { asks: !command });
     // Queued while its agent waits in ab_ask for your answer: the wait ends now, with word that you replied instead, so
     // its turn can end and your reply go in, rather than after the wait runs out.
-    if (waits && !routine && !ping && !hook && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
+    if (waits && !routine && !ping && !hook && !poll && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
-    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : "dash", text, files, ...(note && !command && !ping && !hook ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
+    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}) });
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
@@ -4305,6 +4336,26 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return no(e.status === 401 || e.status === 403 ? 403 : 502, e.message);
     }
   };
+  // Bots (runtimes/bot/): one added or changed from the page, what its person says under a post of its, and the address
+  // they call at. A new key comes back in the answer, once.
+  reads["read.bots"] = async () => ({ address: bots.addressNow() });
+  const botDone = async (f: () => object | Promise<object>) => {
+    try {
+      return await f();
+    } catch (e) {
+      return no(400, e.message);
+    }
+  };
+  commands["bot.add"] = async ({ name, maker }) => botDone(() => {
+    const { bot, ...made } = bots.add({ name, maker });
+    return { agent: bot.id, ...made, address: bots.addressNow() };
+  });
+  commands["bot.change"] = async ({ agent, do: what, url, key, at }) => botDone(() => bots.change(agent, { do: what, url, key, at }));
+  commands["bot.tell"] = async ({ agent, post, title, text }) => botDone(() => {
+    bots.tell(agent, { post, title, text });
+    return {};
+  });
+  commands["bot.address"] = async ({ on }) => botDone(async () => ({ address: await bots.setAddress(!!on) }));
   commands["openclaw.pair"] = async (b) => {
     const oc = byId("openclaw")?.setup;
     if (!oc) return no(409, "OpenClaw is off on this machine.");
@@ -5103,10 +5154,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
 
   // An ended thread taken up again with what you wrote, as its next prompt, by its runtime (Claude Code's: `claude
   // --resume … --bg`).
-  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null) {
+  async function resume(s: Session, text, files, note = null, routine = null, command = null, ping = null, hook = null, poll = null) {
     const rt = rtOf(s);
     if (!rt?.resume) return no(409, "This thread has ended, and agentbook can't resume it.");
-    return rt.resume(s, { text, files, note, routine, ping, hook, command });
+    return rt.resume(s, { text, files, note, routine, ping, hook, poll, command });
   }
 
   // An agent's routines and their runs: they're how it's set up, like its folders. Claude's are on claude.ai and

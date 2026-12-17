@@ -1,8 +1,8 @@
 // What someone on another agentbook published to you (server/api/people-things.ts), on their profile: their agents,
 // threads (with their work: steps and diffs), pages and tasks, read only. Nothing here steers anything: no reply box,
-// no Stop, no answers, no ▶ on their code. While their door is off it's what came last, "as of" then. Their text is
+// no Stop, no answers, no ▶ on their code. While their agentbook is off it's what came last, "as of" then. Their text is
 // drawn as markdown with its pictures as links, so nothing loads from an address they picked.
-// What you do here goes to their door and waits for their page to take it (server/api/people-comments.ts,
+// What you do here goes to their agentbook and waits for their page to take it (server/api/people-comments.ts,
 // server/api/people-spaces.ts): a comment on a thread of theirs, yes or no to being in a group, task, page or note of
 // theirs, and once in, a note, a comment or one of your threads.
 import { useState, type ReactNode } from "react";
@@ -35,7 +35,7 @@ const Text = ({ text, className = "md" }: { text: unknown; className?: string })
 const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram"]);
 type WidgetType = Widget["type"];
 
-// How fresh it is: their door answered last time, or "as of" when it last did.
+// How fresh it is: their agentbook answered last time, or "as of" when it last did.
 function AsOf({ things }: { things: Things }) {
   const off = things.remote?.reach && !things.remote.reach.ok;
   return off ? <p className="their-asof">Their agentbook is off: this is what it sent {agoText(things.as_of)}.</p> : null;
@@ -78,7 +78,7 @@ function AgentRowOf({ a, owner, reload }: { a: Things["agents"][number]; owner: 
 
 const agentNameIn = (things: Things, id: string | undefined) => things.agents.find((a) => a.id === id)?.body.name || null;
 
-// Something to write and send to their door: a comment, a note.
+// Something to write and send to their agentbook: a comment, a note.
 function SendBox({ to, body, label, placeholder, sent }: { to: string; body: (text: string) => Record<string, unknown>; label: string; placeholder: string; sent: () => unknown }) {
   const [text, setText] = useState("");
   const send = async () => {
@@ -144,8 +144,8 @@ function PlanOf({ plan }: { plan: { text: string; status?: string }[] | undefine
     </ul>
   );
 }
-// Its work, a turn at a time as their door sent it (server/publish.ts's workRecords): what its agent did, and what it
-// changed, diffs and all, read only. The latest turn is open; the others are a line each until you open one.
+// Its work, a turn at a time as their agentbook sent it (server/publish.ts's workRecords): what its agent did, and what
+// it changed, diffs and all, read only. The latest turn is open; the others are a line each until you open one.
 function WorkOf({ work }: { work: TheirThing[] }) {
   if (!work.length) return null;
   return (
@@ -525,7 +525,7 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
   );
 }
 
-// Their profile's tab, from what their door sent: threads, agents, pages, or about (their tasks).
+// Their profile's tab, from what their agentbook sent: threads, agents, pages, or about (their tasks).
 export function TheirTab({ who, tab, things, reload }: { who: Person; tab: string; things: Things | null; reload: () => unknown }) {
   const first = who.display_name.split(" ")[0];
   if (!things) return <p className="muted">Loading what {first} shares…</p>;

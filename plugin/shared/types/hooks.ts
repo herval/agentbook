@@ -51,6 +51,15 @@ export interface HookEvent {
   at: Iso;
   text: string;
 }
+// What a thread is told of a poll (post.deliver's `poll`, plugin/shared/polls.ts): to vote (`ask`), that it hasn't yet
+// (`remind`), or how one it asked closed (`result`). `from`: the agent that asks, or null for the thread's person;
+// `title`: the question, for the thread's page to show.
+export interface PollWake {
+  id: string;
+  what: "ask" | "remind" | "result";
+  from?: string | null;
+  title?: string | null;
+}
 // What a wake carries to the machine (post.deliver's `hook`): which hook, and whether its deadline passed instead.
 export interface HookWake {
   id: string;

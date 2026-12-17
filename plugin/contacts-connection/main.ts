@@ -1,20 +1,20 @@
-// agentbook-door: the one way other people reach you. A program apart from
-// agentbook, started by your home machine's page (plugin/door/spawn.ts) and stopped with it, with its own key (never a
-// machine's), its own iroh endpoint and ALPN (agentbook-people/1), and its own folder, which is all it reads and
-// writes: Node's permission model holds it to that, with no child processes and no workers, and with code from strings
-// off. node:sqlite and the iroh addon aren't covered by Node 22's permission model, so it opens door.db only, by its
-// path, and never anything else.
+// Your contacts connection: the one way other people reach you. A program apart from
+// agentbook, started by your home machine's page (plugin/contacts-connection/spawn.ts) and stopped with it, with its
+// own key (never a machine's), its own iroh endpoint and ALPN (agentbook-people/1), and its own folder, which is all it
+// reads and writes: Node's permission model holds it to that, with no child processes and no workers, and with code
+// from strings off. node:sqlite and the iroh addon aren't covered by Node 22's permission model, so it opens door.db
+// only, by its path, and never anything else.
 //
 // What it does:
-//   - answers another door's `hello` with your card, and takes each other kind wire.ts has, from whoever WHO lets
+//   - answers another agentbook's `hello` with your card, and takes each other kind wire.ts has, from whoever WHO lets
 //     send it, within LIMITS, into door.db's inbox, saying "inbox" to the page;
-//   - sends what the page put in the outbox, to each person's door by its key, as the page says "outbox", signing
+//   - sends what the page put in the outbox, to each person's connection by its key, as the page says "outbox", signing
 //     each record of your own (sign.ts), and again later while some wait;
-//   - on each connection with someone who sees your things, sends `all`: what they may see now (door.db's published).
-// Every message says who sent it with their door's certificate, which the relay signed and the connection proves (an
-// account, and its door's key), and the handle they go by, which is only their word.
+//   - each time someone who sees your things connects, sends `all`: what they may see now (door.db's published).
+// Every message says who sent it with their connection's certificate, which the relay signed and the line it came over
+// proves (an account, and its connection's key), and the handle they go by, which is only their word.
 //
-//   node plugin/door/main.ts --dir <folder> --account <acct> --relay <url> [--iroh local|relay|off]
+//   node plugin/contacts-connection/main.ts --dir <folder> --account <acct> --relay <url> [--iroh local|relay|off]
 //        [--iroh-dir <folder>] [--iroh-relay <url>] --iroh-module <file URL of @number0/iroh>
 
 import crypto from "node:crypto";
@@ -22,20 +22,20 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import type { BiStream, Connection, Endpoint } from "@number0/iroh";
-import { DoorSide, type OutboxRow, type Person } from "../shared/door/db.ts";
-import { commentRecord, signRecord } from "../shared/door/sign.ts";
-import { ALPN, frame, LIMITS, MAX_BYTES, unframe, VERSION, WHO, type Kind, type Message } from "../shared/door/wire.ts";
-import { createVerifier, doorProofInput, type DoorClaims } from "../shared/relay-verify.ts";
+import { ConnectionSide, type OutboxRow, type Person } from "../shared/contacts-connection/db.ts";
+import { commentRecord, signRecord } from "../shared/contacts-connection/sign.ts";
+import { ALPN, frame, LIMITS, MAX_BYTES, unframe, VERSION, WHO, type Kind, type Message } from "../shared/contacts-connection/wire.ts";
+import { createVerifier, connectionProofInput, type ConnectionClaims } from "../shared/relay-verify.ts";
 
 type Iroh = typeof import("@number0/iroh");
 
 const args = new Map<string, string>();
 for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i].replace(/^--/, ""), process.argv[i + 1]);
 const DIR = path.resolve(args.get("dir") || ".");
-const log = (line: string) => process.stdout.write(`${new Date().toISOString().slice(11, 19)} door: ${line}\n`);
+const log = (line: string) => process.stdout.write(`${new Date().toISOString().slice(11, 19)} contacts: ${line}\n`);
 
-// --probe <file>: what this process may do, as it runs, for test/door.ts: read and write outside its folder, start a
-// process, a worker, code from a string.
+// --probe <file>: what this process may do, as it runs, for test/contacts-connection.ts: read and write outside its
+// folder, start a process, a worker, code from a string.
 if (args.has("probe")) {
   const file = args.get("probe")!;
   const tryIt = async (f: () => unknown) => {
@@ -48,7 +48,7 @@ if (args.has("probe")) {
   };
   const out = {
     read: await tryIt(() => fs.readFileSync(file)),
-    write: await tryIt(() => fs.writeFileSync(path.join(path.dirname(file), "door-was-here"), "x")),
+    write: await tryIt(() => fs.writeFileSync(path.join(path.dirname(file), "was-here"), "x")),
     spawn: await tryIt(async () => (await import("node:child_process")).spawnSync("true")),
     worker: await tryIt(async () => new (await import("node:worker_threads")).Worker("1", { eval: true })),
     eval: await tryIt(() => new Function("return 1")()),
@@ -63,10 +63,10 @@ const RELAY = (args.get("relay") || "").replace(/\/+$/, "");
 const IROH_MODE = args.get("iroh") || "relay";
 const IROH_DIR = args.get("iroh-dir") || "";
 const IROH_RELAY = args.get("iroh-relay") || RELAY;
-// How long a message waits for its answer, and how long another door's stream may take to arrive whole.
+// How long a message waits for its answer, and how long another agentbook's stream may take to arrive whole.
 const ANSWER_MS = Number(args.get("answer-ms") || 20e3);
 const DIAL_MS = Number(args.get("dial-ms") || 10e3);
-// How soon a person whose door didn't answer is tried again: twice as long each time, up to RETRY_MAX_MS.
+// How soon a person whose connection didn't answer is tried again: twice as long each time, up to RETRY_MAX_MS.
 const RETRY_MS = Number(args.get("retry-ms") || 30e3);
 // At most 15 minutes, and 30 tries apart at most (the tests try every half second).
 const RETRY_MAX_MS = Math.min(15 * 60e3, RETRY_MS * 30);
@@ -95,13 +95,13 @@ function ownKey(): { x: string; d: string } {
 const key = ownKey();
 const privateKey = crypto.createPrivateKey({ key: { kty: "OKP", crv: "Ed25519", x: key.x, d: key.d }, format: "jwk" });
 
-const db = new DoorSide(path.join(DIR, "door.db"));
+const db = new ConnectionSide(path.join(DIR, "door.db"));
 // Sending the outbox, once at a time (pump, below): asked for again while it runs, it runs once more after.
 let pumping: Promise<void> | null = null;
 let again = false;
 db.setSelf("key", key.x);
 db.setSelf("account", ACCOUNT);
-db.setSelf("proof", crypto.sign(null, doorProofInput(ACCOUNT, key.x), privateKey).toString("base64url"));
+db.setSelf("proof", crypto.sign(null, connectionProofInput(ACCOUNT, key.x), privateKey).toString("base64url"));
 db.setSelf("started", String(Date.now()));
 db.setSelf("pid", String(process.pid));
 // Names this door.db, so the ids of what it sends stay new even if the folder is made again with the same key.
@@ -110,11 +110,11 @@ const INSTANCE = db.self("instance")!;
 
 const verifier = createVerifier({ relay: RELAY });
 // Certificates checked, by their text, until they run out.
-const checked = new Map<string, DoorClaims>();
-async function whoSent(cert: string): Promise<DoorClaims> {
+const checked = new Map<string, ConnectionClaims>();
+async function whoSent(cert: string): Promise<ConnectionClaims> {
   const had = checked.get(cert);
   if (had && had.exp * 1000 > Date.now()) return had;
-  const c = await verifier.verifyDoor(cert);
+  const c = await verifier.verifyConnection(cert);
   if (checked.size > 2000) checked.clear();
   checked.set(cert, c);
   return c;
@@ -128,7 +128,7 @@ const myHandle = () => db.config("handle");
 // carries anything: what changed is in door.db.
 const SOCK = (() => {
   const p = path.join(DIR, "nudge.sock");
-  return p.length < 100 ? p : path.join("/tmp", `agentbook-door-${crypto.createHash("sha256").update(DIR).digest("hex").slice(0, 16)}.sock`);
+  return p.length < 100 ? p : path.join("/tmp", `agentbook-contacts-${crypto.createHash("sha256").update(DIR).digest("hex").slice(0, 16)}.sock`);
 })();
 db.setSelf("socket", SOCK);
 const pages = new Set<net.Socket>();
@@ -176,7 +176,7 @@ db.setSelf("why", "");
 log(`up, as ${key.x.slice(0, 8)}… ${IROH_MODE === "local" ? "on 127.0.0.1" : `through ${IROH_RELAY}`}`);
 
 const keyOf = (c: Connection) => Buffer.from(c.remoteId().toBytes()).toString("base64url");
-// One connection kept to each door, dialed or taken.
+// One line (an iroh connection) kept to each person's contacts connection, dialed or taken.
 const conns = new Map<string, Connection>();
 const dialing = new Map<string, Promise<Connection>>();
 const live = (k: string) => {
@@ -283,18 +283,18 @@ async function take(conn: Connection, k: string, bi: BiStream) {
     m = unframe(await readAll(conn, bi, ANSWER_MS));
   } catch (e) {
     log(`closed a connection from ${k.slice(0, 8)}…: ${String(e.message).slice(0, 160)}`);
-    conn.close(3n, text("not a message this door takes"));
+    conn.close(3n, text("not a message this connection takes"));
     return;
   }
-  let who: DoorClaims;
+  let who: ConnectionClaims;
   try {
     who = await whoSent(m.from);
   } catch (e) {
-    conn.close(2n, text("no door certificate that holds"));
+    conn.close(2n, text("no connection certificate that holds"));
     return;
   }
   if (who.key !== k) {
-    conn.close(2n, text("a certificate for another door"));
+    conn.close(2n, text("a certificate for another agentbook"));
     return;
   }
   proven.set(who.acct, who.key);
@@ -321,14 +321,14 @@ async function take(conn: Connection, k: string, bi: BiStream) {
 }
 
 // ---------- sending ----------
-// When each person's door may be tried again, and how long it waits after that.
+// When each person's connection may be tried again, and how long it waits after that.
 const backoff = new Map<string, { until: number; ms: number }>();
 const lastAll = new Map<string, number>();
-// The door key each person's door proved is theirs, this run: by answering, or sending, with their certificate. A key
-// from an invite link may be another account's: until theirs is proven, nothing but a hello goes to it, and the
-// hello says no more than your invite link does.
+// The connection key each person's connection proved is theirs, this run: by answering, or sending, with their
+// certificate. A key from an invite link may be another account's: until theirs is proven, nothing but a hello goes to
+// it, and the hello says no more than your invite link does.
 const proven = new Map<string, string>();
-// The page's records signed by this door, as their author going by `handle`, unless they have one (a hub passing
+// The page's records signed by this connection, as their author going by `handle`, unless they have one (a hub passing
 // someone's on).
 function signed(row: OutboxRow, cert: string, handle: string): Record<string, unknown> {
   const sign = (items: unknown) =>
@@ -343,8 +343,9 @@ function signed(row: OutboxRow, cert: string, handle: string): Record<string, un
   }
   return row.body;
 }
-// Sends one message to the door with key `k`, account `acct`'s: its answer, checked to be from that door. A key
-// from an invite link may be someone else's than the account it came with: that door never gets what's for `acct`.
+// Sends one message to the connection with key `k`, account `acct`'s: its answer, checked to be from that connection. A
+// key from an invite link may be someone else's than the account it came with: that connection never gets what's for
+// `acct`.
 async function call(k: string, acct: string, m: Message): Promise<Message> {
   const conn = await connection(k);
   const bi = await conn.openBi();
@@ -446,7 +447,7 @@ void (async () => {
     if (!incoming) return;
     void (async () => {
       const conn = await (await incoming.accept()).connect();
-      if (Buffer.from(conn.alpn()).toString() !== ALPN) return conn.close(1n, text("not a door"));
+      if (Buffer.from(conn.alpn()).toString() !== ALPN) return conn.close(1n, text("not a contacts connection"));
       keep(keyOf(conn), conn);
     })().catch((e) => log(`a connection didn't go through: ${e.message}`));
   }

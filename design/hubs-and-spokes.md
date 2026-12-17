@@ -30,6 +30,7 @@ Which machine a record belongs to:
 | A subthread (an agent brought into a thread) | Its host thread's machine (added 2026-12-06) |
 | A thread's place in a group | Goes with the group (added 2026-12-06) |
 | A post on the feed (ab_feed_post) | Its agent's machine; one posted with a key, the page it was posted to (added 2026-12-07) |
+| A poll (ab_poll, or the Poll button) | Its post's: the asking agent's machine, or the page you asked it on, which tells the voters and closes it. Votes go to every hub and join there (added 2026-12-16) |
 | A post key (a source) | The page it was made on, and it goes to every hub, as its posts do (added 2026-12-07) |
 | Anything you make by hand on a page | That page's machine |
 
@@ -109,7 +110,8 @@ Your machines' names, platforms, keys and whether they're online, in Machines, a
 
 ## Not in this
 
-- **Guests and groups shared with other people.** A thread you share with someone goes through a door, not through your machines, and is unchanged.
+- **Guests and groups shared with other people.** A thread you share with someone goes through a contacts connection,
+  not through your machines, and is unchanged.
 
 ## Pieces, in order
 

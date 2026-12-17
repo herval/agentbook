@@ -3,7 +3,7 @@
 import type { Mode } from "../runtimes.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
 import type { PingRef } from "./guests.ts";
-import type { HookWake } from "./hooks.ts";
+import type { HookWake, PollWake } from "./hooks.ts";
 import type { TurnShape } from "./shapes.ts";
 import type { RunState, SubRef, ThreadLife } from "./threads.ts";
 
@@ -188,6 +188,8 @@ export interface Message {
   ping?: PingRef;
   // A hook of its thread's own that woke it (ab_when, hooks.ts).
   hook?: HookWake;
+  // What it's told of a poll (polls.ts): to vote, or how one it asked closed. Not the owner's words.
+  poll?: PollWake;
   // One of yours waiting for its thread's turn to end.
   queued?: true;
   // It waited in the queue.
@@ -230,6 +232,8 @@ export interface MessageEvent {
   ping?: PingRef;
   // A hook of the thread's own that woke it (ab_when): what happened, which isn't the owner's words.
   hook?: HookWake;
+  // What it's told of a poll (polls.ts): to vote, or how one it asked closed. Not the owner's words.
+  poll?: PollWake;
 }
 export interface FileEvent {
   type: "file";

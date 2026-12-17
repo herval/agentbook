@@ -16,6 +16,7 @@ export const MIN_PROTOCOL = 1;
 import type { State } from "./types.ts";
 import type { OpKind, OpOf } from "./ops.ts";
 import { INSTALLABLE, UPDATABLE } from "./runtimes.ts";
+import { MAKERS } from "./bots.ts";
 import { PROVIDERS, SIGN_IN } from "./runtime-providers.ts";
 
 /* ---------- schemas ---------- */
@@ -78,6 +79,8 @@ export interface CommandSpec {
   unkept?: boolean;
   owner?: boolean;
   keep?: "last" | "forever";
+  // Its answer has a secret in it (a bot's new key): the machine never writes that down (uplink.ts).
+  answers_secret?: boolean;
 }
 const S = (max = 2000): Spec => ({ type: "string", max });
 const N: Spec = { type: "number" };
@@ -95,6 +98,7 @@ const ROUTINE_REF: Spec = { type: "object", fields: { id: S(100), name: S(200), 
 // A peer-to-peer ping between agents sharing a thread.
 const PING_REF: Spec = { type: "object", fields: { id: ID, from_post: ID, from_label: S(80), from_agent: S(80), hop: N, "max_hops?": N }, nullable: true };
 // A hook of the thread's own that woke it (ab_when, hooks.ts): which, and whether its deadline passed instead.
+const POLL_WAKE: Spec = { type: "object", fields: { id: ID, what: S(10), "from?": { type: "string", max: 120, nullable: true }, "title?": { type: "string", max: 300, nullable: true } }, nullable: true };
 const HOOK_WAKE: Spec = { type: "object", fields: { id: ID, "expired?": B }, nullable: true };
 // A code block run from a message (post.run): how much of it there may be, how much of what it printed is kept with
 // the post, and how a run stands.
@@ -253,7 +257,7 @@ const SPECS = {
   "question.answer": { t: "question.answer", fields: { qid: ID, value: { type: "any", bytes: 8192 }, "by?": S(20), "user?": { type: "string", max: 80, nullable: true }, "file_id?": { type: "string", max: 300, nullable: true }, "file?": { type: "object", bytes: 4096, nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] } } },
   "file.add": { t: "file.add", fields: { fid: ID, "post?": { type: "string", max: 300, nullable: true }, from: S(20), name: S(300), "title?": S(300), "size?": N, "stored?": { type: "string", max: 400, nullable: true }, "blob?": { type: "string", max: 80, nullable: true }, "type?": { type: "string", max: 120, nullable: true }, "draft?": B, "embedded?": B, "pending?": B, "silent?": B, "remote?": ANY(4096), "artifact?": { type: "string", max: 300, nullable: true } }, makes: (op) => [["file", op.fid]] },
   "file.size": { t: "file.size", fields: { fid: ID, size: N } },
-  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID, "pins?": PINS }, makes: (op) => [["message", op.mid]] },
+  "message.add": { t: "message.add", fields: { post: ID, mid: ID, from: S(20), "via?": S(20), "text?": S(16000), "file_id?": { type: "string", max: 300, nullable: true }, "files?": ARR(ID, 50), "when?": S(40), "ext?": { type: "string", max: 300, nullable: true }, "resume?": { type: "string", max: 300, nullable: true }, "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "user?": { type: "string", max: 80, nullable: true }, "launch?": ID, "pins?": PINS }, makes: (op) => [["message", op.mid]] },
   "message.files": { t: "message.files", fields: { post: ID, ext: S(300), files: ARR(ID, 50) } },
   "message.text": { t: "message.text", fields: { post: ID, ext: S(300), text: S(16000) } },
   "message.drop": { t: "message.drop", fields: { post: ID, mids: ARR(ID, 2000, 128 * 1024) } },
@@ -474,7 +478,7 @@ const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?"
 export const COMMANDS: Record<string, CommandSpec> = {
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "ok?": OK } },
   // `queue`: while its turn runs, it waits for the turn to end.
-  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "queue?": B, "command?": S(100), "ok?": OK } },
+  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10), "saved?": S(64) } },
   "post.notify": { steer: true, expires: 7 * 86400e3, fields: { post: ID, event: OBJ(16 * 1024), "ok?": OK } },
   // A side thread: what you wrote, to a new session that goes on from the thread's conversation so far, in its folder.
@@ -569,6 +573,13 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // An agent that runs on its vendor's computers (Claude Agent, Devin), connected on this machine: its key and what
   // goes with it stay here and never come back out.
   "remote.connect": { steer: true, secret: true, expires: 600e3, fields: { vendor: S(20), "disconnect?": B, "key?": S(500), "org?": S(200), "github_token?": S(500), "budget?": S(20) } },
+  // A bot of yours (shared/bots.ts): added, with its key in the answer and nowhere else; changed, its webhook's key (from
+  // its maker, for the machine to call it with) among what comes; told what you said under a post of its; and the
+  // address bots call this machine at, put on the internet or taken off it.
+  "bot.add": { steer: true, secret: true, answers_secret: true, now: true, expires: 60e3, fields: { name: S(80), maker: { type: "string", enum: Object.keys(MAKERS) } } },
+  "bot.change": { steer: true, secret: true, answers_secret: true, now: true, expires: 60e3, fields: { agent: ID, do: { type: "string", enum: ["pause", "resume", "new_key", "remove", "webhook", "wake"] }, "url?": S(2000), "key?": S(2000), "at?": S(80) } },
+  "bot.tell": { steer: true, expires: 7 * 86400e3, fields: { agent: ID, post: S(120), title: S(300), text: S(4200) } },
+  "bot.address": { steer: true, now: true, expires: 120e3, fields: { on: B } },
   "agent.create": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: ["claude-code", "codex", "hermes", "dsh"] }, name: S(80), "config_dir?": S(4096) } },
   "runtime.install": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: INSTALLABLE } } },
   // A runtime's app updated by its own update command (plugin/cli/runtime-update.ts): only its name crosses.
@@ -622,6 +633,8 @@ export const READS: Record<string, CommandSpec> = {
   "read.history": { keep: "last", owner: true, fields: {} },
   "read.openclaw": { keep: "last", owner: true, fields: {} },
   "read.remote": { keep: "last", owner: true, fields: {} },
+  // The address bots call the machine at, and whether it's on the internet.
+  "read.bots": { keep: "last", owner: true, fields: {} },
   "read.wip": { keep: "last", owner: true, fields: { root: S(2000), branch: S(300) } },
   "read.wip_diff": { keep: "last", owner: true, fields: { root: S(2000), branch: S(300), "path?": S(2000), "scope?": S(20) } },
   "read.agent_routines": { keep: "last", owner: true, fields: { agent: ID } },

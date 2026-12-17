@@ -87,7 +87,7 @@ export interface NamedPerson {
   username: string;
   name?: string | null;
   bio?: string | null;
-  // On another agentbook, reached through the door.
+  // On another agentbook, reached through the connection.
   elsewhere?: boolean;
 }
 // Something a message names (`ref`, as written), and where in it (`at`): a page (with one of its widgets, or null), a

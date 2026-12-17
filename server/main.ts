@@ -31,6 +31,7 @@ import { terminals } from "./api/terminals.ts";
 import { archiveHear, offHear } from "./api/archive.ts";
 import { hear as marksHear, startMarks } from "./api/marks.ts";
 import { hooksHear, startHooks } from "./api/hooks.ts";
+import { pollsHear, startPolls } from "./api/polls.ts";
 import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { archivePagesRoutines, routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
@@ -46,6 +47,7 @@ import "./api/images.ts";
 import "./api/threads.ts";
 import "./api/feed-posts.ts";
 import "./api/agents.ts";
+import "./api/bots.ts";
 import "./api/contacts.ts";
 import "./api/feed.ts";
 import "./api/workspaces.ts";
@@ -71,7 +73,7 @@ import "./api/github.ts";
 import "./api/linear.ts";
 import "./api/launch.ts";
 import "./api/mesh.ts";
-import { door } from "./api/door.ts";
+import { connection } from "./api/contacts-connection.ts";
 import { feedSoon, wirePeopleThings } from "./api/people-things.ts";
 import { wirePeopleComments } from "./api/people-comments.ts";
 import { wirePeopleSpaces } from "./api/people-spaces.ts";
@@ -91,6 +93,7 @@ wirePeopleSpaces();
 startMarks(hubsListed, pictureFromPages);
 // What threads wait for with ab_when: fired as it happens, and swept every minute for deadlines (api/hooks.ts).
 startHooks();
+startPolls();
 startFaces(pictureFromPages);
 export { meshPeers, setMachine, unlinkMesh } from "./api/mesh.ts";
 
@@ -122,6 +125,7 @@ whenRelay({
     offHear(D, op);
     marksHear(D, op);
     hooksHear(D, op);
+    pollsHear(D, op);
     news?.hear(D, op);
   },
 });
@@ -308,8 +312,8 @@ export function listen() {
       search.start();
       learnRelayApp().catch((e) => log(`learnRelayApp: ${e.message}`));
       learnRelayLinear().catch((e) => log(`learnRelayLinear: ${e.message}`));
-      // Your door, on the machine whose page runs it (./door.ts).
-      door.start().catch((e) => log(`door: ${e.message}`));
+      // Your contacts connection, on the machine whose page runs it (./contacts-connection.ts).
+      connection.start().catch((e) => log(`contacts: ${e.message}`));
       resolve(server);
     });
   });

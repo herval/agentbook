@@ -272,10 +272,10 @@ route("GET", "/api/sessions/:id/images/:step/:i", async (req, res, { params, que
 export const webPictures = createWebPictures({ dir: path.join(FILES_DIR, "pictures"), hosts: (process.env.AGENTBOOK_PICTURE_HOSTS || "").split(",") });
 // Web addresses agents write, as cards: read from the page's head once, kept a while.
 const unfurl = createUnfurl({ hosts: (process.env.AGENTBOOK_PICTURE_HOSTS || "").split(",") });
-export async function sendWebPicture(res: Res, owner, url, query: URLSearchParams, load = null) {
+export async function sendWebPicture(res: Res, owner, url, query: URLSearchParams, load = null, most?: number) {
   let p;
   try {
-    p = await webPictures.get(owner, url, { load });
+    p = await webPictures.get(owner, url, { load, most });
   } catch (e) {
     return fail(res, e.status || 502, e.message);
   }
@@ -287,8 +287,12 @@ export async function sendWebPicture(res: Res, owner, url, query: URLSearchParam
     "x-content-type-options": "nosniff",
     "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
   });
-  fs.createReadStream(p.file).pipe(res);
+  fs.createReadStream(p.file).on("error", () => res.destroy()).pipe(res);
 }
+// Whose a thread's pictures from the web are kept as. A bot reads the open web, so only its last 100 MB are, with those
+// in its posts (feed-posts.ts).
+export const BOT_PICTURES_MOST = 100 * 1048576;
+const picturesOf = (p: PostRef): { owner: string; most?: number } => (p.agent?.kind === "bot" ? { owner: `feed-${relay.idOf(p.D, p.s.agent)}`, most: BOT_PICTURES_MOST } : { owner: `post-${p.id}` });
 // A post's text file (up to 2 MB): kept here, or read from its machine.
 async function textOf(D: Device, f) {
   try {
@@ -312,7 +316,8 @@ route("GET", "/api/sessions/:id/picture", async (req, res, { params, query }) =>
     return false;
   };
   if (!names(postWords(detailFor(s, p.agent, p.mine, ownerName(p.D), seesWork(req, p))), url) && !(await inFile())) return fail(res, 404, "This thread has no such picture.");
-  await sendWebPicture(res, `post-${p.id}`, url, query, localPicture(url) ? () => keptPicture(p.D, p.local, url) : null);
+  const { owner, most } = picturesOf(p);
+  await sendWebPicture(res, owner, url, query, localPicture(url) ? () => keptPicture(p.D, p.local, url) : null, most);
 });
 // A web address its agent wrote, as a card: its page's title, description, site and
 // whether it has a picture, which /link/picture serves through the picture proxy. Only an address the thread's own
@@ -347,7 +352,8 @@ route("GET", "/api/sessions/:id/link/picture", async (req, res, { params, query 
   const got = await linkOf(req, res, params, query);
   if (!got) return;
   if (!got.card.image) return fail(res, 404, "That page has no picture.");
-  await sendWebPicture(res, `post-${got.p.id}`, got.card.image, query);
+  const { owner, most } = picturesOf(got.p);
+  await sendWebPicture(res, owner, got.card.image, query, null, most);
 });
 // A picture a post's agent names by its path on its machine (`![](/tmp/shot.png)`, a screenshot it took): its
 // machine reads it as soon as its agent names it and sends it up (post.picture), and it's kept here like one from

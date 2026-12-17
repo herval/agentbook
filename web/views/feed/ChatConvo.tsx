@@ -22,12 +22,14 @@ import { agentOf, useApp } from "../../lib/store.ts";
 import { hrefOf, inCards, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
-import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { FPostRow, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
 import { answerQ, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
-import { Bubble, quickOk, routineOfMsg, writerOf } from "../../components/thread/Bubble.tsx";
+import { postHref } from "../../components/post/FeedPostCard.tsx";
+import { Poll } from "../../components/post/Poll.tsx";
+import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, writerOf } from "../../components/thread/Bubble.tsx";
 import { closedBy } from "../../components/thread/guest-convo.tsx";
 import { showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
 import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
@@ -40,7 +42,7 @@ import { dayName, DoingNow, Dots, Face, useKeptAtEnd } from "./chat-parts.tsx";
 
 const NONE: Question[] = [];
 const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() || "";
-const isNote = (m: Message, t: Thread) => !!m.hook || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
+const isNote = (m: Message, t: Thread) => !!m.hook || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
 // Nothing to say: a reply that's only the replies it suggests.
 const isEmpty = (m: Message) => !m.text?.trim() && !m.file_id && !m.files?.length && !m.failed && !m.shape?.verdict?.line && !drawnFor(m).length;
 // Where it is, under its name: its agent, and its workspace.
@@ -66,7 +68,8 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   // What's another thread's, a guest's or what started a side thread, is in that thread, which has a line here. What a
   // person elsewhere wrote that you sent on is this one's own.
   const theirs = inCards(subs.filter((x) => x.kind !== "person"));
-  const own = s.messages.filter((m) => !theirs.has(m.id));
+  const own = s.messages.filter((m) => !theirs.has(m.id) && !pollShown(m, s));
+  const polls = (s.polls || []).filter((p) => !detail.older || p.created >= (said[0]?.at || ""));
   const shown = foldPics(own, knownFiles(s, s.files));
   const messages = shown.filter((m) => !isEmpty(m));
   const whoOf = (m: Message) => {
@@ -76,7 +79,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
     if (w.by) return `by:${w.by.id}`;
     return w.you ? `you${w.sender ? `@${w.sender}` : ""}` : w.g ? w.g.id : "";
   };
-  const lines = chatLines({ id: s.id, messages, questions: qs, subs, at: (q) => askSpot(q, own), whoOf });
+  const lines = chatLines({ id: s.id, messages, questions: qs, subs, polls, at: (q) => askSpot(q, own), whoOf });
   const { scroller, inner, onScroll } = useKeptAtEnd(s.id, messages[0]?.id || "");
   // What its latest reply suggests you say, even one that's nothing else.
   const latest = shown.at(-1) as SaidMsg | undefined;
@@ -177,7 +180,7 @@ function Line({ l, s, todos }: { l: ChatLine; s: ThreadDetail; todos: number }) 
           </time>
         </p>
       ) : null}
-      {l.sub ? <SubNote t={t} x={l.sub} /> : l.q ? <Asked l={l} q={l.q} t={t} /> : l.m ? <MessageLine l={l} m={l.m} s={s} todos={todos} /> : null}
+      {l.poll ? <PollCard p={l.poll} on={s.id} /> : l.sub ? <SubNote t={t} x={l.sub} /> : l.q ? <Asked l={l} q={l.q} t={t} /> : l.m ? <MessageLine l={l} m={l.m} s={s} todos={todos} /> : null}
     </>
   );
 }
@@ -195,6 +198,17 @@ function Bub({ l, you, name, children, under, cls = "" }: { l: ChatLine; you: bo
   );
 }
 
+// A poll asked in it: who asked (not its own agent, `on`'s), what, and its options.
+const PollCard = ({ p, on }: { p: FPostRow; on: string }) => (
+  <div className="cm-say cm-card">
+    {p.poster.thread === on ? null : <p className="cm-by">{p.poster.user && p.mine ? "You" : p.poster.label ? threadName({ agent: p.poster.agent, label: p.poster.label }) : p.poster.name}</p>}
+    <div className="cm-bub cm-poll">
+      <p>{p.title}</p>
+      <Poll id={p.id} poll={p.poll} />
+    </div>
+  </div>
+);
+
 function MessageLine({ l, m, s, todos }: { l: ChatLine; m: SaidMsg; s: ThreadDetail; todos: number }) {
   const t = s as unknown as ThreadX;
   const me = useApp((st) => st.me?.username);
@@ -205,6 +219,12 @@ function MessageLine({ l, m, s, todos }: { l: ChatLine; m: SaidMsg; s: ThreadDet
     return (
       <Note icon="repeat">
         <b>{ran}</b> {rt && "why" in rt && rt.why === "api" ? "ended" : "ran"}
+      </Note>
+    );
+  if (m.poll)
+    return (
+      <Note icon="bars">
+        {pollTold(m)}: <a href={postHref(m.poll.id)}>{m.poll.title || "the poll"}</a>
       </Note>
     );
   if (m.hook)

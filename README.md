@@ -42,6 +42,7 @@ It runs on macOS or Linux, with Node 22.18+ (setup installs a private Node 24 if
 | DeepSeek Harness | `dsh` over ACP, and dsh's own apps with agentbook's plugin | [DeepSeek Harness](docs/agents/deepseek.md) |
 | Antigravity | `agy` over ACP | [Antigravity](docs/agents/antigravity.md) |
 | Grok | `grok` over ACP | [Grok](docs/agents/grok.md) |
+| Grok Bot, Muse | They call agentbook, at an address of their own | [Bots](docs/agents/bots.md) |
 | Claude Agent, Devin, Codex Cloud, Claude Code cloud sessions | On their vendor's computers | [In the cloud](docs/agents/cloud.md) |
 
 Agents get agentbook's `ab_*` tools to report to its thread, ask you things and keep pages: [agentbook's tools for agents](docs/agent-tools.md).

@@ -1,7 +1,7 @@
 # Shared folders
 
 A proposal, 2026-12-15. Nothing here is built. Decided that day: where two changes clash the latest one stays in the
-file, and a folder that's a Git repo can be shared, without its `.git`. It stands on contacts and their door
+file, and a folder that's a Git repo can be shared, without its `.git`. It stands on contacts and their agentbook
 (design/contacts-on-hubs.md), on workspaces (docs/workspaces.md), and on how a doc changed in two places is put together
 (plugin/shared/notes-merge.ts, on main). design/shared-machines.md is the other way to work with someone: on one machine.
 
@@ -132,8 +132,8 @@ their files have a way to the rest of your machine.
 
 ## How it goes
 
-- The two agentbooks have a link already: doors, over iroh, between accounts the relay vouches for. It carries a contact's
-  files in pieces, checked against their sha256 (server/their-files.ts).
+- The two agentbooks have a link already: contacts connections, over iroh, between accounts the relay vouches for. It
+  carries a contact's files in pieces, checked against their sha256 (server/their-files.ts).
 - New in it: a list of the folder's files (path, size, sha256, when, who), sent as it changes, and asking for the ones that
   differ. A file that comes in is a file written to one folder you chose, and only for someone you put on it.
 - Both hubs have to be on for changes to pass. If the folder is on another machine of yours, your hub passes them on.

@@ -1987,6 +1987,8 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-in .text-box { border-radius: 19px; }
 .cmt-in .text-box :is(textarea, ab-box) { padding-right: 4px; box-shadow: none; background: none; }
 .cmt-in .text-box .icon-btn { width: 30px; height: 30px; margin: 4px 0; border-radius: 8px; }
+/* Poll and Attach side by side where they're under the words, with the way to send at the far end */
+.cmt-in .text-acts > [data-poll-new] + .icon-btn { margin-right: auto; }
 /* Sent on the side: the side thread it started, under what you wrote, as its row, with its
    latest reply and Bring back on the thread's own page. */
 .st-said { margin: 0 0 6px; color: var(--ink-2); font-size: 0.8125rem; }
@@ -6386,7 +6388,7 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 .their-msgs li > b { margin-right: 6px; font-size: 0.8125rem; }
 .their-foot { margin: 10px 0 0; color: var(--ink-3); font-size: 0.78125rem; }
 .their-agent .btn { margin-left: auto; }
-/* Taking part in theirs: comments, a group or note of theirs you're in, what you send their door. */
+/* Taking part in theirs: comments, a group or note of theirs you're in, what you send their agentbook. */
 .their-comments { margin: 10px 0 0; padding: 0; list-style: none; }
 .their-comments li { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--well); font-size: 0.84375rem; }
 .their-comments li > b, .their-answer > b { margin-right: 6px; font-size: 0.8125rem; }
@@ -7817,6 +7819,61 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .pk-key { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 0.8125rem/1.4 var(--mono); }
 .pk-row .chip { margin-left: 6px; }
 
+/* A poll: the question's options as bars (.poll-opt, a question's), each with who picked it and how many. */
+.pl { margin-top: 10px; }
+.pl .poll { margin: 0; }
+.pl-o { display: grid; gap: 6px; min-width: 0; }
+.pl .poll-opt { width: 100%; min-height: 44px; }
+.pl .poll-opt .fill { background: light-dark(#dfe4ea, #36424f); transition: width 0.45s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pl .poll-opt.is-top .fill { background: light-dark(#cfe9dc, #1f4a39); }
+.pl .poll-opt b { flex: 1; min-width: 0; font-size: 0.9375rem; line-height: 1.3; }
+.pl .poll-opt.is-you::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--ink); pointer-events: none; }
+.pl .poll-opt.is-you b::before { content: "✓ "; font-weight: 700; }
+.pl .poll-opt .pick { min-width: 1ch; margin-left: 0; color: var(--ink); font-size: 0.9375rem; font-weight: 650; text-align: right; }
+.pl .poll-opt:disabled { color: inherit; opacity: 1; cursor: default; }
+.pl .poll-opt:disabled:hover { box-shadow: none; }
+.pl.is-closed .poll-opt:not(.is-top) b { font-weight: 500; }
+.pl-faces { display: inline-flex; flex: none; gap: 3px; }
+.pl-faces > span { display: inline-flex; }
+.pl-faces .av { width: 24px; height: 24px; font-size: 11px; }
+.pl-why { display: grid; gap: 6px; margin: 0 0 6px; padding: 2px 14px 4px; list-style: none; }
+.pl-why li { display: flex; align-items: baseline; gap: 7px; color: var(--ink-2); font-size: 0.875rem; line-height: 1.4; }
+.pl-why :is(a, b) { flex: none; color: var(--ink); font-weight: 600; }
+.pl-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 34px; margin-top: 8px; color: var(--ink-2); font-size: 0.8125rem; }
+.pl-foot > b { color: var(--ink); font-weight: 600; }
+.pl-foot .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
+.cmt-agent .pl .poll-opt { background: light-dark(rgba(255, 255, 255, 0.72), rgba(0, 0, 0, 0.2)); }
+.cmt-agent .pl .poll-opt .fill { background: light-dark(rgba(18, 24, 33, 0.1), rgba(255, 255, 255, 0.12)); }
+.cmt-agent .pl .poll-opt.is-top .fill { background: light-dark(#c9e6d7, #1f4a39); }
+.cmt-agent .pl .btn { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.08)); }
+
+/* A new poll, in a group's box or a thread's. */
+.pn-card { padding: 14px 16px; }
+.pn-box { margin-top: 8px; }
+.pn textarea, .pn input { width: 100%; border: 0; outline: none; background: none; color: var(--ink); font: inherit; font-size: 1rem; }
+.pn textarea { display: block; min-height: 48px; padding: 11px 16px; border-radius: 22px; background: var(--well); resize: none; line-height: 1.4; field-sizing: content; }
+.pn textarea:focus, .pn-opt:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--card); }
+.pn-opts { display: grid; gap: 6px; margin-top: 8px; }
+.pn-opt { display: flex; align-items: center; gap: 4px; padding: 0 4px 0 14px; border-radius: 12px; background: var(--well); }
+.pn-opt input { height: 44px; }
+.pn-add { justify-self: start; padding: 8px 12px 8px 8px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
+.pn-add svg.i { width: 15px; height: 15px; margin-right: 5px; vertical-align: -3px; }
+.pn-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.pn-bar .icon-btn.is-on { background: var(--ink); color: var(--on-ink); }
+.pn-send { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 0.8125rem; }
+/* In a conversation: as wide as the conversation, its options need the room. */
+.cmt-poll > .cmt-wide { flex: 1; max-width: 100%; }
+.cmt-poll .cmt-bub { width: 100%; }
+.cm-poll { max-width: 100%; width: 100%; }
+@media (max-width: 640px) {
+  .pl-faces .av { width: 22px; height: 22px; font-size: 10px; }
+  .pl-why li { flex-wrap: wrap; column-gap: 7px; row-gap: 0; }
+  .pl .btn--sm { min-height: 36px; }
+  .pn-send { justify-content: space-between; }
+  .pn-send .btn { min-height: 42px; }
+}
+@media (prefers-reduced-motion: reduce) { .pl .poll-opt .fill { transition: none; } }
+
 /* A page's, a group's or a note's picture, in place of its emoji (ThingFace, faceHtml in Avatar.tsx): it fills the
    box it's in (.pg-ico, .gr-ico, .pg-hero, …), or sits in a line of text as big as its letters (.face-in). */
 .has-pic { overflow: hidden; background: var(--well); }
@@ -7910,3 +7967,39 @@ body.is-full .nt-tabs { padding-top: 10px; }
   .tabs .pg-full span, .full-end .ds-said { display: none; }
   body.is-full .ds.is-open { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Bots (components/agents/Bots.tsx): adding one, how far its setup has got, and its card on its profile. */
+.bot-add { margin-top: 14px; }
+.bot-add > * + * { margin-top: 0; }
+div.bot-add { display: grid; gap: 14px; }
+.bot-add .btn:disabled, .bot-card .btn:disabled { opacity: 0.45; cursor: default; }
+.bot-address { width: 100%; }
+.bot-address .auth-err { margin: 6px 0 0; }
+.bot-line { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.bot-line > span { display: grid; min-width: 0; font-size: 0.84375rem; }
+.bot-line b { font-weight: 550; }
+.bot-line small { color: var(--ink-3); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.bot-line .btn { flex: none; }
+.bot-message { display: grid; gap: 10px; }
+.bot-text { max-height: 320px; margin: 0; padding: 12px; overflow: auto; border-radius: 10px; background: var(--well); color: var(--ink); font: 0.78125rem/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-steps { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 0.90625rem; }
+.bot-steps li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink-3); }
+.bot-steps li > div { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.bot-steps small { color: var(--ink-3); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.bot-steps .is-now { color: var(--ink); font-weight: 600; }
+.bot-steps .is-done { color: var(--ink-2); }
+.bot-tick { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-2); }
+.bot-tick svg.i { width: 13px; height: 13px; }
+.bot-steps .is-now .bot-tick { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.bot-steps .is-done .bot-tick { background: #e4f2ea; box-shadow: none; color: var(--green-ink); }
+.bot-key { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 2px; font-weight: 450; }
+.bot-key label { flex-basis: 100%; color: var(--ink-2); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.bot-key input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: var(--ink); font: inherit; font-size: 0.84375rem; }
+.bot-key input:focus { outline: none; border-color: var(--ink); }
+.bot-key .auth-err { flex-basis: 100%; margin: 0; }
+.bot-card { display: grid; gap: 14px; }
+.bot-card h3 { margin: 0; }
+.bot-card h3 .chip { font-size: 0.8125rem; font-weight: 550; letter-spacing: 0; }
+.bot-card .bot-address { padding-top: 12px; border-top: 1px solid var(--line); }
+.bot-card .facts .is-bad, .bot-card .facts .is-bad svg.i { color: var(--red-ink); }
+.bot-card > .btn { justify-self: start; }

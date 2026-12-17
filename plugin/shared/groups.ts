@@ -96,7 +96,8 @@ export function groupId(name: string | null | undefined, taken: (id: string) => 
 }
 
 // Files an agent takes as its instructions when they're in a folder it works in (CLAUDE.md, AGENTS.md and the like).
-// In a group's folder only its owner puts one: others in the group, and people at a door, can't steer its agents.
+// In a group's folder only its owner puts one: others in the group, and people on other agentbooks, can't steer its
+// agents.
 export const STEERS = /(^|\/)(claude(\.local)?|agents(\.override)?|gemini|hermes)\.md$/i;
 
 // A path inside a group's folder: relative, with no way out of it, and nothing hidden. Null when it isn't one.
@@ -580,7 +581,7 @@ export function postForGroup(state: GroupRead, s: Thread, { person, steps = [], 
   const prs = Object.values(s.prs || {}).filter((p) => p.url && !p.off);
   if (prs.length) out.push(`Pull requests: ${prs.map((p) => p.url).join(", ")}`);
   for (const a of Object.values(s.attachments || {})) if (a.type === "note" && a.data?.text) out.push(`Note "${a.title || a.key}": ${line(a.data.text, 600)}`);
-  const msgs = state.messages.filter((m) => m.post === s.id).slice(-6);
+  const msgs = state.messages.filter((m) => m.post === s.id && !m.poll).slice(-6);
   if (msgs.length) out.push(`Last messages:\n${msgs.map((m) => `  ${m.from === "human" ? person || "the person" : wholeName(s.label, state.agents[s.agent]?.name)}: ${saidWith(m.text ? line(m.text, 300) : "", filesOf?.(m) || [])}`).join("\n")}`);
   if (steps.length) out.push(`Steps lately:\n${steps.slice(-20).map((t) => `  ${line(t, 140)}`).join("\n")}`);
   return out.join("\n");

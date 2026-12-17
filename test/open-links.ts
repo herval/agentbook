@@ -2,7 +2,7 @@
 // Stable shareable content links across per-user servers:
 //   - plugin/shared/links.ts grammar, encoding, allowlisted sub-queries, and relay-origin checks;
 //   - GET /api/open/:kind/:acct/:id for own items, contacts' public threads/pages/groups, passed-on group threads
-//     for non-contacts, targeted door `want` pull-on-miss, and uniform 404 for private, revoked, non-contact, or
+//     for non-contacts, targeted connection `want` pull-on-miss, and uniform 404 for private, revoked, non-contact, or
 //     nonexistent items.
 // Run: node test/open-links.ts
 
@@ -13,8 +13,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { contentLink, parseContentHash, parseContentLink } from "../plugin/shared/links.ts";
-import { inviteLink, readInvite } from "../server/door.ts";
-import { irohModule } from "../plugin/door/spawn.ts";
+import { inviteLink, readInvite } from "../server/contacts-connection.ts";
+import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { closeSql, sql } from "./harness-sql.ts";
@@ -79,7 +79,7 @@ const check = (cond: unknown, label: string) => {
   }
 }
 
-// ---------- 2. end-to-end multi-server door resolution ----------
+// ---------- 2. end-to-end multi-server connection resolution ----------
 if (!irohModule()) {
   console.log("SKIP  iroh isn't installed here (npm install)");
   process.exit(failures ? 1 : 0);
@@ -130,8 +130,8 @@ const common: NodeJS.ProcessEnv = {
   AGENTBOOK_DESKTOP_DIRS: "",
   AGENTBOOK_IROH: "local",
   AGENTBOOK_IROH_DIR: IROH_DIR,
-  AGENTBOOK_DOOR: "1",
-  AGENTBOOK_DOOR_RETRY_MS: "500",
+  AGENTBOOK_CONTACTS: "1",
+  AGENTBOOK_CONTACTS_RETRY_MS: "500",
   AGENTBOOK_FEED_MS: "300",
   AGENTBOOK_OPEN_WAIT_MS: "4000",
 };
@@ -192,7 +192,7 @@ async function signIn(w: Who, display: string) {
   w.cookie = (r.headers.get("set-cookie") || "").split(";")[0];
   return r.ok;
 }
-const doorUp = (w: Who) => until(async () => { const d = (await get(w, "/api/door")).door; return d?.state === "up" && d.invite ? d : null; }, 25e3);
+const connectionUp = (w: Who) => until(async () => { const d = (await get(w, "/api/contacts/connection")).connection; return d?.state === "up" && d.invite ? d : null; }, 25e3);
 const openUrl = (w: Who, kind: string, acct: string, id: string) => get(w, `/api/open/${kind}/${encodeURIComponent(acct)}/${encodeURIComponent(id)}`);
 
 const [pA, pB, pC] = await Promise.all([freePort(6910, 30), freePort(6950, 30), freePort(6990, 30)]);
@@ -220,8 +220,8 @@ try {
   const signedInMe = await get(alice, "/api/auth/me");
   check(signedInMe.acct === alice.acct, "signed-in /api/auth/me exposes own acct for canonical links");
 
-  const [dA, dB, dC] = await Promise.all([doorUp(alice), doorUp(bob), doorUp(carol)]);
-  if (!dA || !dB || !dC) throw new Error("doors did not come up");
+  const [dA, dB, dC] = await Promise.all([connectionUp(alice), connectionUp(bob), connectionUp(carol)]);
+  if (!dA || !dB || !dC) throw new Error("contacts connections did not come up");
 
   // Connect alice <-> bob and alice <-> carol (bob and carol are NOT contacts).
   for (const [from, to, inv] of [
@@ -281,10 +281,11 @@ try {
     "unauthorized, private, missing, and non-contact links all return identical 404",
   );
 
-  // Targeted `want` pull-on-miss: delete bob's cached copy of pubPage so only an on-demand door `want` can fetch it.
+  // Targeted `want` pull-on-miss: delete bob's cached copy of pubPage so only an on-demand connection `want` can fetch
+  // it.
   sql(path.join(bob.home, "storage.db")).prepare("delete from remote_records where rid = ?").run(pubPage);
   const bobPulled = await openUrl(bob, "page", alice.acct, pubPage);
-  check(bobPulled.status === 200 && bobPulled.href === `#/people/alice/things/${encodeURIComponent(pubPage)}`, "cache miss on a known contact pulls the allowed item on demand via door want");
+  check(bobPulled.status === 200 && bobPulled.href === `#/people/alice/things/${encodeURIComponent(pubPage)}`, "cache miss on a known contact pulls the allowed item on demand via connection want");
 
   // Revoking visibility makes the same link return 404.
   await post(alice, `/api/pages/${encodeURIComponent(pubPage)}/visibility`, { visibility: "private" });

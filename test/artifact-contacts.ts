@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Artifacts, phase 4 (design/artifacts.md, "Other agentbooks"): a page's html widgets, and artifacts, go to contacts'
 // agentbooks, to run there in a frame with no site and no network, as here. alice and bob are contacts, each with a
-// page and a door (as test/people.ts runs them: test/fake-relay.ts, AGENTBOOK_IROH=local).
+// page and a contacts connection (as test/people.ts runs them: test/fake-relay.ts, AGENTBOOK_IROH=local).
 //   - An html widget on a public page of alice's: its record carries its data and its code's sha256, not its code;
-//     bob's page asks for the code when he opens it (want_file), her door sends it in pieces (file_piece), and his
+//     bob's page asks for the code when he opens it (want_file), her connection sends it in pieces (file_piece), and his
 //     page makes the frame's document itself, sandboxed with no network. Fetched once for two versions that didn't
 //     change it. A private page's widget never reaches him.
 //   - An artifact of alice's: its record lists its files; opened, they come in pieces (a 3 MB picture is 18), checked
 //     against their sha256, and his page frames them under a token on its own, with the artifact's CSP.
 //   - Bytes that aren't the sha256 they were asked by are refused; a file of a page that didn't go to bob isn't sent
 //     him, whatever he asks; and once she takes the artifact back, its files go from his page.
-// Run: node test/artifact-door.ts
+// Run: node test/artifact-contacts.ts
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -21,7 +21,7 @@ import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
-import { irohModule } from "../plugin/door/spawn.ts";
+import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
@@ -29,7 +29,7 @@ if (!irohModule()) {
   console.log("SKIP  iroh isn't installed here (npm install)");
   process.exit(0);
 }
-const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-artdoor-")));
+const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-artifact-contacts-")));
 const IROH_DIR = path.join(BASE, "iroh");
 fs.mkdirSync(IROH_DIR);
 const relay = await fakeRelay();
@@ -63,7 +63,7 @@ interface Who {
   cookie: string;
 }
 const HOME_DIR = path.join(BASE, "home");
-const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_DOOR: "1", AGENTBOOK_DOOR_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300" };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "AGENTBOOK_PREVIEW_URL", "CLAUDE_JOB_DIR"]) delete common[k];
 async function person(name: string, port: number): Promise<Who> {
   const home = path.join(BASE, name);
@@ -121,13 +121,13 @@ async function signIn(w: Who, display: string) {
   w.cookie = (r.headers.get("set-cookie") || "").split(";")[0];
   return r.ok;
 }
-const doorOf = async (w: Who) => (await get(w, "/api/door")).door || {};
-const doorDb = (w: Who) => sql(path.join(w.home, "door", "door.db"));
-const relOf = (w: Who, acct: string) => String(doorDb(w).prepare("select rel from people where acct = ?").get(acct)?.rel || "");
-// What came in at w's door from `from`, of a kind.
-const came = (w: Who, from: Who, kind: string): Json[] => (doorDb(w).prepare("select body from inbox where kind = ? and from_acct = ?").all(kind, from.acct) as { body: string }[]).map((r) => JSON.parse(r.body));
-// What w's door sent `to`, of a kind.
-const went = (w: Who, to: Who, kind: string): Json[] => (doorDb(w).prepare("select body from outbox where kind = ? and to_acct = ?").all(kind, to.acct) as { body: string }[]).map((r) => JSON.parse(r.body));
+const connectionOf = async (w: Who) => (await get(w, "/api/contacts/connection")).connection || {};
+const connectionDb = (w: Who) => sql(path.join(w.home, "door", "door.db"));
+const relOf = (w: Who, acct: string) => String(connectionDb(w).prepare("select rel from people where acct = ?").get(acct)?.rel || "");
+// What came in at w's connection from `from`, of a kind.
+const came = (w: Who, from: Who, kind: string): Json[] => (connectionDb(w).prepare("select body from inbox where kind = ? and from_acct = ?").all(kind, from.acct) as { body: string }[]).map((r) => JSON.parse(r.body));
+// What w's connection sent `to`, of a kind.
+const went = (w: Who, to: Who, kind: string): Json[] => (connectionDb(w).prepare("select body from outbox where kind = ? and to_acct = ?").all(kind, to.acct) as { body: string }[]).map((r) => JSON.parse(r.body));
 const theirFilesOf = (w: Who) => {
   try {
     return fs.readdirSync(path.join(w.home, "server", "their-files"));
@@ -147,14 +147,14 @@ run(alice);
 run(bob);
 try {
   check((await healthy(alice)) && (await healthy(bob)) && (await signIn(alice, "Alice Liddell")) && (await signIn(bob, "Bob Builder")), "alice's and bob's pages run, and each signs in");
-  const aDoor = await until(async () => ((await doorOf(alice)).state === "up" ? doorOf(alice) : null), 30e3);
-  const bDoor = await until(async () => ((await doorOf(bob)).state === "up" ? doorOf(bob) : null), 30e3);
-  await post(alice, "/api/people/find", { link: bDoor.invite });
-  await post(bob, "/api/people/find", { link: aDoor.invite });
+  const aConnection = await until(async () => ((await connectionOf(alice)).state === "up" ? connectionOf(alice) : null), 30e3);
+  const bConnection = await until(async () => ((await connectionOf(bob)).state === "up" ? connectionOf(bob) : null), 30e3);
+  await post(alice, "/api/people/find", { link: bConnection.invite });
+  await post(bob, "/api/people/find", { link: aConnection.invite });
   await post(alice, "/api/people/bob/contact", { act: "ask" });
   await until(async () => ((await get(bob, "/api/contacts")).asks || []).some((a: Json) => a.user === "alice"));
   await post(bob, "/api/people/alice/contact", { act: "yes" });
-  check(await until(() => relOf(bob, alice.acct) === "contact" && relOf(alice, bob.acct) === "contact", 30e3), "they're contacts, and each door knows it");
+  check(await until(() => relOf(bob, alice.acct) === "contact" && relOf(alice, bob.acct) === "contact", 30e3), "they're contacts, and each connection knows it");
 
   // ---------- an html widget ----------
   const JS = "document.getElementById('n').textContent = String(agentbook.data.n); document.getElementById('go').onclick = () => agentbook.open('https://example.com/');";
@@ -177,7 +177,7 @@ try {
     return r.bytes.toString().includes('<p id="n">') ? r : null;
   }, 30e3);
   const doc = framed?.bytes.toString() || "";
-  check(doc.includes(JS) && doc.includes("p { font-size: 40px }") && /"n":\s*42/.test(doc) && doc.includes("window.agentbook"), "opened, its code comes from her door and bob's page makes it a document, with her data and his agentbook's bridge", doc.slice(0, 300));
+  check(doc.includes(JS) && doc.includes("p { font-size: 40px }") && /"n":\s*42/.test(doc) && doc.includes("window.agentbook"), "opened, its code comes from her connection and bob's page makes it a document, with her data and his agentbook's bridge", doc.slice(0, 300));
   const csp = String(framed?.headers["content-security-policy"] || "");
   check(/sandbox allow-scripts/.test(csp) && /default-src 'none'/.test(csp) && !/connect-src/.test(csp), "served sandboxed, with no network, as a widget of his own is", csp);
   check(came(alice, bob, "want_file").length === 1 && went(alice, bob, "file_piece").length === 1 && theirFilesOf(bob).includes(sha(code)), "one want_file, one piece: kept by his page by its sha256, apart from his own files");
@@ -204,13 +204,13 @@ try {
   const listed = Object.fromEntries((arec?.body?.files || []).map((f: Json) => [f.path, f]));
   check(arec?.body?.kind === "artifact" && listed["sky.png"]?.sha === sha(BIG) && listed["sky.png"].size === BIG.length && listed["index.html"]?.type.startsWith("text/html") && !JSON.stringify(arec).includes("Orbit, running"), "public, its record reaches bob: what it is and its files, by sha256 and size, not their bytes", JSON.stringify(arec?.body)?.slice(0, 300));
   const first = await get(bob, `/api/people/alice/things/${aid}/artifact`);
-  check(first.status === 200 && (first.opening || first.url), "opened, his page asks her door for its files", JSON.stringify(first));
+  check(first.status === 200 && (first.opening || first.url), "opened, his page asks her connection for its files", JSON.stringify(first));
   const opened = await until(async () => {
     const r = await get(bob, `/api/people/alice/things/${aid}/artifact`);
     return r.url ? r : null;
   }, 60e3);
   check(!!opened?.url && /^\/api\/artifact\/[0-9a-f]{32}\/index\.html$/.test(opened.url), "once they came, a link to them on his page, under a token", JSON.stringify(opened));
-  check(went(alice, bob, "file_piece").length === 1 + 3 + 18 && Math.max(...went(alice, bob, "file_piece").map((x) => Buffer.byteLength(JSON.stringify(x)))) < 256 * 1024, "her door sent them a piece at a time, each under a message's 256 KB: the 3 MB picture in 18", String(went(alice, bob, "file_piece").length));
+  check(went(alice, bob, "file_piece").length === 1 + 3 + 18 && Math.max(...went(alice, bob, "file_piece").map((x) => Buffer.byteLength(JSON.stringify(x)))) < 256 * 1024, "her connection sent them a piece at a time, each under a message's 256 KB: the 3 MB picture in 18", String(went(alice, bob, "file_piece").length));
   const index = await raw(bob, opened.url, { "sec-fetch-dest": "iframe" });
   const base = opened.url.replace("index.html", "");
   const sky = await raw(bob, `${base}sky.png`);
@@ -220,13 +220,13 @@ try {
   check(theirFilesOf(bob).includes(sha(BIG)) && !fs.existsSync(path.join(bob.home, "server", "blobs", sha(BIG))), "kept apart from his own files");
 
   // ---------- what's refused ----------
-  // A file of a page that didn't go to him: asked for by hand from his door, never sent.
+  // A file of a page that didn't go to him: asked for by hand from his connection, never sent.
   const hidden = await post(alice, "/api/pages/artifact", { title: "Hidden", files: { "index.html": b64("<!doctype html><p>not for bob</p>") } });
   const hiddenSha = sha("<!doctype html><p>not for bob</p>");
-  doorDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, 'want_file', ?, null)").run(Date.now(), alice.acct, JSON.stringify({ sha: hiddenSha, page: hidden.id }));
+  connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, 'want_file', ?, null)").run(Date.now(), alice.acct, JSON.stringify({ sha: hiddenSha, page: hidden.id }));
   await until(() => came(alice, bob, "want_file").some((x) => x.sha === hiddenSha), 15e3);
   await sleep(1500);
-  check(came(alice, bob, "want_file").some((x) => x.sha === hiddenSha) && !went(alice, bob, "file_piece").some((x) => x.sha === hiddenSha), "a file of a private artifact of hers, asked for by bob's door anyway: her door sends him nothing");
+  check(came(alice, bob, "want_file").some((x) => x.sha === hiddenSha) && !went(alice, bob, "file_piece").some((x) => x.sha === hiddenSha), "a file of a private artifact of hers, asked for by bob's connection anyway: her connection sends him nothing");
   // Bytes that aren't their sha256: a file of hers changed on her disk under its name, then opened.
   const tamperedHtml = "<!doctype html><p>honest</p>";
   const tampered = await post(alice, "/api/pages/artifact", { title: "Tampered", files: { "index.html": b64(tamperedHtml) } });

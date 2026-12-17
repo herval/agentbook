@@ -1,18 +1,20 @@
-// Your door on every hub (design/contacts-on-hubs.md). Your door runs on one machine of yours, its home, and what came
-// through it is that page's: who's who on other agentbooks, your contacts and asks with them, the groups, tasks, pages
-// and notes you share with them, their things and their comments on yours, and what waits to go out. The home sends
-// all of it to each of your hubs with the door's key, so every hub shows your contacts elsewhere, and a hub can run the
-// door with the same key: the same address and invite link, so nobody has to ask you again.
+// Your contacts connection on every hub (design/contacts-on-hubs.md). Your contacts connection runs on one machine of
+// yours, its home, and what came through it is that page's: who's who on other agentbooks, your contacts and asks with
+// them, the groups, tasks, pages and notes you share with them, their things and their comments on yours, and what
+// waits to go out. The home sends all of it to each of your hubs with the connection's key, so every hub shows your
+// contacts elsewhere, and a hub can run the connection with the same key: the same address and invite link, so nobody
+// has to ask you again.
 //
-// - Only the home writes. A hub takes a copy only from the machine the relay last said runs your door (door.home()),
-//   and keeps the newest; what it had of those people is made to match it. Nothing a hub does about them goes out
-//   while it isn't home (api/contacts.ts sends you to the home).
+// - Only the home writes. A hub takes a copy only from the machine the relay last said runs your contacts connection
+//   (connection.home()), and keeps the newest; what it had of those people is made to match it. Nothing a
+//   hub does about them goes out while it isn't home (api/contacts.ts sends you to the home).
 // - The key goes opened, over the iroh link between two machines of yours, which is encrypted, as connectors' keys do
 //   (./hub-connectors.ts); each hub seals it with its own secret key (./secrets.ts) as it takes it. Never to a spoke,
 //   or to any machine before you've signed which ones are hubs.
-// - Taking it over (./door.ts): your primary hub runs your door (./primary.ts). Once it's primary, the home hands the
-//   door over to it (handOverFrom; unreachable, it takes it with the last copy), and it writes the key into its door's
-//   folder, starts the door, has the relay certify it there, and sends what waited to go out.
+// - Taking it over (./contacts-connection.ts): your primary hub runs your contacts connection (./primary.ts). Once it's
+//   primary, the home hands the connection over to it (handOverFrom; unreachable, it takes it with the last
+//   copy), and it writes the key into its connection's folder, starts the connection, has the relay certify it there,
+//   and sends what waited to go out.
 // - Sent soon after anything changes (a message in or out, a contact), to each hub linked to the home; again only once
 //   something did since that page last took it, or once it said hello again. One that couldn't be reached gets it a
 //   minute later, three times, then as it's next heard from.
@@ -24,23 +26,23 @@ import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import type { Op } from "../plugin/shared/ops.ts";
 import type { Contact } from "../plugin/shared/types.ts";
 import type { createAccounts } from "./accounts.ts";
-import type { Door, DoorKey } from "./door.ts";
+import type { ContactsConnection, ConnectionKey } from "./contacts-connection.ts";
 import type { Secrets } from "./secrets.ts";
 import type { CommentReplyRow, PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
 
-export const DOOR_COPY_PATH = "/api/cli/mesh/door-copy";
+export const CONTACTS_COPY_PATH = "/api/cli/mesh/door-copy";
 export const HANDOVER_PATH = "/api/cli/mesh/door-handover";
-export const DOOR_CHECK_PATH = "/api/cli/mesh/door-check";
+export const CONTACTS_CHECK_PATH = "/api/cli/mesh/door-check";
 
 type Person = RemotePersonRow & { username: string; display_name: string };
 type SpaceThread = { home: string; space: string; thread: string; at: string; v: string | null };
 type Out = { to_acct: string; kind: string; body: Record<string, unknown>; dedupe: string | null };
-export interface DoorCopy {
+export interface ContactsCopy {
   v: 1;
   // When the home made it, by its clock.
   at: string;
   acct: string;
-  key: DoorKey;
+  key: ConnectionKey;
   people: Person[];
   contacts: Contact[];
   space_people: SpacePersonRow[];
@@ -60,10 +62,10 @@ interface Deps {
   accounts: ReturnType<typeof createAccounts>;
   contacts: () => Record<string, Contact>;
   commit: (op: Op) => void;
-  // Ops that say what the home already did, so nothing of them goes to anyone's door from here.
+  // Ops that say what the home already did, so nothing of them goes to anyone's connection from here.
   quietly: (fn: () => void) => void;
   account: () => { account: string; person: string } | null;
-  door: Pick<Door, "status" | "db" | "ownKey" | "usernameFor" | "home" | "checkSoon" | "handOver">;
+  connection: Pick<ContactsConnection, "status" | "db" | "ownKey" | "usernameFor" | "home" | "checkSoon" | "handOver">;
   // This page's own secret key (asked for once it's made: core/services.ts loads ./api/mesh.ts on its way).
   secrets: () => Pick<Secrets, "ready" | "problem" | "seal" | "open">;
   // A setting of this page's (the store's meta).
@@ -82,9 +84,9 @@ const KEPT = "door_copy";
 const B64 = /^[A-Za-z0-9_-]{43}$/;
 const sealedAs = (acct: string) => `door-key:${acct}`;
 // A key whose private half is the one its public half says.
-function keyHolds(k: unknown): k is DoorKey {
-  const x = (k as DoorKey)?.x;
-  const dd = (k as DoorKey)?.d;
+function keyHolds(k: unknown): k is ConnectionKey {
+  const x = (k as ConnectionKey)?.x;
+  const dd = (k as ConnectionKey)?.d;
   if (typeof x !== "string" || typeof dd !== "string" || !B64.test(x) || !B64.test(dd)) return false;
   try {
     const priv = crypto.createPrivateKey({ key: { kty: "OKP", crv: "Ed25519", x, d: dd }, format: "jwk" });
@@ -96,14 +98,14 @@ function keyHolds(k: unknown): k is DoorKey {
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as T[]) : []);
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
-export function createDoorCopy(d: Deps) {
+export function createContactsCopy(d: Deps) {
   // ---------- on the home ----------
-  // Everything the hubs keep of your door, now: null unless the door runs here.
-  function make(): DoorCopy | null {
+  // Everything the hubs keep of your contacts connection, now: null unless the connection runs here.
+  function make(): ContactsCopy | null {
     const a = d.account();
-    const db = d.door.db();
-    const key = d.door.ownKey();
-    const s = d.door.status();
+    const db = d.connection.db();
+    const key = d.connection.ownKey();
+    const s = d.connection.status();
     if (!a || !db || !key || s.state !== "up" || s.key !== key.x) return null;
     const people: Person[] = [];
     for (const p of d.people.people()) {
@@ -137,9 +139,9 @@ export function createDoorCopy(d: Deps) {
       return null;
     }
   }
-  // The copy's key, opened, and what waited to go out: for taking the door over (door.ts). Null without one, or
-  // without the secret key that sealed it.
-  function kept(): { key: DoorKey; outbox: Out[] } | null {
+  // The copy's key, opened, and what waited to go out: for taking the connection over (contacts-connection.ts). Null
+  // without one, or without the secret key that sealed it.
+  function kept(): { key: ConnectionKey; outbox: Out[] } | null {
     const k = keptRow();
     const a = d.account();
     if (!k?.key || !a || k.acct !== a.account) return null;
@@ -152,7 +154,7 @@ export function createDoorCopy(d: Deps) {
       return null;
     }
   }
-  // What was waiting went out with the door here: a restart doesn't send it twice.
+  // What was waiting went out with the connection here: a restart doesn't send it twice.
   function sent(): void {
     const k = keptRow();
     if (k) d.meta.set(KEPT, JSON.stringify({ ...k, outbox: [] }));
@@ -168,7 +170,7 @@ export function createDoorCopy(d: Deps) {
   function take(raw: unknown, from: string): { took: boolean; people: number } | { status: number; error: string } {
     const a = d.account();
     if (!a) return { status: 409, error: "This page is nobody's yet." };
-    const c = raw as DoorCopy;
+    const c = raw as ContactsCopy;
     if (!c || c.v !== 1 || c.acct !== a.account || !str(c.at) || !keyHolds(c.key)) return { status: 400, error: "That isn't a copy of your contacts connection." };
     const was = keptRow();
     if (was && was.from === from && was.acct === c.acct && was.at >= c.at) return { took: false, people: 0 };
@@ -179,9 +181,9 @@ export function createDoorCopy(d: Deps) {
       if (!str(p.acct) || !str(p.user_id) || !str(p.handle) || !B64.test(p.door_key) || p.acct === a.account) continue;
       let r = d.people.byAcct(p.acct);
       if (!r) {
-        const made = d.accounts.create({ username: d.door.usernameFor(str(p.username) ? p.username : p.handle), display_name: str(p.display_name) ? p.display_name : p.handle, role: "member", uid: d.accounts.byId(p.user_id) ? null : p.user_id });
+        const made = d.accounts.create({ username: d.connection.usernameFor(str(p.username) ? p.username : p.handle), display_name: str(p.display_name) ? p.display_name : p.handle, role: "member", uid: d.accounts.byId(p.user_id) ? null : p.user_id });
         if (made.error || !made.user) {
-          d.log(`door copy: @${p.handle} isn't someone here (${made.error})`);
+          d.log(`contacts copy: @${p.handle} isn't someone here (${made.error})`);
           continue;
         }
         d.people.putPerson({ user_id: made.user.id, acct: p.acct, handle: p.handle, door_key: p.door_key });
@@ -283,7 +285,7 @@ export function createDoorCopy(d: Deps) {
     // The key, sealed with this page's own secret key; without one, people and contacts only.
     let key: string | null = null;
     if (d.secrets().ready) key = d.secrets().seal(JSON.stringify(c.key), sealedAs(c.acct));
-    else if (!was || was.key) d.log(`door copy: your door's key isn't kept here (${d.secrets().problem}), so this machine can't run your door`);
+    else if (!was || was.key) d.log(`contacts copy: your contacts connection's key isn't kept here (${d.secrets().problem}), so this machine can't run your contacts connection`);
     const outbox = list<Out>(c.outbox).filter((o) => str(o.to_acct) && str(o.kind) && o.body && typeof o.body === "object");
     d.meta.set(KEPT, JSON.stringify({ from, at: c.at, acct: c.acct, x: c.key.x, key, outbox } satisfies Kept));
     d.changed();
@@ -297,7 +299,7 @@ export function createDoorCopy(d: Deps) {
   const busy = new Set<string>();
   const again = new Set<string>();
   const missed: Record<string, number> = {};
-  const sigOf = (c: DoorCopy) => canonical({ ...c, at: null });
+  const sigOf = (c: ContactsCopy) => canonical({ ...c, at: null });
   async function sendTo(row: PeerRow): Promise<void> {
     const c = make();
     if (!c) return;
@@ -306,20 +308,20 @@ export function createDoorCopy(d: Deps) {
     if (busy.has(row.name)) return void again.add(row.name);
     busy.add(row.name);
     try {
-      const r = await d.fetch(row, DOOR_COPY_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c), signal: AbortSignal.timeout(60e3) });
+      const r = await d.fetch(row, CONTACTS_COPY_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(c), signal: AbortSignal.timeout(60e3) });
       if (r.status >= 500) throw new Error(`its page answered ${r.status}`);
       delete missed[row.name];
-      // It hasn't heard this machine runs your door (409, and it asks the relay now): again in a minute. Older code
-      // (404) or not a hub there yet (403): again once something here changes, or that page says hello again.
+      // It hasn't heard this machine runs your contacts connection (409, and it asks the relay now): again in a minute.
+      // Older code (404) or not a hub there yet (403): again once something here changes, or that page says hello again.
       if (!r.ok) {
         if (r.status === 409) soon(60e3);
         else sentSig.set(row.name, sig);
-        return void d.log(`door copy: ${row.name}'s page didn't take it (${r.status})`);
+        return void d.log(`contacts copy: ${row.name}'s page didn't take it (${r.status})`);
       }
       sentSig.set(row.name, sig);
     } catch (e) {
       const n = (missed[row.name] = (missed[row.name] || 0) + 1);
-      d.log(`door copy: couldn't send ${row.name}'s page (${e.cause?.message || e.message}): ${n <= 3 ? "again in a minute" : "again once it's back"}`);
+      d.log(`contacts copy: couldn't send ${row.name}'s page (${e.cause?.message || e.message}): ${n <= 3 ? "again in a minute" : "again once it's back"}`);
       if (n <= 3) soon(60e3);
     } finally {
       busy.delete(row.name);
@@ -334,7 +336,7 @@ export function createDoorCopy(d: Deps) {
     due = Date.now() + ms;
     timer = setTimeout(() => {
       timer = null;
-      if (d.door.status().state !== "up") return;
+      if (d.connection.status().state !== "up") return;
       for (const row of hubs()) void sendTo(row);
     }, ms);
     timer.unref?.();
@@ -342,11 +344,12 @@ export function createDoorCopy(d: Deps) {
   const forget = (name?: string) => (name ? sentSig.delete(name) : sentSig.clear());
 
   // ---------- moving it ----------
-  // Asked by your primary of the machine that runs your door now: it stops here, and the primary gets what it left.
-  const handOver = () => d.door.handOver(() => make());
-  // This machine, your primary, takes your door from the machine that runs it (`home`): that one hands it over first
-  // (a copy that has everything, and its door stopped, so two never run with one key). One that can't be reached
-  // stops its own once it hears the relay names this one. -> whether it handed it over.
+  // Asked by your primary of the machine that runs your contacts connection now: it stops here, and the primary gets
+  // what it left.
+  const handOver = () => d.connection.handOver(() => make());
+  // This machine, your primary, takes your contacts connection from the machine that runs it (`home`): that one hands
+  // it over first (a copy that has everything, and its connection stopped, so two never run with one key). One that
+  // can't be reached stops its own once it hears the relay names this one. -> whether it handed it over.
   async function handOverFrom(home: string): Promise<boolean> {
     const row = d.peers().find((r) => r.machine === home && r.site);
     if (!row) return false;
@@ -356,18 +359,18 @@ export function createDoorCopy(d: Deps) {
         const b = (await r.json()) as { copy?: unknown };
         return !("error" in take(b.copy, home));
       }
-      d.log(`door copy: ${row.name}'s page didn't hand your door over (${r.status}); taking it with the copy from ${keptRow()?.at}`);
+      d.log(`contacts copy: ${row.name}'s page didn't hand your contacts connection over (${r.status}); taking it with the copy from ${keptRow()?.at}`);
     } catch (e) {
-      d.log(`door copy: couldn't reach ${row.name}'s page to hand your door over (${e.cause?.message || e.message}); taking it with the copy from ${keptRow()?.at}`);
+      d.log(`contacts copy: couldn't reach ${row.name}'s page to hand your contacts connection over (${e.cause?.message || e.message}); taking it with the copy from ${keptRow()?.at}`);
     }
     return false;
   }
-  // The machine that ran your door hears it runs here now, and stops its own.
+  // The machine that ran your contacts connection hears it runs here now, and stops its own.
   function tookFrom(home: string): void {
     const row = d.peers().find((r) => r.machine === home && r.site);
-    if (row) void d.fetch(row, DOOR_CHECK_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(20e3) }).catch(() => {});
+    if (row) void d.fetch(row, CONTACTS_CHECK_PATH, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(20e3) }).catch(() => {});
   }
 
   return { make, take, kept, sent, about, soon, forget, sendTo, handOver, handOverFrom, tookFrom };
 }
-export type DoorCopier = ReturnType<typeof createDoorCopy>;
+export type ContactsCopier = ReturnType<typeof createContactsCopy>;

@@ -23,6 +23,8 @@ import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
 import { dropTypedOn } from "./notes-hubs.ts";
 import { applyNote } from "./notes.ts";
 import { applyFeedPost } from "./feed-posts.ts";
+import type { FeedPost } from "./feed-posts.ts";
+import { mergePoll } from "./polls.ts";
 import { applyGuest } from "./guests.ts";
 import { applyTalk, mergeTalk } from "./talks.ts";
 import { applyMark, mergeMarks } from "./marks.ts";
@@ -134,6 +136,8 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
   if (op.record && op.kind === "talks" && here) recs[op.id] = mergeTalk(here as Talk, { ...got, id: op.id } as Talk) as never;
   // Marks: each from the copy that set it later.
   else if (op.record && op.kind === "thread_marks") recs[op.id] = mergeMarks(here as ThreadMark, { ...got, id: op.id } as ThreadMark).mark as never;
+  // A post with a poll: the votes of both copies.
+  else if (op.record && op.kind === "feed_posts" && (here as FeedPost)?.poll && (got as FeedPost).poll) recs[op.id] = { ...(later ? got : here), id: op.id, poll: later ? mergePoll((here as FeedPost).poll, (got as FeedPost).poll) : mergePoll((got as FeedPost).poll, (here as FeedPost).poll) } as never;
   else if (newer) recs[op.id] = { ...got, id: op.id, ...(op.kind === "notes" && here ? { rev: Math.max(Number((got as { rev?: number }).rev) || 0, (Number((here as { rev?: number }).rev) || 0) + 1) } : {}) } as never;
   for (const [part, field] of RECORD_ROWS[op.kind] || []) {
     const rows = op.rows?.[part];
@@ -443,6 +447,10 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "fpost.put":
       case "fpost.pick":
       case "fpost.reply":
+      case "fpost.vote":
+      case "fpost.told":
+      case "fpost.close":
+      case "fpost.heard":
       case "fsource.put":
       case "fsource.remove":
         applyFeedPost(state, op, now); // feed-posts.ts
@@ -805,6 +813,21 @@ const stopped = (s: Progress): boolean => !s.busy && !s.archived && !!s.failed &
 // What stopped it, in a line: the first thing Claude Code said, without the link it gives.
 const stopLine = (f: SessionFailure): string => (f.text || "An API error ended its turn").split(/(?<=\.)\s/)[0].replace(/\s*\(https?:[^)]*\)/, "");
 
+// The last message of a thread's conversation, for how its last turn ended. A turn it was woken for only to vote in a
+// poll (polls.ts) says nothing of its work: with no verdict of its own, the turn before still stands.
+function lastSaid(said: Message[] | null | undefined): Message | undefined {
+  let last: Message | undefined;
+  for (let i = (said?.length || 0) - 1; i >= 0; i--) {
+    const m = said[i];
+    if (m.via === "side") continue;
+    last ||= m;
+    if (last.shape?.verdict) return last;
+    if (m.from !== "human") continue;
+    if (!m.poll || m.poll.what === "result") return last;
+    last = undefined; // that turn only voted: the one before
+  }
+  return last;
+}
 // The verdicts (ab_verdict) a turn ends on when it can't go on without you: it needs your decision or OK, or it's
 // blocked on something only you can fix.
 const ASKING = new Set(["needs_you", "blocked"]);
@@ -814,7 +837,7 @@ const ASKING = new Set(["needs_you", "blocked"]);
 // sent on the side (via "side") went to a side thread, not to it: it's still asking.
 // `said`: its messages, oldest first.
 export function endedAsking(said: Message[] | null | undefined): { kind: string; line: string; at: Iso } | null {
-  const m = said?.filter((x) => x.via !== "side").at(-1);
+  const m = lastSaid(said);
   const v = m?.from === "agent" ? m.shape?.verdict : null;
   return v && ASKING.has(v.kind) ? { kind: v.kind, line: String(v.line || ""), at: m.at } : null;
 }
@@ -822,7 +845,7 @@ export function endedAsking(said: Message[] | null | undefined): { kind: string;
 // Whether the thread's last turn ended with the agent declaring the planned work completely done (ab_verdict
 // stage: "done"), with nothing left waiting for a pick on that reply. Clears as soon as you write to it again.
 export function endedDone(said: Message[] | null | undefined): boolean {
-  const m = said?.filter((x) => x.via !== "side").at(-1);
+  const m = lastSaid(said);
   if (m?.from !== "agent") return false;
   const sh = m.shape;
   const v = sh?.verdict;
@@ -892,7 +915,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const work = s.state !== "done" && !s.asleep ? going(s) : null;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, said);
+    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs);
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -957,7 +980,7 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     title: titleOf(s, state.pages),
     own_title: s.title,
     open_questions: open,
-    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued && m.via !== "side").slice(-1)),
+    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued)),
     ...(work?.length ? { going: work } : {}),
     messages,
     files,

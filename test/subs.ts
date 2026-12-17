@@ -6,7 +6,7 @@
 // Run: node test/subs.ts
 
 import { passedText } from "../plugin/shared/people-said.ts";
-import { dockOrder, fullName, hasCard, inCards, needsYouIn, nestsUnder, parentOf, rowsUnder, runs, saidRuns, settledAt, startsOpen, statusSub, statusSubVerb, subLine, subsOf, talks } from "../web/lib/subs.ts";
+import { dockOrder, fullName, hasCard, inCards, needsYouIn, nestsUnder, parentOf, rowsUnder, runs, saidRuns, settledAt, startsOpen, stateWord, statusSub, statusSubVerb, subLine, subsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
 let failures = 0;
@@ -116,12 +116,21 @@ check(talks(tern) && talks(tg.find((x) => x.id === "ibis")) && !talks(tg.find((x
 // Under its parent's conversation, a card starts open while it's going or has the latest message; else it's a line.
 check(startsOpen(tern, T(31)) && startsOpen(tern, T(19)) && !startsOpen(tern, T(32)), "a guest's card starts open with the latest message, and as a line once its parent said more");
 check(startsOpen(tg.find((x) => x.id === "plover"), T(60)) && !startsOpen(tg.find((x) => x.id === "w:ea1"), ""), "one that's working starts open whatever its parent said since; a subagent's never does");
-// A subagent that ended stays in the conversation, where it ended; everything else is under it.
+// A subagent that ended stays in the conversation, where it ended, and a thread of its own where it was archived;
+// everything else is under it.
 const sas = subsOf({ ...parent, workers: [{ id: "r", title: "Runs", state: "running", started: T(1) }, { id: "d", title: "Done", state: "done", started: T(1), ended: T(5) }, { id: "f", title: "Failed", state: "failed", started: T(2), ended: T(4), error: "API Error" }, { id: "n", title: "No end kept", state: "stopped", started: T(3) }, { id: "a", title: "Going again", state: "done", started: T(1), ended: T(5) }], going: [{ id: "a", kind: "subagent", title: "Going again", started: T(1) }], left: [] } as never);
 const sa = (id: string) => settledAt(sas.find((x) => x.id === `w:${id}`));
 check(sa("d") === T(5) && sa("f") === T(4) && sa("n") === T(3), "a subagent that ended, however it did, stays where it ended, or where it started when its end isn't known");
 check(sa("r") === null && sa("a") === null, "one that runs, or went on again, is under the conversation");
 check(tg.filter((x) => x.kind !== "subagent").every((x) => settledAt(x) === null) && settledAt(tern) === null, "and so is every other kind, idle or not");
+const shelved = (o: object) => subsOf(parent, { started: [{ ...side, archived: true, archived_at: T(18), ...o }, { ...task, effective: "idle", busy: false, archived: true, archived_at: T(21) }], guests: [{ ...guests[0], id: "wren", effective: "idle", archived: true, archived_at: T(23) }] } as never);
+const gone = (id: string, o = {}) => shelved(o).find((x) => x.id === id);
+check(settledAt(gone("ibis")) === T(18) && settledAt(gone("starling")) === T(21) && settledAt(gone("wren")) === T(23), "a side thread, a task or a guest that's archived stays where it was archived");
+check(settledAt(gone("ibis", { effective: "working" })) === null && settledAt(gone("ibis", { effective: "needs" })) === null, "not while it still works or needs you");
+check(settledAt(gone("ibis", { archived: false, archived_at: null })) === null, "and brought back, it's under the conversation again");
+check(settledAt(gone("ibis", { archived_at: null })) === T(14), "with no time it was archived at, it stays at its latest message");
+check(!startsOpen(gone("ibis"), "") && startsOpen(gone("ibis", { archived: false }), ""), "archived, its card starts as a line, whoever spoke last");
+check(stateWord(gone("ibis")) === "Archived" && stateWord(gone("wren")) === "Archived" && stateWord(gone("ibis", { archived: false })) === "Idle" && stateWord(gone("ibis", { effective: "working" })) === "Running", "its state says Archived, not Idle, until it's brought back or works again");
 const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "working" } as unknown as Thread;
 check(parentOf(guest) === "egret" && nestsUnder(guest, listed(["egret"])) && !nestsUnder({ ...guest, effective: "needs" } as Thread, listed(["egret"])), "a guest goes under the card of the thread it's in, unless it needs you");
 check(parentOf({ ...guest, guest_of: { id: "egret", label: "egret", agent: null, title: null, removed: T(20) } } as Thread) === null, "one taken out of the thread has its own card again");

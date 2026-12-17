@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Contacts on other agentbooks: alice and bob, each a person with an
 // account of their own on the relay (test/fake-relay.ts), each with one machine running their page (`agentbook
-// webui`, one process), each page's door (plugin/door/, server/door.ts) on 127.0.0.1 with no relay
-// (AGENTBOOK_IROH=local).
-//   - Each page's door comes up on its own, its key certified for the person's account; they go by their username,
-//     and their invite link says so, with their account and door key.
+// webui`, one process), each page's connection (plugin/contacts-connection/, server/contacts-connection.ts) on
+// 127.0.0.1 with no relay (AGENTBOOK_IROH=local).
+//   - Each page's connection comes up on its own, its key certified for the person's account; they go by their username,
+//     and their invite link says so, with their account and connection key.
 //   - Nobody can be looked up: alice adds bob by pasting the invite link he gave her, and his card comes from his
-//     door. A second @bob (his own page, his own account) is bob-2 on hers: handles aren't unique, accounts are.
+//     connection. A second @bob (his own page, his own account) is bob-2 on hers: handles aren't unique, accounts are.
 //   - Asks and answers both ways, as contacts work on one page: the Contacts box and the bell, yes or no, taken back,
 //     removed by either. Following stays on each one's page. An ask sent while the other's page is off arrives once
 //     it's on.
-//   - A stranger's door gets nothing past the card; nothing anyone sends runs anything.
+//   - A stranger's connection gets nothing past the card; nothing anyone sends runs anything.
 //   - What alice publishes to bob (server/publish.ts): her public things, and a private one she puts him on, field by
 //     field as the lists say, never a folder, a branch or steps; taken back when she takes him off one or removes him;
 //     kept from bob's agents.
@@ -19,10 +19,10 @@
 //   - Taking part: bob writes on alice's thread (his card on it, held: the thread needs her, on her bell; her agent
 //     gets it only once she sends it on, with a line of hers; her replies, and bob sees it went to her agent);
 //     a group of alice's with bob and carol in it once each says yes (bob's thread reaches carol signed by bob, a copy
-//     alice's door changed is refused, bob's note reaches alice's thread as his, a proposal from outside it or a file
+//     alice's connection changed is refused, bob's note reaches alice's thread as his, a proposal from outside it or a file
 //     named ../x is refused, leaving takes his thread back); a page bob's agent writes from his machine (a version
 //     by "@bob's Claude", no html, alice restores the one before); a task and a note carol is on; and what each may do
-//     on a page or a note of alice's (view, comment, edit): the ask says it, their copy carries it, her door holds them to
+//     on a page or a note of alice's (view, comment, edit): the ask says it, their copy carries it, her connection holds them to
 //     it.
 // Run: node test/people.ts
 
@@ -37,7 +37,7 @@ import { fakeRelay } from "./fake-relay.ts";
 import { stateOf } from "./harness-state.ts";
 import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
-import { irohModule } from "../plugin/door/spawn.ts";
+import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 import { makeIroh } from "../plugin/shared/iroh.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -83,7 +83,7 @@ interface Who {
 // Long enough that a command naming a file in it is cut partway through it, in a title of 70 characters: a Mac's
 // temp folder is, and Linux's /tmp isn't.
 const HOME_DIR = path.join(BASE, BASE.length < 70 ? `home-${"x".repeat(70 - BASE.length)}` : "home");
-const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_DOOR: "1", AGENTBOOK_DOOR_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300" };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
 async function person(name: string, port: number): Promise<Who> {
   const home = path.join(BASE, name);
@@ -145,10 +145,10 @@ const contactsOf = (w: Who) => get(w, "/api/contacts");
 const contactOf = async (w: Who, user: string) => ((await contactsOf(w)).contacts || []).find((c: Json) => c.user === user) || null;
 // An ask waiting between w and user, either way (`yours`: w's own).
 const askOf = async (w: Who, user: string) => ((await contactsOf(w)).asks || []).find((a: Json) => a.user === user) || null;
-const doorOf = async (w: Who) => (await get(w, "/api/door")).door || {};
-const doorDb = (w: Who) => sql(path.join(w.home, "door", "door.db"));
-// The records `from`'s door sent `w`'s, as `w`'s door kept them.
-const recordsCame = (w: Who, from: Who): Json[] => (doorDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ?").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
+const connectionOf = async (w: Who) => (await get(w, "/api/contacts/connection")).connection || {};
+const connectionDb = (w: Who) => sql(path.join(w.home, "door", "door.db"));
+// The records `from`'s connection sent `w`'s, as `w`'s connection kept them.
+const recordsCame = (w: Who, from: Who): Json[] => (connectionDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ?").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
 
 // A Claude Code session on someone's machine, its hooks as Claude Code runs them: one turn, with steps in it (a
 // command it ran, a file it wrote, one in its home folder it couldn't read), in a folder on a branch. A step's
@@ -202,44 +202,44 @@ try {
   check((await healthy(alice)) && (await healthy(bob)) && (await healthy(carol)) && (await healthy(bob2)), "alice's, bob's, carol's and another bob's pages run, each on their own account");
   check((await signIn(alice, "Alice Liddell")) && (await signIn(bob, "Bob Builder")) && (await signIn(carol, "Carol Cook")) && (await signIn(bob2, "Bob Other")), "each signs in to their own page");
 
-  // ---------- each one's door ----------
-  const aDoor = await until(async () => ((await doorOf(alice)).state === "up" ? doorOf(alice) : null), 30e3);
-  const bDoor = await until(async () => ((await doorOf(bob)).state === "up" ? doorOf(bob) : null), 30e3);
-  check(aDoor?.handle === "alice" && bDoor?.handle === "bob", `each page's door is up; each goes by their username (${JSON.stringify(aDoor)})`);
-  check(relay.doorOf(alice.acct)?.key === aDoor?.key, "the relay has alice's door's key, for her account, and no handle");
+  // ---------- each one's connection ----------
+  const aConnection = await until(async () => ((await connectionOf(alice)).state === "up" ? connectionOf(alice) : null), 30e3);
+  const bConnection = await until(async () => ((await connectionOf(bob)).state === "up" ? connectionOf(bob) : null), 30e3);
+  check(aConnection?.handle === "alice" && bConnection?.handle === "bob", `each page's connection is up; each goes by their username (${JSON.stringify(aConnection)})`);
+  check(relay.connectionOf(alice.acct)?.key === aConnection?.key, "the relay has alice's connection's key, for her account, and no handle");
   const inviteOf = (link: string) => JSON.parse(Buffer.from(link.slice(link.indexOf("#v1.") + 4), "base64url").toString("utf8"));
-  check(aDoor?.invite?.startsWith(`${relay.url}/invite#v1.`) && JSON.stringify(inviteOf(aDoor.invite)) === JSON.stringify({ a: alice.acct, k: aDoor.key, h: "alice" }), `her invite link: the relay's /invite, and after its # (which a browser never sends) her account, her door's key and her handle (${aDoor?.invite})`);
-  check(aDoor?.machine === "alice-mbp" && relay.doorOf(alice.acct)?.machine === JSON.parse(fs.readFileSync(path.join(alice.home, "machine.json"), "utf8")).machine, "and which machine runs it: hers, the home");
+  check(aConnection?.invite?.startsWith(`${relay.url}/invite#v1.`) && JSON.stringify(inviteOf(aConnection.invite)) === JSON.stringify({ a: alice.acct, k: aConnection.key, h: "alice" }), `her invite link: the relay's /invite, and after its # (which a browser never sends) her account, her connection's key and her handle (${aConnection?.invite})`);
+  check(aConnection?.machine === "alice-mbp" && relay.connectionOf(alice.acct)?.machine === JSON.parse(fs.readFileSync(path.join(alice.home, "machine.json"), "utf8")).machine, "and which machine runs it: hers, the home");
   const loginA = JSON.parse(fs.readFileSync(path.join(alice.home, "machine.json"), "utf8"));
-  check(aDoor?.key !== loginA.key.x, "the door's key is its own, never the machine's");
-  check(fs.existsSync(path.join(alice.home, "door", "key.json")) && fs.statSync(path.join(alice.home, "door", "key.json")).mode % 0o1000 === 0o600, "kept in the door's own folder, only alice may read it");
-  const bobsCard = JSON.parse(String(doorDb(bob).prepare("select v from config where k = 'card'").get()?.v || "{}"));
-  check(bobsCard.handle === "bob" && bobsCard.name === "Bob Builder" && Object.keys(bobsCard).sort().join() === "handle,name", `what bob's door answers a hello with: his card, nothing else (${JSON.stringify(bobsCard)})`);
+  check(aConnection?.key !== loginA.key.x, "the connection's key is its own, never the machine's");
+  check(fs.existsSync(path.join(alice.home, "door", "key.json")) && fs.statSync(path.join(alice.home, "door", "key.json")).mode % 0o1000 === 0o600, "kept in the connection's own folder, only alice may read it");
+  const bobsCard = JSON.parse(String(connectionDb(bob).prepare("select v from config where k = 'card'").get()?.v || "{}"));
+  check(bobsCard.handle === "bob" && bobsCard.name === "Bob Builder" && Object.keys(bobsCard).sort().join() === "handle,name", `what bob's connection answers a hello with: his card, nothing else (${JSON.stringify(bobsCard)})`);
 
   // ---------- finding someone: by their invite link ----------
   const nobody = await post(alice, "/api/people/find", { handle: "bob" });
   check(nobody.status === 404 && /invite link/.test(nobody.error || ""), `a handle finds only someone her page knows: nobody can be looked up (${nobody.status} ${nobody.error})`);
   check(!relay.seen.some((x) => /\/(people|handle)\b/.test(x)), "and the relay is never asked");
-  const otherRelay = await post(alice, "/api/people/find", { link: bDoor.invite.replace(relay.url, "https://elsewhere.example") });
+  const otherRelay = await post(alice, "/api/people/find", { link: bConnection.invite.replace(relay.url, "https://elsewhere.example") });
   check(otherRelay.status === 400 && /another relay/.test(otherRelay.error || ""), `a link for another relay's agentbook: no (${otherRelay.error})`);
   const broken = await post(alice, "/api/people/find", { link: `${relay.url}/invite#v1.${Buffer.from('{"a":"x"}').toString("base64url")}xxxxxxxxxxxx` });
   check(broken.status === 400, `a link that's broken: no (${broken.error})`);
-  check((await post(alice, "/api/people/find", { link: aDoor.invite })).status === 400, "her own: no");
-  const found = await post(alice, "/api/people/find", { link: bDoor.invite });
+  check((await post(alice, "/api/people/find", { link: aConnection.invite })).status === 400, "her own: no");
+  const found = await post(alice, "/api/people/find", { link: bConnection.invite });
   check(found.status === 200 && found.user?.username === "bob" && found.remote?.handle === "bob", `alice pastes the invite link bob gave her: he's someone on her page (${found.status} ${found.error || ""})`);
-  check(await until(async () => (await get(alice, "/api/people/bob")).user?.display_name === "Bob Builder"), "with his name, from his card, which his door gave hers");
+  check(await until(async () => (await get(alice, "/api/people/bob")).user?.display_name === "Bob Builder"), "with his name, from his card, which his connection gave hers");
   const bobOnA = await get(alice, "/api/people/bob");
   check(bobOnA.remote?.handle === "bob" && !bobOnA.agents?.length && !bobOnA.devices, "his page on hers says he's elsewhere, with nothing of his machines");
-  check(doorDb(bob).prepare("select count(*) n from inbox").get().n === 0, "and bob's door keeps nothing of alice's hello");
+  check(connectionDb(bob).prepare("select count(*) n from inbox").get().n === 0, "and bob's connection keeps nothing of alice's hello");
   // Another @bob, on his own page with his own account: bob-2 on alice's, never mistaken for bob.
-  const b2Door = await until(async () => ((await doorOf(bob2)).state === "up" ? doorOf(bob2) : null), 30e3);
-  const found2 = await post(alice, "/api/people/find", { link: b2Door?.invite });
+  const b2Connection = await until(async () => ((await connectionOf(bob2)).state === "up" ? connectionOf(bob2) : null), 30e3);
+  const found2 = await post(alice, "/api/people/find", { link: b2Connection?.invite });
   check(found2.status === 200 && found2.user?.username === "bob-2" && found2.remote?.handle === "bob", `another @bob's link: he's bob-2 on alice's page, going by @bob (${found2.status} ${found2.user?.username} ${found2.error || ""})`);
-  check(await until(async () => (await get(alice, "/api/people/bob-2")).user?.display_name === "Bob Other"), "with his own name, from his own door");
+  check(await until(async () => (await get(alice, "/api/people/bob-2")).user?.display_name === "Bob Other"), "with his own name, from his own connection");
   check((await get(alice, "/api/people/bob")).user?.display_name === "Bob Builder", "and bob's as it was");
-  const again = await post(alice, "/api/people/find", { link: bDoor.invite });
+  const again = await post(alice, "/api/people/find", { link: bConnection.invite });
   check(again.user?.username === "bob", "bob's link again: still bob");
-  await post(bob2, "/api/people/find", { link: aDoor.invite });
+  await post(bob2, "/api/people/find", { link: aConnection.invite });
   await post(bob2, "/api/people/alice/contact", { act: "ask" });
   check(await until(async () => (await askOf(alice, "bob-2"))?.yours === false) && !(await askOf(alice, "bob")), "the other @bob asks to be alice's contact: it's bob-2 asking on her page, not bob");
   await post(alice, "/api/people/bob-2/contact", { act: "no" });
@@ -258,8 +258,8 @@ try {
   const mine = await until(() => contactOf(alice, "bob"));
   check(mine?.following, `bob is alice's contact now, and she follows him (${JSON.stringify(mine)})`);
   check(await until(async () => (await bell(alice)).find((x) => x.kind === "contact" && x.by === "bob")), "and her bell says bob said yes");
-  const relOf = (w: Who, acct: string) => String(doorDb(w).prepare("select rel from people where acct = ?").get(acct)?.rel || "");
-  check(await until(() => relOf(bob, alice.acct) === "contact" && relOf(alice, bob.acct) === "contact"), "each door knows they're contacts");
+  const relOf = (w: Who, acct: string) => String(connectionDb(w).prepare("select rel from people where acct = ?").get(acct)?.rel || "");
+  check(await until(() => relOf(bob, alice.acct) === "contact" && relOf(alice, bob.acct) === "contact"), "each connection knows they're contacts");
 
   // ---------- following is each one's own ----------
   check((await post(alice, "/api/people/bob/follow", { follow: false })).contact?.following === false, "alice stops following bob, on her page alone");
@@ -270,7 +270,7 @@ try {
   // ---------- removing, no, taking back ----------
   await post(alice, "/api/people/bob/contact", { act: "remove" });
   check(await until(async () => !(await contactOf(bob, "alice"))), "alice removes bob: she's gone from his contacts too");
-  check(await until(() => relOf(bob, alice.acct) === "" && relOf(alice, bob.acct) === ""), "and from how each door has them");
+  check(await until(() => relOf(bob, alice.acct) === "" && relOf(alice, bob.acct) === ""), "and from how each connection has them");
   await post(alice, "/api/people/bob/contact", { act: "ask" });
   check(await until(() => askOf(bob, "alice")), "alice asks again");
   await post(bob, "/api/people/alice/contact", { act: "no" });
@@ -292,29 +292,29 @@ try {
 
   // ---------- while one's off ----------
   await stopIt(bob);
-  check(!(await fetch(bob.base + "/api/health").catch(() => null)), "bob's page is off, and his door with it");
+  check(!(await fetch(bob.base + "/api/health").catch(() => null)), "bob's page is off, and his connection with it");
   const while_ = await post(alice, "/api/people/bob/contact", { act: "ask" });
   check(while_.status === 200, "alice asks bob meanwhile");
-  check(await until(async () => (await askOf(alice, "bob"))?.remote?.waiting > 0, 10e3), "her page says it waits for his door");
+  check(await until(async () => (await askOf(alice, "bob"))?.remote?.waiting > 0, 10e3), "her page says it waits for his connection");
   run(bob);
   check(await healthy(bob), "bob's page is back");
-  check(await until(async () => (await askOf(bob, "alice"))?.yours === false, 45e3), "and alice's ask arrives once his door is up");
+  check(await until(async () => (await askOf(bob, "alice"))?.yours === false, 45e3), "and alice's ask arrives once his connection is up");
   check((await until(async () => (await askOf(alice, "bob"))?.remote?.waiting === 0)) !== false, "nothing waits on alice's side then");
 
-  // ---------- a door is no way into a machine ----------
-  // bob's door's key, dialing alice's machine (its key, as the relay lists it to her own machines only): refused
+  // ---------- a contacts connection is no way into a machine ----------
+  // bob's connection's key, dialing alice's machine (its key, as the relay lists it to her own machines only): refused
   // before a byte reaches her page, as any key not on her account is.
-  const bobsDoorKey = JSON.parse(fs.readFileSync(path.join(bob.home, "door", "key.json"), "utf8"));
-  // Its own folder of addresses, so its address doesn't replace the door's.
+  const bobsConnectionKey = JSON.parse(fs.readFileSync(path.join(bob.home, "door", "key.json"), "utf8"));
+  // Its own folder of addresses, so its address doesn't replace the connection's.
   fs.mkdirSync(path.join(BASE, "iroh-probe"), { recursive: true });
-  const node = await makeIroh({ key: bobsDoorKey, admit: async () => true, log: () => {}, how: { mode: "local", dir: path.join(BASE, "iroh-probe") }, serve: (s) => s.destroy() });
+  const node = await makeIroh({ key: bobsConnectionKey, admit: async () => true, log: () => {}, how: { mode: "local", dir: path.join(BASE, "iroh-probe") }, serve: (s) => s.destroy() });
   fs.copyFileSync(path.join(IROH_DIR, `${loginA.key.x}.json`), path.join(BASE, "iroh-probe", `${loginA.key.x}.json`));
   const into = await node
     .fetch(loginA.key.x, "/api/cli/mesh/site", { method: "GET" })
     .then((r) => r.status)
     .catch((e) => `refused (${e.cause?.code || e.message})`);
   await node.close();
-  check(typeof into === "string" && /refused/.test(into), `bob's door, dialing alice's machine, is refused (${into})`);
+  check(typeof into === "string" && /refused/.test(into), `bob's connection, dialing alice's machine, is refused (${into})`);
   check(await until(async () => (await get(alice, "/api/q/side")).status === 200), "and her page goes on as before");
 
   // ---------- what alice publishes ----------
@@ -338,7 +338,7 @@ try {
   const madePublic = await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "public" });
   check(madePublic.status === 200, `her agent is public (${madePublic.status} ${madePublic.error || ""})`);
 
-  // bob says yes to alice's ask, which waited for his door.
+  // bob says yes to alice's ask, which waited for his connection.
   await post(bob, "/api/people/alice/contact", { act: "yes" });
   await until(() => contactOf(alice, "bob"));
   const things = () => get(bob, "/api/people/alice/things");
@@ -354,7 +354,7 @@ try {
   const hers = await things();
   check(hers.person?.body?.name === "Alice Liddell" && hers.person?.body?.handle === "alice", "and her card");
 
-  // Exactly the lists' fields, as alice's door sent them (bob's door keeps what came).
+  // Exactly the lists' fields, as alice's connection sent them (bob's connection keeps what came).
   const FIELDS: Record<string, string> = {
     person: "bio,handle,name",
     agent: "bio,emoji,glyph,kind,machine,name,working",
@@ -368,7 +368,7 @@ try {
   await until(() => workOf().some((r) => (r.body.files || []).some((f: Json) => f.path === "notes.md")), 30e3);
   const sent = recordsCame(bob, alice);
   const extra = sent.filter((r) => Object.keys(r.body).some((k) => !FIELDS[r.type]?.split(",").includes(k)) || Object.keys(r).some((k) => !["type", "id", "v", "body", "space", "mentions", "author"].includes(k)));
-  check(sent.length > 0 && !extra.length, `every record alice's door sent has only its list's fields (${sent.length} sent; ${JSON.stringify(extra.map((r) => [r.type, Object.keys(r.body)]))})`);
+  check(sent.length > 0 && !extra.length, `every record alice's connection sent has only its list's fields (${sent.length} sent; ${JSON.stringify(extra.map((r) => [r.type, Object.keys(r.body)]))})`);
   const agentThread = sent.filter((r) => r.id === thread?.id).at(-1);
   const all = JSON.stringify(sent);
   check(agentThread?.body?.messages?.some((m: Json) => m.text === "AGENT-SAID the tests pass.") && agentThread.body.messages.some((m: Json) => m.text === "run the tests on alice"), "her agent's thread came with its conversation");
@@ -377,9 +377,9 @@ try {
   const herFile = workOf().flatMap((r) => r.body.files || []).find((f: Json) => f.path === "notes.md");
   check(/npm test --secret-step/.test(herWork) && JSON.stringify(herFile?.hunks || []).includes("+NOTES-by-the-agent"), `its work came too, a record for its turn: the command it ran, and the file it wrote, with its diff (${herWork.slice(0, 300)})`);
   check(herWork.includes("cat: ~/.netrc-secret: No such file") && herWork.includes('"Run cat ~…"'), `with ~ for the machine's home folder, in a title cut short partway through it too (${herWork.match(/"title":"Run cat[^"]*"/)?.[0]} ${herWork.match(/"error":"[^"]*"/)?.[0]})`);
-  check(!all.includes(BASE) && !all.includes("secret-branch") && !all.includes("SECRET-HTML"), "and nothing of its folder, the machine's folders or its branch, nor the page's html widget's code (it's fetched when it's opened: test/artifact-door.ts)");
+  check(!all.includes(BASE) && !all.includes("secret-branch") && !all.includes("SECRET-HTML"), "and nothing of its folder, the machine's folders or its branch, nor the page's html widget's code (it's fetched when it's opened: test/artifact-contacts.ts)");
   const agentRec = sent.filter((r) => r.type === "agent").at(-1);
-  check(agentRec?.body?.machine === "alice-mbp" && agentRec.author?.sig, "her agent, with its machine's name and nothing else of it, signed by her door");
+  check(agentRec?.body?.machine === "alice-mbp" && agentRec.author?.sig, "her agent, with its machine's name and nothing else of it, signed by her connection");
   const opened = await get(bob, `/api/people/alice/things/${encodeURIComponent(T.public)}`);
   check(/TALK-public/.test(`${opened.thing?.body?.title} ${opened.thing?.body?.headline}`), `bob opens her public thread, from his own page (${JSON.stringify(opened.thing?.body)?.slice(0, 200)})`);
   const agentOpened = await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`);
@@ -388,13 +388,13 @@ try {
   const htmlW = pageRec.thing?.body?.widgets?.find((w: Json) => w.type === "html");
   check(pageRec.thing?.body?.widgets?.length === 2 && pageRec.thing.body.widgets[0].title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `her public page, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
 
-  // Her picture: her door's card carries it, and her person record says which it is, so bob's page, which has her
+  // Her picture: her connection's card carries it, and her person record says which it is, so bob's page, which has her
   // card already, asks for it again.
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
   const setPic = (await (await call(alice, "/api/me/avatar", { method: "POST", headers: { "content-type": "image/png" }, body: png })).json()) as Json;
   const picId = setPic.user?.avatar?.image;
-  const aliceCard = () => JSON.parse(String(doorDb(alice).prepare("select v from config where k = 'card'").get()?.v || "{}"));
-  check(picId && (await until(() => aliceCard().picture?.data === png.toString("base64"))) && aliceCard().picture.type === "image/png", `alice picks a picture: her door's card has it (${JSON.stringify(setPic.user?.avatar)})`);
+  const aliceCard = () => JSON.parse(String(connectionDb(alice).prepare("select v from config where k = 'card'").get()?.v || "{}"));
+  check(picId && (await until(() => aliceCard().picture?.data === png.toString("base64"))) && aliceCard().picture.type === "image/png", `alice picks a picture: her connection's card has it (${JSON.stringify(setPic.user?.avatar)})`);
   check(await until(async () => (await get(bob, "/api/people/alice")).user?.avatar?.image === picId, 30e3), "and bob's page shows it as hers");
   const picOnB = await call(bob, `/api/people/alice/avatar?v=${picId}`);
   check(picOnB.ok && Buffer.from(await picOnB.arrayBuffer()).equals(png), `the same picture, from bob's own page (${picOnB.status})`);
@@ -434,7 +434,7 @@ try {
   await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "public" });
   const agentThere = await until(async () => (await things()).agents?.find((a: Json) => a.id === thread?.agent));
   check(agentThere?.follow?.on === true && agentThere.follow.contact, `her agent public again: on his page, in his feed as he follows her (${JSON.stringify(agentThere?.follow)})`);
-  // What reaches bob's feed of hers: cards of their own (their:), read only, from what her door sent.
+  // What reaches bob's feed of hers: cards of their own (their:), read only, from what her connection sent.
   const feedKeys = async (q = ""): Promise<{ keys: string[]; f: Json }> => {
     const f = await get(bob, `/api/q/feed?feed=1&n=100${q ? `&q=${encodeURIComponent(q)}` : ""}`);
     return { keys: f.list || [], f };
@@ -445,7 +445,7 @@ try {
     const k = theirKey(keys, thread?.id);
     return k && theirKey(keys, T.public) ? { k, rec: f.records[k], keys } : null;
   }, 30e3);
-  check(onFeed?.rec?.username === "alice" && onFeed.rec.agent?.name && onFeed.rec.last?.text === "AGENT-SAID the tests pass.", `her agent's thread is in bob's feed, read only, as her door sent it (${JSON.stringify(onFeed?.rec)?.slice(0, 300)})`);
+  check(onFeed?.rec?.username === "alice" && onFeed.rec.agent?.name && onFeed.rec.last?.text === "AGENT-SAID the tests pass.", `her agent's thread is in bob's feed, read only, as her connection sent it (${JSON.stringify(onFeed?.rec)?.slice(0, 300)})`);
   check(!!theirKey(onFeed?.keys || [], T.public) && !!theirKey(onFeed?.keys || [], P.public) && !theirKey(onFeed?.keys || [], T.private) && !theirKey(onFeed?.keys || [], P.private), "and her public thread and page, never her private ones");
   check(!!theirKey((await feedKeys("TALK-public")).keys, T.public) && !theirKey((await feedKeys("TALK-public")).keys, thread?.id), "searching his feed finds hers too");
   // People (#/people): what the people bob follows share, and nothing of his own (a talk of his is on his feed).
@@ -483,8 +483,8 @@ try {
 
   // ---------- someone alice names ----------
   // carol, whose link alice has: alice names her in a public thread; bob, alice's contact, doesn't know carol.
-  const cDoor = await until(async () => ((await doorOf(carol)).state === "up" ? doorOf(carol) : null), 30e3);
-  await post(alice, "/api/people/find", { link: cDoor?.invite });
+  const cConnection = await until(async () => ((await connectionOf(carol)).state === "up" ? connectionOf(carol) : null), 30e3);
+  await post(alice, "/api/people/find", { link: cConnection?.invite });
   const named = (await post(alice, "/api/talks", { text: "MENTION @carol and @zed, can you look at this?", visibility: "public" })).id;
   const mention = await until(() => {
     const r = recordsCame(bob, alice).filter((x) => x.id === named).at(-1);
@@ -495,7 +495,7 @@ try {
   check(onBob && JSON.stringify(onBob.mentions) === "[]", `bob's page names nobody: he doesn't know carol (${JSON.stringify(onBob?.mentions)})`);
   check((await get(bob, "/api/people/carol")).status === 404, "and nothing of carol's: she's nobody on bob's page");
   check(!(await bell(carol)).some((x) => x.kind === "mention"), "carol's bell doesn't ring: she doesn't see alice's thread");
-  await post(carol, "/api/people/find", { link: aDoor.invite });
+  await post(carol, "/api/people/find", { link: aConnection.invite });
   await post(carol, "/api/people/alice/contact", { act: "ask" });
   await until(() => askOf(alice, "carol"));
   await post(alice, "/api/people/carol/contact", { act: "yes" });
@@ -598,14 +598,14 @@ try {
   const fullRefused = await post(alice, `/api/sessions/${encodeURIComponent(thread?.id)}/mode`, { mode: "full" });
   check(fullRefused.status === 403 && /another agentbook/.test(fullRefused.error || ""), `alice's thread in it can't go to Full access while they're in it (${fullRefused.status} ${fullRefused.error || ""})`);
 
-  // bob's thread, put in it: to carol through alice's door, signed by bob.
+  // bob's thread, put in it: to carol through alice's connection, signed by bob.
   turn(bob, "bob-1", "970101", "check the ledger totals", "BOB-SAID the totals match.");
   const bobThread = await until(async () => ((await stateOf((p) => get(bob, p))).sessions || []).find((s: Json) => s.id === "bob-1" || s.session_id === "bob-1"));
   const putIn = await post(bob, `/api/people/alice/spaces/group/${gid}/threads`, { post: bobThread?.id });
   check(putIn.status === 200, `bob puts a thread of his in it (${putIn.status} ${putIn.error || ""})`);
   const key = encodeURIComponent(`group:${gid}/${bobThread?.id}`);
   const relayed = await until(async () => (await get(carol, `/api/people/alice/things/${key}`)).thing, 30e3);
-  check(relayed?.author === "bob" && relayed.body.messages?.some((m: Json) => /BOB-SAID/.test(m.text)) && !JSON.stringify(relayed).includes("secret-step"), `it reaches carol through alice's door, signed by bob, with its conversation and not its steps (${JSON.stringify(relayed)?.slice(0, 200)})`);
+  check(relayed?.author === "bob" && relayed.body.messages?.some((m: Json) => /BOB-SAID/.test(m.text)) && !JSON.stringify(relayed).includes("secret-step"), `it reaches carol through alice's connection, signed by bob, with its conversation and not its steps (${JSON.stringify(relayed)?.slice(0, 200)})`);
   check(await until(async () => (await theirGroup(carol))?.body?.threads?.some((t: Json) => t.id === bobThread?.id && t.by === "bob" && t.title === "check the ledger totals")), "carol's copy of the group lists it, as bob's, by its title");
   const homeSees = (await get(alice, `/api/spaces/group/${gid}/elsewhere`)).threads || [];
   check(homeSees.some((t: Json) => t.id === bobThread?.id && t.handle === "bob" && t.username === "bob") && (await get(alice, `/api/people/bob/things/${key}`)).thing?.author === "bob", `alice, its home, sees it in her group too, as bob's copy (${JSON.stringify(homeSees)})`);
@@ -616,12 +616,12 @@ try {
   check(inHers(bySeesA)?.threads.map((x: Json) => x.id).join() === bobThread?.id && inHers(bySeesA).name === "Ledger import" && bySeesA.counts.threads === seen(bySeesA).length, `bob's page lists his thread in alice's group among what alice sees (${JSON.stringify(inHers(bySeesA))})`);
   const bobsThrough: Json[] = (await get(bob, `/api/sessions/${encodeURIComponent(bobThread?.id)}`)).through || [];
   check(bySeesC.status === 404 ? bobsThrough.find((x) => x.user === "alice")?.more === 1 : !!inHers(bySeesC), `carol, in it too, counts as well, known to bob's page or not (${bySeesC.status} ${JSON.stringify(bobsThrough)})`);
-  // A copy alice's door changed: carol's page refuses it.
+  // A copy alice's connection changed: carol's page refuses it.
   const item = recordsCame(carol, alice).filter((r) => r.id === bobThread?.id && r.space === `group:${gid}`).at(-1);
-  doorDb(alice).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), carol.acct, "records", JSON.stringify({ items: [{ ...item, body: { ...item.body, title: "FORGED by alice's door" } }] }), null);
-  check(await until(() => recordsCame(carol, alice).some((r) => r.body?.title === "FORGED by alice's door")), "a copy alice's door changed reaches carol's door");
+  connectionDb(alice).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), carol.acct, "records", JSON.stringify({ items: [{ ...item, body: { ...item.body, title: "FORGED by alice's connection" } }] }), null);
+  check(await until(() => recordsCame(carol, alice).some((r) => r.body?.title === "FORGED by alice's connection")), "a copy alice's connection changed reaches carol's connection");
   await sleep(1000);
-  check((await get(carol, `/api/people/alice/things/${key}`)).thing?.body?.title !== "FORGED by alice's door", "and her page refuses it: bob's signature doesn't hold over it");
+  check((await get(carol, `/api/people/alice/things/${key}`)).thing?.body?.title !== "FORGED by alice's connection", "and her page refuses it: bob's signature doesn't hold over it");
 
   // bob's note: in alice's group as his, told to her thread in it as information.
   await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "note", body: { text: "NOTE-bob the March totals are off by 3" } });
@@ -630,8 +630,8 @@ try {
   const told = await get(alice, `/api/groups/${gid}`);
   check(told.events?.some((e: Json) => /^bob left a note: NOTE-bob/.test(e.text)) && /what the people in it write/.test(told.told?.start || ""), `her thread in it hears it as bob's, information and not her instructions (${String(told.told?.start).slice(-200)})`);
   check(await until(async () => (await theirGroup(carol))?.body?.notes?.some((n: Json) => n.by === "@bob" && /NOTE-bob/.test(n.text))), "carol's copy has it, as @bob's");
-  // A proposal for a group carol isn't in, sent by her door, and a file named ../x from bob: refused.
-  doorDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `group:${otherGid}`, id: "proposal-from-outside", what: "note", body: { text: "NOTE-carol-outside" } }), null);
+  // A proposal for a group carol isn't in, sent by her connection, and a file named ../x from bob: refused.
+  connectionDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `group:${otherGid}`, id: "proposal-from-outside", what: "note", body: { text: "NOTE-carol-outside" } }), null);
   await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "file", body: { path: "../x", data: Buffer.from("escape").toString("base64") } });
   await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "file", body: { path: "data/ok.csv", data: Buffer.from("a,b\n1,2\n").toString("base64") } });
   const files = await until(async () => {
@@ -671,7 +671,7 @@ try {
   const last = (v2?.history || v2?.versions || []).find((v: Json) => v.v === v2?.version) || (v2?.history || v2?.versions || [])[0];
   check(v2 && last?.by?.user === "bob" && last.by.as === "Claude", `a new version on alice's page, by "@bob's Claude" (${JSON.stringify(last?.by)})`);
   check(v2?.widgets?.find((w: Json) => w.id === "wh")?.type === "html", "her html widget as it was");
-  doorDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${pid}`, id: "proposal-html", what: "page", body: { widgets: [{ id: "wh", type: "note", data: { text: "over her html" } }], agent: "Claude" } }), null);
+  connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${pid}`, id: "proposal-html", what: "page", body: { widgets: [{ id: "wh", type: "note", data: { text: "over her html" } }], agent: "Claude" } }), null);
   check(await until(() => fs.readFileSync(logFile(alice), "utf8").includes("only the page's owner changes")) && (await get(alice, `/api/pages/${pid}`)).widgets?.find((w: Json) => w.id === "wh")?.type === "html", "one sent past bob's page, over her html widget, is refused by hers");
   const restored = await post(alice, `/api/pages/${pid}/restore`, { v: v1 });
   check(restored.status === 200 && (await get(alice, `/api/pages/${pid}`)).widgets?.find((w: Json) => w.id === "w1")?.data?.text === "v1 by alice", "alice restores the one before");
@@ -720,7 +720,7 @@ try {
 
   // ---------- what someone may do there ----------
   // alice asks bob onto a page to comment, and carol onto a doc to view: each hears which, their copies carry it, and her
-  // door refuses the rest.
+  // connection refuses the rest.
   const rp = (await post(alice, "/api/pages", { title: "PAGE-roles" })).id;
   await post(alice, `/api/pages/${rp}/write`, { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "hers alone" } }] });
   const askR = await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "comment" });
@@ -739,15 +739,15 @@ try {
   }));
   const noWrite = await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "by bob's agent" } }] });
   check(inList.includes("comment") && noWrite?.isError && /can comment on/.test(JSON.stringify(noWrite)), `his agent is told, and can't write it (${JSON.stringify(noWrite)?.slice(0, 300)})`);
-  const past = (id: string, text: string) => doorDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id, what: "page", body: { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text } }], agent: "Claude" } }), null);
+  const past = (id: string, text: string) => connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id, what: "page", body: { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text } }], agent: "Claude" } }), null);
   past("proposal-role-1", "past his page");
-  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can comment on it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "hers alone", "one sent past his page is refused by her door");
+  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can comment on it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "hers alone", "one sent past his page is refused by her connection");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "edit" });
   check((await copyRole(bob, rp, "edit")) && !(await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "let edit" } }] }))?.isError && (await until(async () => (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit")), "she lets him edit it: his page hears so, and his agent writes it");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "view" });
   check((await copyRole(bob, rp, "view")) && (await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "no more" } }] }))?.isError, "and only view it: his agent doesn't write it any more");
   past("proposal-role-2", "past it again");
-  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can view it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit", "nor does her door take it");
+  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can view it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit", "nor does her connection take it");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", remove: true });
   check(await until(async () => (await get(bob, `/api/people/alice/things/${rp}`)).status === 404, 30e3), "taken off it, his copy of it goes");
   const onDash = await post(alice, "/api/hello", { proc: "alice-box", agent: "Claude", session_id: "alice-2", cwd: project }).then(() => post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", panels: [{ id: "n", type: "note", title: "What", data: { text: "x" } }] }));
@@ -759,8 +759,8 @@ try {
   check(await copyRole(carol, nid, "view"), "let only view it, her copy says so");
   const had = (await get(alice, `/api/notes/${nid}`)).comments.length;
   const quiet = await post(carol, `/api/people/alice/spaces/note/${nid}/propose`, { what: "comment", body: { text: "COMMENT-no" } });
-  doorDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `note:${nid}`, id: "proposal-role-3", what: "suggestion", body: { find: "CSV", replace: "nothing" } }), null);
-  check(quiet.status === 403 && (await until(() => new RegExp(`for note:${nid} was refused: `).test(fs.readFileSync(logFile(alice), "utf8")))) && (await get(alice, `/api/notes/${nid}`)).comments.length === had, `her page doesn't send a comment of hers, and alice's door refuses one sent past it (${quiet.status} ${quiet.error})`);
+  connectionDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `note:${nid}`, id: "proposal-role-3", what: "suggestion", body: { find: "CSV", replace: "nothing" } }), null);
+  check(quiet.status === 403 && (await until(() => new RegExp(`for note:${nid} was refused: `).test(fs.readFileSync(logFile(alice), "utf8")))) && (await get(alice, `/api/notes/${nid}`)).comments.length === had, `her page doesn't send a comment of hers, and alice's connection refuses one sent past it (${quiet.status} ${quiet.error})`);
 
   // carol's own "Ledger import", with alice in it, has the id of alice's, which carol is in: alice leaving carol's
   // takes alice out of carol's and leaves carol in alice's.

@@ -78,8 +78,8 @@ function ownerNamedThread(D: Device, local: string, targetId: string): boolean {
   };
   if (has(s.prompt)) return true;
   const st = D.store.state;
-  for (const m of conversationOf(st, local)) if (m.from === "human" && !m.ping && !m.routine && has(m.text)) return true;
-  for (const m of outOfMemory(st, "messages", new Set([local]))) if (m.from === "human" && !m.ping && !m.routine && has(m.text)) return true;
+  for (const m of conversationOf(st, local)) if (m.from === "human" && !m.ping && !m.poll && !m.routine && has(m.text)) return true;
+  for (const m of outOfMemory(st, "messages", new Set([local]))) if (m.from === "human" && !m.ping && !m.poll && !m.routine && has(m.text)) return true;
   return false;
 }
 // What a thread may reach. An agent acts for its person, so that's what they see, less what's kept out.
@@ -196,7 +196,7 @@ export function foundThreadRead(D: Device, o: User, me: Asker, local: string, wa
   const steps = t.work ? (work.steps(p.D, p.local)?.steps || []).filter((st) => st.kind !== "say").map((st) => st.title).filter(Boolean) : [];
   // A file is named with the page's id, for ab_thread_read({ file }), only to one who sees its work.
   const filesOf = (m) => (t.work ? filesIn(p.D, m) : []);
-  const said = t.messages.filter((m) => !m.queued && (m.text || filesOf(m).length));
+  const said = t.messages.filter((m) => !m.queued && !m.poll && (m.text || filesOf(m).length));
   const i = at ? said.findIndex((m) => m.id === at || relay.idOf(p.D, m.id) === at) : -1;
   const half = SEARCH_LINES / 2;
   const shown = i >= 0 ? said.slice(Math.max(0, i - half), i + half) : said.slice(-SEARCH_LINES);

@@ -1,10 +1,11 @@
-// What doors say to each other: messages, one per
+// What contacts connections say to each other: messages, one per
 // stream, each a 4-byte big-endian length and that many bytes of JSON, 256 KB at most. Each kind has a shape, checked
 // field by field: a message with a kind that isn't here, a field that isn't in its shape, or one of the wrong type or
 // size, closes the connection. No kind names a command, a path, a file, a machine or an agent run, and none is a
-// request the page answers: what a door takes in is kept as data, for its page to check again and show.
+// request the page answers: what a contacts connection takes in is kept as data, for its page to check again and show.
 //
-// The door (plugin/door/main.ts) and the page (server/door.ts) share this file; it imports nothing.
+// The connection (plugin/contacts-connection/main.ts) and the page (server/contacts-connection.ts) share this file; it
+// imports nothing.
 
 export const ALPN = "agentbook-people/1";
 export const MAX_BYTES = 256 * 1024;
@@ -83,11 +84,11 @@ const data =
 const ID = str(200, 1);
 const MID = str(64, 8);
 // A handle is a name someone goes by, their own word: nobody keeps them unique, so two people may share one. Who
-// someone is, is their account, which the relay certifies their door key for.
+// someone is, is their account, which the relay certifies their connection key for.
 const HANDLE: Check = (v, at) => (typeof v === "string" && /^[a-z0-9][a-z0-9_-]{1,29}$/.test(v) ? null : `${at}: a handle`);
 const ACCT: Check = (v, at) => (typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? null : `${at}: an account`);
 const CERT = str(4000, 20);
-// Who wrote something someone passes on: their door's certificate, the handle they went by, and their signature of
+// Who wrote something someone passes on: their connection's certificate, the handle they went by, and their signature of
 // both (sign.ts).
 const AUTHOR = obj({ certificate: CERT, handle: HANDLE, sig: str(200, 20) });
 
@@ -122,7 +123,8 @@ export const SHAPES = {
   // To be each other's contact, saying `note`; or `space`: to be in something of theirs
   // (group:<id>, task:<id>, page:<id>, note:<id>), by its `name`. A page's or a doc's says what they'd do in it in
   // `note`, when that's less than changing it: "view" or "comment" (roles.ts). It's there, and not a field of its own,
-  // as a door from before roles closes the line on a field it doesn't know, and only leaves this one unread.
+  // as a contacts connection from before roles closes the line on a field it doesn't know, and only leaves this one
+  // unread.
   ask: obj({ note: opt(str(500)), space: opt(ID), name: opt(str(200)) }),
   take_back: obj({ space: opt(ID) }),
   // Yes or no to their ask to be contacts.
@@ -137,7 +139,7 @@ export const SHAPES = {
   want_file: obj({ sha: SHA, page: ID }),
   file_piece: obj({ sha: SHA, at: int(0, FILE_MAX - 1), size: int(1, FILE_MAX), data: str(Math.ceil(PIECE_BYTES / 3) * 4, 4) }),
   all: obj({ ids: arr(tuple(ID, str(64, 1)), 20000) }),
-  // Signed by its author's door (sign.ts's commentRecord), so the thread's owner passes it on unchanged.
+  // Signed by its author's connection (sign.ts's commentRecord), so the thread's owner passes it on unchanged.
   comment: obj({ thread: ID, id: MID, text: str(4000, 1), at: str(40, 10), author: opt(AUTHOR) }),
   propose: obj({ space: ID, id: MID, what: oneOf("note", "brief", "file", "page", "comment", "suggestion", "join", "decline"), body: data(240 * 1024) }),
   put: obj({ space: ID, items: arr(record, 200) }),
@@ -148,12 +150,12 @@ export const SHAPES = {
 } satisfies Record<string, Check>;
 export type Kind = keyof typeof SHAPES;
 export const KINDS = Object.keys(SHAPES) as Kind[];
-// What a door may be sent (the rest are answers).
+// What a contacts connection may be sent (the rest are answers).
 export const SENT_KINDS: Kind[] = KINDS.filter((k) => k !== "card" && k !== "ack");
 
-// Who may send each kind, by how they stand with you (the page says, in door.db's `people`): anyone with a door
-// certificate for the first few; the rest only from someone in that relation. A kind sent by someone else gets an
-// ack saying no, never their message kept.
+// Who may send each kind, by how they stand with you (the page says, in door.db's `people`): anyone with a contacts
+// connection certificate for the first few; the rest only from someone in that relation. A kind sent by someone else
+// gets an ack saying no, never their message kept.
 //   contact: you're each other's contact     asked: you asked them to be
 //   member: is in a group, task, page or note of yours     home: owns one you're in
 export const WHO: Record<Kind, string[] | "anyone"> = {
@@ -199,8 +201,8 @@ export interface Message {
   // Unique per sender: a message sent twice is taken once.
   id: string;
   at: number;
-  // The sender's door certificate, from the relay: who they are (their account), and their door's key, which the
-  // connection proves.
+  // The sender's connection certificate, from the relay: who they are (their account), and their connection's key,
+  // which the line it came over proves.
   from: string;
   // The handle they go by, their own word: what someone new is called on your page at first.
   handle: string;

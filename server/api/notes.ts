@@ -661,7 +661,7 @@ function notOnNote(o: User, id: string, need: "comment" | "edit" = "comment") {
   if (role) return { error: `${who} can view "${n.title}", not comment or suggest in it, and so can you: tell ${who} what you'd say. Its owner, @${accounts.byId(n.owner)?.username || "someone"}, says who does what in it.`, status: 403 };
   return { error: `${who} isn't on "${n.title}": you can read it, not comment or suggest in it. Its owner puts people on it.`, status: 403 };
 }
-// `by`: someone on another agentbook, whose suggestion came through your door (./people-spaces.ts).
+// `by`: someone on another agentbook, whose suggestion came through your contacts connection (./people-spaces.ts).
 export function noteSuggestForAgent(o: User, me: Asker, b, by: By = { agent: me.agent, post: me.post }) {
   const id = str(b.note, 120);
   const n = agentNote(o, id, "comment");

@@ -3,11 +3,11 @@ import type { DiffLine } from "./said.ts";
 import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Visibility, Widget, WidgetData } from "../../plugin/shared/types.ts";
 import type { BoatChoice, ImageView } from "./images.ts";
 import type { Term } from "./search.ts";
-import type { AgentFollowState, AgentRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, SharedPart, Step, TaskRow, Thread, WorkspaceRow } from "../../plugin/shared/api.ts";
+import type { AgentFollowState, AgentRow, FPostRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, SharedPart, Step, TaskRow, Thread, WorkspaceRow } from "../../plugin/shared/api.ts";
 export type { Message } from "../../plugin/shared/api.ts";
 import type { Message } from "../../plugin/shared/api.ts";
 import type { FileView as FileRecord } from "../../plugin/shared/api.ts";
-export type { Added, FPostRow, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, LaunchRow, LiveLine, PersonSaid, TheirCard, TheirSaid, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SeenThread, Sees, SeesCounts, Share, Through, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
+export type { Added, FPostRow, PollFace, PollRow, AgentFollowState, AgentModels, AgentRoutines, AgentRow, BoxRow, CloneRow, ConnectorRow, ContactState, ContactsList, FeedCounts, FeedMenus, FeedQ, FolderRow, FolderWip, GhPull, GithubInfo, Going, Left, GroupRow, GuestOf, Held, LaunchRow, LiveLine, PersonSaid, TheirCard, TheirSaid, MachineRow, NameRef, NoteRow, PageData, PageRow, Records, Reply, RoutineRow, RunSeen, Said, SeenThread, Sees, SeesCounts, Share, Through, SearchHit, SearchQ, SharedPart, SideQ, SideRecord, Step, TaskRow, Thread, ThreadQ, ThreadRecords, ThreadRuntime, Worker, WorkspacePulls, WorkspaceRow } from "../../plugin/shared/api.ts";
 export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
 import type { ApiInfo } from "../../plugin/shared/apis.ts";
@@ -24,6 +24,7 @@ export type ThreadDetail = Omit<Thread, "messages" | "files" | "runs"> & {
   files?: FileRecord[];
   runs?: RunSeen[] | null;
   questions?: (Question & { at?: string })[];
+  polls?: FPostRow[];
   older?: string | null;
   earlier: number;
   watching: boolean;
@@ -55,8 +56,8 @@ export interface RemoteInfo {
   reach: { ok: boolean; at: number } | null;
   waiting: number;
 }
-// What someone elsewhere published to you (server/api/people-things.ts), each as their door signed it: its type, its
-// id on their page, what it says (server/publish.ts's lists), whom it names that your page knows, when it came; who
+// What someone elsewhere published to you (server/api/people-things.ts), each as their agentbook signed it: its type,
+// its id on their page, what it says (server/publish.ts's lists), whom it names that your page knows, when it came; who
 // wrote it (`author`, their username here; `passed_on` when it isn't the sender's own; `yours` when you did).
 export interface TheirThing {
   type: "person" | "agent" | "thread" | "page" | "task" | "group" | "note" | "comment" | "work";
@@ -79,8 +80,8 @@ export interface Shown {
   username: string | null;
   you: boolean;
 }
-// Theirs, for their profile: `as_of`, when their door last said anything; their agents, each with whether it's in your
-// feed (`ref`: its id on your page, r:<their user id>:<its id>).
+// Theirs, for their profile: `as_of`, when their agentbook last said anything; their agents, each with whether it's in
+// your feed (`ref`: its id on your page, r:<their user id>:<its id>).
 export interface TheirThings {
   as_of: string;
   remote: RemoteInfo | null;
@@ -105,9 +106,9 @@ export interface TheirSpace {
   // What you may do in a page or a note of theirs, as they say.
   role?: Role;
 }
-// Your door (server/door.ts): up on this machine (`invite`: your invite link), elsewhere (another of yours runs it),
-// starting, or off.
-export interface DoorStatus {
+// Your contacts connection (server/contacts-connection.ts): up on this machine (`invite`: your invite link), elsewhere
+// (another of yours runs it), starting, or off.
+export interface ConnectionStatus {
   state: "up" | "starting" | "elsewhere" | "off";
   why?: string;
   handle?: string | null;
@@ -452,9 +453,9 @@ export interface PersonView {
   iroh_why?: string | null;
   // How you and they stand: contacts, or one asking the other (null on your own).
   contact?: ContactState | null;
-  // Someone on another agentbook: their @handle and whether their door answers. Yours: your door.
+  // Someone on another agentbook: their @handle and whether their agentbook answers. Yours: your contacts connection.
   remote?: RemoteInfo | null;
-  door?: DoorStatus;
+  connection?: ConnectionStatus;
   // Yours, on this page's own machine: how it links your machines (server/mesh.ts status).
   mesh?: MeshStatus;
   passkeys?: Passkeys | null;

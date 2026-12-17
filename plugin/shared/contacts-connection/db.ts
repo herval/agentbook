@@ -1,16 +1,17 @@
-// door.db, the only bridge between your page and your door.
-// Two processes open it, and each writes only its own tables: the door (plugin/door/main.ts) writes what came in and
-// its own bookkeeping; the page (server/door.ts) writes what to send and who's who. Each side gets a class that has
-// only its own writers. Everything in it is what you published and what others sent: never storage.db's.
+// door.db, the only bridge between your page and your contacts connection.
+// Two processes open it, and each writes only its own tables: the connection (plugin/contacts-connection/main.ts)
+// writes what came in and its own bookkeeping; the page (server/contacts-connection.ts) writes what to send and who's
+// who. Each side gets a class that has only its own writers. Everything in it is what you published and what others
+// sent: never storage.db's.
 //
-//   the door's: self      its key's public half, and the proof the relay certifies it with
+//   its own:    self      its key's public half, and the proof the relay certifies it with
 //               inbox     what people sent, as it came: kept for the page to check again and show
 //               sent      which outbox rows went to whom (or why not)
-//               reach     whether each person's door answered, last time it tried
-//   the page's: config    the door's certificate, the card it answers a hello with, how far the page read the inbox
-//               people    who's who: each person's account, handle and door key, and how they stand with you
+//               reach     whether each person's connection answered, last time it tried
+//   the page's: config    the connection's certificate, the card it answers a hello with, how far the page read the inbox
+//               people    who's who: each person's account, handle and connection key, and how they stand with you
 //               outbox    what to send, one row per person
-//               published the records each person may see now, by version: what the door's `all` says
+//               published the records each person may see now, by version: what the connection's `all` says
 
 // Through SQLite's quiet loader, as the page's storage opens it: the page imports this too.
 import { DatabaseSync } from "../storage/sqlite.ts";
@@ -60,13 +61,13 @@ export interface Reach {
 
 const personFrom = (r: Row | undefined): Person | null => (r ? { acct: String(r.acct), handle: String(r.handle), key: String(r.key), rel: String(r.rel || "").split(",").filter(Boolean) } : null);
 
-class DoorDb {
+class ConnectionDb {
   protected db: DatabaseSync;
   constructor(file: string) {
     this.db = new DatabaseSync(file);
     this.db.exec("pragma busy_timeout = 5000");
-    // The door and its page may open a new file at the same moment. Turning on WAL fails at once then, whatever the
-    // busy_timeout: it's tried again for as long.
+    // The connection and its page may open a new file at the same moment. Turning on WAL fails at once then, whatever
+    // the busy_timeout: it's tried again for as long.
     for (const end = Date.now() + 5000; ; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)) {
       try {
         this.db.exec("pragma journal_mode = wal");
@@ -95,7 +96,7 @@ class DoorDb {
   person(acct: string): Person | null {
     return personFrom(this.db.prepare("select * from people where acct = ?").get(acct) as Row | undefined);
   }
-  // Everyone with that door key: an invite link's key may be someone else's.
+  // Everyone with that connection key: an invite link's key may be someone else's.
   peopleByKey(key: string): Person[] {
     return (this.db.prepare("select * from people where key = ?").all(key) as Row[]).map((r) => personFrom(r)!);
   }
@@ -111,12 +112,12 @@ class DoorDb {
   }
 }
 
-// The door's side.
-export class DoorSide extends DoorDb {
+// The connection's side.
+export class ConnectionSide extends ConnectionDb {
   setSelf(k: string, v: string) {
     this.db.prepare("insert into self (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(k, v);
   }
-  // The rows waiting to go, oldest first: none already sent, nor for anyone the page has no door key for.
+  // The rows waiting to go, oldest first: none already sent, nor for anyone the page has no connection key for.
   waiting(limit = 200): OutboxRow[] {
     const rows = this.db.prepare("select o.* from outbox o join people p on p.acct = o.to_acct where not exists (select 1 from sent s where s.outbox = o.n and s.to_acct = o.to_acct) order by o.n limit ?").all(limit) as Row[];
     return rows.map((r) => ({ n: Number(r.n), at: Number(r.at), to_acct: String(r.to_acct), kind: String(r.kind), body: JSON.parse(String(r.body)) }));
@@ -144,7 +145,7 @@ export class DoorSide extends DoorDb {
 }
 
 // The page's side.
-export class PageSide extends DoorDb {
+export class PageSide extends ConnectionDb {
   setConfig(k: string, v: string | null) {
     if (v === null) this.db.prepare("delete from config where k = ?").run(k);
     else this.db.prepare("insert into config (k, v) values (?, ?) on conflict (k) do update set v = excluded.v").run(k, v);
@@ -164,7 +165,7 @@ export class PageSide extends DoorDb {
     const r = this.db.prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), to, kind, JSON.stringify(body), dedupe ? `${to}|${dedupe}` : null);
     return Number(r.lastInsertRowid);
   }
-  // How a row went: null while it waits, else when, and the error the other door gave (null: taken).
+  // How a row went: null while it waits, else when, and the error the other agentbook gave (null: taken).
   sentOf(n: number, to: string): { at: number; error: string | null } | null {
     const r = this.db.prepare("select at, error from sent where outbox = ? and to_acct = ?").get(n, to) as Row | undefined;
     return r ? { at: Number(r.at), error: (r.error as string) ?? null } : null;
@@ -174,7 +175,7 @@ export class PageSide extends DoorDb {
     return Number((this.db.prepare("select count(*) as n from outbox o where o.to_acct = ? and not exists (select 1 from sent s where s.outbox = o.n and s.to_acct = o.to_acct)").get(to) as Row).n);
   }
   // Every row that waits, oldest first, with what it's about as send was told (`dedupe`): what a hub's copy of your
-  // door sends once it runs the door (server/door-copy.ts).
+  // connection sends once it runs the connection (server/contacts-copy.ts).
   waiting(limit = 5000): (OutboxRow & { dedupe: string | null })[] {
     const rows = this.db.prepare("select * from outbox o where not exists (select 1 from sent s where s.outbox = o.n and s.to_acct = o.to_acct) order by o.n limit ?").all(limit) as Row[];
     return rows.map((r) => {

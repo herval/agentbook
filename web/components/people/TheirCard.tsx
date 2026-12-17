@@ -1,5 +1,5 @@
 // What a contact on another agentbook shares with you, as cards (server/api/people-things.ts's theirCards), as their
-// door sent it: their threads and pages on your Feed, and on People their tasks, groups and notes too. Each says
+// connection sent it: their threads and pages on your Feed, and on People their tasks, groups and notes too. Each says
 // whose it is and opens on their profile, where all of it is. Nothing here steers anything of theirs: a comment on a
 // thread of theirs goes to their page, for them and everyone who sees it, and never to its agent. Their text is drawn
 // as markdown with its pictures as links, so nothing loads from an address they picked.

@@ -243,7 +243,7 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
   }
 
   function entryForMessage(D: Device, m: Message): SearchEntry | null {
-    if (!m.text || m.queued || !m.post) return null;
+    if (!m.text || m.queued || m.poll || !m.post) return null;
     if (!D.store.state.sessions[m.post] || relay.shadowed(D, m.post)) return null;
     return {
       scope: deviceScope(D.id),

@@ -193,7 +193,12 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
   // signed one's id is random (s…, server/core/commands.ts) and signed for this machine: it runs once, whichever page
   // brings it. Any other id stays its page's, signature or not, so no page reads another's answers by claiming one.
   const doneKey = (c: { cid: string; sig?: unknown }) => (peer && !(c.sig && /^s[\w-]{16,}$/.test(c.cid)) ? `${peer}:${c.cid}` : c.cid);
+  // An answer with a secret in it (a bot's new key) is never written down: only here, a while, for a server
+  // that asks again as it lost the answer.
+  const secretDone = new Map<string, { at: number; result: unknown }>();
   const doneBefore = (c: { cid: string; sig?: unknown }) => {
+    const held = secretDone.get(doneKey(c));
+    if (held) return { result: held.result };
     const json = ledger.doneResult(doneKey(c));
     if (json === undefined) return null;
     try {
@@ -203,6 +208,12 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
     }
   };
   const markDone = (c: { cid: string; kind?: string; sig?: unknown }, result: unknown) => {
+    const t = Date.now();
+    for (const [k, x] of secretDone) if (t - x.at > 10 * 60e3) secretDone.delete(k);
+    if (COMMANDS[c.kind || ""]?.answers_secret) {
+      secretDone.set(doneKey(c), { at: t, result: result ?? null });
+      return ledger.markDone(doneKey(c), JSON.stringify({ error: "The answer is gone; ask again.", status: 410 }));
+    }
     const json = JSON.stringify(COMMANDS[c.kind || ""]?.unkept ? { error: "That was answered once; ask again.", status: 410 } : (result ?? null));
     ledger.markDone(doneKey(c), json.length <= 64 * 1024 ? json : JSON.stringify({ error: "The answer was too long to keep; ask again.", status: 410 }));
   };

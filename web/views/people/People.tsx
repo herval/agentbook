@@ -1,8 +1,10 @@
 // People (#/people): a feed of everything the people you follow share with you: from their agentbooks, their threads,
-// pages, tasks, groups and notes as their doors sent them, read only (q/feed with people=1: server/api/people-things.ts's
-// theirFeed); and threads of others on this page that reach your feed. Nothing of yours. The most recently active
-// first; as every feed shows (FeedStream.tsx), its Status menu having their threads by how they go, and each kind. On the right (on a phone, a strip of faces over it), whom you follow, each a link to their profile,
-// and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's Agents tab, not here.
+// pages, tasks, groups and notes as their agentbooks sent them, read only (q/feed with people=1:
+// server/api/people-things.ts's theirFeed); and threads of others on this page that reach your feed. Nothing of yours.
+// The most recently active first; as every feed shows (FeedStream.tsx), its Status menu having their threads by how
+// they go, and each kind. On the right (on a phone, a strip of faces over it), whom you follow, each a link to their
+// profile, and the way to your Contacts. Your own agents are the sidebar's Agents and your profile's Agents tab, not
+// here.
 import { useChrome } from "../../lib/chrome.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { personHref } from "../../lib/route.ts";
@@ -15,7 +17,7 @@ import { ClearAll, NoMatch } from "../../components/ScopeBar.tsx";
 import { Shell } from "../../components/Shell.tsx";
 
 type Contact = ContactsList["contacts"][number];
-// Their door didn't answer the last time yours tried: what's here is what it sent before.
+// Their agentbook didn't answer the last time yours tried: what's here is what it sent before.
 const offline = (c: Contact) => {
   const r = c.remote as { reach?: { ok: boolean } | null } | null | undefined;
   return !!r?.reach && !r.reach.ok;

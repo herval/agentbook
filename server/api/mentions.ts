@@ -15,7 +15,7 @@ import type { AgentRef } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, pingName, postRef, threadNameOf } from "../core/refs.ts";
 import { contactOf, isContact, seesPost, seesWork } from "../core/follows.ts";
-import { door } from "./door.ts";
+import { connection } from "./contacts-connection.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { talkConversation, talkOf, talkPerson, talkRecord, talkSeen } from "./talks.ts";
 import { keptOutFrom } from "./thread-search.ts";
@@ -76,7 +76,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
     const showAgent = mine || (agentPublic(p.agent) && isContact(req, ownerOf(p.D)?.id));
     const person = ownerOf(p.D)?.display_name || ownerOf(p.D)?.username || "the person";
     const results = workOk ? (p.s.updates || []).filter((u) => !u.changes && u.text).slice(-3).map((u) => u.text) : [];
-    const msgs = conversationOf(p.D.store.state, p.local).filter((msg) => !msg.queued && !msg.command && msg.text);
+    const msgs = conversationOf(p.D.store.state, p.local).filter((msg) => !msg.queued && !msg.command && !msg.poll && msg.text);
     const last = msgs
       .slice(-3)
       .map((msg) => ({
@@ -184,7 +184,7 @@ export function peopleNamed(user: User | null | undefined, text: string | null |
     if (h in out) continue;
     const u = accounts.byUsername(h);
     if (!u || u.id === user.id || !contactOf(user.id, u.id)) continue;
-    out[h] = { username: u.username, name: u.display_name || null, bio: u.bio || null, elsewhere: !!door.remote(u.id) };
+    out[h] = { username: u.username, name: u.display_name || null, bio: u.bio || null, elsewhere: !!connection.remote(u.id) };
   }
   return out;
 }

@@ -1,21 +1,22 @@
-// Starting your door (plugin/door/main.ts) as a process of its own, held to its folder by Node's permission model:
-// it reads its own code, what it shares with the page (plugin/shared/door/, and SQLite's quiet loader), the relay's
-// certificate checks (plugin/shared/relay-verify.ts) and the iroh package, and reads and writes only its folder; no
-// child processes, no workers, no code from strings. Its environment has nothing of the page's. It stops when the
-// process that started it does (its stdin closes). agentbook-cli hands it to the page (plugin/shared/door/process.ts).
+// Starting your contacts connection (plugin/contacts-connection/main.ts) as a process of its own, held to its folder by
+// Node's permission model: it reads its own code, what it shares with the page (plugin/shared/contacts-connection/, and
+// SQLite's quiet loader), the relay's certificate checks (plugin/shared/relay-verify.ts) and the iroh package, and
+// reads and writes only its folder; no child processes, no workers, no code from strings. Its environment has nothing
+// of the page's. It stops when the process that started it does (its stdin closes). agentbook-cli hands it to the page
+// (plugin/shared/contacts-connection/process.ts).
 
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { DoorProcess, DoorStart } from "../shared/door/process.ts";
+import type { ConnectionProcess, ConnectionStart } from "../shared/contacts-connection/process.ts";
 import { allowNetFlags } from "../lib/node-flags.ts";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MAIN = path.join(HERE, "main.ts");
 const VERIFY = path.join(HERE, "..", "shared", "relay-verify.ts");
-const SHARED = path.join(HERE, "..", "shared", "door");
+const SHARED = path.join(HERE, "..", "shared", "contacts-connection");
 const SQLITE = path.join(HERE, "..", "shared", "storage", "sqlite.ts");
 
 // Where @number0/iroh is, as this checkout resolves it: null when it isn't installed.
@@ -27,12 +28,12 @@ export function irohModule(): string | null {
   }
 }
 
-export type { DoorProcess } from "../shared/door/process.ts";
+export type { ConnectionProcess } from "../shared/contacts-connection/process.ts";
 
-export function spawnDoor(o: DoorStart): (DoorProcess & { child: ChildProcess }) | null {
+export function spawnConnection(o: ConnectionStart): (ConnectionProcess & { child: ChildProcess }) | null {
   const mod = irohModule();
   if (!mod) {
-    o.log("door: iroh isn't installed here (npm install), so there's no door");
+    o.log("contacts: iroh isn't installed here (npm install), so there's no contacts connection");
     return null;
   }
   fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 });

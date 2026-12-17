@@ -7,7 +7,7 @@ import type { FileRecord, Iso, Message, Question, Session, SessionUpdate, Thread
 
 // What a thread's life is made of besides the thread: its messages, questions and files.
 interface LifeParts {
-  messages?: (Pick<Message, "from" | "at"> & Partial<Pick<Message, "text" | "queued">>)[];
+  messages?: (Pick<Message, "from" | "at"> & Partial<Pick<Message, "text" | "queued" | "poll">>)[];
   questions?: (Pick<Question, "post" | "asked"> & Partial<Pick<Question, "answered">>)[];
   files?: (Pick<FileRecord, "name" | "at"> & Partial<Pick<FileRecord, "from" | "title">>)[];
 }
@@ -77,7 +77,7 @@ export function lifeOf(s: LifeThread | null | undefined, { messages = [], questi
     marks.push({ at: pics[i].at, k: "pic", t: j - i > 1 ? `${j - i} pictures` : short(pics[i].title || pics[i].name) });
     i = j;
   }
-  for (const m of said) if (m.from === "human" && m.text) marks.push({ at: m.at, k: "you", t: short(m.text) });
+  for (const m of said) if (m.from === "human" && m.text && !m.poll) marks.push({ at: m.at, k: "you", t: short(m.text) });
   marks.sort((a, b) => ms(a.at) - ms(b.at));
   const life = { work: joinSpans(work, LIFE.spans), wait, marks: marks.slice(-LIFE.marks) };
   return life.work.length || life.wait.length || life.marks.length ? life : null;

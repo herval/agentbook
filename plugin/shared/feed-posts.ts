@@ -20,12 +20,16 @@
 // Server only: no machine has posts.
 
 import type { Iso, State } from "./types.ts";
+import type { Poll, PollOp } from "./polls.ts";
+import { applyPoll } from "./polls.ts";
 
 export type PostState = "running" | "done" | "failed";
 export type PostNotify = "bell" | "feed" | "quiet";
 export type PostTone = "good" | "bad";
-// Who posted it: a thread's agent (`agent`, `post`: the page's ids), or a key's source (`source`, its id).
+// Who posted it: a thread's agent (`agent`, `post`: the page's ids), a key's source (`source`, its id), or a person
+// (`user`, their account id: a poll they made).
 export interface PostBy {
+  user?: string | null;
   agent?: string | null;
   post?: string | null;
   source?: string | null;
@@ -93,6 +97,8 @@ export interface FeedPost {
   tone: PostTone | null;
   buttons: PostButton[];
   picked: PostPick | null;
+  // The poll it holds (polls.ts), its title the question.
+  poll?: Poll | null;
   // Whether people may reply under it, and what was said there, oldest first.
   replies: boolean;
   said: PostReply[];
@@ -131,13 +137,14 @@ export interface FeedSource {
 }
 
 // The fields a poster sets, each one it gives replacing what the post had.
-export type PostFields = Partial<Pick<FeedPost, "title" | "text" | "state" | "progress" | "steps" | "facts" | "blocks" | "images" | "link" | "tone" | "buttons" | "replies" | "notify" | "pin_until" | "group">>;
+export type PostFields = Partial<Pick<FeedPost, "title" | "text" | "state" | "progress" | "steps" | "facts" | "blocks" | "images" | "link" | "tone" | "buttons" | "replies" | "notify" | "pin_until" | "group" | "poll">>;
 export type FeedPostOp =
   // A post made (`owner`, `by`, `key`), or changed: `fields` over what it had. `bump`: it moves up the feed whatever
   // changed.
   | { t: "fpost.put"; fid: string; owner?: string; by?: PostBy; key?: string | null; fields: PostFields; bump?: boolean }
   // A button picked (once: the first pick stands).
   | { t: "fpost.pick"; fid: string; value: string; by: PostSaidBy }
+  | PollOp
   | { t: "fpost.reply"; fid: string; rid: string; by: PostSaidBy; text: string }
   // A key made, changed (`name`, `muted`, `per_hour`) or used (`used`).
   | { t: "fsource.put"; sid: string; owner?: string; name?: string; hash?: string; hint?: string; per_hour?: number; muted?: boolean; used?: boolean }
@@ -167,7 +174,7 @@ function moves(p: FeedPost, f: PostFields, bump: boolean): boolean {
   return false;
 }
 // The source it folds with, on its person's feed: its key's, or its agent's.
-export const foldOf = (p: Pick<FeedPost, "by">): string => (p.by.source ? `s:${p.by.source}` : `a:${p.by.agent || ""}`);
+export const foldOf = (p: Pick<FeedPost, "by">): string => (p.by.user ? `u:${p.by.user}` : p.by.source ? `s:${p.by.source}` : `a:${p.by.agent || ""}`);
 // Whether a post still waits on someone: it has buttons and none was picked.
 export const asks = (p: Pick<FeedPost, "buttons" | "picked">): boolean => p.buttons.length > 0 && !p.picked;
 // Whether it's pinned at `now`.
@@ -206,6 +213,12 @@ export function applyFeedPost(state: PostsState, op: FeedPostOp, now: Iso): void
       p.rev++;
       break;
     }
+    case "fpost.vote":
+    case "fpost.told":
+    case "fpost.close":
+    case "fpost.heard":
+      applyPoll(state, op, now); // polls.ts
+      break;
     case "fpost.reply": {
       const p = state.feed_posts?.[op.fid];
       if (!p || p.said.some((x) => x.id === op.rid)) break;

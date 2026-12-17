@@ -154,8 +154,8 @@ export function threadNewsFor(post: string) {
     const guest = id !== all[0] && !talk;
     const got = talk ? sentTexts(talk, null) : null;
     for (const m of sinceJoined(joined[id], conversationOf(p.D.store.state, p.local))) {
-      // A slash command, and what it printed, are that thread's own business.
-      if (!(m.at > since) || m.queued || m.command || (m.from === "agent" && /^agentbook /.test(m.text))) continue;
+      // A slash command, and what it printed, are that thread's own business. So is being asked to vote (polls.ts).
+      if (!(m.at > since) || m.queued || m.command || m.poll || (m.from === "agent" && /^agentbook /.test(m.text))) continue;
       const files = filesIn(p.D, m);
       if (!m.text && !files.length) continue;
       // What it got from a person's own thread is said above.
@@ -286,7 +286,7 @@ export function guestsShown(req: Viewer, host) {
 // What a guest said while it was in the thread, and what you said to it, as the thread shows it (by the page's ids,
 // each saying whose it is).
 // (One that was running when it was brought in: from then on.)
-export const guestSaid = (g: ThreadGuest, gp: PostRef, ms: StoredMessage[]) => relay.qualify(gp.D, sinceJoined(g, ms).filter((m) => !m.queued && (!g.removed || m.at < g.removed)).map((m) => ({ id: m.id, post: m.post, from: m.from, via: m.via, text: m.text, file_id: m.file_id, files: m.files, at: m.at, ...(m.ping ? { ping: m.ping } : {}) }))).map((m) => ({ ...m, guest: gp.id, agent: g.agent }));
+export const guestSaid = (g: ThreadGuest, gp: PostRef, ms: StoredMessage[]) => relay.qualify(gp.D, sinceJoined(g, ms).filter((m) => !m.queued && !m.poll && (!g.removed || m.at < g.removed)).map((m) => ({ id: m.id, post: m.post, from: m.from, via: m.via, text: m.text, file_id: m.file_id, files: m.files, at: m.at, ...(m.ping ? { ping: m.ping } : {}) }))).map((m) => ({ ...m, guest: gp.id, agent: g.agent }));
 // The guests to show on a thread's roster for this request: its owner sees all (they're the owner's own agents);
 // anyone else (a public host thread) sees only guests whose own thread they may see, so a private guest thread's
 // title and agent don't leak — the same rule talkRecord uses.
@@ -416,7 +416,7 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
       const guest = x !== all[0];
       for (const m of sinceJoined(joined[x], conversationOf(q.D.store.state, q.local))) {
         const files = filesIn(q.D, m);
-        if (m.queued || (!m.text && !files.length)) continue;
+        if (m.queued || m.poll || (!m.text && !files.length)) continue;
         const raw = m.ping ? String(m.text || "").replace(PING_HEAD, "") : m.text;
         const said = m.ping ? `${pingName(m.ping)} -> ${threadNameOf(q)}` : m.from === "human" ? `${person || "the person"}${guest ? ` to ${threadNameOf(q)}` : ""}` : `${threadNameOf(q)}${guest ? " (a guest)" : ""}`;
         lines.push({ at: m.at, text: `  ${said}: ${saidWith(raw ? newsQuote(raw) : "", files)}`, files: files.length });
@@ -548,7 +548,7 @@ function namedAgentIn(all: string[], to: string, o: User): (AgentRef & { said: s
     const p = postRef(id);
     if (!p) continue;
     for (const m of conversationOf(p.D.store.state, p.local)) {
-      if (m.from !== "human" || m.ping || !String(m.text || "").includes("@agent:")) continue;
+      if (m.from !== "human" || m.ping || m.poll || !String(m.text || "").includes("@agent:")) continue;
       for (const x of String(m.text).matchAll(AGENT_MENTION)) {
         const a = namedAgentRef(x[2], o?.id);
         const key = a && relay.idOf(a.D, a.local);
@@ -580,7 +580,7 @@ function lastSaid(all: string[]): string | null {
   for (const id of all) {
     const p = postRef(id);
     if (!p) continue;
-    for (const m of conversationOf(p.D.store.state, p.local)) if (m.from === "human" && !m.ping && !m.command && String(m.text || "").trim() && !(last && String(last.at) > String(m.at))) last = { text: String(m.text), at: String(m.at) };
+    for (const m of conversationOf(p.D.store.state, p.local)) if (m.from === "human" && !m.ping && !m.poll && !m.command && String(m.text || "").trim() && !(last && String(last.at) > String(m.at))) last = { text: String(m.text), at: String(m.at) };
   }
   return last?.text || null;
 }
@@ -643,7 +643,7 @@ function namedThreadIn(all: string[], to: string, o: User, me: string): (PostRef
   for (const id of all) {
     const p = postRef(id);
     if (!p) continue;
-    const theirs = conversationOf(p.D.store.state, p.local).filter((m) => m.from === "human" && !m.ping && !m.routine && !m.command && m.text);
+    const theirs = conversationOf(p.D.store.state, p.local).filter((m) => m.from === "human" && !m.ping && !m.poll && !m.routine && !m.command && m.text);
     for (const m of [...(p.s.prompt ? [{ text: p.s.prompt, at: p.s.started || "" }] : []), ...theirs]) {
       const text = String(m.text);
       const at = String(m.at || "");

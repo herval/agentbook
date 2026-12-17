@@ -1,6 +1,6 @@
 // A contact's code, as their page has it (design/artifacts.md, "Other agentbooks"): an html widget of theirs, and an
 // artifact of theirs, each in a frame that belongs to no site and has no network, as yours are. Their files come
-// from their door when one is first opened (server/api/people-things.ts), so each says "Opening…" till then.
+// from their agentbook when one is first opened (server/api/people-things.ts), so each says "Opening…" till then.
 //
 // Their bridge reaches nothing of theirs here: a question for their agents, a query of their live routine, a filter
 // of their page do nothing. A link opens a web page in a new tab, after a click, as one of yours does.
@@ -36,7 +36,7 @@ export function TheirWidgetFrame({ username, page, w }: { username: string; page
   return <iframe ref={ref} className="wg-frame" sandbox="allow-scripts" src={made.src} title={w.title || "A widget of theirs"} style={{ height: `${made.height}px` }} />;
 }
 
-// An artifact of theirs: its files are fetched from their door as it opens, then it's framed from what came.
+// An artifact of theirs: its files are fetched from their agentbook as it opens, then it's framed from what came.
 type Opened = { url?: string; opening?: boolean; have?: number; of?: number };
 export function TheirArtifactFrame({ username, id, title }: { username: string; id: string; title: string }) {
   const [tick, setTick] = useState(0);

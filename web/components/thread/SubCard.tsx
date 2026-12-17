@@ -14,7 +14,7 @@ import { clock } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
-import { SUB_KINDS, firstPara, fullName, hrefOf, runs, saidRuns, subLine, talks } from "../../lib/subs.ts";
+import { SUB_KINDS, firstPara, fullName, hrefOf, runs, saidRuns, settledAt, subLine, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { LiveLine, Message, PersonSaid, Question, Step, StepsRead, Thread, ThreadDetail } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
@@ -38,7 +38,7 @@ import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 // Which cards you opened or closed (the rest are as they start), and what was read of each thread of its own: its
 // latest messages, and its record in full (`rec`), which its box and its model and effort chips read (its row has only
 // what lists read: no rt, effort or picks). And what you're writing in each bare box, by its subthread, so a card that
-// moves as its subagent ends (settledAt) keeps it.
+// moves as it's over (settledAt) keeps it.
 interface SideRead {
   v?: string;
   rec?: Thread;
@@ -80,14 +80,14 @@ function useOpenQs(id: string | undefined): Question[] {
 
 // `skip`: what you sent on the side, shown over it already, which its thread starts with. `start`: whether it starts
 // open (else a thread of its own's does). Started open, it stays open while it's on screen, so its parent's next
-// message doesn't fold what you're reading, or writing in its box.
+// message doesn't fold what you're reading, or writing in its box. Archived, it folds, unless you opened it yourself.
 export function SubCard({ parent, x, skip, start }: { parent: Thread; x: Sub; skip?: string; start?: boolean }) {
   const asks = useOpenQs(x.thread?.id);
   const starts = start ?? talks(x);
   const [began, setBegan] = useState(starts);
   if (starts && !began) setBegan(true);
   // A person's with a message held for you starts open, even on a card.
-  const open = useCards((s) => s.open[x.id]) ?? (asks.length > 0 || (x.person && x.state === "needs") || starts || began);
+  const open = useCards((s) => s.open[x.id]) ?? (asks.length > 0 || (x.person && x.state === "needs") || starts || (began && !settledAt(x)));
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   const toggle = () => setOpen(x.id, !open);
   return (
@@ -241,7 +241,7 @@ function SideConvo({ x, skip }: { x: Sub; skip?: string }) {
   const qs = useOpenQs(r.id);
   if (!read?.messages) return <p className="wk-note muted">{read?.error || "Reading its messages…"}</p>;
   // What you sent on the side starts it, and shows over its card already.
-  const said = read.messages.filter((m) => !m.queued && !(m.from === "human" && skip && m.text.trim() === skip.trim()));
+  const said = read.messages.filter((m) => !m.queued && !m.poll && !(m.from === "human" && skip && m.text.trim() === skip.trim()));
   const shown = said.slice(-MSGS_SHOWN);
   const total = typeof r.messages === "number" ? r.messages : 0;
   const hidden = (read.earlier || 0) + said.length - shown.length;

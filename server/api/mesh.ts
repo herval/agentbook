@@ -15,7 +15,7 @@ import { bytesFor, startPageBytes } from "../page-bytes.ts";
 import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
 import { PRESETS_PATH, createHubPresets } from "../hub-presets.ts";
 import { VAULT_PATH, createHubVault } from "../hub-vault.ts";
-import { createDoorCopy, DOOR_CHECK_PATH, DOOR_COPY_PATH, HANDOVER_PATH } from "../door-copy.ts";
+import { createContactsCopy, CONTACTS_CHECK_PATH, CONTACTS_COPY_PATH, HANDOVER_PATH } from "../contacts-copy.ts";
 import { createPrimary, PRIMARY_PATH, type PrimaryView } from "../primary.ts";
 import { cloud, connectors, dashboards, search, secrets, vault } from "../core/services.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
@@ -39,7 +39,7 @@ import { AccountTables } from "../storage/accounts.ts";
 import { hasPicture, pictureBytes, prunePictures, savePicture } from "../avatars.ts";
 import { allAgents } from "./agents.ts";
 import type { Avatar } from "../../plugin/shared/types.ts";
-import { door, quietly } from "./door.ts";
+import { connection, quietly } from "./contacts-connection.ts";
 
 const mesh = createMesh({
   storage,
@@ -316,10 +316,10 @@ export function hubsHeard(D: Device): void {
   records.soon(1000);
   hubConnectors.soon(1000);
   hubPresets.soon(1000);
-  doorCopy.soon(1000);
+  contactsCopy.soon(1000);
   // Another list may pick another primary.
   primary.tick();
-  door.checkSoon();
+  connection.checkSoon();
 }
 // ---------- connectors, hub to hub (server/hub-connectors.ts) ----------
 // Once you've signed which machines are hubs, and only between them.
@@ -425,17 +425,17 @@ route("POST", VAULT_PATH, async (req, res) => {
   ok(res, { took: took.length });
 });
 
-// ---------- your door, from its home to every hub (server/door-copy.ts) ----------
-// Once you've signed which machines are hubs, and only to them. Without a list, any machine of yours takes the door
-// once the one it ran on is gone, as before; with one, your primary hub runs it (below).
-const doorCopy = createDoorCopy({
-  people: door.people,
+// ---------- your contacts connection, from its home to every hub (server/contacts-copy.ts) ----------
+// Once you've signed which machines are hubs, and only to them. Without a list, any machine of yours takes the
+// connection once the one it ran on is gone, as before; with one, your primary hub runs it (below).
+const contactsCopy = createContactsCopy({
+  people: connection.people,
   accounts,
   contacts: () => state.contacts || {},
   commit,
   quietly,
   account: () => ACCOUNT,
-  door,
+  connection,
   secrets: () => secrets,
   meta: { get: (k) => store.tables.meta(k), set: (k, v) => store.tables.setMeta(k, v) },
   self: ownMachine,
@@ -446,22 +446,22 @@ const doorCopy = createDoorCopy({
   log,
 });
 // ---------- your primary hub (server/primary.ts) ----------
-// The hub that runs your door, your connectors' syncs and the background reads of your pull requests; while the one
-// you picked is offline, another hub acts as primary.
+// The hub that runs your contacts connection, your connectors' syncs and the background reads of your pull requests;
+// while the one you picked is offline, another hub acts as primary.
 const primary = createPrimary({
   self: ownMachine,
   list: () => {
     const h = gateHubs(ownDevice());
     return h ? { hubs: h.machines, primary: h.list?.envelope.primary || null } : null;
   },
-  doorHome: () => door.home(),
+  contactsHome: () => connection.home(),
   peers: () => storage.use(PeerTables).list(),
   fetch: (row, p, init) => mesh.peerFetch(row, p, init),
   meta: { get: (k) => store.tables.meta(k), set: (k, v) => store.tables.setMeta(k, v) },
   changed: (acting, was) => {
     const name = (m: string | null) => (!m ? "no machine" : m === ownMachine() ? "this machine" : storage.use(PeerTables).byMachine(m)?.name || m);
     log(`primary: ${name(acting)} acts as your primary now${was ? `, not ${name(was)}` : ""}`);
-    door.checkSoon();
+    connection.checkSoon();
     pushLive();
   },
   log,
@@ -477,23 +477,23 @@ route("POST", PRIMARY_PATH, async (req, res) => {
   if (b.lease) primary.take(b.lease);
   ok(res, { lease: primary.lease() });
 });
-door.takeover({
+connection.takeover({
   listed: () => !!listedHubs(),
   primaryHere: () => primary.here(),
-  kept: () => doorCopy.kept(),
-  sent: () => doorCopy.sent(),
-  handOverFrom: (home) => doorCopy.handOverFrom(home),
-  tookFrom: (home) => doorCopy.tookFrom(home),
+  kept: () => contactsCopy.kept(),
+  sent: () => contactsCopy.sent(),
+  handOverFrom: (home) => contactsCopy.handOverFrom(home),
+  tookFrom: (home) => contactsCopy.tookFrom(home),
 });
-door.onUp(() => doorCopy.soon(1000));
-store.onChange((op) => op.t === "contact" && doorCopy.soon());
-// What came through the door changes your people's tables, not ops: looked at every couple of minutes, and sent only
-// once something did.
-setInterval(() => doorCopy.soon(0), 120e3).unref();
-meshChanged.on("changed", () => doorCopy.soon());
+connection.onUp(() => contactsCopy.soon(1000));
+store.onChange((op) => op.t === "contact" && contactsCopy.soon());
+// What came through the connection changes your people's tables, not ops: looked at every couple of minutes, and sent
+// only once something did.
+setInterval(() => contactsCopy.soon(0), 120e3).unref();
+meshChanged.on("changed", () => contactsCopy.soon());
 meshChanged.on("hello", () => {
-  doorCopy.forget();
-  doorCopy.soon();
+  contactsCopy.forget();
+  contactsCopy.soon();
 });
 // Your page's own machines only: another machine of this page's person's, linked to this one.
 function ownPage(req: Req, res: Res): PeerRow | null {
@@ -504,24 +504,25 @@ function ownPage(req: Req, res: Res): PeerRow | null {
   if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return void fail(res, 403, "That machine isn't this page's person's."), null;
   return row;
 }
-// The home sends this hub a copy of your door.
-route("POST", DOOR_COPY_PATH, async (req, res) => {
+// The home sends this hub a copy of your contacts connection.
+route("POST", CONTACTS_COPY_PATH, async (req, res) => {
   const row = ownPage(req, res);
   if (!row) return;
   const self = ownMachine();
   if (!self || !isHub(self)) return fail(res, 403, "Only your hubs keep a copy of your contacts connection: this machine isn't one.");
-  if (door.status().state === "up") return fail(res, 409, "Your contacts connection runs on this machine.");
-  if (door.home() !== row.machine) {
-    door.checkSoon();
+  if (connection.status().state === "up") return fail(res, 409, "Your contacts connection runs on this machine.");
+  if (connection.home() !== row.machine) {
+    connection.checkSoon();
     return fail(res, 409, `This page hasn't heard that ${row.name} runs your contacts connection: asking the relay now.`);
   }
-  const r = doorCopy.take(await readBody(req).catch(() => null), row.machine!);
+  const r = contactsCopy.take(await readBody(req).catch(() => null), row.machine!);
   if ("error" in r) return fail(res, r.status, r.error);
-  // This machine, your primary, has what it needs to run your door now.
-  if (primary.here()) door.checkSoon();
+  // This machine, your primary, has what it needs to run your contacts connection now.
+  if (primary.here()) connection.checkSoon();
   ok(res, r);
 });
-// A hub you're moving your door to asks its home for it: the door stops here, and the hub gets everything it left.
+// A hub you're moving your contacts connection to asks its home for it: the connection stops here, and the hub gets
+// everything it left.
 route("POST", HANDOVER_PATH, async (req, res) => {
   const row = ownPage(req, res);
   if (!row) return;
@@ -529,17 +530,17 @@ route("POST", HANDOVER_PATH, async (req, res) => {
     primary.announce();
     return fail(res, 409, `This page doesn't know ${row.name} as your primary: only your primary takes your contacts connection.`);
   }
-  if (door.status().state !== "up") return fail(res, 409, "Your contacts connection doesn't run on this machine.");
+  if (connection.status().state !== "up") return fail(res, 409, "Your contacts connection doesn't run on this machine.");
   try {
-    ok(res, { copy: await doorCopy.handOver() });
+    ok(res, { copy: await contactsCopy.handOver() });
   } catch (e) {
     fail(res, e.status || 500, e.message);
   }
 });
-// Another machine of yours runs your door now: this page asks the relay again, and stops its own.
-route("POST", DOOR_CHECK_PATH, (req, res) => {
+// Another machine of yours runs your contacts connection now: this page asks the relay again, and stops its own.
+route("POST", CONTACTS_CHECK_PATH, (req, res) => {
   if (!ownPage(req, res)) return;
-  door.checkSoon();
+  connection.checkSoon();
   ok(res, {});
 });
 
@@ -574,7 +575,7 @@ const profile = createProfile({
   pictures: { has: hasPicture, read: pictureBytes, save: savePicture },
   took: (fields) => {
     if (fields.includes("avatar")) prunePictures(allAgents());
-    door.profileChanged();
+    connection.profileChanged();
     pushLive();
   },
   log,

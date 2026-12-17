@@ -16,6 +16,7 @@ import { Composer } from "../Composer.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
+import { NewPoll } from "../post/Poll.tsx";
 import { HereNone } from "../ScopeBar.tsx";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
 import { addTask, openTasks, tasksLens, ticked } from "../tasks/tasks.ts";
@@ -52,6 +53,9 @@ export function groupUpload(g: GroupRow, dir = "") {
 // see.
 export function GroupTimeline({ g }: { g: GroupRow }) {
   const canAdd = groupIn(g) && !g.archived;
+  useApp((s) => s.rows);
+  const [polling, setPolling] = useState(false);
+  const voters = groupThreads(g).some((s) => !s.archived && !s.talk);
   const empty = (
     <section className="card empty-card">
       <p>{!groupIn(g) ? "None of its threads are public." : g.archived ? "No threads in it. Unarchive it to start one." : `No threads in it yet. Start one above${canAdd && addable(g).length ? ", or add one of yours" : ""}.`}</p>
@@ -60,7 +64,15 @@ export function GroupTimeline({ g }: { g: GroupRow }) {
   );
   return (
     <>
-      <div data-key="composer">{canAdd ? <Composer group={g.id} /> : null}</div>
+      <div data-key="composer">
+        {canAdd && polling ? (
+          <section className="card pn-card">
+            <NewPoll group={g.id} onClose={() => setPolling(false)} />
+          </section>
+        ) : canAdd ? (
+          <Composer group={g.id} onPoll={voters ? () => setPolling(true) : undefined} />
+        ) : null}
+      </div>
       {/* Its threads, as its bar narrows them (by agent, workspace and status), as every feed shows. */}
       <FeedStream name="group" id={g.id} acts={<GroupAddThread g={g} />} empty={(F) => <HereNone name="group" feed={F} count={0} none={empty} />} />
     </>

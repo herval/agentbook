@@ -29,7 +29,8 @@ import { AskBlock, askSpot, InConvo, WaitingElsewhere, waitsElsewhere } from "..
 import { Bubble, ROUTINE_HEAD, startedFrom, typedText, untrustedIn } from "../thread/Bubble.tsx";
 import { LiveLine, showsLive } from "../thread/Live.tsx";
 import { SubMarks, SubsLine, useSubs } from "../thread/Subs.tsx";
-import { hasCard, inCards, talks } from "../../lib/subs.ts";
+import { hasCard, inCards, settledAt, talks } from "../../lib/subs.ts";
+import type { Sub } from "../../lib/subs.ts";
 import { QueueTray, ReplyBox, WaitTray } from "../thread/ReplyBox.tsx";
 import { SwitchChips } from "../thread/Switch.tsx";
 import { barHref, barSort, barWhen, FILTERS, inFilter, onPageMachine, pageThreadIds, plainMentions, shelf } from "./pages.ts";
@@ -378,7 +379,7 @@ function AskedBy({ s }: { s: Thread }) {
 }
 
 // One thread, small: its conversation, its questions where they were asked, its changes to the page where they
-// happened, a card for each guest and each side thread where it last had a message (closed: the column is narrow),
+// happened, a card for each guest and each side thread, under it or where it was archived (closed: the column is narrow),
 // its steps folded to one line, what it's doing now, and the box to write to it.
 function BarThread({ p, id, href }: { p: PageRec; id: string; href: (id?: string) => string }) {
   const o = useOpenThread(id, { bar: true });
@@ -501,6 +502,7 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
   const carded = subs.filter((x) => talks(x) && hasCard(x));
   const qs = (questions || []).filter((q) => q.post === s.id);
   const history = detail?.history || [];
+  const cardAt = (x: Sub, at: string) => ({ at, key: `sub:${x.id}`, node: <SubMarks parent={s as unknown as Thread} list={[x]} at={at} start={false} /> });
   const convo: { at: string; key: string; node: ReactNode }[] = [
     ...own.map((m, i) => ({
       at: m.at,
@@ -522,15 +524,14 @@ function BarOpen({ p, o, back, sheet }: { p: PageRec; o: OpenThread; back: React
     ...history
       .filter((v) => v.by?.post && onPageMachine(p, v.by.post) === s.id)
       .map((v) => ({ at: v.at, key: `v:${v.v}`, node: <BarChange p={p} v={v} history={history} /> })),
+    // Its subthreads that were archived, where they were.
+    ...carded.filter((x) => settledAt(x)).map((x) => cardAt(x, settledAt(x))),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  // Its subthreads' cards under all of it, as on the thread's page.
+  // The rest of its subthreads' cards under all of it, as on the thread's page.
   convo.push(
     ...carded
-      .map((x) => ({
-        at: x.at || x.started,
-        key: `sub:${x.id}`,
-        node: <SubMarks parent={s as unknown as Thread} list={[x]} at={x.at || x.started} start={false} />,
-      }))
+      .filter((x) => !settledAt(x))
+      .map((x) => cardAt(x, x.at || x.started))
       .sort((a, b) => a.at.localeCompare(b.at)),
   );
   const tools = (o.steps?.steps || []).filter((x) => x.kind === "tool");

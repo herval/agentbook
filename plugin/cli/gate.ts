@@ -33,6 +33,7 @@ import path from "node:path";
 import { checkCommand, COMMANDS, READS } from "../shared/protocol.ts";
 import { needsSignature, SIGNED_KINDS } from "../shared/signed.ts";
 import { PING_MAX_HOPS, PING_MAX_HOPS_LIMIT, pingHeader } from "../shared/guests.ts";
+import { pollHeader } from "../shared/polls.ts";
 import { hookHeader } from "../shared/hooks.ts";
 import type { Hook } from "../shared/types.ts";
 import { keepsDocs, unwatched } from "../shared/routines.ts";
@@ -133,8 +134,9 @@ export interface PostFolders {
 const OK_COVERS = { "post.start": ["lid", "agent", "prompt", "routine", "ok", "root", "page", "page_root", "for_note", "model", "note", "files"], "post.deliver": ["post", "text", "routine", "ok", "note", "files"] };
 const PING_COVERS = ["post", "text", "ping", "queue"];
 const HOOK_COVERS = ["post", "text", "hook", "queue"];
+const POLL_COVERS = ["post", "text", "poll"];
 
-const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
+const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
 const PIN_HOURS = 24;
 // The setting that turns a kind on or off: its own name when it has one, else its family's.
@@ -220,6 +222,10 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (!Array.isArray(s.signed)) s.signed = SIGNED_KINDS;
     // A side thread tells an agent something as its owner, as a message does: a list saved before it signs it alike.
     if (s.signed.includes("post.deliver") && !s.signed.includes("post.side")) s.signed = [...s.signed, "post.side"];
+    // So does what's said under a post of a bot's: a list saved before there were bots signs it alike, and one that
+    // signs connecting an agent signs adding one that calls in.
+    if (s.signed.includes("post.deliver") && !s.signed.includes("bot.tell")) s.signed = [...s.signed, "bot.tell"];
+    if (s.signed.includes("remote.connect")) for (const kind of ["bot.add", "bot.change", "bot.address"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // Full access answers every question a thread would have asked, as Allow does: a list saved before it signs it alike.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.mode")) s.signed = [...s.signed, "post.mode"];
     // Reading its owner's ChatGPT reaches past every folder here: a list saved before it signs it as it does a start.
@@ -311,6 +317,38 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     a.queue = true;
     a.ping = { ...a.ping, hop: counter.count, max_hops: maxHops };
     a.text = `${pingHeader(a.ping, post, maxHops)}\n\n${body}`;
+    return null;
+  }
+
+  // Why what a thread is told of a poll (post.deliver with `poll`, from the server's polls.ts) doesn't go in, or null.
+  // Once each: the ask, the reminder, how it closed. One an agent asks, and how one closed, count with the peer pings
+  // since the thread's person last wrote; a person's own ask doesn't, nor the one reminder it can bring. It carries
+  // words and nothing else, under a header of this machine's saying whose question it is. It goes into a turn that's
+  // running, at its next step.
+  function pollRefusal(c) {
+    const a = c.args || {};
+    const beyond = Object.keys(a).filter((k) => !POLL_COVERS.includes(k));
+    if (beyond.length) return `what a thread is told of a poll doesn't carry ${beyond.join(", ")}`;
+    const post = String(a.post || "");
+    const id = String(a.poll?.id || "");
+    const what = a.poll?.what;
+    if (!id || (what !== "ask" && what !== "remind" && what !== "result")) return "it doesn't say which poll it's of, or what for";
+    const body = String(a.text || "").trim();
+    if (!body) return "what a thread is told of a poll needs text";
+    let counter = pingHops.get(post);
+    if (!counter) {
+      counter = { count: 0, seen: new Set() };
+      pingHops.set(post, counter);
+    }
+    const key = `poll ${id} ${what}`;
+    if (counter.seen.has(key)) return "that thread was told this of that poll already";
+    const from = a.poll.from ? String(a.poll.from).slice(0, 120) : null;
+    const counts = what === "result" || (what === "ask" && !!from);
+    if (counts && counter.count >= PING_MAX_HOPS) return `reached this machine's limit of ${PING_MAX_HOPS} wakes from other agents (peer pings, hooks and polls) until the owner writes in the thread`;
+    counter.seen.add(key);
+    if (counts) counter.count += 1;
+    a.poll = { id, what, ...(from ? { from } : {}), ...(a.poll.title ? { title: String(a.poll.title).slice(0, 300) } : {}) };
+    a.text = `${pollHeader(a.poll)}\n\n${body.slice(0, 8000)}`;
     return null;
   }
 
@@ -608,6 +646,10 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const why = c.args?.ping ? "a wake is a peer ping or a hook's, not both" : hookRefusal(c);
       if (why) return refuse(why);
     }
+    if (c.kind === "post.deliver" && c.args?.poll) {
+      const why = pollRefusal(c);
+      if (why) return refuse(why);
+    }
     // Its keys are its own page's to say.
     // Another page of yours says only what's become of its own keys here: some taken off there (`forget`, which only
     // takes away), or a change of them signed by one this machine takes for that page.
@@ -703,7 +745,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       audit(c, "approved");
     }
     // A verified human post.deliver resets this post's local peer-ping hop budget.
-    if (c.kind === "post.deliver" && !c.args?.ping && !c.args?.hook && !c.args?.routine && typeof c.args?.post === "string") pingHops.delete(c.args.post);
+    if (c.kind === "post.deliver" && !c.args?.ping && !c.args?.hook && !c.args?.poll && !c.args?.routine && typeof c.args?.post === "string") pingHops.delete(c.args.post);
     if (COMMANDS[c.kind]) audit(c, "ran");
     return null;
   }

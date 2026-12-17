@@ -3,6 +3,7 @@
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
+import type { BotView } from "./bots.ts";
 import type { Role } from "./roles.ts";
 import type { Term } from "./search.ts";
 
@@ -240,9 +241,10 @@ export interface FPostRow {
   group_name: string | null;
   group_emoji: string | null;
   mine: boolean;
-  poster: { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null };
+  poster: { name: string; agent: string | null; thread: string | null; label: string | null; source: string | null; user?: string | null };
   fold: string;
   asks: boolean;
+  poll?: PollRow | null;
   pinned: boolean;
   pin_until: string | null;
   created: string;
@@ -252,7 +254,33 @@ export interface FPostRow {
   feed_archived?: boolean;
   folded?: { id: string; title?: string; text?: string; moved: string; tone?: string | null; link?: string | null }[];
 }
-// Something a contact on another agentbook shares with you, as their door sent it (server/api/people-things.ts's
+// A poll as one person's page draws it (server/api/polls.ts's pollRow): who picked each option, how many are yet to
+// vote, your own vote (an option's id, or "pass"), whether you may vote, and how many threads of yours the Wake button
+// would wake. `closed`: when and why, and whether the top options tie.
+export interface PollFace {
+  key: string;
+  you: boolean;
+  name: string;
+  user: string | null;
+  thread: string | null;
+  agent: string | null;
+  why: string | null;
+}
+export interface PollRow {
+  options: { id: string; label: string; votes: PollFace[]; top: boolean }[];
+  voters: number;
+  voted: number;
+  cast: number;
+  passed: number;
+  you: string | null;
+  may: boolean;
+  idle: number;
+  can_close: boolean;
+  closes: string | null;
+  closed: { at: string; why: "all" | "time" | "asked"; tie: boolean } | null;
+  thread: string | null;
+}
+// Something a contact on another agentbook shares with you, as their agentbook sent it (server/api/people-things.ts's
 // theirCards): read only, opened on their profile (`rid`, its id on their page). Your Feed gets their threads and
 // pages; People (#/people) gets every kind. `avatar`: the emoji they picked, if they did.
 export interface TheirCard {
@@ -522,6 +550,8 @@ export type AgentRow = Agent & {
   runtime?: RuntimeId;
   host?: string | null;
   link?: { state: string; since?: string } | null;
+  // A bot of yours (shared/bots.ts): how far its setup has got, and how it's reached.
+  bot?: BotView | null;
   // The models its machine says it can run, the one it runs by default, and the efforts they take.
   models?: AgentModels;
   // Per-agent supported modes when a runtime's capabilities are discovered dynamically (generic ACP harnesses).
@@ -943,6 +973,7 @@ export type ThreadPayload = Omit<Thread, "messages" | "files" | "runs"> & {
   messages?: Message[];
   files?: FileView[];
   questions?: (Question & { at?: string })[];
+  polls?: FPostRow[];
   runs?: RunSeen[] | null;
 };
 

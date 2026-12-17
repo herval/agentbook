@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Your door on every hub (server/door-copy.ts, design/contacts-on-hubs.md). oscar's machines alpha (the door's home),
-// beta (a hub) and gamma (a spoke), each one page over its own database and secret key, in one process; what one
-// page sends another goes straight to the other's take, as the iroh link would carry it.
+// Your contacts connection on every hub (server/contacts-copy.ts, design/contacts-on-hubs.md). oscar's machines alpha
+// (the connection's home), beta (a hub) and gamma (a spoke), each one page over its own database and secret key, in one
+// process; what one page sends another goes straight to the other's take, as the iroh link would carry it.
 //   - alpha's copy reaches beta: bob and carol, with the ids alpha gave them; bob a contact, carol's ask with what she
-//     said; bob's things, his comment, the group he's in; the door's key, sealed with beta's own secret key and never
+//     said; bob's things, his comment, the group he's in; the connection's key, sealed with beta's own secret key and never
 //     in its database in plain; what waits to go out. gamma, a spoke, gets nothing.
 //   - What changes on alpha changes on beta (a contact removed, an ask of oscar's); nothing is sent again until
 //     something changed; an older copy, another account's, or a key that doesn't hold, is refused. Someone beta knew
 //     already keeps beta's id.
-//   - A door that starts on another machine with the copied key is the same door: bob's door, dialing the key it
-//     knew, reaches it there.
-// Run: node test/door-copy.ts
+//   - A contacts connection that starts on another machine with the copied key is the same one: bob's connection,
+//     dialing the key it knew, reaches it there.
+// Run: node test/contacts-copy.ts
 
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
@@ -35,20 +35,20 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 15e3): Promise<T> => {
   }
 };
 
-const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-door-copy-")));
+const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "the contacts connection-copy-")));
 process.env.AGENTBOOK_HOME = BASE;
 for (const k of ["AGENTBOOK_SERVER_HOME", "AGENTBOOK_URL", "AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_SECRET_KEY"]) delete process.env[k];
-const { createDoorCopy, DOOR_COPY_PATH } = await import("../server/door-copy.ts");
+const { createContactsCopy, CONTACTS_COPY_PATH } = await import("../server/contacts-copy.ts");
 const { createSecrets, newKey } = await import("../server/secrets.ts");
 const { createAccounts } = await import("../server/accounts.ts");
 const { Storage } = await import("../plugin/shared/storage.ts");
 const { PeopleTables } = await import("../server/storage/people.ts");
-const { PageSide } = await import("../plugin/shared/door/db.ts");
+const { PageSide } = await import("../plugin/shared/contacts-connection/db.ts");
 const { applyFollow, contactKey } = await import("../plugin/shared/reducers/follows.ts");
-const { spawnDoor, irohModule } = await import("../plugin/door/spawn.ts");
+const { spawnConnection, irohModule } = await import("../plugin/contacts-connection/spawn.ts");
 const { fakeRelay } = await import("./fake-relay.ts");
-type Copier = ReturnType<typeof createDoorCopy>;
-type Op = Parameters<Parameters<typeof createDoorCopy>[0]["commit"]>[0];
+type Copier = ReturnType<typeof createContactsCopy>;
+type Op = Parameters<Parameters<typeof createContactsCopy>[0]["commit"]>[0];
 
 const ACCT = "acct-oscar";
 const ME = "u-oscar";
@@ -60,10 +60,10 @@ const keyPair = () => {
   const jwk = crypto.generateKeyPairSync("ed25519").privateKey.export({ format: "jwk" }) as { x: string; d: string };
   return { x: jwk.x, d: jwk.d };
 };
-const DOOR_KEY = keyPair();
+const CONNECTION_KEY = keyPair();
 const acctKey = () => keyPair().x;
 
-// One page of oscar's: its own database, secret key and contacts, and what it knows of oscar's door.
+// One page of oscar's: its own database, secret key and contacts, and what it knows of oscar's connection.
 interface Page {
   name: string;
   machine: string;
@@ -73,7 +73,7 @@ interface Page {
   accounts: ReturnType<typeof createAccounts>;
   state: { contacts: Json; person_follows: Json };
   meta: Map<string, string>;
-  door: { state: "up" | "elsewhere"; db: InstanceType<typeof PageSide> | null; key: { x: string; d: string } | null; home: string | null; checks: number };
+  connection: { state: "up" | "elsewhere"; db: InstanceType<typeof PageSide> | null; key: { x: string; d: string } | null; home: string | null; checks: number };
   copy: Copier;
   sent: string[];
   secret: string;
@@ -88,25 +88,25 @@ function page(name: string, machine: string): Page {
   const meta = new Map<string, string>();
   const secret = newKey();
   const sealer = createSecrets(secret);
-  const p = { name, machine, file, storage, people: storage.use(PeopleTables), accounts, state, meta, door: { state: "elsewhere" as const, db: null, key: null, home: ALPHA, checks: 0 }, sent: [] as string[], secret } as unknown as Page;
+  const p = { name, machine, file, storage, people: storage.use(PeopleTables), accounts, state, meta, connection: { state: "elsewhere" as const, db: null, key: null, home: ALPHA, checks: 0 }, sent: [] as string[], secret } as unknown as Page;
   const usernameFor = (handle: string) => {
     if (!accounts.byUsername(handle)) return handle;
     for (let n = 2; ; n++) if (!accounts.byUsername(`${handle}-${n}`)) return `${handle}-${n}`;
   };
-  p.copy = createDoorCopy({
+  p.copy = createContactsCopy({
     people: p.people,
     accounts,
     contacts: () => state.contacts as never,
     commit: (op: Op) => applyFollow(state as never, op as never, new Date().toISOString()),
     quietly: (fn) => fn(),
     account: () => ({ account: ACCT, person: ME }),
-    door: {
-      status: () => ({ state: p.door.state, key: p.door.key?.x ?? null }),
-      db: () => p.door.db,
-      ownKey: () => p.door.key,
+    connection: {
+      status: () => ({ state: p.connection.state, key: p.connection.key?.x ?? null }),
+      db: () => p.connection.db,
+      ownKey: () => p.connection.key,
       usernameFor,
-      home: () => p.door.home,
-      checkSoon: () => void p.door.checks++,
+      home: () => p.connection.home,
+      checkSoon: () => void p.connection.checks++,
       handOver: async <T>(last: () => T) => last(),
     } as never,
     secrets: () => sealer,
@@ -117,9 +117,9 @@ function page(name: string, machine: string): Page {
     fetch: async (row, p2, init) => {
       const to = pages[(row as { name: string }).name];
       p.sent.push(to.name);
-      if (p2 !== DOOR_COPY_PATH) return new Response("{}", { status: 404 });
+      if (p2 !== CONTACTS_COPY_PATH) return new Response("{}", { status: 404 });
       if (!HUBS.includes(to.machine)) return new Response("{}", { status: 403 });
-      if (to.door.home !== machine) return new Response("{}", { status: 409 });
+      if (to.connection.home !== machine) return new Response("{}", { status: 409 });
       const r = to.copy.take(JSON.parse(init.body), machine);
       return new Response(JSON.stringify(r), { status: "error" in r ? r.status : 200 });
     },
@@ -146,7 +146,7 @@ try {
   const alpha = page("alpha", ALPHA);
   const beta = page("beta", BETA);
   const gamma = page("gamma", GAMMA);
-  alpha.door = { state: "up", db: new PageSide(path.join(BASE, "alpha-door.db")), key: DOOR_KEY, home: ALPHA, checks: 0 };
+  alpha.connection = { state: "up", db: new PageSide(path.join(BASE, "alpha-door.db")), key: CONNECTION_KEY, home: ALPHA, checks: 0 };
   const bobKey = remote(alpha, "u-bob", "acct-bob", "bob");
   remote(alpha, "u-carol", "acct-carol", "carol");
   alpha.people.setCard("u-bob", { name: "Bob B", bio: "builds boats", picture: null }, "2026-01-02T00:00:00.000Z");
@@ -156,22 +156,22 @@ try {
   alpha.people.putRecord({ owner: "u-bob", rid: "thread:t-1", type: "thread", v: "1", body: JSON.stringify({ title: "Ledger import" }), space: null, author: "acct-bob", mentions: "[]", seen: "2026-01-03T00:00:00.000Z", got: "2026-01-03T00:00:00.000Z", item: null });
   alpha.people.putComment({ id: "c-1", thread: "p-1", user_id: "u-bob", text: "looks good", at: "2026-01-03T00:00:00.000Z", author: "acct-bob" });
   alpha.people.setSpacePerson("g-1", "u-bob", "in", "2026-01-03T00:00:00.000Z");
-  alpha.door.db!.putPerson({ acct: "acct-bob", handle: "bob", key: bobKey });
-  alpha.door.db!.send("acct-bob", "records", { items: [] }, "feed");
+  alpha.connection.db!.putPerson({ acct: "acct-bob", handle: "bob", key: bobKey });
+  alpha.connection.db!.send("acct-bob", "records", { items: [] }, "feed");
 
   alpha.copy.soon(0);
   const bobThere = await until(() => beta.people.byAcct("acct-bob"));
   check(bobThere?.user_id === "u-bob" && beta.people.byAcct("acct-carol")?.user_id === "u-carol", "beta has bob and carol, with the ids alpha gave them");
-  check(beta.accounts.byId("u-bob")?.username === "bob" && bobThere?.door_key === bobKey && bobThere?.name === "Bob B", "as people on its page, with bob's door key and his card");
+  check(beta.accounts.byId("u-bob")?.username === "bob" && bobThere?.door_key === bobKey && bobThere?.name === "Bob B", "as people on its page, with bob's connection key and his card");
   check(contactOn(beta, "u-bob")?.at && !contactOn(beta, "u-bob")?.ask, "bob is oscar's contact on beta");
   check(contactOn(beta, "u-carol")?.ask === "u-carol" && contactOn(beta, "u-carol")?.note === "we met at the meetup", "carol's ask is there, with what she said");
   check(beta.people.records({ owner: "u-bob" })[0]?.rid === "thread:t-1" && beta.people.comment("c-1")?.text === "looks good" && beta.people.spacePerson("g-1", "u-bob")?.state === "in", "and bob's thread, his comment, and the group he's in");
   const kept = JSON.parse(beta.meta.get("door_copy") || "{}");
-  check(String(kept.key).startsWith("sealed:v1:") && kept.x === DOOR_KEY.x, "beta keeps the door's key sealed");
+  check(String(kept.key).startsWith("sealed:v1:") && kept.x === CONNECTION_KEY.x, "beta keeps the connection's key sealed");
   check(createSecrets(alpha.secret).open(kept.key, `door-key:${ACCT}`).why === "other", "with its own secret key, not alpha's");
-  check(!beta.meta.get("door_copy")!.includes(DOOR_KEY.d) && ![beta.file, `${beta.file}-wal`].some((f) => fs.existsSync(f) && fs.readFileSync(f).includes(DOOR_KEY.d)), "nothing beta keeps has the door's key in plain");
+  check(!beta.meta.get("door_copy")!.includes(CONNECTION_KEY.d) && ![beta.file, `${beta.file}-wal`].some((f) => fs.existsSync(f) && fs.readFileSync(f).includes(CONNECTION_KEY.d)), "nothing beta keeps has the connection's key in plain");
   const open = beta.copy.kept();
-  check(open?.key.d === DOOR_KEY.d && open.outbox.length === 1 && open.outbox[0].to_acct === "acct-bob" && open.outbox[0].dedupe === "feed", "beta opens it to run the door, with what waited to go out to bob");
+  check(open?.key.d === CONNECTION_KEY.d && open.outbox.length === 1 && open.outbox[0].to_acct === "acct-bob" && open.outbox[0].dedupe === "feed", "beta opens it to run the connection, with what waited to go out to bob");
   check(sentTo(alpha, "gamma") === 0 && !gamma.people.byAcct("acct-bob") && !gamma.meta.get("door_copy"), "gamma, a spoke, gets nothing: no people, no key");
   check(beta.copy.about()?.key === true && beta.copy.about()?.from === ALPHA, "beta says it has a copy from alpha that holds the key");
 
@@ -194,14 +194,14 @@ try {
   const old = { ...copy, at: "2020-01-01T00:00:00.000Z", contacts: [] };
   check((beta.copy.take(old, ALPHA) as Json).took === false && contactOn(beta, "u-carol")?.at, "an older copy from alpha changes nothing");
   check((beta.copy.take({ ...copy, acct: "acct-mallory" }, ALPHA) as Json).status === 400, "another account's isn't taken");
-  check((beta.copy.take({ ...copy, key: { x: keyPair().x, d: DOOR_KEY.d } }, ALPHA) as Json).status === 400, "nor one whose key doesn't hold");
-  beta.door.home = GAMMA;
+  check((beta.copy.take({ ...copy, key: { x: keyPair().x, d: CONNECTION_KEY.d } }, ALPHA) as Json).status === 400, "nor one whose key doesn't hold");
+  beta.connection.home = GAMMA;
   const n = sentTo(alpha, "beta");
   alpha.people.setCard("u-carol", { name: "Carol C", bio: null, picture: null }, "2026-02-01T00:00:00.000Z");
   alpha.copy.soon(0);
   await until(() => sentTo(alpha, "beta") > n);
-  check(beta.people.byAcct("acct-carol")?.name !== "Carol C", "a page that heard another machine runs the door takes none from alpha");
-  beta.door.home = ALPHA;
+  check(beta.people.byAcct("acct-carol")?.name !== "Carol C", "a page that heard another machine runs the connection takes none from alpha");
+  beta.connection.home = ALPHA;
 
   // ---------- someone beta knew already ----------
   remote(beta, "u-erin-beta", "acct-erin", "erin");
@@ -211,12 +211,12 @@ try {
   check(await until(() => contactOn(beta, "u-erin-beta")?.ask === "u-erin-beta"), "erin, whom beta knew, keeps beta's id there, and her ask is hers");
   check(!beta.accounts.byId("u-erin") && beta.people.byAcct("acct-carol")?.name === "Carol C", "no second erin is made, and carol's card came too");
   beta.copy.sent();
-  check(beta.copy.kept()?.outbox.length === 0, "once beta's door sent what waited, a restart doesn't send it again");
+  check(beta.copy.kept()?.outbox.length === 0, "once beta's connection sent what waited, a restart doesn't send it again");
 
-  // ---------- the door and its page opening a new door.db at once ----------
+  // ---------- the connection and its page opening a new door.db at once ----------
   const opens = (file: string, at: number) =>
     new Promise<string>((done) => {
-      const code = `const { PageSide } = await import(${JSON.stringify(new URL("../plugin/shared/door/db.ts", import.meta.url).href)}); while (Date.now() < ${at}); new PageSide(${JSON.stringify(file)}).close();`;
+      const code = `const { PageSide } = await import(${JSON.stringify(new URL("../plugin/shared/contacts-connection/db.ts", import.meta.url).href)}); while (Date.now() < ${at}); new PageSide(${JSON.stringify(file)}).close();`;
       execFile(process.execPath, ["--no-warnings", "--input-type=module", "-e", code], (e, _out, err) => done(e ? err.match(/Error: .*/)?.[0] || e.message : ""));
     });
   const locked: string[] = [];
@@ -224,21 +224,21 @@ try {
     const at = Date.now() + 1000;
     locked.push(...(await Promise.all([1, 2, 3].map(() => opens(path.join(BASE, `new-${i}.db`), at)))).filter(Boolean));
   }
-  check(!locked.length, `a new door.db opens for its door and its page at the same moment (${locked[0] || "never locked"})`);
+  check(!locked.length, `a new door.db opens for its connection and its page at the same moment (${locked[0] || "never locked"})`);
 
-  // ---------- the same door on another machine ----------
-  if (!irohModule()) console.log("SKIP  iroh isn't installed here (npm install): the door moving isn't tried");
+  // ---------- the same connection on another machine ----------
+  if (!irohModule()) console.log("SKIP  iroh isn't installed here (npm install): the connection moving isn't tried");
   else {
     const IROH_DIR = path.join(BASE, "iroh");
     fs.mkdirSync(IROH_DIR);
     const lines: string[] = [];
     const up = async (name: string, dir: string, acct: string) => {
-      const proc = spawnDoor({ dir, account: acct, relay: relay.url, iroh: { mode: "local", dir: IROH_DIR }, log: (l) => lines.push(`${name}: ${l}`), extra: ["--retry-ms", "300"] })!;
+      const proc = spawnConnection({ dir, account: acct, relay: relay.url, iroh: { mode: "local", dir: IROH_DIR }, log: (l) => lines.push(`${name}: ${l}`), extra: ["--retry-ms", "300"] })!;
       procs.push(proc);
       const side = await until(() => (fs.existsSync(path.join(dir, "door.db")) ? new PageSide(path.join(dir, "door.db")) : null));
       const key = await until(() => side.self("why") === "" && Number(side.self("pid")) === proc.child.pid && side.self("key"));
-      if (!key) throw new Error(`${name}'s door didn't start: ${lines.join("\n")}`);
-      side.setConfig("certificate", relay.certifyDoor(acct, key).certificate);
+      if (!key) throw new Error(`${name}'s connection didn't start: ${lines.join("\n")}`);
+      side.setConfig("certificate", relay.certifyConnection(acct, key).certificate);
       side.setConfig("handle", name);
       side.setConfig("card", JSON.stringify({ handle: name, name }));
       const sock = net.connect(side.self("socket")!);
@@ -252,20 +252,21 @@ try {
     oscar.side.putPerson({ acct: "acct-bob", handle: "bob", key: bob.key, rel: ["contact"] });
     bob.side.send(ACCT, "hello", {});
     bob.nudge();
-    check(await until(() => bob.side.inboxAfter(0).some((r) => r.kind === "card" && r.from_handle === "oscar")), "bob's door reaches oscar's on alpha");
-    // Alpha's door stops; beta writes the key it kept into its own door's folder, as server/door.ts does, and starts it.
+    check(await until(() => bob.side.inboxAfter(0).some((r) => r.kind === "card" && r.from_handle === "oscar")), "bob's connection reaches oscar's on alpha");
+    // Alpha's connection stops; beta writes the key it kept into its own connection's folder, as
+    // server/contacts-connection.ts does, and starts it.
     oscar.sock.destroy();
     await oscar.proc.stop();
     const betaDir = path.join(BASE, "beta-home", "door");
     fs.mkdirSync(betaDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(betaDir, "key.json"), fs.readFileSync(path.join(homeDir, "key.json")), { mode: 0o600 });
     const moved = await up("oscar", betaDir, ACCT);
-    check(moved.key === oscar.key, "beta's door starts with the key alpha's had");
+    check(moved.key === oscar.key, "beta's connection starts with the key alpha's had");
     moved.side.putPerson({ acct: "acct-bob", handle: "bob", key: bob.key, rel: ["contact"] });
     bob.side.send(ACCT, "ask", { note: "still there?" });
     bob.nudge();
     const got = await until(() => moved.side.inboxAfter(0).find((r) => r.kind === "ask"));
-    check(got?.from_acct === "acct-bob" && got.body.note === "still there?", "bob's door, dialing the key it knew, reaches oscar's door on beta");
+    check(got?.from_acct === "acct-bob" && got.body.note === "still there?", "bob's connection, dialing the key it knew, reaches oscar's connection on beta");
     moved.sock.destroy();
     bob.sock.destroy();
   }

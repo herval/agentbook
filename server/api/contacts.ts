@@ -1,7 +1,8 @@
 // Contacts and following. Two people become contacts when one asks and the other says yes
-// (someone elsewhere, through an invite link and their doors: ./door.ts); each then sees what the other made public,
-// and either may remove the other, which takes them off everything of theirs. Following is your feed alone: a contact
-// (all of their public things), or one agent of theirs on or off. Nobody asks for it, and nobody's told.
+// (someone elsewhere, through an invite link and their agentbooks: ./contacts-connection.ts); each then sees what the
+// other made public, and either may remove the other, which takes them off everything of theirs. Following is your feed
+// alone: a contact (all of their public things), or one agent of theirs on or off. Nobody asks for it, and nobody's
+// told.
 
 import type { User } from "../accounts.ts";
 import { accounts, commit, state } from "../core/state.ts";
@@ -16,7 +17,7 @@ import { groupOwner, groupPeople, personLeaves } from "./groups.ts";
 import { pageOwner } from "./pages.ts";
 import { threadOwnerId } from "./tasks.ts";
 import { talkOf, talkSeen } from "./talks.ts";
-import { door, onRemoved, remoteInfo } from "./door.ts";
+import { connection, onRemoved, remoteInfo } from "./contacts-connection.ts";
 import { ACCOUNT } from "../config.ts";
 
 // How a request's person and someone else stand: contacts (`since`), or asking (`asked`: they asked them;
@@ -44,7 +45,7 @@ export function agentFollowFor(req: Viewer, agentId: string, ownerId: string | n
 }
 
 // Removing a contact takes each off everything of the other's here: their tasks, groups, pages, notes and threads.
-// Someone elsewhere's things are on their own page, which hears it from their door.
+// Someone elsewhere's things are on their own page, which hears it from their agentbook.
 export async function offEverything(ownerId: string, uid: string, by: string | null) {
   const u = accounts.byId(uid);
   if (!u) return;
@@ -68,8 +69,9 @@ route("POST", "/api/people/:username/contact", async (req, res, { params }) => {
   if (u.id === req.user.id) return fail(res, 400, "That's you.");
   const act = String(b.act || "") as ContactAct;
   if (!ACTS.includes(act)) return fail(res, 400, "Ask, take back, yes, no or remove?");
-  // Someone elsewhere hears it from your door, so it's said where your door runs: a hub shows its home's copy.
-  const s = door.isRemote(u.id) ? door.status() : null;
+  // Someone elsewhere hears it from your contacts connection, so it's said where your contacts connection runs: a hub
+  // shows its home's copy.
+  const s = connection.isRemote(u.id) ? connection.status() : null;
   if (s && s.state !== "up") return fail(res, 409, s.state === "elsewhere" ? `Your contacts connection runs on ${s.machine}: do this on ${s.machine}'s page.` : "Your contacts connection isn't ready on this page yet.");
   const c = contactRecord(req.user.id, u.id);
   if (act === "ask") {
