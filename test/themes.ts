@@ -16,6 +16,7 @@ function asset(name: string, type: string): Buffer {
 const original = JSON.parse(asset("manifest.webmanifest", "application/manifest+json").toString());
 const css = asset("app.css", "text/css").toString();
 assert.match(css, /::selection\s*\{\s*background:\s*var\(--ab-select\)/);
+assert.doesNotMatch(css, /::selection\s*\{[^}]*--ab-active/, "a tint too faint to see on agents' bubbles");
 asset("theme.js", "text/javascript");
 assert.equal(DEFAULT_THEME, "cutout");
 assert.equal(themeOrDefault(undefined), DEFAULT_THEME);

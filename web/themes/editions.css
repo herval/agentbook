@@ -87,7 +87,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-form=stamp] .post-title { padding-top: 10px; border-top: 3px double var(--line-2); }
 :root[data-form=mono] :is(.card:not(.post--ask), .nav a.is-on) { box-shadow: 0 0 0 1px var(--ab-rule); }
 :root[data-form=mono] .top { box-shadow: 0 1px 0 var(--ab-logo); }
-:root[data-form=mono] ::selection { background: light-dark(var(--ink), var(--ab-active)); color: light-dark(var(--card), var(--ink)); }
+:root[data-form=mono] ::selection { background: light-dark(var(--ink), var(--ab-select)); color: light-dark(var(--card), var(--ink)); }
 :root[data-form=mono] .nav a.is-on { background: var(--ink); color: var(--card); }
 :root[data-form=mono] .nav a.is-on > .ico { color: inherit; }
 :root[data-form=mono] .post-title { letter-spacing: -.04em; }
