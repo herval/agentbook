@@ -91,6 +91,15 @@
 :root[data-form=round] .compose-fab { background: var(--ab-badge); color: var(--ab-badge-ink); box-shadow: 0 0 0 1.5px var(--ink), 0 2px 0 1.5px var(--ink); }
 :root[data-form=round] .post-who > b { font-weight: 800; }
 
+/* In the Inbox, outside shadows get clipped by the scrolling columns. Keep the status stripe on top. */
+:root[data-form=mono] .feed-shell--inbox > .col-side:first-child { padding: 9px; border: 1px solid var(--ab-rule); border-radius: var(--ab-corner); background: var(--card); }
+:root[data-form=mono] .feed-shell--inbox .nav a.is-on > .ico { color: inherit; }
+:root[data-form=mono] .feed-shell--inbox :is(.rail .card, .inbox-empty.card) { box-shadow: inset 0 0 0 1px var(--ab-rule); }
+:root[data-form=mono] .inbox-card { border-inline-color: var(--ab-rule); border-bottom-color: var(--ab-rule); border-radius: var(--ab-corner); box-shadow: none; }
+:root[data-form=mono] .inbox-card--back { opacity: 1; }
+:root[data-form=mono] .triage-btn { border-radius: var(--ab-mini); box-shadow: inset 0 0 0 1px var(--ab-rule); }
+:root[data-form=mono] .triage-btn--later { color: light-dark(var(--later), var(--later-soft)); }
+
 /* Keep the title and actions on one line at phone widths. */
 @media (max-width: 740px) {
   :root[data-edition] .top .top-left { gap: 8px; }
