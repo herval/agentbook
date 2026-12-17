@@ -254,7 +254,12 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 /* ---------- three columns ---------- */
 
 .shell { display: grid; grid-template-columns: 280px minmax(0, 680px) 320px; justify-content: space-between; gap: 28px; max-width: 1440px; margin: 0 auto; padding: 18px 16px 60px; }
-.col-side { position: sticky; top: 78px; align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; }
+.col-side { position: sticky; top: calc(78px - var(--rail-pad, 0px)); align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; }
+/* Let the scrolling Feed sidebar paint the cards' outlines and shadows in the gutters.
+   Keep the cards level with the menu even when the columns stick below the header. */
+@media (min-width: 861px) {
+  .feed-shell > .rail { --rail-pad: 12px; box-sizing: content-box; margin: calc(-1 * var(--rail-pad)); padding: var(--rail-pad); }
+}
 /* The document scrolls the feed; each sticky sidebar scrolls on its own. */
 html:has(.feed-shell), .feed-shell > .col-side { scrollbar-width: none; }
 html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrollbar { display: none; }

@@ -258,6 +258,28 @@ try {
   await showView("Cards");
   check(await until(() => tab.js(`!document.querySelector(".fboard") && !!document.querySelector(".shell > .col-side:first-child .side-nav, .shell > .col-side:first-child a")`)), "Cards has the menu beside the feed again");
 
+  // The Feed's right column scrolls. Even the first card needs room on all sides for the outline or shadow.
+  for (const theme of THEMES) {
+    await req("POST", "/api/me/prefs", { cookie, body: { theme } });
+    const edges = await until(() => tab.js(`(() => {
+      if ((document.documentElement.dataset.edition || "original") !== "${theme}") return;
+      const menu = document.querySelector(".feed-shell > .col-side:first-child");
+      const rail = document.querySelector(".feed-shell > .rail");
+      const card = rail?.querySelector(".rail-card");
+      if (!menu || !card) return;
+      const outer = rail.getBoundingClientRect(), inner = card.getBoundingClientRect();
+      rail.scrollTop = rail.scrollHeight;
+      const bottom = outer.bottom - rail.lastElementChild.getBoundingClientRect().bottom;
+      rail.scrollTop = 0;
+      const gap = Math.min(inner.left - outer.left, outer.right - inner.right, inner.top - outer.top, bottom);
+      const stickyTop = el => parseFloat(getComputedStyle(el).top);
+      const level = inner.top === menu.getBoundingClientRect().top;
+      const sticky = stickyTop(rail) + inner.top - outer.top === stickyTop(menu);
+      return { gap, level, sticky, painted: getComputedStyle(card).boxShadow !== "none" };
+    })()`));
+    check(edges && edges.gap >= 1 && edges.level && edges.sticky && edges.painted, `${theme} Feed card edges fit the sidebar and stay level with the menu (${JSON.stringify(edges)})`);
+  }
+
   // Workbench may have marked the last thread read. Keep a card in the Inbox while switching themes.
   await req("POST", "/api/threads/heron-0001/unread", { cookie, body: {} });
   await showView("Inbox");
