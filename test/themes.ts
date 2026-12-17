@@ -3,7 +3,7 @@ import { THEMES, isTheme } from "../plugin/shared/themes.ts";
 import assert from "node:assert/strict";
 import { buildWeb } from "../server/web-assets.ts";
 import { editions, findEdition } from "../web/themes/catalog.ts";
-import { bars, contrast, tokens } from "../web/themes/palette.ts";
+import { SELECT_CONTRAST, bars, contrast, tokens } from "../web/themes/palette.ts";
 
 const web = await buildWeb();
 function asset(name: string, type: string): Buffer {
@@ -15,6 +15,7 @@ function asset(name: string, type: string): Buffer {
 
 const original = JSON.parse(asset("manifest.webmanifest", "application/manifest+json").toString());
 const css = asset("app.css", "text/css").toString();
+assert.match(css, /::selection\s*\{\s*background:\s*var\(--ab-select\)/);
 asset("theme.js", "text/javascript");
 assert.deepEqual(THEMES, ["getaway", "cutout", "slip", "courier", "longhand", "original"]);
 assert.deepEqual(editions.map((e) => e.id), THEMES.filter((id) => id !== "original"));
@@ -60,11 +61,15 @@ for (const e of editions) {
       ["ink", "card"], ["ink-2", "bg"], ["ink-3", "card"], ["on-ink", "ink"], ["on-sun-2", "sun"],
       ["ab-label", "ab-cta"], ["ab-a", "ab-active"], ["ab-a", "card"], ["ab-badge-ink", "ab-badge"],
       ["ab-logo", "ab-top"], ["ab-logo", "ab-top-field"], ["ab-logo", "ab-press"],
-      ["ab-muted", "ab-top-field"], ["ab-muted", "ab-press"], ["green", "card"], ["red", "card"],
+      ["ab-muted", "ab-top-field"], ["ab-muted", "ab-press"], ["green", "card"], ["red", "card"], ["ink", "ab-select"],
     ];
     for (const [a, b] of pairs) {
       const ratio = contrast(String(t[a]), String(t[b]));
       assert.ok(ratio >= 4.5, `${e.name} ${dark ? "dark" : "light"} ${a} on ${b} = ${ratio.toFixed(2)}`);
+    }
+    for (const b of ["bg", "card", "well", "ab-tint", "ab-active"] as const) {
+      const ratio = contrast(String(t["ab-select"]), String(t[b]));
+      assert.ok(ratio >= SELECT_CONTRAST, `${e.name} ${dark ? "dark" : "light"} selected text on ${b} = ${ratio.toFixed(2)}`);
     }
   }
 }

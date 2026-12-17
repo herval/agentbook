@@ -8,7 +8,7 @@
   --ab-head-sm: calc(var(--ab-size) - .147rem);
 }
 :root[data-edition] body { font-family: var(--font); color: var(--ink); background: var(--bg); }
-:root[data-edition] ::selection { background: var(--ab-active); color: var(--ink); }
+:root[data-edition] ::selection { background: var(--ab-select); color: var(--ink); }
 :root[data-edition] .top { background: var(--ab-top); box-shadow: 0 1px 0 color-mix(in srgb, var(--ab-logo) 15%, transparent); }
 :root[data-edition] .wordmark {
   display: inline-flex; flex: none; align-items: center; justify-content: center; gap: var(--ab-lock-gap); position: relative;
