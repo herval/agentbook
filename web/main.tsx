@@ -6,6 +6,7 @@ import { followHash } from "./lib/route.ts";
 import { initScroll } from "./lib/scroll.ts";
 import { boot } from "./lib/session.ts";
 import { reloadIfStale } from "./lib/chrome.ts";
+import { shell } from "./lib/shell.ts";
 import { initInstall } from "./lib/install-store.ts";
 import { applyTheme, readTheme } from "./lib/theme.ts";
 // @mentions in any text become chips, wherever Markdown draws it (it registers them).
@@ -24,7 +25,7 @@ applyTheme(readTheme());
 // and keeps a page a little too wide at scale 1 instead of shrinking it to fit. iOS lets you pinch-zoom whatever it
 // says, Android wouldn't, so only there.
 if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
-  document.querySelector('meta[name="viewport"]')?.setAttribute("content", "width=device-width, initial-scale=1, maximum-scale=1");
+  document.querySelector('meta[name="viewport"]')?.setAttribute("content", `width=device-width, initial-scale=1, maximum-scale=1${shell() ? ", viewport-fit=cover" : ""}`);
 
 // Each screen keeps its own place in the window (lib/scroll.ts).
 initScroll();

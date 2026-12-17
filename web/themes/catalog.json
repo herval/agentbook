@@ -27,15 +27,17 @@
     "tile": "#FFFDF5",
     "foreground": "#17181D",
     "colors": {
-      "top": "#FFFDF5",
+      "top": "#FFFFFF",
       "logo": "#17181D",
-      "base": "#F1F0EA",
-      "card": "#FFFDF9",
+      "base": "#FFFFFF",
+      "card": "#FFFFFF",
       "action": "#15161B",
-      "label": "#FFFDF5",
+      "label": "#FFFFFF",
       "notice": "#FFD653",
       "dim": "#232323",
       "night": "#101111",
+      "nightInk": "#fffdfa",
+      "nightLogo": "#FFFDF5",
       "ink": "#151618"
     }
   },

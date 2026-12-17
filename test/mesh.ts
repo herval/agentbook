@@ -203,10 +203,11 @@ try {
   check((await me(A)) && (await me(A)) === (await me(B)), "as the same person, by id");
   // Two servers with independent sessions, linked to the same account.
   const themeOn = async (base: string) => (await get(base, "/api/auth/me")).prefs?.theme;
-  await post(A, "/api/me/prefs", { theme: "cutout" });
-  check(await until(async () => (await themeOn(B)) === "cutout", 15e3), "a theme chosen on alpha reaches beta's signed-in page");
-  await post(B, "/api/me/prefs", { theme: "original" });
-  check(await until(async () => (await themeOn(A)) === "original", 15e3), "Original on beta restores alpha's default theme");
+  check((await themeOn(A)) === "cutout" && (await themeOn(B)) === "cutout", "both pages start on Cutout");
+  await post(A, "/api/me/prefs", { theme: "original" });
+  check(await until(async () => (await themeOn(B)) === "original", 15e3), "Original chosen on alpha reaches beta's signed-in page");
+  await post(B, "/api/me/prefs", { theme: "cutout" });
+  check(await until(async () => (await themeOn(A)) === "cutout", 15e3), "switching back to Cutout on beta updates alpha");
   // Nobody else's machine gets in, nor a link made to look like it's from one of yours.
   const other = path.join(BASE, "stranger");
   fs.mkdirSync(other, { recursive: true });

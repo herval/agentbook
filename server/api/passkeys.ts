@@ -6,6 +6,8 @@ import { PAGE_MACHINE_ID } from "../config.ts";
 import type { Device } from "../relay.ts";
 import { accounts, relay, storage } from "../core/state.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
+import { PhoneTables } from "../storage/phones.ts";
+import { live } from "../core/services.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { Answer, PinBody, SignedBody } from "../core/types.ts";
@@ -181,6 +183,14 @@ route("POST", "/api/passkeys/:id/remove", async (req, res, { params }) => {
   if (!primary.length) accounts.markRemoving(req.user.id, key.id);
   const result = await signedChange(req, res, primary, key, false, b);
   if (!result) return;
+  // A phone's key (./phones.ts): the phone is off with it.
+  const tables = storage.use(PhoneTables);
+  const phone = tables.byKey(key.id);
+  if (phone) {
+    accounts.endSessionHashed(phone.session);
+    tables.remove(phone.id);
+    live.check();
+  }
   // A linked page may take access away even when the person lost the old passkey.
   const linked = await deliver(machines.filter(linkedHere), fp, false, d => relay.command(d, "keys.vouch", { forget: [key.id] }, { by: viewerName(req), wait: 15e3 }));
   const pending = [...result.pending, ...linked.pending];

@@ -42,9 +42,9 @@ export function tokens(e: Edition, dark: boolean) {
   const { font, tile, foreground, word, id } = e;
   const p = e.colors;
   const card = dark ? mix(p.night, "#ffffff", 0.061) : p.card;
-  const ink = dark ? mix(p.card, "#ffffff", 0.22) : p.ink;
+  const ink = dark ? (p.nightInk ?? mix(p.card, "#ffffff", 0.22)) : p.ink;
   const top = dark ? p.dim : p.top;
-  const logo = legible(dark ? p.top : p.logo, top);
+  const logo = legible(dark ? (p.nightLogo ?? p.top) : p.logo, top);
   // Tint away from the lettering to preserve hover contrast.
   const tintInk = contrast(logo, mix(top, logo, 0.19)) >= 4.5 ? logo : luma(logo) > luma(top) ? "#000000" : "#ffffff";
   const field = mix(top, tintInk, luma(top) < 0.26 ? 0.105 : 0.076);

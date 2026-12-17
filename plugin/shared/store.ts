@@ -878,7 +878,7 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 // Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
 // bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work
 // is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived).
-function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
+export function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
   const asking = endedAsking(said);
   const e = effective(s, open, going, asking);
   if (e === "needs") {

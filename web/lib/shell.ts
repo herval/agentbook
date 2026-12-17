@@ -1,0 +1,45 @@
+// agentbook's app on a phone, when it's what shows this page (design/mobile-app.md; the app is in agentbook-ios). A
+// browser's passkeys and Google's sign-in don't work in an app's web view, so the app does both with a key of its own,
+// a passkey of yours like any other. It also has what a page can't do: the icon's badge, its other hubs, its settings.
+//
+// The app puts `agentbookShell` on this page, and no other, before the page's code runs.
+import type { PasskeySignature } from "../../plugin/shared/types.ts";
+
+// What this page asks the app for, and what each answers. A failure is an Error whose message says why, for a toast.
+export interface ShellAsks {
+  // The phone's key's signature on `what` (canonical JSON). `hours`: a key it signed once may sign instead, for that
+  // long (signCommand in passkeys.ts). `keys`: the passkeys that may sign this.
+  sign: { ask: { what: string; keys: string[]; hours: number }; answer: PasskeySignature };
+  // Until when that key signs without Face ID, or null.
+  session: { ask: object; answer: { expires: string } | null };
+  // Face ID again from the next command on.
+  forget: { ask: object; answer: object };
+  // Sign in again with the phone's key: the page has its cookie once this answers.
+  signin: { ask: object; answer: object };
+  badge: { ask: { n: number }; answer: object };
+  // A theme pinned here is the phone's bar's too.
+  theme: { ask: { theme: "system" | "light" | "dark" }; answer: object };
+  // The app's own screens.
+  hubs: { ask: object; answer: object };
+  notifications: { ask: object; answer: object };
+}
+export interface Shell {
+  v: 1;
+  platform: "ios" | "android";
+  // The phone's passkey, by its id.
+  key: string;
+  request<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): Promise<ShellAsks[K]["answer"]>;
+}
+declare global {
+  interface Window {
+    agentbookShell?: Shell;
+  }
+}
+// The app around this page, or null in a browser.
+export const shell = (): Shell | null => (typeof window === "undefined" ? null : window.agentbookShell || null);
+// Ask it, where nobody waits for the answer.
+export function tellShell<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): void {
+  void shell()
+    ?.request(t, body)
+    .catch(() => {});
+}

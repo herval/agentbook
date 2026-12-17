@@ -3,7 +3,8 @@
 // page to sign in to yet: `agentbook webui` serves its first run instead (plugin/cli/first-run.ts), and a page whose
 // machine was never logged in says how to.
 import { useEffect, useRef } from "react";
-import { signInElsewhere, signinNote } from "../../lib/session.ts";
+import { signInElsewhere, signinNote, signInWithPhone, usePhoneSignIn } from "../../lib/session.ts";
+import { shell, tellShell } from "../../lib/shell.ts";
 import { useApp } from "../../lib/store.ts";
 
 // What a sign-in through the relay came back with, when it didn't work (server/api/signin.ts).
@@ -16,6 +17,31 @@ const SAID: Record<string, string> = {
 };
 
 export function SignIn() {
+  return shell() ? <PhoneSignIn /> : <BrowserSignIn />;
+}
+// In agentbook's app: the phone's key signs in, so there's nothing to pick.
+function PhoneSignIn() {
+  const { busy, error } = usePhoneSignIn();
+  return (
+    <div className="auth">
+      <div className="card auth-card" data-auth="phone">
+        <h1>Sign in</h1>
+        <button className="btn btn--dark auth-relay" type="button" disabled={busy} onClick={() => void signInWithPhone()}>
+          Sign in
+        </button>
+        <p className="auth-err" hidden={!error}>
+          {error}
+        </p>
+        {error && (
+          <button className="btn auth-relay" type="button" onClick={() => tellShell("hubs", {})}>
+            Hubs
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+function BrowserSignIn() {
   const auth = useApp((s) => s.auth);
   const button = useRef<HTMLButtonElement>(null);
   const err = (signinNote && SAID[signinNote]) || "";

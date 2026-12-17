@@ -1,5 +1,8 @@
 @import "./fonts.css";
 
+/* Match Cutout's page color while the app and the account preferences load. */
+body:has(> #root:empty) { background: light-dark(#fff, #101111); }
+
 /* Without an edition the original agentbook styles apply unchanged. */
 :root[data-edition] {
   --ab-lock-gap: 6px;
@@ -84,21 +87,35 @@
 :root[data-form=stamp] .post-title { padding-top: 10px; border-top: 3px double var(--line-2); }
 :root[data-form=mono] :is(.card:not(.post--ask), .nav a.is-on) { box-shadow: 0 0 0 1px var(--ab-rule); }
 :root[data-form=mono] .top { box-shadow: 0 1px 0 var(--ab-logo); }
+:root[data-form=mono] ::selection { background: light-dark(var(--ink), var(--ab-active)); color: light-dark(var(--card), var(--ink)); }
 :root[data-form=mono] .nav a.is-on { background: var(--ink); color: var(--card); }
+:root[data-form=mono] .nav a.is-on > .ico { color: inherit; }
 :root[data-form=mono] .post-title { letter-spacing: -.04em; }
 :root[data-form=round] .card:not(.post--ask) { box-shadow: 0 1px 4px rgb(22 24 38 / 5%), 0 0 0 1px var(--line); }
 :root[data-form=round] :is(.nav a, .nav-head, .post-meta .chip, .search) { border-radius: 20px; }
 :root[data-form=round] .compose-fab { background: var(--ab-badge); color: var(--ab-badge-ink); box-shadow: 0 0 0 1.5px var(--ink), 0 2px 0 1.5px var(--ink); }
 :root[data-form=round] .post-who > b { font-weight: 800; }
 
-/* In the Inbox, outside shadows get clipped by the scrolling columns. Keep the status stripe on top. */
-:root[data-form=mono] .feed-shell--inbox > .col-side:first-child { padding: 9px; border: 1px solid var(--ab-rule); border-radius: var(--ab-corner); background: var(--card); }
-:root[data-form=mono] .feed-shell--inbox .nav a.is-on > .ico { color: inherit; }
-:root[data-form=mono] .feed-shell--inbox :is(.rail .card, .inbox-empty.card) { box-shadow: inset 0 0 0 1px var(--ab-rule); }
+:root[data-edition] .feed-shell--inbox > .col-side:first-child { padding: 10px; border-radius: var(--ab-corner); background: var(--card); }
+:root[data-edition] .triage-btn--later { color: light-dark(var(--later), var(--later-soft)); }
+
+/* Cutout uses inset outlines so the scrolling columns keep every edge and the status stripe. */
+:root[data-form=mono] .feed-shell--inbox > .col-side:first-child { padding: 9px; border: 1px solid var(--ab-rule); }
+:root[data-form=mono] .feed-shell :is(.rail .card, .inbox-empty.card) { box-shadow: inset 0 0 0 1px var(--ab-rule); }
 :root[data-form=mono] .inbox-card { border-inline-color: var(--ab-rule); border-bottom-color: var(--ab-rule); border-radius: var(--ab-corner); box-shadow: none; }
 :root[data-form=mono] .inbox-card--back { opacity: 1; }
 :root[data-form=mono] .triage-btn { border-radius: var(--ab-mini); box-shadow: inset 0 0 0 1px var(--ab-rule); }
-:root[data-form=mono] .triage-btn--later { color: light-dark(var(--later), var(--later-soft)); }
+
+/* Let Inbox shadows extend into the gutters. The stack still clips cards as they swipe away. */
+:root[data-edition]:not([data-form=mono]) .feed-shell--inbox :is(.col-side:first-child, .rail-card, .inbox-card--top, .inbox-empty) {
+  box-shadow: 0 1px 3px light-dark(rgb(30 45 85 / 10%), rgb(0 0 0 / 32%)), 0 6px 14px -4px light-dark(rgb(35 56 110 / 17%), rgb(0 0 0 / 44%));
+}
+:root[data-edition]:not([data-form=mono]) .inbox-card[aria-hidden="true"] { box-shadow: none; opacity: 1; }
+:root[data-edition]:not([data-form=mono]) .feed-shell--inbox :is(.posts, .inbox-deck) { overflow-x: visible; }
+:root[data-edition]:not([data-form=mono]) .inbox-stack-wrap { margin-inline: -12px; padding-inline: 12px; }
+@media (min-width: 861px) {
+  :root[data-edition]:not([data-form=mono]) .feed-shell--inbox > .rail { box-sizing: content-box; margin: -12px; padding: 12px; }
+}
 
 /* Keep the title and actions on one line at phone widths. */
 @media (max-width: 740px) {

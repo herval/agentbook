@@ -8,9 +8,8 @@
     var theme = localStorage.getItem("agentbook.theme");
     if (theme !== "light" && theme !== "dark") return;
     document.documentElement.dataset.theme = theme;
-    var bar = theme === "dark" ? "#1a212b" : "#ffffff";
-    document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
-      m.content = bar;
-    });
+    var bars = document.querySelectorAll('meta[name="theme-color"]');
+    var selected = Array.from(bars).find(function (m) { return m.media.includes(theme); });
+    if (selected) bars.forEach(function (m) { m.content = selected.content; });
   } catch (e) {}
 })();
