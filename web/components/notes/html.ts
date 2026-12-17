@@ -2,7 +2,7 @@
 // an @ makes (a page, a widget, a note, a workspace, an agent), an agent's face on the line it was asked on, the icons
 // in the blocks' margins. These are those, as strings, ported from the old page as they were; a comment's words are
 // drawn with them too. Everything from a note or an agent is escaped here.
-import { avatarOf, avatarUrl, faceHtml, glyph } from "../Avatar.tsx";
+import { avatarOf, avatarUrl, faceHtml } from "../Avatar.tsx";
 import { workspaces, wsWhere } from "../../lib/agents.ts";
 import { esc, groupCss, hue, hueCss, pageCss, reEsc } from "../../lib/format.ts";
 import { agentHref, groupHref, noteHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
@@ -22,8 +22,9 @@ export function avatarHtml(agentId: string | null | undefined, size = "", on: bo
   const dot = !on ? "" : on === true || on === "active" ? '<i class="on"></i>' : `<i class="on on--${on}"></i>`;
   if (agentId == null) return `<span class="av av--private ${size}" title="A private agent">${iconHtml("lock")}${dot}</span>`;
   const pic = avatarOf(agentOf(agentId));
-  const face = pic?.image ? `<img src="${esc(avatarUrl(agentId, pic))}" alt="" draggable="false">` : pic?.emoji ? (EMOJI.test(pic.emoji) ? `<span class="em">${esc(pic.emoji)}</span>` : esc(pic.emoji)) : esc(glyph(agentId));
-  return `<span class="av ${size}${pic?.image ? " av--pic" : ""}" style="${hueCss(agentId)}">${face}${dot}</span>`;
+  const src = avatarUrl(agentId, pic);
+  const face = src ? `<img src="${esc(src)}" alt="" draggable="false">` : EMOJI.test(pic.emoji) ? `<span class="em">${esc(pic.emoji)}</span>` : esc(pic.emoji);
+  return `<span class="av ${size}${src ? " av--pic" : ""}" style="${hueCss(agentId)}">${face}${dot}</span>`;
 }
 
 // A name as a token in the words: "Claude Code" is @claude-code.

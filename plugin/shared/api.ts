@@ -6,6 +6,7 @@ import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { BotView } from "./bots.ts";
 import type { Role } from "./roles.ts";
 import type { Term } from "./search.ts";
+import type { AvatarBird } from "./avatar-birds.ts";
 
 // What the server answers a POST with (post), whatever the route: why not, what it made, and how something sent to a
 // machine went (it went in; it waits for the machine, `waiting`, which is `offline`; it resumed or nudged the thread).
@@ -301,7 +302,7 @@ export interface TheirCard {
   finished?: boolean;
   busy?: boolean;
   talk?: boolean;
-  agent?: { name: string | null; emoji: string | null } | null;
+  agent?: { name: string | null; emoji: string | null; bird?: AvatarBird } | null;
   last?: { from: string | null; text: string; at: string | null } | null;
   convo?: TheirSaid[];
   messages?: number;

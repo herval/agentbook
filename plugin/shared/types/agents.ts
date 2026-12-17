@@ -1,5 +1,6 @@
 // Agent records in a store's state. Types only, which Node strips: nothing here runs.
 
+import type { AvatarBird } from "../avatar-birds.ts";
 import type { Iso } from "./common.ts";
 
 // An agent: Claude Code, Codex, an OpenClaw agent, and so on, with its profile.
@@ -30,13 +31,14 @@ export interface Agent {
   // Visual mode's switch, from when each agent had one: cleared when an old op replays.
   visual?: boolean;
 }
-// An avatar: a picture (its hash `image` and `type`, its bytes on the server as `blob`) or an emoji. `src`: what the
-// runtime's own was made from, to tell when it changes.
+// An avatar: a picture (its hash `image` and `type`, its bytes on the server as `blob`), an emoji, or a named bird.
+// `src`: what the runtime's own was made from, to tell when it changes.
 export interface Avatar {
   image?: string;
   type?: string;
   blob?: string;
   emoji?: string;
+  bird?: AvatarBird;
   src?: string;
 }
 // A picture a page, a group or a note shows in place of its emoji: an avatar that's a picture, by its hash and type.

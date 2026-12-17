@@ -9,6 +9,7 @@ import { ago, plural } from "../../lib/format.ts";
 import { personHref, theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { TheirCard, TheirSaid, Widget } from "../../lib/types.ts";
+import { AgentPortrait, Avatar } from "../Avatar.tsx";
 import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
@@ -27,6 +28,13 @@ const firstName = (c: TheirCard) => (c.name || c.username).split(" ")[0];
 // People elsewhere are grey, as on their profile: their colour is their own page's to pick.
 export const THEIRS = { "--hue": "#4a5462", "--tint": "#eef0f3" } as CSSProperties;
 
+// A contact's feed cards intentionally have no agent IDs. Use the same public
+// fields on their profile and in their feed, without looking up local agents.
+export function TheirAgentAvatar({ owner, agent, badge = false }: { owner: string; agent?: TheirCard["agent"]; badge?: boolean }) {
+  if (!agent) return <Avatar agent={null} size="av--sm" />;
+  return <AgentPortrait agent={`r:${owner}:${agent.name || ""}`} pic={{ emoji: agent.emoji, bird: agent.bird }} size={badge ? "their-av-agent" : "av--sm"} title={badge ? agent.name || "Their agent" : undefined} />;
+}
+
 // Their avatar: the emoji they picked, or their letter; on a thread of an agent's, that agent's in its corner.
 export function TheirAvatar({ c, size = "" }: { c: TheirCard; size?: string }) {
   const face = c.avatar ? EMOJI.test(c.avatar) ? <span className="em">{c.avatar}</span> : c.avatar : (c.name || c.username)[0]?.toUpperCase();
@@ -34,7 +42,7 @@ export function TheirAvatar({ c, size = "" }: { c: TheirCard; size?: string }) {
   return (
     <span className={`av their-av ${size}`} style={THEIRS} title={`@${c.username}`}>
       {face}
-      {agent ? <i className="their-av-agent" title={agent.name || "Their agent"}>{agent.emoji || (agent.name || "?")[0].toUpperCase()}</i> : null}
+      {agent && <TheirAgentAvatar owner={c.username} agent={agent} badge />}
     </span>
   );
 }
@@ -128,13 +136,7 @@ function Said({ m, c }: { m: TheirSaid; c: TheirCard }) {
   const agent = m.from === "agent";
   return (
     <div className={`cmt${agent ? " cmt-agent" : ""}`}>
-      {agent ? (
-        <span className="av av--sm" style={THEIRS}>
-          {c.agent?.emoji ? <span className="em">{c.agent.emoji}</span> : (m.who || "?")[0].toUpperCase()}
-        </span>
-      ) : (
-        <TheirAvatar c={{ ...c, type: "note" }} size="av--sm" />
-      )}
+      {agent ? <TheirAgentAvatar owner={c.username} agent={c.agent} /> : <TheirAvatar c={{ ...c, type: "note" }} size="av--sm" />}
       <div className="cmt-wide">
         <div className="cmt-bub">
           <b>{m.who}</b>

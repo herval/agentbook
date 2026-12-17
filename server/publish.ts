@@ -24,6 +24,7 @@ import { versionOf } from "../plugin/shared/contacts-connection/sign.ts";
 import { relay, state, work } from "./core/state.ts";
 import { postRef } from "./core/refs.ts";
 import { ARTIFACT_FILES } from "../plugin/shared/artifacts.ts";
+import { AVATAR_BIRDS } from "../plugin/shared/avatar-birds.ts";
 import { pageRole } from "../plugin/shared/pages.ts";
 import type { Role } from "../plugin/shared/roles.ts";
 import type { Page } from "../plugin/shared/types.ts";
@@ -121,9 +122,9 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // picture comes in your contacts connection's card, server/contacts-connection.ts, which their page asks for when the
   // id is new to it).
   person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20) },
-  // An agent: its name, its runtime, its glyph or emoji, a line about it, the name of the machine it's on, and
+  // An agent: its name, its runtime, its glyph, emoji or named bird, a line about it, the name of its machine, and
   // whether it's working now.
-  agent: { name: text(80), kind: text(40), glyph: text(8), emoji: text(16), bio: text(500), machine: text(80), working: yes },
+  agent: { name: text(80), kind: text(40), glyph: text(8), emoji: text(16), bird: oneOf(...AVATAR_BIRDS), bio: text(500), machine: text(80), working: yes },
   // A thread: its title and headline, its agent (an agent record's id), how it stands, when, its pull requests, the
   // results it said (ab_update), and its latest messages (`earlier`: how many before them aren't in it). `talk`: a
   // thread of your own rather than an agent's.
@@ -179,7 +180,7 @@ export function personRecord(u: User, handle: string): Rec {
 type Row = Record<string, any>;
 export function agentRecord(a: Row): Rec {
   const avatar = a.avatar || a.avatar_default;
-  return rec("agent", a.id, { name: a.name, kind: a.runtime || a.kind, glyph: a.glyph, emoji: avatar?.emoji, bio: a.bio, machine: a.machine, working: (a.working || 0) > 0 });
+  return rec("agent", a.id, { name: a.name, kind: a.runtime || a.kind, glyph: a.glyph, emoji: avatar?.emoji, bird: avatar?.bird, bio: a.bio, machine: a.machine, working: (a.working || 0) > 0 });
 }
 // ---------- paths as they go out ----------
 // What a thread says, with the machine's home folder as ~ and the thread's own folder left out, so a path in it reads

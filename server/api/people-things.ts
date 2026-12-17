@@ -499,7 +499,7 @@ function theirCards(): Card[] {
         ...(b.finished ? { finished: true } : {}),
         busy: !!b.busy,
         talk: !!b.talk,
-        agent: a ? { name: a.name ?? null, emoji: a.emoji ?? null } : null,
+        agent: a ? { name: a.name ?? null, emoji: a.emoji ?? null, bird: a.bird } : null,
         last: last ? { from: who(last), text: String(last.text ?? "").slice(0, 280), at: last.at ?? null } : null,
         convo,
         messages: msgs.length + (b.earlier || 0),

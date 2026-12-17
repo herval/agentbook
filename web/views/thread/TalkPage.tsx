@@ -8,7 +8,7 @@ import { pickFile } from "../../lib/api.ts";
 import { setChrome } from "../../lib/chrome.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
-import { workspaces } from "../../lib/agents.ts";
+import { threadName, workspaces } from "../../lib/agents.ts";
 import { personHref, threadHref } from "../../lib/route.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { copyShareLink } from "../../lib/links.ts";
@@ -87,7 +87,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
               With
               <span className="faces">
                 {gs.map((g) => (
-                  <a href={threadHref(g.id)} className={g.effective === "needs" ? "is-asks" : undefined} key={g.id}>
+                  <a href={threadHref(g.id)} aria-label={threadName(g)} title={threadName(g)} className={g.effective === "needs" ? "is-asks" : undefined} key={g.id}>
                     <Avatar agent={g.agent} size="av--sm" on={g.effective === "working" || g.effective === "starting" ? "active" : false} />
                   </a>
                 ))}

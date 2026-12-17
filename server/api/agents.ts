@@ -18,6 +18,7 @@ import { agentFollowFor } from "./contacts.ts";
 import { SIGN_IN, isProviderRuntime } from "../../plugin/shared/runtime-providers.ts";
 import { INSTALLABLE, UPDATABLE } from "../../plugin/shared/runtimes.ts";
 import { AGENT_CONFIGS } from "../../plugin/shared/agent-config.ts";
+import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
 
 // The kinds of agent a machine runs, for the Add agents page.
 route("GET", "/api/runtimes", async (req, res, { query }) => {
@@ -218,8 +219,8 @@ export function sendPicture(res: Res, pic, v) {
   });
   fs.createReadStream(file).pipe(res);
 }
-// The avatar a request asks for: a picture, an emoji, or none (null). Undefined once it has failed, saying why.
-export async function avatarFrom(req: Req, res: Res) {
+// Only agent profiles offer named birds. The other menus share uploads, emoji and reset.
+export async function avatarFrom(req: Req, res: Res, { allowBird = false } = {}) {
   if (/^image\//.test(req.headers["content-type"] || "")) {
     try {
       return savePicture(await readBody(req, true));
@@ -227,17 +228,22 @@ export async function avatarFrom(req: Req, res: Res) {
       return void fail(res, 400, e.message);
     }
   }
-  const b = await readBody<{ emoji?: string; avatar?: null }>(req);
+  const b = await readBody<{ emoji?: string; bird?: unknown; avatar?: null }>(req);
+  if (b.bird !== undefined) {
+    if (!allowBird) return void fail(res, 400, "Only agents can use birds.");
+    if (!isAvatarBird(b.bird)) return void fail(res, 400, "Unknown bird.");
+    if (b.emoji !== undefined || b.avatar !== undefined) return void fail(res, 400, "Choose one avatar.");
+    return { bird: b.bird };
+  }
   if (b.emoji !== undefined) return emojiOf(b.emoji) ? { emoji: emojiOf(b.emoji) } : void fail(res, 400, "One emoji, please.");
-  return b.avatar === null ? null : void fail(res, 400, "A picture, an emoji, or none?");
+  return b.avatar === null ? null : void fail(res, 400, allowBird ? "Choose a bird, picture or emoji." : "Choose a picture or emoji.");
 }
-// Set it, as its owner: a picture (the request's body, an image/* type), an emoji ({ emoji }), or back to the one
-// its runtime gives it, or its letter ({ avatar: null }).
+// The owner can choose a picture, emoji or bird. Reset restores the runtime avatar or the assigned bird.
 route("POST", "/api/agents/:id/avatar", async (req, res, { params }) => {
   const a = agentRef(params.id);
   if (!a || !(isOwner(req, a.D) || agentPublic(a.a))) return fail(res, 404, "No such agent");
-  if (!isOwner(req, a.D)) return fail(res, 403, "Only its owner can do that.");
-  const avatar = await avatarFrom(req, res);
+  if (!isOwner(req, a.D)) return fail(res, 403, "Only the agent's owner can change the avatar.");
+  const avatar = await avatarFrom(req, res, { allowBird: true });
   if (avatar === undefined) return;
   markAll(a, "agent", { t: "agent.avatar", avatar });
   prunePictures(allAgents());

@@ -88,7 +88,7 @@ export function saysOf(t: TaskRow, c: TaskChange): Said {
 function WhoFace({ who }: { who: Who }) {
   if (who.thread)
     return (
-      <a href={agentHref(who.thread.agent)}>
+      <a href={agentHref(who.thread.agent)} aria-label={who.name} title={who.name}>
         <Avatar agent={who.thread.agent} on={who.thread.effective === "working"} />
       </a>
     );

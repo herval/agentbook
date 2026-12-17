@@ -1,34 +1,24 @@
+import { useShallow } from "zustand/react/shallow";
+import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
+import { birdFor, birdSrc } from "../lib/birds.ts";
 import { esc, hueVars } from "../lib/format.ts";
-import { agentOf, getApp, personOf, useApp } from "../lib/store.ts";
+import { agentOf, personOf, useApp } from "../lib/store.ts";
 import type { AgentSeen, Person } from "../lib/types.ts";
 import type { Avatar as Pic } from "../../plugin/shared/types.ts";
 import { Icon } from "./Icon.tsx";
-import { offlineWhy, seniority } from "../lib/agents.ts";
+import { offlineWhy } from "../lib/agents.ts";
 
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
-// An agent's letter. Agents that share one get two letters, except the one that had it first; Claude always keeps
-// its "C".
-export function glyph(id: string, data = getApp().data): string {
-  // Kept per state of the chrome: every avatar asks on each update of the page (Avatar's selector), not only when it draws.
-  const seen = data ? glyphs.get(data) || glyphs.set(data, new Map()).get(data) : null;
-  if (seen?.has(id)) return seen.get(id);
-  const g = glyphOf(id, data);
-  seen?.set(id, g);
-  return g;
-}
-const glyphs = new WeakMap<object, Map<string, string>>();
-function glyphOf(id: string, data: ReturnType<typeof getApp>["data"]): string {
-  const a = agentOf(id, data);
-  const first = (a.name || "?")[0].toUpperCase();
-  const before = (data?.agents || []).filter((x) => x.name !== a.name && seniority(x, data) < seniority(a, data) && (x.name || "?")[0].toUpperCase() === first);
-  return before.length ? first + (a.name[1] || "").toLowerCase() : first;
-}
 export const avatarOf = (a: AgentSeen | null | undefined) => a?.avatar || a?.avatar_default || null;
-export const avatarUrl = (agentId: string, pic: { image?: string }) => `/api/agents/${encodeURIComponent(agentId)}/avatar?v=${encodeURIComponent(pic.image)}`;
+export function avatarUrl(agentId: string, pic: Pic | null | undefined): string | undefined {
+  if (pic?.image) return `/api/agents/${encodeURIComponent(agentId)}/avatar?v=${encodeURIComponent(pic.image)}`;
+  if (pic?.emoji) return undefined;
+  return birdSrc(isAvatarBird(pic?.bird) ? { name: pic.bird } : birdFor(agentId));
+}
 
-// What every avatar shows, of an agent, a person, a page, a group or a note: its picture, its emoji, or its letter.
+// A picture (including a bird), an emoji, or a person's initial.
 function Face({ pic, src, letter = "", bare = false }: { pic: { image?: string; emoji?: string } | null; src?: string; letter?: string; bare?: boolean }) {
-  if (pic?.image) return <img src={src} alt="" draggable={false} />;
+  if (src) return <img src={src} alt="" draggable={false} />;
   if (pic?.emoji) return EMOJI.test(pic.emoji) && !bare ? <span className="em">{pic.emoji}</span> : <>{pic.emoji}</>;
   return <>{letter}</>;
 }
@@ -59,14 +49,22 @@ export function faceHtml(kind: FaceKind, of: HasFace, className = ""): string {
   return `<span${cls ? ` class="${cls}"` : ""}>${inner}</span>`;
 }
 
+// Also used for the default in the picker and for a contact's published agent.
+export function AgentPortrait({ agent, pic, size = "", title, children }: { agent: string; pic?: Pic | null; size?: string; title?: string; children?: React.ReactNode }) {
+  const src = avatarUrl(agent, pic);
+  return (
+    <span className={`av ${size}${src ? " av--pic" : ""}`} style={hueVars(agent)} title={title}>
+      <Face pic={pic} src={src} />
+      {children}
+    </span>
+  );
+}
+
 // An agent's avatar, with a dot in its corner: green when `on` is true or "active", a green ring when "idle", grey when
 // "offline", saying `onTitle` when you point at it. `size`: "av--sm", "av--lg", …
 export function Avatar({ agent, size = "", on = false, onTitle }: { agent: string | null | undefined; size?: string; on?: boolean | string; onTitle?: string }) {
-  // What it shows of its agent, each by itself: an agent's record changes on each of its threads' turns (its `used`),
-  // and the page's data on every update, which drew every avatar on the page again.
-  const image = useApp((st) => (agent == null ? null : avatarOf(agentOf(agent, st.data))?.image || null));
-  const emoji = useApp((st) => (agent == null ? null : avatarOf(agentOf(agent, st.data))?.emoji || null));
-  const letter = useApp((st) => (agent == null ? "" : glyph(agent, st.data)));
+  // A turn updates the agent record. Redraw only when the avatar fields change.
+  const pic = useApp(useShallow((st) => avatarOf(agentOf(agent, st.data))));
   const dot = !on ? null : on === true || on === "active" ? <i className="on" title={onTitle} /> : <i className={`on on--${on}`} title={onTitle} />;
   if (agent == null)
     return (
@@ -75,12 +73,10 @@ export function Avatar({ agent, size = "", on = false, onTitle }: { agent: strin
         {dot}
       </span>
     );
-  const pic = image ? { image } : emoji ? { emoji } : null;
   return (
-    <span className={`av ${size}${image ? " av--pic" : ""}`} style={hueVars(agent)}>
-      <Face pic={pic} src={image ? avatarUrl(agent, { image }) : undefined} letter={letter} />
+    <AgentPortrait agent={agent} pic={pic} size={size}>
       {dot}
-    </span>
+    </AgentPortrait>
   );
 }
 

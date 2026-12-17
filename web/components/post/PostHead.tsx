@@ -568,7 +568,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
   );
   return (
     <header className="post-head">
-      <a href={agentHref(s.agent)}>
+      <a href={agentHref(s.agent)} aria-label={agentOf(s.agent).name} title={agentOf(s.agent).name}>
         <Avatar agent={s.agent} on={s.effective !== "done"} />
       </a>
       <div className="post-who">

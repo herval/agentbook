@@ -295,7 +295,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
         {by?.user ? (
           <PersonAvatar who={by.user} size="" letter={by.user[0].toUpperCase()} />
         ) : (
-          <a href={agentHref(agent)}>
+          <a href={agentHref(agent)} aria-label={name} title={name}>
             <Avatar agent={agent} on={!!thread && thread.effective !== "done"} />
           </a>
         )}

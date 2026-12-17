@@ -134,13 +134,24 @@ try {
   assert.deepEqual(await profile(), withPicture);
   pass("the server resolves the agent from the authenticated machine's thread and validates the image");
 
+  const choice = { bird: "Scoop" };
+  assert.equal((await json("/api/agents/claude/avatar", choice, viewer)).status, 403);
+  assert.equal((await json("/api/agents/codex/avatar", choice, viewer)).status, 404);
+  assert.deepEqual((await json("/api/agents/codex/avatar", choice)).avatar, choice);
+  for (const body of [{ bird: "__proto__" }, { bird: ["Pip"] }, { bird: "Pip", emoji: "🦉" }, { bird: "Pip", avatar: null }]) {
+    assert.equal((await json("/api/agents/codex/avatar", body)).status, 400);
+  }
+  assert.equal((await json("/api/me/avatar", choice)).status, 400);
+  pass("only the owner can set a named bird, and only for an agent");
+
   await server.restart("agentbook-server");
   await until(() => json("/api/agents/claude").then((r) => r.agent?.bio === "New bio"));
   assert.deepEqual(await profile(), withPicture);
   const restored = await request(`/api/agents/claude/avatar?v=${withPicture.avatar.image}`);
   assert(Buffer.from(await restored.arrayBuffer()).equals(png));
   assert.equal((await json("/api/agents/claude")).agent.name, "Nightjar");
-  pass("bio, image and name survive restarting agentbook-server");
+  assert.deepEqual((await profile("codex:thread-3")).avatar, choice);
+  pass("bio, image, bird and name survive restarting agentbook-server");
 
   const cleared = resultProfile(await call("box-1", { bio: "", reset_picture: true }));
   assert.equal(cleared.bio, "");

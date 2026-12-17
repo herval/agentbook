@@ -335,6 +335,7 @@ try {
   turn(alice, "alice-1", "970001", "run the tests on alice", "AGENT-SAID the tests pass.");
   const thread = await until(async () => ((await stateOf((p) => get(alice, p))).sessions || []).find((s: Json) => s.id === "alice-1" || s.session_id === "alice-1"));
   check(thread?.agent, `and a thread of her agent's, on her machine (${JSON.stringify(thread && { id: thread.id, agent: thread.agent })})`);
+  await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/avatar`, { bird: "Frill" });
   const madePublic = await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "public" });
   check(madePublic.status === 200, `her agent is public (${madePublic.status} ${madePublic.error || ""})`);
 
@@ -357,7 +358,7 @@ try {
   // Exactly the lists' fields, as alice's connection sent them (bob's connection keeps what came).
   const FIELDS: Record<string, string> = {
     person: "bio,handle,name",
-    agent: "bio,emoji,glyph,kind,machine,name,working",
+    agent: "bio,bird,emoji,glyph,kind,machine,name,working",
     thread: "agent,busy,earlier,headline,messages,plan,prs,started,state,talk,title,updated,updates",
     work: "commits,cut,files,steps,thread,totals,turn,updated",
     page: "about,emoji,title,updated,version,widgets",
@@ -445,6 +446,7 @@ try {
     const k = theirKey(keys, thread?.id);
     return k && theirKey(keys, T.public) ? { k, rec: f.records[k], keys } : null;
   }, 30e3);
+  check(agentThere?.body?.bird === "Frill" && onFeed?.rec?.agent?.bird === "Frill", "Alice's chosen bird reaches Bob's copy of her agent and the feed");
   check(onFeed?.rec?.username === "alice" && onFeed.rec.agent?.name && onFeed.rec.last?.text === "AGENT-SAID the tests pass.", `her agent's thread is in bob's feed, read only, as her connection sent it (${JSON.stringify(onFeed?.rec)?.slice(0, 300)})`);
   check(!!theirKey(onFeed?.keys || [], T.public) && !!theirKey(onFeed?.keys || [], P.public) && !theirKey(onFeed?.keys || [], T.private) && !theirKey(onFeed?.keys || [], P.private), "and her public thread and page, never her private ones");
   check(!!theirKey((await feedKeys("TALK-public")).keys, T.public) && !theirKey((await feedKeys("TALK-public")).keys, thread?.id), "searching his feed finds hers too");

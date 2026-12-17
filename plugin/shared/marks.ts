@@ -19,6 +19,7 @@
 //   it has by when each was set.
 
 import { BIO_MAX } from "./agent-profile.ts";
+import { isAvatarBird } from "./avatar-birds.ts";
 import { emojiOf } from "./pictures.ts";
 import { prOfUrl } from "./prs.ts";
 import type { Avatar, Iso, PostPr, PrCard, PrHow, State, ThreadMark } from "./types.ts";
@@ -64,11 +65,12 @@ export const markId = (of: ThreadMark["of"], machine: string, local: string) => 
 const fieldsOf = (of: unknown): readonly string[] => (of === "post" || of === "agent" ? MARKS[of] : []);
 const isField = (of: unknown, f: string) => fieldsOf(of).includes(f) || (of === "post" && isPrMark(f));
 const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
-// An avatar as it travels: a picture by its hash and type, an emoji, or none (null). Undefined when it can't be one.
+// An avatar as it travels: a picture by its hash and type, an emoji, a bird, or none (null).
 export function avatarOf(v: unknown): Avatar | null | undefined {
   if (v === null) return null;
   const a = v as Avatar;
   if (!a || typeof a !== "object") return undefined;
+  if (a.bird !== undefined) return isAvatarBird(a.bird) ? { bird: a.bird } : undefined;
   if (typeof a.emoji === "string") return emojiOf(a.emoji) === a.emoji ? { emoji: a.emoji } : undefined;
   return typeof a.image === "string" && /^[0-9a-f]{20}$/.test(a.image) && TYPES.includes(String(a.type)) ? { image: a.image, type: a.type } : undefined;
 }

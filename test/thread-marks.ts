@@ -166,6 +166,12 @@ try {
   marks.hear(alpha, { t: "agent.hello" });
   await sleep(1300);
   check(asked === 2, "nor asked for again right away");
+  take(fromBeta("agent", ME, "claude", { avatar: { v: { bird: "Dizzy" }, at: ago(0.4) } }));
+  check(alpha.store.state.agents.claude.avatar?.bird === "Dizzy" && asked === 2, "a chosen bird arrives by name without a picture request");
+  take(fromBeta("agent", ME, "claude", { avatar: { v: { bird: "unknown" }, at: ago(0.3) } }));
+  check(alpha.store.state.agents.claude.avatar?.bird === "Dizzy", "an unknown bird leaves the current avatar alone");
+  take(fromBeta("agent", ME, "claude", { avatar: { v: null, at: ago(0.2) } }));
+  check(!alpha.store.state.agents.claude.avatar && alpha.store.state.agents.claude.avatar_default?.emoji === "🦉", "reset reveals the runtime avatar on the other page too");
   // An agent's picture it set itself, before marks traveled: its machine's blob, kept where another page can ask.
   const own = png(3);
   const ownPic = pictureOf(own);

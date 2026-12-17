@@ -1,16 +1,17 @@
-// Your agent's avatar on its profile opens a menu to change it: a picture, an emoji, or back to its own (an OpenClaw
-// agent's) or its letter. Yours on your profile does too (key: ME), and goes back to your letter. So does the face of a
-// page, a group or a note you can change (ThingFacePicker), and goes back to its emoji.
-import { useCallback, useState } from "react";
+// The profile menu can set a picture, emoji or agent bird. Reset restores the runtime's
+// avatar or a bird for agents, an initial for people, and an emoji for pages,
+// groups and notes.
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { AVATAR_BIRDS, type AvatarBird } from "../../../plugin/shared/avatar-birds.ts";
 import { pickFile, post } from "../../lib/api.ts";
-import { hueVars } from "../../lib/format.ts";
+import { birdSrc, flock } from "../../lib/birds.ts";
 import { useDismiss } from "../../lib/hooks.ts";
 import { signedOut } from "../../lib/session.ts";
 import { getApp, ME, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Person } from "../../lib/types.ts";
-import { Avatar, avatarUrl, faceOf, glyph, PersonAvatar, ThingFace } from "../Avatar.tsx";
+import { AgentPortrait, Avatar, faceOf, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import type { FaceKind } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { AgentRow } from "./types.ts";
@@ -35,7 +36,7 @@ async function squarePicture(file: File): Promise<Blob> {
   }
 }
 
-// Set an avatar: a picture (its bytes), an emoji, or none ({ avatar: null }). An agent's comes back with the state;
+// Set an avatar: picture bytes, an emoji, a bird, or none ({ avatar: null }). An agent's comes back with the state;
 // yours is only in what this page knows about you.
 // `key`: ME, an agent's id, or the address of a page's, a group's or a note's (/api/<kind>s/<id>/avatar).
 async function setAvatar(key: string, body: Blob | object): Promise<{ ok: boolean }> {
@@ -59,9 +60,9 @@ async function setAvatar(key: string, body: Blob | object): Promise<{ ok: boolea
 function AvatarMenu({ k, face, title, emoji, back, more, btn = "av-btn", done }: { k: string; face: ReactNode; title: string; emoji: string; back: ReactNode; more?: (close: () => void) => ReactNode; btn?: string; done?: () => void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(emoji);
-  // The emoji box loses focus first, or the menu would wait for you to be done typing in it.
+  // Leave the emoji box before closing, and give keyboard focus back to the opener.
   const close = useCallback(() => {
-    if ((document.activeElement as HTMLElement)?.closest?.(".av-menu")) (document.activeElement as HTMLElement).blur();
+    if (document.activeElement?.closest(".av-menu")) ref.current?.querySelector("button")?.focus({ preventScroll: true });
     setOpen(false);
   }, []);
   const ref = useDismiss<HTMLDivElement>(open, close);
@@ -72,6 +73,7 @@ function AvatarMenu({ k, face, title, emoji, back, more, btn = "av-btn", done }:
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={title}
         title={title}
         onClick={() => {
           setTyped(emoji);
@@ -137,31 +139,77 @@ function AvatarMenu({ k, face, title, emoji, back, more, btn = "av-btn", done }:
   );
 }
 
-const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
-// A small face of an agent's in the menu: its own avatar (`pic`), or its letter.
-function Mini({ agent, pic }: { agent: string; pic: AgentRow["avatar"] }) {
-  const data = useApp((s) => s.data);
+// One stop in the tab order. The arrow keys move around the six-column grid without saving.
+const birdStep: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 };
+function BirdPicker({ agent, close }: { agent: AgentRow; close: () => void }) {
+  const selected = agent.avatar?.bird;
+  const grid = useRef<HTMLDivElement>(null);
+  const [cursor, setCursor] = useState(Math.max(0, AVATAR_BIRDS.indexOf(selected)));
+  const [saving, setSaving] = useState(false);
+  const pick = async (name: AvatarBird) => {
+    if (saving) return;
+    if (selected === name) return close();
+    setSaving(true);
+    try {
+      if ((await setAvatar(agent.id, { bird: name })).ok) close();
+    } catch {
+      toast("Couldn't reach agentbook.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  useLayoutEffect(() => {
+    grid.current.closest(".av-menu")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    grid.current.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
   return (
-    <span className={`av av--xs${pic?.image ? " av--pic" : ""}`} style={hueVars(agent)}>
-      {pic?.image ? <img src={avatarUrl(agent, pic)} alt="" draggable={false} /> : pic?.emoji ? EMOJI.test(pic.emoji) ? <span className="em">{pic.emoji}</span> : pic.emoji : glyph(agent, data)}
-    </span>
+    <div ref={grid} className="av-birds" role="group" aria-label="Birds" aria-busy={saving}>
+      {AVATAR_BIRDS.map((name, i) => (
+        <button
+          key={name}
+          type="button"
+          role="menuitemradio"
+          aria-disabled={saving}
+          aria-checked={selected === name}
+          aria-label={name}
+          aria-description={flock[name].alt}
+          title={name}
+          tabIndex={i === cursor ? 0 : -1}
+          onFocus={() => setCursor(i)}
+          onKeyDown={(e) => {
+            const step = birdStep[e.key];
+            if (!step) return;
+            e.preventDefault();
+            const buttons = grid.current.querySelectorAll("button");
+            buttons[(i + step + buttons.length) % buttons.length].focus();
+          }}
+          onClick={() => pick(name)}
+        >
+          <img src={birdSrc({ name })} alt="" draggable={false} />
+        </button>
+      ))}
+    </div>
   );
 }
 
 export function AgentAvatarPicker({ agent: a, on }: { agent: AgentRow; on: string }) {
-  const def = a.avatar_default;
-  const back = !a.avatar ? null : def ? (
+  const from = a.avatar_default && AVATAR_FROM[a.kind];
+  const back = a.avatar ? (
     <>
-      <Mini agent={a.id} pic={def} />
-      Use {AVATAR_FROM[a.kind] || "its own"}'s
+      <AgentPortrait agent={a.id} pic={a.avatar_default} size="av--xs" />
+      {from ? `Use ${from}'s avatar` : "Use default"}
     </>
-  ) : (
-    <>
-      <Mini agent={a.id} pic={null} />
-      Use its letter
-    </>
+  ) : null;
+  return (
+    <AvatarMenu
+      k={a.id}
+      face={<Avatar agent={a.id} size="av--hero" on={on} />}
+      title="Change avatar"
+      emoji={a.avatar?.emoji || ""}
+      back={back}
+      more={(close) => <BirdPicker agent={a} close={close} />}
+    />
   );
-  return <AvatarMenu k={a.id} face={<Avatar agent={a.id} size="av--hero" on={on} />} title="Change its avatar" emoji={a.avatar?.emoji || ""} back={back} />;
 }
 
 export function YourAvatarPicker() {

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agent defaults · agentbook</title>
+<style>
+:root { color-scheme: light dark; --paper:#f9f8f5; --ink:#181722; --border:#e2e2e0; --box:white }
+@media (prefers-color-scheme: dark) {
+ :root { --paper:#11161d; --ink:#f9f8f5; --border:#323b49; --box:#1a212b }
+}
+* { box-sizing: border-box }
+body { margin: 0 auto; padding: 12px clamp(13px,4vw,22px) 24px; max-width: 610px; background: var(--paper); color: var(--ink); font: 520 15px/1.25 Geist,system-ui,sans-serif; letter-spacing:-.025em }
+table { border-collapse: collapse; width: 100%; table-layout:fixed }
+th { text-align: left; font-weight: 630; overflow-wrap:anywhere }
+td, th { padding: 11px 0 }
+tr { border-bottom: 1px solid var(--border) }
+td, thead th:not(:first-child) { text-align:center }
+thead th { font-weight: 720; padding-block:6px 13px; font-size:16px }
+thead th:first-child { width: 32% }
+input { font:inherit; font-size:16px; color:inherit; background:var(--box); text-align:center; border:1px solid var(--border); border-radius:9px; width:100%; min-width:0; max-width:130px; padding:7px 4px }
+img { width:clamp(44px, 14vw, 74px); aspect-ratio:1; display:block; margin:0 auto 5px; user-select:none }
+td { font-size:13px }
+summary { font-weight:630; padding:18px 0; cursor:pointer }
+pre { padding:16px; background:var(--box); border:1px solid var(--border); border-radius:12px; overflow:auto; max-height:65vh; font:12px/1.5 ui-monospace,monospace; letter-spacing:0; user-select:all }
+</style>
+<table aria-label="Agent defaults">
+  <thead><tr><th scope="col">Agent</th><th scope="col">Local</th><th scope="col"><input id="machine" aria-label="Machine name" value="laptop" placeholder="Machine" maxlength="64" spellcheck="false" autocapitalize="none" autocomplete="off"></th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<details><summary>TypeScript</summary><pre><code>RENDERER_TS</code></pre></details>
+<script type="module">
+import { birdFor, birdSrc } from "../../web/lib/birds.ts";
+const agents = { claude: 'Claude', codex: 'Codex', grok: 'Grok', hermes: 'Hermes', antigravity: 'Antigravity', dsh: 'DeepSeek', openclaw: 'OpenClaw' };
+const field = document.querySelector("#machine");
+const cell = (id) => {
+  if (!id) return "<td>—</td>";
+  const bird = birdFor(id);
+  return '<td><img alt="" src="' + birdSrc(bird) + '">' + bird.name + '</td>';
+};
+function draw() {
+  const machine = field.value.trim();
+  document.querySelector("#rows").innerHTML = Object.entries(agents)
+    .map(([id,label])=>'<tr><th scope="row">'+label+'</th>'+cell(id)+cell(machine ? machine+'~'+id : '')+'</tr>')
+    .join("");
+}
+field.addEventListener("input",draw);
+field.addEventListener("focus",()=>field.select());
+draw();
+</script>
+</html>

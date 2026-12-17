@@ -22,6 +22,7 @@ import { WidgetBody } from "../pages/widgets.tsx";
 import { TheirArtifactFrame, TheirWidgetFrame } from "./their-frames.tsx";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
+import { TheirAgentAvatar } from "./TheirCard.tsx";
 import { threadName } from "../../lib/agents.ts";
 import { ROLE_VERB, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
 import { AgentsOn } from "./AgentsOn.tsx";
@@ -63,7 +64,7 @@ const shownName = (x: Shown) => (x.you ? "you" : `@${x.username || x.handle || "
 function AgentRowOf({ a, owner, reload }: { a: Things["agents"][number]; owner: string; reload: () => unknown }) {
   return (
     <li className="act-row their-agent">
-      <span className="pg-ico">{a.body.emoji || a.body.glyph || <Icon name="bot" />}</span>
+      <TheirAgentAvatar owner={owner} agent={{ name: a.body.name, emoji: a.body.emoji, bird: a.body.bird }} />
       <span>
         <b>{a.body.name || "An agent"}</b>
         <small>

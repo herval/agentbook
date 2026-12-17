@@ -8,11 +8,13 @@ import { agoText, dayTime } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
+import { AgentPortrait, Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { NAME_MAX, NOTE_MAX, nameError, parseEnv, valueError } from "../../../plugin/shared/vault.ts";
 
 interface Handout {
   agent?: string | null;
+  agent_id?: string | null;
   post?: string | null;
   title?: string | null;
   workspace?: string | null;
@@ -261,7 +263,7 @@ function KeyLog({ k }: { k: Key }) {
       <ul className="vk-log">
         {L.data.log.map((h, i) => (
           <li key={`${h.at}-${i}`}>
-            <span className="av av--sm vk-av">{(h.agent || "?")[0]}</span>
+            {h.agent_id ? <Avatar agent={h.agent_id} size="av--sm" /> : h.agent ? <AgentPortrait agent={h.agent} size="av--sm" /> : <span className="av av--sm vk-av">?</span>}
             <span>
               <b>{h.agent || "A command"}</b>
               <span className="muted">

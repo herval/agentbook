@@ -386,6 +386,9 @@ try {
   const notPic = await req("/api/agents/openclaw-main/avatar", { method: "POST", headers: { "content-type": "image/svg+xml" }, body: "<svg onload='alert(1)'/>" });
   const notEmoji = await post("/api/agents/openclaw-main/avatar", { emoji: "a whole sentence" });
   check(notPic.status === 400 && notEmoji.status === 400 && (await state()).agents.find((a) => a.id === "openclaw-main").avatar?.type === "image/png", "but not an SVG, or words");
+  await post("/api/agents/openclaw-main/avatar", { bird: "Pip" });
+  const withBird = (await state()).agents.find((a) => a.id === "openclaw-main");
+  check(withBird.avatar?.bird === "Pip" && withBird.avatar_default.emoji === "🦆", "a named bird leaves OpenClaw's original avatar available for reset");
   await post("/api/agents/openclaw-main/avatar", { avatar: null });
   const reset = (await state()).agents.find((a) => a.id === "openclaw-main");
   const kept = fs.readdirSync(path.join(HOME, "server", "avatars"));
