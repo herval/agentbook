@@ -255,10 +255,13 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 
 .shell { display: grid; grid-template-columns: 280px minmax(0, 680px) 320px; justify-content: space-between; gap: 28px; max-width: 1440px; margin: 0 auto; padding: 18px 16px 60px; }
 .col-side { position: sticky; top: calc(78px - var(--rail-pad, 0px)); align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; }
-/* Let the scrolling Feed sidebar paint the cards' outlines and shadows in the gutters.
-   Keep the cards level with the menu even when the columns stick below the header. */
+/* Card columns scroll independently. Let their outlines and shadows extend into the gutters
+   without moving the cards when the columns stick below the header. */
 @media (min-width: 861px) {
-  .feed-shell > .rail { --rail-pad: 12px; box-sizing: content-box; margin: calc(-1 * var(--rail-pad)); padding: var(--rail-pad); }
+  /* Leave 18px below sticky columns, just as above. The main content still gets 60px at the end. */
+  .shell:has(> .col-side.rail) { padding-bottom: 18px; }
+  .shell:has(> .col-side.rail) > main { margin-bottom: 42px; }
+  .col-side:is(.rail, .gr-side) { --rail-pad: 12px; box-sizing: content-box; margin: calc(-1 * var(--rail-pad)); padding: var(--rail-pad); }
 }
 /* The document scrolls the feed; each sticky sidebar scrolls on its own. */
 html:has(.feed-shell), .feed-shell > .col-side { scrollbar-width: none; }
@@ -771,7 +774,7 @@ body.drawer-left, body.drawer-right { overflow: hidden; }
 
 .drawer-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; height: 60px; margin: 0 -12px 4px; padding: 0 12px; background: var(--bg); }
 .drawer-head .drawer-x { margin-left: -6px; }
-.drawer-bar { position: fixed; top: 0; right: 0; z-index: 41; align-items: center; justify-content: flex-end; width: min(380px, 92vw); height: 60px; padding: 0 12px; background: var(--bg); }
+.drawer-bar { position: fixed; top: 0; right: 0; z-index: 41; align-items: center; justify-content: flex-end; width: min(380px, 92vw); padding: 0 12px; background: var(--bg); }
 
 body.menu-drawer .menu-btn { display: grid; }
 body.menu-drawer .drawer--left { position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; display: block; width: min(304px, 86vw); padding: 0 12px 28px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 48px rgba(18, 24, 33, 0.18); transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease, visibility 0s 0.22s; }
@@ -790,10 +793,11 @@ body.drawer-left .drawer--left { transform: none; visibility: visible; transitio
   .top .round { width: 38px; height: 38px; }
   .search, .top-right > .btn--dark { display: none; }
   .search-btn { display: grid; }
-  .drawer-bar { display: flex; }
+  :root { --drawer-bar-height: 60px; }
+  .drawer-bar { display: flex; height: var(--drawer-bar-height); }
   /* the page's right column, as a drawer from the right. It stretches from top to bottom so it scrolls: as a column
      it's align-self: start, which a fixed box heeds too, and it would grow as tall as what's in it. */
-  .shell > .rail, .sess-shell > .rail { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; align-self: stretch; display: grid; align-content: start; gap: 14px; width: min(380px, 92vw); max-height: none; padding: 60px 12px 28px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 48px rgba(18, 24, 33, 0.18); }
+  .shell > .rail, .sess-shell > .rail { position: fixed; top: 0; right: 0; bottom: 0; z-index: 40; align-self: stretch; display: grid; align-content: start; gap: 14px; width: min(380px, 92vw); max-height: none; padding: calc(var(--drawer-bar-height) + 12px) 12px 28px; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 48px rgba(18, 24, 33, 0.18); }
   .shell > .rail, .sess-shell > .rail, .drawer-bar { transform: translateX(105%); visibility: hidden; transition: transform 0.22s ease, visibility 0s 0.22s; }
   body.drawer-right .shell > .rail, body.drawer-right .sess-shell > .rail, body.drawer-right .drawer-bar { transform: none; visibility: visible; transition: transform 0.22s ease; }
   body:has(.shell > .rail, .sess-shell > .rail) .panel-btn { display: grid; }

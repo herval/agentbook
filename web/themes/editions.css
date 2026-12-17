@@ -101,7 +101,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 
 /* Cutout uses inset outlines so the scrolling columns keep every edge and the status stripe. */
 :root[data-form=mono] .feed-shell--inbox > .col-side:first-child { padding: 9px; border: 1px solid var(--ab-rule); }
-:root[data-form=mono] .feed-shell :is(.rail .card, .inbox-empty.card) { box-shadow: inset 0 0 0 1px var(--ab-rule); }
+:root[data-form=mono] .feed-shell--inbox :is(.rail .card, .inbox-empty.card) { box-shadow: inset 0 0 0 1px var(--ab-rule); }
 :root[data-form=mono] .inbox-card { border-inline-color: var(--ab-rule); border-bottom-color: var(--ab-rule); border-radius: var(--ab-corner); box-shadow: none; }
 :root[data-form=mono] .inbox-card--back { opacity: 1; }
 :root[data-form=mono] .triage-btn { border-radius: var(--ab-mini); box-shadow: inset 0 0 0 1px var(--ab-rule); }
