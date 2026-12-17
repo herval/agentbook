@@ -156,7 +156,7 @@ try {
   await sleep(400);
   await tab.shot("board");
 
-  // Hold the first thread so even a fast machine shows the loading scene.
+  // Hold the first thread so even a fast machine shows the loading stroke.
   await tab.js(`(() => {
     const fetch = window.fetch;
     const gate = new Promise(resolve => window.showThread = resolve);
@@ -175,20 +175,17 @@ try {
   await tab.click(`${card("lark")}.querySelector(".fcard-say")`);
   check(await until(() => tab.js(`(() => {
     const status = ${scene}, art = status?.querySelector('svg[aria-hidden="true"]');
-    if (!art || status.textContent !== "Loading…" || getComputedStyle(status).opacity !== '1' || !art.getAnimations({ subtree: true }).length) return false;
+    if (!art || status.textContent !== "Loading…" || !art.querySelector('path:only-child')?.getAnimations().length) return false;
     const r = art.getBoundingClientRect(), b = ${modal}.getBoundingClientRect();
-    return r.width > 0 && Math.abs(r.x + r.width / 2 - (b.x + b.width / 2)) < 1 && r.top < b.y + b.height / 2 && r.bottom > b.y + b.height / 2;
-  })()`)), "the thread loads with a readable status and a centered animated scene");
+    return r.width > 0 && Math.abs(r.x + r.width / 2 - (b.x + b.width / 2)) < 1 && Math.abs(r.y + r.height / 2 - (b.y + b.height / 2)) < 1;
+  })()`)), "a single animated stroke marks the center of the loading area");
   await motion("reduce");
-  check(await until(() => tab.js(`${scene}?.getAnimations({ subtree: true }).length === 0`)), "reduced motion keeps the loading scene still");
+  check(await until(() => tab.js(`${scene}?.getAnimations({ subtree: true }).length === 0 && getComputedStyle(${scene}.querySelector('span')).clipPath === 'none'`)), "reduced motion shows the still line with a loading label");
   await tab.shot("board-loading");
-  const mascot = `${scene}?.querySelector('.loading-sender')?.innerHTML`;
-  const cutout = await tab.js(mascot);
+  const stroke = `getComputedStyle(${scene}.querySelector('path')).stroke`;
+  const cutout = await tab.js(stroke);
   await req("POST", "/api/me/prefs", { cookie, body: { theme: "slip" } });
-  check(cutout && await until(async () => {
-    const slip = await tab.js(mascot);
-    return slip && slip !== cutout;
-  }), "switching themes while the thread loads changes the mascot");
+  check(await until(() => tab.js(`${stroke} !== ${JSON.stringify(cutout)}`)), "the stroke follows a theme change while the thread loads");
   await req("POST", "/api/me/prefs", { cookie, body: { theme: "cutout" } });
   await motion("");
   await tab.js("window.showThread()");
