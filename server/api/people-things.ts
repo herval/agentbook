@@ -28,7 +28,7 @@ import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
 import { clean, fileOfPage, keyOf, recordsFor, type Rec } from "../publish.ts";
-import { PIECE_BYTES } from "../../plugin/shared/contacts-connection/wire.ts";
+import { PIECE_BYTES, withinDepth } from "../../plugin/shared/contacts-connection/wire.ts";
 import { askFor, sweep, takePiece, theirFiles, waitFor } from "../their-files.ts";
 import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../live-block.ts";
 import { theirArtifactLink } from "./artifacts.ts";
@@ -134,6 +134,7 @@ function feedAll() {
 // One message's worth: under the 256 KB a message may be, with room for each record's author signature.
 const BATCH_BYTES = 180e3;
 const PER_RECORD = 2000;
+const recordBytes = (r: Rec) => Buffer.byteLength(JSON.stringify(r)) + PER_RECORD;
 // Records sent, by their outbox row, until their agentbook took them: refused ones go again (they may have arrived
 // before that person's page knew they follow you).
 const inFlight = new Map<number, { uid: string; acct: string; ids: string[]; at: number }>();
@@ -164,7 +165,7 @@ export function feedOne(uid: string, again = false) {
     bytes = 0;
   };
   for (const r of changed) {
-    const n = JSON.stringify(r).length + PER_RECORD;
+    const n = recordBytes(r);
     if (n > BATCH_BYTES) continue;
     if (bytes + n > BATCH_BYTES || batch.length >= 400) flush();
     batch.push(r);
@@ -277,13 +278,15 @@ function dropGone(uid: string) {
   }
 }
 
-// ---------- files: an artifact's, an html widget's code ----------
-// The files of the pages of theirs you have: an artifact's, and each html widget's code, by sha256, with their size.
+// ---------- files: artifacts, HTML code and saved widget data ----------
 type FileOf = { sha: string; size: number };
 function filesOfRecord(body: Record<string, any>): FileOf[] {
   const out: FileOf[] = [];
   for (const f of body.files || []) if (f?.sha && f.size > 0) out.push({ sha: f.sha, size: f.size });
-  for (const w of body.widgets || []) if (w?.type === "html" && w.code?.sha && w.code.size > 0) out.push({ sha: w.code.sha, size: w.code.size });
+  for (const w of body.widgets || []) {
+    if (w?.type === "html" && w.code?.sha && w.code.size > 0) out.push({ sha: w.code.sha, size: w.code.size });
+    if (w?.dataFile && !w.panel) out.push(w.dataFile);
+  }
   return out;
 }
 // What's kept of theirs that no record of theirs names any more goes (./their-files.ts).
@@ -304,6 +307,35 @@ function fetchFile(uid: string, page: string, f: FileOf): boolean {
     return !!connection.send(uid, "want_file", { sha: f.sha, page }, `file:${f.sha}`);
   });
 }
+
+// On open, fill only the data field of a saved widget. Its identity, permissions, and any code stay
+// in the signed record. Leave the reference in place until all the pieces have been verified.
+export function widgetData(uid: string, page: string, widgets: Record<string, any>[]): FileOf[] {
+  const missing: FileOf[] = [];
+  for (const w of widgets) {
+    const file = w.dataFile as FileOf | undefined;
+    if (!file) continue;
+    if (w.panel || w.data) {
+      delete w.dataFile;
+      continue;
+    }
+    if (!fetchFile(uid, page, file)) {
+      missing.push(file);
+      continue;
+    }
+    const bytes = theirFiles.read(file.sha);
+    delete w.dataFile;
+    try {
+      const data = bytes?.length === file.size ? JSON.parse(bytes.toString("utf8")) : null;
+      if (data && typeof data === "object" && !Array.isArray(data) && withinDepth(data)) w.data = data;
+      else w.invalidData = true;
+    } catch {
+      w.invalidData = true;
+    }
+  }
+  return missing;
+}
+export const waitForData = (uid: string, missing: FileOf[]) => Promise.all(missing.map((f) => waitFor(uid, f.sha, 4e3)));
 
 // ---------- your follows of their agents ----------
 // An agent of theirs, as your page names it: r:<their user id>:<its id on their page>.
@@ -388,7 +420,19 @@ route("GET", "/api/people/:username/things/:id", async (req, res, { params, quer
   const comments = r.type === "thread" ? people().records({ owner: t.u.id, type: "comment" }).map(parsed).filter((c) => c.body.thread === id).sort((a, b) => String(a.body.at).localeCompare(String(b.body.at))) : [];
   // Its work, turn by turn (server/publish.ts's workRecords): a thread of theirs only, not one they pass on.
   const work = r.type === "thread" && !r.space && !r.item ? people().records({ owner: t.u.id, type: "work" }).map(parsed).filter((w) => w.body.thread === id && !w.space).sort((a, b) => (Number(a.body.turn) || 0) - (Number(b.body.turn) || 0)) : [];
-  ok(res, { thing: parsed(r), comments, work, as_of: t.r.seen });
+  let thing = parsed(r);
+  if (r.type === "page" && !r.space && !r.item) {
+    const missing = widgetData(t.u.id, r.rid, thing.body.widgets || []);
+    if (missing.length) {
+      await waitForData(t.u.id, missing);
+      // The owner can withdraw or replace the dashboard during the transfer.
+      const latest = people().record(t.u.id, params.id);
+      if (!latest || latest.type !== "page" || latest.space || latest.item) return fail(res, 404, "Dashboard no longer shared.");
+      if (latest.v !== r.v) thing = parsed(latest);
+      widgetData(t.u.id, latest.rid, thing.body.widgets || []);
+    }
+  }
+  ok(res, { thing, comments, work, as_of: t.r.seen });
 });
 
 // An html widget of theirs, as the document its frame shows: their code (fetched when it's first opened), made into
@@ -397,13 +441,23 @@ route("GET", "/api/people/:username/things/:id", async (req, res, { params, quer
 route("GET", "/api/people/:username/pages/:id/frame/:wid", async (req, res, { params }) => {
   const t = theirs(req, res, params.username);
   if (!t) return;
-  const r = people().record(t.u.id, params.id);
-  const b = r?.type === "page" && !r.space && !r.item ? JSON.parse(r.body) : null;
-  const w = (b?.widgets || []).find((x: Record<string, any>) => x.id === params.wid && x.type === "html" && x.code?.sha);
-  if (!w) return fail(res, 404, "They haven't sent that widget, or not any more.");
-  const code = { sha: String(w.code.sha), size: Number(w.code.size) };
-  if (!fetchFile(t.u.id, r!.rid, code)) await waitFor(t.u.id, code.sha, 8e3);
-  const got = theirFiles.read(code.sha);
+  const current = () => {
+    const r = people().record(t.u.id, params.id);
+    const b = r?.type === "page" && !r.space && !r.item ? JSON.parse(r.body) : null;
+    return b?.widgets?.find((x: Record<string, any>) => x.id === params.wid && x.type === "html" && x.code?.sha);
+  };
+  let w = current();
+  if (!w) return fail(res, 404, "Widget no longer shared.");
+  const missing = widgetData(t.u.id, params.id, [w]);
+  if (!fetchFile(t.u.id, params.id, w.code)) missing.push(w.code);
+  if (missing.length) {
+    await waitForData(t.u.id, missing);
+    w = current();
+    if (!w) return fail(res, 404, "Widget no longer shared.");
+    widgetData(t.u.id, params.id, [w]);
+  }
+  if (w.invalidData) return fail(res, 422, "Invalid widget data.");
+  const got = w.dataFile ? null : theirFiles.read(w.code.sha);
   const c = got ? codeFrom(got) : null;
   res.writeHead(200, WIDGET_HEADERS);
   if (!c) return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"><style>body{margin:0;padding:12px;font:14px system-ui,sans-serif;color:#8a93a0}</style></head><body>Opening…</body></html>`);
@@ -474,7 +528,7 @@ function theirCards(): Card[] {
       const b = withPeople(r.type, JSON.parse(r.body));
       const base = { id: `${u.id}:${r.rid}`, rid: r.rid, username: u.username, name, avatar: person.emoji || null, owner: u.id, agent_id: null };
       if (r.type === "page") {
-        const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null, ...(w.code ? { code: w.code } : {}), ...(w.panel ? { panel: true, at: w.at ?? null, thresholds: w.thresholds ?? null, cut: !!w.cut } : {}) }));
+        const widgets = (b.widgets || []).filter((w: Record<string, any>) => !w.dataFile && DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null, ...(w.code ? { code: w.code } : {}), ...(w.panel ? { panel: true, at: w.at ?? null, thresholds: w.thresholds ?? null, cut: !!w.cut } : {}) }));
         const files = b.kind === "artifact" ? { n: (b.files || []).length, bytes: (b.files || []).reduce((n: number, f: Record<string, any>) => n + (Number(f.size) || 0), 0) } : null;
         list.push({ ...base, type: "page", title: b.title ?? null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, widgets, kind: b.kind === "artifact" ? "artifact" : null, files, updated: b.updated || r.got });
         continue;
@@ -588,7 +642,7 @@ export function wirePeopleThings() {
         bytes = 0;
       };
       for (const r of hits) {
-        const sz = JSON.stringify(r).length + PER_RECORD;
+        const sz = recordBytes(r);
         if (sz > BATCH_BYTES) continue;
         if (bytes + sz > BATCH_BYTES || batch.length >= 400) flush();
         batch.push(r);
@@ -615,9 +669,9 @@ export function wirePeopleThings() {
     const u = accounts.byId(who.user_id);
     const handle = connection.status().handle;
     if (!m || !u || !handle) return;
-    const went = recordsFor(u, m, handle, named).some((r) => r.type === "page" && r.id === b.page);
+    const went = recordsFor(u, m, handle, named).find((r) => r.type === "page" && r.id === b.page);
     const p = went ? state.pages[b.page] : null;
-    const found = p ? fileOfPage(p, b.sha) : null;
+    const found = p && went ? fileOfPage(p, b.sha, went) : null;
     const bytes = found === "blob" ? blobs.read(b.sha) : found;
     if (!bytes) return log(`contacts: @${who.handle} asked for a file that isn't one of a page of yours they have: not sent`);
     const k = `${who.user_id}/${b.sha}`;

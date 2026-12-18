@@ -70,12 +70,13 @@ const obj =
     }
     return null;
   };
+// Apply the same nesting limit to JSON received in pieces as to data in a record.
+export const withinDepth = (x: unknown, d = 0): boolean => d <= 12 && (!x || typeof x !== "object" || Object.values(x).every((y) => withinDepth(y, d + 1)));
 // Any JSON value of at most `max` bytes, nested at most 12 deep: what's inside is the page's to check.
 const data =
   (max: number): Check =>
   (v, at) => {
-    const deep = (x: unknown, d: number): boolean => d <= 12 && (!x || typeof x !== "object" || Object.values(x).every((y) => deep(y, d + 1)));
-    if (!deep(v, 0)) return `${at}: nested too deep`;
+    if (!withinDepth(v)) return `${at}: nested too deep`;
     const n = Buffer.byteLength(JSON.stringify(v) ?? "");
     return n > max ? `${at}: ${max} bytes at most` : null;
   };

@@ -515,6 +515,12 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
   // look. What came last shows meanwhile.
   const asks = !!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.panel);
   const { set, reload } = one;
+  // A large saved widget can still be on the way, including on a grid with no connector.
+  useEffect(() => {
+    if (!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.dataFile)) return;
+    const timer = setTimeout(() => void reload(), 5000);
+    return () => clearTimeout(timer);
+  }, [one.data, reload]);
   useEffect(() => {
     if (!asks) return;
     let gone = false;

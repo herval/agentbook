@@ -109,6 +109,8 @@ const agent = (proc: string) => ({ get: (p: string) => req("GET", `/api/procs/${
   check(fitAnswer(big, 1e6)?.data === big && fit?.cut && JSON.stringify(fit.data).length <= 6000 && lines.length === 3 && lines.every((l) => l.values.length === fit.data.x.length && l.values[0] === 0.25 && l.values.at(-1) === 399.25) && fit.data.times.length === fit.data.x.length, "an answer too big for a message keeps every line, with fewer points, in step with its times", JSON.stringify(fit)?.slice(0, 200));
   const rows = fitAnswer({ columns: ["a"], rows: points.map((i) => [`row ${i}`]) }, 600);
   check(rows?.cut && rows.data.rows.length < 400 && JSON.stringify(rows.data).length <= 600 && fitAnswer({ value: "x".repeat(900) }, 600) === null, "a table keeps its first rows, and one that can't be cut to fit isn't sent");
+  const unicode = fitAnswer({ columns: ["Name"], rows: points.map(() => ["東京"]) }, 3500);
+  check(unicode?.cut && Buffer.byteLength(JSON.stringify(unicode.data)) <= 3500, "a shared answer fits the byte budget even with multibyte text");
   check(dashFrom({ range: "7d" }).range === "7d" && dashFrom({}).range === "24h", "a dashboard opens on 24 hours, or the range it says");
 }
 

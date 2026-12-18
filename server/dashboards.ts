@@ -446,7 +446,7 @@ const thinned = <A extends unknown[]>(xs: A, n: number): A => (!Array.isArray(xs
 // A panel's answer in at most `max` bytes, for a message between agentbooks: as it is, or (`cut`) with fewer points,
 // rows or items, the same for each of a chart's lists so they stay in step. Null when even a few don't fit.
 export function fitAnswer(d: Answer, max: number): { data: Answer; cut: boolean } | null {
-  const fits = (x: unknown) => JSON.stringify(x).length <= max;
+  const fits = (x: unknown) => Buffer.byteLength(JSON.stringify(x)) <= max;
   if (fits(d)) return { data: d, cut: false };
   for (const n of [1000, 300, 100, 48, 24, 10]) {
     const lines = (d.series || []) as unknown[];

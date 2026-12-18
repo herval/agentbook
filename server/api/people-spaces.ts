@@ -48,7 +48,7 @@ import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewe
 import { keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, connection, syncRel, syncRelNow, type Who } from "./contacts-connection.ts";
-import { alsoFed, alsoFeed, feedSoon, keepRecord, named, requestWant, type Item } from "./people-things.ts";
+import { alsoFed, alsoFeed, feedSoon, keepRecord, named, requestWant, waitForData, widgetData, type Item } from "./people-things.ts";
 import { OWNER_STEERS, groupState, groupWrite, personLeaves, syncGroup, uidInGroup, groupPeople, groupOwner } from "./groups.ts";
 import { pageOwner, threadPages } from "./pages.ts";
 import { onTask } from "./tasks.ts";
@@ -648,9 +648,16 @@ elsewhere.pages = (o) => {
       return pg ? [{ id: `@${name}/${pg.pid}`, title: pg.page.title, emoji: pg.page.emoji || "📄", about: pg.page.about || "", version: pg.page.version || 1, updated: pg.page.updated || null, visibility: `@${name}'s`, can_edit: pg.role === "edit", can_comment: false, role: pg.role, kept_by: [`@${name}`], url: `(${where})`, owner: `@${name}`, elsewhere: `@${name}'s, ${where}: you read their copy, and ${pg.role === "edit" ? "a write is a proposal they apply as a new version" : `your person can't change it there (${NOT_THERE[pg.role]})`}` }] : [];
     });
 };
-elsewhere.readPage = (o, id) => {
-  const pg = o.id === me()?.id ? pageElsewhere(id, o) : null;
+elsewhere.readPage = async (o, id) => {
+  let pg = o.id === me()?.id ? pageElsewhere(id, o) : null;
   if (!pg) return null;
+  const missing = widgetData(pg.home.user_id, pg.pid, pg.page.widgets || []);
+  if (missing.length) {
+    await waitForData(pg.home.user_id, missing);
+    pg = pageElsewhere(id, o);
+    if (!pg) return null;
+    widgetData(pg.home.user_id, pg.pid, pg.page.widgets || []);
+  }
   // A connector's numbers are as old as their copy: newer ones are asked for, for the next read.
   const panels = (pg.page.widgets || []).some((w: Row) => w.panel);
   if (panels) requestWant(pg.home.user_id, pg.pid);

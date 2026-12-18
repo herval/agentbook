@@ -836,7 +836,12 @@ try {
     return JSON.stringify(l).includes(`@alice/${rp}`) ? l : null;
   }));
   const noWrite = await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "by bob's agent" } }] });
+  // Let the agent open the large widget first. A list of dashboards only reads the headers.
+  const appendix = "Results ".repeat(5200) + "End of report";
+  const extended = await post(alice, `/api/pages/${rp}/write`, { widgets: [{ id: "appendix", type: "doc", data: { text: appendix } }] });
+  await until(async () => (await things()).pages?.some((page: Json) => page.id === rp && page.body.version === extended.version));
   const agentRead = JSON.stringify(await tool("ab_page_read", { page: `@alice/${rp}` }));
+  check(extended.changed && agentRead.includes(appendix), "the agent can read the full saved document without opening the grid in a browser");
   check(/Latency/.test(agentRead) && /Newer ones were just asked for/.test(agentRead) && !secret(agentRead), `his agent reads the numbers, and how old they are (${agentRead.slice(0, 200)})`);
   check(inList.includes("comment") && noWrite?.isError && /can comment on/.test(JSON.stringify(noWrite)), `his agent is told, and can't write it (${JSON.stringify(noWrite)?.slice(0, 300)})`);
   const past = (id: string, text: string) => connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id, what: "page", body: { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text } }], agent: "Claude" } }), null);
@@ -857,6 +862,33 @@ try {
   connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "want", JSON.stringify({ id: rp }), null);
   await sleep(1500);
   check((await get(bob, `/api/people/alice/things/${rp}`)).status === 404, "and asking for newer numbers brings nothing back");
+  // The saved text by itself is larger than a contacts message. Both normal delivery and pull-to-refresh
+  // must keep the new version, the 60 widgets in order and a usable default connector answer.
+  const report = await post(alice, "/api/procs/alice-box/dashboards", { title: "Quarterly report", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [PANELS[3], { id: "intro", type: "note", data: { text: "Highlights" } }] });
+  await post(alice, `/api/pages/${report.id}/visibility`, { visibility: "public" });
+  const reportCopy = async (q = "") => (await get(bob, `/api/people/alice/things/${report.id}${q}`)).thing?.body;
+  check(await until(async () => (await reportCopy())?.widgets?.length === 2), "the public report reaches a contact before the large update");
+  const sections = Array.from({ length: 57 }, (_, i) => ({ id: `section${i}`, type: "doc", title: `Part ${i}`, data: { text: `Report ${i}: `.padEnd(3208, "x") } }));
+  const expanded = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: report.id, panels: [LATENCY, ...sections] });
+  check(expanded.changed && expanded.notes?.some((n: string) => /contacts/i.test(n)), "the agent hears that a public grid shares the first connector result without any named invitations");
+  const complete = (b: Json) => b?.version === expanded.version && b?.widgets?.length === 60 && w(b, "latency")?.at && sections.every((s, i) => b.widgets[i + 3]?.data?.text === s.data.text);
+  const delivered = await until(async () => {
+    const b = await reportCopy();
+    return complete(b) ? b : null;
+  }, 15e3);
+  check(!!delivered, "all 60 widgets reach a contact when the saved text alone exceeds one message");
+  await sleep(600);
+  const refreshed = await reportCopy("?fresh=1");
+  check(complete(refreshed) && Date.parse(w(refreshed, "latency").at) > Date.parse(w(delivered, "latency")?.at) && !secret(refreshed), "refresh brings a newer answer and keeps the entire large dashboard without any source query");
+  // This version would pass a character count while exceeding even the 256 KB transport limit in UTF-8.
+  const translated = sections.map(({ id }, i) => ({ id, data: { text: `${i} ${"東京".repeat(800)}` } }));
+  const savedOnly = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: report.id, panels: [{ id: "latency", query: null, data: { value: 10 } }, ...translated] });
+  check(savedOnly.changed && await until(async () => {
+    const b = await reportCopy();
+    return b?.version === savedOnly.version && !w(b, "latency")?.panel && translated.every((s) => w(b, s.id)?.data?.text === s.data.text);
+  }, 15e3), "a 60-widget grid with only saved data keeps every multibyte section");
+  await post(alice, `/api/pages/${report.id}/visibility`, { visibility: "private" });
+
   // Someone invited to one that has a connector already; its source failing leaves the last numbers, with their time.
   const onDash = await post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [...PANELS, { id: "n", type: "note", title: "What", data: { text: "DASH-note" } }] });
   const askDash = await post(alice, `/api/pages/${onDash.id}/contributors`, { user: "carol", role: "view" });

@@ -11,7 +11,7 @@ import { TheirWidgetFrame } from "./their-frames.tsx";
 
 // The widgets that draw from their data alone (none that loads a picture, runs a query or is theirs to act on).
 export const THEIRS_DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram", "html"]);
-export type TheirWidgetRow = { id: string; type: string; title?: string | null; width?: string | null; stack?: string | null; data?: unknown; code?: { sha: string }; panel?: boolean; at?: string | null; thresholds?: Widget["thresholds"] | null; cut?: boolean };
+export type TheirWidgetRow = { id: string; type: string; title?: string | null; width?: string | null; stack?: string | null; data?: unknown; dataFile?: { sha: string; size: number }; invalidData?: boolean; code?: { sha: string }; panel?: boolean; at?: string | null; thresholds?: Widget["thresholds"] | null; cut?: boolean };
 
 export function TheirWidget({ username, page, w }: { username: string; page: string; w: TheirWidgetRow }) {
   const type = w.type as WidgetType;
@@ -29,7 +29,11 @@ export function TheirWidget({ username, page, w }: { username: string; page: str
           </time>
         ) : null}
       </header>
-      {w.panel && !w.at ? (
+      {w.dataFile ? (
+        <p className="muted">Waiting for @{username}'s agentbook.</p>
+      ) : w.invalidData ? (
+        <p className="muted">Invalid widget data.</p>
+      ) : w.panel && !w.at ? (
         <p className="muted">No numbers yet.</p>
       ) : type === "html" ? (
         <TheirWidgetFrame key={`${username}/${page}/${w.id}/${w.code?.sha}`} username={username} page={page} w={w} />

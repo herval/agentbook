@@ -239,6 +239,24 @@ try {
   const tOpen = await get(bob, `/api/people/alice/things/${tampered.id}/artifact`);
   check(went(alice, bob, "file_piece").some((x) => x.sha === sha(tamperedHtml)) && !tOpen.url && !theirFilesOf(bob).includes(sha(tamperedHtml)), "bytes that aren't the sha256 they were asked by: refused, and not framed", JSON.stringify(tOpen));
 
+  // Large saved fields go the same way as files. The recipient still reads complete widget data.
+  const article = "A".repeat(41000);
+  const cities = "東京".repeat(34000);
+  const enlarged = await post(alice, `/api/pages/${pid}/write`, { widgets: [
+    { id: "article", type: "doc", data: { text: article } },
+    { id: "dial", data: { data: { n: 43, cities } } },
+  ] });
+  const larger = await until(async () => {
+    const t = await thing(bob, "alice", pid);
+    return t?.body?.version === enlarged.version ? t.body : null;
+  }, 10e3);
+  const bigDial = larger?.widgets?.find((w: Json) => w.id === "dial");
+  check(larger?.widgets?.find((w: Json) => w.id === "article")?.data?.text === article && bigDial?.data?.data?.cities === cities && !JSON.stringify(larger).includes("getElementById"), "a 41 KB document and a multibyte HTML payload arrive intact, with the code still separate");
+  const dataSha = sha(JSON.stringify({ text: article }));
+  check(theirFilesOf(bob).includes(dataSha) && (await raw(bob, frameAt)).bytes.toString().includes(cities), "a panel spanning multiple file pieces also opens with the full data in the sandbox");
+  await post(alice, `/api/pages/${pid}/write`, { widgets: [{ id: "article", data: { text: "Short" } }] });
+  check(await until(async () => (await thing(bob, "alice", pid))?.body?.widgets?.find((w: Json) => w.id === "article")?.data?.text === "Short" && !theirFilesOf(bob).includes(dataSha), 10e3), "replacing a large widget releases the previous copy");
+
   // ---------- taken back ----------
   await post(alice, `/api/pages/${aid}/visibility`, { visibility: "private" });
   check(await until(async () => !(await thing(bob, "alice", aid)) && !theirFilesOf(bob).includes(sha(BIG)), 30e3), "she makes the artifact private: its record and its files go from his page");
