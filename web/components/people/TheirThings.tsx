@@ -19,6 +19,7 @@ import { Icon } from "../Icon.tsx";
 import { FollowMenu } from "../agents/FollowMenu.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { WIDTH_COLS } from "../pages/pages.ts";
+import { widgetColumns } from "../pages/grid.tsx";
 import { TheirArtifactFrame } from "./their-frames.tsx";
 import { TheirWidget, type TheirWidgetRow } from "./TheirWidget.tsx";
 import { rangeLabel } from "../../../plugin/shared/dashboards.ts";
@@ -495,8 +496,8 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
       <Names t={t} />
       {b.view ? <p className="their-view">{[rangeLabel(b.view.range), ...(b.view.vars || []).map((v: { label?: string; value?: string }) => `${v.label}: ${v.value}`)].join(" · ")}</p> : null}
       <div className="wg-grid">
-        {(b.widgets || []).map((w: TheirWidgetRow) => (
-          <section key={w.id} className={`card wg wg--${w.type}`} data-span={WIDTH_COLS[w.width || ""] || 6}>
+        {widgetColumns<TheirWidgetRow>(b.widgets || [], (w, stacked) => (
+          <section key={w.id} className={`card wg wg--${w.type}`} data-span={stacked ? undefined : WIDTH_COLS[w.width || ""] || 6}>
             <TheirWidget username={who.username} page={t.id} w={w} />
           </section>
         ))}

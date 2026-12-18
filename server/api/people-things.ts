@@ -474,7 +474,7 @@ function theirCards(): Card[] {
       const b = withPeople(r.type, JSON.parse(r.body));
       const base = { id: `${u.id}:${r.rid}`, rid: r.rid, username: u.username, name, avatar: person.emoji || null, owner: u.id, agent_id: null };
       if (r.type === "page") {
-        const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null, ...(w.panel ? { panel: true, at: w.at ?? null, thresholds: w.thresholds ?? null, cut: !!w.cut } : {}) }));
+        const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null, ...(w.code ? { code: w.code } : {}), ...(w.panel ? { panel: true, at: w.at ?? null, thresholds: w.thresholds ?? null, cut: !!w.cut } : {}) }));
         const files = b.kind === "artifact" ? { n: (b.files || []).length, bytes: (b.files || []).reduce((n: number, f: Record<string, any>) => n + (Number(f.size) || 0), 0) } : null;
         list.push({ ...base, type: "page", title: b.title ?? null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, widgets, kind: b.kind === "artifact" ? "artifact" : null, files, updated: b.updated || r.got });
         continue;

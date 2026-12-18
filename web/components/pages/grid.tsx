@@ -465,32 +465,31 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
   );
 }
 
-// Widgets in order; the ones that share a stack sit in one column, where the first of them is. `card`: what draws
-// each (a dashboard's panels draw their answers); the rest goes to it. The frames on it hear what changed.
-export function WidgetGrid({ p, widgets, card: Card = WidgetCard, edit = null, latest = true, filters = {} }: { p: PageRec; widgets: EditW[]; card?: ComponentType<CardProps> } & Omit<CardProps, "p" | "w" | "stacked">) {
-  const L = usePageUi((s) => s.live[p.id]);
-  useEffect(() => tellFrames());
-  void L;
+// The first widget of a stack places and sizes the column, on the original and on a shared copy.
+export function widgetColumns<W extends { stack?: string | null; width?: string | null }>(widgets: W[], card: (w: W, stacked: boolean) => ReactNode) {
   const stacked = new Set<string>();
   const cards: ReactNode[] = [];
   for (const w of widgets) {
-    if (!w.stack) cards.push(<Card key={w.id} p={p} w={w} edit={edit} latest={latest} filters={filters} />);
+    if (!w.stack) cards.push(card(w, false));
     else if (!stacked.has(w.stack)) {
       stacked.add(w.stack);
       cards.push(
-        <div key={`stack:${w.stack}`} className="wg-col" data-span={WIDTH_COLS[w.width] || 4}>
-          {widgets
-            .filter((x) => x.stack === w.stack)
-            .map((x) => (
-              <Card key={x.id} p={p} w={x} edit={edit} latest={latest} filters={filters} stacked />
-            ))}
+        <div key={`stack:${w.stack}`} className="wg-col" data-span={WIDTH_COLS[w.width || ""] || 4}>
+          {widgets.filter((x) => x.stack === w.stack).map((x) => card(x, true))}
         </div>,
       );
     }
   }
+  return cards;
+}
+
+export function WidgetGrid({ p, widgets, card: Card = WidgetCard, edit = null, latest = true, filters = {} }: { p: PageRec; widgets: EditW[]; card?: ComponentType<CardProps> } & Omit<CardProps, "p" | "w" | "stacked">) {
+  const L = usePageUi((s) => s.live[p.id]);
+  useEffect(() => tellFrames());
+  void L;
   return (
     <div className="wg-grid">
-      {cards}
+      {widgetColumns(widgets, (w, stacked) => <Card key={w.id} p={p} w={w} edit={edit} latest={latest} filters={filters} stacked={stacked} />)}
       {edit ? <AddWidgetBar /> : null}
     </div>
   );

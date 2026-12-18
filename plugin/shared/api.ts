@@ -315,7 +315,7 @@ export interface TheirCard {
   // with when its numbers came); an artifact (`kind`), how many files it has and their size.
   emoji?: string | null;
   version?: number | null;
-  widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown; panel?: boolean; at?: string | null; thresholds?: { warn?: number; bad?: number } | null; cut?: boolean }[];
+  widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown; code?: { sha: string; size: number }; panel?: boolean; at?: string | null; thresholds?: { warn?: number; bad?: number } | null; cut?: boolean }[];
   kind?: "artifact" | null;
   files?: { n: number; bytes: number } | null;
   // A task: done or not, who's on it, its threads; a group: its threads, how many people and notes; a note: who's

@@ -36,6 +36,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
+import { browserFor, hasChrome } from "./harness-chrome.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { startDatadog } from "./fake-datadog.ts";
 import { stateOf } from "./harness-state.ts";
@@ -475,6 +476,8 @@ try {
   check(["all", "working", "needs", "idle", "done", "threads", "pages", "tasks", "groups", "notes"].every((k) => k in (peopleFeed.counts?.states || {})) && !("archived" in peopleFeed.counts.states) && peopleFeed.counts.states.all === (peopleFeed.list || []).length, `People's counts are what the Feed's Status menu reads: its statuses and each kind, none hidden or archived (${JSON.stringify(peopleFeed.counts?.states)})`);
   const tasksOnly = await peopleKeys("&filter=tasks");
   check(tasksOnly.length > 0 && tasksOnly.every((k) => peopleFeed.records[k]?.type === "task") && (peopleFeed.counts?.states?.tasks || 0) === tasksOnly.length, `People's Tasks filter has her tasks alone, as many as it counts (${tasksOnly.join(", ")})`);
+  const pageCard = peopleFeed.records[theirKey(peopleFeed.list || [], P.public) || ""];
+  check(pageCard?.widgets?.find((w: Json) => w.id === "w_html")?.code?.sha === htmlW.code.sha, "a feed card carries the same code hash as the shared dashboard");
   // Her agent's thread, as its card shows it: its agent, and who said each of its latest messages.
   const agentCard = peopleFeed.records[theirKey(peopleFeed.list || [], thread?.id) || ""];
   const said = agentCard?.convo?.at(-1);
@@ -764,7 +767,8 @@ try {
   const datasetOnly = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, datasets: { latency: { query: LATENCY.query } } });
   check(datasetOnly.changed && !datasetOnly.notes?.some((n: string) => n.includes("@bob")), "a named dataset alone shares no numbers");
   const events = { id: "events", type: "chart", query: { source: "datadog", lang: "metrics", text: "avg:release.duration{*}" }, markers: { source: "datadog", lang: "events", text: "env:$env" } };
-  const connected = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [...PANELS, events] });
+  const stacked = PANELS.map((p) => ["latency", "number"].includes(p.id) ? { ...p, width: "quarter", stack: "totals" } : p);
+  const connected = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [...stacked, events] });
   check(connected.notes?.some((n: string) => n.includes("@bob")), "the first visible panel names outside viewers even when the grid already has a dataset");
   const bobsCopy = async (q = "") => (await get(bob, `/api/people/alice/things/${rp}${q}`)).thing?.body;
   const w = (b: Json, id: string) => b?.widgets?.find((x: Json) => x.id === id);
@@ -774,6 +778,7 @@ try {
   }, 30e3);
   check(connected.changed && w(copied, "latency")?.panel === true && Number(w(copied, "latency").data?.value) > 0 && w(copied, "latency").thresholds?.bad === 2 && w(copied, "by_service")?.data?.series?.length === 4 && w(copied, "by_service").data.times?.length > 10 && w(copied, "drawn")?.data?.data?.rows?.length === 3 && w(copied, "number")?.data?.value === 52 && !w(copied, "number").panel, `his copy has each panel's numbers, with when they came, beside the saved widgets (${JSON.stringify([connected.error, copied])?.slice(0, 500)})`);
   check(copied?.view?.range === "7d" && copied.view.vars?.[0]?.label === "Env" && copied.view.vars[0].value === "prod", `and says what they're for: the range it opens on and what's picked (${JSON.stringify(copied?.view)})`);
+  check(w(copied, "latency")?.stack === "totals" && w(copied, "number")?.stack === "totals", "a connector panel and a saved metric keep their shared column");
   const secret = (b: unknown) => /datadog|trace\.http|"query"|dd-ap[ip]/i.test(JSON.stringify(b));
   check(!!copied && !secret(copied) && !secret(recordsCame(bob, alice).filter((r) => r.id === rp)), "nothing that reached his agentbook has a query or names the connector");
   const frame = await call(bob, `/api/people/alice/pages/${rp}/frame/drawn`).then((r) => r.text());
@@ -785,6 +790,45 @@ try {
   const newer = await bobsCopy("?fresh=1&range=90d&env=staging");
   check(local.panels?.[0]?.data?.markers?.[0]?.label === "Deployed to staging" && w(newer, "events")?.data?.markers?.[0]?.label === "Deployed to prod", "a staging event on the owner's chart never replaces a production event on the shared default view");
   check(Date.parse(w(newer, "latency")?.at) > Date.parse(w(copied, "latency").at) && dd.calls.length > before && !JSON.stringify(dd.calls.slice(before)).includes("staging") && newer.view.range === "7d", `opening it brings newer numbers, and he picks nothing (${w(copied, "latency").at} -> ${w(newer, "latency")?.at})`);
+  if (hasChrome) {
+    await post(bob, "/api/history", { machine: bob.env.AGENTBOOK_MACHINE, days: 0, out_agents: [], out_folders: [], codex_tools: false, claude_plugin: false });
+    const browser = await browserFor("shared-grid", bob.base, bob.cookie);
+    try {
+      const tab = await browser.openTab();
+      // Advance the dashboard's minute interval on demand, with the page still open.
+      await tab.go("#/people");
+      await tab.js(`(() => {
+        const start = window.setInterval.bind(window);
+        window.setInterval = (fn, ms, ...args) => {
+          if (ms === 60000 && document.querySelector('.their-page')) window.pollGrid = fn;
+          return start(fn, ms, ...args);
+        };
+        location.hash = '#/people/alice/things/${rp}';
+      })()`);
+      const address = /\/frame\/drawn/;
+      const first = await browser.frame(address);
+      check(first && await until(() => first.js("document.querySelectorAll('#o li').length === 3")), "his browser draws the first version of the HTML panel");
+      check(await tab.js(`(() => {
+        const items = document.querySelectorAll('.their-page .wg-col[data-span="3"] > .wg--metric');
+        if (items.length !== 2) return false;
+        const [a,b] = [...items].map(x => x.getBoundingClientRect());
+        return a.left === b.left && a.bottom < b.top;
+      })()`), "nonadjacent members of the same stack appear one above the other at quarter width");
+      const edit = async (title: string, changes: Json) => {
+        const saved = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [{ id: "drawn", title, ...changes }] });
+        if (!saved.changed || !(await until(async () => (await bobsCopy())?.version === saved.version))) return false;
+        if (!(await tab.js("typeof window.pollGrid === 'function' && (window.pollGrid(), true)"))) return false;
+        return until(() => tab.js(`document.querySelector('.their-page .wg--html h3')?.textContent === ${JSON.stringify(title)}`));
+      };
+      const same = await edit("Two services", { query: { ...PANELS.find((p) => p.id === "drawn")!.query, limit: 2 } });
+      check(same && first && await until(() => first.js("document.querySelectorAll('#o li').length === 2")), "new rows reach the same frame when the code has not changed");
+      const changed = await edit("New caption", { shape: { html: "<h4>Totals by service</h4>" } });
+      const next = changed && first && await browser.frame(address, [first.id]);
+      check(next && await until(() => next.js("document.querySelector('h4')?.textContent === 'Totals by service'")), "new HTML under the same widget id replaces the old document on the next poll");
+    } finally {
+      await browser.close();
+    }
+  }
   // Naming it to the agent puts it on, as naming one of his own does.
   await post(bob, `/api/sessions/${encodeURIComponent((await stateOf((p) => get(bob, p))).sessions.find((s: Json) => s.session_id === "bob-2" || s.id === "bob-2")?.id)}/messages`, { text: `have a look at @alice/${rp}` });
   const inList = JSON.stringify(await until(async () => {

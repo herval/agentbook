@@ -111,7 +111,7 @@ const SHA = (v: unknown) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ?
 // dashboard opens on, `at` when they came (`cut`: fewer points or rows than there are), and its thresholds. Its query,
 // its connector and what went wrong with it are never in it.
 const WIDGET_BYTES = 40e3;
-const WIDGET = shape({ id: text(100), type: text(30), title: text(200), width: text(20), data: json(WIDGET_BYTES), code: shape({ sha: SHA, size: count }), panel: yes, at: when, cut: yes, thresholds: shape({ warn: num, bad: num }) });
+const WIDGET = shape({ id: text(100), type: text(30), title: text(200), width: text(20), stack: text(40), data: json(WIDGET_BYTES), code: shape({ sha: SHA, size: count }), panel: yes, at: when, cut: yes, thresholds: shape({ warn: num, bad: num }) });
 // An artifact's file: its path in it, its sha256, size and type.
 const ART_FILE = shape({ path: text(300), sha: SHA, size: count, type: text(100) });
 const PLAN_ITEM = shape({ text: text(500), status: oneOf("pending", "in_progress", "completed") });
@@ -314,7 +314,7 @@ export function pageRecord(p: Row, named: Named, role: Role | null = null): Rec 
     return rec("page", p.id, { kind: "artifact", title: p.title, ...(role ? { role } : {}), emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: [], files }, mentioned(named, p.title, p.about));
   }
   const widgets = (p.widgets || []).slice(0, PAGE_WIDGETS) as Row[];
-  const base = (w: Row) => ({ id: w.id, type: w.type, title: w.title, width: w.width });
+  const base = (w: Row) => ({ id: w.id, type: w.type, title: w.title, width: w.width, stack: w.stack });
   const codeOf = (w: Row) => {
     const code = codeOfWidget(w);
     return { sha: sha256(code), size: code.length };
