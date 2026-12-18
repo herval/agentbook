@@ -813,7 +813,8 @@ check(attChips.join() === "p95-vs-traffic,requests" && attBefore === 0 && attAft
 // Its Results are a card in the side column, open, with its latest six lines until you ask for the rest.
 for (let i = 1; i <= 8; i++) await fetch(`${BASE}/api/procs/demo-plover/updates`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: `Checked service ${i}` }) });
 const resLines = () => desktop.js<number>(`document.querySelectorAll('.sess-side .updates > li').length`);
-for (let i = 0; i < 50 && !(await desktop.js(`!!document.querySelector('.sess-side [data-results-all]')`)); i++) await sleep(200);
+// All eight, not just the seventh, which brings the button: they reach the page one by one.
+for (let i = 0; i < 50 && !(await desktop.js(`document.querySelector('.sess-side [data-results-all]')?.textContent === 'Show 2 earlier'`)); i++) await sleep(200);
 const resAt = await desktop.js<string>(`[...document.querySelectorAll('[data-sec="results"]')].map((b) => (b.closest('.sess-side') ? 'side' : 'main') + ':' + b.getAttribute('aria-expanded')).join()`);
 const resCut = await resLines();
 const resMore = await desktop.js<string>(`document.querySelector('.sess-side [data-results-all]')?.textContent || ''`);
