@@ -1349,7 +1349,7 @@ body.compose-sheet-open { overflow: hidden; }
 .stab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .stab-dot.is-needs { background: var(--sun); box-shadow: 0 0 0 1.5px var(--sun-edge); }
 .stab-dot.is-new { background: var(--unread); }
-/* An archived one's, which is there while it's open: greyed, with the archive icon where the others have their dot. */
+/* An archived one's: greyed, after the others, with the archive icon where they have their dot. */
 .stab.is-archived:not(:hover) { color: var(--ink-3); }
 .stab.is-archived .av { filter: grayscale(1); opacity: 0.6; }
 .stab-off { flex: none; display: inline-flex; color: var(--ink-3); }
@@ -2215,6 +2215,13 @@ svg.rs-price .low { fill: var(--green); }
 .side-sec .steps li:not(.has-thumb)::before { top: 9px; }
 .side-sec .sp-dir, .side-sec .chg-n { display: none; }
 .side-sec .files-row { margin-top: 0; }
+/* Results: a pull request's repo and number wrap instead of ending in …, and the form to link one has a line for its box. */
+.side-sec .prl-top { align-items: flex-start; }
+.side-sec .prl-top .how { white-space: normal; overflow-wrap: anywhere; }
+.side-sec .prl-link { flex-wrap: wrap; }
+.side-sec .prl-link input { flex: 1 0 100%; }
+.side-sec > .prl, .side-sec > .updates, .side-sec > .att { margin-top: 10px; }
+.side-sec > .sec-h + :is(.prl, .updates, .att) { margin-top: 0; }
 .steps .more button { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; }
 .steps .more button:hover { color: var(--ink); }
 .steps li > span { min-width: 0; overflow-wrap: anywhere; }

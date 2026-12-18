@@ -1,6 +1,7 @@
 // What a thread came to: its plan (how far along, at a glance), and its results: what it said it did (ab_update), its
 // pull requests, each with where it stands on GitHub, what agentbook said changed, what it attached (ab_attach), and
-// what its loops do next. On its page, under its title; its pull requests on its card in the feed too.
+// what its loops do next. On its page, its plan under its title and its results a card in the side column; on its card in
+// the feed too.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
@@ -32,6 +33,7 @@ import { prWhy, usePrWip, wipHref } from "../worktrees/wips.ts";
 import { LinkCards, peekOf } from "./Bubble.tsx";
 import { ChangeLine } from "./Changes.tsx";
 import { SubFrom } from "./SubFrom.tsx";
+import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
 import { PR_ASK } from "../worktrees/wips.ts";
 
@@ -455,7 +457,7 @@ export function PrLinkForm({ s }: { s: Thread }) {
         toast("Linked. Where it stands comes from GitHub in a moment.");
       }}
     >
-      <input ref={input} type="url" name="url" required placeholder="Paste a pull request's link, like https://github.com/owner/repo/pull/12" aria-label="A pull request's link" />
+      <input ref={input} type="url" name="url" required placeholder="Paste a pull request URL" aria-label="Pull request URL" />
       <button className="btn btn--sm btn--dark" type="submit">
         Link
       </button>
@@ -636,28 +638,32 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
   return null;
 }
 
-// Its results on its page: a section with its pull requests (and the form to link one), what it said it did and
-// agentbook's changed-files lines, the last 40, and what it attached. Folded, its pull requests still show, as on
-// its card.
+// Its results, a card in its page's side column: its pull requests (and the form to link one), what it said it did and
+// agentbook's changed-files lines, the latest few unless you ask for more (the last 40), and what it attached.
+const LINES = 6;
+const LINES_MOST = 40;
 export function ResultsSection({ s }: { s: Thread }) {
-  const open = useSecOpen("results");
+  const every = useThreadUi((u) => u.resultsAll);
   const linking = usePrLinkOpen(s.id);
   const prs = prsOf(s);
   const attachments = Object.values(s.attachments || {});
   const loops = (s.loops || []).some((l) => (l as { live?: boolean }).live);
   if (!s.updates?.length && !prs.length && !attachments.length && !linking && !loops) return null;
-  const n = Math.min(s.updates?.length || 0, 40) + prs.length + attachments.length;
+  const lines = Math.min(s.updates?.length || 0, LINES_MOST);
+  const n = lines + prs.length + attachments.length;
   return (
-    <>
-      <Sec k="results" label="Results" count={<span className="muted">{n || ""}</span>}>
-        <PrCards thread={s} />
-        <PrLinkForm s={s} />
-        <Updates thread={s} max={40} feed={false} />
-        {attachments.map((a) => (
-          <Attachment key={a.key} a={a} s={s} />
-        ))}
-      </Sec>
-      {!open && <PrCards thread={s} feed />}
-    </>
+    <Sec k="results" label="Results" count={<span className="muted">{n || ""}</span>}>
+      <PrCards thread={s} />
+      <PrLinkForm s={s} />
+      {!every && lines > LINES && (
+        <button className="chg-more" type="button" data-results-all onClick={() => setThreadUi({ resultsAll: true })}>
+          Show {lines - LINES} earlier
+        </button>
+      )}
+      <Updates thread={s} max={every ? LINES_MOST : LINES} feed={false} />
+      {attachments.map((a) => (
+        <Attachment key={a.key} a={a} s={s} />
+      ))}
+    </Sec>
   );
 }

@@ -1,6 +1,6 @@
-// A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, results, images,
-// what it changed and its to-dos; its actions; its conversation, what it's doing now, what waits to go in, and the box
-// to write to it, or one of its subthreads in place of all that, by the tabs under its title (SubTabs.tsx). Beside it, About this thread, then where its time went, its steps, its files and its tasks, cards
+// A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, images, what it
+// changed and its to-dos; its actions; its conversation, what it's doing now, what waits to go in, and the box
+// to write to it, or one of its subthreads in place of all that, by the tabs under its title (SubTabs.tsx). Beside it, About this thread, then its results, where its time went, its steps, its files and its tasks, cards
 // there so they don't push its conversation down, and the rest of its side column. A thread of yours has a page of
 // its own kind (TalkPage).
 // ?changes=<turn> opens its Changes on that turn (&at=, &file=: Changes.tsx); ?ask=<id> scrolls to that question, in its
@@ -209,6 +209,9 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
   const side = "card rail-card side-sec";
   const details = (
     <>
+      <Keyed k="results" className={side}>
+        <ResultsSection s={t} />
+      </Keyed>
       <Keyed k="time" className={side}>
         <TimeSection s={s} steps={allSteps} />
       </Keyed>
@@ -283,9 +286,6 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               </Keyed>
               {/* Its bar shows folded too: how far along, at a glance. */}
               <Keyed k="plan">{plan?.length ? <PlanSection s={t} plan={plan} /> : null}</Keyed>
-              <Keyed k="results">
-                <ResultsSection s={t} />
-              </Keyed>
               <Keyed k="images">
                 <ImagesSection s={s} all={shownSteps} />
               </Keyed>

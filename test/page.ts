@@ -798,7 +798,7 @@ check(head && head.meta >= head.who - 1 && head.paired, `a thread's chips on a p
 
 /* ---------- what a turn attached, on its reply ---------- */
 // A reply that says "attached to the thread" has a chip for each thing its turn attached (ab_attach), and the chip
-// opens it under the reply. Before, it was only at the end of the thread's Results, which start folded.
+// opens it under the reply. Before, it was only at the end of the thread's Results.
 await desktop.load(`${BASE}/#/threads/plover-0000-4000-8000-demo-plover`);
 await sleep(500);
 const attChips = await desktop.js<string[]>(`[...document.querySelectorAll('.cmt-bub .rc-thing[data-att]')].map((b) => b.dataset.att).sort()`);
@@ -810,6 +810,16 @@ const attAfter = await desktop.js<boolean>(`document.querySelector('.cmt-bub > .
 await desktop.click('.cmt-bub .rc-thing[data-att="requests"]');
 await sleep(250);
 check(attChips.join() === "p95-vs-traffic,requests" && attBefore === 0 && attAfter && (await attOpen()) === 0, `a reply has a chip for each thing its turn attached, which opens it under the reply and closes it again (chips: ${attChips.join(", ") || "none"}; open before: ${attBefore}; opened: ${attAfter})`);
+// Its Results are a card in the side column, open, with its latest six lines until you ask for the rest.
+for (let i = 1; i <= 8; i++) await fetch(`${BASE}/api/procs/demo-plover/updates`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: `Checked service ${i}` }) });
+const resLines = () => desktop.js<number>(`document.querySelectorAll('.sess-side .updates > li').length`);
+for (let i = 0; i < 50 && !(await desktop.js(`!!document.querySelector('.sess-side [data-results-all]')`)); i++) await sleep(200);
+const resAt = await desktop.js<string>(`[...document.querySelectorAll('[data-sec="results"]')].map((b) => (b.closest('.sess-side') ? 'side' : 'main') + ':' + b.getAttribute('aria-expanded')).join()`);
+const resCut = await resLines();
+const resMore = await desktop.js<string>(`document.querySelector('.sess-side [data-results-all]')?.textContent || ''`);
+await desktop.click(".sess-side [data-results-all]");
+await sleep(250);
+check(resAt === "side:true" && resCut === 6 && resMore === "Show 2 earlier" && (await resLines()) === 8, `a thread's Results are a card in its side column, with its latest six lines, then all of them (${resAt}; ${resCut}; ${resMore}; ${await resLines()})`);
 
 // Questions from a turn show in the conversation, not as dead-link ID chips inside the reply bubble.
 await desktop.load(`${BASE}/#/threads/sandpiper-0000-4000-8000-demo-sandpiper`);
