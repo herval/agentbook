@@ -212,7 +212,7 @@ try {
   const at = (ms) => iso(T0 + ms);
   const line = (ms, e) => JSON.stringify({ timestamp: at(ms), ...e }) + "\n";
   const use = (ms, id, name, input) => line(ms, { type: "assistant", message: { model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input }] } });
-  const back = (ms, id, r, text = "ok") => line(ms, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: text }] }, toolUseResult: r });
+  const back = (ms, id, r, text = "ok", version = "2.1.352") => line(ms, { type: "user", version, message: { content: [{ type: "tool_result", tool_use_id: id, content: text }] }, toolUseResult: r });
   // Claude Code notes each fire, then sends the prompt. A self-paced loop's wakeup says it's one.
   const fire = (ms, task, prompt, cron, wakeup = false) => line(ms, { type: "system", subtype: "scheduled_task_fire", content: wakeup ? "Claude resuming /loop wakeup (Oct 9 7:08pm)" : "Running scheduled task (Oct 9 7:43pm)", cron, cronKind: wakeup ? "loop" : null, prompt, taskId: task, taskKind: wakeup ? "loop" : null }) + line(ms + 10, { type: "user", isMeta: true, turnOrigin: "scheduled", scheduledTaskId: task, scheduledFireId: `f-${ms}`, promptSource: "system", message: { role: "user", content: prompt } });
   fs.writeFileSync(
@@ -223,7 +223,7 @@ try {
       use(-58000, "c2", "CronCreate", { cron: "9 19 9 10 *", prompt: "remind me to push", recurring: false }) +
       back(-57900, "c2", { id: "cc33dd44", humanSchedule: "9 19 9 10 *", recurring: false, durable: false }) +
       use(-57000, "c3", "CronCreate", { cron: "0 * * * *", prompt: "tidy the branch", recurring: true }) +
-      back(-56900, "c3", { id: "ee55ff66", humanSchedule: "0 * * * *", recurring: true, durable: false }) +
+      back(-56900, "c3", { id: "ee55ff66", humanSchedule: "0 * * * *", recurring: true, durable: false }, "ok", "2.1.329") +
       fire(-30000, "aa11bb22", "check the deploy", "*/5 * * * *") +
       line(-29000, { type: "assistant", message: { model: "claude-opus-5-5", content: [{ type: "text", text: "The deploy is green." }] } }) +
       fire(-20000, "cc33dd44", "remind me to push", "9 19 9 10 *") +
@@ -241,6 +241,7 @@ try {
   });
   const byLoop = (id) => looped?.loops?.find((l) => l.loop === id);
   check(byLoop("aa11bb22")?.live && byLoop("aa11bb22").name === "check the deploy" && byLoop("aa11bb22").runs === 1 && byLoop("aa11bb22").next && byLoop("aa11bb22").expires && byLoop("aa11bb22").acts.join() === "run,stop", "a /loop on a cron is live on its post: its prompt, how often it ran, when next, when it expires");
+  check(byLoop("aa11bb22")?.expires === iso(T0 - 58900 + 30 * 86400e3) && byLoop("ee55ff66")?.expires === iso(T0 - 56900 + 7 * 86400e3), "a recurring loop lasts 30 days, and 7 when a Claude Code before 2.1.330 made it");
   check(byLoop("cc33dd44") && !byLoop("cc33dd44").live && byLoop("ee55ff66")?.ended && !byLoop("ee55ff66").live, "a one-shot that fired is spent, and one CronDelete stopped has ended");
   check(byLoop("paced")?.live && byLoop("paced").name === "watch CI" && byLoop("paced").schedule.kind === "paced" && byLoop("paced").schedule.reason === "CI is still running" && byLoop("paced").next === iso(T0 + 590e3), "a self-paced /loop says when Claude will look again, and why");
   check(byLoop("paced")?.repeats === true && byLoop("aa11bb22")?.repeats === true && byLoop("cc33dd44")?.repeats === false, "a /loop and a recurring cron repeat; a one-shot doesn't");

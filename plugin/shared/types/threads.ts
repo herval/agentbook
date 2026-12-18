@@ -336,6 +336,8 @@ export interface Loop {
   cron?: string;
   prompt: string;
   recurring?: boolean;
+  // How many days a recurring one lasts, when not Claude Code's 30.
+  days?: number;
   reason?: string;
   at: Iso;
   next: Iso | null;
