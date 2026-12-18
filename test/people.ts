@@ -761,7 +761,11 @@ try {
   check(await copyRole(bob, rp, "comment"), "his copy of it carries that");
   // A connector on it: his copy has each panel's numbers for the range it opens on, and when they came.
   const PANELS = [LATENCY, { id: "by_service", type: "chart", title: "By service", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{env:$env} by {service}" }, shape: { series: "labels.service" } }, { id: "drawn", type: "html", title: "Drawn", query: { source: "datadog", lang: "spans", text: "env:$env", compute: "count", by: "service", limit: 3 }, shape: { html: "<ol id=o></ol>", js: "agentbook.on(() => document.getElementById('o').replaceChildren(...(agentbook.data?.rows || []).map((r) => Object.assign(document.createElement('li'), { textContent: Object.values(r).join(': ') }))))" } }, { id: "number", type: "metric", data: { value: 52, series: [48, 52] } }];
-  const connected = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: PANELS });
+  const datasetOnly = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, datasets: { latency: { query: LATENCY.query } } });
+  check(datasetOnly.changed && !datasetOnly.notes?.some((n: string) => n.includes("@bob")), "a named dataset alone shares no numbers");
+  const events = { id: "events", type: "chart", query: { source: "datadog", lang: "metrics", text: "avg:release.duration{*}" }, markers: { source: "datadog", lang: "events", text: "env:$env" } };
+  const connected = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [...PANELS, events] });
+  check(connected.notes?.some((n: string) => n.includes("@bob")), "the first visible panel names outside viewers even when the grid already has a dataset");
   const bobsCopy = async (q = "") => (await get(bob, `/api/people/alice/things/${rp}${q}`)).thing?.body;
   const w = (b: Json, id: string) => b?.widgets?.find((x: Json) => x.id === id);
   const copied = await until(async () => {
@@ -776,8 +780,10 @@ try {
   check(/<ol id=o>/.test(frame) && !secret(frame), "a panel with code of its own opens in a frame of his agentbook's");
   // He opens it: alice's agentbook asks again, for that range alone.
   await sleep(600);
+  const local = await post(alice, `/api/pages/${rp}/panels`, { vars: { env: "staging" }, panels: ["events"] });
   const before = dd.calls.length;
   const newer = await bobsCopy("?fresh=1&range=90d&env=staging");
+  check(local.panels?.[0]?.data?.markers?.[0]?.label === "Deployed to staging" && w(newer, "events")?.data?.markers?.[0]?.label === "Deployed to prod", "a staging event on the owner's chart never replaces a production event on the shared default view");
   check(Date.parse(w(newer, "latency")?.at) > Date.parse(w(copied, "latency").at) && dd.calls.length > before && !JSON.stringify(dd.calls.slice(before)).includes("staging") && newer.view.range === "7d", `opening it brings newer numbers, and he picks nothing (${w(copied, "latency").at} -> ${w(newer, "latency")?.at})`);
   // Naming it to the agent puts it on, as naming one of his own does.
   await post(bob, `/api/sessions/${encodeURIComponent((await stateOf((p) => get(bob, p))).sessions.find((s: Json) => s.session_id === "bob-2" || s.id === "bob-2")?.id)}/messages`, { text: `have a look at @alice/${rp}` });

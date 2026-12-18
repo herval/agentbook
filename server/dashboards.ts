@@ -187,9 +187,14 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
     const key = JSON.stringify([c?.id || q.source, q, vars, view.interval, range.from, range.to]);
     return { c, ask, vars, key, keep: Math.min(keepFor({ past: range.to < view.now - 60e3 }, view.interval), KEEP_MAX) };
   }
-  // A panel's view, as its kept answer is found by: the range by its name ("24h") when it ends now, so a moving
-  // window keeps one row, else its times; the variables its query uses; Compare, for a chart.
-  const viewKey = (w: Panel, view: View, main: Prepared) => hash([main.c?.id || w.query.source, view.rel || [view.from, view.to], main.vars, w.type === "chart" && view.compare]);
+  // A moving window keeps one row by range name. A chart's events can depend on a different source or
+  // different variables than its lines. Include both here, for requested views and the shared default alike.
+  function preparePanel(uid: string, w: Panel, view: View) {
+    const main = prepare(uid, w.query, view);
+    const marks = w.type === "chart" && w.markers ? prepare(uid, w.markers, view) : null;
+    const key = hash([main.c?.id || w.query.source, view.rel || [view.from, view.to], main.vars, w.type === "chart" && view.compare, ...(marks ? [marks.c?.id || marks.ask.source, marks.vars] : [])]);
+    return { main, marks, key };
+  }
 
   function remember(key: string, got: Got) {
     const had = cache.get(key);
@@ -258,8 +263,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
   // The dashboard's own view for a panel: its range and its variables' defaults.
   function ownKey(p: Dash, w: Panel, uid: string) {
     try {
-      const v = viewOf(p, {});
-      return viewKey(w, v, prepare(uid, w.query, v));
+      return preparePanel(uid, w, viewOf(p, {})).key;
     } catch {
       return null;
     }
@@ -270,17 +274,17 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
   async function runPanel(p: Dash, w: Panel, view: View, { onKept = null, pendingWrites }: { onKept?: ((a: PanelAnswer) => void) | null; pendingWrites?: (() => void)[] } = {}): Promise<PanelAnswer> {
     const uid = ownerOf(p);
     const out: PanelAnswer = { id: w.id, type: w.type };
-    let main: Prepared;
+    let prepared: ReturnType<typeof preparePanel>;
     try {
-      main = prepare(uid, w.query, view);
+      prepared = preparePanel(uid, w, view);
     } catch (e) {
       return { ...out, error: e.message };
     }
+    const { main, marks, key: vk } = prepared;
     out.source = main.c || { id: w.query.source, kind: w.query.source, name: w.query.source };
     if (!main.c) out.connect = w.query.source;
     out.link = main.c ? connectors.link(uid, w.query.source, main.ask) : null;
     const def = defOf(w);
-    const vk = viewKey(w, view, main);
     const kept = keptOf(p.id, w.id, vk, def);
     if (kept && !pendingWrites) touch(p.id, w.id, vk);
     const keptOut: PanelAnswer | null = kept && { ...out, at: kept.at, ms: kept.ms, data: kept.data, notes: kept.notes || [] };
@@ -290,7 +294,6 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
     // A chart with Compare on, and a number that says its change, ask for the period before too; a chart's
     // markers are a query of their own. They don't hold the panel up if they fail.
     const before = (w.type === "chart" && view.compare) || (w.type === "metric" && w.shape?.compare === "previous") ? prepare(uid, w.query, view, previous(view)) : null;
-    const marks = w.type === "chart" && w.markers ? prepare(uid, w.markers, view) : null;
     try {
       const [got, was, mk]: [Got, Got | null, Marks | null] = await Promise.all([asked(uid, main), before ? asked(uid, before).catch((): null => null) : null, marks ? asked(uid, marks).catch((e): Marks => ({ failed: e.message })) : null]);
       const notes = [...got.notes];

@@ -2,7 +2,7 @@ import path from "node:path";
 import { agentPublic, pageFor, postPublic, seenAt } from "../policy.ts";
 import { isLevel } from "../../plugin/shared/visibility.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
-import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageId, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
+import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageId, pagePublic, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
 import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
 import { setStates, statesWrong } from "./live-state.ts";
@@ -555,15 +555,19 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   if (conflict) return { error: conflict, status: 400 };
   const off = statesWrong(b.states, { page: { ...p, widgets: draft.widgets } as Page });
   if (off) return { error: off, status: 400 };
-  // Numbers that weren't going anywhere start to: its agent hears who to, and tells its person.
-  const outside = p && !usesConnector(p) && usesConnector(draft) ? connection.people.spacePeople({ space: `page:${p.id}` }).map((x) => accounts.byId(x.user_id)?.username).filter(Boolean) : [];
-  if (outside.length) notes.push(`${outside.map((u) => `@${u}`).join(", ")} on another agentbook ${outside.length === 1 ? "is" : "are"} on this dashboard or invited, and will see each panel's latest numbers for the range it opens on, never its query.`);
   const before = p?.version;
   const pendingWrites: (() => void)[] = [];
   const ran = tried.length ? await dashboards.run(draft, {}, { ids: tried.map((w) => w.id), pendingWrites }) : { panels: [], view: null };
   const lines = tried.map((w) => testLine(w, ran.panels.find((a) => a.id === w.id) || { error: "It didn't run." }));
   const failed = ran.panels.filter((a) => a.error && !a.stale);
   const tests = { view: ran.view, lines };
+  // The first visible panel starts sharing numbers, even when a dataset already existed. Check the audience
+  // after the trial because changing visibility or inviting someone doesn't change the dashboard version.
+  if (p && !p.widgets.some(isPanel) && draft.widgets.some(isPanel)) {
+    if (pagePublic(p)) notes.push("The dashboard is public. The owner's contacts will see the latest numbers for the default range and filters.");
+    const outside = connection.people.spacePeople({ space: `page:${p.id}` }).map((x) => accounts.byId(x.user_id)?.username).filter(Boolean);
+    if (outside.length) notes.push(`${outside.map((u) => `@${u}`).join(", ")} on another agentbook ${outside.length === 1 ? "is" : "are"} on this dashboard or invited, and will see the latest numbers for the default range and filters.`);
+  }
   if (b.test) return { test: true, tests, notes };
   if (failed.length && !b.keep_failing) return { error: `Nothing was saved: ${failed.length === 1 ? "a panel" : `${failed.length} panels`} failed its test run, ${ran.view ? `for ${ran.view.range || "its range"} with ${JSON.stringify(ran.view.vars)}` : ""}:\n${lines.join("\n")}\nFix the query (ab_source discover and query help), or send keep_failing: true to save it as it is.`, status: 400 };
   // Another write or a permission change may have landed while the connector was running.

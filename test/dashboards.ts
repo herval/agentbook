@@ -424,6 +424,23 @@ try {
   const latest = await oscar.get("/api/pages/old-grid");
   check(started() && newer.changed && stale.status === 409 && latest.version === newer.version && latest.widgets[1].data.text === "Latest report" && !latest.widgets.some((w) => w.id === "slow"), "a slow query cannot overwrite a newer edit to a saved note", JSON.stringify(stale));
 
+  // Only the events query uses the environment. Visibility changes while the first panel is on trial.
+  const releases = await claude.post("/dashboards", { title: "Releases", vars: VARS, panels: [] });
+  const deploys = { id: "deploys", type: "chart", query: { source: "datadog", lang: "metrics", text: "avg:release.duration{*}" }, markers: { source: "datadog", lang: "events", text: "env:$env" } };
+  dd.set({ delay: 600 });
+  const publishing = claude.post("/dashboards", { dashboard: releases.id, panels: [deploys] });
+  const onTrial = () => dd.calls.some((c) => JSON.stringify(c.body)?.includes("release.duration"));
+  for (let i = 0; i < 100 && !onTrial(); i++) await sleep(25);
+  await oscar.post(`/api/pages/${releases.id}/visibility`, { visibility: "public" });
+  const published = await publishing;
+  dd.set({ delay: 0 });
+  check(onTrial() && published.changed && published.notes.some((n) => /contacts/i.test(n)), "the first panel warns about public access even when visibility changed during the trial", JSON.stringify(published));
+  const releasesAt = async (env: string) => (await oscar.post(`/api/pages/${releases.id}/panels`, { vars: { env } })).panels[0].data.markers?.[0]?.label;
+  const staging = await releasesAt("staging");
+  const prod = await releasesAt("prod");
+  const views = keptRows().filter((r) => r.page === releases.id && r.panel === "deploys");
+  check(staging === "Deployed to staging" && prod === "Deployed to prod" && views.length === 2 && views.filter((r) => r.own).length === 1, "a global chart keeps separate answers when only markers depend on the environment", JSON.stringify({ staging, prod, views: views.length }));
+
   // Someone else sees it once it's public, and their looking uses its owner's connector, not theirs.
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
   check((await alice.post("/api/pages/checkout-health/panels", {})).status === 404, "a private dashboard isn't someone else's to ask");
