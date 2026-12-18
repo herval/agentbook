@@ -59,6 +59,8 @@ function Rows({ list, children }: { list: ReactNode[]; children?: ReactNode }) {
     </>
   );
 }
+// What they see since less than a week ago.
+const New = ({ of }: { of: { new?: boolean } }) => (of.new ? <span className="chip chip--done">New</span> : null);
 function ThreadLine({ t, act }: { t: SeenThread; act?: ReactNode }) {
   const says = [t.label, t.files ? plural(t.files, "changed file") : null].filter(Boolean).join(" · ");
   return (
@@ -69,6 +71,7 @@ function ThreadLine({ t, act }: { t: SeenThread; act?: ReactNode }) {
           <b>{t.title || "A thread"}</b>
           {says ? <small>{says}</small> : null}
         </span>
+        <New of={t} />
         <time>{ago(t.updated)}</time>
       </a>
       {act}
@@ -111,6 +114,7 @@ function OnOf({ who, x, reload }: { who: Person; x: Sees["on"][number]; reload: 
           <a href={placeOf(x)}>{x.name}</a>
           {x.threads.length ? <small>{[x.whose ? `@${x.whose}'s ${x.kind}` : "", plural(x.threads.length, "thread")].filter(Boolean).join(" · ")}</small> : null}
         </h3>
+        <New of={x} />
         {x.archived ? <span className="chip">Archived</span> : null}
         {x.on ? <Their who={who} role={role} of={it} done={reload} /> : null}
       </div>
@@ -122,6 +126,7 @@ function OnOf({ who, x, reload }: { who: Person; x: Sees["on"][number]; reload: 
               <span>
                 <b>{d.title || "A doc"}</b>
               </span>
+              <New of={d} />
             </a>
           </li>
         ))}
@@ -150,6 +155,7 @@ function PublicOf({ list, reload }: { list: Sees["public"]; reload: () => unknow
               <span>
                 <b>{x.title || "Untitled"}</b>
               </span>
+              <New of={x} />
               <time>{ago(x.updated)}</time>
             </a>
             <VisCorner kind={x.talk ? "talk" : x.kind} id={x.id} level="public" has={x.kind === "thread" && !x.talk ? x.as : ""} onSet={() => void reload()} />

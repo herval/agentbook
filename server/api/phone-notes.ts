@@ -70,7 +70,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set()): { wants: Want
     if (x.kind === "archived" || (gone[key] && gone[key] >= x.at)) continue;
     if (x.needs) asks++;
     if (x.seen) continue;
-    wants.push({ kind: "news", key: `news:${key}:${x.at}`, title: cut(x.title, 120), body: cut(x.text || SAYS[x.kind]?.(nameOf(x.by)) || "", 400), ...(x.kind === "news" ? { thread: x.id, hash: threadHash(x.id), reply: x.news === "turn" } : { hash: HASH[x.kind]?.(x.id) || "/" }), at: x.at });
+    wants.push({ kind: "news", key: `news:${key}:${x.at}`, title: cut(x.title, 120), body: cut(x.text || SAYS[x.kind]?.(nameOf(x.by)) || "", 400), ...(x.kind === "news" ? { thread: x.id, hash: threadHash(x.id), reply: x.news === "turn" } : { hash: x.kind === "sees" ? String(x.link || "/").replace(/^#/, "") : HASH[x.kind]?.(x.id) || "/" }), at: x.at });
   }
   return { wants, badge: needy.size + asks };
 }

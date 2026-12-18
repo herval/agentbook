@@ -1,6 +1,6 @@
 // What someone else asks you, names you in, says on your thread or put you in, on Needs you (bell.ts's `invites`): an
 // ask to be your contact, an invitation into a group, task, page or note of theirs on another agentbook, a thread of
-// theirs that names you (@you), a message held for you on an archived thread of yours (one that isn't archived is on
+// theirs that names you (@you), something of yours a contact sees since ("Now visible to @alice through Beta test"), a message held for you on an archived thread of yours (one that isn't archived is on
 // Needs you as its thread, with their card), or a group, task, page or thread of theirs here they put you in. Each says who and what, opens
 // where it is, and goes once you answer it (Accept or Decline, for an ask), open it, or dismiss it. Dismissing an ask
 // leaves it waiting where it was asked (their profile, your Contacts), off Needs you.
@@ -21,6 +21,7 @@ export const isAsk = (x: BellLine) => x.kind === "contact-ask" || (x.kind === "s
 
 // Who did what, under its title: "@alice invited you to their group".
 export function inviteWhat(x: BellLine): string {
+  if (x.kind === "sees") return x.text || "";
   const by = x.by ? `@${x.by}` : "Someone";
   const as = x.role ? ` as ${ROLE_WORDS[x.role]}` : "";
   if (x.kind === "space") return `${by} invited you to their ${SPACE_WORDS[(x.space || "").split(":")[0]] || "space"}${as}`;

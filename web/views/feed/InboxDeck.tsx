@@ -5,10 +5,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
 import { feedMore } from "../../lib/feed.ts";
-import { ago, hueVars } from "../../lib/format.ts";
+import { ago, agoText, hueVars } from "../../lib/format.ts";
 import { setPref } from "../../lib/hooks.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
-import { threadHref } from "../../lib/route.ts";
+import { noteHref, threadHref } from "../../lib/route.ts";
 import { saidShort } from "../../lib/said.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -175,6 +175,29 @@ export function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; q
   );
 }
 
+// The threads and docs of yours a contact sees since, each opening where it is.
+function NewToThem({ x }: { x: BellLine }) {
+  const items = x.items || [];
+  if (!items.length) return null;
+  return (
+    <ul className="act-list">
+      {items.map((i) => (
+        <li key={`${i.kind}:${i.id}`}>
+          <a className="act-row" href={i.kind === "note" ? noteHref(i.id) : threadHref(i.id)}>
+            <span className="pg-ico">
+              <Icon name={i.kind === "note" ? "note" : "comment"} />
+            </span>
+            <span>
+              <b>{i.title}</b>
+            </span>
+          </a>
+        </li>
+      ))}
+      {(x.count || 0) > items.length ? <li className="muted">and {(x.count || 0) - items.length} more</li> : null}
+    </ul>
+  );
+}
+
 // Someone asking you something, naming you, or putting you in something of theirs: who, what, the note an ask came
 // with; Accept and Decline (an ask) or Open, and Dismiss.
 function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
@@ -183,7 +206,13 @@ function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
     <>
       <div className="inbox-card-head" data-invite={x.kind}>
         <div className="inbox-who">
-          <PersonAvatar who={x.by} />
+          {x.by || x.kind !== "sees" ? (
+            <PersonAvatar who={x.by} />
+          ) : (
+            <span className="inbox-rt-ico">
+              <Icon name="eye" />
+            </span>
+          )}
           <div className="inbox-who-txt">
             <div className="inbox-who-l1">
               <a className="inbox-head-title" href={inviteHref(x)}>
@@ -191,16 +220,20 @@ function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
               </a>
             </div>
             <div className="inbox-who-l2">
-              {inviteWhat(x)} · {ago(x.at)} ago
+              {inviteWhat(x)} · {agoText(x.at)}
             </div>
           </div>
         </div>
       </div>
       <div className="inbox-card-scroll">
-        <div className="inbox-asking-note">
-          <span className="chip chip--sun">Needs you</span>
-          <p>{x.kind === "contact-ask" ? "Accept, and you each see what the other made public." : isAsk(x) ? "Accept to join it; until then, nothing in it reaches you." : x.kind === "mention" ? "They named you in a thread you can see." : x.kind === "comment" ? "The agent doesn't see it until you send it on. Reply or send it on in their card on the thread." : "You're in it now."}</p>
-        </div>
+        {x.kind === "sees" ? (
+          <NewToThem x={x} />
+        ) : (
+          <div className="inbox-asking-note">
+            <span className="chip chip--sun">Needs you</span>
+            <p>{x.kind === "contact-ask" ? "Accept, and you each see what the other made public." : isAsk(x) ? `You see nothing in "${x.title}" until you accept.` : x.kind === "mention" ? "They named you in a thread you can see." : x.kind === "comment" ? "The agent hasn't seen the message. Reply or send the message on from the thread." : "You're in now."}</p>
+          </div>
+        )}
         {note ? <p className="inbox-invite-note">“{note}”</p> : null}
       </div>
       {!back && (

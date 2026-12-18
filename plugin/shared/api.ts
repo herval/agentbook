@@ -821,12 +821,12 @@ export interface Sees {
   counts: SeesCounts;
   // What they're on, with the threads of yours that shows them (`whose`: theirs or someone else's, with yours put in it). `role`: what they may do with it; `on`: they
   // come off it here (false: they're on it through the doc it's in, or it's a machine). `docs`: the docs inside a doc.
-  on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; threads: SeenThread[]; docs?: { id: string; title: string; emoji?: string | null }[] })[];
+  on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; new?: boolean; threads: SeenThread[]; docs?: { id: string; title: string; emoji?: string | null; new?: boolean }[] })[];
   // The threads they're on themselves.
   threads: SeenThread[];
   // What every contact sees. `as`: what a thread follows while it has no setting of its own, its agent's; `talk`: one of
   // your own rather than an agent's.
-  public: { kind: "agent" | "thread" | "page" | "group" | "task"; id: string; title: string; emoji?: string | null; page_kind?: string | null; updated?: string | null; as?: Visibility; talk?: boolean }[];
+  public: { kind: "agent" | "thread" | "page" | "group" | "task"; id: string; title: string; emoji?: string | null; page_kind?: string | null; updated?: string | null; as?: Visibility; talk?: boolean; new?: boolean }[];
 }
 // A thread of yours someone sees, and how many changed files of it they read, with their diffs.
 export interface SeenThread {
@@ -839,6 +839,8 @@ export interface SeenThread {
   files: number;
   // What they may do on it, when they're on it themselves.
   role?: Role | null;
+  // They see it since less than a week ago (everything on the list can be: `on`, `docs`, `public`).
+  new?: boolean;
 }
 export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "tasks" | "agents", number>>;
 

@@ -238,9 +238,10 @@ function withoutKeptOff<V extends { sessions: { id: string }[]; questions?: { po
 // Some are on Needs you too (`needs`), until the person answers, opens or dismisses them: someone asks them something
 // (to be their contact, into a group, task, page or note elsewhere), names them in a thread, comments on a thread of
 // theirs (until they answer it or pass it on), or put them in something of theirs here. An ask stays there however
-// old, while it waits for their answer.
+// old, while it waits for their answer. So does something of theirs a contact sees since (api/sees.ts), until they open or
+// dismiss it.
 const ADDED_DAYS = 7;
-const NEEDS_KINDS = new Set(["contact-ask", "space", "mention", "comment", "task", "group", "page", "thread"]);
+const NEEDS_KINDS = new Set(["contact-ask", "space", "mention", "comment", "task", "group", "page", "thread", "sees"]);
 export function addedFor(req: Viewer): BellLine[] {
   const u = req?.user;
   if (!u) return [];

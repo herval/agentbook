@@ -7581,6 +7581,8 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .inbox-head-title { font-size: 0.90625rem; font-weight: 680; color: var(--ink); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inbox-head-title:hover { text-decoration: underline; }
 .inbox-who-l2 { font-size: 0.71875rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Who it's from or who sees it, and through what: the card's whole point, so it wraps. */
+.inbox-card-head[data-invite] .inbox-who-l2 { white-space: normal; overflow-wrap: anywhere; }
 .inbox-rt-ico { width: 30px; height: 30px; border-radius: 10px; background: var(--sun); color: var(--on-sun); display: inline-grid; place-items: center; flex: none; }
 
 .inbox-card-scroll { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; padding: 14px 16px 16px; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; }

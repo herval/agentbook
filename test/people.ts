@@ -793,6 +793,101 @@ try {
   await sleep(1000);
   check((await get(carol, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `group:${gid}` && x.state === "in") && (await members()).includes("carol"), "and carol is still in alice's");
 
+  // ---------- what's new to a contact ----------
+  // Each thing of alice's that bob or carol sees since is a line on her Needs you (server/api/sees.ts), by what shows it.
+  type Line = Json & { kind: string };
+  const seesLines = async (): Promise<Line[]> => (await bell(alice)).filter((x) => x.kind === "sees");
+  const dismiss = (x: Line) => post(alice, "/api/bell/dismiss", { key: `new:sees::${x.id}:${x.by || ""}`, at: x.at });
+  const saysNew = (title: string, text: string) => until(async () => (await seesLines()).find((x) => x.title === title && x.text === text), 30e3);
+  const why = async () => JSON.stringify((await seesLines()).map((x) => [x.title, x.text, x.by, x.count]));
+  const before = await seesLines();
+  check(before.length > 0 && before.every((x) => x.needs === true && /^Now visible to /.test(x.text) && x.link), `all the above told her as it went: a line each, on her Needs you (${await why()})`);
+  check(!JSON.stringify(before).includes("TALK-private") && !(await get(bob, "/api/q/side")).text?.includes("Now visible"), "nothing she kept private among them");
+  for (const x of before) await dismiss(x);
+  check(await until(async () => !(await seesLines()).length), `dismissed, they're gone (${await why()})`);
+
+  // Her agent private, so its threads are hers alone until something shows them.
+  await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "private" });
+  const TITLES = ["Sitemap fixes", "Pricing notes", "Launch list", "Interview notes"];
+  for (const [i, title] of TITLES.entries()) turn(alice, `new-${i}`, `98010${i}`, title, "Done.");
+  const made = await until(async () => {
+    const all = ((await stateOf((p) => get(alice, p))).sessions || []) as Json[];
+    const ids = TITLES.map((title) => all.find((x) => x.title === title || x.ai_title === title || x.prompt === title)?.id as string | undefined);
+    return ids.every(Boolean) ? (ids as string[]) : null;
+  });
+  const [n1, n2, n3, n4] = made || [];
+  check(made && !(await seesLines()).length, `four threads of her agent's that nobody else sees: nothing told (${await why()})`);
+  const beta = (await post(alice, "/api/groups", { name: "Beta test", brief: "" })).id;
+  await post(alice, `/api/groups/${beta}/threads`, { post: n1 });
+  const put2 = await post(alice, `/api/groups/${beta}/threads`, { post: n2 });
+  check(put2.status === 200, `two of them in a group (${put2.status} ${put2.error || ""})`);
+  // His connection takes five asks a day from one person (wire.ts, LIMITS), counted while it runs, and alice's above were
+  // that many.
+  await stopIt(bob);
+  run(bob);
+  await healthy(bob);
+  const joins = async (w: Who) => {
+    await post(alice, `/api/groups/${beta}/members`, { user: w.name });
+    await until(async () => (await get(w, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `group:${beta}`), 30e3);
+    check(!(await seesLines()).length, `${w.name} asked into a group of hers: nothing until ${w.name} says yes (${await why()})`);
+    const yes = await post(w, `/api/people/alice/spaces/group/${beta}`, { yes: true });
+    check(yes.status === 200, `and ${w.name} does (${yes.status} ${yes.error || ""})`);
+  };
+  await joins(bob);
+  const group1 = await saysNew("Beta test and 2 threads", "Now visible to @bob");
+  check(group1?.by === "bob" && group1.link === "#/people/bob/sees" && group1.count === 2 && group1.items?.map((x: Json) => x.title).sort().join() === "Pricing notes,Sitemap fixes", `bob in a group of hers: one line, for the group and the two threads in it, to the list of what he sees (${await why()})`);
+  const bobSees = await get(alice, "/api/people/bob/sees");
+  const betaOn = bobSees.on?.find((x: Json) => x.id === beta);
+  check(betaOn?.new && betaOn.threads.length === 2 && betaOn.threads.every((x: Json) => x.new), "where they're marked as new");
+  await dismiss(group1!);
+  check(await until(async () => !(await seesLines()).length), "dismissed");
+  await post(alice, `/api/groups/${beta}/threads`, { post: n3 });
+  const group2 = await saysNew("Launch list", "Now visible to @bob through Beta test");
+  check(group2, `a thread put in the group later is a line of its own, saying through what: not the two from before (${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n4 });
+  const group3 = await saysNew("2 threads", "Now visible to @bob through Beta test");
+  check(group3 && (await seesLines()).length === 1 && group3.at > group2!.at, `and one more joins that line, later (${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n4, remove: true });
+  check(await saysNew("Launch list", "Now visible to @bob through Beta test"), `taken out again, it's off the line (${await why()})`);
+  // The same one by a second way isn't new to him.
+  await post(alice, `/api/threads/${n3}/people`, { user: "bob" });
+  await sleep(1500);
+  check((await seesLines()).length === 1, `put on that thread himself too: nothing new (${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n3, remove: true });
+  check(await saysNew("Launch list", "Now visible to @bob"), `out of the group, he still sees it, and the line says by what now (${await why()})`);
+  await post(alice, `/api/threads/${n3}/people`, { user: "bob", remove: true });
+  check(await until(async () => !(await seesLines()).length, 30e3), `off the thread: he doesn't see it, and the line goes (${await why()})`);
+  // carol too: a line for both.
+  await joins(carol);
+  const carolIn = await until(async () => (await seesLines()).find((x) => x.by === "carol"), 30e3);
+  check(carolIn?.title === "Beta test and 2 threads", `carol in it as well: a line for her alone (${await why()})`);
+  await dismiss(carolIn!);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n3 });
+  const both = await until(async () => (await seesLines()).find((x) => x.title === "Launch list" && !x.by), 30e3);
+  check(both && /^Now visible to (@bob and @carol|your contacts) through Beta test$/.test(both.text) && both.link === `#/groups/${beta}/members` && (await seesLines()).length === 1, `a thread two people see since is one line, to the group's members (${await why()} ${both?.link})`);
+  // Restarted, and from a version that didn't keep this: what they see already isn't news; what comes after is.
+  await stopIt(alice);
+  run(alice);
+  await healthy(alice);
+  await until(async () => (await connectionOf(alice)).state === "up", 30e3);
+  check((await seesLines()).length === 1, `after a restart the line is there, and no other (${await why()})`);
+  await stopIt(alice);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(alice.home, "storage.db"));
+  db.exec("delete from contact_sees");
+  db.close();
+  run(alice);
+  await healthy(alice);
+  await until(async () => (await connectionOf(alice)).state === "up", 30e3);
+  const kept = () => (sql(path.join(alice.home, "storage.db")).prepare("select count(*) n from contact_sees where user_id in (select user_id from remote_people where handle = 'bob')").get() as Json).n as number;
+  await post(alice, "/api/talks", { text: "Just hers" });
+  check((await until(() => kept() > 3, 30e3)) && !(await seesLines()).length, `from before this was kept: what bob sees is taken as it is, with nothing said (${kept()} ${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n4 });
+  check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes"), 30e3), `and what's new after that is told (${await why()})`);
+  // Out of the group: what it showed him goes, with her group.
+  await post(alice, `/api/groups/${beta}/members`, { user: "bob", remove: true });
+  check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes")?.by === "carol", 30e3), `bob out of it: the line is of carol alone (${await why()})`);
+
   // PEOPLE_PAUSE=<file>: the three pages stay up as they are here, with an ask of alice's to bob waiting, for a look,
   // until that file is gone.
   if (process.env.PEOPLE_PAUSE) {

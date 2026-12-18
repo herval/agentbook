@@ -7,6 +7,8 @@
 // comments on your thread (addedFor's NEEDS_KINDS; false from a source when it's been seen to, as a comment you
 // answered). `space`: the group, task, page or note an ask is into (group:<id>), to answer it there. `quote`: what
 // they wrote (a comment).
+//
+// One kind isn't something someone else did: something of yours that's new to a contact (api/sees.ts).
 import type { User } from "../accounts.ts";
 
 export interface BellExtra {
@@ -21,5 +23,9 @@ export interface BellExtra {
   needs?: boolean;
   space?: string;
   quote?: string;
+  // What's new to a contact, when it's more than one thing (api/sees.ts): the newest threads and docs, and how many
+  // there are.
+  items?: { kind: string; id: string; title: string }[];
+  count?: number;
 }
 export const bellSources: ((u: User, since: number, cleared: number) => BellExtra[])[] = [];

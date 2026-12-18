@@ -258,6 +258,49 @@ try {
   const told = String((await req("GET", "/api/procs/box-0/context")).text || "");
   check(told.includes('Who sees this thread: only Oscar; and @alice, through the page "SEO plan: bookkeeping.example", sees it too'), `its agent is told who, and through what (${told.match(/Who sees this thread:[^\n]*/)?.[0]})`);
 
+  console.log("\n-- what's new to a contact, on Needs you");
+  // How these rows come to be, as things go to someone's agentbook, is people.ts's.
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(HOME, "storage.db"));
+  db.exec("pragma busy_timeout = 5000");
+  const uid = (user: string) => (db.prepare("select id from users where username = ?").get(user) as Json).id as string;
+  const isNew = (user: string, kind: string, id: string, way: Json) => db.prepare("insert into contact_sees (user_id, kind, id, at, way, done) values (?, ?, ?, ?, ?, 0)").run(uid(user), kind, id, new Date().toISOString(), JSON.stringify(way));
+  const pageWay = { kind: "page", id: page, name: "SEO plan" };
+  for (const id of ["s1", "s2"]) isNew("alice", "thread", id, pageWay);
+  for (const user of ["alice", "maya"]) isNew(user, "thread", "s4", { kind: "group", id: group, name: "Beta test" });
+  await mine("/api/tasks", { text: "Something else" });
+  await tab.go("#/");
+  const CARD_NEEDS = "document.querySelector('.rail-card[aria-label=\"Needs you\"]')";
+  const ROWS = `[...(${CARD_NEEDS}?.querySelectorAll('[data-invite=sees]') || [])].map((r) => ({ text: r.innerText.replace(/\\s+/g, ' ').trim(), href: r.getAttribute('href') }))`;
+  const rows = (await until(async () => {
+    const x = (await tab.js(ROWS)) as Json[];
+    return x?.length === 2 ? x : null;
+  })) as Json[] | null;
+  const hers = rows?.find((x) => x.href === "#/people/alice/sees");
+  const theirs = rows?.find((x) => x.href === `#/groups/${group}/members`);
+  check(/^(A )?2 threads Now visible to @alice through SEO plan: bookkeeping.example/.test(hers?.text || ""), `two threads on a page alice is on: one line, to her list (${JSON.stringify(rows)})`);
+  check(/^Beta invites Now visible to your contacts through Beta test/.test(theirs?.text || ""), "one in a group two contacts see: one line, to the group's members");
+  await tab.shot("needs");
+  await tab.js(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open Inbox').click()`);
+  const DECK = "document.querySelector('.inbox-card--top:has([data-invite=sees])')";
+  check(await until(async () => await tab.js(`!!${DECK}`)), "each is a card in the Inbox");
+  await sleep(300);
+  await tab.shot("inbox");
+  const deck = String(await tab.js(text(DECK)));
+  check(/Now visible to/.test(deck) && /Open/.test(deck) && /Dismiss/.test(deck), `with what's new, Open and Dismiss (${deck.slice(0, 300)})`);
+  // Opened: off Needs you, and marked where they are.
+  await tab.js("localStorage.setItem('agentbook.feedView', 'cards')");
+  await tab.go("#/");
+  await until(async () => ((await tab.js(ROWS)) as Json[])?.length === 2);
+  await tab.js(`[...${CARD_NEEDS}.querySelectorAll('[data-invite=sees]')].find((r) => r.getAttribute('href') === '#/people/alice/sees').click()`);
+  const NEW = `[...${CARD(`page:${page}`)}.querySelectorAll('.sees-row')].filter((r) => [...r.querySelectorAll('.chip')].some((c) => c.textContent === 'New')).map((r) => r.querySelector('b').textContent).sort().join()`;
+  check((await until(async () => (await tab.js(NEW)) === "Fix the sitemap,Rank for bookkeeping")) === true, `opened, the list marks which are new (${await tab.js(NEW)})`);
+  await tab.shot("sees-new");
+  const left = async () => ((await req("GET", "/api/q/side", { cookie })).data?.added || []).filter((x: Json) => x.kind === "sees").map((x: Json) => x.title).join();
+  check(await until(async () => (await left()) === "Beta invites"), `and the line is off Needs you, the other still there (${await left()})`);
+  check((db.prepare("select count(*) n from contact_sees where done = 1").get() as Json).n === 2, "for good: kept as dealt with");
+  db.close();
+
   console.log("\n-- on a phone");
   const phone = await browser.openTab(cookie, 390, 844);
   await phone.go("#/people/alice/sees");
@@ -266,6 +309,23 @@ try {
   check(await phone.js("document.documentElement.scrollWidth <= 390"), "the list fits");
   check(await phone.js("(() => { const r = document.querySelector('.tabs[aria-label=Profile] a.is-on').getBoundingClientRect(); return r.left >= 0 && r.right <= 390; })()"), "and its tab is in view");
   await phone.shot("sees-phone");
+  await phone.js("localStorage.setItem('agentbook.feedView', 'cards')");
+  await phone.go("#/");
+  await until(async () => await phone.js("!!document.querySelector('.needs-pill')"));
+  await phone.js("document.querySelector('.needs-pill').click()");
+  const SHEET = "document.querySelector('.sheet [data-invite=sees]')";
+  check(await until(async () => await phone.js(`!!${SHEET}`)), "what's new to a contact is among what needs you");
+  const inSheet = String(await phone.js(text(SHEET)));
+  check(/^Beta invites Now visible to your contacts through Beta test/.test(inSheet) && (await phone.js(`(() => { const r = ${SHEET}.getBoundingClientRect(); return r.left >= 0 && r.right <= 390; })()`)), `and fits (${inSheet})`);
+  await sleep(300);
+  await phone.shot("needs-phone");
+  await phone.js("localStorage.setItem('agentbook.feedView', 'inbox')");
+  await phone.go("#/");
+  check(await until(async () => await phone.js(`!!${DECK}`)), "and a card in the Inbox");
+  await sleep(300);
+  const line = `${DECK}.querySelector('.inbox-who-l2')`;
+  check(await phone.js(`document.documentElement.scrollWidth <= 390 && ${line}.scrollWidth <= ${line}.clientWidth && /just now$|ago$/.test(${line}.innerText.trim())`), "which fits too, with none of its line cut off");
+  await phone.shot("inbox-phone");
 } finally {
   ws?.close();
   try {

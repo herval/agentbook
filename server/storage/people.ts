@@ -17,6 +17,9 @@
 //                   and whether they said yes (asked, in)
 //   spaces_in       the ones of other people's you're asked into or in, by their home (its owner's user id)
 //   space_threads   your threads you put in one of those, which go to its home as they change
+//   contact_sees    what each person sees of yours (server/api/sees.ts), a row a thing: since when (`at`; null: before
+//                   this was kept), what shows it to them (`way`, as JSON), and whether you've been told and dealt with
+//                   it (`done`)
 // A record that came to be passed on (a thread someone put in a group of yours) keeps it as it came (`item`): its
 // author's signature holds only over what they signed.
 
@@ -61,6 +64,7 @@ export type RemoteCommentRow = {
 };
 export type CommentReplyRow = { id: string; thread: string; user_id: string; comment: string; text: string; at: string };
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
+export type ContactSeesRow = { user_id: string; kind: string; id: string; at: string | null; way: string | null; done: number };
 export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null; agents?: string | null };
 
 export class PeopleTables {
@@ -99,6 +103,8 @@ export class PeopleTables {
     // The agents of yours on a page of theirs (plugin/shared/agents-on.ts), each by its machine and its id there: their
     // agentbook doesn't know your agents.
     `alter table spaces_in add column agents text;`,
+    // What each person sees of yours, so what's new to one can be told from what they saw already.
+    `create table contact_sees (user_id text not null, kind text not null, id text not null, at text, way text, done integer not null default 0, primary key (user_id, kind, id));`,
   ];
 
   #db: DatabaseSync;
@@ -274,5 +280,23 @@ export class PeopleTables {
   // The version of it its home was sent last.
   setSpaceThreadV(home: string, space: string, thread: string, v: string | null): void {
     this.#db.prepare("update space_threads set v = ? where home = ? and space = ? and thread = ?").run(v, home, space, thread);
+  }
+  // ---------- what they see of yours ----------
+  contactSees(userId?: string | null): ContactSeesRow[] {
+    const q = this.#db.prepare(`select * from contact_sees${userId ? " where user_id = ?" : ""} order by user_id, kind, id`);
+    return ((userId ? q.all(userId) : q.all()) as ContactSeesRow[]).map((r) => ({ ...r }));
+  }
+  // What you haven't dealt with yet: the lines on your Needs you.
+  contactSeesNew(): ContactSeesRow[] {
+    return (this.#db.prepare("select * from contact_sees where done = 0 and at is not null order by at").all() as ContactSeesRow[]).map((r) => ({ ...r }));
+  }
+  putContactSees(r: ContactSeesRow): void {
+    this.#db.prepare("insert into contact_sees (user_id, kind, id, at, way, done) values (?, ?, ?, ?, ?, ?) on conflict (user_id, kind, id) do update set at = excluded.at, way = excluded.way, done = excluded.done").run(r.user_id, r.kind, r.id, r.at, r.way, r.done);
+  }
+  dropContactSees(r: Pick<ContactSeesRow, "user_id" | "kind" | "id">): void {
+    this.#db.prepare("delete from contact_sees where user_id = ? and kind = ? and id = ?").run(r.user_id, r.kind, r.id);
+  }
+  dropContactSeesOf(userId: string): void {
+    this.#db.prepare("delete from contact_sees where user_id = ?").run(userId);
   }
 }

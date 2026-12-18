@@ -112,6 +112,9 @@ export function feedSoon() {
 // What else goes out with each feed: your threads in other people's groups and tasks (./people-spaces.ts).
 const feeders: (() => void)[] = [];
 export const alsoFeed = (fn: () => void) => feeders.push(fn);
+// Whoever hears what someone gets as it goes to them (./sees.ts): everything they get now, null once they get nothing
+// more, and whether anything had gone to them before.
+export const onFed: ((u: User, m: User, recs: Rec[] | null, before: boolean) => void)[] = [];
 function feedAll() {
   if (!connection.db()) return;
   for (const fn of feeders) {
@@ -145,7 +148,8 @@ export function feedOne(uid: string, again = false) {
   const handle = connection.status().handle;
   if (!db || !m || !p || !u || !handle) return;
   if (!again && held(uid)) return;
-  const want = fedTo(uid) ? recordsFor(u, m, handle, named) : [];
+  const fed = fedTo(uid);
+  const want = fed ? recordsFor(u, m, handle, named) : [];
   const had = new Map(db.publishedTo(p.acct));
   const ids = new Set(want.map(keyOf));
   const changed = again ? want : want.filter((r) => had.get(keyOf(r)) !== r.v);
@@ -175,6 +179,7 @@ export function feedOne(uid: string, again = false) {
     if (connection.send(uid, "withdraw", { ids: some })) for (const id of some) db.setPublished(p.acct, id, null);
   }
   if (changed.length || gone.length) log(`contacts: @${p.handle} gets ${changed.length} new or changed, ${gone.length} taken back`);
+  for (const fn of onFed) fn(u, m, fed ? want : null, had.size > 0);
 }
 // Who's fed: your contacts, and whoever other parts say (people in a group of yours).
 const fedBy: ((uid: string) => boolean)[] = [(uid) => relOf(uid).includes("contact")];
