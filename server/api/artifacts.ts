@@ -430,6 +430,8 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
   const page = () => {
     const html = kept.toString("utf8");
+    // A canvas keeps a copy for download. Run today's viewer even for old imports, leaving custom viewers alone.
+    if (path === ARTIFACT_INDEX && type === "canvas" && isViewer(html)) return canvasViewer(title);
     if (deck) return deckDocument(html, files, (x) => read(files[x].sha));
     if (path === ARTIFACT_INDEX && type === "sheet") return sheetDocument(title);
     const json = dash ? read(dash.sha) : null;
