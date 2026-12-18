@@ -16,6 +16,8 @@ import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
 import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import { createPipelines } from "./pipelines/runner.ts";
+import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -3127,6 +3129,31 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const commands = {};
   // A read's or a command's answer when it fails: { error, status }.
   const no = (status, error, extra = {}) => ({ error, status, ...extra });
+
+  const pipelines = createPipelines({
+    state, storage: store.storage,
+    start: (args) => commands["post.start"](args),
+    deliver: (args) => commands["post.deliver"](args),
+    stop: (post) => commands["post.stop"]({ post }),
+    notice: (r, text) => {
+      if (!r.post || !state.sessions[r.post]) return;
+      const query = new URLSearchParams({ machine: MACHINE, folder: sha256(r.root).slice(0, 16), run: r.id });
+      const link = `#/workspaces/${encodeURIComponent(r.workspace)}/pipelines?${query}`;
+      commit({ t: "session.update", post: r.post, text: text.slice(0, 300), link, notify: r.status === "waiting" || r.status === "failed" });
+    },
+  });
+  reads["read.pipelines"] = (args) => pipelines.read(args).catch((e) => no(409, e.message));
+  commands["post.pipeline"] = (args, c) => pipelines.command(args, c.by).catch((e) => no(409, e.message));
+  route("POST", "/api/procs/:proc/pipeline-step", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    try {
+      ok(res, pipelines.step(post, b as Parameters<typeof pipelines.step>[1]));
+    } catch (e) {
+      fail(res, 409, e.message);
+    }
+  });
 
   // Whether a thread's agent takes slash commands from here now: true, or why not ("terminal": it's open in one,
   // which takes them only there; "agent": its runtime has none). { runs: true, list, off } or { runs: false, why }.

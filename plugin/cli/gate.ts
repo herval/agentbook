@@ -231,6 +231,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // And accepting Claude Code's warning about it, without which none of its threads go in it.
     if (s.signed.includes("post.mode") && !s.signed.includes("claude.full")) s.signed = [...s.signed, "claude.full"];
     // Reading its owner's ChatGPT reaches past every folder here: a list saved before it signs it as it does a start.
+    // A pipeline can both start a thread and deliver the next step. Preserve old gates' signing rules.
+    if (s.signed.some((k) => k === "post.start" || k === "post.deliver" || k === "post.answer") && !s.signed.includes("post.pipeline")) s.signed = [...s.signed, "post.pipeline"];
     if (s.signed.includes("post.start") && !s.signed.includes("chatgpt.list")) s.signed = [...s.signed, "chatgpt.list", "chatgpt.page", "chatgpt.site"];
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
@@ -536,6 +538,8 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
         return [{ p: a.path }];
       case "post.apply":
         return a.root ? [{ p: a.root, post: a.post }] : [];
+      case "post.pipeline":
+      case "read.pipelines":
       case "read.branches":
       case "read.wip":
       case "read.wip_diff":
@@ -722,16 +726,19 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       const dirs = readable();
       c.args.roots = c.args.roots.filter((r) => typeof r === "string" && path.isAbsolute(tilde(r)) && dirs.some((d) => inside(real(path.resolve(tilde(r))) || "", d)));
     }
-    if (STARTS.has(c.kind)) {
+    const pipeline = c.kind === "post.pipeline";
+    const launches = pipeline && ["run", "retry"].includes(c.args.action);
+    if (STARTS.has(c.kind) || launches) {
       const now = Date.now();
       while (recent.length && now - recent[0].at > 3600e3) recent.shift();
       const { lid, ...same } = c.args || {};
+      if (launches && c.args.action === "run") delete same.id;
       const key = JSON.stringify([c.kind, same, c.by]);
       if (recent.some((r) => r.key === key && now - r.at < REPEAT_MS)) return refuse("the same new thread came twice in a row");
       if (recent.length >= s.starts_per_hour) return refuse(`it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
       recent.push({ at: now, key, cid: c.cid });
     }
-    if (s.ask_here.some((k) => k === c.kind || k === sw)) {
+    if (s.ask_here.some((k) => k === c.kind || k === sw || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
       try {
         notify(c);

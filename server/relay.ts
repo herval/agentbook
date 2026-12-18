@@ -925,7 +925,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   // thread remains allowed; a side thread or teleport creates a new session.
   function startError(D: Device, kind: string, args: Record<string, unknown> | null): CommandResult | null {
     let agent: unknown = null;
-    if (kind === "post.start" || (kind === "routine.do" && (args?.action === "run" || args?.action === "resume"))) agent = args?.agent;
+    if (kind === "post.start" || (kind === "post.pipeline" && args?.action !== "stop") || (kind === "routine.do" && (args?.action === "run" || args?.action === "resume"))) agent = args?.agent;
     else if (kind === "post.side" && typeof args?.post === "string") agent = D.store.state.sessions[args.post]?.agent;
     else if (kind === "cloud.pull") agent = codexTaskId(args?.ref) ? "codex" : cloudSessionId(args?.ref) ? "claude" : null;
     const a = typeof agent === "string" ? D.store.state.agents[agent] : null;

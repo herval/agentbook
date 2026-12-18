@@ -1,0 +1,196 @@
+import type { Pipeline, PipelineCard, PipelineEdge, PipelineScope, PipelineStage } from "../../shared/pipelines.ts";
+import { resource, type Kind } from "./schema.ts";
+
+type Fields = Record<string, any>;
+export type FactoryFiles = {
+  paths: string[];
+  read: (relative: string) => Promise<string>;
+};
+
+const extras: [Kind, RegExp][] = [
+  ["automation", /^automations\/([^/]+)\/automation\.md$/],
+  ["runner", /^runners\/([^/]+)\.yaml$/],
+  ["webhook", /^webhooks\/([^/]+)\.yaml$/],
+  ["scorer", /^scorers\/([^/]+)\/scorer\.md$/],
+  ["benchmark-suite", /^benchmarks\/([^/]+)\/suite\.yaml$/],
+  ["benchmark-task", /^benchmarks\/[^/]+\/tasks\/([^/]+)\.yaml$/],
+  ["import", /^imports\/([^/]+)\.ya?ml$/],
+];
+
+export function cardOf({ graph, team, repositories, resources, ...card }: Pipeline): PipelineCard {
+  return card;
+}
+
+// Parse each definition independently. A missing capability is different from a
+// broken reference. Both keep the map inspectable, and both block execution.
+export async function factory(path: string, revision: string, files: FactoryFiles): Promise<Pipeline> {
+  const p: Pipeline = {
+    path, revision, name: path.split("/").at(-2) || "Factory", team: [], resources: [], repositories: [],
+    stages: 0, gates: 0, workers: 0, problems: [], needs: [],
+  };
+  function problem(s: string) {
+    if (p.problems.length < 12) p.problems.push(s.slice(0, 300));
+  }
+  function needs(s: string) {
+    if (!p.needs.includes(s) && p.needs.length < 12) p.needs.push(s);
+  }
+  function checkExtensions(fields: Fields) {
+    if (!fields || typeof fields !== "object") return;
+    for (const [key, value] of Object.entries(fields)) {
+      if (key.startsWith("x-")) needs("Factory extensions");
+      checkExtensions(value);
+    }
+  }
+  async function load(kind: Kind, file: string) {
+    try {
+      const parsed = resource(kind, file, await files.read(file));
+      if (parsed.data.extends) needs("Shared components");
+      if (kind === "factory" || kind === "worker") checkExtensions(parsed.data);
+      return parsed;
+    } catch (e) {
+      problem(e.message);
+      return null;
+    }
+  }
+  const manifest = await load("factory", "factory.yaml");
+  if (!manifest) return p;
+  const f = manifest.data;
+  p.name = f.name;
+  p.description = f.description;
+  p.repositories = f.repositories.map((r) => `${r.owner}/${r.name}`);
+  if (p.repositories.length !== 1 || f.repositories[0]?.deferred) needs("Repository provisioning");
+  if (f.hooks?.length) needs("Factory hooks");
+  if (f.networkPolicy != null) needs("Network policy");
+  if (f.cloudProviders?.length || f.integrations?.length) needs("Cloud integrations");
+  if (f.secrets?.length) needs("Secrets");
+  if (Object.keys(f.mcpServers || {}).length) needs("MCP servers");
+  const defaults = f.workerDefaults || f.agentDefaults || {};
+  const stages = new Set<string>();
+  const refs: [string, string, "stage" | "worker" | "runner"][] = [];
+  for (const file of files.paths) {
+    if (/^(?:workers\/[^/]+\/)?skills\//.test(file)) needs("Factory skills");
+    if (/^(?:workers|automations|scorers|runners|routers)\/@/.test(file)) needs("Shared components");
+    const id = /^workers\/([^/]+)\/worker\.md$/.exec(file)?.[1];
+    if (!id) continue;
+    const worker = await load("worker", file);
+    if (!worker) continue;
+    const w = worker.data;
+    const base = defaults.harness || {};
+    const h = w.harness || {};
+    const same = !h.type || h.type === base.type;
+    const shorthand = w.model ?? (!w.harness ? defaults.model : undefined);
+    const harness = shorthand != null ? "codex" : h.type ?? base.type;
+    const model = shorthand ?? h.model ?? (same ? base.model : undefined);
+    const runner = w.runner ?? defaults.runner;
+    const secrets = w.secrets ?? defaults.secrets ?? [];
+    if (w.spawnableBy && f.blueprint) problem(`${file} · spawnableBy requires a factory without a blueprint.`);
+    for (const parent of w.spawnableBy || []) refs.push([file, parent, "worker"]);
+    if (runner) refs.push([file, runner, "runner"]);
+    if (!w.extends && !f.extends && (!harness || model == null)) problem(`${file} · Missing harness or model.`);
+    if (runner) needs("Custom runner");
+    if (secrets.length) needs("Secrets");
+    if (Object.keys(w.mcpServers ?? defaults.mcpServers ?? {}).length) needs("MCP servers");
+    if (w.networkPolicy != null) needs("Network policy");
+    if ((w.hooks ?? defaults.hooks)?.length) needs("Worker hooks");
+    if (w.requiredRepos?.length) needs("Repository provisioning");
+    if (h.auth || (same && base.auth)) needs("Harness credentials");
+    if (h.reasoningLevel || (same && base.reasoningLevel)) needs("Reasoning level");
+    if (harness && !["codex", "claude-code"].includes(harness)) needs(`Harness · ${harness.slice(0, 60)}`);
+    if (model && !/^[\w][\w.:/-]{0,79}$/.test(model)) needs("Model mapping");
+    p.team.push({ id, description: w.description, lead: w.workerRole === "foreman", instructions: worker.body, harness, model, runner, secrets, spawnableBy: w.spawnableBy });
+  }
+  p.workers = p.team.length;
+  const leads = p.team.filter((w) => w.lead);
+  if (leads.length !== 1 && !p.needs.includes("Shared components")) problem("workers/ · Expected one foreman.");
+  const lead = leads[0];
+  p.harness = lead?.harness;
+  p.model = lead?.model;
+  if (!f.blueprint) needs("Worker delegation");
+  if (f.blueprint?.extends) needs("Shared components");
+  if (p.team.length > 1) needs("Multiple workers");
+
+  async function graph(scope: Fields, parents: string[]): Promise<PipelineScope> {
+    const worker = scope.worker;
+    const children = Object.keys(scope.stages);
+    if (!parents.length && lead && worker !== lead.id) problem(`factory.yaml · ${worker} must be the foreman.`);
+    if (parents.includes(worker)) problem(`factory.yaml · Recursive worker ${worker}.`);
+    refs.push(["factory.yaml", worker, "worker"]);
+    function edges(from: string, to: string | PipelineEdge[]): PipelineEdge[] {
+      const out = typeof to === "string" ? [{ stage: to }] : to;
+      for (const e of out) {
+        if (e.stage === "end" && from !== "start") continue;
+        if (!children.includes(e.stage)) problem(`factory.yaml · Unknown target ${from} → ${e.stage}.`);
+      }
+      return out.map(({ stage, when }) => ({ stage, when }));
+    }
+    const start = edges("start", scope.start.to);
+    if (start[0]?.when) needs("Conditional start");
+    const rows: PipelineStage[] = [];
+    for (const [id, s] of Object.entries<Fields>(scope.stages)) {
+      if (stages.has(id) || /^(start|end|foreman)$|\//.test(id)) problem(`factory.yaml · Invalid or repeated stage ${id}.`);
+      stages.add(id);
+      const gates = Object.entries<Fields>(s.gates || {}).map(([name, gate]) => ({ name, prompt: gate.prompt, outputs: gate.outputs, when: gate.when }));
+      if (gates.some((g) => g.when)) needs("Conditional approvals");
+      if (gates.some((g) => /^\d+$/.test(g.name))) needs("Numeric approval names");
+      p.gates += gates.length;
+      const row: PipelineStage = {
+        id, name: s.displayName || id, worker: s.worker || worker, description: s.description,
+        inputs: s.inputs, outputs: s.outputs, gates, to: edges(id, s.to),
+      };
+      if (s.extends) {
+        row.extends = s.extends;
+        needs("Shared components");
+      } else {
+        refs.push([id, row.worker, "worker"]);
+        if (s.stages) {
+          needs("Nested workflow");
+          row.scope = await graph(s, [...parents, worker]);
+        } else if (typeof s.prompt === "string") row.prompt = s.prompt;
+        else {
+          row.file = s.prompt.file;
+          try {
+            row.prompt = await files.read(row.file);
+            if (!row.prompt.trim()) problem(`${row.file} · Empty prompt.`);
+          } catch (e) {
+            problem(e.message);
+          }
+        }
+      }
+      rows.push(row);
+    }
+    const reached = new Set(start.map((e) => e.stage));
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const id of reached) for (const e of byId.get(id)?.to || []) reached.add(e.stage);
+    if (!reached.has("end")) problem(`factory.yaml · No path to end for ${worker}.`);
+    return { worker, start, stages: rows };
+  }
+  if (f.blueprint?.stages) p.graph = await graph(f.blueprint, []);
+  p.stages = stages.size;
+  for (const file of files.paths) {
+    for (const [kind, pattern] of extras) {
+      const slug = pattern.exec(file)?.[1];
+      if (!slug) continue;
+      const res = await load(kind, file);
+      if (!res) continue;
+      const r = res.data;
+      const name = r.displayName || r.name || r.title || slug;
+      p.resources.push({ kind, file, name, enabled: r.enabled });
+      if (kind === "scorer") needs("Scorers");
+      if (kind === "import") needs("Shared components");
+      if (r.worker) refs.push([file, r.worker, "worker"]);
+      if (r.stage) refs.push([file, r.stage, "stage"]);
+      if (r.runner) refs.push([file, r.runner, "runner"]);
+      if (kind === "scorer") {
+        for (const w of r.workers || []) refs.push([file, w, "worker"]);
+        for (const s of r.stages || []) refs.push([file, s, "stage"]);
+      }
+    }
+  }
+  for (const [source, id, kind] of refs) {
+    const found = kind === "stage" ? stages.has(id) : kind === "worker" ? p.team.some((w) => w.id === id) : files.paths.includes(`runners/${id}.yaml`);
+    if (!found && id.includes("/")) needs("Shared components");
+    else if (!found) problem(`${source} · Unknown ${kind} “${id}”.`);
+  }
+  if (p.graph && p.graph.stages.some((s) => JSON.stringify(s).length + (lead?.instructions.length || 0) > 7500)) needs("Long stage instructions");
+  return p;
+}
