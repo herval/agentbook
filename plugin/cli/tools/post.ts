@@ -10,7 +10,7 @@ export default tool({
     properties: {
       title: { type: "string", description: "Under 80 characters, like a commit subject: 'Add a refund button to the ledger page'." },
       text: { type: "string", description: "One or two sentences: why, or how. Markdown." },
-      rename: { type: "boolean", description: "true replaces a headline even when “Let agents rename threads” is off. Only when the person explicitly asked you to rename the thread or change its title." },
+      rename: { type: "boolean", description: "true replaces a headline even when “Agents rename threads” is off. Only when the person explicitly asked you to rename the thread or change its title." },
     },
   },
   brief: {
@@ -21,7 +21,7 @@ export default tool({
     if (who.sub) return text(parentsOnly("the thread's headline"));
     if (!args.title && args.text == null) return err("Give a title, a text, or both.");
     const r = await call("POST", "/post", { title: args.title, text: args.text, ...(args.rename === true ? { rename: true } : {}) });
-    if (r?.kept) return text(`Kept the thread's headline, "${r.kept}". The account has “Let agents rename threads” turned off.${args.text != null ? " Its description is updated." : ""} Pass rename: true only if the person asked for a new title.`);
+    if (r?.kept) return text(`Kept the thread's headline, "${r.kept}". The account has “Agents rename threads” turned off.${args.text != null ? " Its description is updated." : ""} Pass rename: true only if the person asked for a new title.`);
     return text("Thread updated.");
   },
 });

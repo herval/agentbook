@@ -19,7 +19,7 @@ export function canonicalJson(v) {
 export function passkeysOff() {
   if (shell()) return null; // the phone's own key signs
   if (!window.PublicKeyCredential || !navigator.credentials?.create) return "This browser can't use passkeys.";
-  if (!window.isSecureContext || /^[\d.]+$|^\[/.test(location.hostname)) return "Passkeys work on this page once it's on https, or at localhost rather than an IP address.";
+  if (!window.isSecureContext || /^[\d.]+$|^\[/.test(location.hostname)) return "Passkeys need https or localhost, not an IP address.";
   return null;
 }
 // Your passkey's signature on what a machine of yours takes only signed: WebAuthn's, over the SHA-256 of its

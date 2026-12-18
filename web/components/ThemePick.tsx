@@ -5,12 +5,14 @@ import { THEMES, type ThemeId } from "../../plugin/shared/themes.ts";
 import { post } from "../lib/api.ts";
 import { usePref } from "../lib/hooks.ts";
 import { getApp, setApp, useApp } from "../lib/store.ts";
+import { toast } from "../lib/toast.ts";
 import { applyTheme, currentEdition, currentTheme, THEME_PREF } from "../lib/theme.ts";
 import type { Theme } from "../lib/theme.ts";
 import { findEdition } from "../themes/catalog.ts";
 import type { Edition } from "../themes/catalog.ts";
 import { Dialog } from "./Dialog.tsx";
 import { Icon } from "./Icon.tsx";
+import { SetCard, SetRow, SetRows } from "./people/SetRows.tsx";
 import "../themes/picker.css";
 
 const MODES: [Theme, string][] = [
@@ -37,32 +39,78 @@ function Logo({ edition }: { edition?: Edition }) {
   );
 }
 
+// Saving a theme to your account. Every page of yours changes once the server has it.
+function useThemeChoice() {
+  const current = useApp(currentTheme);
+  const [saving, setSaving] = useState(false);
+  // -> why it wasn't saved, or null once it is.
+  const choose = async (theme: ThemeId): Promise<string | null> => {
+    if (theme === current) return null;
+    const user = getApp().me?.id;
+    setSaving(true);
+    try {
+      const r = await post<{ prefs: { theme: ThemeId } }>("/api/me/prefs", { theme }, { quiet: true });
+      if (getApp().me?.id !== user) return null;
+      if (!r.ok || r.data.prefs?.theme !== theme) return r.data.error || "Couldn't save the theme.";
+      // A later change from another session can arrive before our response.
+      setApp((s) => currentTheme(s) === current
+        ? { auth: { ...s.auth, prefs: { ...s.auth.prefs, theme } } }
+        : s);
+      return null;
+    } catch {
+      return "Couldn't save the theme: agentbook didn't answer.";
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { current, saving, choose };
+}
+
 export function ThemeBox() {
-  const edition = useApp(currentEdition);
+  const { current, saving, choose } = useThemeChoice();
   const [mode, saveMode] = usePref<Theme>(THEME_PREF, "system");
   const setMode = (value: Theme) => {
     saveMode(value);
     applyTheme(value);
   };
+  const pick = async (id: ThemeId) => {
+    const failed = await choose(id);
+    if (failed) toast(failed);
+  };
   return (
-    <section className="card box set" id="set-appearance">
-      <h3>Appearance</h3>
-      <div className="set-row appearance-row">
-        <button className="edition-open" type="button" aria-haspopup="dialog" onClick={() => setChrome({ themesOpen: true })}>
-          <Logo edition={edition} />
-          <span>Theme</span>
-          <b>{edition?.name || "Original"}</b>
-          <Icon name="next" />
-        </button>
-        <div className="theme-pick" role="group" aria-label="Color mode">
-          {MODES.map(([value, label]) => (
-            <button key={value} type="button" value={value} className={mode === value ? "is-on" : undefined} aria-pressed={mode === value} onClick={() => setMode(value)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-    </section>
+    <SetCard id="appearance" title="Appearance">
+      <SetRows>
+        <SetRow
+          name="Theme"
+          wide
+          end={
+            <div className="theme-tiles" role="group" aria-label="Theme" aria-busy={saving}>
+              {THEMES.map((id) => {
+                const edition = findEdition(id);
+                const name = edition?.name || "Original";
+                return (
+                  <button key={id} type="button" value={id} title={name} aria-label={name} aria-pressed={current === id} disabled={saving} style={edition ? { backgroundColor: edition.colors.top } : undefined} onClick={() => void pick(id)}>
+                    <img src={edition ? `./themes/art/${id}.svg` : "./icons/scamper-192.png"} alt="" />
+                  </button>
+                );
+              })}
+            </div>
+          }
+        />
+        <SetRow
+          name="Color mode"
+          end={
+            <div className="theme-pick" role="group" aria-label="Color mode">
+              {MODES.map(([value, label]) => (
+                <button key={value} type="button" value={value} className={mode === value ? "is-on" : undefined} aria-pressed={mode === value} onClick={() => setMode(value)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          }
+        />
+      </SetRows>
+    </SetCard>
   );
 }
 
@@ -85,38 +133,19 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 function Gallery({ close }: { close: () => void }) {
-  const current = useApp(currentTheme);
-  const [saving, setSaving] = useState(false);
+  const { current, saving, choose } = useThemeChoice();
   const [error, setError] = useState("");
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const frame = requestAnimationFrame(() => list.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
-
-  async function choose(theme: ThemeId) {
-    if (theme === current) return close();
-    const user = getApp().me?.id;
-    setSaving(true);
+  const pick = async (id: ThemeId) => {
     setError("");
-    try {
-      const r = await post<{ prefs: { theme: ThemeId } }>("/api/me/prefs", { theme }, { quiet: true });
-      if (getApp().me?.id !== user) return;
-      if (!r.ok || r.data.prefs?.theme !== theme) {
-        setError(r.data.error || "The server didn’t save the theme.");
-        return;
-      }
-      // A later change from another session can arrive before our response.
-      setApp((s) => currentTheme(s) === current
-        ? { auth: { ...s.auth, prefs: { ...s.auth.prefs, theme } } }
-        : s);
-      close();
-    } catch {
-      setError("Couldn’t reach agentbook. Choose a theme to retry.");
-    } finally {
-      setSaving(false);
-    }
-  }
+    const failed = await choose(id);
+    if (failed) setError(failed);
+    else close();
+  };
 
   return (
     <>
@@ -130,7 +159,7 @@ function Gallery({ close }: { close: () => void }) {
         {THEMES.map((id) => {
           const edition = findEdition(id);
           return (
-            <button key={id} type="button" value={id} aria-pressed={current === id} disabled={saving} onClick={() => choose(id)}>
+            <button key={id} type="button" value={id} aria-pressed={current === id} disabled={saving} onClick={() => void pick(id)}>
               <Logo edition={edition} />
               <span className="edition-name">{edition?.name || "Original"}{current === id && <Icon name="check" />}</span>
             </button>
@@ -142,7 +171,7 @@ function Gallery({ close }: { close: () => void }) {
   );
 }
 
-// Available from Settings and from search without navigating away from a draft.
+// Themes, from search, without navigating away from a draft. Settings has them in its Appearance card.
 export function ThemeDialog() {
   const open = useChrome((c) => c.themesOpen);
   const close = () => setChrome({ themesOpen: false });

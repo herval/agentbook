@@ -1,18 +1,19 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
-// card: Threads, App, Appearance (the theme), Passkeys, Connectors, Updates (agentbook on your machines),
-// Signing out and Delete account. Agents are managed on the profile’s Agents tab.
+// card of plain rows (SetRows.tsx): Threads, App, Appearance (the theme), Phones, Passkeys, Post keys, Updates (agentbook
+// on your machines), Signing out and Delete account. Vault and Connectors are pages of their own beside the menu. Agents
+// are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { ReactNode } from "react";
 import { getJSON, post } from "../../lib/api.ts";
-import { agoText } from "../../lib/format.ts";
+import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { go, personHref, useRoute } from "../../lib/route.ts";
 import { makePasskey, passkeysOff, sessionEnd, untilText } from "../../lib/passkeys.ts";
 import { signedOut } from "../../lib/session.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { AuthInfo, Passkeys } from "../../lib/types.ts";
+import type { AuthInfo, MachineRow, Passkeys } from "../../lib/types.ts";
 
 type Prefs = NonNullable<AuthInfo["prefs"]>;
 type PrefKey = "auto_archive" | "private_terminals" | "agent_thread_titles";
@@ -21,10 +22,12 @@ import { ErrorBox } from "../ErrorBox.tsx";
 import type { IconName } from "../Icon.tsx";
 import { InstallSettingsBox } from "../InstallApp.tsx";
 import { ThemeBox } from "../ThemePick.tsx";
+import { machinesBehind } from "../machines/UpdateBanner.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
 import { PhonesBox, ShellBox } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
+import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
 import { shell } from "../../lib/shell.ts";
 
 // Keep the selected card while navigating from a direct Passkeys link to the main Settings page.
@@ -61,58 +64,124 @@ export function SureButton({ ask, className = "btn btn--sm", title, disabled = f
   );
 }
 
-const THREAD_PREFS: [PrefKey, string, string][] = [
-  ["auto_archive", "Auto-archive", "When a thread's pull request merges, or everything on its branch lands on main, it's archived once its turn ends. The bell says which, with a link. Threads already done stay as they are."],
-  ["private_terminals", "Private terminals", "Only threads started in agentbook show here. Anything started elsewhere stays on your machines, and nothing about it is sent here. That covers claude or codex in a terminal, your editor or the desktop app, and a chat with an OpenClaw or Hermes agent on Discord or Telegram."],
-  ["agent_thread_titles", "Let agents rename threads", "Allow agents to update a thread's title when its topic changes. When off, agents rename threads only at your request."],
+const THREAD_PREFS: [PrefKey, string][] = [
+  // Threads done already when it's turned on stay (server/api/archive.ts).
+  ["auto_archive", "Archive merged threads"],
+  // Private terminals, as agentbook-cli and the docs call it: what you start outside agentbook isn't sent here at all.
+  ["private_terminals", "Hide terminal threads"],
+  ["agent_thread_titles", "Agents rename threads"],
 ];
-function PrefSwitch({ k, title, small }: { k: PrefKey; title: string; small: string }) {
+function PrefSwitch({ k, name }: { k: PrefKey; name: string }) {
   const on = useApp((s) => !!s.auth.prefs?.[k]);
-  const [busy, setBusy] = useState(false);
-  const [shown, setShown] = useState<boolean | null>(null);
-  const change = async (want: boolean) => {
-    setShown(want);
-    setBusy(true);
+  // As you set it, until the server has it.
+  const [want, setWant] = useState<boolean | null>(null);
+  const change = async (next: boolean) => {
+    setWant(next);
     const user = getApp().me?.id;
-    const r = await post<{ prefs: Prefs }>("/api/me/prefs", { [k]: want });
-    setBusy(false);
-    setShown(null);
-    if (!r.ok || getApp().me?.id !== user) return;
-    setApp((s) => ({ auth: { ...s.auth, prefs: { ...s.auth.prefs, [k]: r.data.prefs[k] } } }));
-    toast(`${title} is ${want ? "on" : "off"}.`);
+    const r = await post<{ prefs: Prefs }>("/api/me/prefs", { [k]: next });
+    if (r.ok && getApp().me?.id === user) setApp((s) => ({ auth: { ...s.auth, prefs: { ...s.auth.prefs, [k]: r.data.prefs[k] } } }));
+    setWant(null);
   };
-  return (
-    <label className="switch">
-      <input type="checkbox" role="switch" checked={shown ?? on} disabled={busy} onChange={(e) => change(e.target.checked)} />
-      <span className="track" aria-hidden="true" />
-      <span>
-        <b>{title}</b>
-        <small>{small}</small>
-      </span>
-    </label>
-  );
+  return <SetSwitch name={name} on={want ?? on} disabled={want !== null} change={(next) => void change(next)} />;
 }
 function ThreadPrefsBox() {
   return (
-    <section className="card box set set-prefs" id="set-threads">
-      <h3>Threads</h3>
-      {THREAD_PREFS.map(([k, title, small]) => (
-        <PrefSwitch key={k} k={k} title={title} small={small} />
-      ))}
-    </section>
+    <SetCard id="threads" title="Threads">
+      <SetRows>
+        {THREAD_PREFS.map(([k, name]) => (
+          <PrefSwitch key={k} k={k} name={name} />
+        ))}
+      </SetRows>
+    </SetCard>
   );
 }
 
 // Your passkeys, and the machines that take what can run something only when one signs it.
+type Key = Passkeys["passkeys"][number];
+type KeyMachine = NonNullable<Passkeys["machines"]>[number];
+const trusts = (m: KeyMachine, key: Key) => m.keys.includes(key.fingerprint);
+// A machine that's on, signs already, and doesn't take this key until you approve it there.
+const needsApproval = (m: KeyMachine, key: Key) => m.online && m.keys.length > 0 && !key.removing && !trusts(m, key);
+
 function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () => unknown }) {
   const [held, endHeld] = useSessionKey();
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   if (!k) return null;
   const off = passkeysOff();
   const machines = k.machines || [];
   const rows = k.passkeys || [];
+  const shown = rows.find((key) => key.id === open) || null;
+  const add = async () => {
+    setBusy(true);
+    try {
+      if (await makePasskey()) await reload();
+    } catch (err) {
+      toast(err.message || "Couldn't reach agentbook.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const state = (key: Key) =>
+    key.removing ? "Removing" : machines.some((m) => needsApproval(m, key)) ? <span className="chip chip--sun">Needs approval</span> : machines.length ? `${machines.filter((m) => trusts(m, key)).length} of ${plural(machines.length, "machine")}` : `Added ${day(key.created)}`;
+  return (
+    <SetCard
+      id="passkeys"
+      title="Passkeys"
+      acts={
+        off || shell() ? null : (
+          <SetAct aria-label="Add passkey" disabled={busy} onClick={() => void add()}>
+            Add
+          </SetAct>
+        )
+      }
+    >
+      <SetRows>
+        {rows.map((key) => (
+          <SetRow key={key.id} name={key.name || "Passkey"} end={state(key)} open={() => setOpen(key.id)} />
+        ))}
+        {held && machines.length > 0 && !off ? (
+          <SetRow
+            name="This browser"
+            // One Face ID for a while: this browser's key, while it holds (signCommand).
+            sub={`Signs until ${untilText(held.envelope.expires)}`}
+            end={
+              <button
+                className="btn btn--sm"
+                type="button"
+                onClick={async () => {
+                  await sessionEnd();
+                  endHeld();
+                }}
+              >
+                Ask again
+              </button>
+            }
+          />
+        ) : null}
+      </SetRows>
+      {off ? <p className="set-none">{off}</p> : rows.length ? null : <p className="set-none">No passkeys yet.</p>}
+      <PasskeyDialog key={open} k={shown} machines={machines} off={!!off} reload={reload} onClose={() => setOpen(null)} />
+    </SetCard>
+  );
+}
+
+// One passkey: each machine, whether it takes this key, and what makes it take one.
+function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | null; machines: KeyMachine[]; off: boolean; reload: () => unknown; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [naming, setNaming] = useState(false);
+  // A machine says what it trusts when it's next heard from: asked again while this is open and one hasn't.
+  const waits = !!key && (!!key.removing || machines.some((m) => !trusts(m, key)));
+  const again = useRef(reload);
+  again.current = reload;
+  useEffect(() => {
+    if (!waits) return;
+    const t = setInterval(() => void again.current(), 3000);
+    return () => clearInterval(t);
+  }, [waits]);
+  if (!key) return null;
+
   const update = async (action: () => Promise<string>) => {
     if (busy) return;
     setBusy(true);
@@ -121,125 +190,104 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
       setNotice(await action());
       await reload();
     } catch (err) {
-      setNotice(err.message || "Could not reach the page. Refresh and try again.");
+      setNotice(err.message || "Couldn't reach agentbook.");
     } finally {
       setBusy(false);
     }
   };
   type Change = { removed?: boolean; sent?: string[]; pending?: { machine: string; reason: string }[] };
-  const remove = (id: string) => update(async () => {
-    const r = await post<Change>(`/api/passkeys/${encodeURIComponent(id)}/remove`, {});
+  const remove = () => update(async () => {
+    const r = await post<Change>(`/api/passkeys/${encodeURIComponent(key.id)}/remove`, {});
     if (!r.ok) return r.data.error;
-    if (r.data.removed) return "Passkey removed.";
-    return (r.data.pending || []).map(p => `${p.machine}: ${p.reason}`).join(" ") + " Refresh after the machine reconnects.";
+    if (r.data.removed) return toast(`${key.name || "Passkey"} removed.`), "";
+    return (r.data.pending || []).map((p) => `${p.machine}: ${p.reason}`).join(" ");
   });
-  const approve = (id: string, m: typeof machines[number]) => update(async () => {
+  const approve = (m: KeyMachine) => update(async () => {
     if (!m.keys.length) {
       const r = await post(`/api/machines/${encodeURIComponent(m.name)}/signing`, { on: true, origin: location.origin, rp_id: location.hostname });
-      return r.ok ? `Requested initial passkeys for ${m.name}. Check the reported status below.` : r.data.error;
+      return r.ok ? "" : r.data.error;
     }
-    const r = await post<Change>(`/api/passkeys/${encodeURIComponent(id)}/spread`, { machine: m.name });
+    const r = await post<Change>(`/api/passkeys/${encodeURIComponent(key.id)}/spread`, { machine: m.name });
     if (!r.ok) return r.data.error;
-    return r.data.sent?.includes(m.name) ? `${m.name} confirmed approval.` : r.data.pending?.[0]?.reason || "Waiting for machine confirmation.";
+    return r.data.sent?.includes(m.name) ? "" : r.data.pending?.[0]?.reason || `${m.name} hasn't answered yet.`;
   });
-  // One Face ID for a while: this browser's key, while it holds (signCommand).
-  const s = held;
-  return (
-    <section className="card box set" id="set-passkeys">
-      <h3>Passkeys</h3>
-      <p className="muted">Sign what your machines run (a start, a message, an Allow) with Face ID, Touch ID or a PIN, so a machine takes it only from you, whatever this server says.</p>
-      {rows.length === 0 && <p>No passkeys registered on this page.</p>}
-      {rows.map(key => (
-        <div key={key.id} className="passkey-card">
-          <div className="set-row">
-            <div><b>{key.name || "Passkey"}</b><small><code>{key.fingerprint}</code> · Added {day(key.created)}</small></div>
-            <button className="btn btn--sm" type="button" disabled={busy} onClick={() => setEditing(key.id)}>Rename</button>
-            <SureButton ask="Remove this passkey?" run={() => remove(key.id)}>{key.removing ? "Retry removal" : "Remove"}</SureButton>
-          </div>
-          {editing === key.id && <form className="set-row" onSubmit={e => {
-            e.preventDefault();
-            const name = new FormData(e.currentTarget).get("name");
-            void update(async () => {
-              const r = await post(`/api/passkeys/${encodeURIComponent(key.id)}/rename`, { name });
-              if (!r.ok) return r.data.error;
-              setEditing(null);
-              return "Passkey renamed.";
-            });
-          }}>
-            <input autoFocus name="name" aria-label="Passkey name" maxLength={80} required defaultValue={key.name} />
-            <button className="btn btn--sm" type="submit" disabled={busy}>Save name</button>
-            <button className="btn btn--sm" type="button" onClick={() => setEditing(null)}>Cancel</button>
-          </form>}
-          {key.removing && <p role="status">Removal requested. Refresh after the machines reconnect. If a machine still trusts this key, retry removal.</p>}
-          {machines.map(m => {
-            const trusted = m.keys.includes(key.fingerprint);
-            const recovery = m.source && /^[a-zA-Z0-9_-]+$/.test(m.source) && /^[a-zA-Z0-9_-]{12}$/.test(key.fingerprint)
-              ? `agentbook keys recover ${m.source} ${key.fingerprint}` : null;
-            return <div className="passkey-machine" key={m.name}>
-              <div className="set-row">
-                <div><b>{m.name}</b><small>{trusted ? (m.online ? "Trusted" : "Trusted at last report") : key.removing ? "Removed" : "Awaiting approval"}{!m.online && " · Offline"}</small></div>
-                {!trusted && !key.removing && <button className="btn btn--sm" type="button" disabled={busy || !m.online || !!off} onClick={() => void approve(key.id, m)}>{m.keys.length ? "Approve" : "Set up signing"}</button>}
-              </div>
-              {!trusted && !key.removing && <>
-                {m.keys.length > 0 && <p className="muted">Approve from a device with a passkey that {m.name} already trusts.</p>}
-                {recovery && <details>
-                  <summary>Recover access to {m.name}</summary>
-                  <p>With access to a terminal on <b>{m.name}</b>, run this command as the user who runs agentbook. It approves this fingerprint for this page. Then refresh the machine status here.</p>
-                  <pre className="cmd">{recovery}</pre>
-                  <button className="btn btn--sm" type="button" onClick={() => void copyText(recovery)}>Copy recovery command</button>
-                </details>}
-              </>}
-            </div>;
-          })}
-        </div>
-      ))}
-      {rows.length > 0 && !machines.length && <p className="muted">No machines have reported remote signing on this page yet.</p>}
-      {notice && <p role="status">{notice}</p>}
-      {machines.length > 0 && <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void update(async () => "")}>Refresh machine status</button>}
-      {machines.length > 0 && !off && (
-        <div className="set-row">
-          <p>
-            {s ? (
-              <>
-                This browser signs for you until <b>{untilText(s.envelope.expires)}</b>, from one Face ID or Touch ID.
-              </>
-            ) : (
-              "One Face ID or Touch ID signs for 12 hours in this browser, then it asks again."
-            )}
-          </p>
-          {s && (
-            <button
-              className="btn btn--sm"
-              type="button"
-              onClick={async () => {
-                await sessionEnd();
-                endHeld();
-                toast("This browser asks for your passkey again next time.");
-              }}
-            >
-              Ask again
+  const rename = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const name = new FormData(e.currentTarget).get("name");
+    void update(async () => {
+      const r = await post(`/api/passkeys/${encodeURIComponent(key.id)}/rename`, { name });
+      if (!r.ok) return r.data.error;
+      setNaming(false);
+      return "";
+    });
+  };
+  const machine = (m: KeyMachine) => {
+    const trusted = trusts(m, key);
+    const asks = !trusted && !key.removing;
+    const recovery = asks && m.source && /^[a-zA-Z0-9_-]+$/.test(m.source) && /^[a-zA-Z0-9_-]{12}$/.test(key.fingerprint) ? `agentbook keys recover ${m.source} ${key.fingerprint}` : null;
+    return (
+      <SetRow
+        key={m.name}
+        name={m.name}
+        end={
+          asks && m.online && !off ? (
+            <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void approve(m)}>
+              {m.keys.length ? "Approve" : "Set up signing"}
             </button>
-          )}
-        </div>
-      )}
-      {off ? (
-        <p className="muted">{off}</p>
-      ) : shell() ? null : (
-        <p className="set-foot">
-          <button
-            className="btn btn--sm"
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              await update(async () => (await makePasskey()) ? "Passkey saved on this page. Check each machine’s approval above." : "");
-            }}
-          >
-            <Icon name="plus" />
-            Add a passkey
+          ) : (
+            `${trusted ? "Trusted" : key.removing ? "Removed" : "Not approved"}${m.online ? "" : ", offline"}`
+          )
+        }
+        note={asks && m.keys.length > 0 ? `Approve from a device with a passkey ${m.name} trusts.` : null}
+      >
+        {recovery ? (
+          <details className="set-more">
+            <summary>Recover access</summary>
+            <p>Run on {m.name}, as the user who runs agentbook there:</p>
+            <pre className="cmd">{recovery}</pre>
+            <button className="btn btn--sm" type="button" onClick={() => void copyText(recovery)}>
+              Copy
+            </button>
+          </details>
+        ) : null}
+      </SetRow>
+    );
+  };
+  return (
+    <SetDialog
+      title={key.name || "Passkey"}
+      open
+      onClose={onClose}
+      acts={
+        <>
+          <button className="btn" type="button" disabled={busy || naming} onClick={() => setNaming(true)}>
+            Rename
           </button>
+          <SureButton className="btn set-red" ask={`Remove ${key.name || "passkey"}?`} disabled={busy} run={remove}>
+            {key.removing ? "Retry removal" : "Remove"}
+          </SureButton>
+        </>
+      }
+    >
+      {naming ? (
+        <form className="set-form" onSubmit={rename}>
+          <input autoFocus name="name" aria-label="Passkey name" maxLength={80} required defaultValue={key.name} />
+          <button className="btn btn--dark" type="submit" disabled={busy}>
+            Save
+          </button>
+        </form>
+      ) : null}
+      <SetRows>
+        <SetRow name="Added" end={day(key.created)} />
+        <SetRow name="Fingerprint" end={<code>{key.fingerprint}</code>} />
+        {machines.map(machine)}
+      </SetRows>
+      {notice ? (
+        <p className="set-none" role="status">
+          {notice}
         </p>
-      )}
-    </section>
+      ) : null}
+    </SetDialog>
   );
 }
 
@@ -249,6 +297,10 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
 // One that follows main (`agentbook-cli update main` there) is told apart by commit, as main's commits share versions.
 const UPDATE_FRESH_MS = 10 * 60e3;
 const mainOf = (u?: { track?: string } | null) => u?.track === "main";
+// Why one isn't updated from here, as its agentbook-cli says it ("it runs from a folder someone develops in").
+const whyNot = (why?: string) => (why ? `${why.replace(/^it(?:'s)? /, "").replace(/^./, (c) => c.toUpperCase())}.` : null);
+// What an update takes a machine to: a version, or main's commit.
+const updateTo = (u: NonNullable<MachineRow["update"]>) => (mainOf(u) && u.head ? `main's ${u.head.slice(0, 7)}` : u.to || "");
 function UpdatesBox() {
   const all = useApp((s) => s.data?.machines);
   const machines = (all || []).filter((m) => m.mine).sort((a, b) => Number(!!b.here) - Number(!!a.here) || a.name.localeCompare(b.name));
@@ -257,132 +309,122 @@ function UpdatesBox() {
   useEffect(() => {
     for (const name of on.split("\n").filter(Boolean)) void getJSON(`/api/machines/${encodeURIComponent(name)}/update?within=${UPDATE_FRESH_MS}`);
   }, [on]);
-  const act = async (name: string, run: () => Promise<void>) => {
-    setBusy(name);
-    try {
-      await run();
-    } finally {
-      setBusy(null);
-    }
+  // Every machine that's on, asked at once what's out for it.
+  const check = async () => {
+    setBusy("*");
+    const names = on.split("\n").filter(Boolean);
+    const said = await Promise.all(
+      names.map(async (name) => {
+        const r = await fetch(`/api/machines/${encodeURIComponent(name)}/update?within=0`).catch(() => null);
+        const d = await r?.json().catch(() => null);
+        return { name, behind: d?.update?.state === "behind", error: r?.ok ? d?.update?.checked?.error : d?.error || "agentbook didn't answer" };
+      }),
+    );
+    setBusy(null);
+    const failed = said.find((x) => x.error);
+    const behind = said.filter((x) => x.behind);
+    toast(failed ? `Couldn't check ${failed.name}: ${failed.error}` : behind.length ? `Update ready for ${behind.map((x) => x.name).join(", ")}.` : names.length === 1 ? `${names[0]} is up to date.` : `${names.length} machines are up to date.`);
   };
-  const check = (name: string) =>
-    act(name, async () => {
-      const r = await fetch(`/api/machines/${encodeURIComponent(name)}/update?within=0`);
-      const d = await r.json().catch(() => ({}));
-      const u = d.update;
-      if (!r.ok) toast(d.error || `Couldn't ask ${name}.`);
-      else if (u?.checked?.error) toast(`${name} couldn't check: ${u.checked.error}`);
-      else if (mainOf(u)) toast(u?.state === "behind" ? `main has ${(u.head || "").slice(0, 7)} for ${name}.` : `${name} runs main's newest commit.`);
-      else toast(u?.state === "behind" ? `agentbook ${u.to} is out for ${name}.` : `${name} has the newest agentbook.`);
-    });
-  const update = (name: string) =>
-    act(name, async () => {
-      const r = await post<{ started?: boolean }>(`/api/machines/${encodeURIComponent(name)}/update`, {});
-      if (r.ok) toast(r.data.started === false ? `${name} has the newest agentbook already.` : `${name} is updating. It's back in a moment.`);
-    });
+  const update = async (name: string) => {
+    setBusy(name);
+    const r = await post<{ started?: boolean }>(`/api/machines/${encodeURIComponent(name)}/update`, {});
+    setBusy(null);
+    if (r.ok) toast(r.data.started === false ? `${name} is up to date already.` : `${name} is updating, and back in a moment.`);
+  };
   if (!all) return null;
+  const behind = new Set(machinesBehind(machines).map((b) => b.name));
+  const row = (m: MachineRow) => {
+    const u = m.update;
+    const main = mainOf(u);
+    const to = u ? updateTo(u) : "";
+    const press = (label: string, className = "btn btn--sm") => (
+      <button className={className} type="button" disabled={!!busy} onClick={() => void update(m.name)}>
+        {busy === m.name ? "…" : label}
+      </button>
+    );
+    // Update only where one is taken from here.
+    const can = !!m.online && (u?.mode === "auto" || u?.mode === "ask");
+    let end: ReactNode = null;
+    let note: ReactNode = null;
+    let under: ReactNode = null;
+    if (!m.cli || !u) note = `Too old to update from here: update on ${m.name} (docs/install.md).`;
+    else if (u.state === "updating") end = `Updating to ${to}`;
+    else if (u.mode === "none") [end, note] = ["Not updated from here", whyNot(u.why)];
+    else if (u.state === "failed")
+      under = <ErrorBox className="err-box--compact" title={`Couldn't update to ${to}`} text={u.error || `${m.name} gave no reason.`} actions={can ? press("Try again", "btn btn--sm btn--dark") : null} />;
+    else if (u.state === "behind" && u.mode === "off") {
+      end = `${to} is out`;
+      note = (
+        <>
+          Updates are off. To turn updates on, run <code>agentbook-cli update auto</code> on {m.name}.
+        </>
+      );
+    } else if (u.state === "behind") end = can ? press(`Update to ${to}`, behind.has(m.name) ? "btn btn--sm btn--sun" : "btn btn--sm") : null;
+    else {
+      end = u.mode === "off" ? "Up to date, updates off" : "Up to date";
+      if (u.checked?.error) note = `Couldn't check ${agoText(u.checked.at)}: ${u.checked.error}`;
+    }
+    // One that's off says so, whatever it last said of updates.
+    if (!m.online) [end, note] = [m.seen ? `Offline, seen ${agoText(m.seen)}` : "Offline", null];
+    return (
+      <SetRow
+        key={m.name}
+        name={m.name}
+        sub={
+          m.cli ? (
+            <code>
+              {m.cli.replace(/^v/, "")}
+              {main && u?.commit ? ` · main ${u.commit.slice(0, 7)}` : ""}
+            </code>
+          ) : null
+        }
+        end={end}
+        note={note}
+      >
+        {under}
+      </SetRow>
+    );
+  };
   return (
-    <section className="card box set" id="set-updates">
-      <h3>Updates</h3>
-      <p className="muted">Each machine of yours gets new versions of agentbook from the repo it was installed from. It updates itself once no agent is mid-turn, unless you've said otherwise there.</p>
-      {machines.length ? (
-        <ul className="rows">
-          {machines.map((m) => {
-            const u = m.update;
-            const main = mainOf(u);
-            const to = main && u?.head ? `main's ${u.head.slice(0, 7)}` : u?.to || "";
-            // Update only where it takes one from here; Check wherever it asks main at all.
-            const can = !!m.online && (u?.mode === "auto" || u?.mode === "ask");
-            const asks = !!m.online && !!u && u.mode !== "none";
-            const button = (label: string, run: () => unknown, dark = false, ok = can) => (
-              <button className={`btn btn--sm${dark ? " btn--dark" : ""}`} type="button" disabled={!!busy || !ok} onClick={() => void run()}>
-                {busy === m.name ? "…" : label}
-              </button>
-            );
-            const checked = u?.checked ? (u.checked.error ? `couldn't check ${agoText(u.checked.at)}: ${u.checked.error}` : `checked ${agoText(u.checked.at)}`) : "";
-            let say: ReactNode;
-            let act: ReactNode = null;
-            let failedBox: ReactNode = null;
-            if (!m.cli || !u) say = "The agentbook there is too old to update itself: update it on that machine (docs/install.md, Update).";
-            else if (u.state === "updating") say = `Updating to ${to} now.`;
-            else if (u.mode === "none") say = `Not updated from here: ${u.why || "it isn't an install"}.`;
-            else if (u.state === "failed") {
-              failedBox = (
-                <ErrorBox
-                  className="err-box--compact"
-                  title={`Couldn't update to ${to}`}
-                  text={u.error || "It didn't say why."}
-                  actions={button("Try again", () => update(m.name), true)}
-                />
-              );
-            } else if (u.state === "behind" && u.mode === "off") say = <>{main ? `main has ${to.replace(/^main's /, "")}` : `${to} is out`}. Updates are off on it: <code>agentbook-cli update auto</code> there turns them on.</>;
-            else if (u.state === "behind") {
-              say = `${main ? `main has ${to.replace(/^main's /, "")}` : `${to} is out`}${u.mode === "auto" ? ": it updates itself once no agent is mid-turn" : ""}.`;
-              act = button(`Update to ${to}`, () => update(m.name), true);
-            } else {
-              say = [main ? "Up to date with main" : "Up to date", checked, u.mode === "off" ? "updates are off on it" : u.mode === "ask" ? "it updates when you say" : ""].filter(Boolean).join(", ") + ".";
-              act = button("Check now", () => check(m.name), false, asks);
-            }
-            return (
-              <li key={m.name}>
-                <span className="ico">
-                  <Icon name="laptop" />
-                </span>
-                <span>
-                  <b>
-                    {m.name} {m.cli ? <code>v{m.cli.replace(/^v/, "")}{main && u?.commit ? ` · main ${u.commit.slice(0, 7)}` : ""}</code> : null}
-                  </b>
-                  {(!m.online || say) && (
-                    <small>
-                      {m.online ? null : <>Off{m.seen ? ` since ${agoText(m.seen)}` : ""}. </>}
-                      {say}
-                    </small>
-                  )}
-                  {failedBox}
-                </span>
-                {act}
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p>No machines on your account yet.</p>
-      )}
-    </section>
+    <SetCard
+      id="updates"
+      title="Updates"
+      acts={
+        on ? (
+          <SetAct icon="sync" disabled={!!busy} onClick={() => void check()}>
+            {busy === "*" ? "Checking…" : "Check now"}
+          </SetAct>
+        ) : null
+      }
+    >
+      {machines.length ? <SetRows>{machines.map(row)}</SetRows> : <p className="set-none">No machines yet.</p>}
+    </SetCard>
   );
 }
 
 // Signing out of this browser (and forgetting its passkey key), or of every other one.
 function SignOutBox() {
+  const here = async () => {
+    await post("/api/auth/logout", {});
+    await sessionEnd();
+    signedOut();
+  };
+  const elsewhere = async () => {
+    const r = await post("/api/me/signout-everywhere", {});
+    if (r.ok) toast("Signed out everywhere else.");
+  };
+  const out = (run: () => Promise<void>, label: string) => (
+    <button className="btn btn--sm" type="button" aria-label={label} onClick={() => void run()}>
+      Sign out
+    </button>
+  );
   return (
-    <section className="card box set" id="set-signout">
-      <h3>Signing out</h3>
-      <div className="set-row">
-        <p>Sign out of this browser, or of every other one you're signed in on.</p>
-        <button
-          className="btn btn--sm"
-          type="button"
-          onClick={async () => {
-            const r = await post("/api/me/signout-everywhere", {});
-            if (r.ok) toast("Signed out everywhere else.");
-          }}
-        >
-          Sign out everywhere else
-        </button>
-        <button
-          className="btn btn--sm"
-          type="button"
-          onClick={async () => {
-            await post("/api/auth/logout", {});
-            await sessionEnd();
-            signedOut();
-          }}
-        >
-          <Icon name="out" />
-          Sign out
-        </button>
-      </div>
-    </section>
+    <SetCard id="signout" title="Signing out">
+      <SetRows>
+        <SetRow name="This browser" end={out(here, "Sign out of this browser")} />
+        <SetRow name="Everywhere else" end={out(elsewhere, "Sign out everywhere else")} />
+      </SetRows>
+    </SetCard>
   );
 }
 
@@ -390,21 +432,34 @@ function SignOutBox() {
 // on it, and the relay's page deletes the account, with all its machines.
 function DeleteBox() {
   const relay = useApp((s) => s.auth.relay?.url || null);
+  const machines = useApp((s) => s.data?.machines)?.filter((m) => m.mine) || [];
+  const here = machines.find((m) => m.here)?.name || "this machine";
   return (
-    <section className="card box set" id="set-delete">
-      <h3>Delete account</h3>
-      <p className="muted">
-        Run <code>agentbook logout</code> on this machine: it takes the machine off your account and deletes everything agentbook keeps on it. To delete the account itself, with all its machines, use{" "}
+    <SetCard id="delete" title="Delete account" acts={<a href="/privacy">What's kept</a>}>
+      <SetRows>
+        <SetRow
+          name="This machine"
+          sub={<code>agentbook logout</code>}
+          note={`Deletes everything agentbook keeps on ${here}.`}
+          end={
+            <button className="btn btn--sm" type="button" aria-label="Copy agentbook logout" onClick={() => void copyText("agentbook logout")}>
+              Copy
+            </button>
+          }
+        />
         {relay ? (
-          <a href={relay} target="_blank" rel="noopener noreferrer">
-            {new URL(relay).host}
-          </a>
-        ) : (
-          "the sign-in relay's page"
-        )}
-        . <a href="/privacy">What's kept, and where.</a>
-      </p>
-    </section>
+          <SetRow
+            name="Account"
+            note={machines.length ? `Also removes ${plural(machines.length, "machine")}.` : null}
+            end={
+              <a className="btn btn--sm set-red" href={relay} target="_blank" rel="noopener noreferrer" aria-label={`Delete account on ${new URL(relay).host}`}>
+                Delete
+              </a>
+            }
+          />
+        ) : null}
+      </SetRows>
+    </SetCard>
   );
 }
 
@@ -413,6 +468,14 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
   // Vault's count: its keys, once more as Settings opens (Vault.tsx).
   const vault = useLoad<{ keys?: unknown[] }>("/api/vault", sub);
   const on = useSetNav((s) => s.on);
+  const behind = useApp((s) => machinesBehind(s.data?.machines).length > 0);
+  const at = sub || on;
+  // Where the menu is a strip (a phone), the one you're at is in view, without moving the page.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const a = nav.current?.querySelector<HTMLElement>("a.is-on");
+    if (a) nav.current.scrollLeft += a.getBoundingClientRect().left - nav.current.getBoundingClientRect().left - (nav.current.clientWidth - a.offsetWidth) / 2;
+  }, [at]);
   const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "download", "App"], ["appearance", "status", "Appearance"], ["phones", "phone", "Phones"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault", vault.data?.keys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
   const base = `${personHref(username, "settings")}`;
   const jump = (e: React.MouseEvent, k: string) => {
@@ -429,15 +492,17 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
     document.getElementById(`set-${k}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
-    <nav className="card set-nav" aria-label="Settings">
-      {sections.map(([k, ic, label, n]) => (
-        <a key={k} className={(sub || on) === k ? "is-on" : ""} href={k === "connectors" || k === "vault" ? `${base}/${k}` : base} onClick={(e) => jump(e, k)}>
-          <Icon name={ic} />
-          {label}
-          {n ? <span className="n">{n}</span> : null}
-        </a>
-      ))}
-    </nav>
+    <div>
+      <nav className="card set-nav" aria-label="Settings" ref={nav}>
+        {sections.map(([k, ic, label, n]) => (
+          <a key={k} className={at === k ? "is-on" : ""} href={k === "connectors" || k === "vault" ? `${base}/${k}` : base} onClick={(e) => jump(e, k)}>
+            <Icon name={ic} />
+            {label}
+            {k === "updates" && behind ? <i className="set-dot" role="img" aria-label="Update ready" /> : n ? <span className="n">{n}</span> : null}
+          </a>
+        ))}
+      </nav>
+    </div>
   );
 }
 

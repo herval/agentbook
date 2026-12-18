@@ -266,18 +266,20 @@ await keyPage.js(`fetch('/api/auth/test-person', { method: 'POST', headers: { 'c
 await keyPage.load(local + "/#/people/demo/settings/passkeys");
 await keyPage.cdp("WebAuthn.enable");
 await keyPage.cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
-await keyPage.click("#set-passkeys .set-foot button");
-const keyAppeared = await keyPage.js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('.passkey-card'); i++) await new Promise(r => setTimeout(r, 100)); return !!document.querySelector('.passkey-card'); })()`);
+await keyPage.click("#set-passkeys .set-act");
+const keyAppeared = await keyPage.js(`(async () => { for (let i = 0; i < 50 && !document.querySelector('#set-passkeys .set-name button'); i++) await new Promise(r => setTimeout(r, 100)); return !!document.querySelector('#set-passkeys .set-name button'); })()`);
 check(keyAppeared, "Settings adds a passkey through Chrome WebAuthn");
 if (keyAppeared) {
-  await keyPage.click(".passkey-card .set-row > button");
+  await keyPage.click("#set-passkeys .set-name button");
+  await keyPage.click("dialog[open] .modal-f .btn");
   await keyPage.js(`document.querySelector('input[aria-label="Passkey name"]').select()`);
   await keyPage.cdp("Input.insertText", { text: "Backup phone" });
-  await keyPage.click(".passkey-card form button[type=submit]");
-  check(await keyPage.js(`document.querySelector('.passkey-card b')?.textContent === 'Backup phone'`), "Settings renames the registered key");
-  await keyPage.click(".passkey-card .set-row > button:last-child");
-  await keyPage.click(".passkey-card .set-row > button:last-child");
-  check(await keyPage.js(`!document.querySelector('.passkey-card')`), "Settings removes the passkey after confirmation");
+  await keyPage.click("dialog[open] form button[type=submit]");
+  check(await keyPage.js(`document.querySelector('#set-passkeys .set-name')?.textContent === 'Backup phone' && document.querySelector('dialog[open] .viewer-t')?.textContent === 'Backup phone'`), "Settings renames the registered key, in its panel and its row");
+  await keyPage.click("dialog[open] .modal-f .set-red");
+  check(await keyPage.js(`document.querySelector('dialog[open] .modal-f .set-red')?.textContent === 'Remove Backup phone?'`), "removing a passkey asks first, by name");
+  await keyPage.click("dialog[open] .modal-f .set-red");
+  check(await keyPage.js(`!document.querySelector('#set-passkeys .set-name') && !document.querySelector('dialog[open]')`), "Settings removes the passkey after confirmation");
 }
 await keyPage.cdp("WebAuthn.disable");
 
@@ -409,21 +411,23 @@ const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async ()
   }
   return false;
 })()`);
-await desktop.click("#set-appearance .edition-open");
-check(await desktop.js(`document.querySelector('.edition-grid button[aria-pressed=true]')?.value === "cutout"`), "the picker shows Cutout before any theme has been saved");
-check(await desktop.js(`Array.from(document.querySelectorAll('.edition-grid button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
-await desktop.click('.edition-grid button[value="getaway"]');
+check(await desktop.js(`document.querySelector('#set-appearance .theme-tiles button[aria-pressed=true]')?.value === "cutout"`), "Appearance shows Cutout before any theme has been saved");
+check(await desktop.js(`Array.from(document.querySelectorAll('#set-appearance .theme-tiles button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
+await desktop.click('#set-appearance .theme-tiles button[value="getaway"]');
 check(await editionOn(iphone, "getaway"), "an open phone page hears the desktop's new theme");
 await iphone.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(iphone, "getaway") && await iphone.js(`document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/getaway.svg')`), "the theme and tab icon survive a reload");
-await iphone.click("#set-appearance .edition-open");
-await iphone.click('.edition-grid button[value="original"]');
+await iphone.click('#set-appearance .theme-tiles button[value="original"]');
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's duck icon");
 await desktop.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="manifest"]').href.endsWith('/manifest.webmanifest')`), "a saved Original choice survives a reload");
-await desktop.click("#set-appearance .edition-open");
+// The same six from search (Goto.tsx), as a gallery over whatever page you're on.
+await desktop.click(".search-trigger");
+await desktop.cdp("Input.insertText", { text: "themes" });
+check(await desktop.js(`(async () => { for (let i = 0; i < 50; i++) { const row = [...document.querySelectorAll('dialog[open] a, dialog[open] button')].find((e) => /^Themes/.test(e.textContent.trim())); if (row) return row.click(), true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "search finds Themes");
+check(await desktop.js(`(async () => { for (let i = 0; i < 30; i++) { if (document.querySelector('.edition-grid button[aria-pressed=true]')?.value === 'original') return true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "and opens the gallery on the theme you have");
 await desktop.click('.edition-grid button[value="cutout"]');
-check(await editionOn(iphone, "cutout") && await cutoutOn(iphone), "choosing Cutout again switches the other tab back too");
+check(await editionOn(iphone, "cutout") && await cutoutOn(iphone), "choosing Cutout there switches the other tab back too");
 
 /* ---------- the screens ---------- */
 

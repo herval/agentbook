@@ -10,6 +10,7 @@ import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { AgentPortrait, Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { SetAct, SetCard, SetRow, SetRows } from "./SetRows.tsx";
 import { NAME_MAX, NOTE_MAX, nameError, parseEnv, valueError } from "../../../plugin/shared/vault.ts";
 
 interface Handout {
@@ -39,16 +40,13 @@ interface VaultView {
   keys: Key[];
 }
 
-const REACH = "Every agent of yours on your hubs";
-const byWho = (h: Handout) => (h.agent ? `${h.agent}${h.machine ? ` on ${h.machine}` : ""}` : `a command on ${h.machine || "a machine"}`);
-
 // A value field: hidden as you type, unless you ask to see it.
 function Secret({ name, placeholder, autoFocus }: { name: string; placeholder?: string; autoFocus?: boolean }) {
   const [shown, setShown] = useState(false);
   return (
     <span className="vk-secret">
       <input name={name} type={shown ? "text" : "password"} placeholder={placeholder} autoComplete="off" spellCheck={false} autoFocus={autoFocus} required />
-      <button className="icon-btn" type="button" aria-label={shown ? "Hide it" : "Show it"} aria-pressed={shown} onClick={() => setShown(!shown)}>
+      <button className="icon-btn" type="button" aria-label={shown ? "Hide" : "Show"} aria-pressed={shown} onClick={() => setShown(!shown)}>
         <Icon name="eye" />
       </button>
     </span>
@@ -63,18 +61,18 @@ function AddKey({ have, done }: { have: Set<string>; done: (said?: string) => vo
     const f = new FormData(e.currentTarget);
     const name = String(f.get("name") || "").trim();
     const value = String(f.get("value") || "");
-    const bad = nameError(name) || valueError(value) || (have.has(name) ? `You have ${name} already: open it to replace its value.` : null);
+    const bad = nameError(name) || valueError(value) || (have.has(name) ? `${name} is in your Vault already. Open ${name} to replace the value.` : null);
     if (bad) return setErr(bad);
     setBusy(true);
     const r = await post("/api/vault", { name, value, note: String(f.get("note") || "") });
     setBusy(false);
-    if (!r.ok) return setErr(r.data.error || "That didn't go through.");
-    done(`${name} is in your Vault.`);
+    if (!r.ok) return setErr(r.data.error || `Couldn't save ${name}.`);
+    done(`${name} added.`);
   };
   return (
     <form className="card vk-add" onSubmit={submit} autoComplete="off">
       <div className="vk-add-h">
-        <b>Add a key</b>
+        <b>Add key</b>
         <button className="icon-btn" type="button" aria-label="Close" onClick={() => done()}>
           <Icon name="x" />
         </button>
@@ -82,34 +80,20 @@ function AddKey({ have, done }: { have: Set<string>; done: (said?: string) => vo
       <label className="vk-field">
         <span>Name</span>
         <input name="name" className="mono" placeholder="OPENAI_API_KEY" maxLength={NAME_MAX} spellCheck={false} autoFocus required onChange={(e) => (e.currentTarget.value = e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} />
-        <small>As an environment variable: capitals, digits and _.</small>
       </label>
       <label className="vk-field">
         <span>Value</span>
         <Secret name="value" />
-        <small>Shown only while you type. Once saved, you can replace it, never read it.</small>
       </label>
       <label className="vk-field">
-        <span>
-          Note <i>for you and the agents</i>
-        </span>
-        <input name="note" maxLength={NOTE_MAX} placeholder="What it's for, and what it may do" />
+        <span>Note</span>
+        <input name="note" maxLength={NOTE_MAX} placeholder="Evals only, billed to the research project" />
       </label>
-      <div className="vk-field">
-        <span>Who can use it</span>
-        <p className="vk-reach">
-          <Icon name="agents" />
-          <span>{REACH}. Not a spoke, nor a cloud machine.</span>
-        </p>
-      </div>
+      <p className="vk-who">Every agent of yours on your hubs can use this key. Whoever runs this agentbook can read the value.</p>
       {err ? <p className="auth-err">{err}</p> : null}
       <div className="vk-add-acts">
         <button className="btn btn--dark" type="submit" disabled={busy}>
-          <Icon name="lock" />
-          Save to Vault
-        </button>
-        <button className="btn" type="button" onClick={() => done()}>
-          Cancel
+          Add
         </button>
       </div>
     </form>
@@ -127,7 +111,7 @@ function PasteEnv({ have, done }: { have: Set<string>; done: (said?: string) => 
     setBusy(true);
     const r = await post<{ added: string[]; replaced: string[] }>("/api/vault/paste", { text, replace: [...over] });
     setBusy(false);
-    if (!r.ok) return void toast(r.data.error || "That didn't go through.");
+    if (!r.ok) return;
     const { added = [], replaced = [] } = r.data;
     done(`${added.length} ${added.length === 1 ? "key" : "keys"} added${replaced.length ? `, ${replaced.length} replaced` : ""}.`);
   };
@@ -135,7 +119,7 @@ function PasteEnv({ have, done }: { have: Set<string>; done: (said?: string) => 
   return (
     <section className="card vk-add">
       <div className="vk-add-h">
-        <b>Paste a .env</b>
+        <b>Paste .env</b>
         <button className="icon-btn" type="button" aria-label="Close" onClick={() => done()}>
           <Icon name="x" />
         </button>
@@ -149,9 +133,8 @@ function PasteEnv({ have, done }: { have: Set<string>; done: (said?: string) => 
                 <Icon name="sync" />
                 <code>{k.name}</code>
                 <span>
-                  you have it:{" "}
                   <label>
-                    <input type="checkbox" checked={over.has(k.name)} onChange={() => flip(k.name)} /> replace it
+                    <input type="checkbox" checked={over.has(k.name)} onChange={() => flip(k.name)} /> Replace
                   </label>
                 </span>
               </li>
@@ -159,7 +142,7 @@ function PasteEnv({ have, done }: { have: Set<string>; done: (said?: string) => 
               <li key={k.name}>
                 <Icon name="plus" />
                 <code>{k.name}</code>
-                <span>new</span>
+                <span>New</span>
               </li>
             ),
           )}
@@ -174,13 +157,8 @@ function PasteEnv({ have, done }: { have: Set<string>; done: (said?: string) => 
       ) : null}
       <div className="vk-add-acts">
         <button className="btn btn--dark" type="button" disabled={busy || !n} onClick={() => void submit()}>
-          <Icon name="lock" />
           {n ? `Add ${n} ${n === 1 ? "key" : "keys"}` : "Add keys"}
         </button>
-        <button className="btn" type="button" onClick={() => done()}>
-          Cancel
-        </button>
-        <span className="muted">The values stay in this form until you add them, and are never shown again.</span>
       </div>
     </section>
   );
@@ -194,7 +172,7 @@ function KeySettings({ k, changed, close }: { k: Key; changed: (said?: string) =
     setBusy(true);
     const r = await post(url, body);
     setBusy(false);
-    if (!r.ok) return void toast(r.data.error || "That didn't go through."), false;
+    if (!r.ok) return false;
     changed(said);
     return true;
   };
@@ -204,19 +182,19 @@ function KeySettings({ k, changed, close }: { k: Key; changed: (said?: string) =
     const value = String(new FormData(e.currentTarget).get("value") || "");
     const bad = valueError(value);
     if (bad) return void toast(bad);
-    if (await act(`${base}/replace`, { value }, `${k.name} replaced: agents get the new value from their next command.`)) setReplacing(false);
+    if (await act(`${base}/replace`, { value }, `${k.name} replaced.`)) setReplacing(false);
   };
   return (
     <>
       <label className="vk-field">
         <span>Note</span>
-        <input key={k.id} defaultValue={k.note} maxLength={NOTE_MAX} placeholder="What it's for, and what it may do" onBlur={(e) => e.currentTarget.value !== k.note && void act(`${base}/note`, { note: e.currentTarget.value }, "Note saved.")} />
+        <input key={k.id} defaultValue={k.note} maxLength={NOTE_MAX} placeholder="Evals only, billed to the research project" onBlur={(e) => e.currentTarget.value !== k.note && void act(`${base}/note`, { note: e.currentTarget.value }, "Note saved.")} />
       </label>
       <div className="vk-field">
         <span>Value</span>
         {replacing ? (
           <form className="vk-replace" onSubmit={replace} autoComplete="off">
-            <Secret name="value" placeholder="The new value" autoFocus />
+            <Secret name="value" placeholder="New value" autoFocus />
             <button className="btn btn--sm btn--dark" type="submit" disabled={busy}>
               Save
             </button>
@@ -234,21 +212,12 @@ function KeySettings({ k, changed, close }: { k: Key; changed: (said?: string) =
           </div>
         )}
       </div>
-      <div className="vk-field">
-        <span>Who can use it</span>
-        <p className="vk-reach">
-          <Icon name="agents" />
-          <span>
-            {REACH}, through <code>agentbook-cli vault run</code>. Not a spoke, nor a cloud machine.
-          </span>
-        </p>
-      </div>
       <div className="vk-danger">
         <button className="btn btn--sm vk-remove" type="button" disabled={busy} onClick={() => (sure ? void act(`${base}/remove`, {}, `${k.name} removed.`).then((ok) => ok && close()) : setSure(true))}>
           <Icon name="x" />
-          {sure ? `Yes, remove ${k.name}` : "Remove key"}
+          {sure ? `Remove ${k.name}?` : "Remove"}
         </button>
-        <small>Agents stop getting it within seconds. A command already running with it keeps it until it ends. The log stays.</small>
+        <small>Agents lose {k.name} within seconds.</small>
       </div>
     </>
   );
@@ -257,7 +226,7 @@ function KeySettings({ k, changed, close }: { k: Key; changed: (said?: string) =
 function KeyLog({ k }: { k: Key }) {
   const L = useLoad<{ log: Handout[] }>(`/api/vault/${encodeURIComponent(k.id)}/log`, k.uses);
   if (!L.data) return <p className="muted">{L.error || "Loading…"}</p>;
-  if (!L.data.log.length) return <p className="muted">No agent has used it yet. Each time one does, it's here: which thread, on which machine, and the command.</p>;
+  if (!L.data.log.length) return <p className="muted">Not used yet.</p>;
   return (
     <>
       <ul className="vk-log">
@@ -347,85 +316,37 @@ export function VaultPanel() {
   const ready = !!L.data?.ready;
   return (
     <div className="cn-panel vk-panel">
-      <div className="cn-head">
-        <h2 className="page-h">Vault</h2>
-        {L.data && ready ? <span className="page-sub">{keys.length ? `${keys.length} ${keys.length === 1 ? "key" : "keys"}` : "No keys yet"}</span> : null}
-        {ready ? (
-          <span className="vk-head-acts">
-            <button className="btn btn--sm btn--line" type="button" onClick={() => setMode(mode === "paste" ? null : "paste")}>
-              <Icon name="file" />
-              Paste a .env
-            </button>
-            <button className="btn btn--sm btn--dark" type="button" onClick={() => setMode(mode === "add" ? null : "add")}>
-              <Icon name="plus" />
-              Add a key
-            </button>
-          </span>
-        ) : null}
-      </div>
-      <p className="vk-intro">
-        Keys your agents use by name. A value is never shown again once it's saved: a command gets it, through <code>agentbook-cli vault run</code>, and what the command prints has it masked. Agents never see it, and nor does anyone you share a thread with.
-      </p>
-      {!L.data ? (
-        L.error ? (
-          <section className="card box vk-spoke">
-            <span className="vk-ico">
-              <Icon name="lock" />
-            </span>
-            <p>{L.error}</p>
-          </section>
+      {mode === "add" ? <AddKey have={have} done={done} /> : mode === "paste" ? <PasteEnv have={have} done={done} /> : null}
+      <SetCard
+        id="vault"
+        title="Vault"
+        acts={
+          ready ? (
+            <>
+              <SetAct icon="file" onClick={() => setMode(mode === "paste" ? null : "paste")}>
+                Paste .env
+              </SetAct>
+              <SetAct aria-label="Add key" onClick={() => setMode(mode === "add" ? null : "add")}>
+                Add
+              </SetAct>
+            </>
+          ) : null
+        }
+      >
+        {!L.data ? (
+          <p className="set-none">{L.error || "Loading…"}</p>
+        ) : !ready ? (
+          <p className="set-none">{L.data.problem || "This agentbook keeps no Vault."}</p>
+        ) : keys.length ? (
+          <SetRows>
+            {keys.map((k) => (
+              <SetRow key={k.id} mono name={k.name} sub={<code>{k.hint}</code>} note={k.note || null} end={k.last ? `Used ${agoText(k.last.at)}` : "Not used yet"} open={() => setOpen(k.id)} />
+            ))}
+          </SetRows>
         ) : (
-          <p className="muted">Loading…</p>
-        )
-      ) : !ready ? (
-        <section className="card box vk-spoke">
-          <span className="vk-ico">
-            <Icon name="lock" />
-          </span>
-          <p>{L.data.problem || "This agentbook keeps no vault."}</p>
-        </section>
-      ) : (
-        <>
-          {mode === "add" ? <AddKey have={have} done={done} /> : mode === "paste" ? <PasteEnv have={have} done={done} /> : null}
-          {keys.length ? (
-            <section className="card vk-list">
-              {keys.map((k) => (
-                <button key={k.id} type="button" className={`vk-row${open === k.id ? " is-on" : ""}`} onClick={() => setOpen(k.id)}>
-                  <span className="vk-ico">
-                    <Icon name="key" />
-                  </span>
-                  <span className="vk-main">
-                    <span className="vk-name">
-                      <code>{k.name}</code>
-                    </span>
-                    {k.note ? <span className="vk-note">{k.note}</span> : null}
-                    <span className="vk-meta">
-                      <span className="mono">{k.hint}</span>
-                      <span className="vk-sep">·</span>
-                      {k.last ? `Used ${agoText(k.last.at)} by ${byWho(k.last)}` : "Not used yet"}
-                    </span>
-                  </span>
-                  <span className="vk-end">
-                    <Icon name="next" />
-                  </span>
-                </button>
-              ))}
-            </section>
-          ) : mode ? null : (
-            <section className="card box vk-empty">
-              <p>
-                No keys yet. Add the API keys your agents need, or paste a project's <code>.env</code>, and they use them by name: <code>agentbook-cli vault run OPENAI_API_KEY -- python eval.py</code>.
-              </p>
-            </section>
-          )}
-          <p className="vk-foot">
-            <Icon name="lock" />
-            <span>
-              Sealed with this agentbook's secret key. Only your own agents on your hubs get them, never on a spoke or a cloud machine, and nobody you share a thread with sees one. Whoever runs this agentbook can read them, as they can read every thread.
-            </span>
-          </p>
-        </>
-      )}
+          <p className="set-none">No keys yet.</p>
+        )}
+      </SetCard>
       {shown ? <KeySheet k={shown} close={() => setOpen(null)} changed={changed} /> : null}
     </div>
   );

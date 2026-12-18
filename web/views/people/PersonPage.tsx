@@ -288,7 +288,7 @@ export function PersonPage() {
     return (
       <>
         {top}
-        <div className={`prof-body person-top${panel ? " prof-body--connectors" : ""}`}>
+        <div className="prof-body prof-body--settings person-top">
           <div className="prof-col">{(ready || route.sub) && <SettingsNav username={id} sub={route.sub} keys={keys.data} />}</div>
           <div className="prof-col">
             {isConnectors ? <ConnectorsPanel /> : isVault ? <VaultPanel /> : ready ? <SettingsCards keys={keys.data} reload={reload} /> : <p className="muted">Loading…</p>}

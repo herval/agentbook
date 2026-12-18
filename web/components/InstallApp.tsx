@@ -11,6 +11,7 @@ import { closeInstallDialog, openInstallDialog, triggerInstall, useInstall } fro
 import { toast } from "../lib/toast.ts";
 import { Dialog } from "./Dialog.tsx";
 import { Icon } from "./Icon.tsx";
+import { SetCard, SetRow, SetRows } from "./people/SetRows.tsx";
 
 function AppIcon({ size }: { size: number }) {
   const edition = useApp(currentEdition);
@@ -238,69 +239,50 @@ export function InstallDialog() {
   );
 }
 
-// Card inside Settings (#set-app): keeps install, pin/bookmark options, and banner visibility in one place.
+// Card inside Settings (#set-app): installing the app, this agentbook's link, and the banner once it's dismissed.
 export function InstallSettingsBox() {
   const { prompt, standalone, installed, surface, mac, secure } = useInstall();
   const [dismissed, setDismissed] = usePref("installBannerDismissed", false);
-  const [copied, setCopied] = useState(false);
   const canPrompt = !!prompt && !surface.startsWith("ios-");
   const g = installGuide(surface, { canPrompt, mac, secure });
-  const url = appOriginUrl();
-
-  const onCopy = async () => {
-    if (await copyAppLink()) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    }
-  };
-
+  const has = standalone || installed;
+  // Firefox and the rest install nothing: what they can do is pin or bookmark.
+  const name = g.mobile ? "Home Screen app" : surface === "desktop-firefox" || surface === "desktop-other" ? g.sidebarLabel : "Desktop app";
   return (
-    <section className="card box set" id="set-app">
-      <h3>App &amp; shortcuts</h3>
-      {standalone || installed ? (
-        <p>You're using agentbook as an installed app on this device.</p>
-      ) : (
-        <>
-          <p className="muted">{g.appLead}</p>
-          <div className="set-row">
-            <div>
-              <b>{g.appHeading}</b>
-              <small>{g.bannerHint}</small>
-            </div>
-            {canPrompt ? (
-              <button className="btn btn--dark btn--sm" type="button" onClick={() => void runPrompt()}>
-                <Icon name="download" />
-                Install app
-              </button>
+    <SetCard id="app" title="App">
+      <SetRows>
+        <SetRow
+          name={name}
+          end={
+            has ? (
+              "Installed"
             ) : (
-              <button className="btn btn--sm" type="button" onClick={openInstallDialog}>
-                Show steps
+              <button className="btn btn--sm" type="button" onClick={() => (canPrompt ? void runPrompt() : openInstallDialog())}>
+                {canPrompt ? "Install" : "Show steps"}
               </button>
-            )}
-          </div>
-          {!g.mobile && (
-            <p className="muted">
-              You can also press <kbd>{g.bookmarkShortcut}</kbd> to bookmark agentbook, or right-click its browser tab to pin it.
-            </p>
-          )}
-          {dismissed && (
-            <p className="set-foot">
-              <button className="btn btn--sm" type="button" onClick={() => setDismissed(false)}>
-                Show install banner again
+            )
+          }
+        />
+        <SetRow
+          name="Link"
+          sub={<code>{window.location.host}</code>}
+          end={
+            <button className="btn btn--sm" type="button" aria-label="Copy link" onClick={() => void copyAppLink()}>
+              Copy
+            </button>
+          }
+        />
+        {dismissed && !has ? (
+          <SetRow
+            name="Install banner"
+            end={
+              <button className="btn btn--sm" type="button" aria-label="Show install banner" onClick={() => setDismissed(false)}>
+                Show
               </button>
-            </p>
-          )}
-        </>
-      )}
-      {url && (
-        <div className="install-url install-url--set">
-          <code>{url}</code>
-          <button className="btn btn--sm btn--line" type="button" onClick={() => void onCopy()}>
-            <Icon name={copied ? "check" : "copy"} />
-            {copied ? "Copied" : "Copy link"}
-          </button>
-        </div>
-      )}
-    </section>
+            }
+          />
+        ) : null}
+      </SetRows>
+    </SetCard>
   );
 }

@@ -289,7 +289,7 @@ try {
   const me = await desk.js<string>('document.querySelector("[data-me] a.me")?.getAttribute("href") || ""');
   await desk.cdp("Page.navigate", { url: `${BASE}/${me}/settings` });
   const appCard = await desk.waitFor('document.getElementById("set-app")');
-  check(appCard && desk.errors.length === 0, `Settings includes the App & shortcuts card with no errors (${desk.errors.join("; ")})`);
+  check(appCard && desk.errors.length === 0, `Settings includes the App card with no errors (${desk.errors.join("; ")})`);
 } finally {
   ws.close();
   stopAll();

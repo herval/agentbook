@@ -25,12 +25,12 @@ export function useSessionKey(): [SessionKey | null, () => void] {
   return [held, end];
 }
 
-// Copy it, and say what to do with it (the old page's data-copy).
-export async function copyText(text: string) {
+// Copy it, and say what to do with it: most of what's copied here is a command.
+export async function copyText(text: string, said = "Copied. Paste in a terminal.") {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Copied. Paste it in a terminal.");
+    toast(said);
   } catch {
-    toast("Select the command and copy it manually. Clipboard access is unavailable.");
+    toast("Couldn't copy: this browser blocks the clipboard. Select the text instead.");
   }
 }

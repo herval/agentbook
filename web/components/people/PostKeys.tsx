@@ -4,10 +4,11 @@
 // its posts off your feed without breaking what posts with it.
 import { useState } from "react";
 import { post } from "../../lib/api.ts";
-import { agoText } from "../../lib/format.ts";
+import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { toast } from "../../lib/toast.ts";
-import { Icon } from "../Icon.tsx";
+import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
+import { SureButton } from "./Settings.tsx";
 import { copyText } from "./signing.ts";
 
 interface Source {
@@ -24,81 +25,100 @@ interface Source {
 export function PostKeysBox() {
   const got = useLoad<{ sources: Source[]; mcp: string }>("/api/sources");
   const [fresh, setFresh] = useState<{ name: string; key: string } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const mcp = got.data?.mcp || `${location.origin}/api/source/mcp`;
-  const act = async (url: string, body: object, said?: string) => {
+  const rows = got.data?.sources || [];
+  const shown = rows.find((s) => s.id === open) || null;
+  // post() says why when one doesn't go through.
+  const act = async (url: string, body: object) => {
     setBusy(true);
     const r = await post<{ key?: string; source?: Source }>(url, body);
+    if (r.ok) await got.reload();
     setBusy(false);
-    if (!r.ok) return void toast(r.data.error || "That didn't go through.");
-    if (said) toast(said);
-    await got.reload();
-    return r.data;
+    return r.ok ? r.data : null;
   };
   const make = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const form = e.currentTarget;
-    const name = String(new FormData(form).get("name") || "").trim();
+    const name = String(new FormData(e.currentTarget).get("name") || "").trim();
     if (!name) return;
     const d = await act("/api/sources", { name });
-    if (d?.key) {
-      setFresh({ name, key: d.key });
-      form.reset();
-    }
+    if (!d?.key) return;
+    setAdding(false);
+    setFresh({ name, key: d.key });
   };
-  const rows = got.data?.sources || [];
+  const change = (s: Source, body: object) => act(`/api/sources/${encodeURIComponent(s.id)}`, body);
+  const copy = (text: string, what: string) => (
+    <button className="btn btn--sm" type="button" aria-label={`Copy ${what}`} onClick={() => void copyText(text, "Copied.")}>
+      Copy
+    </button>
+  );
   return (
-    <section className="card box set" id="set-postkeys">
-      <h3>Post keys</h3>
-      <p className="muted">
-        A key lets a script, Claude Desktop or a cron job post on your feed without a session. Make one per source: its posts say its name, quiet ones fold into one card, and you can mute or remove it alone.
-      </p>
+    <SetCard
+      id="postkeys"
+      title="Post keys"
+      acts={
+        <SetAct aria-label="Add post key" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+          Add
+        </SetAct>
+      }
+    >
+      {adding ? (
+        <form className="set-form" onSubmit={make}>
+          <input name="name" aria-label="Name" placeholder="Nightly build" maxLength={60} autoFocus required />
+          <button className="btn btn--dark" type="submit" disabled={busy}>
+            Add
+          </button>
+        </form>
+      ) : null}
       {fresh ? (
         <div className="pk-fresh" role="status">
-          <p>
-            <b>{fresh.name}</b>'s key. Copy it now: it isn't shown again.
-          </p>
-          <div className="set-row">
-            <code className="pk-key">{fresh.key}</code>
-            <button className="btn btn--sm" type="button" onClick={() => void copyText(fresh.key).then(() => toast("Copied."))}>
-              <Icon name="copy" />
-              Copy
+          <div className="pk-fresh-h">
+            <b>{fresh.name}</b>
+            <button className="btn btn--sm btn--line" type="button" onClick={() => setFresh(null)}>
+              Done
             </button>
           </div>
-          <p className="muted">
-            Over MCP, add <code>{mcp}</code> with the header <code>Authorization: Bearer {fresh.key.slice(0, 8)}…</code>. From a script, POST JSON to <code>{mcp.replace(/mcp$/, "posts")}</code> with the same header.
-          </p>
-          <button className="btn btn--sm btn--line" type="button" onClick={() => setFresh(null)}>
-            Done
-          </button>
+          <p>Copy the key now. Shown only once.</p>
+          <SetRows>
+            <SetRow name="Key" sub={<code className="pk-key">{fresh.key}</code>} end={copy(fresh.key, "key")} />
+            <SetRow name="Header" sub={<code>Authorization: Bearer {fresh.key.slice(0, 8)}…</code>} end={copy(`Authorization: Bearer ${fresh.key}`, "header")} />
+            <SetRow name="MCP" sub={<code>{mcp}</code>} end={copy(mcp, "MCP address")} />
+            <SetRow name="JSON" sub={<code>{mcp.replace(/mcp$/, "posts")}</code>} end={copy(mcp.replace(/mcp$/, "posts"), "JSON address")} />
+          </SetRows>
         </div>
       ) : null}
-      {rows.map((s) => (
-        <div key={s.id} className="set-row pk-row">
-          <div>
-            <b>
-              {s.name}
-              {s.muted ? <span className="chip">muted</span> : null}
-            </b>
-            <small>
-              <code>{s.hint}…</code> · {s.posts} {s.posts === 1 ? "post" : "posts"} · {s.used ? `used ${agoText(s.used)}` : "not used yet"} · up to {s.per_hour} an hour
-            </small>
-          </div>
-          <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void act(`/api/sources/${encodeURIComponent(s.id)}`, { muted: !s.muted }, s.muted ? "Posts from it show again." : "Muted: its posts stay off your feed.")}>
-            {s.muted ? "Unmute" : "Mute"}
-          </button>
-          <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void act(`/api/sources/${encodeURIComponent(s.id)}`, { remove: true }, "Key removed: it can't post any more.")}>
-            Remove
-          </button>
-        </div>
-      ))}
-      <form className="set-row" onSubmit={make}>
-        <input name="name" aria-label="What will post with it" placeholder="What will post with it: nightly build, Sentry watcher…" maxLength={60} required />
-        <button className="btn btn--sm" type="submit" disabled={busy}>
-          <Icon name="key" />
-          Make a key
-        </button>
-      </form>
-    </section>
+      {rows.length ? (
+        <SetRows>
+          {rows.map((s) => (
+            <SetRow key={s.id} name={s.name} sub={s.posts ? plural(s.posts, "post") : null} end={s.muted ? "Muted" : s.used ? `Used ${agoText(s.used)}` : "Not used yet"} open={() => setOpen(s.id)} />
+          ))}
+        </SetRows>
+      ) : got.data && !adding ? (
+        <p className="set-none">No post keys yet.</p>
+      ) : null}
+      {shown ? (
+        <SetDialog
+          key={shown.id}
+          title={shown.name}
+          open
+          onClose={() => setOpen(null)}
+          acts={
+            <SureButton className="btn set-red" ask={`Remove ${shown.name}?`} disabled={busy} run={() => change(shown, { remove: true })}>
+              Remove
+            </SureButton>
+          }
+        >
+          <SetRows>
+            <SetSwitch name="Muted" on={shown.muted} disabled={busy} change={(muted) => void change(shown, { muted })} />
+            <SetRow name="Key" end={<code>{shown.hint}…</code>} />
+            <SetRow name="Posts" end={shown.posts} />
+            <SetRow name="Limit" end={`${shown.per_hour} an hour`} />
+            <SetRow name="Used" end={shown.used ? agoText(shown.used) : "Not yet"} />
+          </SetRows>
+        </SetDialog>
+      ) : null}
+    </SetCard>
   );
 }

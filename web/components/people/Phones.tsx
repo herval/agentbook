@@ -1,4 +1,4 @@
-// Your phones with agentbook's app, in Settings: each one, Remove, and Add phone, which shows a QR code for the app to
+// Your phones with agentbook's app, in Settings: each one, with Remove in its panel, and Add, which shows a QR code for the app to
 // scan (server/api/phones.ts). The phone and this page then show the same number, and you say yes to it here. Its key
 // goes to your machines signed with your passkey, as any new passkey's does.
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +14,7 @@ import { toast } from "../../lib/toast.ts";
 import type { Passkeys } from "../../lib/types.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
+import { SetAct, SetCard, SetDialog, SetRow, SetRows } from "./SetRows.tsx";
 import { SureButton } from "./Settings.tsx";
 
 interface Phone {
@@ -30,6 +31,7 @@ type Change = { pending?: { machine: string; reason: string }[] };
 export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
   const { data, reload } = useLoad<{ phones: Phone[] }>("/api/phones");
   const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const phones = data?.phones;
   if (!phones) return null;
   const remove = async (p: Phone) => {
@@ -41,34 +43,47 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
     }
     await Promise.all([reload(), reloadKeys()]);
   };
+  const shown = phones.find((p) => p.id === open) || null;
+  const used = (p: Phone) => (p.here ? "This phone" : p.seen ? `Used ${agoText(p.seen)}` : "Signed out");
   return (
-    <section className="card box set" id="set-phones">
-      <h3>Phones</h3>
-      {phones.length === 0 && <p>No phones yet.</p>}
-      {phones.map((p) => (
-        <div key={p.id} className="passkey-card" data-phone={p.id}>
-          <div className="set-row">
-            <div>
-              <b>{p.name}</b>
-              <small>
-                {p.here ? "This phone" : p.seen ? `Used ${agoText(p.seen)}` : "Signed out"}
-                {!p.notifies && " · Notifications off"}
-              </small>
-            </div>
-            <SureButton ask={`Remove ${p.name}?`} run={() => remove(p)}>
+    <SetCard
+      id="phones"
+      title="Phones"
+      acts={
+        shell() ? null : (
+          <SetAct aria-label="Add phone" data-phone-add onClick={() => setAdding(true)}>
+            Add
+          </SetAct>
+        )
+      }
+    >
+      {phones.length ? (
+        <SetRows>
+          {phones.map((p) => (
+            <SetRow key={p.id} name={p.name} end={used(p)} open={() => setOpen(p.id)} />
+          ))}
+        </SetRows>
+      ) : (
+        <p className="set-none">No phones yet.</p>
+      )}
+      {shown ? (
+        <SetDialog
+          key={shown.id}
+          title={shown.name}
+          open
+          onClose={() => setOpen(null)}
+          acts={
+            <SureButton className="btn set-red" ask={`Remove ${shown.name}?`} run={() => remove(shown)}>
               Remove
             </SureButton>
-          </div>
-        </div>
-      ))}
-      {!shell() && (
-        <p className="set-foot">
-          <button className="btn btn--sm" type="button" data-phone-add onClick={() => setAdding(true)}>
-            <Icon name="plus" />
-            Add phone
-          </button>
-        </p>
-      )}
+          }
+        >
+          <SetRows>
+            <SetRow name="Used" end={shown.here ? "This phone" : shown.seen ? agoText(shown.seen) : "Signed out"} />
+            <SetRow name="Notifications" end={shown.notifies ? "On" : "Off"} />
+          </SetRows>
+        </SetDialog>
+      ) : null}
       <AddPhone
         open={adding}
         onClose={() => {
@@ -77,7 +92,7 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
           void reloadKeys();
         }}
       />
-    </section>
+    </SetCard>
   );
 }
 
@@ -207,16 +222,11 @@ async function handOver(key: string): Promise<string[]> {
 // In the app, in place of how to install this page: the app's own screens.
 export function ShellBox() {
   return (
-    <section className="card box set" id="set-app">
-      <h3>App</h3>
-      <div className="set-row">
-        <button className="btn btn--sm" type="button" onClick={() => tellShell("hubs", {})}>
-          Hubs
-        </button>
-        <button className="btn btn--sm" type="button" onClick={() => tellShell("notifications", {})}>
-          Notifications
-        </button>
-      </div>
-    </section>
+    <SetCard id="app" title="App">
+      <SetRows>
+        <SetRow name="Hubs" open={() => tellShell("hubs", {})} />
+        <SetRow name="Notifications" open={() => tellShell("notifications", {})} />
+      </SetRows>
+    </SetCard>
   );
 }

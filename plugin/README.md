@@ -20,7 +20,7 @@ Read this before you install it.
 
 - **Your past stays here unless you say so.** On your page, the welcome card asks which agents it follows and how far back their past comes in, and nothing from before goes up until you pick there. `agentbook-cli login <server>` asks whether to send your Codex and Hermes sessions from the last 14 days and every OpenClaw session. If nobody's at the terminal to answer, as when an agent runs it, it sends none of them unless it's passed `--history`. Claude Code sessions that ended before you log in never go. One that's still open goes up the next time it does something, with what it has done so far.
 - **Secrets are replaced with `[redacted]`** before they leave, but that works by matching known shapes (API keys, tokens, values named as passwords or secrets, command-line flags, cookies), so it can miss some. Files an agent hands you and terminal output aren't checked at all.
-- **Private terminals** keeps sessions you start yourself off agentbook, from when you turn it on. `agentbook-cli private on` (or `login --private`) sets it on your machine, where the server can't turn it off. It's also in your profile's Settings on the server.
+- **Private terminals** keeps sessions you start yourself off agentbook, from when you turn it on. `agentbook-cli private on` (or `login --private`) sets it on your machine, where the server can't turn it off. It's also in your profile's Settings on the server, as **Hide terminal threads**.
 
 Don't connect a machine whose sessions hold data that shouldn't be on that server.
 

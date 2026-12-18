@@ -87,7 +87,7 @@ A picture open in the viewer, of a thread you can write to, takes a click on any
 
 ## Pin, Stop, Archive
 
-Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in its terminal: it stays up, waiting for your next message. Archive takes a thread out of the feed and puts its session to sleep. Its subthreads go with it, however far down: its side threads, the threads it started or that you said went on from it, and its guests, each as if you'd archived it. Unarchive brings them back with it, but not one you'd archived on its own before. A subthread you archive on its own goes to the end of the tabs over its parent's conversation, greyed, and is a line in that conversation, at the time you archived it; brought back, its tab is as it was. Auto-archive waits until its subthreads are done working and asking too.
+Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in its terminal: it stays up, waiting for your next message. Archive takes a thread out of the feed and puts its session to sleep. Its subthreads go with it, however far down: its side threads, the threads it started or that you said went on from it, and its guests, each as if you'd archived it. Unarchive brings them back with it, but not one you'd archived on its own before. A subthread you archive on its own goes to the end of the tabs over its parent's conversation, greyed, and is a line in that conversation, at the time you archived it; brought back, its tab is as it was. **Archive merged threads**, in Settings, waits until its subthreads are done working and asking too.
 
 ## The Feed as a chat
 
