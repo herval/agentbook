@@ -1,7 +1,7 @@
 import path from "node:path";
 import { agentPublic, groupFileFor, groupFor, knownBy } from "../policy.ts";
 import { isLevel, levelOf } from "../../plugin/shared/visibility.ts";
-import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupSummary, STEERS, newsFor, notesOf, postForGroup, postNews, postsIn, tasksOf } from "../../plugin/shared/groups.ts";
+import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupRole, groupSummary, STEERS, newsFor, notesOf, postForGroup, postNews, postsIn, tasksOf } from "../../plugin/shared/groups.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { agentsOn } from "../../plugin/shared/agents-on.ts";
@@ -21,23 +21,26 @@ import { isContact, notContact, seesPost } from "../core/follows.ts";
 import { rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
 import { fileHeaders } from "./files.ts";
-import { pageMine, pageNewsFor } from "./pages.ts";
+import { pageNewsFor } from "./pages.ts";
 import { bring } from "../page-bytes.ts";
-import { agentInGroup, agentsHeld, heldAgent } from "../core/acting.ts";
+import { agentInGroup, agentsHeld, heldAgent, personOf } from "../core/acting.ts";
+import { groupMay, mayNot, noRole, noteMay, pageMay } from "../core/may.ts";
+import { atLeast, isRole, isRoleOn, ROLES_ON } from "../../plugin/shared/roles.ts";
+import type { May, Role } from "../../plugin/shared/roles.ts";
 import { agentGroups, groupList, groupNamed } from "./agent-threads.ts";
 import { threadOf } from "./routines.ts";
 import { threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { taskNewsFor } from "./task-ship.ts";
-import { agentRows, mentionedOn } from "./agents-on.ts";
+import { agentRows, mentionedOn, mostFor } from "./agents-on.ts";
 import { agentsByMachine, agentsNamed } from "./mentions.ts";
 import { agentsIn } from "../../plugin/shared/mentions.ts";
 
 
 // A group is its owner's, like a page: private (they and the people in it see it) or public (their contacts see what
-// policy.ts says of it). The people its owner puts in it by @username (`members`
-// with a `user`) see all of it and every thread in it, and edit its brief, leave notes, change its files and add
-// their own threads; the rest is its owner's. Its threads are on their machines, and each of them keeps its folder
+// policy.ts says of it). The people put in it by @username (`members` with a `user`) see all of it and every thread in
+// it; an Editor edits its brief, leaves notes, changes its files and adds their own threads; an Owner also says who's in
+// it and who sees it, renames it and archives it (core/may.ts's groupMay). Its threads are on their machines, and each of them keeps its folder
 // (plugin/cli/group-files.ts); every version of each file is kept here, by its sha256 (blobs.ts).
 export const groupOwner = (g: Group) => g?.owner || firstAdmin()?.id || null;
 export const myGroup = (req: Viewer, g: Group) => !!req.user && !!g && groupOwner(g) === req.user.id && agentMayIn(req.user, g);
@@ -178,7 +181,7 @@ function groupRecord(gid: string, p, content, by, { restored = null } = {}) {
   }
   return fileVersions(state, gid, p).at(-1) || null;
 }
-export const OWNER_STEERS = "Only the group's owner puts a file that steers its agents (CLAUDE.md, AGENTS.md and the like) in its folder.";
+export const OWNER_STEERS = "Only the group's creator puts a file that steers agents (CLAUDE.md, AGENTS.md and the like) in the folder.";
 // A person's write to a group's file (or a restore): its bytes kept, and a version. -> the version.
 export function groupWrite(gid: string, p, buf, by, opts = {}) {
   const rel = cleanPath(p);
@@ -227,7 +230,7 @@ export function groupsHear(D: Device, op) {
     const st = D.store.state;
     const l = op.t === "launch.started" ? st.launches[op.lid] : st.launches[st.sessions[st.procs[op.proc]]?.launch];
     const g = l?.group && state.groups[l.group];
-    if (!g || g.archived || !l.post || !uidInGroup(g, ownerOf(D)?.id) || !tellsHere(machineOfDevice(D), g)) return;
+    if (!g || g.archived || !l.post || !atLeast(groupMay(ownerOf(D), g), "edit") || !tellsHere(machineOfDevice(D), g)) return;
     const lid = relay.idOf(D, l.id);
     const p = postRef(relay.idOf(D, l.post));
     if (p && !state.group_launched?.[lid] && !state.group_posts[p.id]) setImmediate(() => groupPost(g.id, p, null, { wait: 0, launch: lid }).catch(() => {}));
@@ -240,14 +243,14 @@ export function groupsHear(D: Device, op) {
   if (n) setImmediate(() => commit({ t: "group.news", gid: m.group, post, kind: n.kind, text: n.text }));
 }
 
-// A group as a request may reach it: "see" (a public one too), "in" (its owner or a person in it: its brief, notes,
-// files, their own threads and agents) or "own" (its owner: who's in it, who sees it, its name, WIP, Archive). A 404
-// for one they aren't in and may not see, as for one that doesn't exist (someone who only sees a public one too,
-// for anything but looking); a 403 for a person in it asking for its owner's part.
-export function groupOr404(req: Viewer, res: Res, id: string, need = "own") {
+// A group as a request may reach it: "see" (a public one too), or what a role lets them (core/may.ts's groupMay): "view"
+// (in it), "edit" (its brief, notes, files, their own threads and agents), "own" (who's in it, who sees it, its name, WIP,
+// Archive) or "manage" (its creator alone). A 404 for one they aren't in and may not see, as for one that doesn't exist
+// (someone who only sees a public one too, for anything but looking); a 403 for a person in it whose role is less.
+export function groupOr404(req: Viewer, res: Res, id: string, need: "see" | May) {
   const g = state.groups[id];
   if (!(inGroup(req, g) || (need === "see" && g && groupSeen(req, g)))) return void fail(res, 404, "No such group");
-  if (need === "own" && !myGroup(req, g)) return void fail(res, 403, "Only its owner can do that.");
+  if (need !== "see" && !atLeast(groupMay(req.user, g), need)) return void fail(res, 403, mayNot(groupRole(g, viewerName(req)), need));
   return g;
 }
 export const byYou = (req: Viewer) => ({ user: viewerName(req) });
@@ -272,14 +275,16 @@ function groupDetail(g: Group) {
 // files, and the threads in it they may see; no notes, what happened in it, or what its threads are told.
 function groupDetailFor(req: Viewer, g: Group) {
   const agents = agentRows(req, "group", g);
-  if (myGroup(req, g)) return { ...groupSeen(req, g, groupDetail(g)), agents };
+  const role = groupRole(g, viewerName(req));
+  const yours = { agents, agents_most: mostFor(req.user, "group", g), ...(role ? { role } : {}) };
+  if (myGroup(req, g)) return { ...groupSeen(req, g, groupDetail(g)), ...yours };
   if (inGroup(req, g)) {
     const d = groupDetail(g);
     const { agentShown, postShown: shown } = groupShownFor(req);
     const ids = d.thread_ids.filter((id) => shown(id));
     // Its owner's tasks in it, in brief: they're on the owner's own list.
     const task_list = tasksOf(state, g.id).map((t) => ({ id: t.id, text: t.text }));
-    return { ...groupSeen(req, g, d), agents, task_list, posts: ids.length, thread_ids: ids, notes: d.notes.map((n) => ({ ...n, by: knownBy(n.by, agentShown, shown), for: n.for && shown(n.for) ? n.for : null })), file_list: d.file_list.map((v) => groupFileSeen(req, g, v)), events: d.events.map(({ post, ...e }) => (post && shown(post) ? { ...e, post } : e)), told: null };
+    return { ...groupSeen(req, g, d), ...yours, task_list, posts: ids.length, thread_ids: ids, notes: d.notes.map((n) => ({ ...n, by: knownBy(n.by, agentShown, shown), for: n.for && shown(n.for) ? n.for : null })), file_list: d.file_list.map((v) => groupFileSeen(req, g, v)), events: d.events.map(({ post, ...e }) => (post && shown(post) ? { ...e, post } : e)), told: null };
   }
   const gs = groupState();
   const shown = postsIn(gs, g.id).filter((s) => seesPost(req, postRef(s.id)));
@@ -318,44 +323,51 @@ route("POST", "/api/groups", async (req, res) => {
   ok(res, { id: gid, group: groupSeen(req, state.groups[gid], groupSummary(groupState(), state.groups[gid])) });
 });
 route("POST", "/api/groups/:id", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "edit");
   if (!g) return;
   const b = await readBody<{ name?: string; emoji?: string; brief?: string | null }>(req);
-  // The people in it change its brief; its name and emoji are its owner's.
-  if ((b.name || b.emoji) && !myGroup(req, g)) return fail(res, 403, "Only its owner renames it.");
+  // Its Editors change its brief; its name and emoji are its Owners'.
+  if ((b.name || b.emoji) && !groupOr404(req, res, g.id, "own")) return;
   commit({ t: "group.edit", gid: g.id, name: b.name ? str(b.name, 80).trim() : undefined, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: b.brief != null ? str(b.brief, 8000) : undefined, by: byYou(req) });
   ok(res);
 });
-// Who sees it besides the people in it (`visibility`: private or public). Its owner's. The people in it
+// Who sees it besides the people in it (`visibility`: private or public). Its Owners'. The people in it
 // always see its threads' work.
 route("POST", "/api/groups/:id/visibility", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id);
+  const g = groupOr404(req, res, params.id, "own");
   if (!g) return;
   const { visibility } = await readBody<{ visibility?: string }>(req);
   if (!isLevel(visibility)) return fail(res, 400, "Private or public?");
   commit({ t: "group.visibility", gid: g.id, visibility });
   ok(res);
 });
-// Who's in it: people (`user`, by username), each with every agent of theirs. Its owner puts them in or takes them
-// out, and their threads leave with them.
+// Who's in it: people (`user`, by username), each with every agent of theirs and a role. An Owner puts them in, says what
+// each may do (`role`: Viewer, Editor or Owner; Editor when none is said) or takes them out, and their threads leave with
+// them.
 route("POST", "/api/groups/:id/members", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "own");
   if (!g) return;
-  const b = await readBody<{ user?: string | null; remove?: boolean }>(req);
+  const b = await readBody<{ user?: string | null; role?: unknown; remove?: boolean }>(req);
   if (!b.user) return fail(res, 400, "Say who: a group's members are people, and their threads join it one by one.");
-  if (!myGroup(req, g)) return fail(res, 403, "Only its owner says who's in it.");
+  if (b.role != null && !isRoleOn("group", b.role)) return fail(res, 400, noRole(ROLES_ON.group));
   const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
   if (!u || u.deleted || (u.disabled && !b.remove)) return fail(res, 404, "No one with that username here.");
-  if (u.id === groupOwner(g)) return fail(res, 400, "That's its owner, who's always in it.");
+  if (u.id === groupOwner(g)) return fail(res, 400, `@${u.username} made ${g.name}, so @${u.username} stays.`);
   const stranger = b.remove ? null : notContact(groupOwner(g), u);
   if (stranger) return fail(res, 409, stranger);
-  const asked = elsewhere.ask(`group:${g.id}`, g.name, u.id, !!b.remove);
+  const role = isRole(b.role) ? b.role : undefined;
+  const asked = elsewhere.ask(`group:${g.id}`, g.name, u.id, !!b.remove, role);
   if (asked) return asked.error ? fail(res, asked.status || 400, asked.error) : ok(res, asked);
   if (b.remove) await personLeaves(g, u, viewerName(req));
-  else if (!groupPeople(g).includes(u.username)) commit({ t: "group.member", gid: g.id, who: { user: u.username }, by: viewerName(req) });
-  syncGroup(g.id).catch(() => {});
-  ok(res, { user: u.username });
+  else await groupPerson(g, u, role, viewerName(req));
+  ok(res, { user: u.username, role: groupRole(state.groups[g.id], u.username) });
 });
+// Someone in it, with a role, or another one than they had.
+export async function groupPerson(g: Group, u: User, role: Role | undefined, by: string | null) {
+  if (groupRole(g, u.username) && (!role || groupRole(g, u.username) === role)) return;
+  commit({ t: "group.member", gid: g.id, who: { user: u.username }, ...(role ? { role } : {}), by });
+  syncGroup(g.id).catch(() => {});
+}
 // Groups from when agents were members: each comes off its list (its threads stay in it), as members are people now.
 // Once, at start.
 export function agentsOutOfGroups() {
@@ -380,21 +392,22 @@ export async function personLeaves(g: Group, u: User, by) {
 }
 // Take yourself out of a group you're in (not your own).
 route("POST", "/api/groups/:id/leave", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "view");
   if (!g) return;
-  if (myGroup(req, g)) return fail(res, 400, "It's yours: take the others out of it, or archive it.");
+  if (myGroup(req, g)) return fail(res, 400, "You made this group. Archive the group instead.");
   await personLeaves(g, req.user, viewerName(req));
   ok(res);
 });
 // Put a thread in the group (moving it out of any other), or take it out (`remove`).
-// Anyone in it puts in or takes out their own; its owner takes out anyone's.
+// Its Editors put in their own, anyone in it takes out theirs, and an Owner takes out anyone's.
 route("POST", "/api/groups/:id/threads", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "view");
   if (!g) return;
   const b = await readBody<{ post?: string; remove?: boolean }>(req);
   const p = b.post ? postRef(str(b.post, 300)) : null;
-  const theirs = !!p && b.remove && myGroup(req, g) && state.group_posts[p.id]?.group === g.id;
+  const theirs = !!p && b.remove && atLeast(groupMay(req.user, g), "own") && state.group_posts[p.id]?.group === g.id;
   if (!p || !(isOwner(req, p.D) || theirs)) return fail(res, 404, "No such thread of yours.");
+  if (!b.remove && !groupOr404(req, res, g.id, "edit")) return;
   const shared = !b.remove && p.s.mode === "full" ? noFullAccess({ group: g.id }) : null;
   if (shared) return fail(res, 403, `${shared} Take it out of Full access first.`);
   if (b.remove) {
@@ -406,7 +419,7 @@ route("POST", "/api/groups/:id/threads", async (req, res, { params }) => {
 // worked out on the page, from its machines' folders and GitHub, so the page says what it is: `wip` is { id, kind,
 // title, ref, repo, url }.
 route("POST", "/api/groups/:id/wips", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id);
+  const g = groupOr404(req, res, params.id, "own");
   if (!g) return;
   const { wip: w, remove } = await readBody<{ wip?: WipBody; remove?: boolean }>(req);
   const id = str(w?.id, 120);
@@ -416,10 +429,10 @@ route("POST", "/api/groups/:id/wips", async (req, res, { params }) => {
   commit({ t: "group.wip", gid: g.id, wip, remove: !!remove, by: byYou(req) });
   ok(res);
 });
-// Put a page or a note of yours in the group (`kind`, `id`), moving it out of any other, or take it out (`remove`).
-// Its owner's, as its tasks and WIP are: its owner's threads in it are told them.
+// Put a page or a note you own in the group (`kind`, `id`), moving it out of any other, or take it out (`remove`).
+// Its Owners', as its WIP is: the threads in it are told them.
 route("POST", "/api/groups/:id/items", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id);
+  const g = groupOr404(req, res, params.id, "own");
   if (!g) return;
   const b = await readBody<{ kind?: string; id?: string; remove?: boolean }>(req);
   const kind = b.kind === "page" || b.kind === "note" ? b.kind : null;
@@ -431,7 +444,7 @@ route("POST", "/api/groups/:id/items", async (req, res, { params }) => {
     return ok(res);
   }
   const thing = kind === "page" ? state.pages[id] : state.notes[id];
-  const yours = !!thing && !thing.archived && (kind === "page" ? pageMine(req, state.pages[id]) : state.notes[id].owner === req.user.id);
+  const yours = !!thing && !thing.archived && atLeast(kind === "page" ? pageMay(req.user, state.pages[id]) : noteMay(req.user, state.notes[id]), "own");
   if (!yours) return fail(res, 404, `No such ${kind} of yours.`);
   const left = Object.values(state.groups).find((x) => x.id !== g.id && ((kind === "page" ? x.pages : x.docs) || []).some((y) => y.id === id))?.id || null;
   commit({ t: "group.item", gid: g.id, kind, id, title: thing.title, by: byYou(req), ...(left ? { left } : {}) });
@@ -440,14 +453,14 @@ route("POST", "/api/groups/:id/items", async (req, res, { params }) => {
 // A note to every thread in it (Broadcast). The page sends it to each of your threads in it that isn't archived as a
 // message first, and names them (`told`): they don't hear it again as news. The others hear it with their next message.
 route("POST", "/api/groups/:id/notes", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "edit");
   if (!g) return;
-  const b = await readBody<{ text?: string; for?: string; told?: unknown[] }>(req);
+  const b = await readBody<{ text?: string; for?: string; told?: unknown[]; roles?: unknown }>(req);
   const text = agentsByMachine(req.user, str(b.text, 12000).trim());
   if (!text) return fail(res, 400, "Write the note.");
   // An agent named in it is in the group from then on. One of yours with no thread there starts one, which the page does
   // next, each signed by itself (`starts`).
-  mentionedOn(req, "group", g.id, text);
+  mentionedOn(req, "group", g.id, text, null, b.roles);
   const live = new Set(Object.entries(state.group_posts).filter(([, m]) => m.group === g.id).map(([post]) => postRef(post)).filter((p) => p && !p.s.archived).map((p) => relay.idOf(p!.D, p!.s.agent)));
   const starts = agentsIn(text, agentsNamed(req, text)).map(({ agent }) => agentRef(agent.id)).filter((a) => a && isOwner(req, a.D) && !live.has(a.id)).map((a) => a!.id);
   const forPost = b.for && state.group_posts[b.for]?.group === g.id ? str(b.for, 300) : null;
@@ -455,12 +468,12 @@ route("POST", "/api/groups/:id/notes", async (req, res, { params }) => {
   const op = commit({ t: "group.note", gid: g.id, nid: uuidv7(), text, for: forPost, for_label: forPost ? postRef(forPost)?.s.label : undefined, by: byYou(req), ...(told.length ? { told } : {}) });
   ok(res, { id: op.nid, reaches: postsIn(groupState(), g.id).filter((s) => s.state !== "done" && !s.archived && !told.includes(s.id)).map((s) => s.label), ...(starts.length ? { starts } : {}) });
 });
-// Its owner deletes any note; a person in it, their own.
+// An Owner deletes any note; a person in it, their own.
 route("POST", "/api/groups/:id/notes/:nid/delete", (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "view");
   if (!g) return;
   const n = state.group_notes.find((x) => x.id === params.nid && x.group === g.id);
-  if (n && !myGroup(req, g) && n.by?.user !== viewerName(req)) return fail(res, 403, "Only its owner deletes someone else's note.");
+  if (n && n.by?.user !== viewerName(req) && !groupOr404(req, res, g.id, "own")) return;
   if (n) commit({ t: "group.note.remove", nid: params.nid });
   ok(res);
 });
@@ -492,14 +505,14 @@ async function groupChange(req: Viewer, res: Res, g: Group, change) {
   ok(res, { version });
 }
 route("POST", "/api/groups/:id/files", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "edit");
   if (!g) return;
   const b = await readBody<{ path?: string; content_base64?: string; text?: string }>(req);
   if (STEERS.test(cleanPath(b.path) || "") && !myGroup(req, g)) return fail(res, 403, OWNER_STEERS);
   await groupChange(req, res, g, () => groupWrite(g.id, b.path, typeof b.content_base64 === "string" ? Buffer.from(b.content_base64, "base64") : Buffer.from(str(b.text, FILE_MAX), "utf8"), byYou(req)));
 });
 route("POST", "/api/groups/:id/files/restore", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "edit");
   if (!g) return;
   const b = await readBody<{ path?: string; v?: number }>(req);
   if (STEERS.test(cleanPath(b.path) || "") && !myGroup(req, g)) return fail(res, 403, OWNER_STEERS);
@@ -511,7 +524,7 @@ route("POST", "/api/groups/:id/files/restore", async (req, res, { params }) => {
   });
 });
 route("POST", "/api/groups/:id/files/delete", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "in");
+  const g = groupOr404(req, res, params.id, "edit");
   if (!g) return;
   const b = await readBody<{ path?: string }>(req);
   await groupChange(req, res, g, () => {
@@ -521,7 +534,7 @@ route("POST", "/api/groups/:id/files/delete", async (req, res, { params }) => {
   });
 });
 route("POST", "/api/groups/:id/archive", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id);
+  const g = groupOr404(req, res, params.id, "own");
   if (!g) return;
   commit({ t: "group.archive", gid: g.id, archived: !!(await readBody<{ archived?: boolean }>(req)).archived });
   await syncGroup(g.id, { wait: 15e3 });
@@ -541,6 +554,8 @@ export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
     if (!g || !(me.post ? seesGroup(o, g) : uidInGroup(g, o.id) && machineIn(D, g))) return { error: "No such group", status: 404 };
     const rel = cleanPath(b.path);
     if (!rel) return { error: "That isn't a path inside the group's folder.", status: 400 };
+    // A Viewer reads its files: what one changes in its machine's copy stays there (plugin/cli/group-files.ts).
+    if (!atLeast(groupMay(me.post ? o : personOf(o), g), "edit")) return { error: `You're a Viewer in "${g.name}": you read its files and can't change them.`, status: 403 };
     if (!b.deleted && !(blobs.has(b.sha) && blobOk(D, b.sha))) return { error: "The file hasn't reached the server yet.", status: 409 };
     if (!b.deleted && STEERS.test(rel) && o.id !== groupOwner(g)) return { error: OWNER_STEERS, status: 403 };
     if (!b.deleted && Number(b.size) > FILE_MAX) return { error: "A group's file can be up to 10 MB.", status: 400 };

@@ -1,40 +1,48 @@
-// Putting agents on things, and taking them off (design/agents-on-things.md): a page, a doc or a group an agent is on
-// is there for it, as core/may.ts says. A person does it, with agents of their own: by @-ing one in a comment on the
-// thing or in a group's Broadcast, starting a thread there with it or putting one of its threads there, naming the thing
-// to it in a message, having it run a routine that keeps the thing, or picking it under Agents. What one makes, it's on
-// from the start (the store's page.create and note.create). An agent naming another puts nobody on anything.
+// Putting agents on things, and taking them off (design/agents-on-things.md): a page, a doc, a group or a task an agent is
+// on is there for it, as core/may.ts says. A person does it, with agents of their own: by @-ing one in a comment on the
+// thing or in a group's Broadcast, or naming the thing to it in a message, as a Viewer unless they say (the one new there
+// answers where it's asked, and its person raises it when it has more to do); by starting a thread there with it, putting
+// one of its threads there, or having it run a routine that keeps the thing, as an Editor; or by picking it, and its role,
+// under Share. What one makes, it's on from the start (the store's page.create and note.create). An agent naming another
+// puts nobody on anything.
 
 import { agentPublic } from "../policy.ts";
 import type { AgentOn, AgentSet } from "../../plugin/shared/agents-on.ts";
 import { agentsOn } from "../../plugin/shared/agents-on.ts";
 import { agentsIn, GROUP_MENTION, mentionsIn, notesIn } from "../../plugin/shared/mentions.ts";
 import { pageRole } from "../../plugin/shared/pages.ts";
-import { atLeast, isRole, roleOf } from "../../plugin/shared/roles.ts";
-import type { Role } from "../../plugin/shared/roles.ts";
-import type { By, Group, Note, Page } from "../../plugin/shared/types.ts";
+import { aRole, atLeast, isRole, isRoleOn, roleFrom, roleOf, roleOn, ROLES_ON, weaker } from "../../plugin/shared/roles.ts";
+import type { May, Role } from "../../plugin/shared/roles.ts";
+import type { By, Group, Note, Page, Task } from "../../plugin/shared/types.ts";
 import { MAKERS } from "../../plugin/shared/bots.ts";
 import type { User } from "../accounts.ts";
-import { agentOn, asMuch, groupWith, ownPrompt } from "../core/acting.ts";
+import { agentOn, agentWorksOn, asMuch, groupWith, offTask, ownPrompt } from "../core/acting.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Viewer } from "../core/http.ts";
 import { agentHere, isAway } from "../core/machines.ts";
-import { noteAgents, noteChain, noteMay, noteRole, NO_ROLE, pageMay, pageOwner } from "../core/may.ts";
+import { groupMay, noRole, noteAgents, noteChain, noteMay, noteRole, pageMay, pageOwner, taskMay, taskRole } from "../core/may.ts";
 import { isContact } from "../core/follows.ts";
 import { agentRef, isOwner, namedAgentRef, ownerName, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { commit, log, relay, state, store } from "../core/state.ts";
 import type { AgentRef } from "../core/types.ts";
 import type { Device } from "../relay.ts";
-import { groupOwner, groupPost, groupOr404, inGroup, syncGroup, uidInGroup } from "./groups.ts";
+import { groupPost, groupOr404, inGroup, syncGroup, uidInGroup } from "./groups.ts";
 import { agentsNamed } from "./mentions.ts";
 import { commentThread, noteOr404, notesNamed } from "./notes.ts";
 import { pageOr404, pagesSeenBy, threadPages } from "./pages.ts";
+import { putIn } from "./task-ship.ts";
+import { taskOr404 } from "./tasks.ts";
 import type { AgentOnRow } from "../../plugin/shared/api.ts";
 
-export type ThingKind = "page" | "note" | "group";
-type Thing = Page | Note | Group;
-const thingOf = (kind: ThingKind, id: string): Thing | undefined => (kind === "page" ? state.pages : kind === "note" ? state.notes : state.groups)[id];
-const nameOf = (x: Thing): string => ("name" in x ? x.name : x.title) || x.id;
+export type ThingKind = "page" | "note" | "group" | "task";
+type Thing = Page | Note | Group | Task;
+const ALL = () => ({ page: state.pages, note: state.notes, group: state.groups, task: state.tasks }) as const;
+const thingOf = (kind: ThingKind, id: string): Thing | undefined => ALL()[kind][id];
+const nameOf = (x: Thing): string => ("name" in x ? x.name : "title" in x ? x.title : x.text) || x.id;
+const gone = (x: Thing): boolean => !!("removed" in x ? x.removed : (x as Page).archived);
+// What someone may do with one.
+const mayOf = (u: User | null | undefined, kind: ThingKind, x: Thing): May | null => (!u ? null : kind === "page" ? pageMay(u, x as Page) : kind === "note" ? noteMay(u, x as Note) : kind === "group" ? groupMay(u, x as Group) : taskMay(u, x as Task));
 function setOn(kind: ThingKind, id: string, sets: (AgentSet & { who?: string })[]) {
   // One that came from another of your pages before this one knew its machine is listed by that (core/machines.ts), and
   // that entry is the one to change.
@@ -46,6 +54,7 @@ function setOn(kind: ThingKind, id: string, sets: (AgentSet & { who?: string })[
   if (!set.length) return;
   if (kind === "page") commit({ t: "page.agents", pid: id, set });
   else if (kind === "note") commit({ t: "note.agents", nid: id, set });
+  else if (kind === "task") commit({ t: "task.agents", tid: id, set });
   else commit({ t: "group.agents", gid: id, set });
 }
 
@@ -73,7 +82,8 @@ function keptByRoutines(): Map<string, string[]> {
   }
   return out;
 }
-// Who was on a thing by what they did there: whoever made or wrote it, whose routine keeps it, and whose thread a comment
+// Who was on a page, a doc or a group by what they did there (a task's are worked out as they're asked for:
+// core/acting.ts's agentWorksOn): whoever made or wrote it, whose routine keeps it, and whose thread a comment
 // in it talks to, to change it; whoever only said something, to comment; in a group, whose threads are in it.
 function history(kind: ThingKind, x: Thing, kept: Map<string, string[]>, on: Record<string, string>): AgentSet[] {
   const roles = new Map<string, Role>();
@@ -133,39 +143,44 @@ export const foldersByAgent = () => void setImmediate(() => Object.values(state.
 // only sees it being public puts nobody on it; their agents see it as they do.
 function isOn(u: User, kind: ThingKind, x: Thing): boolean {
   if (kind === "group") return uidInGroup(x as Group, u.id);
+  if (kind === "task") {
+    const t = x as Task;
+    return t.owner === u.id || !!taskRole(u.id, t) || (!!t.group && uidInGroup(state.groups[t.group], u.id));
+  }
   const inGroup = (id: string) => uidInGroup(groupWith(kind, id)!, u.id);
   if (kind === "page") return pageOwner(x as Page) === u.id || !!pageRole(x as Page, u.username) || inGroup(x.id);
   const n = x as Note;
   return n.owner === u.id || !!noteRole(u.id, n) || noteChain(n).some((up) => up.owner === n.owner && inGroup(up.id));
 }
-// The most an agent of someone's may do on a page or a doc, which is as much as they may there: null when they aren't on
-// it, so put nobody on it.
-export function mostFor(u: User | null | undefined, kind: "page" | "note", x: Page | Note): Role | null {
-  if (!u || !isOn(u, kind, x)) return null;
-  const may = kind === "page" ? pageMay(u, x as Page) : noteMay(u, x as Note);
-  return may === "manage" ? "edit" : may;
+// The most an agent of someone's may do on a thing, which is as much as they may there: null when they aren't on it, so put
+// nobody on it.
+export function mostFor(u: User | null | undefined, kind: ThingKind, x: Thing): Role | null {
+  const may = u && isOn(u, kind, x) ? mayOf(u, kind, x) : null;
+  return may ? roleOn(kind, roleFrom(may)) : null;
 }
 // What a bot's maker gets, said once, as it's put on something.
-const GETS: Record<ThingKind, string> = { page: "this page, and what changes on it", note: "this doc, and what changes in it", group: "everything in this group" };
+const GETS: Record<ThingKind, string> = { page: "this page, and what changes on it", note: "this doc, and what changes in it", group: "everything in this group", task: "this task, and the threads on it" };
 function botGets(a: AgentRef, kind: ThingKind): string {
   if (a.a.kind !== "bot") return "";
   const maker = a.D.info[`agent:${a.local}`]?.bot?.maker;
   return ` ${(maker && MAKERS[maker].company) || `${a.a.name}'s maker`} gets ${GETS[kind]}.`;
 }
 const sayAdded = (req: Viewer, a: AgentRef, kind: ThingKind, x: Thing) => void (req.added ||= []).push(`${a.a.name} added to ${nameOf(x)}.${botGets(a, kind)}`);
-// One of a person's agents (`agent`, by this page's id) put on a thing, to edit: as much as its person may, at most. One
-// they gave another role keeps it, unless what they do needs more (`needs`: to answer in a comment, or to change the
-// thing). The answer to the request says who it put on what (`added`: core/http.ts). -> whether it's new there.
-export function putOn(req: Viewer, kind: ThingKind, id: string | null | undefined, agent: string | null | undefined, { needs = "view" }: { needs?: Role } = {}): boolean {
+// One of a person's agents (`agent`, by this page's id) put on a thing: as much as its person may, at most. One new there
+// is what they picked, or a Viewer (`first`); one that's on it stays as it is, unless what they do needs more of it
+// (`needs`: a thread started on a page, to change it). The answer to the request says who it put on what (`added`:
+// core/http.ts). -> whether it's new there.
+export function putOn(req: Viewer, kind: ThingKind, id: string | null | undefined, agent: string | null | undefined, { needs = "view", first = needs }: { needs?: Role; first?: Role } = {}): boolean {
   const x = id ? thingOf(kind, id) : undefined;
   const a = agent ? agentRef(agent) : null;
-  if (!x || !a || !req.user || !isOwner(req, a.D) || x.archived || !isOn(req.user, kind, x)) return false;
+  if (!x || !a || !req.user || !isOwner(req, a.D) || gone(x) || !isOn(req.user, kind, x)) return false;
   const was = agentsOn(x).find((e) => agentHere(e.agent) === a.id);
-  const role = asMuch(a.id, was?.by ? needs : "edit");
-  if (was && (kind === "group" || atLeast(roleOf(was), role))) return false;
-  // On a doc it's inside of already, with as much.
+  const role = roleOn(kind, asMuch(a.id, was ? needs : first));
+  if (was && atLeast(roleOf(was), role)) return false;
+  // On a doc it's inside of already, with as much; on a task, by the work it does there.
   if (!was && kind === "note" && noteAgents(x as Note).some((e) => e.agent === a.id && atLeast(roleOf(e), role))) return false;
-  setOn(kind, x.id, [{ agent: a.id, ...(kind === "group" ? { who: agentWord(a.id) } : { role }), by: viewerName(req) }]);
+  if (!was && kind === "task" && agentWorksOn(x as Task, a.id) && !offTask(x as Task, a.id)) return false;
+  setOn(kind, x.id, [{ agent: a.id, role, ...(kind === "group" ? { who: agentWord(a.id) } : {}), by: viewerName(req) }]);
   if (kind === "group") syncGroup(x.id).catch(() => {});
   if (!was) sayAdded(req, a, kind, x);
   return !was;
@@ -174,15 +189,25 @@ const agentWord = (id: string): string => {
   const a = agentRef(id);
   return a ? `${a.a.name} (${a.D.name})` : "an agent";
 };
-// The agents a person @'s in what they say on a thing, or sends it to (`to`: an agent, or a thread, whose agent answers
-// there).
-export function mentionedOn(req: Viewer, kind: ThingKind, id: string, text: string, to: { agent?: string | null; thread?: string | null } | null = null) {
-  const needs = "comment";
-  for (const { agent } of agentsIn(text, agentsNamed(req, text))) putOn(req, kind, id, agent.id, { needs });
-  if (to?.agent) putOn(req, kind, id, namedAgentRef(to.agent, req.user?.id)?.id, { needs });
-  if (to?.thread) putOn(req, kind, id, agentOfThread(to.thread), { needs });
+// The roles a person picked for the agents that what they're sending puts on a thing, by agent.
+function picked(req: Viewer, kind: ThingKind, roles: unknown): Map<string, Role> {
+  const out = new Map<string, Role>();
+  for (const [ref, role] of Object.entries(roles && typeof roles === "object" ? roles : {}).slice(0, 50)) {
+    const a = isRoleOn(kind, role) ? namedAgentRef(ref, req.user?.id) : null;
+    if (a) out.set(a.id, role as Role);
+  }
+  return out;
 }
-// The pages, docs and groups a person names to an agent in a message or a prompt: it's on each from then on.
+// The agents a person @'s in what they say on a thing, or sends it to (`to`: an agent, or a thread, whose agent answers
+// there): each new one as a Viewer, or what they picked for it (`roles`).
+export function mentionedOn(req: Viewer, kind: ThingKind, id: string, text: string, to: { agent?: string | null; thread?: string | null } | null = null, roles: unknown = null) {
+  const says = picked(req, kind, roles);
+  const put = (agent: string | null | undefined) => agent && putOn(req, kind, id, agent, { first: says.get(agent) });
+  for (const { agent } of agentsIn(text, agentsNamed(req, text))) put(agentRef(agent.id)?.id);
+  if (to?.agent) put(namedAgentRef(to.agent, req.user?.id)?.id);
+  if (to?.thread) put(agentOfThread(to.thread));
+}
+// The pages, docs and groups a person names to an agent in a message or a prompt: it's on each from then on, to see.
 export function namedTo(req: Viewer, text: string | null | undefined, agent: string | null | undefined) {
   if (!text || !agent || !text.includes("@")) return;
   for (const { page } of mentionsIn(text, pagesSeenBy(req.user || null))) putOn(req, "page", page.id, agent);
@@ -201,7 +226,9 @@ export function toldIn(req: Viewer, D: Device, kind: string, args: Record<string
   // An option of a question's is its agent's words.
   const typed = kind === "post.answer" && !st.questions.find((q) => q.id === args.qid)?.options.some((o) => o.label === args.value) ? args.value : "";
   namedTo(req, String(args.own ?? (args.routine ? "" : args.text ?? args.prompt ?? typed)), agent);
-  for (const [key, on] of [["page", "page"], ["for_note", "note"], ["group", "group"]] as const) if (typeof args[key] === "string") putOn(req, on, args[key], agent);
+  for (const [key, on] of [["page", "page"], ["for_note", "note"]] as const) if (typeof args[key] === "string") putOn(req, on, args[key], agent);
+  // Started in a group: it works there.
+  if (typeof args.group === "string") putOn(req, "group", args.group, agent, { first: "edit" });
 }
 // A routine its person set, or OK'd, keeps a page or docs: the agent that runs it is on them. One they set to keep them
 // may change them (`needs`); one of an agent's that they OK'd gives no more than they'd given it there.
@@ -212,50 +239,65 @@ export function routineOn(req: Viewer, r: { id: string; page?: string | null; li
   namedTo(req, ownPrompt(r.id), agent);
 }
 
-/* ---------- on the page: the Agents list of a People or Share panel ---------- */
+/* ---------- on the page: the agents in a Share panel ---------- */
 
+// The agents on a task by what they do there, and not put on it or taken off: each an Editor of it (core/may.ts).
+function working(t: Task): AgentOn[] {
+  const ids = new Set([t.agent, agentOfThread(t.from), ...(t.sent || []).map((e) => e.agent), ...[...putIn(t)].map(agentOfThread)].map((id) => (id ? agentRef(id)?.id : null)));
+  return [...ids].filter((id): id is string => !!id && !agentOn(t, id) && !offTask(t, id)).map((agent) => ({ agent, at: t.at, by: null }));
+}
 export function agentRows(req: Viewer, kind: ThingKind, x: Thing): AgentOnRow[] {
-  const all: (AgentOn & { from?: string })[] = kind === "note" ? noteAgents(x as Note) : agentsOn(x);
+  const all: (AgentOn & { from?: string })[] = kind === "note" ? noteAgents(x as Note) : kind === "task" ? [...agentsOn(x), ...working(x as Task)] : agentsOn(x);
   return all.flatMap((e) => {
     const a = agentRef(agentHere(e.agent));
     if (!a) return [];
     const mine = isOwner(req, a.D);
     const known = mine || (agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id));
     // No more than its person may there, whatever it was given.
-    const most = kind === "group" ? null : mostFor(ownerOf(a.D), kind, x as Page | Note);
-    const role = most && !atLeast(most, roleOf(e)) ? most : roleOf(e);
-    return [{ id: a.id, name: known ? a.a.name : null, kind: known ? a.a.kind || null : null, machine: mine ? a.D.name : null, mine, owner: mine ? null : ownerName(a.D), ...(kind === "group" ? {} : { role }), at: e.at, by: e.by || null, ...(e.from ? { from: e.from } : {}) }];
+    const most = mostFor(ownerOf(a.D), kind, x);
+    const given = roleOn(kind, asMuch(a.id, roleOf(e)));
+    const role = most ? weaker(given, most) : given;
+    return [{ id: a.id, name: known ? a.a.name : null, kind: known ? a.a.kind || null : null, machine: mine ? a.D.name : null, mine, owner: mine ? null : ownerName(a.D), role, at: e.at, by: e.by || null, ...(e.from ? { from: e.from } : {}) }];
   });
 }
-// Off a thing, from now on: with its threads, when it's a group.
+// Off a thing, from now on: with its threads, when it's a group or a task.
 async function takeOff(req: Viewer, kind: ThingKind, x: Thing, agent: string) {
+  if (kind === "task") {
+    const t = x as Task;
+    const by = viewerName(req);
+    // One that's there by its work alone is put on it first, so the list says it's off.
+    setOn(kind, t.id, [...(agentOn(t, agent) ? [] : [{ agent, by }]), { agent, remove: true, by }]);
+    for (const { post } of [...t.posts]) if (agentOfThread(post) === agent) commit({ t: "task.link", tid: t.id, post, linked: false, user: req.user!.id });
+    if (t.agent === agent) commit({ t: "task.edit", tid: t.id, agent: null });
+    return;
+  }
   const threads = kind === "group" ? Object.entries(state.group_posts).filter(([post, m]) => m.group === x.id && agentOfThread(post) === agent).map(([post]) => post) : [];
   setOn(kind, x.id, [{ agent, remove: true, by: viewerName(req), ...(kind === "group" ? { who: agentWord(agent) } : {}) }]);
   for (const post of threads) await groupPost(null, postRef(post)!, { user: viewerName(req)! });
   if (kind === "group") syncGroup(x.id).catch(() => {});
 }
-// Put one of yours on it, say what it may do (`role`: not in a group), or take one off (`remove`): yours, or, its owner,
+// Put one of yours on it, say what it may do (`role`), or take one off (`remove`): yours, or, for one of its Owners,
 // anyone's.
-for (const [path, kind] of [["pages", "page"], ["notes", "note"], ["groups", "group"]] as const)
+for (const [path, kind] of [["pages", "page"], ["notes", "note"], ["groups", "group"], ["tasks", "task"]] as const)
   route("POST", `/api/${path}/:id/agents`, async (req, res, { params }) => {
-    const x: Thing | undefined = (kind === "page" ? pageOr404(req, res, params.id) : kind === "note" ? noteOr404(req, res, params.id) : groupOr404(req, res, params.id, "in")) || undefined;
+    const x: Thing | undefined = (kind === "page" ? pageOr404(req, res, params.id) : kind === "note" ? noteOr404(req, res, params.id) : kind === "task" ? taskOr404(req, res, params.id) : groupOr404(req, res, params.id, "view")) || undefined;
     if (!x) return;
     const b = await readBody<{ agent?: string; role?: unknown; remove?: boolean }>(req);
-    const owns = kind === "group" ? groupOwner(x as Group) === req.user!.id : atLeast(kind === "page" ? pageMay(req.user, x as Page) : noteMay(req.user, x as Note), "manage");
+    const owns = atLeast(mayOf(req.user, kind, x), "own");
     const a = namedAgentRef(str(b.agent, 200), req.user!.id);
-    const on = a ? agentOn(x, a.id) : null;
+    const on = a ? agentOn(x, a.id) || (kind === "task" && agentWorksOn(x as Task, a.id) && !offTask(x as Task, a.id) ? "edit" : null) : null;
     if (!a || !(isOwner(req, a.D) || (owns && on))) return fail(res, 404, "No such agent of yours.");
-    if (kind !== "group" && b.role != null && !isRole(b.role)) return fail(res, 400, NO_ROLE);
+    if (b.role != null && !isRoleOn(kind, b.role)) return fail(res, 400, noRole(ROLES_ON[kind]));
     if (!b.remove && !isOn(req.user!, kind, x)) return fail(res, 403, `Only people on this ${kind === "note" ? "doc" : kind} add agents.`);
     const up = kind === "note" && !on ? noteAgents(x as Note).find((e) => e.agent === a.id) : null;
     if (b.remove) {
       if (up?.from) return fail(res, 400, `${a.a.name} is on "${state.notes[up.from]?.title || up.from}". Take ${a.a.name} off there.`);
       if (on) await takeOff(req, kind, x, a.id);
     } else {
-      const role = asMuch(a.id, isRole(b.role) ? b.role : (on ?? "edit"));
-      if (up?.from && !atLeast(role, roleOf(up))) return fail(res, 400, `${a.a.name} can ${roleOf(up)} "${state.notes[up.from]?.title || up.from}", with every doc inside. Change that there.`);
-      // Another's agent: its owner says only how much it may do there.
-      setOn(kind, x.id, [{ agent: a.id, ...(kind === "group" ? { who: agentWord(a.id) } : { role }), by: viewerName(req) }]);
+      const role = roleOn(kind, asMuch(a.id, isRole(b.role) ? b.role : (on ?? "edit")));
+      if (up?.from && !atLeast(role, roleOf(up))) return fail(res, 400, `${a.a.name} is ${aRole(roleOf(up))} on "${state.notes[up.from]?.title || up.from}" and every doc inside. Change the role there.`);
+      // Another's agent: an Owner says only how much it may do there.
+      setOn(kind, x.id, [{ agent: a.id, role, ...(kind === "group" ? { who: agentWord(a.id) } : {}), by: viewerName(req) }]);
       if (kind === "group") syncGroup(x.id).catch(() => {});
       if (!on && a.a.kind === "bot") sayAdded(req, a, kind, x);
     }

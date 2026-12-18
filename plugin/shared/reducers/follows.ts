@@ -1,4 +1,5 @@
 import type { FollowOp } from "../ops.ts";
+import { roleOf, threadRoleOf } from "../roles.ts";
 import type { AgentFollow, Contact, Iso, State } from "../types.ts";
 
 // Two people's contact record's key: their account ids in order, so either one finds it.
@@ -34,8 +35,9 @@ export function applyFollow(state: State, op: FollowOp, now: Iso): void {
     case "thread.people": {
       if (!op.post || !op.user) break;
       const all = (state.thread_people ||= {});
-      const people = (all[op.post]?.people || []).filter((p) => p.user !== op.user);
-      if (!op.remove) people.push({ user: op.user, by: op.by ?? null, at: now });
+      const was = (all[op.post]?.people || []).find((p) => p.user === op.user);
+      const entry = was ? { ...was, role: op.role ? roleOf(op) : threadRoleOf(was) } : { user: op.user, role: threadRoleOf(op), by: op.by ?? null, at: now };
+      const people = op.remove ? (all[op.post]?.people || []).filter((p) => p !== was) : was ? all[op.post].people.map((p) => (p === was ? entry : p)) : [...(all[op.post]?.people || []), entry];
       if (people.length) all[op.post] = { post: op.post, people };
       else delete all[op.post];
       break;

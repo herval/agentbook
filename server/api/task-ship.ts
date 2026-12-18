@@ -292,7 +292,7 @@ async function landNext(t: Task) {
 
 // Put a pull request or a branch in a task, or take it out (`remove`): the page says what it is.
 route("POST", "/api/tasks/:id/items", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
+  const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
   const b = await readBody<{ item?: WipBody; remove?: boolean }>(req);
   const item = wipOfBody(b.item);
@@ -303,7 +303,7 @@ route("POST", "/api/tasks/:id/items", async (req, res, { params }) => {
 });
 // Its landing order: what it ships, first to land first, as the page says of each ([] for none).
 route("POST", "/api/tasks/:id/order", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
+  const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
   const b = await readBody<{ order?: WipBody[] }>(req);
   const order = (Array.isArray(b.order) ? b.order : []).slice(0, 100).map(wipOfBody).filter(Boolean);

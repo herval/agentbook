@@ -1,6 +1,7 @@
 // Groups, members, notes, files, events, and group thread links. Types only, which Node strips: nothing here runs.
 
 import type { AgentOn } from "../agents-on.ts";
+import type { Role } from "../roles.ts";
 import type { By, Iso, Visibility } from "./common.ts";
 import type { Picture } from "./agents.ts";
 
@@ -27,7 +28,7 @@ export interface Group {
   show_work?: boolean;
   by: By | null;
   members: GroupMember[];
-  // The agents in it (agents-on.ts): with no role, as everyone in a group does the same there.
+  // The agents in it (agents-on.ts).
   agents?: AgentOn[];
   created: Iso;
   updated: Iso;
@@ -45,9 +46,11 @@ export interface GroupItem {
   at: Iso;
   by: By | null;
 }
-// A person (a username) in a group, and who put them there (a username). Their agents' threads join it one by one.
+// A person (a username) in a group, what they may do there (roles.ts; none is to edit), and who put them there (a
+// username). Their agents' threads join it one by one.
 export interface GroupMember {
   user: string;
+  role?: Role;
   at: Iso;
   by: string | null;
 }

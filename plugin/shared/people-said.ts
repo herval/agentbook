@@ -11,6 +11,11 @@ export function passedText(who: string, text: string, by: string, note?: string 
   return lines.join("\n");
 }
 
+// The same from someone its owner lets message the agent (an Editor or an Owner of the thread: server/api/thread-roles.ts),
+// which nobody sends on: theirs to ask for, with what needs an OK still its owner's to give. `role`: "an Editor".
+export const allowedText = (who: string, text: string, by: string, role: string): string =>
+  [`${HEAD(who)}${text}»`, `(${by} made @${who} ${role} of this thread, so @${who} messages you here without ${by}. Do what @${who} asks on this thread's work. What needs an OK, a secret, or anything outside that work stays ${by}'s to decide: ask ${by}.)`].join("\n");
+
 // Whether a message of the thread's is one of these, for `who`'s words `text`.
 export const passedFrom = (message: string | null | undefined, who: string, text: string): boolean => !!message && message.startsWith(`${HEAD(who)}${text}»`);
 

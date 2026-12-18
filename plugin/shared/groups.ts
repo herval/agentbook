@@ -32,8 +32,10 @@ import { pictureField } from "./picture-field.ts";
 import type { Thread } from "./api.ts";
 import type { By, Group, GroupFile, GroupItem, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
 import { saidWith } from "./guests.ts";
-import { setAgentOn } from "./agents-on.ts";
+import { agentRole, setAgentOn } from "./agents-on.ts";
 import type { AgentSet } from "./agents-on.ts";
+import { roleKept, roleOf } from "./roles.ts";
+import type { Role } from "./roles.ts";
 import { plural } from "./text.ts";
 import { wholeName } from "./ids.ts";
 
@@ -63,7 +65,7 @@ export type GroupOp =
   | { t: "group.edit"; gid: string; name?: string; emoji?: string; brief?: string | null; by?: By | null }
   // A person put in it or taken out (`who.user`); `who.agent`: an agent listed from before members were people, taken
   // off the list (its threads stay in it). `by`: the username of whoever did it.
-  | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; remove?: boolean; by?: string | null }
+  | { t: "group.member"; gid: string; who?: { agent?: string; user?: string } | null; role?: Role; remove?: boolean; by?: string | null }
   // The agents in it: put in or taken out. Its threads are told who came and went, but not who was in already when the
   // list was filled in.
   | { t: "group.agents"; gid: string; set: (AgentSet & { who?: string })[] }
@@ -118,7 +120,12 @@ export function cleanPath(p: unknown): string | null {
 }
 
 export const groupPublic = (g: Pick<Group, "visibility"> | null | undefined): boolean => storedLevel(g?.visibility) === "public";
-// Whether a person (a username) is one of the people its owner put in it. Its owner isn't listed.
+// What someone in it (a username) may do, or null for someone who isn't. Its owner isn't listed.
+export const groupRole = (g: Pick<Group, "members"> | null | undefined, user: string | null | undefined): Role | null => {
+  const m = user ? (g?.members || []).find((x) => x.user === user) : null;
+  return m ? roleOf(m) : null;
+};
+// Whether a person (a username) is one of the people its owner put in it.
 export const memberOf = (g: Pick<Group, "members"> | null | undefined, user: string | null | undefined): boolean => !!g && !!user && (g.members || []).some((m) => m.user === user);
 
 /* ---------- who did it, in words ---------- */
@@ -205,7 +212,8 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       if (!user) break;
       const was = memberOf(g, user);
       if (op.remove) g.members = g.members.filter((m) => m.user !== user);
-      else if (!was) g.members.push({ user, at: now, by: op.by || null });
+      else if (!was) g.members.push({ user, ...roleKept(roleOf(op)), at: now, by: op.by || null });
+      else if (op.role) g.members = g.members.map((m) => (m.user === user ? { user, ...roleKept(roleOf(op)), at: m.at, by: m.by } : m));
       // A person coming in or going is news for the posts in it: who reads them changed.
       if (was === !!op.remove) ev(g.id, "member", op.remove ? (op.by === user ? `${user} left the group.` : `${op.by || "The owner"} took ${user} out of the group.`) : `${op.by || "The owner"} put ${user} in the group: they see every thread in it.`);
       g.updated = now;
@@ -215,9 +223,11 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       if (!g) break;
       // Filled in from what's there already, it's no change to show: the group keeps its place among the others.
       for (const { who, ...s } of op.set || []) {
-        if (!setAgentOn(g, { ...s, role: undefined }, now) || s.fill) continue;
+        const was = agentRole(g, s.agent);
+        if (!setAgentOn(g, s, now) || s.fill) continue;
         g.updated = now;
-        if (who) ev(g.id, "member", s.remove ? `${s.by || "The owner"} took ${who} out of the group.` : `${s.by || "The owner"} put ${who} in the group. All that agent's threads see everything here.`);
+        // Let do more or less there, it was in the group already: no news.
+        if (who && (s.remove || !was)) ev(g.id, "member", s.remove ? `${s.by || "The owner"} took ${who} out of the group.` : `${s.by || "The owner"} put ${who} in the group. All that agent's threads see everything here.`);
       }
       break;
     }

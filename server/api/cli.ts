@@ -439,9 +439,9 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return { person: o.display_name || o.username, open: t.open.slice(0, AGENT_TASKS), more: Math.max(0, t.open.length - AGENT_TASKS), done: t.done.sort((a, b2) => b2.done_at.localeCompare(a.done_at)).slice(0, 10) };
     }
     case "tasks/done":
-      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && tickForAgent(o.id, str(id, 100), b.done !== false, me.post)) || { id: str(id, 100), missing: true }) };
+      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && tickForAgent(o, str(id, 100), b.done !== false, me.post)) || { id: str(id, 100), missing: true }) };
     case "tasks/link":
-      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && linkForAgent(o.id, str(id, 100), me.post, b.linked !== false)) || { id: str(id, 100), missing: true }) };
+      return { results: (Array.isArray(b.ids) ? b.ids : []).slice(0, 50).map((id) => (mayTask(o, id) && linkForAgent(o, str(id, 100), me.post, b.linked !== false)) || { id: str(id, 100), missing: true }) };
     case "todos": {
       const task = titled(str(b.text, BODY_MAX), str(b.note, BODY_MAX));
       if (!task.text) return { error: "text is required", status: 400 };

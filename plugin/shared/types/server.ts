@@ -1,5 +1,6 @@
 // Follows and server-only store records (prefs, bell news, cloud sandboxes, images, shared machines). Types only.
 
+import type { Role } from "../roles.ts";
 import type { ThemeId } from "../themes.ts";
 import type { Iso } from "./common.ts";
 import type { VerdictKind } from "./shapes.ts";
@@ -42,7 +43,8 @@ export interface Contact {
 // The people a thread's owner put on it: they see it, and its work, while it's private too.
 export interface ThreadPeople {
   post: string;
-  people: { user: string; by: string | null; at: Iso }[];
+  // What each may do (roles.ts). One with no role is from before there were any here: a Commenter (threadRoleOf).
+  people: { user: string; role?: Role; by: string | null; at: Iso }[];
 }
 // A person's page updates archived off their feed: page -> when it last moved up the feed then (or "").
 export type FeedArchived = Record<string, string>;

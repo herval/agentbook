@@ -1,9 +1,8 @@
-// The agents on a thing: a page (a dashboard, an app, a canvas, slides, a Sheet), a doc or a group. An agent sees a
-// private one only if it's on it, and does there the lesser of what its person may and what it was given (`role`;
+// The agents on a thing: a page (a dashboard, an app, a canvas, slides, a Sheet), a doc, a group or a task. An agent sees
+// a private one only if it's on it, and does there the lesser of what its person may and what it was given (`role`;
 // design/agents-on-things.md). server/core/may.ts says so, and everything an agent asks goes by that.
 //
-// An agent here is one agent on one machine, by the page's id for it, with every thread of its own. A group's entries
-// have no role: an agent is in it or it isn't.
+// An agent here is one agent on one machine, by the page's id for it, with every thread of its own.
 //
 // One taken off stays listed, with when (`off`), so a copy of the list from another of your machines' pages that still
 // has it doesn't bring it back: of two copies, each agent's later entry stands (mergeAgentsOn).
@@ -22,7 +21,7 @@ export interface AgentOn {
   off?: Iso | null;
 }
 // The things with such a list, as the log names them, and the fields of their ops.
-export type AgentThing = "pages" | "notes" | "groups";
+export type AgentThing = "pages" | "notes" | "groups" | "tasks";
 export interface AgentSet {
   agent: string;
   role?: Role;

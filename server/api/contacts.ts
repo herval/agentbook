@@ -9,7 +9,11 @@ import { accounts, commit, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { agentFollowRecord, agentOnFeed, contactOf, contactRecord, contactsOf, followsPerson, liveAccount, notContact, seesPost, threadPeopleRows } from "../core/follows.ts";
+import { agentFollowRecord, agentOnFeed, contactOf, contactRecord, contactsOf, followsPerson, liveAccount, notContact, seesPost, threadMay, threadPeopleRows, threadRole } from "../core/follows.ts";
+import { mayNot, noRole } from "../core/may.ts";
+import { atLeast, isRole, threadRoleOf } from "../../plugin/shared/roles.ts";
+import type { Role } from "../../plugin/shared/roles.ts";
+import { roleRefused, threadRoles } from "./thread-roles.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { contributes } from "../../plugin/shared/pages.ts";
 import type { ContactAct } from "../../plugin/shared/ops.ts";
@@ -17,7 +21,7 @@ import { groupOwner, groupPeople, personLeaves } from "./groups.ts";
 import { pageOwner } from "./pages.ts";
 import { threadOwnerId } from "./tasks.ts";
 import { talkOf, talkSeen } from "./talks.ts";
-import { connection, onRemoved, remoteInfo } from "./contacts-connection.ts";
+import { connection, onRemoved, remoteInfo, syncRel } from "./contacts-connection.ts";
 import { ACCOUNT } from "../config.ts";
 
 // How a request's person and someone else stand: contacts (`since`), or asking (`asked`: they asked them;
@@ -120,26 +124,33 @@ route("POST", "/api/agents/:id/follow", async (req, res, { params }) => {
   ok(res, { follow: agentFollowFor(req, params.id, ownerId) });
 });
 
-// Someone put on a thread of yours (an agent's or your own), or taken off (`remove`). While it's private they see it,
-// with its work, as your contacts see a public one, and it rings their bell; nothing of it runs for them. Only a contact
-// can be put on one.
+// Someone put on a thread (an agent's or a person's own), given another `role` there (Viewer, Commenter, Editor or Owner;
+// Commenter when none is said), or taken off (`remove`), by its owner or one of its Owners. While it's private they see it,
+// with its work, as your contacts see a public one, and it rings their bell; what else they do there is their role's
+// (./thread-roles.ts). Only its owner's contacts can be put on one.
 route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
-  const b = await readBody<{ user?: string; remove?: boolean }>(req);
+  const b = await readBody<{ user?: string; role?: unknown; remove?: boolean }>(req);
   if (!req.user) return fail(res, 403, "A person puts people on a thread, not a machine.");
   const id = String(params.id);
-  if (threadOwnerId(id) !== req.user.id) return fail(res, 404, "No such thread of yours");
+  const owner = threadOwnerId(id);
+  const may = threadMay(req, id);
+  if (!owner || !may) return fail(res, 404, "No such thread of yours");
+  if (!atLeast(may, "own")) return fail(res, 403, mayNot(threadRole(req.user.id, id), "own"));
+  const roles = threadRoles(id);
+  if (b.role != null && !roles.includes(b.role as Role)) return fail(res, 400, noRole(roles));
+  const role = isRole(b.role) ? b.role : undefined;
   const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
   if (!u || u.deleted) return fail(res, 404, "No one by that name here.");
-  if (u.id === req.user.id) return fail(res, 400, "It's yours: you see it already.");
-  const on = threadPeopleIds(id).includes(u.id);
-  if (b.remove ? !on : on) return ok(res, { people: threadPeopleRows(id) });
-  const why = b.remove ? null : notContact(req.user.id, u);
+  if (u.id === owner) return fail(res, 400, `@${u.username} started this thread, so @${u.username} stays.`);
+  // Everyone on it, live or not, so taking off someone whose account is off still works.
+  const was = (state.thread_people?.[id]?.people || []).find((p) => p.user === u.id);
+  if (b.remove ? !was : was && (!role || threadRoleOf(was) === role)) return ok(res, { people: threadPeopleRows(id) });
+  const why = b.remove ? null : notContact(owner, u) || (role ? roleRefused(id, u.username, role) : null);
   if (why) return fail(res, 409, why);
-  commit({ t: "thread.people", post: id, user: u.id, by: viewerName(req), ...(b.remove ? { remove: true } : {}) });
+  commit({ t: "thread.people", post: id, user: u.id, by: viewerName(req), ...(role ? { role } : {}), ...(b.remove ? { remove: true } : {}) });
+  syncRel();
   ok(res, { people: threadPeopleRows(id) });
 });
-// Everyone on it, live or not, so taking off someone whose account is off still works.
-const threadPeopleIds = (id: string) => (state.thread_people?.[id]?.people || []).map((p) => p.user);
 // Of the people a message of yours in a thread of yours named (`people`: their usernames, comma-separated), your
 // contacts who can't see it: its page offers to put them on it. Whoever sees it already (on it, on a task or in a group
 // it's in, your contact while it's public) isn't one.

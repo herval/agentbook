@@ -8,7 +8,7 @@ import { prOfUrl, pullDetail, pullDiff } from "../integrations/pulls.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { BODY_MAX, titled } from "../../plugin/shared/text.ts";
 import type { Page, Task, TaskPost, Workspace } from "../../plugin/shared/types.ts";
-import { accounts, commit, state, store } from "../core/state.ts";
+import { accounts, commit, relay, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
@@ -21,7 +21,12 @@ import { partPlace, rowsFor, shipView, taskParts, taskSeenBy, viewForReq } from 
 import { ghFor } from "./prs.ts";
 import { pageOwner, pageSeen, threadPages } from "./pages.ts";
 import { commentThread } from "./notes.ts";
-import { noteKeepers, pageKeepers } from "../core/may.ts";
+import { mayNot, noRole, noteKeepers, pageKeepers, taskMay, taskRole } from "../core/may.ts";
+import { personOf } from "../core/acting.ts";
+import type { User } from "../accounts.ts";
+import { atLeast, isRole, isRoleOn, roleOf, ROLES_ON } from "../../plugin/shared/roles.ts";
+import type { May, Role } from "../../plugin/shared/roles.ts";
+import { agentRows, mostFor, putOn } from "./agents-on.ts";
 import { groupOwner, groupPeople, groupSeen, groupUids, inGroup, myGroup, uidInGroup, whoOf } from "./groups.ts";
 import { talkMine, talkOf, talkSeen } from "./talks.ts";
 import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
@@ -31,23 +36,24 @@ import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
 // links it to the post that starts, so the task shows how that goes, and you link others from a post's page.
 // An agent's to-do for you (ab_todo) is a task like these, from its post (`from`).
 export const taskId = () => `k${Date.now().toString(36)}${crypto.randomBytes(2).toString("hex")}`;
-// Who's on a task: its owner, and the people its owner put on it, who see all of it and every thread on it, and add and
-// take off their own threads; the rest is its owner's, ticking it off too. Public: its owner's contacts see it by its
-// link, with only the threads on it they'd see anyway.
+// Who's on a task: its owner, and the people put on it, who see all of it and every thread on it, and order it on their own
+// list. An Editor also ticks it off, changes it and adds their own threads; an Owner says who's on it and who sees it, and
+// deletes it (core/may.ts's taskMay). Public: its owner's contacts see it by its link, with only the threads on it they'd
+// see anyway.
 export const peopleOn = (t: Task) => [t.owner, ...(t.people || []).map((x) => x.user)];
 export const onTask = (t: Task, uid: string) => !!t && !!uid && (t.owner === uid || (t.people || []).some((x) => x.user === uid));
 // Whether someone not on a task sees it by its link: a public one, to its owner's contacts; never one that's gone, or a
 // to-do its thread keeps.
 const taskShownTo = (req: Viewer, t: Task) => !!t && !t.removed && !t.scope && (seenAt(t.visibility, isContact(req, t.owner)) || (!!t.group && inGroup(req, state.groups[t.group])));
 export const taskSeen = (req: Viewer, t: Task) => !!t && !t.removed && (onTask(t, req.user?.id) || (!!req.user && taskShownTo(req, t)));
-// A task as a request may reach it: "see" (on it, or a public one), "work" (on it: put it in their own order, their
-// threads on it, Leave) or "own" (its owner: everything else, ticking it off too). 404 for one they may not see, 403 for one they see but
-// may not do that to.
-export function taskOr404(req: Viewer, res: Res, id: string, need = "work") {
+// A task as a request may reach it: "see" (on it, or a public one), or what a role lets them: "view" (on it: their own
+// order, its parts, Leave), "edit" (tick it off, change it, their own threads), "own" (who's on it, who sees it, Delete) or
+// "manage" (its creator's: what runs as them). 404 for one they may not see, 403 for one they see but may not do that to.
+export function taskOr404(req: Viewer, res: Res, id: string, need: "see" | May = "view") {
   const t = state.tasks[id];
   const uid = req.user ? req.user.id : null;
   if (!t || !(onTask(t, uid) || (need === "see" && uid && taskShownTo(req, t)))) return void fail(res, 404, "No such task.");
-  if (need === "own" && t.owner !== uid) return void fail(res, 403, "Only its owner can do that.");
+  if (need !== "see" && !atLeast(taskMay(req.user, t), need)) return void fail(res, 403, mayNot(taskRole(uid, t), need));
   return t;
 }
 // A person's place for a task on their list: its owner's `rank`, or their own.
@@ -190,11 +196,12 @@ route("POST", "/api/tasks", async (req, res) => {
   const op = commit({ t: "task.add", tid: taskId(), owner: req.user.id, text, note: note || undefined, pages, group: myGroupId(req, b.group), workspace: myWorkspace(req, b.workspace), agent: taskAgent(b.agent), rank, done: !!b.done, sent, posts, who: viewerName(req) });
   ok(res, { id: op.tid });
 });
-// Its owner's: someone it's shared with adds their threads and changes nothing else.
+// Its title and its note are its Editors'; its workspace, agent and group are its creator's own, and their things.
 route("POST", "/api/tasks/:id", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
+  const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
   const b = await readBody<{ note?: string; text?: string; workspace?: string | null; agent?: string | null; group?: string | null }>(req);
+  if ((b.workspace !== undefined || b.agent !== undefined || b.group !== undefined) && !taskOr404(req, res, t.id, "manage")) return;
   // A title too long for one puts the rest on top of its body: the one sent with it, or the one it has.
   const note = b.note === undefined ? undefined : str(b.note, BODY_MAX).trim();
   const split = b.text === undefined ? null : titled(str(b.text, BODY_MAX), note ?? t.note);
@@ -204,7 +211,7 @@ route("POST", "/api/tasks/:id", async (req, res, { params }) => {
   ok(res);
 });
 route("POST", "/api/tasks/:id/done", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
+  const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
   commit({ t: "task.done", tid: t.id, done: (await readBody<{ done?: boolean }>(req)).done !== false, who: viewerName(req), user: req.user.id });
   // From a connector that closes issues: its issue closes (or opens again) there, with its owner's connector.
@@ -245,27 +252,30 @@ route("POST", "/api/tasks/:id/delete", (req, res, { params }) => {
 // On a task shared with others, its owner links any thread they see; anyone else on it adds and takes off their own
 // threads only.
 route("POST", "/api/tasks/:id/link", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id);
-  if (!t) return;
   const b = await readBody<{ post?: string; linked?: boolean }>(req);
+  const linked = b.linked !== false;
+  // Anyone on it takes off their own.
+  const t = taskOr404(req, res, params.id, linked ? "edit" : "view");
+  if (!t) return;
   const post = str(b.post, 300);
   if (!post) return fail(res, 400, "Say which thread.");
-  const linked = b.linked !== false;
   // A thread you see: one on a machine, or one you started yourself (a talk).
   if (linked && !(isTalkId(post) ? talkSeen(req, talkOf(post)) : viewForReq(req).sessions.some((s) => s.id === post))) return fail(res, 404, "No such thread.");
   if (t.owner !== req.user.id) {
     const p = postRef(post);
     const theirs = p ? isOwner(req, p.D) : isTalkId(post) && talkMine(req, talkOf(post));
-    if (!theirs) return fail(res, 403, linked ? "You add your own threads to it: only its owner adds others'." : "Only its thread's owner, or the task's, takes a thread off it.");
+    if (!theirs && (linked || !atLeast(taskMay(req.user, t), "own"))) return fail(res, 403, linked ? "You can only add your own threads here." : "Only the thread's owner, or an Owner of the task, can remove the thread.");
   }
   commit({ t: "task.link", tid: t.id, post, linked, user: req.user.id });
+  const p = linked ? postRef(post) : null;
+  if (p) putOn(req, "task", t.id, relay.idOf(p.D, p.s.agent), { needs: "edit" });
   flagsTask(t);
   ok(res);
 });
 // Link a page you can see to the task (`linked: false` unlinks it): it's on that page's checklist, and the page
 // says it has it.
 route("POST", "/api/tasks/:id/page", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
+  const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
   const b = await readBody<{ page?: string; linked?: boolean }>(req);
   const page = str(b.page, 200);
@@ -299,13 +309,13 @@ export function tasksForAgent(owner, me: Asker, sees: (t: Task) => boolean = () 
     done: mine.filter((t) => t.done && Date.now() - Date.parse(t.done_at) < 86400e3).map(row),
   };
 }
-// An agent ticks (or unticks) one of the person's tasks from its post (`by`). Null when it isn't on their list. One
-// shared with them is its owner's to tick: it hears so (`refused`; `error` says it to a plugin older than that).
-export function tickForAgent(owner: string, id: string, done: boolean, by: string): { id: string; text: string; refused?: string; error?: string; ok?: boolean; closes?: string; source?: string | null } | null {
+// An agent ticks (or unticks) one of the person's tasks from its post (`by`). Null when it isn't on their list. One it or
+// its person is only a Viewer of isn't theirs to tick: it hears so (`refused`; `error` says it to a plugin older than that).
+export function tickForAgent(o: User, id: string, done: boolean, by: string): { id: string; text: string; refused?: string; error?: string; ok?: boolean; closes?: string; source?: string | null } | null {
   const t = state.tasks[id];
-  if (!t || !onTask(t, owner) || t.removed) return null;
-  if (t.owner !== owner) {
-    const why = `only its owner, @${accounts.byId(t.owner)?.username || "someone"}, ticks it off or puts it back`;
+  if (!t || !onTask(t, o.id) || t.removed) return null;
+  if (!atLeast(taskMay(o, t), "edit")) {
+    const why = atLeast(taskMay(personOf(o), t), "edit") ? `you're a Viewer of it: ${o.display_name || o.username} can make you an Editor, under Share there` : `${o.display_name || o.username} is a Viewer of it: @${accounts.byId(t.owner)?.username || "someone"} or an Editor ticks it off or puts it back`;
     return { id, text: t.text, refused: why, error: why };
   }
   if (t.done === done) return { id, text: t.text };
@@ -318,9 +328,12 @@ export function tickForAgent(owner: string, id: string, done: boolean, by: strin
 }
 // An agent links its post to one of the person's tasks, or unlinks it. Null when it isn't theirs here.
 // On a task shared with others, it's told who: they see its thread now.
-export function linkForAgent(owner, id: string, post: string, linked) {
+// `o`: its person, as it asks. A Viewer's thread isn't put on one.
+export function linkForAgent(o: User, id: string, post: string, linked: boolean) {
+  const owner = o.id;
   const t = state.tasks[id];
   if (!t || !onTask(t, owner) || t.removed) return null;
+  if (linked && !atLeast(taskMay(o, t), "edit")) return { id, text: t.text, refused: "a Viewer of it puts no threads on it", error: "a Viewer of it puts no threads on it" };
   const shared = peopleOn(t).filter((u) => u !== owner).map((u) => accounts.byId(u)?.username).filter(Boolean);
   const also = shared.length ? { shared_with: shared } : {};
   if (t.posts.some((e) => e.post === post) === linked) return { id, text: t.text, ...also };
@@ -375,7 +388,7 @@ export function postLabel(key) {
 const pageTitle = (id: string) => state.pages[id]?.title || id;
 // A to-do a thread keeps for you (ab_todo) onto your Tasks, from its For you list: it outlives the thread.
 route("POST", "/api/tasks/:id/later", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
+  const t = taskOr404(req, res, params.id, "manage");
   if (!t) return;
   if (t.scope) commit({ t: "task.scope", tid: t.id, scope: null });
   ok(res);
@@ -389,44 +402,51 @@ route("POST", "/api/tasks/:id/restore", (req, res, { params }) => {
 });
 
 // --- sharing a task ---
-// Put someone with an account here on a task (on top of their list), or take them off (`remove`). Its owner's.
+// Put someone with an account here on a task (on top of their list), say what they may do (`role`: Viewer, Editor or Owner;
+// Editor when none is said), or take them off (`remove`). Its Owners'.
 route("POST", "/api/tasks/:id/people", async (req, res, { params }) => {
   const t = taskOr404(req, res, params.id, "own");
   if (!t) return;
-  if (t.scope) return fail(res, 400, "It's a to-do its thread keeps: move it to your Tasks first.");
-  const b = await readBody<{ user?: string; remove?: boolean }>(req);
+  if (t.scope) return fail(res, 400, "Move this to-do to your Tasks first.");
+  const b = await readBody<{ user?: string; role?: unknown; remove?: boolean }>(req);
+  if (b.role != null && !isRoleOn("task", b.role)) return fail(res, 400, noRole(ROLES_ON.task));
   const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
   if (!u || u.deleted || (u.disabled && !b.remove)) return fail(res, 404, "No one with that username here.");
-  if (u.id === t.owner) return fail(res, 400, "That's its owner, who's always on it.");
+  if (u.id === t.owner) return fail(res, 400, `@${u.username} made this task, so @${u.username} stays.`);
   const stranger = b.remove ? null : notContact(t.owner, u);
   if (stranger) return fail(res, 409, stranger);
-  const asked = elsewhere.ask(`task:${t.id}`, t.text, u.id, !!b.remove);
+  const role = isRole(b.role) ? b.role : undefined;
+  const asked = elsewhere.ask(`task:${t.id}`, t.text, u.id, !!b.remove, role);
   if (asked) return asked.error ? fail(res, asked.status || 400, asked.error) : ok(res, asked);
   if (b.remove) commit({ t: "task.person", tid: t.id, user: u.id, remove: true, by: viewerName(req) });
-  else if (!onTask(t, u.id)) {
-    const open = openTasks(u.id);
-    commit({ t: "task.person", tid: t.id, user: u.id, rank: open.length ? rankFor(open[0], u.id) - 1 : 0, by: viewerName(req) });
-  }
+  else taskPerson(t, u.id, role, viewerName(req));
   flagsSoon(u.id);
-  ok(res, { user: u.username });
+  ok(res, { user: u.username, role: taskRole(u.id, state.tasks[t.id]) });
 });
+// Someone on it, with a role, on top of their list; or another role than they had.
+export function taskPerson(t: Task, uid: string, role: Role | undefined, by: string | null) {
+  const was = taskRole(uid, t);
+  if (was && (!role || was === role)) return;
+  const open = was ? [] : openTasks(uid);
+  commit({ t: "task.person", tid: t.id, user: uid, ...(role ? { role } : {}), ...(was ? {} : { rank: open.length ? rankFor(open[0], uid) - 1 : 0 }), by });
+}
 // Take yourself off a task shared with you.
 route("POST", "/api/tasks/:id/leave", (req, res, { params }) => {
   const t = taskOr404(req, res, params.id);
   if (!t) return;
-  if (t.owner === req.user.id) return fail(res, 400, "It's yours: take the others off it, or delete it.");
+  if (t.owner === req.user.id) return fail(res, 400, "You made this task. Delete the task instead.");
   commit({ t: "task.person", tid: t.id, user: req.user.id, remove: true, by: viewerName(req) });
   flagsSoon(req.user.id);
   ok(res);
 });
-// Who sees it besides its people (`visibility`: private, or public to its owner's contacts). Its owner's. Its people always see its
+// Who sees it besides its people (`visibility`: private, or public to its owner's contacts). Its Owners'. Its people always see its
 // threads' work: there's no switching that off any more (an old page's `show_work` is ignored).
 route("POST", "/api/tasks/:id/visibility", async (req, res, { params }) => {
   const t = taskOr404(req, res, params.id, "own");
   if (!t) return;
   const b = await readBody<{ visibility?: string }>(req);
   if (!isLevel(b.visibility)) return fail(res, 400, "Private or public?");
-  if (t.scope && b.visibility !== "private") return fail(res, 400, "It's a to-do its thread keeps: move it to your Tasks first.");
+  if (t.scope && b.visibility !== "private") return fail(res, 400, "Move this to-do to your Tasks first.");
   commit({ t: "task.visibility", tid: t.id, visibility: b.visibility });
   ok(res);
 });
@@ -444,21 +464,21 @@ route("GET", "/api/tasks/:id", (req, res, { params }) => {
     ? taskSeenBy(t, uid)
     : taskForOthers(t, {
         ownerName: name(t.owner),
-        people: (t.people || []).map((x) => ({ user: name(x.user), at: x.at })).filter((x) => x.user),
+        people: (t.people || []).map((x) => ({ user: name(x.user), role: roleOf(x), at: x.at })).filter((x) => x.user),
         postShown: shown,
         pageShown: (id) => pageSeen(o, id),
         groupShown: (id) => !!groupSeen(req, state.groups[id]),
       });
   // One they're not on (a public one): what it ships too, with the threads on each they see.
   if (!onTask(t, uid)) task.parts = taskParts(t, shown);
-  ok(res, { task: shipView(task), threads: rowsFor(req, (s) => ids.has(s.id)) });
+  ok(res, { task: { ...shipView(task), agents: agentRows(req, "task", t), agents_most: mostFor(req.user, "task", t) }, threads: rowsFor(req, (s) => ids.has(s.id)) });
 });
 // A pull request's or a branch's worktree on a task you're on: its page as its owner's
 // shows it, to read only. Its branch is read on the machine of whoever on the task has it
 // (partPlace), never saying in which folder; a pull request from GitHub, with the connection of someone on it whose
 // thread works on it, else its owner's.
 function taskPartOr404(req: Viewer, res: Res, id: string, query: URLSearchParams) {
-  const t = taskOr404(req, res, id, "work");
+  const t = taskOr404(req, res, id);
   if (!t) return null;
   const x = shipPartsOf(t).find((y) => y.id === query.get("part"));
   if (!x) return void fail(res, 404, "That isn't on it.");

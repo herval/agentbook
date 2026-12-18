@@ -61,7 +61,7 @@ const KINDS: RecordKind[] = ["pages", "notes", "routines", "groups", "tasks", "w
 // and a record's rows name, by their machines (`refs_all`: one that says so for the first time had taken those as
 // they were, another machine's "claude" as its own, so it's sent every record again and puts them right). One that
 // doesn't say has older code, from before workspaces traveled.
-// `agents_on`: the agents on a page, a doc or a group (plugin/shared/agents-on.ts).
+// `agents_on`: the agents on a page, a doc, a group or a task (plugin/shared/agents-on.ts).
 type Takes = RecordKind | "group_posts" | "refs_all" | "agents_on";
 const TAKES: Takes[] = [...KINDS, "group_posts", "refs_all", "agents_on"];
 const BEFORE: Takes[] = ["pages", "notes", "routines", "groups", "tasks"];
@@ -128,6 +128,7 @@ const IDS: Partial<Record<RecordKind, (r: Obj, f: (id: string) => string) => voi
     each(t.posts, "post", f);
     each(t.sent, "post", f);
     each(t.sent, "launch", f);
+    each(t.agents, "agent", f);
   },
   // A post on the feed: who posted it, who picked, who replied (an agent's thread; a person or a key names none), and
   // its poll's thread, voters and votes.
@@ -202,7 +203,7 @@ interface Deps {
 }
 
 // The kinds whose records say which agents are on them.
-const HAS_AGENTS = new Set<RecordKind>(["pages", "notes", "groups"]);
+const HAS_AGENTS = new Set<RecordKind>(["pages", "notes", "groups", "tasks"]);
 const recordsOf = (kind: RecordKind) => (state[kind] || {}) as unknown as Record<string, Rec>;
 // When this page last deleted a record for good, as its log says (30 days of it), or "": a copy another page sends
 // that's no newer is one it hadn't heard was deleted (a hub handing on what it got just before), not a change.

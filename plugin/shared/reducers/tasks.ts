@@ -1,4 +1,6 @@
+import { setAgentOn } from "../agents-on.ts";
 import { taskNews } from "../groups.ts";
+import { roleKept, roleOf } from "../roles.ts";
 import { storedLevel } from "../visibility.ts";
 import type { Logged, TaskOp, WorkspaceOp } from "../ops.ts";
 import type { Iso, State, Task, TaskPage, TaskPost } from "../types.ts";
@@ -170,11 +172,17 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
         t.people = people.filter((x) => x.user !== op.user);
         if (t.ranks) delete t.ranks[op.user];
       } else if (!people.some((x) => x.user === op.user)) {
-        t.people = [...people, { user: op.user, at: now, by: op.by || null }];
+        t.people = [...people, { user: op.user, ...roleKept(roleOf(op)), at: now, by: op.by || null }];
         if (Number.isFinite(op.rank)) (t.ranks ||= {})[op.user] = op.rank;
-      }
-      if (!t.people.length) delete t.people;
+      } else if (op.role) t.people = people.map((x) => (x.user === op.user ? { user: x.user, ...roleKept(roleOf(op)), at: x.at, by: x.by } : x));
+      if (!t.people?.length) delete t.people;
       if (t.ranks && !Object.keys(t.ranks).length) delete t.ranks;
+      break;
+    }
+    case "task.agents": {
+      const t = state.tasks[op.tid];
+      if (!t) break;
+      for (const s of op.set || []) setAgentOn(t, s, now);
       break;
     }
     // Who sees a task besides its people: nobody (private, the default) or its owner's contacts (public); and whether

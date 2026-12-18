@@ -235,7 +235,7 @@ function deleteAccount(u: User) {
   const deviceIds = accounts.deviceIdsOf(u.id);
   images.forget(u.id);
   vault.forget(u.id);
-  purgeUser({ uid: u.id, accounts, relay, store, blobs, terminals, machineOf: (id) => machineOfDevice(relay.devices.get(id)), log });
+  purgeUser({ uid: u.id, accounts, relay, store, blobs, terminals, machineOf: (id) => machineOfDevice(relay.devices.get(id)), isRemote: (id) => connection.isRemote(id), log });
   for (const id of deviceIds) search.dropDevice(id);
   search.rebuildServerScope();
   dashboards.tidyAll(state.pages);

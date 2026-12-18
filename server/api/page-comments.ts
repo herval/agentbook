@@ -17,8 +17,9 @@ import { accounts, blobs, commit, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
 import { isOwner, postRef, viewerName } from "../core/refs.ts";
-import { begunBy, botIn, commentTarget, commentThread, commentTo, noteThingId, saidBy } from "./notes.ts";
-import type { CommentTo, Talk } from "./notes.ts";
+import { actingAs } from "../core/acting.ts";
+import { answersIn, begunBy, botIn, commentTarget, commentThread, commentTo, noteThingId, saidBy, viewerBrief } from "./notes.ts";
+import type { BriefOpts, CommentTo, Talk } from "./notes.ts";
 import { agentsByMachine } from "./mentions.ts";
 import { pageMay, agentMayNot, notThere } from "../core/may.ts";
 import { pageLink, pageOr404, pageOwner, pageReachable, pageRoot } from "./pages.ts";
@@ -59,15 +60,17 @@ function placeName(p: Page, place: string): string | null {
 }
 
 // What a comment says to an agent, after its words: what it's on, and how to answer.
-function brief(p: Page, c: NoteComment, o: User, { reply = false } = {}): string {
+function brief(p: Page, c: NoteComment, o: User, { reply = false, agent = null }: BriefOpts = {}): string {
   const who = o.display_name || o.username;
   const type = typeOfPage(p);
+  const may = pageMay(agent ? actingAs(o, { agent, post: null, launch: null }) : o, p);
+  if (!atLeast(may, "comment")) return viewerBrief(`the ${type} "${p.title}"`, `page "${p.id}", comment "${c.id}"`, "ab_page_read", pageLink(p.id), who, c, reply);
   const on = c.place ? `on its ${type === "canvas" ? "screen" : type === "slides" ? "slide" : p.kind === "dashboard" ? "panel" : type === "dashboard" ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
   const answer = `Answer in the comment with ab_note_comment (page "${p.id}", comment "${c.id}"), briefly: it shows beside the ${type}.`;
   if (reply) return `[A reply in comment ${c.id} on the ${type} "${p.title}" (${p.id}), ${on}. ${answer}]`;
   // Its person can only comment on it, and so can it.
-  if (!atLeast(pageMay(o, p), "edit"))
-    return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read. It's @${accounts.byId(pageOwner(p))?.username || "someone"}'s: ${who} can comment on it, not change it, and neither can you. If what they ask is a change, say in the comment what it would be, for the people who keep it to make. ${answer}]`;
+  if (!atLeast(may, "edit"))
+    return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read. ${atLeast(pageMay(o, p), "edit") ? `You're a Commenter there: you can comment on it, not change it. If what they ask is a change, say in the comment what it would be, and that ${who} can make you an Editor under Share there. ${answer}]` : `It's @${accounts.byId(pageOwner(p))?.username || "someone"}'s: ${who} can comment on it, not change it, and neither can you. If what they ask is a change, say in the comment what it would be, for the people who keep it to make. ${answer}]`}`;
   const change = p.kind === "dashboard" ? "ab_dashboard_write" : type === "page" ? "ab_page_write" : "ab_artifact_write";
   return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read, and change it with ${change} if that's what they ask. ${answer}]`;
 }
@@ -85,7 +88,7 @@ const talkOn = (p: Page, o: User): Talk => ({
 route("POST", "/api/pages/:id/comments", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "comment");
   if (!p) return;
-  const b = await readBody<{ text?: string; cid?: string; mid?: string; place?: string; to?: CommentTo }>(req);
+  const b = await readBody<{ text?: string; cid?: string; mid?: string; place?: string; to?: CommentTo; roles?: unknown }>(req);
   const text = agentsByMachine(req.user, str(b.text, COMMENT_MAX).trim());
   if (!text) return fail(res, 400, "Write something.");
   const place = str(b.place, 200);
@@ -97,7 +100,7 @@ route("POST", "/api/pages/:id/comments", async (req, res, { params }) => {
     commit({ t: "page.comment", pid: p.id, cid, mid: noteThingId(b.mid, "m"), ...(place ? { place, quote } : {}), text, by: { user: viewerName(req) } });
   }
   const to = commentTarget(b.to);
-  mentionedOn(req, "page", p.id, text, to);
+  mentionedOn(req, "page", p.id, text, to, b.roles);
   if (!to) return ok(res, { comment: cid });
   await commentTo(req, res, talkOn(p, req.user), state.pages[p.id].comments.find((x) => x.id === cid), text, to, false);
 });
@@ -107,7 +110,7 @@ route("POST", "/api/pages/:id/comments/:cid", async (req, res, { params }) => {
   if (!p) return;
   const c = p.comments?.find((x) => x.id === params.cid);
   if (!c) return fail(res, 404, "No such comment");
-  const b = await readBody<{ text?: string; mid?: string; to?: CommentTo }>(req);
+  const b = await readBody<{ text?: string; mid?: string; to?: CommentTo; roles?: unknown }>(req);
   const text = agentsByMachine(req.user, str(b.text, COMMENT_MAX).trim());
   if (!text) return fail(res, 400, "Write something.");
   const mid = noteThingId(b.mid, "m");
@@ -115,7 +118,7 @@ route("POST", "/api/pages/:id/comments/:cid", async (req, res, { params }) => {
   const to = commentTarget(b.to);
   const was = commentThread(c);
   const theirs = !!was && isOwner(req, postRef(was)?.D as Device);
-  mentionedOn(req, "page", p.id, text, to || (theirs ? { thread: was } : null));
+  mentionedOn(req, "page", p.id, text, to || (theirs ? { thread: was } : null), b.roles);
   if (!to && !theirs && !botIn(req, c, null)) return ok(res, { comment: c.id });
   await commentTo(req, res, talkOn(p, req.user), c, text, to, true);
 });
@@ -140,7 +143,9 @@ export function pageCommentForAgent(o: User, me: Asker, b) {
   const p = state.pages[id];
   if (!p || !pageReachable(p, o)) return notThere(o, "page", id, "ab_page_list");
   const own = agentMayNot(o, p.title, (u) => pageMay(u, p), "comment");
-  if (!atLeast(pageMay(o, p), "comment")) return own || { error: `"${p.title}" is @${accounts.byId(pageOwner(p))?.username || "someone"}'s, and ${o.display_name || o.username} can view it, not comment on it, and so can you: tell ${o.display_name || o.username} what you'd say.`, status: 403 };
+  // A Viewer answers in the comments that are its own to answer.
+  const asked = own && p.comments?.find((x) => x.id === str(b.comment, 60));
+  if (!atLeast(pageMay(o, p), "comment") && !(asked && answersIn(asked, me))) return own || { error: `"${p.title}" is @${accounts.byId(pageOwner(p))?.username || "someone"}'s, and ${o.display_name || o.username} can view it, not comment on it, and so can you: tell ${o.display_name || o.username} what you'd say.`, status: 403 };
   const text = str(b.text, COMMENT_MAX).trim();
   if (!text) return { error: "text is what you say.", status: 400 };
   const by = { agent: me.agent, post: me.post };

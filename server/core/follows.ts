@@ -13,6 +13,11 @@ import type { PostRef } from "./types.ts";
 import { agentRef, isOwner, ownerOf, postRef } from "./refs.ts";
 import { boxShare } from "../api/machines.ts";
 import { groupShares, noteShares, pageShares, taskShares, threadOwnerId } from "../api/tasks.ts";
+import { atLeast, threadRoleOf } from "../../plugin/shared/roles.ts";
+import type { May, Role } from "../../plugin/shared/roles.ts";
+import { isTalkId } from "../../plugin/shared/talks.ts";
+import { storedLevel } from "../../plugin/shared/visibility.ts";
+import { groupMay, mayNot, taskMay } from "./may.ts";
 
 /* ---------- contacts ---------- */
 
@@ -29,7 +34,7 @@ export const contactOf = (x: string, y: string): boolean => !!contactRecord(x, y
 export const isContact = (req: Viewer, ownerId: string | null | undefined): boolean => !!req?.user && !!ownerId && contactOf(req.user.id, ownerId);
 // Why someone can't be put on a thing of `ownerId`'s (a task, a group, a page, a note, a thread): only their contacts
 // can. Null when they can.
-export const notContact = (ownerId: string, u: { id: string; username: string }) => (contactOf(ownerId, u.id) ? null : `@${u.username} isn't your contact: ask them to be one first.`);
+export const notContact = (ownerId: string, u: { id: string; username: string }) => (contactOf(ownerId, u.id) ? null : `@${u.username} isn't your contact. Ask them first.`);
 // A person's contacts, by account id.
 export function contactsOf(uid: string): string[] {
   const out: string[] = [];
@@ -45,12 +50,40 @@ export function contactsOf(uid: string): string[] {
 
 // The people a thread's owner put on it (the page's id), by account id.
 export const threadPeople = (id: string): string[] => (state.thread_people?.[id]?.people || []).map((p) => p.user).filter(liveAccount);
-// The same for its owner's page: each by username, and when.
+// The same for its owner's page: each by username, their role, and when.
 export const threadPeopleRows = (id: string) =>
   (state.thread_people?.[id]?.people || []).flatMap((p) => {
     const u = liveAccount(p.user) ? accounts.byId(p.user) : null;
-    return u ? [{ user: u.username, display_name: u.display_name || u.username, at: p.at }] : [];
+    return u ? [{ user: u.username, display_name: u.display_name || u.username, role: threadRoleOf(p), at: p.at }] : [];
   });
+// What a row of a thread says of it to someone put on it: their role; and to an Owner, who else is.
+export function rolesOn(req: Viewer, id: string): { role?: Role; people?: ReturnType<typeof threadPeopleRows> } {
+  const role = threadRole(req?.user?.id, id);
+  return role ? { role, ...(role === "own" ? { people: threadPeopleRows(id) } : {}) } : {};
+}
+// What someone (an account id) may do on a thread by being put on it, or null.
+export const threadRole = (uid: string | null | undefined, id: string): Role | null => {
+  const p = uid ? (state.thread_people?.[id]?.people || []).find((x) => x.user === uid) : null;
+  return p && liveAccount(p.user) ? threadRoleOf(p) : null;
+};
+// What a request's person may do on a thread (the page's id): their own, everything (`manage`); one they were put on, what
+// their role there says. One they only see writes to its owner (`comment`): public, or through what it's in, unless
+// they're a Viewer of that. Null when they don't see it.
+export function threadMay(req: Viewer, id: string): May | null {
+  const u = req?.user;
+  if (!u || !id) return null;
+  const owner = threadOwnerId(id);
+  if (owner === u.id) return "manage";
+  const role = threadRole(u.id, id);
+  if (role) return role;
+  const p = postRef(id);
+  const talk = isTalkId(id) ? state.talks[id] : null;
+  if ((p ? postPublic(p.s, p.agent) : !!talk && storedLevel(talk.visibility) === "public") && isContact(req, owner)) return "comment";
+  const shares = sharesOf(u.id, id);
+  if (!shares.length) return null;
+  const views = (s: Share) => (s.kind === "group" ? groupMay(u, state.groups[s.id]) : s.kind === "task" ? taskMay(u, state.tasks[s.id]) : "edit") === "view";
+  return shares.every(views) ? "view" : "comment";
+}
 // The threads each person is on, by the page's ids, each with its work (true). Made again once anything changes.
 const threadSharesMemo = new Map<string, Map<string, true>>();
 store.onChange(() => threadSharesMemo.clear());
@@ -127,13 +160,15 @@ export const threadsElsewhere = (ownerId: string): Elsewhere[] => elsewhere(owne
 // Asked by an agent of theirs, only what it sees itself too (core/acting.ts).
 export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (postPublic(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) !== undefined) && agentSees(req.user, p.id, p);
 export const seesWork = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (workShown(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) === true) && agentSees(req.user, p.id, p);
-// A post this request may see ("see"), see the work of ("work"), or act on as its owner ("own"; nobody else steers
-// an agent, since Operate was dropped everywhere): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.
-export function postOr404(req: Viewer, res: Res, id: string, need: "see" | "work" | "own" = "see"): (PostRef & { mine: boolean }) | undefined {
+// A post this request may see ("see"), see the work of ("work"), share and archive ("share": its Owners), or act on as its
+// owner ("own": what runs on their machine is theirs to steer; an Editor messages its agent through them,
+// ../api/thread-roles.ts): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.
+export function postOr404(req: Viewer, res: Res, id: string, need: "see" | "work" | "share" | "own" = "see"): (PostRef & { mine: boolean }) | undefined {
   const p = postRef(id);
   const mine = !!p && isOwner(req, p.D);
   if (!p || !seesPost(req, p) || (need === "work" && !seesWork(req, p))) return void fail(res, 404, "No such thread");
-  if (need === "own" && !mine) return void fail(res, 403, "Only its owner can do that.");
+  if (need === "own" && !mine) return void fail(res, 403, "Only the creator can do that.");
+  if (need === "share" && !atLeast(threadMay(req, p.id), "own")) return void fail(res, 403, mayNot(threadRole(req.user?.id, p.id), "own"));
   return { ...p, mine };
 }
 

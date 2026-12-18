@@ -10,7 +10,7 @@
 import { postPublic } from "../policy.ts";
 import { agentsOn, agentRole } from "../../plugin/shared/agents-on.ts";
 import type { HasAgents } from "../../plugin/shared/agents-on.ts";
-import { roleOf } from "../../plugin/shared/roles.ts";
+import { atLeast, roleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 import type { Group, Routine, Task } from "../../plugin/shared/types.ts";
 import type { FeedPost } from "../../plugin/shared/feed-posts.ts";
@@ -21,7 +21,6 @@ import { guestPost } from "../api/guests.ts";
 import { threadPages } from "../api/pages.ts";
 import { putIn } from "../api/task-ship.ts";
 import { agentHere } from "./machines.ts";
-import { atLeast } from "../../plugin/shared/roles.ts";
 import { agentNoteRole, agentPageRole } from "./may.ts";
 import { agentRef, allPosts, ownerOf, postRef } from "./refs.ts";
 import { namesIn, namesNear } from "../names.ts";
@@ -87,7 +86,7 @@ export function agentOn(x: HasAgents | null | undefined, id: string | null | und
 }
 // As much of a role as an agent can use: a bot comments at most, as it has nothing to change a page or a doc with
 // (plugin/botserver/tools.ts).
-export const asMuch = (id: string, role: Role): Role => (role === "edit" && agentRef(id)?.a.kind === "bot" ? "comment" : role);
+export const asMuch = (id: string, role: Role): Role => (atLeast(role, "edit") && agentRef(id)?.a.kind === "bot" ? "comment" : role);
 function givenTo(x: HasAgents | null | undefined, id: string | null | undefined): Role | null {
   if (!x?.agents?.length || !id) return null;
   const own = agentRole(x, id);
@@ -117,12 +116,15 @@ const agentOfThread = (id: string | null | undefined): string | null => {
   const p = id ? postRef(id) : null;
   return p ? relay.idOf(p.D, p.s.agent) : null;
 };
-// The tasks an agent works on: given to it, made by it, with a thread of its own on them, or in a group it's in.
+// The tasks an agent works on without being put on them: given to it, made by it, or with a thread of its own on them.
+export const agentWorksOn = (t: Task, id: string | null | undefined): boolean =>
+  !!id && (t.agent === id || agentOfThread(t.from) === id || (t.sent || []).some((e) => e.agent === id) || [...putIn(t)].some((post) => agentOfThread(post) === id));
+// Whether a person took it off one, which what it did there doesn't undo.
+export const offTask = (t: Task, id: string | null | undefined): boolean => !!id && !!t.agents?.some((a) => a.agent === id && a.off);
+// The agents on a task: put on it, working on it, or in the group it's in.
 export function agentOnTask(t: Task, id: string | null): boolean {
   if (!id) return false;
-  if (t.agent === id || agentOfThread(t.from) === id || (t.sent || []).some((e) => e.agent === id)) return true;
-  if (t.group && agentInGroup(state.groups[t.group], id)) return true;
-  return [...putIn(t)].some((post) => agentOfThread(post) === id);
+  return !!agentOn(t, id) || (agentWorksOn(t, id) && !offTask(t, id)) || (!!t.group && agentInGroup(state.groups[t.group], id));
 }
 export const agentSeesTask = (u: { as?: Acting } | null | undefined, t: Task): boolean => {
   const id = heldAgent(u);

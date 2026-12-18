@@ -121,8 +121,8 @@ export const SHAPES = {
   hello: obj({}),
   card: obj({ handle: HANDLE, name: opt(str(80)), bio: opt(str(500)), picture: opt(picture) }),
   // To be each other's contact, saying `note`; or `space`: to be in something of theirs
-  // (group:<id>, task:<id>, page:<id>, note:<id>), by its `name`. A page's or a doc's says what they'd do in it in
-  // `note`, when that's less than changing it: "view" or "comment" (roles.ts). It's there, and not a field of its own,
+  // (group:<id>, task:<id>, page:<id>, note:<id>), by its `name`. What they'd do in it is in `note`, when that's another
+  // role than changing it: "view", "comment" or "own" (roles.ts). It's there, and not a field of its own,
   // as a contacts connection from before roles closes the line on a field it doesn't know, and only leaves this one
   // unread.
   ask: obj({ note: opt(str(500)), space: opt(ID), name: opt(str(200)) }),
@@ -141,7 +141,9 @@ export const SHAPES = {
   all: obj({ ids: arr(tuple(ID, str(64, 1)), 20000) }),
   // Signed by its author's connection (sign.ts's commentRecord), so the thread's owner passes it on unchanged.
   comment: obj({ thread: ID, id: MID, text: str(4000, 1), at: str(40, 10), author: opt(AUTHOR) }),
-  propose: obj({ space: ID, id: MID, what: oneOf("note", "brief", "file", "page", "comment", "suggestion", "join", "decline"), body: data(240 * 1024) }),
+  // Something for the home to do with one of theirs, if you may there. `act`: what an Owner or an Editor does to it (who's
+  // on it, who sees it, its name, ticking it off; server/api/people-spaces.ts's ACTS): of `thread:<id>` too.
+  propose: obj({ space: ID, id: MID, what: oneOf("note", "brief", "file", "page", "comment", "suggestion", "join", "decline", "act"), body: data(240 * 1024) }),
   put: obj({ space: ID, items: arr(record, 200) }),
   take_out: obj({ space: ID, id: ID }),
   // `out`: its home took you out of one of theirs. Without it, they left one of yours: the two can share an id.
@@ -157,7 +159,7 @@ export const SENT_KINDS: Kind[] = KINDS.filter((k) => k !== "card" && k !== "ack
 // connection certificate for the first few; the rest only from someone in that relation. A kind sent by someone else
 // gets an ack saying no, never their message kept.
 //   contact: you're each other's contact     asked: you asked them to be
-//   member: is in a group, task, page or note of yours     home: owns one you're in
+//   member: is in a group, task, page or note of yours, or an Owner of a thread     home: owns one you're in
 export const WHO: Record<Kind, string[] | "anyone"> = {
   hello: "anyone",
   ask: "anyone",
