@@ -1,6 +1,6 @@
 // Read only Git objects from one tree. No checkout, external diff, repository
 // hooks, worktree symlinks or user-provided revision/path expressions.
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 import { isAbsolute } from "node:path";
 import type { Pipeline, PipelineCatalog } from "../../shared/pipelines.ts";
@@ -15,13 +15,67 @@ const MAX_FACTORY = 256 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const valid = (s: string) => !!s && s.length <= 1200 && !/[\0-\x1f\\]/.test(s) && s.split("/").every((part) => !!part && part !== "." && part !== "..");
 
-async function git(root: string, args: string[], maxBuffer: number) {
+const flags = ["--no-pager", "-c", "core.fsmonitor=false"];
+function options(root: string) {
   if (!isAbsolute(root)) throw Error("Choose a Git checkout.");
-  const { stdout } = await exec("git", ["--no-pager", "-c", "core.fsmonitor=false", ...args], {
-    cwd: root, encoding: "buffer", timeout: 10000, maxBuffer,
+  return {
+    cwd: root, timeout: 10000,
     env: { ...process.env, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1", GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" },
-  });
+  };
+}
+
+async function git(root: string, args: string[], maxBuffer: number) {
+  const { stdout } = await exec("git", [...flags, ...args], { ...options(root), encoding: "buffer", maxBuffer });
   return stdout;
+}
+
+type ReadBlob = (oid: string) => Promise<Buffer>;
+
+// One batch per request. The parser asks for one object at a time, by
+// ls-tree ID, so a reply can never contain part of another file.
+async function withBlobs<T>(root: string, use: (read: ReadBlob) => Promise<T>) {
+  function open() {
+    const child = spawn("git", [...flags, "cat-file", "--batch"], { ...options(root), stdio: ["pipe", "pipe", "ignore"] });
+    child.on("error", () => child.stdout.destroy());
+    child.stdin.on("error", () => child.stdout.destroy());
+    return { child, chunks: child.stdout[Symbol.asyncIterator]() };
+  }
+  let batch: ReturnType<typeof open> | undefined;
+  const deadline = Date.now() + 10000;
+  async function read(oid: string) {
+    if (Date.now() >= deadline) throw Error("Git read timed out.");
+    const { child, chunks } = batch ??= open();
+    try {
+      child.stdin.write(oid + "\n");
+      let data = Buffer.alloc(0);
+      while (data.length <= MAX_FILE + 128) {
+        const chunk = await chunks.next();
+        if (chunk.done) break;
+        data = Buffer.concat([data, chunk.value]);
+        const nl = data.indexOf(10);
+        if (nl < 0 && data.length < 128) continue;
+        if (nl < 0 || nl >= 128) break;
+        const [id, type, size] = data.toString("ascii", 0, nl).split(" ");
+        if (id !== oid || type !== "blob" || !/^\d+$/.test(size) || Number(size) > MAX_FILE) break;
+        const end = nl + 1 + Number(size);
+        if (data.length <= end) continue;
+        if (data.length === end + 1 && data[end] === 10) return data.subarray(nl + 1, end);
+        break;
+      }
+      throw Error("Invalid or oversized Git blob.");
+    } catch (e) {
+      // Never drain a huge blob or let an incomplete reply leak into the
+      // next factory. The next read gets a new stream.
+      child.kill();
+      batch = undefined;
+      throw e;
+    }
+  }
+  try {
+    return await use(read);
+  } finally {
+    batch?.child.stdin.end();
+  }
 }
 
 export async function checkout(root: string, expected?: string) {
@@ -52,7 +106,7 @@ export async function checkout(root: string, expected?: string) {
   const priority = (s: string) => s === "factory.yaml" || s.startsWith(".agents/pipelines/") ? 0 : 1;
   manifests.sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
 
-  async function definition(path: string): Promise<Pipeline> {
+  async function definition(path: string, readBlob: ReadBlob): Promise<Pipeline> {
     if (!manifests.includes(path)) throw Error("No factory at the selected path.");
     const prefix = path.slice(0, -"factory.yaml".length);
     const paths: string[] = [];
@@ -71,7 +125,7 @@ export async function checkout(root: string, expected?: string) {
       if (seen.size >= MAX_FILES || bytes >= MAX_FACTORY) throw Error(`${file} · Factory exceeds 160 files or 256 KB.`);
       let b: Buffer;
       try {
-        b = await git(root, ["cat-file", "blob", oid], MAX_FILE);
+        b = await readBlob(oid);
       } catch {
         throw Error(`${file} · Couldn't read a Git file up to 64 KB.`);
       }
@@ -92,11 +146,11 @@ export async function checkout(root: string, expected?: string) {
     if (Buffer.byteLength(JSON.stringify(p)) > MAX_FACTORY * 2) throw Error(`${path} · Workflow exceeds 512 KB.`);
     return p;
   }
-  async function catalog(): Promise<PipelineCatalog> {
+  async function catalog(readBlob: ReadBlob): Promise<PipelineCatalog> {
     const pipelines = [];
     for (const path of manifests.slice(0, MAX_FACTORIES)) {
       try {
-        const p = cardOf(await definition(path));
+        const p = cardOf(await definition(path, readBlob));
         pipelines.push({ ...p, name: p.name.slice(0, 160), description: p.description?.slice(0, 300) });
       } catch (e) {
         pipelines.push({ path, revision, name: path, workers: 0, stages: 0, gates: 0, problems: [e.message.slice(0, 300)], needs: [] });
@@ -104,5 +158,9 @@ export async function checkout(root: string, expected?: string) {
     }
     return { revision, pipelines, more: manifests.length > MAX_FACTORIES };
   }
-  return { revision, definition, catalog };
+  return {
+    revision,
+    definition: (path: string) => withBlobs(root, (read) => definition(path, read)),
+    catalog: () => withBlobs(root, catalog),
+  };
 }

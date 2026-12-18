@@ -70,8 +70,8 @@ export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline
           <button type="button" className="btn btn--sm btn--ghost" disabled={busy} aria-label="Close" title="Close" onClick={close}><Icon name="x" /></button>
         </div>
         <dl className="pipe-pairs">
-          <dt>Source</dt><dd><code>{p.path}</code></dd>
-          <dt>Revision</dt><dd><code>{p.revision.slice(0, 12)}</code></dd>
+          <dt>Workflow</dt><dd><code>{p.path}</code></dd>
+          <dt>Commit</dt><dd><code>{p.revision.slice(0, 12)}</code></dd>
           <dt>Checkout</dt><dd>{loc.source.machine} · {loc.source.root}</dd>
           {agents.length === 1 && <><dt>Agent</dt><dd>{agents[0].name} · Plan mode</dd></>}
           <dt>Model</dt><dd>{p.model || "Agent default"}</dd>
@@ -82,7 +82,7 @@ export function Launch({ loc, pipeline: p }: { loc: Location; pipeline: Pipeline
         <label className="field">Input
           <textarea rows={5} maxLength={6000} autoFocus placeholder={first?.inputs || "Describe the work or paste the input"} value={input} onChange={(e) => setInput(e.target.value)} />
         </label>
-        <div className="pipe-caution">Run trusted instructions only. The agent has access to the current checkout and configured tools.</div>
+        <div className="pipe-caution">Run trusted workflows only. Codex can read uncommitted changes and use configured tools.</div>
         {error && <div role="alert" className="pipe-error">{error}</div>}
         <button type="submit" className="btn btn--dark" disabled={busy}><Icon name="play" />{busy ? "Starting…" : "Start run"}</button>
       </form>

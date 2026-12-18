@@ -35,6 +35,7 @@ try {
   check(await until(() => desktop.js(`document.querySelector('.pipe-info').innerText.includes('Trace a reproducible example')`)), "the inspector follows the selection in a factory with a +, # and & in the path");
   assert.ok(await desktop.click(".pipe-heading button"), "Run");
   assert.ok(await desktop.click(".pipe-form textarea"), "Input");
+  check(await desktop.js("document.querySelector('.pipe-caution').innerText.includes('uncommitted changes')"), "launch distinguishes the saved workflow from local edits");
   await desktop.type("slow review of keyboard focus");
   await desktop.click('.pipe-form button[type="submit"]');
   const hash = await until(() => desktop.js("location.hash.includes('run=') && location.hash"));

@@ -105,6 +105,28 @@ git("remote", "set-url", "origin", "git@github.com:other/sample.git");
 assert.ok((await (await checkout(dir)).definition(pipelines[0].path)).needs.includes("Matching Git origin"));
 console.log("PASS  Git-only snapshots, layout discovery, path traversal, symlinks, revision and repository identity");
 
+// A batch reply is framed by byte count. Exercise a full-size multibyte
+// prompt, a rejected blob and a later factory in the same catalog.
+const fullPrompt = "é".repeat(32 * 1024);
+for (const [name, prompt] of Object.entries({
+  "a-oversize": fullPrompt + "x", "b-boundary": fullPrompt, "c-binary": "bad\0data", "d-valid": "Read the diff.",
+})) {
+  for (const [file, contents] of Object.entries(valid)) write(`cases/${name}/${file}`, file === "stages/check.md" ? prompt : contents);
+}
+git("add", "cases");
+git("commit", "-qm", "Blob boundaries");
+const snapshot = await checkout(dir);
+const [listing, boundary] = await Promise.all([snapshot.catalog(), snapshot.definition("cases/b-boundary/factory.yaml")]);
+const cases = listing.pipelines.filter((p) => p.path.startsWith("cases/"));
+assert.equal(cases.length, 4);
+assert.match(cases[0].problems[0], /64 KB/);
+assert.deepEqual(cases[1].problems, []);
+assert.equal(boundary.graph.stages[0].prompt, fullPrompt);
+assert.match(cases[2].problems[0], /UTF-8/);
+assert.deepEqual(cases[3].problems, []);
+assert.equal((await snapshot.definition(cases[3].path)).graph.stages[0].prompt, "Read the diff.");
+console.log("PASS  Git batch boundaries, concurrent reads and recovery after a rejected object");
+
 const a: Start = { id: "one-test-pipeline", root: dir, workspace: "ws", agent: "codex", path: definition.path, revision: definition.revision, action: "run", version: 0 };
 assert.throws(() => begin(a, delegated, "x"), /preview/);
 const run = begin(a, definition, "launch");
