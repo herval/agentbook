@@ -6,7 +6,7 @@ import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, 
 import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
 import { setStates, statesWrong } from "./live-state.ts";
-import { dashFrom, isPanel, queryOf } from "../../plugin/shared/dashboards.ts";
+import { dashFrom, isPanel, queryOf, usesConnector } from "../../plugin/shared/dashboards.ts";
 import { everyText } from "../../plugin/shared/routines.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
@@ -323,7 +323,7 @@ route("POST", "/api/pages/:id/restore", async (req, res, { params }) => {
   const v = Number((await readBody<{ v?: number }>(req)).v);
   const version = state.page_versions.find((x) => x.page === p.id && x.v === v);
   if (!version) return fail(res, 404, "Version no longer available.");
-  const conflict = dashboardConflict(p, version.snapshot.widgets, !!version.snapshot.dash, req.user.id);
+  const conflict = dashboardConflict(p, version.snapshot, req.user.id);
   if (conflict) return fail(res, 400, conflict);
   const back = p.kind === "artifact" ? await rowsBack(p, v, req.user as User) : null;
   if (back && "error" in back) return fail(res, 503, back.error);
@@ -488,15 +488,12 @@ function testLine(w, a) {
   const drew = w.type === "html" ? `${d.rows?.length || 0} rows${d.rows?.[0] ? `, the first ${JSON.stringify(d.rows[0])}` : ""}: look at it on the page` : w.type === "metric" ? `${d.value}${d.unit ? ` ${d.unit}` : ""}${d.change ? ` (${d.change})` : ""}${d.status ? `, ${d.status}` : ""}` : w.type === "chart" ? `${d.series?.length || 0} series of ${d.x?.length || 0} points${d.series?.length ? `: ${d.series.map((x) => x.name).slice(0, 6).join(", ")}` : ""}${d.series?.length && d.series.every((x) => x.values.every((v) => v == null)) ? " (all empty)" : ""}` : w.type === "table" ? `${d.rows?.length || 0} rows${d.rows?.[0] ? `, the first ${JSON.stringify(d.rows[0])}` : ""} (columns ${JSON.stringify(d.columns || [])})` : `${d.items?.length || 0} items${d.items?.[0] ? `, the first "${d.items[0].text}"` : ""}`;
   return `${w.id}: ${drew} (${a.ms ?? "?"} ms${a.cached ? ", kept from a moment ago" : ""})${a.notes?.length ? `. ${a.notes.join(" ")}` : ""}`;
 }
-// Existing grids keep their original sharing rules until someone connects a source. The owner's
-// credentials run the queries, and remote invitations can turn into access without another check.
-function dashboardConflict(p: Page | null, widgets: WidgetWritten[], connected: boolean, uid: string) {
-  if (!p || !connected) return null;
-  if (!p.dash) {
-    if (pageOwner(p) !== uid) return "Only the owner can connect the first data source.";
-    if (connection.people.spacePeople({ space: `page:${p.id}` }).length) return "People on another agentbook have access or a pending invitation. Remove outside access before connecting a data source.";
-  }
-  const queries = new Set(widgets.filter(isPanel).map((w) => w.id));
+// The owner's credentials run the queries, so only the owner connects the first source, and a widget a routine keeps
+// can't ask one too.
+function dashboardConflict(p: Page | null, after: { widgets: WidgetWritten[]; dash?: PageDash }, uid: string) {
+  if (!p || !usesConnector(after)) return null;
+  if (!usesConnector(p) && pageOwner(p) !== uid) return "Only the owner can connect the first data source.";
+  const queries = new Set(after.widgets.filter(isPanel).map((w) => w.id));
   if (!queries.size) return null;
   const r = Object.values(state.routines).find((r) => r.page === p.id && !r.archived && r.keeps.some((id) => queries.has(id)));
   return r ? `Routine "${r.name}" keeps ${r.keeps.filter((id) => queries.has(id)).join(", ")}. Remove the routine before adding a query to the same widget.` : null;
@@ -552,12 +549,15 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   const pid = p?.id || pageId(title, (x) => !!state.pages[x]);
   const draft = { id: pid, owner: p ? p.owner : o.id, dash, widgets: p ? writtenPage(p, change).widgets : panels };
   const tried = panels.filter(isPanel);
-  // Editing saved widgets on an existing page keeps the legacy record and cross-agentbook access.
+  // Editing saved widgets on an existing page keeps the legacy record.
   const settings = !p || p.dash || tried.length || Object.keys(dash.datasets || {}).length || b.range != null || dash.vars.length ? { dash } : {};
-  const conflict = dashboardConflict(p, draft.widgets, !!settings.dash, o.id);
+  const conflict = dashboardConflict(p, draft, o.id);
   if (conflict) return { error: conflict, status: 400 };
   const off = statesWrong(b.states, { page: { ...p, widgets: draft.widgets } as Page });
   if (off) return { error: off, status: 400 };
+  // Numbers that weren't going anywhere start to: its agent hears who to, and tells its person.
+  const outside = p && !usesConnector(p) && usesConnector(draft) ? connection.people.spacePeople({ space: `page:${p.id}` }).map((x) => accounts.byId(x.user_id)?.username).filter(Boolean) : [];
+  if (outside.length) notes.push(`${outside.map((u) => `@${u}`).join(", ")} on another agentbook ${outside.length === 1 ? "is" : "are"} on this dashboard or invited, and will see each panel's latest numbers for the range it opens on, never its query.`);
   const before = p?.version;
   const pendingWrites: (() => void)[] = [];
   const ran = tried.length ? await dashboards.run(draft, {}, { ids: tried.map((w) => w.id), pendingWrites }) : { panels: [], view: null };
@@ -569,7 +569,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   // Another write or a permission change may have landed while the connector was running.
   if (p && (!pageKeptBy(p, o) || p.archived)) return notKept(p, o);
   if (state.pages[pid]?.version !== before) return { error: "Dashboard changed during the test. Read the latest version and retry.", status: 409 };
-  const changed = dashboardConflict(p, draft.widgets, !!settings.dash, o.id);
+  const changed = dashboardConflict(p, draft, o.id);
   if (changed) return { error: changed, status: 409 };
   if (!p) {
     commit({ t: "page.create", pid, kind: "dashboard", dash, title, emoji: meta.emoji || "📊", about: meta.about || "", by, owner: o.id, contributors: [], widgets: panels, summary: meta.summary || "Made the dashboard" });

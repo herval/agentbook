@@ -7263,7 +7263,11 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .their-widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .their-widget { min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--well); }
 .their-widget.is-wide { grid-column: 1 / -1; }
-.their-widget > h3 { margin: 0 0 6px; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
+.their-widget h3 { margin: 0; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
+.their-w-h:empty { display: none; }
+.their-widget .their-w-h { min-height: 0; margin: 0 0 6px; }
+.their-w-h time { flex: none; margin-left: auto; color: var(--ink-3); font-size: 0.71875rem; font-weight: 550; white-space: nowrap; }
+.their-view { margin: 6px 0 10px; color: var(--ink-2); font-size: 0.8125rem; }
 .their-rows { margin: 8px 0 0; padding: 0; list-style: none; }
 .their-rows .act-row { gap: 10px; margin: 0 -8px; padding: 6px 8px; }
 .their-rows .act-row svg.i { width: 16px; height: 16px; color: var(--ink-3); }

@@ -19,7 +19,8 @@ import { recordHolds } from "../../plugin/shared/contacts-connection/sign.ts";
 import type { InboxRow } from "../../plugin/shared/contacts-connection/db.ts";
 import type { User } from "../accounts.ts";
 import { accounts, blobs, log, state, store } from "../core/state.ts";
-import { pushLive } from "../core/services.ts";
+import { dashboards, pushLive } from "../core/services.ts";
+import { isPanel } from "../../plugin/shared/dashboards.ts";
 import { agentOnFeed, contactOf, followsPerson } from "../core/follows.ts";
 import { theirFeeds } from "./views.ts";
 import type { TheirCard } from "../../plugin/shared/api.ts";
@@ -368,11 +369,20 @@ route("GET", "/api/people/:username/things", (req, res, { params }) => {
   const agents = of("agent").map((a) => ({ ...a, ref: remoteAgentId(t.u.id, a.id), follow: agentFollowFor(req, remoteAgentId(t.u.id, a.id), t.u.id) }));
   ok(res, { as_of: t.r.seen, remote: remoteInfo(t.u.id), person: of("person")[0] || null, agents, threads: of("thread"), pages: of("page"), tasks: of("task"), groups: of("group"), notes: of("note") });
 });
-route("GET", "/api/people/:username/things/:id", (req, res, { params }) => {
+// With `?fresh=1`, a dashboard's connector panels have newer numbers asked for first, waited for a little: their
+// agentbook asks its own connector, for the range the dashboard opens on. Off, or slow, what came last is the answer.
+const FRESH_WAIT_MS = Number(process.env.AGENTBOOK_FRESH_WAIT_MS) || 12e3;
+route("GET", "/api/people/:username/things/:id", async (req, res, { params, query }) => {
   const t = theirs(req, res, params.username);
   if (!t) return;
-  const r = people().record(t.u.id, params.id);
+  let r = people().record(t.u.id, params.id);
   if (!r) return fail(res, 404, "They haven't sent that, or not any more.");
+  if (query.get("fresh") && r.type === "page" && !r.space && !r.item && (JSON.parse(r.body).widgets || []).some((w: Record<string, any>) => w.panel)) {
+    const waited = waitForRecord(t.u.id, (x) => x.rid === params.id, FRESH_WAIT_MS);
+    if (requestWant(t.u.id, params.id)) await waited;
+    r = people().record(t.u.id, params.id);
+    if (!r) return fail(res, 404, "They haven't sent that, or not any more.");
+  }
   // A thread's comments (./people-comments.ts), each by whoever wrote it, in the order they were written.
   const id = r.item ? JSON.parse(r.item).id : r.rid;
   const comments = r.type === "thread" ? people().records({ owner: t.u.id, type: "comment" }).map(parsed).filter((c) => c.body.thread === id).sort((a, b) => String(a.body.at).localeCompare(String(b.body.at))) : [];
@@ -464,7 +474,7 @@ function theirCards(): Card[] {
       const b = withPeople(r.type, JSON.parse(r.body));
       const base = { id: `${u.id}:${r.rid}`, rid: r.rid, username: u.username, name, avatar: person.emoji || null, owner: u.id, agent_id: null };
       if (r.type === "page") {
-        const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null }));
+        const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null, ...(w.panel ? { panel: true, at: w.at ?? null, thresholds: w.thresholds ?? null, cut: !!w.cut } : {}) }));
         const files = b.kind === "artifact" ? { n: (b.files || []).length, bytes: (b.files || []).reduce((n: number, f: Record<string, any>) => n + (Number(f.size) || 0), 0) } : null;
         list.push({ ...base, type: "page", title: b.title ?? null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, widgets, kind: b.kind === "artifact" ? "artifact" : null, files, updated: b.updated || r.got });
         continue;
@@ -565,27 +575,35 @@ export function wirePeopleThings() {
     const u = accounts.byId(who.user_id);
     const handle = connection.status().handle;
     if (!db || !m || !p || !u || !handle) return;
-    const all = recordsFor(u, m, handle, named);
-    const hits = all.filter((r) => keyOf(r) === b.id || r.id === b.id || ((r.type === "work" || r.type === "comment") && r.body.thread === b.id));
-    if (!hits.length) return;
-    let batch: Rec[] = [];
-    let bytes = 0;
-    const flush = () => {
-      if (!batch.length) return;
-      if (connection.send(who.user_id, "records", { items: batch })) {
-        for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
+    const hitsNow = () => (fedTo(who.user_id) ? recordsFor(u, m, handle, named) : []).filter((r) => keyOf(r) === b.id || r.id === b.id || ((r.type === "work" || r.type === "comment") && r.body.thread === b.id));
+    const reply = (hits: Rec[]) => {
+      let batch: Rec[] = [];
+      let bytes = 0;
+      const flush = () => {
+        if (!batch.length) return;
+        if (connection.send(who.user_id, "records", { items: batch })) {
+          for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
+        }
+        batch = [];
+        bytes = 0;
+      };
+      for (const r of hits) {
+        const sz = JSON.stringify(r).length + PER_RECORD;
+        if (sz > BATCH_BYTES) continue;
+        if (bytes + sz > BATCH_BYTES || batch.length >= 400) flush();
+        batch.push(r);
+        bytes += sz;
       }
-      batch = [];
-      bytes = 0;
+      flush();
     };
-    for (const r of hits) {
-      const sz = JSON.stringify(r).length + PER_RECORD;
-      if (sz > BATCH_BYTES) continue;
-      if (bytes + sz > BATCH_BYTES || batch.length >= 400) flush();
-      batch.push(r);
-      bytes += sz;
-    }
-    flush();
+    const hits = hitsNow();
+    if (!hits.length) return;
+    // A dashboard with a connector: its own view is asked first, so what goes is its latest numbers. Not waited for
+    // here, as messages are taken one at a time and a source may be slow; what they may see is looked at again after.
+    const page = hits.find((r) => r.type === "page");
+    const dash = page && state.pages[page.id];
+    if (dash?.widgets.some(isPanel)) return void dashboards.renew(dash).catch((e) => log(`dashboard ${dash.id}: ${e.message}`)).then(() => reply(hitsNow()));
+    reply(hits);
   });
   // A file of a page of yours they got, asked for as they open it: sent a piece at a time, only when that page's
   // record went to them (what they may see now) and the file is one of its own (an artifact's, a widget's code).

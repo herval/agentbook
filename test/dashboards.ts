@@ -9,6 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dashFrom, intervalFor, panelFrom, picked, rangeOf, roundRange, shapeAnswer, varsFrom } from "../plugin/shared/dashboards.ts";
 import { dashboardWidgetFrom } from "../plugin/shared/pages.ts";
+import { fitAnswer } from "../server/dashboards.ts";
 import { fill, spanValue } from "../server/integrations/connectors/datadog.ts";
 import { startDatadog } from "./fake-datadog.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
@@ -100,6 +101,14 @@ const agent = (proc: string) => ({ get: (p: string) => req("GET", `/api/procs/${
     threw = e.message;
   }
   check(/can't be a Datadog tag's value/.test(threw || ""), "a value that would change the query is refused");
+  // What goes to another agentbook has to fit a message.
+  const points = Array.from({ length: 400 }, (_, i) => i);
+  const big = { kind: "line" as const, x: points.map((i) => new Date(i * 60e3).toISOString()), times: points.map((i) => i * 60e3), series: ["a", "b", "c"].map((name) => ({ name, values: points.map((i) => i + 0.25) })) };
+  const fit = fitAnswer(big, 6000);
+  const lines = fit?.data.series as { values: number[] }[];
+  check(fitAnswer(big, 1e6)?.data === big && fit?.cut && JSON.stringify(fit.data).length <= 6000 && lines.length === 3 && lines.every((l) => l.values.length === fit.data.x.length && l.values[0] === 0.25 && l.values.at(-1) === 399.25) && fit.data.times.length === fit.data.x.length, "an answer too big for a message keeps every line, with fewer points, in step with its times", JSON.stringify(fit)?.slice(0, 200));
+  const rows = fitAnswer({ columns: ["a"], rows: points.map((i) => [`row ${i}`]) }, 600);
+  check(rows?.cut && rows.data.rows.length < 400 && JSON.stringify(rows.data).length <= 600 && fitAnswer({ value: "x".repeat(900) }, 600) === null, "a table keeps its first rows, and one that can't be cut to fit isn't sent");
   check(dashFrom({ range: "7d" }).range === "7d" && dashFrom({}).range === "24h", "a dashboard opens on 24 hours, or the range it says");
 }
 

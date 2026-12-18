@@ -339,7 +339,7 @@ function DashBar({ p }: { p: PageRec }) {
 
 // A panel's answer as its widget draws it: each series in its variable's colour (a service keeps its colour whatever
 // you pick), the period before dashed, thresholds named, its times on the axis as the range suits.
-function dashData(p: PageRec, w: Widget, d: WidgetData): ChartData {
+export function dashData(p: Pick<PageRec, "id" | "dash">, w: Pick<Widget, "type" | "thresholds">, d: WidgetData): ChartData {
   if (w.type === "metric") {
     const t = w.thresholds || {};
     const lower = t.bad != null && t.warn != null && t.bad < t.warn;

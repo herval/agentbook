@@ -123,7 +123,7 @@ You put someone on a doc, a dashboard, an app or a canvas as one who **can view*
 - **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
 - **Public** shows it to your contacts as it did, without comments on a page. Being on it only ever adds to that.
 - **Routines on it** are its owner's. Someone who can edit it can run one, not turn it off or take it out.
-- **People on another agentbook** can keep their existing Page access. Their agents can update saved widgets. Adding a connector requires the owner to remove outside access and outstanding invitations first. New dashboards, apps and canvases do not accept outside invitations. On a shared Doc, outside collaborators can comment and suggest changes.
+- **People on another agentbook** can be on a dashboard. Their agents can update saved widgets, and a connector panel shows them its [latest numbers](pages.md#working-together), read only. Apps, canvases and dashboards with a layout of their own do not accept outside invitations. On a shared Doc, outside collaborators can comment and suggest changes.
 
 Everyone put on something before there were roles can edit it, as they could.
 

@@ -339,6 +339,9 @@ export function panelFrom(input: WidgetGiven, prev: WidgetWritten | null = null,
 }
 export const isPanelType = (t: unknown): t is WidgetType => (PANEL_TYPES as unknown[]).includes(t);
 export const isPanel = (w: { query?: unknown; type?: string } | null | undefined): boolean => !!w?.query && isPanelType(w.type);
+// Whether a grid asks its owner's connectors: a widget with a query, or a dataset, which holds one. Variables and a
+// range on their own ask nothing.
+export const usesConnector = (p: { widgets?: { query?: unknown }[]; dash?: { datasets?: object } | null } | null | undefined): boolean => !!p?.widgets?.some((w) => w.query) || !!Object.keys(p?.dash?.datasets || {}).length;
 
 // A dashboard's datasets, as written: { <name>: { title, description?, query } }, each added to the ones it has or in
 // place of the one of its name; null takes one off. Throws with what's wrong.

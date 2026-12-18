@@ -21,18 +21,24 @@ export function TheirWidgetFrame({ username, page, w }: { username: string; page
   const self = useRef<unknown>(null);
   self.current = data.data ?? null;
   const key = `${username}/${page}/${w.id}`;
+  const page_ = () => ({ type: "page", filters: {}, ranges: {}, widgets: [] as unknown[], self: self.current });
   const [made] = useState(() => ({ src: themed(`/api/people/${enc(username)}/pages/${enc(page)}/frame/${enc(w.id)}`), height: heightOf(key, data.height || 160) }));
   useEffect(
     () =>
       liveFrame(ref.current!, {
         key,
         hear: (m, f) => {
-          if (m.type === "ready") tellFrame(f, { type: "page", filters: {}, ranges: {}, widgets: [], self: self.current });
+          if (m.type === "ready") tellFrame(f, page_());
           if (m.type === "query") answerFrame(f, m, { error: NOT_YOURS });
         },
       }),
     [],
   );
+  // A connector's panel with newer numbers.
+  const said = JSON.stringify(data.data ?? null);
+  useEffect(() => {
+    if (ref.current) tellFrame(ref.current, page_());
+  }, [said]);
   return <iframe ref={ref} className="wg-frame" sandbox="allow-scripts" src={made.src} title={w.title || "A widget of theirs"} style={{ height: `${made.height}px` }} />;
 }
 

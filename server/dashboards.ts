@@ -16,7 +16,9 @@
 // - Kept small: an answer stored compressed past 1 KB, none over 64 KB; the dashboard's own view and the 3 other
 //   views looked at last per panel; another view nobody's looked at for 7 days goes. They go with what made them: a
 //   panel removed or asking something else, its dashboard gone, its connector removed or its keys changed.
-// - Kept answers only leave with their dashboard, to whoever may see it (who could ask for them anyway).
+// - Kept answers only leave with their dashboard, to whoever may see it (who could ask for them anyway). Someone on
+//   another agentbook gets the ones of the dashboard's own view with their copy of it (`shared`, server/publish.ts):
+//   numbers and when they came, never a query, its connector, or why one failed.
 // - Numbers are never saved as a page's versions.
 
 import { createHash } from "node:crypto";
@@ -37,6 +39,9 @@ const KEPT_DAYS = 7; // another view nobody's looked at for this long goes
 const KEPT_BYTES = 64 * 1024; // an answer that takes more, stored, isn't kept
 const ZIP_FROM = 1024; // an answer that takes more is stored compressed
 const FACE_POINTS = 24; // a line on a card or a tile, at most
+// How long what's shared stays as it was sent, so a dashboard someone keeps open here isn't sent out again at each of
+// its answers. Opening a copy asks for newer ones (`renew`).
+const SHARE_MS = Number(process.env.AGENTBOOK_PANEL_SHARE_MS) || 5 * 60e3;
 
 // A dashboard's panel, as its query is run: a widget of a page's, or of a draft's.
 type Panel = Pick<Widget, "id" | "type" | "query"> & Partial<Pick<Widget, "shape" | "thresholds" | "markers">>;
@@ -130,6 +135,8 @@ export interface PanelAnswer {
 }
 // What a dashboard's card and tile show of a panel: its own view's last answer, small, and when it came.
 type Face = Record<string, { at: Iso; data: WidgetData }>;
+// What goes to someone on another agentbook: each panel's last answer for the dashboard's own view, whole.
+export type SharedAnswers = Record<string, { at: Iso; data: Answer }>;
 // What a query tried once asks for (tryQuery): the range (or from and to), and the variables' values.
 interface TryView {
   range?: unknown;
@@ -160,6 +167,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
   let cacheBytes = 0;
   const flying = new Map<string, Promise<Got>>(); // key -> its promise
   const faces = new Map<string, { version: number; face: Face }>(); // page -> { version, face }, made when asked
+  const shares = new Map<string, { version: number; made: number; answers: SharedAnswers }>(); // page -> what's shared
 
   // The view a request asks for, as the queries get it: the range (rounded), the interval, what's picked.
   function viewOf(p: Pick<Dash, "dash">, asked: Asked = {}, now = Date.now()): View {
@@ -244,6 +252,8 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
     // The views looked at least go, past the last few.
     tables.keepLatest(p.id, w.id, def, KEPT_VIEWS);
     if (own) faces.delete(p.id);
+    // Its first answer goes out at once; a newer one with the next share.
+    if (own && !shares.get(p.id)?.answers[w.id]) shares.delete(p.id);
   }
   // The dashboard's own view for a panel: its range and its variables' defaults.
   function ownKey(p: Dash, w: Panel, uid: string) {
@@ -332,21 +342,40 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
   function face(p: Dash): Face {
     const had = faces.get(p.id);
     if (had && had.version === p.version) return had.face;
+    const out: Face = {};
+    for (const [w, at, data] of ownAnswers(p)) out[w.id] = { at, data: small(w, data) };
+    faces.set(p.id, { version: p.version, face: out });
+    return out;
+  }
+  // Each panel's last answer for the dashboard's own view, whole, as it's kept.
+  function ownAnswers(p: Dash): [Panel, Iso, Answer][] {
     const uid = ownerOf(p);
     const rows = tables.ownOf(p.id);
-    const out: Face = {};
-    for (const w of p.widgets || []) {
-      if (!isPanel(w)) continue;
+    return (p.widgets || []).filter(isPanel).flatMap((w): [Panel, Iso, Answer][] => {
       const def = defOf(w);
       const own = ownKey(p, w, uid);
       const r = rows.find((x) => x.panel === w.id && x.def === def && x.view === own);
-      if (!r) continue;
+      if (!r) return [];
       try {
-        out[w.id] = { at: r.at, data: small(w, unpack(r.answer).data) };
-      } catch {}
-    }
-    faces.set(p.id, { version: p.version, face: out });
-    return out;
+        return [[w, r.at, unpack(r.answer).data]];
+      } catch {
+        return [];
+      }
+    });
+  }
+  // What someone on another agentbook gets of its panels. Never asks a source.
+  function shared(p: Dash): SharedAnswers {
+    const had = shares.get(p.id);
+    if (had && had.version === p.version && Date.now() - had.made < SHARE_MS) return had.answers;
+    const answers = Object.fromEntries(ownAnswers(p).map(([w, at, data]) => [w.id, { at, data }]));
+    shares.set(p.id, { version: p.version, made: Date.now(), answers });
+    return answers;
+  }
+  // Someone on another agentbook opened their copy: its own view is asked as if its owner looked (an answer still
+  // within its interval is the answer), and `shared` has it. They pick nothing: no range, no variable.
+  async function renew(p: Dash): Promise<void> {
+    await run(p, {});
+    shares.delete(p.id);
   }
 
   // Tidying, at the events that change what's kept (never on a timer). A dashboard as it is now (written, or on
@@ -362,6 +391,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
       else if (r.own !== (r.view === ownKey(p, w, uid))) tables.setOwn(p.id, r.panel, r.view, !r.own);
     }
     faces.delete(p.id);
+    shares.delete(p.id);
   }
   // On start: every dashboard (`pages`, by id), the kept answers of pages gone, and other views nobody's looked at
   // for a week.
@@ -380,6 +410,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
       cache.delete(k);
     }
     faces.clear();
+    shares.clear();
   }
 
   // A query run once, as an agent writing one tries it (ab_source query): its frames as they came.
@@ -403,17 +434,37 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
     return { frames: got.frames, at: got.at, fresh_ms: Math.max(0, got.exp - Date.now()), ms: got.ms, notes: got.notes, source: prep.c.name, link: connectors.link(uid, q.source, prep.ask) };
   }
 
-  return { run, runPanel, viewOf, tryQuery, dataset, face, tidy, tidyAll, dropSource, forget: (pid: string) => (tables.dropPage(pid), faces.delete(pid)), size: () => ({ cache: cache.size, cacheBytes, ...tables.size() }) };
+  return { run, runPanel, viewOf, tryQuery, dataset, face, shared, renew, tidy, tidyAll, dropSource, forget: (pid: string) => (tables.dropPage(pid), shares.delete(pid), faces.delete(pid)), size: () => ({ cache: cache.size, cacheBytes, ...tables.size() }) };
+}
+
+// A list thinned to `n`, its first and last kept: the same kind of list.
+const thinned = <A extends unknown[]>(xs: A, n: number): A => (!Array.isArray(xs) || xs.length <= n ? xs : (Array.from({ length: n }, (_, i) => xs[Math.round((i * (xs.length - 1)) / (n - 1))]) as A));
+
+// A panel's answer in at most `max` bytes, for a message between agentbooks: as it is, or (`cut`) with fewer points,
+// rows or items, the same for each of a chart's lists so they stay in step. Null when even a few don't fit.
+export function fitAnswer(d: Answer, max: number): { data: Answer; cut: boolean } | null {
+  const fits = (x: unknown) => JSON.stringify(x).length <= max;
+  if (fits(d)) return { data: d, cut: false };
+  for (const n of [1000, 300, 100, 48, 24, 10]) {
+    const lines = (d.series || []) as unknown[];
+    const chart = lines.some((s) => !!s && typeof s === "object");
+    const data = {
+      ...d,
+      ...(d.rows ? { rows: d.rows.slice(0, n) } : {}),
+      ...(d.items ? { items: d.items.slice(0, n) } : {}),
+      ...(d.x ? { x: thinned(d.x, n) } : {}),
+      ...(d.times ? { times: thinned(d.times, n) } : {}),
+      ...(d.series ? { series: chart ? (d.series as ChartSeries[]).map((s) => ({ ...s, ...(s.values ? { values: thinned(s.values, n) } : {}), ...(s.points ? { points: s.points.slice(0, n) } : {}) })) : thinned(lines, n) } : {}),
+    } as Answer;
+    if (fits(data)) return { data, cut: true };
+  }
+  return null;
 }
 
 // A panel's answer, small, as a card or a tile draws it.
 function small(w: Pick<Widget, "type">, d: Answer | null | undefined): WidgetData {
   if (!d || typeof d !== "object") return {};
-  // A list thinned is the same kind of list.
-  const thin = <A extends unknown[]>(xs: A): A => {
-    if (!Array.isArray(xs) || xs.length <= FACE_POINTS) return xs;
-    return Array.from({ length: FACE_POINTS }, (_, i) => xs[Math.round((i * (xs.length - 1)) / (FACE_POINTS - 1))]) as A;
-  };
+  const thin = <A extends unknown[]>(xs: A): A => thinned(xs, FACE_POINTS);
   if (w.type === "metric") return { ...d, series: thin(d.series), vs: undefined };
   if (w.type === "chart") {
     // A chart's series are named lines (a metric's are its sparkline's numbers).

@@ -24,6 +24,9 @@
 //     by "@bob's Claude", no html, alice restores the one before); a task and a note carol is on; and what each may do
 //     on a page or a note of alice's (view, comment, edit): the ask says it, their copy carries it, her connection holds them to
 //     it.
+//   - A dashboard with a connector (a stand-in Datadog, test/fake-datadog.ts, on alice's alone): a copy has each panel's
+//     latest numbers and when they came, never a query; opening it has alice's agentbook ask again; nobody elsewhere
+//     changes a panel.
 // Run: node test/people.ts
 
 import { spawnSync } from "node:child_process";
@@ -34,6 +37,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
+import { startDatadog } from "./fake-datadog.ts";
 import { stateOf } from "./harness-state.ts";
 import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
@@ -50,6 +54,7 @@ const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pe
 const IROH_DIR = path.join(BASE, "iroh");
 fs.mkdirSync(IROH_DIR);
 const relay = await fakeRelay();
+const dd = await startDatadog();
 
 let failures = 0;
 const check = (cond: unknown, label: string) => {
@@ -83,7 +88,7 @@ interface Who {
 // Long enough that a command naming a file in it is cut partway through it, in a title of 70 characters: a Mac's
 // temp folder is, and Linux's /tmp isn't.
 const HOME_DIR = path.join(BASE, BASE.length < 70 ? `home-${"x".repeat(70 - BASE.length)}` : "home");
-const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300" };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300", AGENTBOOK_DATADOG_URL: dd.url, AGENTBOOK_PANEL_KEEP_MS: "500" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
 async function person(name: string, port: number): Promise<Who> {
   const home = path.join(BASE, name);
@@ -737,12 +742,14 @@ try {
   // ---------- what someone may do there ----------
   // alice asks bob onto a page to comment, and carol onto a doc to view: each hears which, their copies carry it, and her
   // connection refuses the rest.
-  const rp = (await post(alice, "/api/procs/alice-box/pages", { title: "PAGE-roles" })).id;
+  // The page is one ab_dashboard_write made, with no connector: its variables and range alone keep nobody off it.
+  const rp = (await post(alice, "/api/procs/alice-box/dashboards", { title: "PAGE-roles", range: "7d", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [] })).id;
   await post(alice, `/api/pages/${rp}/write`, { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "hers alone" } }] });
   const askR = await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "comment" });
-  const connectShared = () => post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, test: true, panels: [{ id: "latency", type: "metric", query: { source: "datadog", lang: "metrics", text: "avg:latency{*}" } }] });
-  const pendingQuery = await connectShared();
-  check(pendingQuery.status === 400 && /another agentbook/.test(pendingQuery.error), `a pending invitation blocks connecting a source to an existing page (${pendingQuery.status} ${pendingQuery.error})`);
+  await post(alice, "/api/connectors", { kind: "datadog", api_key: dd.apiKey, app_key: dd.appKey, settings: { site: "us5.datadoghq.com" } });
+  const LATENCY = { id: "latency", type: "metric", title: "Latency", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{env:$env}" }, thresholds: { warn: 1, bad: 2 } };
+  const pendingQuery = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, test: true, panels: [LATENCY] });
+  check(pendingQuery.test === true && pendingQuery.notes?.some((n: string) => /^@bob on another agentbook is on this dashboard or invited/.test(n)), `her agent may connect a source while he's asked, and hears he'll see its numbers (${JSON.stringify(pendingQuery).slice(0, 300)})`);
   const line = await until(async () => (await bell(bob)).find((x) => x.kind === "space" && x.space === `page:${rp}`));
   check(askR.asked === true && line?.role === "comment" && /invited you to comment on their page "PAGE-roles"/.test(line.text || ""), `alice asks bob onto a page, to comment: his bell says so (${JSON.stringify(line)} ${JSON.stringify(askR)})`);
   const roleThere = async (w: Who, space: string) => (await get(w, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === space)?.role;
@@ -752,9 +759,26 @@ try {
   check(await until(async () => (await onPage())?.role === "comment"), "he says yes: on it, to comment");
   const copyRole = (w: Who, id: string, role: string) => until(async () => (await get(w, `/api/people/alice/things/${id}`)).thing?.body?.role === role, 30e3);
   check(await copyRole(bob, rp, "comment"), "his copy of it carries that");
-  const sharedQuery = await connectShared();
-  const savedPanel = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [{ id: "number", type: "metric", data: { value: 52, series: [48, 52] } }] });
-  check(sharedQuery.status === 400 && /another agentbook/.test(sharedQuery.error) && savedPanel.changed && !(await get(alice, `/api/pages/${rp}`)).kind, "outside access blocks queries and allows saved widgets without changing the sharing model");
+  // A connector on it: his copy has each panel's numbers for the range it opens on, and when they came.
+  const PANELS = [LATENCY, { id: "by_service", type: "chart", title: "By service", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{env:$env} by {service}" }, shape: { series: "labels.service" } }, { id: "drawn", type: "html", title: "Drawn", query: { source: "datadog", lang: "spans", text: "env:$env", compute: "count", by: "service", limit: 3 }, shape: { html: "<ol id=o></ol>", js: "agentbook.on(() => document.getElementById('o').replaceChildren(...(agentbook.data?.rows || []).map((r) => Object.assign(document.createElement('li'), { textContent: Object.values(r).join(': ') }))))" } }, { id: "number", type: "metric", data: { value: 52, series: [48, 52] } }];
+  const connected = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: PANELS });
+  const bobsCopy = async (q = "") => (await get(bob, `/api/people/alice/things/${rp}${q}`)).thing?.body;
+  const w = (b: Json, id: string) => b?.widgets?.find((x: Json) => x.id === id);
+  const copied = await until(async () => {
+    const b = await bobsCopy();
+    return w(b, "latency")?.at ? b : null;
+  }, 30e3);
+  check(connected.changed && w(copied, "latency")?.panel === true && Number(w(copied, "latency").data?.value) > 0 && w(copied, "latency").thresholds?.bad === 2 && w(copied, "by_service")?.data?.series?.length === 4 && w(copied, "by_service").data.times?.length > 10 && w(copied, "drawn")?.data?.data?.rows?.length === 3 && w(copied, "number")?.data?.value === 52 && !w(copied, "number").panel, `his copy has each panel's numbers, with when they came, beside the saved widgets (${JSON.stringify([connected.error, copied])?.slice(0, 500)})`);
+  check(copied?.view?.range === "7d" && copied.view.vars?.[0]?.label === "Env" && copied.view.vars[0].value === "prod", `and says what they're for: the range it opens on and what's picked (${JSON.stringify(copied?.view)})`);
+  const secret = (b: unknown) => /datadog|trace\.http|"query"|dd-ap[ip]/i.test(JSON.stringify(b));
+  check(!!copied && !secret(copied) && !secret(recordsCame(bob, alice).filter((r) => r.id === rp)), "nothing that reached his agentbook has a query or names the connector");
+  const frame = await call(bob, `/api/people/alice/pages/${rp}/frame/drawn`).then((r) => r.text());
+  check(/<ol id=o>/.test(frame) && !secret(frame), "a panel with code of its own opens in a frame of his agentbook's");
+  // He opens it: alice's agentbook asks again, for that range alone.
+  await sleep(600);
+  const before = dd.calls.length;
+  const newer = await bobsCopy("?fresh=1&range=90d&env=staging");
+  check(Date.parse(w(newer, "latency")?.at) > Date.parse(w(copied, "latency").at) && dd.calls.length > before && !JSON.stringify(dd.calls.slice(before)).includes("staging") && newer.view.range === "7d", `opening it brings newer numbers, and he picks nothing (${w(copied, "latency").at} -> ${w(newer, "latency")?.at})`);
   // Naming it to the agent puts it on, as naming one of his own does.
   await post(bob, `/api/sessions/${encodeURIComponent((await stateOf((p) => get(bob, p))).sessions.find((s: Json) => s.session_id === "bob-2" || s.id === "bob-2")?.id)}/messages`, { text: `have a look at @alice/${rp}` });
   const inList = JSON.stringify(await until(async () => {
@@ -762,21 +786,40 @@ try {
     return JSON.stringify(l).includes(`@alice/${rp}`) ? l : null;
   }));
   const noWrite = await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "by bob's agent" } }] });
+  const agentRead = JSON.stringify(await tool("ab_page_read", { page: `@alice/${rp}` }));
+  check(/Latency/.test(agentRead) && /Newer ones were just asked for/.test(agentRead) && !secret(agentRead), `his agent reads the numbers, and how old they are (${agentRead.slice(0, 200)})`);
   check(inList.includes("comment") && noWrite?.isError && /can comment on/.test(JSON.stringify(noWrite)), `his agent is told, and can't write it (${JSON.stringify(noWrite)?.slice(0, 300)})`);
   const past = (id: string, text: string) => connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id, what: "page", body: { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text } }], agent: "Claude" } }), null);
   past("proposal-role-1", "past his page");
   check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can comment on it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "hers alone", "one sent past his page is refused by her connection");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "edit" });
   check((await copyRole(bob, rp, "edit")) && !(await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "let edit" } }] }))?.isError && (await until(async () => (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit")), "she lets him edit it: his page hears so, and his agent writes it");
+  const overPanel = [await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "latency", type: "metric", data: { value: 1 } }] }), await tool("ab_page_write", { page: `@alice/${rp}`, remove: ["latency"] })];
+  connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id: "proposal-panel", what: "page", body: { widgets: [{ id: "latency", type: "metric", data: { value: 1 } }], agent: "Claude" } }), null);
+  check(overPanel.every((r) => r?.isError && /connector's numbers/.test(JSON.stringify(r))) && (await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: "Latency" shows a connector's numbers`))) && !!w(await get(alice, `/api/pages/${rp}`), "latency")?.query, "let edit it, his agent still can't change or take out a panel, nor can one sent past his page");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "view" });
   check((await copyRole(bob, rp, "view")) && (await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "no more" } }] }))?.isError, "and only view it: his agent doesn't write it any more");
   past("proposal-role-2", "past it again");
   check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can view it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit", "nor does her connection take it");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", remove: true });
   check(await until(async () => (await get(bob, `/api/people/alice/things/${rp}`)).status === 404, 30e3), "taken off it, his copy of it goes");
-  const onDash = await post(alice, "/api/hello", { proc: "alice-box", agent: "Claude", session_id: "alice-2", cwd: project }).then(() => post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", panels: [{ id: "n", type: "note", title: "What", data: { text: "x" } }] }));
-  const noDash = await post(alice, `/api/pages/${onDash.id}/contributors`, { user: "bob", role: "view" });
-  check(!!onDash.id && noDash.status === 400 && /not on a dashboard yet/.test(noDash.error || ""), `a dashboard doesn't take someone on another agentbook, and says so (${noDash.status} ${noDash.error})`);
+  // Off it, he's sent nothing of it when his agentbook asks.
+  connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "want", JSON.stringify({ id: rp }), null);
+  await sleep(1500);
+  check((await get(bob, `/api/people/alice/things/${rp}`)).status === 404, "and asking for newer numbers brings nothing back");
+  // Someone invited to one that has a connector already; its source failing leaves the last numbers, with their time.
+  const onDash = await post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [...PANELS, { id: "n", type: "note", title: "What", data: { text: "DASH-note" } }] });
+  const askDash = await post(alice, `/api/pages/${onDash.id}/contributors`, { user: "carol", role: "view" });
+  await until(async () => (await roleThere(carol, `page:${onDash.id}`)) === "view");
+  await post(carol, `/api/people/alice/spaces/page/${onDash.id}`, { yes: true });
+  const carols = async (q = "") => (await get(carol, `/api/people/alice/things/${onDash.id}${q}`)).thing?.body;
+  const dashCopy = await until(() => carols(), 30e3);
+  check(askDash.asked === true && w(dashCopy, "latency")?.at && w(dashCopy, "n")?.data?.text === "DASH-note", `alice asks carol onto a dashboard with a connector: her copy has its numbers (${JSON.stringify([askDash, dashCopy])?.slice(0, 300)})`);
+  dd.set({ fail: "all" });
+  await sleep(600);
+  const failing = await carols("?fresh=1");
+  dd.set({ fail: null });
+  check(w(failing, "latency")?.at === w(dashCopy, "latency")?.at && w(failing, "latency").data?.value === w(dashCopy, "latency").data?.value && !/error|fail/i.test(JSON.stringify(failing)), `its source failing leaves the last numbers, as old as they are, and no word of why (${JSON.stringify(w(failing, "latency"))?.slice(0, 200)})`);
   // carol, on alice's doc to edit (no role said), then only to view it.
   check((await roleThere(carol, `note:${nid}`)) === "edit", "carol was put on the doc with no role said: to edit it, as before there were roles");
   await post(alice, `/api/notes/${nid}/people`, { user: "carol", role: "view" });
@@ -817,6 +860,7 @@ try {
 } finally {
   await Promise.all([stopIt(alice), stopIt(bob), stopIt(carol), stopIt(bob2)]);
   await relay.close();
+  await dd.close();
   if (failures) for (const w of [alice, bob, carol, bob2]) console.log(`--- ${w.name}.log (end)\n${fs.readFileSync(logFile(w), "utf8").split("\n").slice(-60).join("\n")}`);
   if (!failures || !process.env.KEEP) fs.rmSync(BASE, { recursive: true, force: true });
 }
