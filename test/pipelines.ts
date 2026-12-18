@@ -154,8 +154,15 @@ try {
   await signed(lost);
   await until(async () => (await detail(lost.id)).status === "failed", "Idle without evidence must fail");
   await signed({ ...lost, action: "retry", version: 2 });
-  await until(async () => (await detail(lost.id)).visits.length === 2, "Retry lost the original attempt");
-  await signed({ ...lost, action: "stop", version: (await detail(lost.id)).version });
+  // The fake returns without reporting on both turns. Don't race the
+  // second failure with a signature for the still-running retry.
+  await until(async () => (await detail(lost.id)).status === "failed", "Retry never finished");
+  const retried = await detail(lost.id);
+  assert.equal(retried.visits.length, 2, "Retry lost the original attempt");
+  assert.equal(retried.version, 4);
+  for (const attempt of retried.visits) assert.match(attempt.error, /without a step result/);
+  await signed({ ...lost, action: "stop", version: 3 }, 409);
+  await signed({ ...lost, action: "stop", version: retried.version });
   assert.equal((await detail(lost.id)).status, "stopped");
   console.log("PASS  idle is a failure, retry preserves attempts, stop closes the run");
 
