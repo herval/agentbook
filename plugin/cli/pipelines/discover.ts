@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { isAbsolute } from "node:path";
 import type { Pipeline, PipelineCatalog } from "../../shared/pipelines.ts";
 import { cardOf, factory } from "./factory.ts";
+import { repoKey } from "../../shared/repos.ts";
 
 const exec = promisify(execFile);
 const MAX_FACTORIES = 40;
@@ -38,6 +39,8 @@ export async function checkout(root: string, expected?: string) {
   } catch {
     throw Error("Couldn't list the Git tree within 10 seconds and 32 MB.");
   }
+  const origin = await git(root, ["config", "--local", "--no-includes", "--get", "remote.origin.url"], 4096)
+    .then((s) => repoKey(s.toString().trim()), () => null);
   const objects = new Map<string, string>();
   const manifests: string[] = [];
   for (const row of tree.toString().split("\0")) {
@@ -56,6 +59,7 @@ export async function checkout(root: string, expected?: string) {
     for (const name of objects.keys()) {
       if (name.startsWith(prefix) && /^(?:imports|automations|workers|runners|scorers|routers|webhooks|benchmarks|skills)\//.test(name.slice(prefix.length))) paths.push(name.slice(prefix.length));
     }
+    if (paths.length > MAX_FILES) throw Error("More than 160 files in factory folders.");
     let bytes = 0;
     const seen = new Map<string, string>();
     async function read(file: string) {
@@ -63,7 +67,7 @@ export async function checkout(root: string, expected?: string) {
       const oid = objects.get(prefix + file);
       if (oid == null) throw Error(`${file} · Missing file.`);
       if (!oid) throw Error(`${file} · Expected a regular file.`);
-      if (seen.has(oid)) return seen.get(oid)!;
+      if (seen.has(file)) return seen.get(file)!;
       if (seen.size >= MAX_FILES || bytes >= MAX_FACTORY) throw Error(`${file} · Factory exceeds 160 files or 256 KB.`);
       let b: Buffer;
       try {
@@ -80,10 +84,11 @@ export async function checkout(root: string, expected?: string) {
       } catch {
         throw Error(`${file} · Expected UTF-8 text.`);
       }
-      seen.set(oid, contents);
+      seen.set(file, contents);
       return contents;
     }
     const p = await factory(path, revision, { paths, read });
+    if (p.repositories.length === 1 && (!origin || origin !== repoKey(p.repositories[0]))) p.needs.push("Matching Git origin");
     if (Buffer.byteLength(JSON.stringify(p)) > MAX_FACTORY * 2) throw Error(`${path} · Workflow exceeds 512 KB.`);
     return p;
   }

@@ -394,7 +394,7 @@ function treeShownTo(req: Viewer, w: Workspace, part) {
   return seenAt(own, isContact(req, w.owner));
 }
 // Its owner's checkouts of it, on their machines: { D, f } each (a folder that's a clone of its repo, or one given).
-function wsFolders(w: Workspace) {
+export function wsFolders(w: Workspace) {
   const out = [];
   for (const D of relay.devices.values()) {
     if (ownerOf(D)?.id !== w.owner) continue;

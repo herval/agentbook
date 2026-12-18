@@ -1,0 +1,38 @@
+# Pipelines
+
+Open a workspace you own and select **Pipelines**. If the workspace has more than one checkout, choose a machine and folder. A catalog read uses local Git objects and starts no agents.
+
+## Review a change
+
+1. Open [Review a change](../.agents/pipelines/review-change/factory.yaml) in the Agentbook checkout. Select a step to see the prompt, inputs, expected output and routes. Expand **Foreman** to read the worker instructions.
+2. Choose **Run**, enter a local Git range such as `HEAD~1..HEAD` or paste a patch, then choose **Start run**. The machine must be online and have an active Codex agent.
+3. Follow **Inspect the diff**. A finding leads to **Verify findings**. A clean diff goes straight to **Write the report**.
+4. When **Needs you** appears, read the evidence. Enter corrections and select **Approve** to continue. **Reject** ends the run. A reply in the thread cannot approve a step.
+5. Open **Runs** for earlier results and **Timeline** for individual attempts. **Thread** opens the private agent conversation. A pipeline update links back to the run. **Retry step** keeps the failed attempt. **Stop** closes the run and requests interruption of any active turn.
+
+## Add a pipeline
+
+Copy [the example directory](../.agents/pipelines/review-change/) to `.agents/pipelines/<name>/`. Set `repositories` to the GitHub owner and repository of the checkout, name the factory and edit the instructions. Commit the files and refresh **Pipelines**.
+
+```text
+.agents/pipelines/review-change/
+  factory.yaml
+  workers/reviewer/worker.md
+```
+
+Agentbook finds committed `factory.yaml` files anywhere below the workspace folder, starting with the root and `.agents/pipelines/`. The folder containing each manifest is the base for worker files and prompt paths. Discovery ignores unsaved and uncommitted changes. The manifest and worker use the [Open Factory Spec 0.2.0](https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md). The pinned JSON schemas and license live in [schemas](../plugin/cli/pipelines/schemas/).
+
+A runnable factory has one matching Git origin, one Codex foreman and a single blueprint with an unconditional start. Use `harness.model: ""` for the agent default. A stage can use a literal prompt or a relative prompt file. The agent reports evidence with `ab_pipeline_step`. For a conditional route the agent chooses the first match and explains why. After a gate, the owner chooses the route. Multiple gates run in order.
+
+**Preview only** lists unmet requirements. You can inspect nested workflows, multiple workers, delegation, runners, scorers and other factory resources. This version cannot provision infrastructure, resolve imports, enforce custom network or credential policies, execute custom extensions, or activate automations. A malformed definition shows a diagnostic. Each factory is checked separately.
+
+## Trust and recovery
+
+- Run only instructions and checkouts you trust. The definition is pinned to the commit reviewed at launch. The agent sees the live working directory, including local changes, and its configured tools. Codex starts in Plan mode with a read-only filesystem sandbox. An approval advances the workflow and grants no extra tool permissions.
+- The workspace owner controls runs through the usual machine gate and signing rules. Each run uses one private thread. Do not enter credentials. The machine stores the definition, input, evidence, decisions and attempts in its local database. Run history belongs to that workspace, machine and checkout.
+- A run survives a page reload. Pending approvals survive a machine restart. An idle turn without a step result fails. A thread has three minutes to register and an active attempt has an hour to report. A run stops after 24 attempts including loops and retries. Waiting for a person has no timeout.
+- The catalog lists up to 40 factories. Each definition can read up to 160 files, 64 KiB per file and 256 KiB total. Use UTF-8 text and regular Git files. Aliases, symlinks, absolute paths and parent-directory traversal are rejected.
+
+## Test locally
+
+`node test/pipeline-factories.ts` exercises discovery, validation, transitions, history and workflow maps. `node test/pipelines.ts` uses a temporary repository, the server, the CLI, the actual MCP endpoint and a simulated Codex socket. `node test/gate.ts` covers passkey checks.

@@ -1,12 +1,11 @@
 // One foreman, one private native thread. The tool returns the next instruction
 // in that same turn. Only a separate, signed human action can cross a gate.
 import { PIPELINE_LIMIT, lastVisit, pendingGate, runStage } from "../../shared/pipelines.ts";
-import type { Pipeline, PipelineStage } from "../../shared/pipelines.ts";
+import type { Pipeline, PipelineStage, PipelineRecord as Run } from "../../shared/pipelines.ts";
 
-import type { PipelineRecord as Run } from "../../shared/pipelines.ts";
 export type Start = {
   id: string; root: string; workspace: string; path: string; revision: string;
-  agent: string; version: number; action: "run" | "approve" | "stop" | "retry";
+  agent: string; version: number; action: "run" | "approve" | "reject" | "stop" | "retry";
   input?: string; answer?: string; edge?: number;
 };
 export type Step = {
@@ -14,8 +13,6 @@ export type Step = {
   result: string; edge?: number; reason?: string;
 };
 const now = () => new Date().toISOString();
-
-
 
 export function begin(a: Start, definition: Pipeline, lid: string): Run {
   if (definition.problems.length || definition.needs.length || !definition.graph || definition.team.length !== 1)
@@ -26,7 +23,7 @@ export function begin(a: Start, definition: Pipeline, lid: string): Run {
   return {
     id: a.id, root: a.root, workspace: a.workspace, path: a.path, revision: a.revision, agent: a.agent,
     lid, input: a.input?.trim() || "", name: definition.name, definition, status: "running",
-    stage, started, updated: started, version: 1, visits: [{ stage, started, decisions: [] }],
+    stage, started, turnRequested: started, updated: started, version: 1, visits: [{ stage, started, decisions: [] }],
   };
 }
 
@@ -100,6 +97,11 @@ export function action(r: Run, a: Start, by: string) {
     const edge = final ? route(runStage(r), a.edge) : undefined;
     lastVisit(r).decisions.push({ gate: gate.name, answer: answer(a.answer, 1600), by, at: now() });
     if (final) advance(r, edge);
+  } else if (a.action === "reject" && pendingGate(r)) {
+    const v = lastVisit(r);
+    v.decisions.push({ gate: pendingGate(r).name, rejected: true, by, at: now(), answer: a.answer?.trim() || "" });
+    v.finished = now();
+    r.status = "rejected";
   } else if (a.action === "retry" && r.status === "failed" && r.visits.length < PIPELINE_LIMIT) {
     r.visits.push({ stage: r.stage, started: now(), decisions: [] });
     r.status = "running";

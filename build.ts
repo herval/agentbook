@@ -37,7 +37,6 @@ export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.m
     AGENTBOOK_WEB: JSON.stringify(Object.fromEntries([...web].map(([k, v]) => [k, /^(text\/|application\/(json|manifest))/.test(v.type) ? { type: v.type, gz: zlib.gzipSync(v.body, { level: 9 }).toString("base64") } : { type: v.type, b64: v.body.toString("base64") }]))),
   };
   const r = await esbuild.build({
-    // The paths in its comments ("// plugin/cli/main.ts") are from the repo's top, wherever it's built.
     absWorkingDir: ROOT,
     entryPoints: [path.join(ROOT, "entry.ts")],
     outfile: out,
@@ -45,9 +44,14 @@ export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.m
     platform: "node",
     format: "esm",
     target: "node22",
+    // Keep identifiers and line breaks for stack traces in a default build.
+    // Drop indentation so the bundled YAML and JSON Schema readers fit.
     minify,
+    minifyWhitespace: true,
+    lineLimit: minify ? 0 : 160,
     define,
-    banner: { js: "#!/usr/bin/env node\n// agentbook, built by build.ts: the source is at https://github.com/herval/agentbook." },
+    // yaml's Node entry uses CommonJS to load the built-in process and buffer modules.
+    banner: { js: '#!/usr/bin/env node\n// agentbook, built by build.ts: the source is at https://github.com/herval/agentbook.\nimport { createRequire as bundleRequire } from "node:module"; const require = bundleRequire(import.meta.url);' },
     legalComments: "none",
     // iroh is native, and loaded only where it's installed (plugin/shared/iroh.ts): a bundle without it links machines
     // over HTTP.

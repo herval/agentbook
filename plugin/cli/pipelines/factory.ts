@@ -60,8 +60,9 @@ export async function factory(path: string, revision: string, files: FactoryFile
   p.repositories = f.repositories.map((r) => `${r.owner}/${r.name}`);
   if (p.repositories.length !== 1 || f.repositories[0]?.deferred) needs("Repository provisioning");
   if (f.hooks?.length) needs("Factory hooks");
+  if (f.codeForges?.some((host) => host !== "github") || f.repositories.some((r) => r.codeForge && r.codeForge !== "github")) needs("Code forge mapping");
   if (f.networkPolicy != null) needs("Network policy");
-  if (f.cloudProviders?.length || f.integrations?.length) needs("Cloud integrations");
+  if (Object.keys(f.cloudProviders || {}).length || f.integrations?.length) needs("Cloud integrations");
   if (f.secrets?.length) needs("Secrets");
   if (Object.keys(f.mcpServers || {}).length) needs("MCP servers");
   const defaults = f.workerDefaults || f.agentDefaults || {};
@@ -95,8 +96,8 @@ export async function factory(path: string, revision: string, files: FactoryFile
     if (w.requiredRepos?.length) needs("Repository provisioning");
     if (h.auth || (same && base.auth)) needs("Harness credentials");
     if (h.reasoningLevel || (same && base.reasoningLevel)) needs("Reasoning level");
-    if (harness && !["codex", "claude-code"].includes(harness)) needs(`Harness · ${harness.slice(0, 60)}`);
-    if (model && !/^[\w][\w.:/-]{0,79}$/.test(model)) needs("Model mapping");
+    if (harness && harness !== "codex") needs(`Harness · ${harness.slice(0, 60)}`);
+    if (model && (/^router:/.test(model) || !/^[\w][\w.:/-]{0,79}$/.test(model))) needs("Model mapping");
     p.team.push({ id, description: w.description, lead: w.workerRole === "foreman", instructions: worker.body, harness, model, runner, secrets, spawnableBy: w.spawnableBy });
   }
   p.workers = p.team.length;

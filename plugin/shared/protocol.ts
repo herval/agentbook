@@ -478,7 +478,7 @@ const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?"
 export const COMMANDS: Record<string, CommandSpec> = {
   "post.pipeline": { steer: true, now: true, expires: 120e3, fields: {
     root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, id: ID, version: N,
-    action: { type: "string", enum: ["run", "retry", "approve", "stop"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
+    action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
   } },
   "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "ok?": OK } },
   // `queue`: while its turn runs, it waits for the turn to end.
@@ -636,7 +636,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
 export const READS: Record<string, CommandSpec> = {
   "read.folders": { keep: "last", owner: true, fields: { "path?": S(2000) } },
   "read.pipelines": { owner: true, fields: { root: S(2000), workspace: ID,
-    view: { type: "string", enum: ["catalog", "definition", "runs", "run"] }, "path?": S(1200), "revision?": S(64), "id?": ID, "before?": S(80),
+    view: { type: "string", enum: ["catalog", "definition", "runs", "run"] }, "path?": S(1200), "revision?": S(64), "id?": ID, "before?": S(110),
+    "filter?": { type: "string", enum: ["running", "waiting", "succeeded", "failed", "rejected", "stopped"] },
   } },
   "read.branches": { keep: "last", owner: true, fields: { root: S(2000) } },
   "read.runtimes": { keep: "last", owner: true, fields: {} },

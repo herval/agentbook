@@ -52,6 +52,7 @@ import "./api/bots.ts";
 import "./api/contacts.ts";
 import "./api/feed.ts";
 import "./api/workspaces.ts";
+import "./api/pipelines.ts";
 import "./api/watchers.ts";
 import { agentsOffPages } from "./api/pages.ts";
 import { fillAllAgents, toldIn } from "./api/agents-on.ts";

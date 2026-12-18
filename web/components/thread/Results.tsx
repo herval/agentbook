@@ -521,6 +521,7 @@ function PrLine({ u }: { u: Thread["updates"][number] }) {
 }
 // One thing it said it did: its words, its link, and on its page the link as a card.
 function UpdateLine({ s, u, feed }: { s: Thread; u: Thread["updates"][number]; feed: boolean }) {
+  const run = /^#\/workspaces\/[\w-]+\/pipelines\?/.test(u.link || "") ? u.link : null;
   const link = webUrl(u.link);
   const cards = !feed && link ? <LinkCards s={s} text={link} /> : null;
   return (
@@ -529,6 +530,7 @@ function UpdateLine({ s, u, feed }: { s: Thread; u: Thread["updates"][number]; f
       <span>
         {u.sub && <SubFrom parent={s.id} sub={u.sub} />}
         <InlineMd text={u.text} peek={peekOf(s)} pics={postPics(s)} from={s.id} />
+        {run && <> <a href={run}>View run</a></>}
         {link && (
           <>
             {" "}

@@ -17,13 +17,14 @@ import { WsAbout, WsAgents, WsHead, WsPages, WsSeen, WsSettings, WsWip } from ".
 import type { WsFull } from "../../components/workspaces/Workspace.tsx";
 import { setCompose } from "../../components/bar/compose.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
+import { Pipelines } from "../../components/pipelines/Pipelines.tsx";
 
 const WS_STYLE = { "--hue": "var(--ink)", "--tint": "var(--well)" } as React.CSSProperties;
 
 export function WorkspacePage() {
   const route = useRoute();
   const { id } = route;
-  const tab = route.tab === "worktrees" ? "worktrees" : "threads";
+  const tab = ["worktrees", "pipelines"].includes(route.tab) ? route.tab : "threads";
   // Its Worktrees tab was its WIP tab: an old link says the new address.
   useEffect(() => {
     if (route.old) history.replaceState(history.state, "", workspaceHref(id, tab));
@@ -53,36 +54,38 @@ function Mine({ w, tab }: { w: WsFull; tab: string }) {
           <WsHead w={w} tab={tab} onSettings={() => setSettings(true)} />
         </div>
       </section>
-      <div className="prof-body" style={WS_STYLE}>
-        <div className="prof-col">
-          <div>
-            <WsAbout w={w} />
+      {tab === "pipelines" ? <Pipelines key={w.id} workspace={w.id} /> : (
+        <div className="prof-body" style={WS_STYLE}>
+          <div className="prof-col">
+            <div>
+              <WsAbout w={w} />
+            </div>
+            <div>
+              <WsAgents w={w} />
+            </div>
+            <div>
+              <TasksCard own={w.id} />
+            </div>
+            <div>
+              <WsPages w={w} />
+            </div>
           </div>
-          <div>
-            <WsAgents w={w} />
-          </div>
-          <div>
-            <TasksCard own={w.id} />
-          </div>
-          <div>
-            <WsPages w={w} />
+          <div className="prof-col">
+            {tab === "worktrees" ? (
+              <WsWip w={w} />
+            ) : (
+              <>
+                <div>
+                  <Composer />
+                </div>
+                {/* Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by agent, by
+                    status), as every feed shows: threads still starting in it on top. */}
+                <FeedStream name="workspace" id={w.id} empty={(F) => <HereNone name="workspace" feed={F} count={0} none={empty} />} />
+              </>
+            )}
           </div>
         </div>
-        <div className="prof-col">
-          {tab === "worktrees" ? (
-            <WsWip w={w} />
-          ) : (
-            <>
-              <div>
-                <Composer />
-              </div>
-              {/* Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by agent, by
-                  status), as every feed shows: threads still starting in it on top. */}
-              <FeedStream name="workspace" id={w.id} empty={(F) => <HereNone name="workspace" feed={F} count={0} none={empty} />} />
-            </>
-          )}
-        </div>
-      </div>
+      )}
       <WsSettings w={w} open={settings} onClose={() => setSettings(false)} onRemoved={() => (setSettings(false), go("#/"))} />
     </>
   );

@@ -83,6 +83,13 @@ export function parseRoute(hash: string = location.hash): Route {
     const q = new URLSearchParams(qs);
     return { name: "addws", machine: q.get("machine"), ...(q.has("cloud") ? { cloud: q.get("cloud") } : {}) };
   }
+  // Parse the raw query once. A factory folder can include encoded &, + or #.
+  if ((m = h.match(/^\/workspaces\/([^/?]+)\/pipelines\/?(?:\?.*)?$/))) {
+    const q = new URLSearchParams(hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "");
+    return { name: "workspace", id: m[1], tab: "pipelines", machine: q.get("machine") || undefined, pipeline: {
+      folder: q.get("folder") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: q.get("view") === "runs",
+    } };
+  }
   // Its Worktrees tab was its WIP tab (#/workspaces/<id>/wip).
   if ((m = h.match(/^\/workspaces\/([^/?]+)(?:\/(wip|worktrees))?\/?$/))) return { name: "workspace", id: m[1], tab: m[2] ? "worktrees" : "threads", old: m[2] === "wip" };
   if (/^\/groups\/?$/.test(h)) return { name: "groups" };

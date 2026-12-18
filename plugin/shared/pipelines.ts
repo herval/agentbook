@@ -51,8 +51,8 @@ export type PipelineCatalog = {
   pipelines: PipelineCard[];
   more?: boolean;
 };
-export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "succeeded";
-export type PipelineDecision = { gate: string; answer: string; by: string; at: string };
+export type PipelineStatus = "running" | "waiting" | "failed" | "stopped" | "rejected" | "succeeded";
+export type PipelineDecision = { gate: string; rejected?: boolean; answer: string; by: string; at: string };
 export type PipelineVisit = {
   stage: string;
   started: string;
@@ -80,11 +80,11 @@ export type PipelineRun = PipelineSummary & {
   visits: PipelineVisit[];
   error?: string;
 };
-export type PipelineRecord = PipelineRun & { root: string; workspace: string; lid: string };
-export function summary({ definition, visits, lid, root, workspace, error, ...s }: PipelineRecord): PipelineSummary {
+export type PipelineRecord = PipelineRun & { root: string; workspace: string; lid: string; turnRequested: string; message?: string };
+export function summary({ definition, visits, lid, root, workspace, turnRequested, message, error, ...s }: PipelineRecord): PipelineSummary {
   return { ...s, input: s.input.slice(0, 220) };
 }
-export type PipelineAction = "approve" | "retry" | "stop";
+export type PipelineAction = "approve" | "reject" | "retry" | "stop";
 export type PipelineCheckout = {
   machine: string;
   folder: string;

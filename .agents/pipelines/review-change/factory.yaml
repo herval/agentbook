@@ -1,0 +1,50 @@
+schemaVersion: "0.2.0"
+name: Review a change
+description: Check a Git diff for regressions, verify each finding and review the evidence before the final report.
+repositories:
+  - owner: herval
+    name: agentbook
+workerDefaults:
+  harness:
+    type: codex
+    model: ""
+blueprint:
+  worker: reviewer
+  start:
+    to: inspect
+  stages:
+    inspect:
+      displayName: Inspect the diff
+      worker: reviewer
+      inputs: A local Git range, a pasted patch or a description of changes to check. Default to the latest commit.
+      prompt: >
+        Read the change and the surrounding code. Identify concrete regressions a user could observe.
+        Separate hypotheses from verified findings. If the requested change is unavailable, report the
+        missing input as a failure.
+      outputs: The exact range or patch reviewed, affected files and candidate findings.
+      to:
+        - stage: verify
+          when: There is a candidate regression to verify.
+        - stage: report
+          when: No candidate regression was found.
+    verify:
+      displayName: Verify findings
+      worker: reviewer
+      inputs: Candidate regressions from the diff.
+      prompt: >
+        Trace a reproducible example through the code. Check existing tests for coverage by reading
+        the relevant files. Identify false positives. Explain which checks still require running code.
+      outputs: Findings with paths, line numbers, reproduction steps and remaining uncertainty.
+      gates:
+        review:
+          prompt: Review the evidence before the final report.
+          outputs: Confirm the findings to include or describe a correction for the report.
+      to: report
+    report:
+      displayName: Write the report
+      worker: reviewer
+      prompt: >
+        Return a short review ordered by severity. Cite the changed lines, explain impact, and
+        incorporate any reviewer corrections. If no issues were verified, state the remaining test gaps.
+      outputs: A private review with supporting evidence.
+      to: end
