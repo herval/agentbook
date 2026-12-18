@@ -13,7 +13,7 @@ if (!out) throw new Error("Say where: node mockups/settings/build.mjs <out-dir>"
 const read = (p) => fs.readFileSync(path.join(WEB, p), "utf8");
 const src = read("components/Icon.tsx");
 const icon = (n) => `<symbol id="i-${n}" viewBox="0 0 24 24">${src.match(new RegExp(`^  ${n}: '(.*?)',`, "m"))[1]}</symbol>`;
-const sprite = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${["menu", "search", "plus", "x", "check", "laptop", "phone", "key", "download", "copy", "next", "out"].map(icon).join("")}</svg>`;
+const sprite = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${["menu", "search", "plus", "x", "check", "laptop", "phone", "key", "download", "copy", "next", "out", "archive", "status", "spark", "lock", "plug", "sync", "gear", "pencil"].map(icon).join("")}</svg>`;
 // The connectors' marks, from the app's own table (BRAND_SVG), its JSX as markup.
 const conn = read("components/tasks/connectors.tsx");
 const brand = (k) => conn.match(new RegExp(`\\b${k}: \\(?\\s*(<svg[\\s\\S]*?</svg>)`))[1].replace(/className/g, "class").replace(/\{(\d+(?:\.\d+)?)\}/g, '"$1"').replace(/strokeWidth/g, "stroke-width").replace(/fillRule/g, "fill-rule").replace(/clipRule/g, "clip-rule").replace(/strokeLinecap/g, "stroke-linecap").replace(/strokeLinejoin/g, "stroke-linejoin");
@@ -32,8 +32,8 @@ fs.writeFileSync(path.join(out, "index.html"), `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings, three ways</title>
-<meta name="agentbook:search" content="A clickable mock of agentbook's redesigned Settings in three directions: Menu (four words, one quiet page each), Index (every setting on one screen, like the back of a book) and Board (themes, devices and keys drawn as objects). Themes and color modes work. Sample data.">
+<title>Settings, four ways</title>
+<meta name="agentbook:search" content="A clickable mock of agentbook's redesigned Settings in four directions: Calm (today's page with every card tidied into plain rows), Menu (four words, one quiet page each), Index (every setting on one screen, like the back of a book) and Board (themes, devices and keys drawn as objects). Themes and color modes work. Sample data.">
 ${sheets.map((c) => `<link rel="stylesheet" href="${c}">`).join("\n")}
 </head>
 <body>

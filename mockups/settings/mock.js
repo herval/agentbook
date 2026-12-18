@@ -1,9 +1,9 @@
-// The three versions of Settings, drawn from one state: #menu/<page>, #index and #board.
+// The four versions of Settings, drawn from one state: #calm, #menu/<page>, #index and #board.
 {
   const $ = (s, at = document) => at.querySelector(s);
   const i = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
   const S = {
-    theme: "cutout", mode: "system", q: "", open: null,
+    theme: "cutout", mode: "system", q: "", open: null, at: "", to: null,
     prefs: { archive: true, rename: true, terminals: true },
     machines: [{ id: "orchard", v: "0.5.0", st: "ok" }, { id: "laptop", v: "0.4.8", st: "behind", to: "0.5.0" }, { id: "tower", v: "0.5.0", st: "off", since: "Dec 16" }],
     phones: [{ id: "Pixel 9", used: "4m ago", notify: true }],
@@ -17,7 +17,8 @@
   const theme = (id = S.theme) => THEMES.find((t) => t.id === id);
   const route = () => {
     const [v, p] = location.hash.slice(1).split("/");
-    return { v: ["menu", "index", "board"].includes(v) ? v : "menu", p: ["general", "devices", "keys", "account"].includes(p) ? p : "general" };
+    if (v === "calm" || !["menu", "index", "board"].includes(v)) return { v: "calm", p: ["vault", "connectors"].includes(p) ? p : "" };
+    return { v, p: ["general", "devices", "keys", "account"].includes(p) ? p : "general" };
   };
 
   // ---------- pieces all three share ----------
@@ -29,6 +30,49 @@
   const where = (m) => (m.st === "ok" ? "Up to date" : m.st === "busy" ? "Updating…" : m.st === "off" ? `Offline since ${m.since}` : "");
   const trusted = (k) => `${k.trust.length} of ${S.machines.length} machines`;
   const top = () => `<header class="top"><div class="top-left"><button class="menu-btn" type="button" aria-label="Menu">${i("menu")}</button><a class="wordmark" href="#${route().v}">agentbook</a><div class="search search--btn"><button class="search-trigger" type="button">${i("search")}<span class="search-label">Search</span><kbd>⌘K</kbd></button></div></div><div class="top-mid"></div><div class="top-right"><button class="round search-btn" type="button" aria-label="Search">${i("search")}</button><a class="me" href="#${route().v}" aria-label="Demo"><span class="av av--sm you">D</span></a></div></header>`;
+
+  // ---------- Calm: today's page, with its header, its list and its cards in their order, and every card plain rows ----------
+  const ADDS = { phones: "Phone", passkeys: "Passkey", postkeys: "Post key", vault: "Key", connectors: "Connector" };
+  const SECTIONS = [["threads", "archive", "Threads"], ["app", "download", "App"], ["appearance", "status", "Appearance"], ["phones", "phone", "Phones"], ["passkeys", "key", "Passkeys"], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault"], ["connectors", "plug", "Connectors"], ["updates", "sync", "Updates"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
+  const small = (label, attrs, cls = "") => `<button class="btn btn--sm${cls}" type="button" ${attrs}>${label}</button>`;
+  // A line of a card: what's named at left, its state or its control at right. One that opens is pressed anywhere.
+  const cl = (name, end, { icon = "", sub = "", note = "", open = "", mono = false, cls = "" } = {}) =>
+    `<li class="${open ? "is-link " : ""}${cls}">${icon ? `<span class="cl-ico">${icon}</span>` : ""}<span class="cl-what"><span class="cl-name${mono ? " mono" : ""}">${open ? `<button type="button" data-sheet="${open}">${name}</button>` : name}</span>${sub ? `<span class="cl-sub">${sub}</span>` : ""}${note ? `<small>${note}</small>` : ""}</span><span class="cl-end">${end}${open ? i("next") : ""}</span></li>`;
+  const CARDS = {
+    threads: () => [["archive", "Archive merged threads"], ["terminals", "Hide terminal threads", 1], ["rename", "Agents rename threads"]].map(([k, l, not]) => cl(l, sw(k, not ? !S.prefs[k] : S.prefs[k], l).replace("data-pref", `${not ? 'data-not="1" ' : ""}data-pref`))),
+    app: () => [cl("Desktop app", small("Install", 'data-say="Install"')), cl("Link", small("Copy", 'data-toast="Link copied."'), { sub: "<code>brick.example.ts.net</code>" })],
+    appearance: () => [cl("Theme", tiles(), { cls: "cl-wide" }), cl("Color mode", seg())],
+    phones: () => S.phones.map((p) => cl(p.id, `Used ${p.used}`, { open: `phone:${p.id}` })),
+    passkeys: () => S.passkeys.map((k) => cl(k.id, trusted(k), { open: `passkey:${k.id}` })),
+    postkeys: () => S.posts.map((p) => cl(p.id, p.muted ? "Muted" : `Used ${p.used}`, { sub: `${p.n} posts`, open: `post:${p.id}` })),
+    vault: () => S.vault.map((k) => cl(k.id, `Used ${k.used}`, { mono: true, sub: `<code>${k.hint}</code>`, open: `vault:${k.id}` })),
+    connectors: () => S.connectors.map((c) => cl(c.id, `Synced ${c.at}`, { icon: BRANDS[c.k], sub: c.who, open: `connector:${c.id}` })),
+    updates: () => S.machines.map((m) => cl(m.id, m.st === "behind" ? update(m) : where(m), { sub: `<code>${m.v}</code>` })),
+    signout: () => [cl("This browser", small("Sign out", 'data-toast="Signed out."')), cl("Everywhere else", small("Sign out", 'data-toast="Signed out everywhere else."'))],
+    delete: () => [cl("This machine", small("Copy", 'data-toast="Command copied."'), { sub: "<code>agentbook logout</code>", note: "Deletes everything agentbook keeps on orchard." }), cl("Account", small("Delete", 'data-say="The account page"', " st-red"), { note: "Also removes 3 machines." })],
+  };
+  const COUNTS = { passkeys: () => S.passkeys.length, vault: () => S.vault.length, connectors: () => S.connectors.length };
+  const calm = (p) => {
+    const card = (k) => `<div><section class="card box set cl" id="set-${k}"><h3>${SECTIONS.find(([x]) => x === k)[2]}${ADDS[k] ? add(ADDS[k]) : k === "updates" ? `<button class="st-add" type="button" data-toast="Checked 2 machines. tower is offline.">${i("sync")}<span>Check now</span></button>` : ""}</h3><ul>${CARDS[k]().join("")}</ul></section></div>`;
+    const tabs = [["About"], ["Threads", 34], ["Workspaces", 2], ["Agents", 5], ["Routines", 2, 1], ["Machines", 3], ["Contacts", 1, 1]];
+    const at = p || S.at;
+    return `<section class="profile-top person-top"><div class="profile-in"><div class="prof-head"><span class="av av--hero you">D</span><div class="prof-name"><h1>Demo</h1><p class="handle"><span>@demo</span><span>Joined Dec 18, 2026</span></p><div class="prof-now"><span class="chip chip--live"><i class="pulse"></i>4 threads running</span><span class="chip chip--sun">8 need you</span><span class="chip">20 idle</span></div></div><div class="prof-acts"><button class="btn btn--line" type="button" data-say="Edit profile">${i("pencil")}Edit profile</button></div></div><nav class="tabs" aria-label="Profile">${tabs.map(([l, n, b]) => `<button type="button" data-say="${l}">${l}${n ? `<span class="n${b ? " badge" : ""}">${n}</span>` : ""}</button>`).join("")}<a class="tab-end is-on" href="#calm" aria-current="page">${i("gear")}Settings</a></nav></div></section>
+    <div class="prof-body person-top prof-body--connectors"><div class="prof-col"><div><nav class="card set-nav" aria-label="Settings">${SECTIONS.map(([k, ic, l]) => `<a href="#calm${["vault", "connectors"].includes(k) ? `/${k}` : ""}" data-jump="${k}"${at === k ? ' class="is-on"' : ""}>${i(ic)}${l}${k === "updates" && needs() ? '<i class="st-dot" role="img" aria-label="Update ready"></i>' : COUNTS[k] ? `<span class="n">${COUNTS[k]()}</span>` : ""}</a>`).join("")}</nav></div></div><div class="prof-col">${(p ? [p] : SECTIONS.map(([k]) => k).filter((k) => k !== "vault" && k !== "connectors")).map(card).join("")}</div></div>`;
+  };
+  // The section you're at, in view where the list is a strip (a phone).
+  const inView = () => {
+    const nav = $(".set-nav"), a = nav && $(".is-on", nav);
+    if (a) nav.scrollLeft += a.getBoundingClientRect().left - nav.getBoundingClientRect().left - (nav.clientWidth - a.offsetWidth) / 2;
+  };
+  // To a card from the list, also from Vault's or Connectors' own page.
+  const jump = (k) => {
+    S.at = k;
+    const go = () => $(`#set-${k}`).scrollIntoView({ block: "start" });
+    if (route().p) return (S.to = go), (location.hash = "calm");
+    for (const a of document.querySelectorAll(".set-nav a")) a.classList.toggle("is-on", a.dataset.jump === k);
+    inView();
+    go();
+  };
 
   // ---------- Menu: four words, a quiet page each ----------
   const row = (name, { icon = "", mono = false, sub = "", end = "", open = "" } = {}) =>
@@ -151,8 +195,11 @@
     const { v, p } = route();
     const focus = document.activeElement?.closest?.("[data-mode],[data-theme-id],[data-pref],[data-flip],[data-open],.ix-find input");
     const key = focus && (focus.matches(".ix-find input") ? ".ix-find input" : [...focus.attributes].filter((a) => /^data-(mode|theme-id|pref|flip|open)$/.test(a.name)).map((a) => `[${a.name}="${a.value}"]`)[0]);
-    $("#app").innerHTML = top() + { menu: () => menu(p), index, board }[v]();
-    $(".mk").innerHTML = [["menu", "Menu"], ["index", "Index"], ["board", "Board"]].map(([k, l]) => `<a href="#${k}"${k === v ? ' aria-current="page"' : ""}>${l}</a>`).join("");
+    $("#app").innerHTML = top() + { calm: () => calm(p), menu: () => menu(p), index, board }[v]();
+    const strip = $(".person-top .tabs");
+    if (strip) strip.scrollLeft = strip.scrollWidth;
+    inView();
+    $(".mk").innerHTML = [["calm", "Calm"], ["menu", "Menu"], ["index", "Index"], ["board", "Board"]].map(([k, l]) => `<a href="#${k}"${k === v ? ' aria-current="page"' : ""}>${l}</a>`).join("");
     find();
     if (key) { const el = $(key); el?.focus({ preventScroll: true }); if (el?.type === "search") el.setSelectionRange(S.q.length, S.q.length); }
   };
@@ -170,6 +217,7 @@
     const b = e.target.closest("button,a");
     if (!b) return;
     const d = b.dataset;
+    if (d.jump && !["vault", "connectors"].includes(d.jump)) return e.preventDefault(), jump(d.jump);
     if (d.close !== undefined) return sheet.close();
     if (d.sheet !== undefined) return openSheet(d.sheet);
     if (d.themeId) return (S.theme = d.themeId), paint();
@@ -187,11 +235,11 @@
     if (d.say) toast(`${d.say}: not in this mock.`);
   });
   document.addEventListener("change", (e) => {
-    const { pref, mute } = e.target.dataset;
-    if (pref) S.prefs[pref] = e.target.checked;
+    const { pref, mute, not } = e.target.dataset;
+    if (pref) S.prefs[pref] = e.target.checked !== !!not;
     if (mute) (S.posts.find((p) => p.id === mute).muted = e.target.checked), paint();
   });
   document.addEventListener("input", (e) => e.target.matches(".ix-find input") && ((S.q = e.target.value.trim()), find()));
-  addEventListener("hashchange", () => (paint(), scrollTo(0, 0)));
+  addEventListener("hashchange", () => (paint(), scrollTo(0, 0), S.to?.(), (S.to = null)));
   paint();
 }

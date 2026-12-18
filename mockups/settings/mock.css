@@ -1,4 +1,4 @@
-/* Settings, three ways, over the app's own stylesheet and themes. Original has no --ab-*: the fallbacks are its own. */
+/* Settings, four ways, over the app's own stylesheet and themes. Original has no --ab-*: the fallbacks are its own. */
 :root { --st-head: var(--ab-head, var(--font)); --st-w: var(--ab-weight, 680); --st-r: var(--ab-corner, 18px); --st-r2: var(--ab-mini, 10px); --st-edge: var(--line-2); }
 :root[data-form=mono] { --st-edge: var(--ab-rule); }
 body { min-height: 100dvh; padding-bottom: 84px; }
@@ -25,6 +25,32 @@ ul { margin: 0; padding: 0; list-style: none; }
 .st-tiles img { width: 34px; height: 34px; object-fit: contain; }
 .st-tiles button:hover { transform: translateY(-2px); }
 .st-tiles button[aria-pressed=true] { box-shadow: inset 0 0 0 1px rgb(18 20 28 / .14), 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+
+/* ---------- Calm: the app's own header, list and cards; only what's in a card is new ---------- */
+.cl > h3 { align-items: center; margin-bottom: 4px; }
+.cl > h3 .st-add { margin: -6px -8px -6px 0; letter-spacing: 0; }
+.cl li { position: relative; display: flex; align-items: center; gap: 12px; min-height: 49px; border-top: 1px solid var(--line); }
+.cl li:first-child { border-top: 0; }
+.cl.box { padding-bottom: 8px; }
+.cl .cl-wide { min-height: 66px; }
+.cl-ico { display: grid; flex: none; place-items: center; width: 22px; }
+.cl-ico svg { width: 20px; height: 20px; }
+.cl-what { display: flex; flex: 1; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
+.cl-what small { flex-basis: 100%; padding-bottom: 2px; color: var(--ink-3); font-size: .8125rem; }
+.cl li:has(small) { min-height: 62px; padding: 8px 0; }
+.cl-name { font-size: .9375rem; font-weight: 550; }
+.cl-name.mono { font-size: .84375rem; }
+.cl-name button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cl-name button::after { content: ""; position: absolute; inset: 0 -8px; border-radius: var(--st-r2); }
+.cl-name button:hover::after { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.cl-sub { color: var(--ink-3); font-size: .875rem; }
+.cl-sub code { font-size: .8125rem; }
+.cl-end { display: flex; flex: none; align-items: center; gap: 8px; color: var(--ink-2); font-size: .875rem; }
+.cl-end svg.i { width: 15px; height: 15px; color: var(--ink-3); }
+.person-top .tabs .badge { color: var(--on-sun); } /* the app's is white on yellow in the dark */
+.person-top .tabs button { position: relative; padding: 14px 13px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font: inherit; font-size: .9375rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.person-top .tabs button:hover { background: var(--well); }
+.set-nav .st-dot { margin-left: auto; }
 
 /* ---------- Menu ---------- */
 .mn { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 72px; max-width: 1010px; margin: 0 auto; padding: 76px 28px 60px; }
@@ -85,6 +111,15 @@ button.ix-line:hover > i, .is-open > .ix-line > i { border-color: var(--ink); }
 .ix-in li { display: flex; justify-content: space-between; padding: 4px 0 4px 18px; font-size: .90625rem; }
 .ix-hint { margin: 0; color: var(--ink-2); font-size: .84375rem; }
 
+/* Cutout draws with lines on a white page. Every other theme puts white cards on a colored page, so Menu and Index do too. */
+:root:not([data-form=mono]) .mn-page { gap: 14px; }
+:root:not([data-form=mono]) .mn-sec { padding: 14px 22px 4px; border-radius: var(--st-r); background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+:root:not([data-form=mono]) .mn-sec > header { border-color: var(--line); }
+:root:not([data-form=mono]) .mn-sec li:last-child { border-bottom: 0; }
+:root:not([data-form=mono]) .mn-nav { margin-top: 2px; }
+:root:not([data-form=mono]) .ix-cols { gap: 14px; }
+:root:not([data-form=mono]) .ix-cols > div { padding: 20px 26px 4px; border-radius: var(--st-r); background: var(--card); box-shadow: 0 0 0 1px var(--line); }
+
 /* ---------- Board ---------- */
 .bd { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; max-width: 1240px; margin: 0 auto; padding: 20px 24px 30px; }
 .bd-t { position: relative; padding: 18px 20px; border-radius: var(--st-r); background: var(--card); box-shadow: 0 0 0 1px var(--st-edge); }
@@ -93,6 +128,7 @@ button.ix-line:hover > i, .is-open > .ix-line > i { border-color: var(--ink); }
 .bd-t li button[data-sheet] { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .bd-theme { grid-column: span 7; grid-row: span 2; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; min-height: 336px; overflow: hidden; background: var(--t); color: var(--ti); }
 .bd-theme h2 { font-size: clamp(2.75rem, 5.4vw, 4.25rem); line-height: .95; letter-spacing: -.05em; }
+.bd-theme > :not(.bd-hero) { position: relative; z-index: 1; }
 .bd-hero { position: absolute; right: 26px; bottom: 22px; width: 47%; height: calc(100% - 44px); object-fit: contain; object-position: right center; pointer-events: none; }
 .bd-theme .theme-pick { margin: auto 0 14px; background: color-mix(in srgb, var(--ti) 9%, transparent); }
 .bd-theme .theme-pick button { color: color-mix(in srgb, var(--ti) 78%, var(--t)); }
@@ -164,7 +200,16 @@ button.ix-line:hover > i, .is-open > .ix-line > i { border-color: var(--ink); }
   .bd-shelf ul { flex-wrap: wrap; justify-content: flex-start; gap: 18px 34px; }
   .bd-shelf ul::before { display: none; }
 }
+@media (max-width: 860px) {
+  .cl { scroll-margin-top: 128px; }
+  .prof-col:has(.set-nav) { position: sticky; top: 60px; z-index: 5; margin: 0 -12px; padding: 8px 12px; background: var(--bg); }
+  .set-nav .st-dot { margin-left: 2px; }
+}
 @media (max-width: 740px) {
+  .cl .cl-wide { flex-wrap: wrap; gap: 8px; padding: 10px 0 14px; }
+  .cl-wide .cl-what, .cl-wide .cl-end { flex-basis: 100%; }
+  .cl li { min-height: 52px; }
+  .cl-name.mono + .cl-sub { display: none; }
   .mn { display: block; padding: 0 18px 30px; }
   .mn-nav { position: sticky; top: 60px; z-index: 5; display: flex; justify-content: space-between; margin: 0 -18px 26px; padding: 14px 18px 12px; background: var(--bg); box-shadow: 0 1px 0 var(--line); }
   .mn-nav a { position: relative; gap: 6px; padding: 6px 0; font-size: clamp(1.125rem, 5.5vw, 1.4375rem); }
@@ -201,5 +246,14 @@ button.ix-line:hover > i, .is-open > .ix-line > i { border-color: var(--ink); }
   .bd-shelf .st-up { padding: 0 8px; font-size: .75rem; }
   .bd-foot { padding: 8px 4px; }
   .bd-at { width: calc(100% - 110px); }
+}
+@media (max-width: 740px) {
+  :root:not([data-form=mono]) .mn { padding-inline: 12px; }
+  :root:not([data-form=mono]) .mn-nav { margin: 0 -12px 12px; }
+  :root:not([data-form=mono]) .mn-sec { padding: 14px 16px 4px; }
+  :root:not([data-form=mono]) .ix { padding-inline: 12px; }
+  :root:not([data-form=mono]) .ix-h { padding-inline: 6px; }
+  :root:not([data-form=mono]) .ix-cols { gap: 12px; }
+  :root:not([data-form=mono]) .ix-g { margin: 0; padding: 12px 16px; border-radius: var(--st-r); background: var(--card); box-shadow: 0 0 0 1px var(--line); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
