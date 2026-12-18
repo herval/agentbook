@@ -31,7 +31,7 @@ import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
-import { addressing, asMentions, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
+import { addressing, asMentions, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sayToThread, sentToast } from "./send.ts";
@@ -527,7 +527,7 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   const staged = stagedOf(key);
   if (!text && !staged.length) return;
   // Resolve against today's thread, including a guest that may have left since this box rendered.
-  const current = threadForReply(id) || s;
+  const current = threadToSend(id) || s;
   // An agent or a model picked that nobody here has starts a subthread, unless the box names who it's to.
   const at = replyMentions(id, text);
   const fresh = at.host || at.to.length ? null : freshOf(current);
@@ -537,7 +537,8 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   const receivers = replyThreads(current, text);
   const receiver = receivers.length === 1 ? receivers[0] : current;
   if (how === "side") {
-    if (receivers.length !== 1 || !sideOk(receiver)) return toast("Choose one recipient to start a subthread from.");
+    if (receivers.length !== 1) return toast("Choose one recipient to start a subthread from.");
+    if (!sideOk(receiver)) return toast(`${agentOf(receiver.agent).name} can't start a subthread from this thread.`);
     return void sendSide(receiver, key, text, staged);
   }
   // A slash command its agent runs goes as one, and waits for a turn that's running to end; one it can't run from
