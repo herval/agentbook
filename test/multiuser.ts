@@ -468,6 +468,8 @@ try {
   const oscarRead = await readAll("oscar", oscar, "H");
   check(!oscarRead.found.length, `and oscar, whose hub it is, nothing of alice's or bob's${oscarRead.found.length ? `: ${oscarRead.found.slice(0, 8).join("; ")}` : ""}`);
 
+  // All three have agentbook on their screens: alice is bob's contact, and oscar neither's.
+  for (const p of [alice, bob, oscar]) await p.post("/api/live/here");
   // What he does see of alice's public post: the post, field by field.
   const bobState = await stateOf(bob.get);
   const hers = bobState.sessions.find((s) => s.id === "a2");
@@ -476,9 +478,11 @@ try {
   check(JSON.stringify(hers.questions) === "[]" && JSON.stringify(hers.workspaces) === "[]" && Object.values<Json>(hers.names || {}).every((n) => bobState.sessions.some((s) => s.id === n.id)), "its card's questions, workspaces and the threads its words name are only what he may see");
   // (His own groups, routines, notes and images for cloud machines are his, like his workspaces and tasks; `added`, what someone put him in, and
   // `dismissed`, what was taken off Needs you, `ui`, which code the page should be running, for
-  // his bell; `machines_gone`, his own machines logged out; `prefs`, his settings; `presets`, his composer's.)
-  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running", "machines_gone", "prefs", "presets"].includes(k));
-  check(Object.keys(bobState.prefs).sort().join() === "agent_thread_titles,auto_archive,private_terminals,theme" && bobState.prefs.theme === "cutout", "only bob's active settings reach his page");
+  // his bell; `machines_gone`, his own machines logged out; `prefs`, his settings; `online`, which of his contacts are;
+  // `presets`, his composer's.)
+  const extra = Object.keys(bobState).filter((k) => !["status", "headers", "text", "seq", "machine", "added", "dismissed", "unread_counts", "ui", "agents", "sessions", "pages", "notes", "questions", "launches", "folders", "cloning", "live", "machines", "workspaces", "tasks", "connectors", "images", "boxes", "github", "groups", "routines", "preview", "ws_running", "machines_gone", "prefs", "online", "presets"].includes(k));
+  check(Object.keys(bobState.prefs).sort().join() === "agent_thread_titles,auto_archive,invisible,private_terminals,theme" && bobState.prefs.theme === "cutout", "only bob's active settings reach his page");
+  check(JSON.stringify(bobState.online) === '["alice"]' && JSON.stringify((await stateOf(oscar.get)).online) === "[]", `and he sees that alice, his contact, is online, not that oscar is; nor does oscar see anyone (${JSON.stringify(bobState.online)})`);
   check(!extra.length && bobState.questions.every((q) => q.post === "b1"), `and the page's state has nothing else: no drivers, no home folder, no questions but his own${extra.length ? ` (has ${extra.join(", ")})` : ""}`);
   check(!hers.pinned && herState.sessions.find((s) => s.id === "a2")?.pinned, "alice's pins are hers");
   check(bobState.machines.some((m) => m.name === "laptop") && !bobState.machines.find((m) => m.name === "laptop")?.home, "now alice has a public post, her laptop is in bob's list, without its home folder");

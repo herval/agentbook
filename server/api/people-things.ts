@@ -35,6 +35,7 @@ import { PREVIEW_URL } from "../config.ts";
 import { PREVIEW_HOST } from "../core/http.ts";
 import { connection, relOf, remoteInfo, type Who } from "./contacts-connection.ts";
 import { agentFollowFor } from "./contacts.ts";
+import { onPresenceKey } from "./presence.ts";
 import type { RemoteRecordRow } from "../storage/people.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 
@@ -326,6 +327,8 @@ function shownAs(acct: unknown, handle: unknown): Shown {
 // Who's in a group or on anything else of theirs, and whose each of a group's threads is, as your page knows them.
 function withPeople(type: string, body: Record<string, any>): Record<string, any> {
   const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x): OnTheirs => ({ ...shownAs(x?.acct, x?.handle), acct: typeof x?.acct === "string" ? x.acct : null, role: x?.role, made: !!x?.made })) : xs);
+  // What you ask the relay with whether they're online is this page's alone (./presence.ts).
+  if (type === "person") return { ...body, presence: undefined };
   if (type === "group") return { ...body, members: list(body.members), threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
   if (body.people) return { ...body, people: list(body.people) };
   return body;
@@ -664,6 +667,8 @@ export function wirePeopleThings() {
     if (op.t === "contact" && op.act === "remove") for (const uid of [op.user, op.person]) if (connection.isRemote(uid)) dropGone(uid);
   });
   connection.onUp(() => feedSoon());
+  // Your contacts get who you are to the relay now (./presence.ts).
+  onPresenceKey.push(feedSoon);
   sweepFiles();
   connection.onProfile(() => feedSoon());
 }

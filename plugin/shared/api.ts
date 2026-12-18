@@ -519,7 +519,9 @@ export interface PageData {
   boxes?: BoxRow[];
   // On this page's own person's: what wants a look in how this page's machine links their machines, or null.
   mesh_trouble?: string | null;
-  prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles">;
+  prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles" | "invisible">;
+  // Your contacts who are online now, by username (server/presence.ts).
+  online?: string[];
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -993,7 +995,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "presets">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "presets">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };

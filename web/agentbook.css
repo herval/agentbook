@@ -2349,6 +2349,7 @@ svg.rs-price .low { fill: var(--green); }
 .bio-add { margin: 0 0 10px; padding: 0; border: 0; background: none; color: var(--ink-3); font-size: 0.90625rem; }
 .bio-add:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .person-top .prof-acts { align-self: flex-start; padding-top: 6px; }
+.prof-acts .prof-invisible { align-self: center; align-items: center; margin: 0 12px 0 0; padding: 0; }
 .tabs .tab-end { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .tabs .tab-end svg.i { width: 16px; height: 16px; }
 .prof-edit { display: grid; gap: 8px; max-width: 560px; }

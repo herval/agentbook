@@ -148,7 +148,7 @@ const askOf = async (w: Who, user: string) => ((await contactsOf(w)).asks || [])
 const connectionOf = async (w: Who) => (await get(w, "/api/contacts/connection")).connection || {};
 const connectionDb = (w: Who) => sql(path.join(w.home, "door", "door.db"));
 // The records `from`'s connection sent `w`'s, as `w`'s connection kept them.
-const recordsCame = (w: Who, from: Who): Json[] => (connectionDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ?").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
+const recordsCame = (w: Who, from: Who): Json[] => (connectionDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ? order by n").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
 
 // A Claude Code session on someone's machine, its hooks as Claude Code runs them: one turn, with steps in it (a
 // command it ran, a file it wrote, one in its home folder it couldn't read), in a folder on a branch. A step's
@@ -357,7 +357,7 @@ try {
 
   // Exactly the lists' fields, as alice's connection sent them (bob's connection keeps what came).
   const FIELDS: Record<string, string> = {
-    person: "bio,handle,name",
+    person: "bio,handle,name,presence",
     agent: "bio,bird,emoji,glyph,kind,machine,name,working",
     thread: "agent,busy,earlier,headline,messages,plan,prs,started,state,talk,title,updated,updates",
     work: "commits,cut,files,steps,thread,totals,turn,updated",
@@ -888,6 +888,40 @@ try {
   await post(alice, `/api/groups/${beta}/members`, { user: "bob", remove: true });
   check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes")?.by === "carol", 30e3), `bob out of it: the line is of carol alone (${await why()})`);
 
+  // ---------- who's online ----------
+  // A page on the screen says so (web/lib/here.ts); the relay hears it, and a contact's page asks.
+  const onlineOn = async (w: Who): Promise<string[]> => (await side(w)).data?.online || [];
+  const look = (w: Who) => post(w, "/api/live/here", {});
+  // Their next look asks the relay again now, not 45 seconds after their last.
+  const lookAgain = async (w: Who) => {
+    for (const invisible of [true, false]) await post(w, "/api/me/prefs", { invisible });
+    await look(w);
+  };
+  const idAt = (w: Who, from: Who) => recordsCame(w, from).filter((r) => r.type === "person" && r.body?.presence).at(-1)?.body.presence as string | undefined;
+  const aliceId = await until(() => idAt(bob, alice), 30e3);
+  check(/^[\w-]{43}$/.test(aliceId || "") && (await until(() => idAt(carol, alice) === aliceId, 30e3)) && !(await connectionOf(alice)).invite.includes(aliceId!), "bob and carol, her contacts, have what they ask the relay about alice with: her invite link doesn't");
+  check(!recordsCame(bob2, alice).length, "and the other bob, no contact of hers, has nothing of hers");
+  check(!JSON.stringify(await things()).includes(aliceId!), "bob's page doesn't show it");
+  check(!relay.pings.some((x) => x.on) && !(await onlineOn(bob)).length, "nobody has looked: the relay has nobody online");
+  await look(bob);
+  check(await until(() => relay.pings.some((x) => x.account === bob.acct && x.on && x.ask?.includes(aliceId!))), "bob looks at his page: it says he's online, and asks about alice");
+  check(!(await onlineOn(bob)).length, "she isn't");
+  await look(alice);
+  check((await until(() => relay.online(aliceId!))) && (await until(async () => (await onlineOn(alice)).includes("bob"))), "alice looks at hers: she's online, and sees that bob is");
+  await lookAgain(bob);
+  check(await until(async () => (await onlineOn(bob)).join() === "alice"), `and he sees her (${await onlineOn(bob)})`);
+  const hid = await post(alice, "/api/me/prefs", { invisible: true });
+  check(hid.prefs?.invisible === true && (await until(() => !relay.online(aliceId!))), "she goes invisible: the relay has her online no more, at once");
+  await lookAgain(bob);
+  check(await until(async () => !(await onlineOn(bob)).length), "nor does bob's page");
+  const pingsThen = relay.pings.length;
+  await look(alice);
+  await sleep(500);
+  check(!relay.pings.slice(pingsThen).some((x) => x.account === alice.acct && x.on) && (await onlineOn(alice)).includes("bob"), "she looks again: nothing says so, and she still sees him");
+  check(JSON.stringify(recordsCame(bob, alice)).includes("invisible") === false, "and nothing tells bob she's invisible");
+  await post(alice, "/api/me/prefs", { invisible: false });
+  check(await until(() => relay.online(aliceId!)), "visible again: online at once");
+
   // PEOPLE_PAUSE=<file>: the three pages stay up as they are here, with an ask of alice's to bob waiting, for a look,
   // until that file is gone.
   if (process.env.PEOPLE_PAUSE) {
@@ -901,6 +935,8 @@ try {
   // Removed: bob's page drops all of hers.
   await post(alice, "/api/people/bob/contact", { act: "remove" });
   check(await until(async () => (await ids()).size === 0, 30e3), "alice removes bob: her things go from his page");
+  const newId = await until(() => (idAt(carol, alice) !== aliceId ? idAt(carol, alice) : undefined), 30e3);
+  check(!!newId && relay.online(newId) && !relay.online(aliceId!) && idAt(bob, alice) === aliceId, "and what bob asked about her with is nobody's now: carol got the new one, which is online");
 } catch (e) {
   check(false, `no error: ${e.stack}`);
 } finally {

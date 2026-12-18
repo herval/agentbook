@@ -30,6 +30,7 @@ import type { Role } from "../plugin/shared/roles.ts";
 import type { Page, Task } from "../plugin/shared/types.ts";
 import { levelOf } from "../plugin/shared/visibility.ts";
 import { taskRole } from "./core/may.ts";
+import { presence } from "./api/presence.ts";
 import { threadOwnerId } from "./api/tasks.ts";
 import { contactOf } from "./core/follows.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
@@ -125,8 +126,9 @@ const WHO = shape({ acct: text(64), handle: text(30), role: text(20), made: yes 
 export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // You: your @handle, name, bio, and your avatar: the emoji you picked, or which picture you show (its id: the
   // picture comes in your contacts connection's card, server/contacts-connection.ts, which their page asks for when the
-  // id is new to it).
-  person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20) },
+  // id is new to it). `presence`, for your contacts alone: what they ask agentbook-relay with whether you're online
+  // (./presence.ts).
+  person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20), presence: text(43) },
   // An agent: its name, its runtime, its glyph, emoji or named bird, a line about it, the name of its machine, and
   // whether it's working now.
   agent: { name: text(80), kind: text(40), glyph: text(8), emoji: text(16), bird: oneOf(...AVATAR_BIRDS), bio: text(500), machine: text(80), working: yes },
@@ -180,9 +182,9 @@ export function rec(type: RecordType, id: string, body: Record<string, unknown>,
 }
 
 // ---------- what each type of record says ----------
-export function personRecord(u: User, handle: string): Rec {
+export function personRecord(u: User, handle: string, presence: string | null = null): Rec {
   const avatar = u.avatar?.emoji ? { emoji: u.avatar.emoji } : u.avatar?.image && pictureTravels(u.avatar) ? { picture: u.avatar.image } : {};
-  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "", ...avatar });
+  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "", ...avatar, ...(presence ? { presence } : {}) });
 }
 type Row = Record<string, any>;
 export function agentRecord(a: Row): Rec {
@@ -358,7 +360,7 @@ export const recordSources: Source[] = [];
 export function recordsFor(viewer: User, me: User, handle: string, named: Named, { work = true } = {}): Rec[] {
   const req = { user: viewer };
   const v = viewForReq(req);
-  const out: Rec[] = [personRecord(me, handle)];
+  const out: Rec[] = [personRecord(me, handle, contactOf(viewer.id, me.id) ? presence.id() : null)];
   const agents = new Set<string>();
   for (const a of v.agents) {
     if (a.owner !== me.username) continue;

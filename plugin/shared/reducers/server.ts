@@ -99,7 +99,7 @@ export function applyServer(state: State, op: ServerOp, now: Iso): void {
         p.theme = op.theme;
         p.theme_at = now;
       }
-      for (const k of ["auto_archive", "private_terminals", "agent_thread_titles"]) {
+      for (const k of ["auto_archive", "private_terminals", "agent_thread_titles", "invisible"]) {
         if (typeof op[k] !== "boolean" || !!p[k] === op[k]) continue;
         p[k] = op[k];
         p[`${k}_at`] = now;
