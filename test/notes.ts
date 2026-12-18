@@ -2,7 +2,7 @@
 // Notes: a person writes one, a block at a time, kept as markdown; every change is a version.
 // A comment that names an agent starts a thread for it about the note; the agent answers in the comment and
 // suggests edits, which the person accepts or rejects. @ an agent in the text and it works at that line. A note lists
-// every thread tied to it, and threads name notes with @note:<id>. Agents write only the notes they made. Notes, comments and
+// every thread tied to it, and threads name notes with @note:<id>. Agents write the notes they made, and those they're Editors of. Notes, comments and
 // suggestions survive a restart. Its owner shares one: who else reads it (private, followers, public), and the people
 // on it, who work in it as its owner does, with the notes inside it. Run: node test/notes.ts
 
@@ -160,13 +160,13 @@ try {
 
   // ---------- agents: read, write their own, not yours ----------
   check(!(await claude.get("/notes")).notes.length && (await claude.get(`/notes/${id}`)).status === 404, "an agent doesn't see a private note it isn't on");
-  check((await owner.post(`/api/notes/${id}/agents`, { agent: "claude" })).status === 200, "its owner puts it on");
+  check((await owner.post(`/api/notes/${id}/agents`, { agent: "claude", role: "comment" })).status === 200, "its owner puts it on, as a Commenter");
   const list = await claude.get("/notes");
   check(list.notes?.length === 2 && list.notes.some((n) => n.id === id && !n.yours), "ab_note_list lists it, and the note inside");
   const read = await claude.get(`/notes/${id}`);
   check(read.text?.includes("two machines") && !read.yours && read.person === "oscar", "ab_note_read gives its markdown, and whose it is");
   const nope = await claude.post("/notes", { note: id, text: "# Mine now" });
-  check(nope.status === 403 && /suggest edits with ab_note_suggest/.test(nope.error), "an agent can't write a note the person wrote");
+  check(nope.status === 403 && /ab_note_suggest/.test(nope.error), "a Commenter can't write a note the person wrote");
   const own = await claude.post("/notes", { title: "Eng sync, weekly", text: "## Oct 13\n\n- retries" });
   check(own.created && (await claude.post("/notes", { note: own.id, text: "## Oct 13\n\n- retries\n- the Datadog contract" })).version === 2, "it makes notes of its own, and writes them");
   check((await owner.get(`/api/notes/${own.id}`)).made, "a note an agent made says so");
@@ -358,10 +358,16 @@ try {
   check(no.status === 403 && /isn't on "Alice's plan"/.test(no.error) && (await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 403, "but doesn't comment or suggest in it");
   await alice.post(`/api/notes/${hersToo.id}/people`, { user: "oscar" });
   check((await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 403, "its person being on it isn't enough");
-  await owner.post(`/api/notes/${hersToo.id}/agents`, { agent: "claude" });
+  await owner.post(`/api/notes/${hersToo.id}/agents`, { agent: "claude", role: "comment" });
   const sg = await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday", why: "Fridays break." });
   check(sg.status === 200 && (await alice.get(`/api/notes/${hersToo.id}`)).suggestions.some((x) => x.id === sg.suggestion), "once its person puts it on, it suggests in it, for the people on it to accept");
-  check((await claude.post("/notes", { note: hersToo.id, text: "x" })).status === 403, "and still writes only the notes it made");
+  check((await claude.post("/notes", { note: hersToo.id, text: "x" })).status === 403, "and doesn't write it as a Commenter");
+  await owner.post(`/api/notes/${hersToo.id}/agents`, { agent: "claude", role: "edit" });
+  const asEditor = await claude.post("/notes", { note: hersToo.id, text: "We ship on Monday." });
+  const hers2 = await alice.get(`/api/notes/${hersToo.id}`);
+  check(asEditor.status === 200 && hers2.text === "We ship on Monday." && hers2.last?.by?.agent && hers2.version === 2, "made an Editor, it writes it: a version of its own", JSON.stringify([asEditor, hers2.last]));
+  await alice.post(`/api/notes/${hersToo.id}/people`, { user: "oscar", role: "view" });
+  check((await claude.post("/notes", { note: hersToo.id, text: "x" })).status === 403 && (await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Monday", replace: "Friday" })).status === 403, "and does no more than its person may: a Viewer's Editor only reads");
 } catch (e) {
   console.error(e);
   failures++;

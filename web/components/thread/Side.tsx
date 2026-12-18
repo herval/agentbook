@@ -22,7 +22,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
-import { ThreadPeople } from "../people/Sharing.tsx";
+import { ThreadSharing } from "../people/Sharing.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx";
@@ -409,7 +409,6 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
             <dd>{s.channel ? "Live" : bg ? "Between turns, and wakes it when idle" : "At the end of each turn"}</dd>
           </>
         ) : null}
-        {s.mine !== false && !brief && <ThreadPeople s={s} />}
       </dl>
       {s.mine !== false && (
         <div className="side-acts">
@@ -643,6 +642,7 @@ export function ThreadSide({ s, brief = false, details = null, more = null }: { 
   return (
     <>
       <AboutCard s={s} brief={brief} />
+      {!brief && (s.mine !== false || s.role) ? <ThreadSharing s={s} agent={agentOf(s.agent).name} /> : null}
       {details}
       {/* Its subthreads that are over; the rest have a tab over its conversation (SubTabs.tsx). */}
       <SubsCard s={s} />

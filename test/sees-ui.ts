@@ -206,7 +206,7 @@ try {
   await tab.shot("contacts");
   await tab.js(`[...document.querySelectorAll('.fl-sees')].find((a) => a.href.includes('alice')).click()`);
   check(await until(async () => await tab.js(`!!${CARD(`page:${page}`)} && !!${CARD(`group:${group}`)} && !!${CARD("threads")} && !!${CARD("public")}`)), "and opens the list, on their profile");
-  check(/SEO plan: bookkeeping.example 3 threads Can edit Remove/.test(String(await tab.js(text(CARD(`page:${page}`))))), `a page: how many threads, what she may do, and Remove (${await tab.js(text(CARD(`page:${page}`)))})`);
+  check(/SEO plan: bookkeeping.example 3 threads Editor/.test(String(await tab.js(text(CARD(`page:${page}`))))), `a page: how many threads, and her role (${await tab.js(text(CARD(`page:${page}`)))})`);
   check(/Shared by you ?12$/.test(String(await tab.js(text("document.querySelector('.tabs[aria-label=Profile]')")))), `its tab says how many things (${await tab.js(text("document.querySelector('.tabs[aria-label=Profile]')"))})`);
   await tab.shot("sees");
   await tab.dark(true);
@@ -220,17 +220,21 @@ try {
   await until(async () => await tab.js(`!!${MENU}`));
   await sleep(150);
   await tab.shot("sees-role");
-  await tab.js(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find((b) => b.textContent.trim().startsWith('Can view')).click()`);
-  check(await until(async () => !/Rank for bookkeeping/.test(String(await tab.js(text(VIEW)))) && /SEO plan: bookkeeping.example Can view Remove/.test(String(await tab.js(text(CARD(`page:${page}`)))))), `Can view takes the page's threads away (${await tab.js(text(CARD(`page:${page}`)))})`);
-  check(/@alice can view "SEO plan: bookkeeping.example" now\./.test(String(await tab.js(TOASTS))), `and says so (${await tab.js(TOASTS)})`);
+  await tab.js(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find((b) => b.textContent.trim().startsWith('Viewer')).click()`);
+  check(await until(async () => !/Rank for bookkeeping/.test(String(await tab.js(text(VIEW)))) && /SEO plan: bookkeeping.example Viewer/.test(String(await tab.js(text(CARD(`page:${page}`)))))), `Viewer takes the page's threads away (${await tab.js(text(CARD(`page:${page}`)))})`);
+  check(/@alice is now a Viewer\./.test(String(await tab.js(TOASTS))), `and says so (${await tab.js(TOASTS)})`);
   await tab.js(`${button("document", "Undo")}.click()`);
   check(await until(async () => /SEO plan: bookkeeping.example 3 threads/.test(String(await tab.js(text(CARD(`page:${page}`)))))), "Undo brings them back");
   // Off the group.
-  await tab.js(`${button(CARD(`group:${group}`), "Remove")}.click()`);
+  await tab.js(`${CARD(`group:${group}`)}.querySelector('.role-pick').click()`);
+  await until(async () => await tab.js(`!!${MENU}`));
+  await tab.js(`${MENU}.querySelector('[data-role=off]').click()`);
   check(await until(async () => await tab.js(`!${CARD(`group:${group}`)}`)), "Remove takes her out of the group, and the group off the list");
   // Off a thread.
-  await tab.js(`[...${CARD("threads")}.querySelectorAll('.sees-row')].find((r) => r.textContent.includes('Only mine')).querySelector('button').click()`);
-  check(await until(async () => !/Only mine/.test(String(await tab.js(text(VIEW))))), "× takes her off a thread");
+  await tab.js(`[...${CARD("threads")}.querySelectorAll('.sees-row')].find((r) => r.textContent.includes('Only mine')).querySelector('.role-pick').click()`);
+  await until(async () => await tab.js(`!!${MENU}`));
+  await tab.js(`${MENU}.querySelector('[data-role=off]').click()`);
+  check(await until(async () => !/Only mine/.test(String(await tab.js(text(VIEW))))), "and Remove there takes her off a thread");
   // The public one, made private from here.
   await tab.js(`${CARD("public")}.querySelector('[data-vis-corner]').click()`);
   await until(async () => await tab.js(`!!document.querySelector('.vis-pop')`));

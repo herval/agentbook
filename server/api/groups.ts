@@ -66,7 +66,7 @@ const agentKnown = (req: Viewer, id: string) => {
 };
 const groupShownFor = (req: Viewer) => ({ agentShown: (id) => agentKnown(req, id), postShown: (id) => seesPost(req, postRef(id)) });
 // A group (`full`: it in brief, or more) as a request's person sees it, or null.
-export const groupSeen = (req: Viewer, g: Group, full = g) => (req.user ? groupFor({ ...full, agents: undefined }, { owner: myGroup(req, g), person: inGroup(req, g), contact: isContact(req, groupOwner(g)) || (!!req.user?.as && groupOwner(g) === req.user.id), ownerName: accounts.byId(groupOwner(g))?.username || null, ...groupShownFor(req) }) : null);
+export const groupSeen = (req: Viewer, g: Group, full = g) => (req.user ? groupFor({ ...full, agents: undefined }, { owner: myGroup(req, g), person: inGroup(req, g), role: groupRole(g, viewerName(req)), contact: isContact(req, groupOwner(g)) || (!!req.user?.as && groupOwner(g) === req.user.id), ownerName: accounts.byId(groupOwner(g))?.username || null, ...groupShownFor(req) }) : null);
 const groupFileSeen = (req: Viewer, g: Group, v) => (myGroup(req, g) ? v : groupFileFor(v, groupShownFor(req).agentShown, groupShownFor(req).postShown));
 const groupLink = (id: string) => `${SELF_URL}/#/groups/${encodeURIComponent(id)}`;
 const GROUP_DIR = (dir, gid: string) => `${dir || "~/.agentbook/groups"}/${gid}`;

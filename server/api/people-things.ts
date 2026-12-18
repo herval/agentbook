@@ -311,15 +311,18 @@ export const remoteAgentId = (owner: string, agent: string) => `r:${owner}:${age
 // Someone a record names, for your page: the handle they go by, their username here when your page knows them, and
 // whether it's you. Their account stays here.
 type Shown = { handle: string | null; username: string | null; you: boolean };
+// Someone on a thing of theirs: their role there, whether they made it, and their account, which an Owner there names
+// them by to its agentbook.
+type OnTheirs = Shown & { acct: string | null; role: unknown; made: boolean };
 function shownAs(acct: unknown, handle: unknown): Shown {
   const u = typeof acct === "string" ? personOfAcct(acct) : null;
   return { handle: typeof handle === "string" ? handle : null, username: u?.username ?? null, you: !!u && u.id === me()?.id };
 }
-// Who's in a group, on a note or a task, and whose each of a group's threads is, as your page knows them.
+// Who's in a group or on anything else of theirs, and whose each of a group's threads is, as your page knows them.
 function withPeople(type: string, body: Record<string, any>): Record<string, any> {
-  const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x) => shownAs(x?.acct, x?.handle)) : xs);
+  const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x): OnTheirs => ({ ...shownAs(x?.acct, x?.handle), acct: typeof x?.acct === "string" ? x.acct : null, role: x?.role, made: !!x?.made })) : xs);
   if (type === "group") return { ...body, members: list(body.members), threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
-  if (type === "note" || type === "task") return { ...body, people: list(body.people) };
+  if (body.people) return { ...body, people: list(body.people) };
   return body;
 }
 // For your page: whom it names, as your page knows them (the rest it can't name: nobody can be looked up); who wrote it

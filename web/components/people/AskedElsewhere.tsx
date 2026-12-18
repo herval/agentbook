@@ -15,17 +15,18 @@ type Theirs = { key: string; id: string; username: string | null; handle: string
 const useAsks = create<{ n: number }>(() => ({ n: 0 }));
 const enc = encodeURIComponent;
 
-// What putting someone in it answered: someone elsewhere is asked, not in yet.
+// What putting someone in it answered: someone elsewhere is asked, not in yet. `words`: their role.
 export function saidAsked(r: { asked?: boolean; user?: string } | null | undefined, words: string): boolean {
   if (!r?.asked) return false;
   useAsks.setState((s) => ({ n: s.n + 1 }));
-  toast(`Invited @${r.user} to ${words}.`);
+  toast(`Invited @${r.user} as ${words}.`);
   return true;
 }
 
-// What someone on another agentbook can't do from there yet, though they may: said on their row, on yours, and on theirs.
-export const FROM_THERE: Record<string, Partial<Record<Role, string>>> = { page: { comment: "On another agentbook, where pages don't take comments yet", edit: "On another agentbook, where only the agents they add change pages" }, note: { edit: "On another agentbook, where they can comment and suggest changes for now" } };
-export const FROM_HERE: Record<string, Record<Role, string>> = { page: { view: "you can view", comment: "you can comment, though not from here yet", edit: "the agents you add can edit" }, note: { view: "you can view", comment: "you can comment", edit: "you can edit, though from here only comment for now" } };
+// What someone on another agentbook can't do from there yet, though they may: said on their row.
+const PAGE = "Only their agents can make changes from another agentbook";
+const DOC = "Can comment, not edit, from another agentbook";
+export const FROM_THERE: Record<string, Partial<Record<Role, string>>> = { page: { comment: "Can't comment from another agentbook yet", edit: PAGE, own: PAGE }, note: { edit: DOC, own: DOC } };
 
 // The ones asked who haven't answered, and Cancel, for what lists who's on it (Sharing.tsx), and who of those on it is on
 // another agentbook (`away`); none without a `kind`.

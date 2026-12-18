@@ -18,8 +18,9 @@ import type { Wip } from "../worktrees/wips.ts";
 
 export const groupById = (id: string | null | undefined): GroupRow | undefined => (getApp().data?.groups || []).find((g) => g.id === id);
 export const groupMine = (g: GroupRow | null | undefined) => g?.mine !== false;
-// You're in it: yours, or someone else's that its owner put you in. Then you see all
-// of it, every thread in it, and add your own threads and agents, notes, files and its brief; the rest is its owner's.
+// You're in it: yours, or someone else's that you were put in. Then you see all of it, every thread in it; as an Editor you
+// add your own threads and agents, broadcasts, files and its brief, and as an Owner change who's in it, who sees it and its
+// name, and archive it (lib/may.ts).
 export const groupIn = (g: (GroupRow & { in?: boolean }) | null | undefined) => groupMine(g) || !!g?.in;
 // The people in it besides its owner, by username.
 export const groupPeople = (g: GroupRow | null | undefined) => (g?.members || []).filter((m) => m.user).map((m) => m.user);

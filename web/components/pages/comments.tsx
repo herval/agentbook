@@ -13,6 +13,8 @@ import { Icon } from "../Icon.tsx";
 import { boxes, menuListen, noteBoxValue, noteNewId } from "../notes/editor.tsx";
 import { NotePop } from "../notes/Pop.tsx";
 import { NBox, NoteLive, NoteMsg } from "../notes/Rail.tsx";
+import { forgetRoles, rolesPicked } from "../people/MentionRoles.tsx";
+import type { WrittenOn } from "../people/MentionRoles.tsx";
 import { begunByMe, noteCommentAgent, noteQuestion } from "../notes/store.ts";
 import { barLinks, flashWidgets, useBarFold } from "./bar.tsx";
 import type { PageRec } from "./pages.ts";
@@ -31,6 +33,10 @@ function goTo(p: PageRec, place: string) {
   document.querySelector<HTMLIFrameElement>(".pg-main .art-frame")?.contentWindow?.postMessage({ agentbook: 1, type: "go", at: place }, "*");
 }
 
+const writtenOn = (p: PageRec): WrittenOn => {
+  const d = getPageUi().detail;
+  return { kind: "page", agents: d?.id === p.id ? d.agents : undefined, most: p.mine ? "own" : d?.id === p.id ? d.agents_most : null };
+};
 async function talkSend(p: PageRec, cid: string) {
   const box = document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(cid)}"]`);
   const detail = getPageUi().detail;
@@ -50,7 +56,8 @@ async function talkSend(p: PageRec, cid: string) {
   box.innerHTML = "";
   setPageUi({ detail: { ...detail, comments: fresh ? [...was, mine] : was.map((c) => (c.id === cid ? { ...c, resolved: null, msgs: [...c.msgs, msg] } : c)) }, talkAt: id });
   const url = `/api/pages/${encodeURIComponent(p.id)}/comments${fresh ? "" : `/${encodeURIComponent(cid)}`}`;
-  const r = await post(url, { ...(fresh ? { cid: id, ...(place ? { place } : {}) } : {}), mid: msg.id, text, ...(to ? { to } : {}) });
+  const r = await post(url, { ...(fresh ? { cid: id, ...(place ? { place } : {}) } : {}), mid: msg.id, text, ...(to ? { to } : {}), ...rolesPicked(cid) });
+  if (r.ok) forgetRoles(cid);
   // Not sent (post() says why): what you wrote is back in its box.
   if (!r.ok && !box.textContent) box.innerHTML = html;
   if (r.ok && r.data.queued) toast(waits(r.data, "it gets this"));
@@ -133,7 +140,7 @@ function TalkCard({ p, c, detail }: { p: PageRec; c: NoteCommentView; detail: Pa
         </div>
       ))}
       {res ? null : <NoteLive c={c} />}
-      {!res && (on || ask) ? <NBox id={c.id} ph={agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent to ask it"} send={(id) => void talkSend(p, id)} away={() => setPageUi({ talkAt: null })} /> : null}
+      {!res && (on || ask) ? <NBox id={c.id} ph={agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent"} send={(id) => void talkSend(p, id)} away={() => setPageUi({ talkAt: null })} on={writtenOn(p)} /> : null}
     </div>
   );
 }
@@ -163,7 +170,7 @@ export function TalkFoot({ p }: { p: PageRec }) {
           </select>
         </label>
       ) : null}
-      <NBox id={NEW} ph="Comment, or @ an agent to ask it" send={(id) => void talkSend(p, id)} away={() => {}} />
+      <NBox id={NEW} ph="Comment, or @ an agent" send={(id) => void talkSend(p, id)} away={() => {}} on={writtenOn(p)} />
     </div>
   );
 }

@@ -14,8 +14,9 @@ import { isTalkId } from "../../plugin/shared/talks.ts";
 import { levelOf } from "../../plugin/shared/visibility.ts";
 import { accounts, log, state } from "../core/state.ts";
 import { fail, ok, route } from "../core/http.ts";
-import { contactOf, contactsOf, sharesOf, threadsElsewhere } from "../core/follows.ts";
-import { noteChain, noteRole } from "../core/may.ts";
+import { contactOf, contactsOf, sharesOf, threadRole, threadsElsewhere } from "../core/follows.ts";
+import { noteChain, noteRole, taskRole } from "../core/may.ts";
+import { groupRole } from "../../plugin/shared/groups.ts";
 import { agentOfPost, postRef, threadNameOf } from "../core/refs.ts";
 import { agentPublic, postPublic } from "../policy.ts";
 import { recordsFor } from "../publish.ts";
@@ -74,7 +75,7 @@ export function seesOf(viewer: User, me: User, { work = true } = {}): Sees {
       const t: SeenThread = { id: r.id, title: text(r.body.title) || "", agent: agentOfPost(p)?.id || null, label: p ? threadNameOf(p) : null, updated: text(r.body.updated), files: files.get(r.id)?.size || 0 };
       const open = contact && (p ? postPublic(p.s, p.agent) : levelOf(talkOf(r.id)?.visibility) === "public");
       const ways = sharesOf(viewer.id, r.id);
-      for (const w of ways) (w.kind === "thread" ? threads : add(w.kind, w.id).threads).push(t);
+      for (const w of ways) w.kind === "thread" ? threads.push({ ...t, role: threadRole(viewer.id, r.id) }) : add(w.kind, w.id).threads.push(t);
       if (open) shown.push({ kind: "thread", id: r.id, title: t.title, updated: t.updated, talk: !p, as: agentPublic(p?.agent) ? "public" : "private" });
       // Sent, and nothing above says why: the rules have a way this doesn't know. It's listed all the same.
       if (!open && !ways.length) {
@@ -112,13 +113,13 @@ function describe(kind: Exclude<Share["kind"], "thread">, id: string, me: User, 
   const base = { kind, id, threads: [] as SeenThread[] };
   if (kind === "group") {
     const g = state.groups[id];
-    return { ...base, name: g?.name || "A group", emoji: g?.emoji || null, on: !!g && groupOwner(g) === me.id, archived: !!g?.archived };
+    return { ...base, name: g?.name || "A group", emoji: g?.emoji || null, role: groupRole(g, viewer.username), on: !!g && groupOwner(g) === me.id, archived: !!g?.archived };
   }
   if (kind === "page") {
     const p: Page | undefined = state.pages[id];
     return { ...base, name: p?.title || "A page", emoji: p?.emoji || null, page_kind: p?.kind || null, role: p ? pageRole(p, viewer.username) : null, on: !!p && pageOwner(p) === me.id && !!pageRole(p, viewer.username), archived: !!p?.archived };
   }
-  if (kind === "task") return { ...base, name: state.tasks[id]?.text || "A task", on: state.tasks[id]?.owner === me.id };
+  if (kind === "task") return { ...base, name: state.tasks[id]?.text || "A task", role: taskRole(viewer.id, state.tasks[id]), on: state.tasks[id]?.owner === me.id };
   if (kind === "note") {
     const n: Note | undefined = state.notes[id];
     return { ...base, name: n?.title || "A doc", emoji: n?.emoji || null, role: noteRole(viewer.id, n), on: n?.owner === me.id && (n.people || []).some((p) => p.user === viewer.id), archived: !!n?.archived };

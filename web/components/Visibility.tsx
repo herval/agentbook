@@ -13,10 +13,14 @@ import { agentOf, getApp, setApp, useApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import type { AgentRow, AgentSeen, GroupRow, Person, Thread, Visibility, WorkspaceRow } from "../lib/types.ts";
 import { contactsRe } from "../lib/mentions.tsx";
+import { isOwner } from "../lib/may.ts";
+import type { Role } from "../../plugin/shared/roles.ts";
 import { groupMine, groupPeople } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { PersonAvatar } from "./Avatar.tsx";
+import { RolePick } from "./people/RolePick.tsx";
+import { rolesFor, share, whoIs } from "./people/Sharing.tsx";
 
 // The levels (plugin/shared/visibility.ts): only you and the people you put on it, or your
 // contacts too. Each with its icon and its name, and what it means where nothing says more.
@@ -83,38 +87,61 @@ let closeOpen: (() => void) | null = null;
 // A menu a small button opens over the page (a corner's levels, someone's role on the Sharing panel): the only one
 // open, put by its button (under it, or over it with no room below), the row it has ticked focused; scrolling anything
 // else, resizing the window or going elsewhere closes it, as a press outside it does.
-export function usePickMenu<B extends HTMLElement>({ keepFocus = false } = {}) {
+export function usePickMenu<B extends HTMLElement>(opts: PopOpts = {}) {
   const [open, setOpen] = useState(false);
   const btn = useRef<B>(null);
   const close = useCallback(() => setOpen(false), []);
+  return { open, setOpen, close, btn, pop: usePop(open, close, btn, opts) };
+}
+// `keepFocus`: the menu says itself what's focused in it. `start`: on its button's left edge, not its right.
+interface PopOpts {
+  keepFocus?: boolean;
+  start?: boolean;
+}
+// The menu's own part of that: put by what it's opened from (`btn`), again when it grows or shrinks.
+export function usePop(open: boolean, close: () => void, btn: RefObject<HTMLElement | null>, { keepFocus = false, start = false }: PopOpts = {}) {
   const pop = useDismiss<HTMLDivElement>(open, close);
   useLayoutEffect(() => {
     const el = pop.current;
-    const b = btn.current;
-    if (!open || !el || !b) return;
-    const r = b.getBoundingClientRect();
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const s = onScreen(); // above a phone's keyboard, wherever it panned the page to (lib/screen.ts)
-    putFixed(el, Math.max(s.left + 8, Math.min(r.right - w, s.right - w - 8)), r.bottom + 6 + h > s.bottom - 8 ? Math.max(s.top + 8, r.top - h - 6) : r.bottom + 6);
+    if (!open || !el || !btn.current) return;
+    const put = () => {
+      const r = btn.current?.getBoundingClientRect();
+      if (!r) return;
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const s = onScreen(); // above a phone's keyboard, wherever it panned the page to (lib/screen.ts)
+      putFixed(el, Math.max(s.left + 8, Math.min(start ? r.left : r.right - w, s.right - w - 8)), r.bottom + 6 + h > s.bottom - 8 ? Math.max(s.top + 8, r.top - h - 6) : r.bottom + 6);
+    };
+    put();
+    const seen = new ResizeObserver(put);
+    seen.observe(el);
+    window.visualViewport?.addEventListener("resize", put);
     if (!keepFocus) el.querySelector<HTMLElement>(".is-on")?.focus({ preventScroll: true });
-  }, [open, pop, keepFocus]);
+    return () => {
+      seen.disconnect();
+      window.visualViewport?.removeEventListener("resize", put);
+    };
+  }, [open, pop, btn, keepFocus, start]);
   useEffect(() => {
     if (!open) return;
     if (closeOpen && closeOpen !== close) closeOpen();
     closeOpen = close;
-    const scroll = (e: Event) => !pop.current?.contains(e.target as Node) && close();
+    // Typing in its find box brings a phone's keyboard up, which shortens the window and may scroll the page.
+    const finding = () => pop.current?.contains(document.activeElement) && document.activeElement?.matches("input");
+    const wide = window.innerWidth;
+    const scroll = (e: Event) => !pop.current?.contains(e.target as Node) && !finding() && close();
+    const resize = () => (window.innerWidth !== wide || !finding()) && close();
     window.addEventListener("scroll", scroll, { passive: true, capture: true });
-    window.addEventListener("resize", close);
+    window.addEventListener("resize", resize);
     window.addEventListener("hashchange", close);
     return () => {
       if (closeOpen === close) closeOpen = null;
       window.removeEventListener("scroll", scroll, { capture: true });
-      window.removeEventListener("resize", close);
+      window.removeEventListener("resize", resize);
       window.removeEventListener("hashchange", close);
     };
   }, [open, close, pop]);
-  return { open, setOpen, close, btn, pop };
+  return pop;
 }
 
 export function VisCorner({ kind, id, level, mine = true, edit = mine, words = {}, levels = LEVELS, branch = "", has = "", foot = "", tip = "", cls = "", label = false, keepFocus = false, after = "", shared = false, onPick, onSet }: VisCornerProps) {
@@ -336,19 +363,19 @@ export function privateWords(s: Pick<Thread, "people" | "through">): { shared: b
 export function ThreadCorner({ s, cls = "" }: { s: Thread; cls?: string }) {
   // Only its agent's level: its record changes on each of its threads' turns, which drew every card's corner again.
   const has = useApp((st) => (agentOf(s.agent, st.data).visibility === "public" ? "public" : "private"));
-  if (s.mine === false) return <VisCorner kind="thread" id={s.id} level={s.public ? "public" : "private"} mine={false} cls={cls} tip={s.public ? "Public: you see it as their contact" : "Private: they put you on it"} />;
+  if (s.mine === false) return <VisCorner kind="thread" id={s.id} level={s.public ? "public" : "private"} mine={false} edit={isOwner(s)} cls={cls} tip={s.public ? "Public" : "Private"} />;
   return <VisCorner kind="thread" id={s.id} level={postLevel(s, { visibility: has })} cls={cls} has={has} {...privateWords(s)} />;
 }
 // A page: the people on it see it too.
-export const PageCorner = ({ page, cls = "" }: { page: { id: string; visibility?: Visibility | null; mine?: boolean }; cls?: string }) => <VisCorner kind="page" id={page.id} level={page.visibility} mine={!!page.mine} cls={cls} words={{ private: "you and the people on it", public: "you, the people on it and your contacts" }} />;
+export const PageCorner = ({ page, cls = "" }: { page: { id: string; visibility?: Visibility | null; mine?: boolean; role?: Role | null }; cls?: string }) => <VisCorner kind="page" id={page.id} level={page.visibility} mine={page.mine !== false} edit={isOwner(page)} cls={cls} words={{ private: "you and the people on it", public: "you, the people on it and your contacts" }} />;
 // A group: the people in it see it; an archived one's stays as it was.
-export const GroupCorner = ({ g, cls = "" }: { g: GroupRow; cls?: string }) => <VisCorner kind="group" id={g.id} level={g.visibility} mine={groupMine(g)} edit={groupMine(g) && !g.archived} cls={cls} words={{ private: groupPeople(g).length ? "you and the people in it" : "only you", public: `${groupPeople(g).length ? "you, the people in it" : "you"} and your contacts` }} />;
+export const GroupCorner = ({ g, cls = "" }: { g: GroupRow; cls?: string }) => <VisCorner kind="group" id={g.id} level={g.visibility} mine={groupMine(g)} edit={isOwner(g) && !g.archived} cls={cls} words={{ private: groupPeople(g).length ? "you and the people in it" : "only you", public: `${groupPeople(g).length ? "you, the people in it" : "you"} and your contacts` }} />;
 // A task: the people on it see it. A to-do a thread keeps (a task with `scope`) has none: it's on no one's list to
 // share.
-export const TaskCorner = ({ task, cls = "" }: { task: { id: string; visibility?: Visibility | null; scope?: unknown; mine?: boolean; people?: readonly unknown[] }; cls?: string }) => (task.scope ? null : <VisCorner kind="task" id={task.id} level={task.visibility} mine={task.mine !== false} cls={cls} words={{ private: task.people?.length ? "you and the people on it" : "only you", public: `${task.people?.length ? "you, the people on it" : "you"} and your contacts` }} />);
+export const TaskCorner = ({ task, cls = "" }: { task: { id: string; visibility?: Visibility | null; scope?: unknown; mine?: boolean; role?: Role | null; people?: readonly unknown[] }; cls?: string }) => (task.scope ? null : <VisCorner kind="task" id={task.id} level={task.visibility} mine={task.mine !== false} edit={isOwner(task)} cls={cls} words={{ private: task.people?.length ? "you and the people on it" : "only you", public: `${task.people?.length ? "you, the people on it" : "you"} and your contacts` }} />);
 // A note: the people on it see it; an archived one's stays as it was.
-export const NoteCorner = ({ n, cls = "" }: { n: { id: string; visibility?: Visibility | null; mine?: boolean; archived?: boolean | string | null; people?: readonly unknown[] }; cls?: string }) => (
-  <VisCorner kind="note" id={n.id} level={n.visibility} mine={n.mine !== false} edit={n.mine !== false && !n.archived} cls={cls} words={{ private: n.people?.length ? "you and the people on it" : "only you", public: `${n.people?.length ? "you, the people on it" : "you"} and your contacts` }} />
+export const NoteCorner = ({ n, cls = "" }: { n: { id: string; visibility?: Visibility | null; mine?: boolean; role?: Role | null; archived?: boolean | string | null; people?: readonly unknown[] }; cls?: string }) => (
+  <VisCorner kind="note" id={n.id} level={n.visibility} mine={n.mine !== false} edit={isOwner(n) && !n.archived} cls={cls} words={{ private: n.people?.length ? "you and the people on it" : "only you", public: `${n.people?.length ? "you, the people on it" : "you"} and your contacts` }} />
 );
 // A workspace: its worktrees go with it, unless set otherwise.
 export const WsCorner = ({ w, cls = "" }: { w: { id: string; visibility?: Visibility | null }; cls?: string }) => <VisCorner kind="workspace" id={w.id} level={w.visibility} cls={cls} after=" Worktrees go with it, unless set otherwise." />;
@@ -395,7 +422,7 @@ export async function hideAgent(id: string, hidden: boolean, quiet = false) {
 }
 
 // The copies of a thread the page holds take its people at once.
-function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
+export function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
   setApp((s) => ({
     ...(s.rows[id] ? { rows: { ...s.rows, [id]: { ...s.rows[id], people } } } : {}),
     ...(s.more[id] ? { more: { ...s.more, [id]: { ...s.more[id], people } } } : {}),
@@ -404,17 +431,6 @@ function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
 }
 // Your contacts, as a thread can have them put on it: none deleted or turned off.
 export const contactsOf = (people: Person[] | null | undefined): Person[] => (people || []).filter((p) => p.contact && !p.deleted && !p.disabled);
-// Someone put on a thread of yours (`user`, their username), or taken off it (`remove`): the page's copies say so at
-// once, and a toast. Who's on it now, or null when it couldn't (post said why).
-export async function putPerson(id: string, user: string, remove = false): Promise<NonNullable<Thread["people"]> | null> {
-  const r = await post<{ people: NonNullable<Thread["people"]> }>(`/api/threads/${encodeURIComponent(id)}/people`, { user, ...(remove ? { remove: true } : {}) });
-  if (!r.ok) return null;
-  patchPeople(id, r.data.people);
-  if (remove) toast(`@${user} is off the thread.`, { label: "Undo", run: () => void putPerson(id, user) });
-  else toast(`@${user} is on the thread now.`, { label: "Undo", run: () => void putPerson(id, user, true) });
-  return r.data.people;
-}
-
 // Contacts a message of yours named who can't see its thread, by the thread's id: a bar over its reply box offers to
 // put them on it (ShareAsk), until you do, or say not now.
 type Unseen = { user: string; display_name: string }[];
@@ -438,20 +454,20 @@ const dropAsk = (id: string, users?: string[]) =>
     return left.length ? { ...rest, [id]: left } : rest;
   }, true);
 
-// Over a thread's reply box, once a message of yours named contacts who can't see it: who they are, Share it with them
-// (puts each on it), or Not now.
+// Over a thread's reply box, once a message of yours named contacts who can't see it: who they are, the role they'd get
+// (a Viewer's, unless you pick another), Add, which puts each on it, and Not now.
 export function ShareAsk({ thread: s }: { thread: Pick<Thread, "id" | "mine" | "people"> }) {
   const ask = useShareAsk((st) => st[s.id]);
   const on = new Set((s.people || []).map((p) => p.user));
   // Someone put on it since (from its + menu, its side) isn't asked about any more.
   const left = (ask || []).filter((p) => !on.has(p.user));
   const [busy, setBusy] = useState(false);
+  const [role, setRole] = useState<Role>("view");
   if (s.mine === false || !left.length) return null;
-  const names = left.map((p) => `@${p.user}`);
-  const who = names.length > 2 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(" and ");
-  const share = async () => {
+  const who = listText(left.map((p) => `@${p.user}`));
+  const add = async () => {
     setBusy(true);
-    for (const p of left) if (!(await putPerson(s.id, p.user))) break;
+    for (const p of left) if (!(await share({ kind: "thread", id: s.id }, p.user, role))) break;
     setBusy(false);
     dropAsk(s.id);
   };
@@ -463,12 +479,11 @@ export function ShareAsk({ thread: s }: { thread: Pick<Thread, "id" | "mine" | "
           <PersonAvatar key={p.user} who={p.user} size="av--xs" />
         ))}
       </span>
-      <span className="share-ask-t">
-        {who} can't see this thread.
-      </span>
+      <span className="share-ask-t">{who} can't see this thread.</span>
       <span className="share-ask-acts">
-        <button type="button" disabled={busy} onClick={share} title={`Put ${who} on it: they see it while it's private, with its steps and changes`}>
-          Share it with them
+        <RolePick who={{ ...whoIs(left[0].user), name: who, call: who }} roles={rolesFor("thread", s.id)} most="comment" on={role} onGive={setRole} />
+        <button type="button" disabled={busy} onClick={add}>
+          Add
         </button>
         <button type="button" disabled={busy} onClick={() => dropAsk(s.id)}>
           Not now

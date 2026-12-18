@@ -97,8 +97,12 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   left?: Left[];
   // The routine it's a run of (routines.ts), by its id and name.
   routine?: { id: string; name: string } | null;
-  // The people its owner put on it, on its owner's page.
-  people?: { user: string; display_name: string; at: string }[];
+  // The people on it, each with their role there (roles.ts): on its owner's page, and an Owner's.
+  people?: { user: string; display_name: string; role?: Role; at: string }[];
+  // Yours there, when its owner put you on it.
+  role?: Role;
+  // Its machine, when that takes a message only with its owner's passkey: an Editor's wait for them.
+  waits_signed?: string | null;
   // Who else sees it, private or not, on its owner's page: through the groups, pages, tasks and docs it's in.
   through?: Through[];
   // What people on other agentbooks wrote on it, and its owner's replies, oldest first: each person's card on its page
@@ -632,12 +636,13 @@ export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people" 
 };
 
 // A group, with its threads, files and notes counted (groupSummary).
-export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
+export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; in?: boolean; role?: Role | null; agents_most?: Role | null; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
 // `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived
 // that card since.
-export type TaskRow = Task & { mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
+// `role`: yours on one that isn't yours. Its `agents`, and the most one of yours may do on it, are on its own page.
+export type TaskRow = Omit<Task, "agents"> & { agents?: AgentOnRow[]; agents_most?: Role | null; role?: Role | null; mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
 
 // A pull request or a branch of a task or a workspace shared with you, as its owner's page has it (sharedWips): the
 // threads on it, and how its branch stands on the machine that has it (`where`).
@@ -814,7 +819,7 @@ export interface ContactPerson {
 // they're in is under both, since taking them out of one leaves it showing through the other.
 export interface Sees {
   counts: SeesCounts;
-  // What they're on, with the threads of yours that shows them (`whose`: theirs or someone else's, with yours put in it). `role`: what they may do with a page or a doc; `on`: they
+  // What they're on, with the threads of yours that shows them (`whose`: theirs or someone else's, with yours put in it). `role`: what they may do with it; `on`: they
   // come off it here (false: they're on it through the doc it's in, or it's a machine). `docs`: the docs inside a doc.
   on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; threads: SeenThread[]; docs?: { id: string; title: string; emoji?: string | null }[] })[];
   // The threads they're on themselves.
@@ -832,6 +837,8 @@ export interface SeenThread {
   label: string | null;
   updated: string | null;
   files: number;
+  // What they may do on it, when they're on it themselves.
+  role?: Role | null;
 }
 export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "tasks" | "agents", number>>;
 

@@ -12,6 +12,7 @@ import { pickFile, post, sendStaged } from "../lib/api.ts";
 import { PHONE, useChrome, useMedia } from "../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../lib/hooks.ts";
 import { GROUP_MENTION, TASK_MENTION, groupNamed, taskNamed } from "../lib/mentions.tsx";
+import { canEdit } from "../lib/may.ts";
 import { go, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
 import { agentOf, getApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
@@ -23,7 +24,7 @@ import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBr
 import type { LaunchItem, Project } from "./bar/compose-state.ts";
 import { setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
-import { groupById, groupIn, groupMine, groupThreads } from "./groups/groups.ts";
+import { groupById, groupMine, groupThreads } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
@@ -636,7 +637,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     // folder, it needs no other.
     const where = pageValue;
     // A group or tasks it names (@group:<id>, @task:<id>): it starts in the group, unless one's picked, and goes on the tasks.
-    const groupNamedIn = [...prompt.matchAll(GROUP_MENTION)].map((x) => groupNamed(x[2])).find((g) => g && groupIn(g) && !g.archived);
+    const groupNamedIn = [...prompt.matchAll(GROUP_MENTION)].map((x) => groupNamed(x[2])).find((g) => g && canEdit(g) && !g.archived);
     const tasksNamedIn = [...new Set([...prompt.matchAll(TASK_MENTION)].map((x) => x[2]))].map(taskNamed).filter(Boolean);
     const groupId = group?.id || pickedGroup(where)?.id || groupNamedIn?.id || undefined;
     const groupDir = !!groupId && m.wsValue === "~group";

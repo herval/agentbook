@@ -4,8 +4,10 @@
 // corner.
 import { agentWhere, inCloud, machineInfo, machineOf, many, postOwner, repoName, threadName, tildeOn, verb, workspaceIds, workspaces, wsWhere } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
+import { ROLE_WORDS, threadRoleOf } from "../../../plugin/shared/roles.ts";
 import { PHONE, useMedia } from "../../lib/chrome.ts";
 import { setDraft } from "../../lib/hooks.ts";
+import { canEdit } from "../../lib/may.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import { copyShareLink } from "../../lib/links.ts";
@@ -23,7 +25,9 @@ import { MachineChip, StatusChip, WhereChip } from "../Chips.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
-import { ThreadCorner, contactsOf, putPerson } from "../Visibility.tsx";
+import { ThreadCorner, contactsOf } from "../Visibility.tsx";
+import { RoleAsk, roleOpens } from "../people/RolePick.tsx";
+import { rolesFor, share, threadOpens, whoIs } from "../people/Sharing.tsx";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
@@ -288,7 +292,6 @@ export function GroupRef({ id }: { id: string | null | undefined }) {
 
 // The tasks a thread is on: on your Tasks (yours, or shared with you), not the to-dos it left on itself.
 const threadTasks = (s: Thread, tasks: TaskRow[] = getApp().data?.tasks || []) => tasks.filter((t) => !t.scope && t.posts?.some((e) => e.post === s.id));
-const groupIn = (g: GroupRow | null | undefined) => g?.mine !== false || !!(g as GroupRow & { in?: boolean })?.in;
 const groupMine = (g: GroupRow | null | undefined) => g?.mine !== false;
 const pageById = (id: string | null | undefined) => (getApp().data?.pages || []).find((p) => p.id === id);
 const groupById = (id: string | null | undefined) => (getApp().data?.groups || []).find((g) => g.id === id);
@@ -354,7 +357,7 @@ function putRows(s: Thread): MenuRow[] {
   const rest = (d?.tasks || []).filter((t) => !t.done && !t.scope && !on.includes(t)).sort((a, b) => a.rank - b.rank).slice(0, 200);
   const tasks = [...on, ...rest];
   const later = rest.length > PUT_TASKS + 1 ? new Set(rest.slice(PUT_TASKS)) : new Set<TaskRow>();
-  const groups = (d?.groups || []).filter((y) => !y.archived && groupIn(y));
+  const groups = (d?.groups || []).filter((y) => !y.archived && canEdit(y));
   const pages = (d?.pages || []).filter((y) => !y.archived && (y.mine || y.can_edit));
   // Your contacts, the ones on it first.
   const sees = new Set((s.people || []).map((x) => x.user));
@@ -382,7 +385,7 @@ function putRows(s: Thread): MenuRow[] {
     ...(people.length
       ? [
           { divider: "Person" },
-          ...people.map((u) => ({ value: `person|${u.username}`, text: u.display_name || u.username, note: `@${u.username}`, face: <PersonAvatar who={u.username} size="av--xs" />, on: sees.has(u.username), title: sees.has(u.username) ? `Take @${u.username} off it` : `Share it with @${u.username}: they see it while it's private` })),
+          ...people.map((u) => ({ value: `person|${u.username}`, text: u.display_name || u.username, note: `@${u.username}`, face: <PersonAvatar who={u.username} size="av--xs" />, on: sees.has(u.username), title: sees.has(u.username) ? `Remove @${u.username}` : "" })),
         ]
       : []),
     { divider: "" },
@@ -395,7 +398,6 @@ async function putPick(s: Thread, v: string) {
   if (v.startsWith("~new-task")) return putNewTask(s, v.slice(10));
   const [kind, to] = v.split("|");
   if (kind === "task") return putTask(s, to, !threadTasks(s).some((t) => t.id === to));
-  if (kind === "person") return void putPerson(s.id, to, !!s.people?.some((x) => x.user === to));
   const cur = kind === "group" ? s.group : s.page;
   await putIn(s, kind, to === cur ? null : to);
 }
@@ -442,11 +444,11 @@ export function PutChips({ thread: s }: { thread: Thread }) {
       {mine &&
         (s.people || []).map((u) => (
           <span className="put-in put-in--person" key={u.user}>
-            <a className="chip chip--person" href={personHref(u.user)} title={`Shared with @${u.user}: they see it while it's private`}>
+            <a className="chip chip--person" href={personHref(u.user)} title={`@${u.user}: ${ROLE_WORDS[threadRoleOf(u)]}`}>
               <PersonAvatar who={u.user} size="av--xs" />
               <span>{u.display_name}</span>
             </a>
-            {out(`Take @${u.user} off it`, () => void putPerson(s.id, u.user, true))}
+            {out(`Remove @${u.user}`, () => void share({ kind: "thread", id: s.id }, u.user, null, { was: threadRoleOf(u) }))}
           </span>
         ))}
       {mine && <PutMenu thread={s} />}
@@ -461,10 +463,21 @@ function PutMenu({ thread: s }: { thread: Thread }) {
   const pages = useApp((st) => st.data?.pages);
   const people = useApp((st) => st.people);
   const rows = useMemo(() => putRows(s), [s, tasks, groups, pages, people]);
+  // Someone picked in it gets a role next, in a menu in its place.
+  const at = useRef<HTMLSpanElement>(null);
+  const [who, setWho] = useState<string | null>(null);
+  const it = { kind: "thread" as const, id: s.id };
+  const pick = (v: string) => {
+    if (!v.startsWith("person|")) return void putPick(s, v);
+    const on = s.people?.find((x) => x.user === v.slice(7));
+    if (on) void share(it, on.user, null, { was: threadRoleOf(on) });
+    else setWho(v.slice(7));
+  };
   return (
-    <>
-      <MenuPick id={`put:${s.id}`} label="Task, group, page or person" title="Add it to a task, a group or a page, or share it with someone" face={<Icon name="plus" />} rows={rows} none find what="task, group, page or person" btnClass="put-add" menuClass="put-menu" unpick onPick={(v) => putPick(s, v)} />
-    </>
+    <span className="put-at" ref={at}>
+      <MenuPick id={`put:${s.id}`} label="Task, group, page or person" title="Add to" face={<Icon name="plus" />} rows={rows} none find what="task, group, page or person" btnClass="put-add" menuClass="put-menu" unpick onPick={pick} />
+      {who ? <RoleAsk at={at} who={whoIs(who, people?.find((u) => u.username === who))} roles={rolesFor("thread", s.id)} on={null} sure={(r) => roleOpens(`@${who}`, r, null, threadOpens(s, s.agent ? agentOf(s.agent).name : null))} onGive={(r) => void share(it, who, r)} onClose={() => setWho(null)} /> : null}
+    </span>
   );
 }
 

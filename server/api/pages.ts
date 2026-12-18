@@ -663,7 +663,7 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
 // nothing when it wrote none.
 function pageTasksFrom(o: User, me: Asker, pid: string, tasks) {
   const items = (tasks || []).flatMap((x) => x.items);
-  return items.length ? { tasks: pageTasksForAgent(o.id, me, pid, items) } : {};
+  return items.length ? { tasks: pageTasksForAgent(o, me, pid, items) } : {};
 }
 // A page's checklist is the person's tasks on it. What an agent writes in a tasks widget: each item one of their
 // tasks. One with an id, or that looks like a task already on the page, is that task: its note changes, it's ticked
@@ -671,7 +671,8 @@ function pageTasksFrom(o: User, me: Asker, pid: string, tasks) {
 // ticked), and its text changes too when it gave the id. An open task on no page that looks the same (a to-do it
 // left before) joins the page. The rest are added on top of their list, in the order given, from its thread and
 // linked to it, in the workspace it works in, and for its agent when `for` is "me". Answers what happened to each.
-function pageTasksForAgent(owner, me: Asker, page, items) {
+function pageTasksForAgent(o: User, me: Asker, page: string, items) {
+  const owner = o.id;
   const mine = Object.values(state.tasks).filter((t) => t.owner === owner && !t.removed);
   const onPage = mine.filter((t) => onTaskPage(t, page));
   const taken = new Set();
@@ -702,7 +703,7 @@ function pageTasksForAgent(owner, me: Asker, page, items) {
     const edit = { ...(it.note && it.note !== (t.note || "") && (!joined || !t.note) ? { note: it.note } : {}), ...(it.id && it.text && it.text !== t.text && !joined ? { text: it.text } : {}) };
     if (Object.keys(edit).length) commit({ t: "task.edit", tid: t.id, ...edit });
     // It unticks only what an agent ticked: what the person or a connector ticked stays ticked.
-    const tick = it.done !== null && it.done !== t.done && (it.done || t.done_by === "agent") ? tickForAgent(owner, t.id, it.done, me.post) : null;
+    const tick = it.done !== null && it.done !== t.done && (it.done || t.done_by === "agent") ? tickForAgent(o, t.id, it.done, me.post) : null;
     return { id: t.id, text: t.text, done: t.done, ...(joined ? { joined: true } : Object.keys(edit).length ? { changed: true } : {}), ...(tick?.ok ? { [it.done ? "ticked" : "unticked"]: true } : {}), ...(tick?.closes ? { closes: tick.closes } : {}) };
   });
 }

@@ -10,9 +10,9 @@ import { getJSON } from "../../lib/api.ts";
 import { sendingDone, sendingStarted } from "../../lib/chrome.ts";
 import { model, plural } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
+import { canEdit } from "../../lib/may.ts";
 import { agentOf, getApp, useApp } from "../../lib/store.ts";
 import type { AgentRow, AgentSeen, BranchList, GroupRow, PageRow, Visibility } from "../../lib/types.ts";
-import { groupIn } from "../groups/groups.ts";
 import { writesPages } from "../pages/pages.ts";
 import { useSendTask } from "../tasks/tasks.ts";
 import { LEVELS } from "../Visibility.tsx";
@@ -88,9 +88,9 @@ export function postPages(agentId: string | undefined): { page: PageRow; why: st
       return { page: p, why: can.some((a) => !a.offline) ? "" : can.length ? `${can.length > 1 ? `The agents that can write it are` : `${agentName(can[0].id)} is`} offline` : `No agent on ${p.machine} can write it` };
     });
 }
-// The groups a thread can go in from the composer: yours, and the ones you're in, not archived, the latest busy
-// first. Not someone else's you only see because it's public.
-export const postGroups = (): GroupRow[] => (data()?.groups || []).filter((g) => !g.archived && groupIn(g)).sort((a, b) => b.updated.localeCompare(a.updated));
+// The groups a thread can go in from the composer: yours, and the ones you're an Editor in, not archived, the latest
+// busy first.
+export const postGroups = (): GroupRow[] => (data()?.groups || []).filter((g) => !g.archived && canEdit(g)).sort((a, b) => b.updated.localeCompare(a.updated));
 // What the composer's "where it goes" says: "" your feed, a page's id, or a group's as "group:<id>".
 export const pickedGroup = (pick: string | null | undefined): GroupRow | null => (String(pick || "").startsWith("group:") ? (data()?.groups || []).find((g) => g.id === pick.slice(6)) || null : null);
 

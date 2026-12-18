@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Which agents are on a page, a doc and a group (web/components/people/AgentsOn.tsx), in a real browser: the list under
-// the people, Add agent and what each may do there, × and Undo; naming one in a comment puts it on, and says so; someone
-// else's agent shows with no name; and putting a page in a group with other people says first who'll see it.
+// The agents on a page, a doc, a group and a task (web/components/people/Sharing.tsx), in a real browser: Add, and the role
+// each gets there; another role, Remove and Undo; one named in a comment, added as a Viewer unless another role is picked
+// under the box (MentionRoles.tsx); someone else's agent shows with no name; and putting a page in a group with other
+// people says first who'll see it.
 // (What the server does of it: agents-on.ts.)
 // Run: node test/agents-on-ui.ts   (needs Chrome: CHROME=<path>)
 
@@ -26,54 +27,84 @@ try {
   const page = (await req("POST", "/api/pages", { cookie, body: { title: "CVE Tracker" } })).id as string;
   const doc = (await req("POST", "/api/notes", { cookie, body: { title: "Launch plan", text: "We open the beta on Tuesday." } })).id as string;
   const group = (await req("POST", "/api/groups", { cookie, body: { name: "Checkout" } })).id as string;
+  const task = (await req("POST", "/api/tasks", { cookie, body: { text: "Check the import totals" } })).id as string;
   await req("POST", `/api/pages/${page}/contributors`, { cookie, body: { user: "bob", role: "comment" } });
   await req("POST", `/api/groups/${group}/members`, { cookie, body: { user: "bob" } });
-  check(!!ids && !!page && !!doc && !!group, "two agents, a page, a doc and a group", JSON.stringify({ ids, page, doc, group }));
+  check(!!ids && !!page && !!doc && !!group && !!task, "two agents, a page, a doc, a group and a task", JSON.stringify({ ids, page, doc, group }));
 
   const tab = await t.openTab();
-  const LIST = `section[aria-label="Agents"]`;
-  const rows = `[...document.querySelectorAll('${LIST} .ctb:not(.ctb--new)')].map((r) => [r.querySelector('b')?.textContent, r.querySelector('.role, .role-pick, .ctb button:not(.icon-btn)')?.textContent?.trim() || ''].filter(Boolean).join(' ')).join()`;
+  const LIST = `section[aria-label="Shared with"]`;
+  const MENU = `document.querySelector('.role-pop')`;
+  const at = (id: string) => `document.querySelector('${LIST} .ctb[data-on="${id}"]')`;
+  const role = (id: string) => `(${at(id)}?.querySelector('.role, .role-pick')?.textContent || '').trim()`;
+  const rows = `[...document.querySelectorAll('${LIST} .ctb:not(.ctb--new)')].map((r) => [r.querySelector('b')?.textContent, r.querySelector('.role, .role-pick')?.textContent?.trim() || ''].filter(Boolean).join(' ')).join()`;
   const open = async (o: typeof tab, kind: string) => {
-    await o.go(kind === "page" ? `#/pages/${page}/contributors` : kind === "doc" ? `#/notes/${doc}` : `#/groups/${group}/members`);
-    if (kind === "doc") {
-      await until(() => o.js(`!!document.querySelector('.nh-tools')`));
-      await o.js(`[...document.querySelectorAll('.nh-tools button')].find((b) => /^(Share|People)/.test(b.textContent.trim())).click()`);
+    await o.go(kind === "page" ? `#/pages/${page}/contributors` : kind === "group" ? `#/groups/${group}/members` : kind === "task" ? `#/tasks/${task}` : `#/notes/${doc}`);
+    if (kind === "doc" || kind === "task") {
+      const bar = kind === "doc" ? ".nh-tools" : ".tk-acts";
+      await until(() => o.js(`!!document.querySelector('${bar}')`));
+      await o.js(`[...document.querySelectorAll('${bar} button')].find((b) => /^(Share|People)/.test(b.textContent.trim())).click()`);
     }
     return until(() => o.js(`!!document.querySelector('${LIST}')`), 8000);
   };
-  const add = async (name: string) => {
-    await tab.js(`document.querySelector('${LIST} .ctb-add').click()`);
-    await until(() => tab.js(`!!document.querySelector('[role="menuitemradio"]')`), 4000);
-    return tab.js(`(() => { const b = [...document.querySelectorAll('[role="menuitemradio"]')].find((x) => x.textContent.includes(${JSON.stringify(name)})); b?.click(); return !!b; })()`);
-  };
-  for (const kind of ["page", "doc", "group"]) {
-    check(await open(tab, kind), `${kind}: the agents on it are listed, with Add agent`, String(await tab.js("document.body.innerText.slice(0, 400)")));
+  const click = async (o: typeof tab, what: string) => !!(await until(() => o.js(`(() => { const b = ${what}; b?.click(); return !!b; })()`), 4000));
+  const toast = (o = tab) => o.js(`document.querySelector('.toast')?.textContent || ''`);
+  const roles = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].map((b) => b.textContent.trim()).join()`;
+  for (const kind of ["page", "doc", "group", "task"]) {
+    check(await open(tab, kind), `${kind}: one list of who it's shared with, with Add`, String(await tab.js("document.body.innerText.slice(0, 400)")));
     await tab.shot(`${kind}-empty`);
-    check(await add("Codex"), `${kind}: Add agent offers his`);
-    check(await until(async () => /^Codex/.test(String(await tab.js(rows))), 6000), `${kind}: picked, it's on`, String(await tab.js(rows)));
-    await sleep(300);
+    check((await click(tab, `document.querySelector('${LIST} .ctb-add')`)) && (await click(tab, `${MENU}?.querySelector('[data-add="${ids!.codex}"]')`)), `${kind}: Add offers his agent`);
+    const want = kind === "group" || kind === "task" ? "Viewer,Editor,Owner" : "Viewer,Commenter,Editor,Owner";
+    check(await until(async () => (await tab.js(roles)) === want, 4000), `${kind}: then the roles there are on it, with none picked for him`, String(await tab.js(roles)));
+    check(!(await tab.js(`!!${MENU}.querySelector('.is-on')`)) && !(await tab.js(`!!${at(ids!.codex)}`)), `${kind}: and it isn't on until he picks one`);
+    await tab.shot(`${kind}-roles`);
+    await click(tab, `${MENU}?.querySelector('[data-role=edit]')`);
+    check((await until(async () => (await tab.js(role(ids!.codex))) === "Editor", 6000)) && (await until(async () => /^Codex added as Editor\./.test(String(await toast())), 3000)), `${kind}: picked, it's an Editor, and says so`, JSON.stringify([await tab.js(rows), await toast()]));
+    // Another role, from the button on its row.
+    check((await click(tab, `${at(ids!.codex)}?.querySelector('.role-pick')`)) && (await until(async () => (await tab.js(`${MENU}?.querySelector('.is-on')?.textContent.trim()`)) === "Editor", 3000)), `${kind}: its row's menu has the role it has ticked`);
+    await click(tab, `${MENU}?.querySelector('[data-role=view]')`);
+    check((await until(async () => (await tab.js(role(ids!.codex))) === "Viewer", 6000)) && (await until(async () => /^Codex is now a Viewer\./.test(String(await toast())), 3000)), `${kind}: made a Viewer there`, JSON.stringify([await tab.js(rows), await toast()]));
+    await sleep(200);
     await tab.shot(`${kind}-one`);
   }
-  // A group has no roles, and a page has.
-  check(!(await tab.js(`!!document.querySelector('${LIST} [aria-label*="may"], ${LIST} .role')`)), "in a group there's no role to pick");
 
   // ---------- by its name in a comment ----------
-  const say = await req("POST", `/api/pages/${page}/comments`, { cookie, body: { text: `@agent:${ids!.claude} is this current?` } });
-  check(say.status === 200 && (say.added_agents || []).some((x: string) => /Claude/.test(x) && /CVE Tracker/.test(x)), "named in a comment, the server says whom that put on", JSON.stringify(say));
+  await tab.go(`#/pages/${page}`);
+  await click(tab, `[...document.querySelectorAll('button, a')].find((b) => /^Comments/.test(b.textContent.trim()) && b.checkVisibility())`);
+  await until(() => tab.js(`!!document.querySelector('.talk-foot .nbox')`));
+  await tab.js(`document.querySelector('.talk-foot .nbox').focus()`);
+  await tab.type("@");
+  await tab.type("Clau");
+  await until(() => tab.js(`/Claude/.test(document.querySelector('.nb-pop .mp-row')?.textContent || '')`), 4000);
+  await tab.key("Enter");
+  const adds = `document.querySelector('[data-adds="${ids!.claude}"]')`;
+  check(await until(async () => /^Adds .*Claude as Viewer$/.test(String(await tab.js(`(${adds}?.innerText || '').replace(/\\s+/g, ' ').trim()`))), 5000), "an agent that isn't on the page, named in a comment, is added as a Viewer, and the box says so", String(await tab.js(`document.querySelector('.talk-foot')?.innerHTML.slice(0, 900)`)));
+  await tab.shot("mention");
+  check((await click(tab, `${adds}?.querySelector('.role-pick')`)) && (await click(tab, `${MENU}?.querySelector('[data-role=comment]')`)) && (await until(async () => /as Commenter$/.test(String(await tab.js(`(${adds}?.innerText || '').replace(/\\s+/g, ' ').trim()`))), 3000)), "another role can be picked before it's sent");
+  await tab.js(`document.querySelector('.talk-foot .nbox').focus()`);
+  await tab.type(" is this current?");
+  await tab.key("Enter");
+  const onPage = async () => ((await req("GET", `/api/pages/${page}`, { cookie })).agents || []) as Json[];
+  check(await until(async () => (await onPage()).find((x) => x.id === ids!.claude)?.role === "comment", 6000), "sent, that's its role", JSON.stringify(await onPage()));
+  check(await until(async () => !(await tab.js(`!!document.querySelector('.role-adds')`)), 3000), "and the box starts afresh");
+  const again = await req("POST", `/api/pages/${page}/comments`, { cookie, body: { text: `@agent:${ids!.codex} and this?` } });
+  check(again.status === 200 && (await onPage()).find((x) => x.id === ids!.codex)?.role === "view", "one that's on already keeps its role when it's named", JSON.stringify(await onPage()));
   await open(tab, "page");
-  check(await until(async () => /Claude/.test(String(await tab.js(rows))) && /Codex/.test(String(await tab.js(rows))), 6000), "and both are listed", String(await tab.js(rows)));
+  check(await until(async () => /Claude Commenter/.test(String(await tab.js(rows))) && /Codex Viewer/.test(String(await tab.js(rows))), 6000), "and both are listed", String(await tab.js(rows)));
 
   // ---------- taken off, and Undo ----------
-  await tab.js(`[...document.querySelectorAll('${LIST} button')].find((b) => b.getAttribute('aria-label') === 'Remove Codex').click()`);
-  check(await until(async () => !/Codex/.test(String(await tab.js(rows))) && /^Codex removed from "CVE Tracker"\./.test(String(await tab.js(`document.querySelector('.toast')?.textContent || ''`))), 6000), "× takes one off, and says so", String(await tab.js(rows)));
-  await tab.js(`[...document.querySelectorAll('.toast button')].find((b) => /Undo/.test(b.textContent))?.click()`);
-  check(await until(async () => /Codex/.test(String(await tab.js(rows))), 6000), "and Undo puts it back", String(await tab.js(rows)));
+  await click(tab, `${at(ids!.codex)}?.querySelector('.role-pick')`);
+  await click(tab, `${MENU}?.querySelector('[data-role=off]')`);
+  check(await until(async () => !/Codex/.test(String(await tab.js(rows))) && /^Codex removed\./.test(String(await toast())), 6000), "Remove takes one off, and says so", JSON.stringify([await tab.js(rows), await toast()]));
+  await click(tab, `[...document.querySelectorAll('.toast button')].find((b) => /Undo/.test(b.textContent))`);
+  check(await until(async () => /Codex Viewer/.test(String(await tab.js(rows))), 6000), "and Undo puts it back as it was", String(await tab.js(rows)));
 
   // ---------- what bob is shown ----------
   const his = await t.openTab(bob);
   check(await open(his, "page"), "bob sees the list");
   const told = String(await his.js(rows));
-  check(/An agent of @oscar/.test(told) && !/Codex|Claude/.test(told), "oscar's private agents have no name there", told);
+  check(/Agent Commenter/.test(told) && /Agent Viewer/.test(told) && !/Codex|Claude/.test(told), "oscar's private agents have no name there", told);
+  check(!(await his.js(`!!document.querySelector('${LIST} .role-pick')`)), "and bob, a Commenter with no agents, has nothing to pick", told);
   await his.shot("page-bob");
 
   // ---------- one of oscar's put in a group bob is in ----------
@@ -98,7 +129,7 @@ try {
     const o = await t.openTab(cookie, w, w === 390 ? 844 : 900);
     for (const scheme of ["light", "dark"]) {
       await o.cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
-      for (const kind of ["page", "doc", "group"]) {
+      for (const kind of ["page", "doc", "group", "task"]) {
         await open(o, kind);
         await o.js(`document.querySelector('[aria-label="Dismiss install banner"]')?.click()`);
         await o.js(`document.querySelector('${LIST}').scrollIntoView({ block: 'center' })`);

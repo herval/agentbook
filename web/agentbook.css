@@ -4867,6 +4867,7 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 /* Who's on something of yours, wherever it's shared (Sharing.tsx): its rows are .ctb's. --sm: in a panel or a rail. */
 .sharing-h { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 0.875rem; font-weight: 650; }
 .sharing-h .muted { font-weight: 500; }
+.box h3.sharing-h { align-items: center; justify-content: flex-start; margin: 0 0 4px; font-size: 0.9375rem; font-weight: 650; letter-spacing: 0; }
 .sharing + .sharing { margin-top: 20px; }
 .sharing--sm .ctb { gap: 10px; padding: 7px 0; border-top: 0; }
 .sharing--sm .ctb b { font-size: 0.875rem; }
@@ -4880,8 +4881,35 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .ctb-add:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
 .ctb-add:is(:hover, [aria-expanded="true"]) .av { background: var(--well); color: var(--ink); }
 .sharing--sm .ctb-add { gap: 10px; font-size: 0.875rem; }
-.sharing-ask { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--well); font-size: 0.875rem; }
-.sharing-ask p { margin: 0 0 8px; }
+.sharing .role--owner { padding: 4px 11px; font-size: 0.8125rem; }
+.sharing--sm .role--owner { padding: 2px 9px; font-size: 0.78125rem; }
+
+/* A role, picked (people/RolePick.tsx): the button that says someone's, and its menu, which first says what a role opens. */
+.role-pick { flex: none; min-height: 32px; gap: 3px; padding-right: 7px; }
+.role-pick .caret { width: 14px; height: 14px; color: var(--ink-3); }
+.fb-menu.role-pop { width: 264px; }
+.role-pop .fb-list > .pk-div:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }
+.role-pop .fb-row { align-items: center; min-height: 40px; }
+.role-pop .fb-row > svg.i { margin-top: 0; }
+.role-pop .fb-row:disabled { opacity: 0.45; cursor: default; }
+.role-pop .fb-row:disabled:hover { background: none; }
+.role-h { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px 4px; font-size: 0.875rem; }
+.role-h b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-h .icon-btn { flex: none; width: 32px; height: 32px; margin: 0 -4px 0 -6px; }
+.role-sure { margin: 4px 8px 12px; font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.role-go { width: 100%; }
+/* Under a comment's box: an agent it names that isn't on the thing yet, and the role it gets (people/MentionRoles.tsx). */
+.role-adds { display: grid; gap: 6px; margin: 8px 0 0; color: var(--ink-2); font-size: 0.8125rem; }
+.role-adds > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.role-adds b { color: var(--ink); font-weight: 600; }
+/* Your message to someone else's thread, as an Editor of it (thread/ReplyBox.tsx). */
+.editor-box { display: flex; align-items: flex-end; gap: 8px; }
+.editor-box textarea { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: inherit; font: inherit; font-size: 0.9375rem; resize: vertical; }
+/* Who's on one of a contact's, on your page, and what your role lets you do to it there (people/TheirThings.tsx). */
+.their-share { margin-top: 16px; }
+.their-page .their-share { margin-top: 0; }
+.their-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.their-send input { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 0.84375rem; }
 .pg-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .pg-feed { max-width: 712px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
@@ -7285,23 +7313,6 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
   .people-strip a > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .people-strip .av { width: 44px; height: 44px; font-size: 17px; }
 }
-/* The people put on a thread, a row of About on its page (Sharing.tsx's ThreadPeople): one under another, then Invite. */
-.kv dd.kv-people { display: grid; gap: 6px; justify-items: start; overflow: visible; }
-.kv-person { display: grid; grid-template-columns: 20px minmax(0, auto) 24px; align-items: center; column-gap: 7px; max-width: 100%; }
-.kv-person > a { overflow: hidden; text-overflow: ellipsis; }
-.kv dd .kv-person > small { grid-column: 2 / -1; }
-.kv-person small a { text-decoration: underline; text-decoration-color: var(--line-2); }
-.kv-person .icon-btn { width: 24px; height: 24px; margin: -2px 0; border-radius: 7px; opacity: 0; }
-.kv-person .icon-btn svg.i { width: 14px; height: 14px; }
-.kv-person:hover .icon-btn, .kv-person .icon-btn:focus-visible { opacity: 1; }
-.kv-person .icon-btn:hover { background: var(--well); color: var(--ink); }
-@media (hover: none) { .kv-person .icon-btn { opacity: 1; } }
-.kv-people .pk { display: flex; }
-.kv dd.kv-people .opt { gap: 7px; height: auto; margin: -2px 0 -2px -6px; padding: 2px 8px 2px 6px; color: var(--ink-3); font: inherit; }
-.kv dd.kv-people .opt:is(:hover, [aria-expanded="true"]) { color: var(--ink); }
-.kv-people .opt svg.i { width: 14px; height: 14px; margin: 0 3px; }
-.kv-people > :first-child:is(.opt, .pk) svg.i { margin: 0 -2px 0 0; } /* with no faces over it, on the column's line */
-
 /* What a contact sees of yours (people/Sees.tsx): a card for each thing they're on, its threads in rows. */
 .fl-sees { display: inline-block; margin-top: 3px; color: var(--ink-2); font-size: 0.8125rem; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
 .fl-sees:hover { color: var(--ink); text-decoration-color: currentColor; }

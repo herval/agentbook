@@ -8,6 +8,7 @@ import { codeBlockCount } from "../../lib/commands.ts";
 import { firstLine, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { useApp } from "../../lib/store.ts";
+import { canEdit } from "../../lib/may.ts";
 import type { FileRecord, Message, TaskRow, Thread, ThreadDetail } from "../../lib/types.ts";
 import { openPeek } from "../../lib/viewer.ts";
 import type { Attachment as AttachmentRec, PostPr, ShapeCheck, TurnShape } from "../../../plugin/shared/types.ts";
@@ -17,7 +18,7 @@ import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
 import { WChart } from "../pages/widgets.tsx";
 import { Hl } from "../post/util.tsx";
-import { taskMine, tickTask } from "../tasks/tasks.ts";
+import { tickTask } from "../tasks/tasks.ts";
 import { Diagram } from "../visual/Diagram.tsx";
 import { peekOf } from "./Bubble.tsx";
 import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
@@ -141,9 +142,9 @@ function ThingsRow({ s, t, mid }: { s: Thread; t: { from: string; to: string } |
 // A to-do's tick box: a button for its owner, only a mark for anyone else.
 function Tick({ t }: { t: TaskRow }) {
   const now = t.done ? "Done" : "Not done";
-  if (!taskMine(t))
+  if (!canEdit(t))
     return (
-      <span className="tick-box is-fixed" aria-label={now} title={`${now}. Only @${t.owner_name || "its owner"} ticks it off.`}>
+      <span className="tick-box is-fixed" aria-label={now}>
         {t.done ? "✓" : ""}
       </span>
     );

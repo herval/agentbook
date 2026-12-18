@@ -15,6 +15,7 @@ import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { groupUpload } from "./Home.tsx";
 import { fileBase, fileDir, fileUrl, groupBy, groupIn, groupMine, isImage, isMarkdown, loadGroup, useGroupUi } from "./groups.ts";
+import { canEdit } from "../../lib/may.ts";
 import { ByFace, copyIt } from "./parts.tsx";
 
 // The Files view: `arg` is the file or folder open, `v` a version of the file.
@@ -132,8 +133,8 @@ export function GroupFiles({ g, d, arg, v }: { g: GroupRow; d: GroupView | null;
               "Agents in the group read and write them; every change is kept. Only people in it change them here."
             )}
           </p>
-          {files.length ? <ul className="gf-items">{list}</ul> : <p className="muted">{groupIn(g) ? "Nothing in it yet. Add files here, or ask a thread in the group to write one." : "Nothing in it yet."}</p>}
-          {g.archived || !groupIn(g) ? null : (
+          {files.length ? <ul className="gf-items">{list}</ul> : <p className="muted">No files yet.</p>}
+          {g.archived || !canEdit(g) ? null : (
             <div className="gf-drop">
               <Icon name="plus" />
               <button className="btn btn--sm" type="button" onClick={() => groupUpload(g, dir)}>
@@ -293,8 +294,8 @@ function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile
             <Icon name="copy" />
           </button>
         ) : null}
-        {g.archived || !isIn ? null : (
-          <button className="btn btn--sm btn--line" type="button" title="Delete it: its versions are kept" onClick={del}>
+        {g.archived || !canEdit(g) ? null : (
+          <button className="btn btn--sm btn--line" type="button" title="Delete, and keep the versions" onClick={del}>
             Delete
           </button>
         )}
@@ -319,7 +320,7 @@ function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile
                   ) : null}
                 </span>
                 <span className="acts">
-                  {i === 0 || x.deleted || !isIn || g.archived ? null : (
+                  {i === 0 || x.deleted || !canEdit(g) || g.archived ? null : (
                     <button className="btn btn--sm btn--line" type="button" disabled={restoring === x.v} onClick={() => restore(x.v)}>
                       <Icon name="undo" />
                       Restore

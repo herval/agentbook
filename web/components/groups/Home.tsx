@@ -26,6 +26,8 @@ import { wipHref, wipMeta, wipOrder, wipPutIn, wipWhy } from "../worktrees/wips.
 import type { Wip } from "../worktrees/wips.ts";
 import { FindBox } from "./Find.tsx";
 import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople, groupPrOpen, groupThingNew, groupThingPut, groupThings, groupThreads, groupWips, isImage, loadGroup, thingsToAdd, useGroupUi, wipsToAdd } from "./groups.ts";
+import { canEdit, isOwner } from "../../lib/may.ts";
+import { MentionRoles, forgetRoles, namedIn, rolesPicked } from "../people/MentionRoles.tsx";
 import type { GroupPr } from "./groups.ts";
 import { ByFace, WipDot } from "./parts.tsx";
 import { ThreadsElsewhere } from "../people/AskedElsewhere.tsx";
@@ -53,7 +55,7 @@ export function groupUpload(g: GroupRow, dir = "") {
 // on top, then the rest newest first, and the box to start one in it. Someone else sees the ones in it that they may
 // see.
 export function GroupTimeline({ g }: { g: GroupRow }) {
-  const canAdd = groupIn(g) && !g.archived;
+  const canAdd = canEdit(g) && !g.archived;
   useApp((s) => s.rows);
   const [polling, setPolling] = useState(false);
   const voters = groupThreads(g).some((s) => !s.archived && !s.talk);
@@ -91,7 +93,7 @@ const addable = (g: GroupRow) =>
 // Anyone in it adds their own.
 function GroupAddThread({ g }: { g: GroupRow }) {
   useApp((s) => s.rows);
-  if (!groupIn(g) || g.archived) return null;
+  if (!canEdit(g) || g.archived) return null;
   const rows = addable(g);
   if (!rows.length) return null;
   const note = (s: Thread) => (s.group && groupById(s.group) ? `in ${groupById(s.group).name}` : ago(s.updated || s.started));
@@ -133,7 +135,7 @@ function AboutCard({ g }: { g: GroupRow }) {
   return (
     <section className="card rail-card gr-about">
       <h3 className="rail-h">
-        About{isIn ? <a href={groupHref(g, "brief")}>Edit</a> : null}
+        About{canEdit(g) ? <a href={groupHref(g, "brief")}>Edit</a> : null}
       </h3>
       {g.brief?.trim() ? <Markdown text={g.brief} className="md brief" /> : <p className="muted rail-empty">{isIn ? "No brief yet. Every thread in the group is told it: the goal, the ground rules, where things go." : "No brief."}</p>}
       {isIn ? (
@@ -187,7 +189,7 @@ function WhoCard({ g }: { g: GroupRow }) {
   return (
     <section className="card rail-card">
       <h3 className="rail-h">
-        Members<a href={groupHref(g, "members")}>{groupIn(g) ? "Change" : "All"}</a>
+        Members<a href={groupHref(g, "members")}>{isOwner(g) ? "Change" : "All"}</a>
       </h3>
       {mine ? (
         <div className="mem">
@@ -295,13 +297,14 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
       const one = async (s: Thread) => ((await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: t, files: [], broadcast: g.id })).ok ? s.id : null);
       const first = reach.length ? await one(reach[0]) : null;
       const told = [first, ...(await Promise.all(reach.slice(1).map(one)))].filter(Boolean);
-      const res = await post<{ reaches?: string[]; starts?: string[] }>(`/api/groups/${encodeURIComponent(g.id)}/notes`, { text: t, told });
+      const res = await post<{ reaches?: string[]; starts?: string[] }>(`/api/groups/${encodeURIComponent(g.id)}/notes`, { text: t, told, ...rolesPicked(`group:${g.id}`) });
       if (!res.ok && !told.length) return;
       // An agent of yours named in what you said, with no thread in the group yet, answers in a new one. One at a time, as
       // each may ask for your passkey.
       const began: string[] = [];
       for (const agent of res.data?.starts || []) if ((await post("/api/launch", { prompt: t, agent, group: g.id })).ok) began.push(agentOf(agent).name);
       setText("");
+      forgetRoles(`group:${g.id}`);
       const missed = reach.length - told.length;
       const later = res.data?.reaches?.length ? ` ${res.data.reaches.join(", ")} will get your message with their next one.` : "";
       toast(`${told.length ? `Sent to ${plural(told.length, "thread")}.` : "Sent."}${missed ? ` Couldn't send to ${plural(missed, "thread")}.` : ""}${began.length ? ` Started ${listWords(began)}.` : ""}${later}`);
@@ -318,7 +321,7 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
   return (
     <section className="card rail-card gnotes">
       <h3 className="rail-h">Broadcast</h3>
-      {g.archived ? null : (
+      {g.archived || !canEdit(g) ? null : (
         <form
           className="gnote-form"
           onSubmit={(e) => {
@@ -342,10 +345,13 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
               </div>
             </div>
           ) : (
-            <p className="compose-reach">
-              {reach.length ? `To ${names(reach)}.` : "No threads yet."}
-              {others.length ? ` To ${names(others)} with their next message.` : ""}
-            </p>
+            <>
+              <MentionRoles box={`group:${g.id}`} named={namedIn(text)} on={{ kind: "group", agents: d?.agents, most: groupMine(g) ? "own" : d?.agents_most }} />
+              <p className="compose-reach">
+                {reach.length ? `To ${names(reach)}.` : "No threads yet."}
+                {others.length ? ` To ${names(others)} with their next message.` : ""}
+              </p>
+            </>
           )}
         </form>
       )}

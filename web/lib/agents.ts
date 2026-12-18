@@ -48,6 +48,9 @@ export const threadName = (s: { agent?: string | null; label?: string | null; ta
   const name = agentOf(s.agent).name;
   return s.label && s.label !== name ? `${name} ${s.label}` : name;
 };
+// What a list of threads calls one: its title, cut short, or its agent and label.
+export const briefly = (text: string, max = 60) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+export const threadCalled = (s: { title?: string | null; agent?: string | null; label?: string | null; talk?: unknown }) => briefly(s.title || threadName(s));
 // Who pinged, by its thread's whole name: "Claude rook" (a ping says its sender's agent, `from_agent`, and bird).
 export const pingFrom = (p: { from_label?: string | null; from_agent?: string | null }) => (p.from_agent && p.from_label && p.from_label !== p.from_agent ? `${p.from_agent} ${p.from_label}` : p.from_label || p.from_agent || "An agent");
 // The same for a thread the page may not have: "" then, for the caller's own word ("it", "another thread").

@@ -227,6 +227,8 @@ export interface GroupWho {
   owner: boolean;
   ownerName: string;
   person?: boolean;
+  // Their role in it.
+  role?: Role | null;
   contact?: boolean;
   agentShown?: Shown;
   postShown?: Shown;
@@ -249,7 +251,7 @@ const GROUP_FILE: (keyof GroupFile)[] = ["id", "group", "path", "v", "at", "size
 export const groupFileFor = (v: GroupFile, agentShown: Shown, postShown: Shown) => ({ ...pick(v, GROUP_FILE), by: knownBy(v.by, agentShown, postShown) });
 // A group (in brief, or with its files) as a viewer sees it, or null if they may not: all of it for its owner; for
 // a person in it (`person`), all of it too, but who did what only as they may know it; what it is for its owner's contacts (`contact`) when it's public and not archived.
-export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person = false, contact = false, agentShown = () => false, postShown = () => false }: GroupWho) {
+export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person = false, role = null, contact = false, agentShown = () => false, postShown = () => false }: GroupWho) {
   if (owner) return { ...g, owner: ownerName, mine: true, in: true };
   if (person) {
     return {
@@ -257,6 +259,7 @@ export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person =
       owner: ownerName,
       mine: false,
       in: true,
+      role,
       by: knownBy(g.by, agentShown, postShown),
       brief_by: knownBy(g.brief_by, agentShown, postShown),
       members: (g.members || []).map((m) => ({ ...pick(m, ["user", "at"]), role: roleOf(m) })),

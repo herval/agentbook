@@ -17,7 +17,7 @@ import { agentsOn } from "../../plugin/shared/agents-on.ts";
 import type { AgentOn } from "../../plugin/shared/agents-on.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
 import { pageRole } from "../../plugin/shared/pages.ts";
-import { aRole, atLeast, roleFrom, roleOf, ROLE_WORDS, stronger } from "../../plugin/shared/roles.ts";
+import { aRole, atLeast, roleFrom, roleOf, roleOn, ROLE_WORDS, stronger } from "../../plugin/shared/roles.ts";
 import type { May, Role } from "../../plugin/shared/roles.ts";
 import type { Group, Note, Page, Task } from "../../plugin/shared/types.ts";
 import { storedLevel } from "../../plugin/shared/visibility.ts";
@@ -139,12 +139,19 @@ export function taskMay(u: Who, t: Task | null | undefined): May | null {
   return capped(u, may, (agent) => agentTaskRole(agent, t));
 }
 // What an agent was given on one: itself; else it changes the ones it works on (given to it, made by it, with a thread of
-// its own on them), unless it was taken off; and does in a group's tasks what it does in the group.
+// its own on them), unless it was taken off; and does in a group's tasks, and a page's, what it does in the group or on
+// the page.
 export function agentTaskRole(agent: string | null, t: Task | null | undefined): Role | null {
   if (!t) return null;
   const own = agentOn(t, agent) ?? (agentWorksOn(t, agent) && !offTask(t, agent) ? "edit" : null);
-  const group = t.group ? agentOn(state.groups[t.group], agent) : null;
-  return own ?? most(group, storedLevel(t.visibility) === "public" ? "view" : null);
+  if (own) return own;
+  let out: Role | null = storedLevel(t.visibility) === "public" ? "view" : null;
+  if (offTask(t, agent)) return out;
+  for (const x of [t.group ? state.groups[t.group] : null, ...(t.pages || []).map((e) => state.pages[e.page])]) {
+    const role = agentOn(x, agent);
+    if (role) out = most(out, roleOn("task", role));
+  }
+  return out;
 }
 
 /* ---------- saying no ---------- */
@@ -177,5 +184,5 @@ export function agentMayNot(o: User, name: string, may: (u: User) => May | null,
   if (heldAgent(o) === undefined || !atLeast(may(personOf(o)), need)) return null;
   const who = o.display_name || o.username;
   const yours = may(o);
-  return { error: `You're ${aRole(yours ? roleFrom(yours) : "view")} on "${name}", so you can't ${need === "edit" ? "change" : "comment on"} it: ${who} can make you ${aRole(need === "edit" ? "edit" : "comment")} under Share there.${yours === "comment" ? " ab_note_comment says what you'd change." : ""}`, status: 403 };
+  return { error: `You're ${aRole(yours ? roleFrom(yours) : "view")} on "${name}", so you can't ${need === "edit" ? "change" : "comment on"} it: ${who} can make you ${aRole(need === "edit" ? "edit" : "comment")} under Share there.${yours === "comment" ? " Until then, say what you'd change with ab_note_comment, or ab_note_suggest on a doc." : ""}`, status: 403 };
 }

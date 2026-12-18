@@ -9,12 +9,12 @@ import { groupHref, pageHref, personHref, taskHref, threadHref } from "../../lib
 import { toast } from "../../lib/toast.ts";
 import { addedKey, dismiss } from "./bell.ts";
 import type { BellLine } from "./bell.ts";
-import { ROLE_VERB } from "../../../plugin/shared/roles.ts";
+import { ROLE_WORDS } from "../../../plugin/shared/roles.ts";
 
 const enc = encodeURIComponent;
 // What they did, in words, by the line's kind (an ask into something of theirs says which kind of thing).
-const DID: Record<string, string> = { "contact-ask": "invited you to be their contact", mention: "named you in a thread", comment: "wrote on your thread", task: "put you on their task", group: "put you in their group", thread: "put you on their thread" };
-const SPACE_WORDS: Record<string, string> = { group: "group", task: "task", page: "page", note: "doc" };
+const DID: Record<string, string> = { "contact-ask": "invited you to be their contact", mention: "named you in a thread", comment: "wrote on your thread" };
+const SPACE_WORDS: Record<string, string> = { group: "group", task: "task", page: "page", note: "doc", thread: "thread" };
 
 // Whether it waits for a yes or a no: an ask to be your contact, or into something of theirs.
 export const isAsk = (x: BellLine) => x.kind === "contact-ask" || (x.kind === "space" && !!x.space);
@@ -22,9 +22,9 @@ export const isAsk = (x: BellLine) => x.kind === "contact-ask" || (x.kind === "s
 // Who did what, under its title: "@alice invited you to their group".
 export function inviteWhat(x: BellLine): string {
   const by = x.by ? `@${x.by}` : "Someone";
-  const what = (x.space || "").split(":")[0];
-  if (x.kind === "space") return `${by} invited you to ${what === "page" || what === "note" ? `${ROLE_VERB[x.role || "edit"]} ` : ""}their ${SPACE_WORDS[what] || "space"}`;
-  if (x.kind === "page") return `${by} put you on their page: you can ${ROLE_VERB[x.role || "edit"]} it`;
+  const as = x.role ? ` as ${ROLE_WORDS[x.role]}` : "";
+  if (x.kind === "space") return `${by} invited you to their ${SPACE_WORDS[(x.space || "").split(":")[0]] || "space"}${as}`;
+  if (SPACE_WORDS[x.kind]) return `${by} added you to their ${SPACE_WORDS[x.kind]}${as}`;
   return `${by} ${DID[x.kind] || "asks you"}`;
 }
 // What it says under that, if anything: the note an ask to be your contact came with, or the comment.

@@ -12,6 +12,7 @@ import type { Scope, TaskRow } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { linked } from "../thread/Plain.tsx";
+import { canEdit, isOwner } from "../../lib/may.ts";
 import { TaskCorner } from "../Visibility.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { groupReaders } from "../groups/groups.ts";
@@ -21,19 +22,17 @@ import { ShipStrip, ships } from "./Ship.tsx";
 import { shipOfTask } from "../worktrees/ship.ts";
 import { atNames, cancelEdit, connectorName, deleteTask, editTask, groupById, me, moveEditing, moveTask, openNote, openTasks, saveTaskEdit, sendTask, sentOn, setUi, taskAgents, taskGoing, taskGroups, taskMine, taskPagesOf, taskPeople, tickTask, useTasksUi } from "./tasks.ts";
 
-// A task's tick box: a button for its owner, only a mark for anyone else. `title`: whether the button says what it does
-// on hover too. Someone else's says, on a tap too (a phone has no hover), that its owner ticks it off.
+// A task's tick box: a button for its Editors, only a mark for a Viewer. `title`: whether the button says what it does on
+// hover too.
 // `doneSays`: what to say once you tick it off (the feed's card, which goes under Archived).
 export function TaskTick({ t, title = false, doneSays }: { t: TaskRow; title?: boolean; doneSays?: string }) {
   const now = t.done ? "Done" : "Not done";
-  if (!taskMine(t)) {
-    const says = `${now}. Only @${t.owner_name || "its owner"} ticks it off.`;
+  if (!canEdit(t))
     return (
-      <span className="tick-box is-fixed" aria-label={now} title={says} onClick={() => toast(says)}>
+      <span className="tick-box is-fixed" aria-label={now}>
         {t.done ? "✓" : ""}
       </span>
     );
-  }
   const act = t.done ? "Not done" : "Done";
   return (
     <button
@@ -210,7 +209,7 @@ export function TaskBody({ t, cut }: { t: TaskRow; cut: number }) {
     }
   }
   return (
-    <span className="task-note" onClick={taskMine(t) ? (e) => !(e.target as HTMLElement).closest("a, button") && editTask(t, "note") : undefined}>
+    <span className="task-note" onClick={canEdit(t) ? (e) => !(e.target as HTMLElement).closest("a, button") && editTask(t, "note") : undefined}>
       {linked(head)}
       {head.length < all.length ? (
         <button className="task-more" type="button" title="Show all of it" aria-label="Show all of it" onClick={() => openNote(t.id)}>
@@ -377,13 +376,13 @@ export function TaskEditForm({ t }: { t: TaskRow }) {
 }
 // The pencil: editing it (not a done one, nor one that isn't yours).
 export const EditBtn = ({ t }: { t: TaskRow }) =>
-  t.done || !taskMine(t) ? null : (
+  t.done || !canEdit(t) ? null : (
     <button className="icon-btn" type="button" title="Edit" aria-label="Edit" onClick={() => editTask(t)}>
       <Icon name="pencil" />
     </button>
   );
 const SendBtn = ({ t }: { t: TaskRow }) =>
-  t.done ? null : (
+  t.done || !canEdit(t) ? null : (
     <button className="icon-btn" type="button" title="Assign agent" aria-label="Assign agent" onClick={() => sendTask(t)}>
       <Icon name="send" />
     </button>
@@ -392,7 +391,7 @@ const TaskActs = ({ t }: { t: TaskRow }) => (
   <span className="task-acts">
     <EditBtn t={t} />
     <SendBtn t={t} />
-    {taskMine(t) ? (
+    {isOwner(t) ? (
       <button className="icon-btn" type="button" title="Delete" aria-label="Delete" onClick={() => void deleteTask(t)}>
         <Icon name="x" />
       </button>
@@ -796,7 +795,7 @@ export function TaskLine({ t, scope, list = true }: { t: TaskRow; scope?: Scope;
         </>
       )}
       {open ? (
-        <span className="task-note" onClick={taskMine(t) ? (e) => !(e.target as HTMLElement).closest("a, button") && editTask(t, "note") : undefined}>
+        <span className="task-note" onClick={canEdit(t) ? (e) => !(e.target as HTMLElement).closest("a, button") && editTask(t, "note") : undefined}>
           {linked(t.note.trim())}
         </span>
       ) : null}

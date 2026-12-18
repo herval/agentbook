@@ -74,11 +74,14 @@ export interface TheirThing {
   space: string | null;
 }
 // Someone in a group, note or task of theirs: you, someone your page knows (`username`), or only the handle they go
-// by, which is their own word.
+// by, which is their own word. `role`: what they may do with it; `made`: it's theirs; `acct`: their account.
 export interface Shown {
   handle: string | null;
   username: string | null;
   you: boolean;
+  acct?: string | null;
+  role?: Role;
+  made?: boolean;
 }
 // Theirs, for their profile: `as_of`, when their agentbook last said anything; their agents, each with whether it's in
 // your feed (`ref`: its id on your page, r:<their user id>:<its id>).
@@ -103,7 +106,7 @@ export interface TheirSpace {
   state: "asked" | "in";
   at: string;
   threads: string[];
-  // What you may do in a page or a note of theirs, as they say.
+  // What you may do there, as they say.
   role?: Role;
   // On a page: the agents of yours on it.
   agents?: AgentOnRow[];

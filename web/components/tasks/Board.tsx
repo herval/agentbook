@@ -8,13 +8,14 @@ import { post } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { go, scopeHref, taskHref, threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
+import { canEdit } from "../../lib/may.ts";
 import type { Scope, TaskRow } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import { TaskCorner } from "../Visibility.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { ShipStrip } from "./Ship.tsx";
 import { TaskEditForm, TaskFaces, TaskMark, TaskState, TaskTick, TaskWhere } from "./TaskRow.tsx";
-import { inScope, me, moveTask, openTasks, sendTask, sentOn, setUi, taskById, taskGoing, taskMine, tasksLens, tickTask, useTasksUi } from "./tasks.ts";
+import { inScope, me, moveTask, openTasks, sendTask, sentOn, setUi, taskById, taskGoing, tasksLens, tickTask, useTasksUi } from "./tasks.ts";
 
 const BOARD_WEEK = 7 * 864e5;
 export const boardLane = (t: TaskRow) => (t.done ? "done" : sentOn(t) ? "with" : "todo");
@@ -22,7 +23,7 @@ export const boardLane = (t: TaskRow) => (t.done ? "done" : sentOn(t) ? "with" :
 const BOARD_MOVES = { todo: ["todo", "with", "done"], with: ["done"], done: ["todo"] };
 // Someone else's task goes to no other column but With an agent: moving it in or out of Done ticks it, which only its
 // owner does.
-const laneOk = (t: TaskRow | undefined, to: string) => !!t && BOARD_MOVES[boardLane(t)].includes(to) && (taskMine(t) || to === boardLane(t) || to === "with");
+const laneOk = (t: TaskRow | undefined, to: string) => !!t && BOARD_MOVES[boardLane(t)].includes(to) && (canEdit(t) || to === boardLane(t));
 // Where a dragged card is over: a column to move to, or a card in its own column and which half.
 const useBoardOver = create<{ lane: string | null; card: string | null; edge: string | null }>(() => ({ lane: null, card: null, edge: null }));
 const clearOver = () => useBoardOver.setState({ lane: null, card: null, edge: null });

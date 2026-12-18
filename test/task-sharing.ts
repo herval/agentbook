@@ -151,8 +151,12 @@ try {
   check((await oscar.post(`/api/tasks/${T}/visibility`, { show_work: false })).status === 400, "and nobody switches the work off: there's no such switch");
   check((await alice.get("/api/sessions/sess-a/steps")).status === 200 && (await alice.get(`/api/files/${file.id}`)).status === 200, "she still sees its steps and files");
 
-  // ---------- what she can change: she adds her own threads ----------
+  // ---------- as a Viewer she changes nothing on it ----------
   const branch = { id: "app-fix-dates", kind: "branch", ref: "fix-dates", title: "fix-dates", repo: "app" };
+  const roleOf = async () => (await taskIn(alice, T)).role;
+  check((await roleOf()) === "edit", "put on it with no role said, she's an Editor");
+  await oscar.post(`/api/tasks/${T}/people`, { user: "alice", role: "view" });
+  check((await roleOf()) === "view" && (await oscar.post(`/api/tasks/${T}/people`, { user: "alice", role: "comment" })).status === 400, "oscar makes her a Viewer; a task has no Commenters");
   const theirs = await Promise.all([alice.post(`/api/tasks/${T}`, { text: "Ship the importer v2" }), alice.post(`/api/tasks/${T}/items`, { item: branch }), alice.post(`/api/tasks/${T}/order`, { order: [] }), alice.post(`/api/tasks/${T}/landing`, { on: true })]);
   check(theirs.every((r) => r.status === 403) && (await taskIn(oscar, T)).text === "Ship the importer", "she doesn't edit it, put a pull request or branch in, set the landing order or land them: 403");
   check((await oscar.post(`/api/tasks/${T}`, { text: "Ship the importer v2" })).status === 200 && (await taskIn(alice, T)).text === "Ship the importer v2", "oscar does, and she sees it");
@@ -163,10 +167,20 @@ try {
   await oscar.post(`/api/tasks/${T}/done`);
   const ticked = await taskIn(alice, T);
   check(ticked?.done && ticked.done_user === "oscar", "oscar does, and she sees he did");
+  const viewersTalk = (await alice.post("/api/talks", { text: "Mine, for the importer", visibility: "private" })).id;
+  check((await alice.post(`/api/tasks/${T}/link`, { post: viewersTalk })).status === 403, "nor puts a thread of hers on it");
   check((await alice.post(`/api/tasks/${T}/done`, { done: false })).status === 403 && (await taskIn(oscar, T)).done, "nor puts it back");
   await oscar.post(`/api/tasks/${T}/done`, { done: false });
   const own = await Promise.all([alice.post(`/api/tasks/${T}/people`, { user: "bob" }), alice.post(`/api/tasks/${T}/visibility`, { visibility: "public" }), alice.post(`/api/tasks/${T}/delete`), alice.post(`/api/tasks/${T}/later`)]);
-  check(own.every((r) => r.status === 403) && !(await taskIn(bob, T)), "but not who's on it, who sees it, Delete or Later");
+  check(own.every((r) => r.status === 403) && !(await taskIn(bob, T)), "nor who's on it, who sees it, Delete or Later");
+
+  // ---------- as an Editor: its words, its tick and her own threads ----------
+  await oscar.post(`/api/tasks/${T}/people`, { user: "alice", role: "edit" });
+  check((await alice.post(`/api/tasks/${T}`, { text: "Ship the importer v2", note: "By Friday" })).status === 200 && (await taskIn(oscar, T)).note === "By Friday", "made an Editor, she edits it");
+  check((await alice.post(`/api/tasks/${T}/done`)).status === 200 && (await taskIn(oscar, T)).done_user === "alice" && (await alice.post(`/api/tasks/${T}/done`, { done: false })).status === 200 && !(await taskIn(oscar, T)).done, "ticks it off, as her, and puts it back");
+  await oscar.post(`/api/tasks/${T}`, { note: "" });
+  const stillOwners = await Promise.all([alice.post(`/api/tasks/${T}/people`, { user: "bob" }), alice.post(`/api/tasks/${T}/visibility`, { visibility: "public" }), alice.post(`/api/tasks/${T}/delete`), alice.post(`/api/tasks/${T}/later`), alice.post(`/api/tasks/${T}/landing`, { on: true }), alice.post(`/api/tasks/${T}`, { agent: "claude" })]);
+  check(stillOwners.every((r) => r.status === 403), "but not who's on it, who sees it, Delete, Later, landing it, or who works on it");
   check((await alice.post(`/api/tasks/${T}/link`, { post: "sess-a", linked: false })).status === 403 && (await taskIn(oscar, T)).posts.some((e) => e.post === "sess-a"), "nor takes his thread off it");
   await oscar.post("/api/sessions/sess-b/visibility", { visibility: "public" });
   check((await sees(alice, "sess-b")) && (await alice.post(`/api/tasks/${T}/link`, { post: "sess-b" })).status === 403 && !(await taskIn(oscar, T)).posts.some((e) => e.post === "sess-b"), "nor adds a thread of his, even one she sees: only her own");
@@ -240,10 +254,17 @@ try {
   await alice.post(`/api/tasks/${X}/people`, { user: "oscar" });
   check(!(await wren.get("/tasks")).open?.some((t) => t.id === X), "his agents aren't on it, so their ab_tasks don't list hers");
   await oscar.post(`/api/tasks/${X}/link`, { post: "sess-a" });
+  await alice.post(`/api/tasks/${X}/people`, { user: "oscar", role: "view" });
   check((await wren.get("/tasks")).open?.find((t) => t.id === X)?.owner === "alice", "one with a thread on it does, as hers");
   const refused = (await wren.post("/tasks/done", { ids: [X] })).results?.[0];
-  check(refused && !refused.ok && /only its owner, @alice/.test(refused.refused || "") && !(await taskIn(alice, X)).done, "his agent ticking it off is refused, saying only @alice does");
-  check((await alice.post(`/api/tasks/${X}/done`)).status === 200 && (await taskIn(oscar, X)).done, "she ticks it off");
+  check(refused && !refused.ok && /Viewer of it: @alice or an Editor/.test(refused.refused || "") && !(await taskIn(alice, X)).done, "his agent ticking it off as a Viewer's is refused, saying who does");
+  await alice.post(`/api/tasks/${X}/people`, { user: "oscar", role: "edit" });
+  check((await wren.post("/tasks/done", { ids: [X] })).results?.[0]?.ok && (await taskIn(alice, X)).done, "once he's an Editor, his agent on it ticks it off");
+  // An Owner of hers does what she does, but hers it stays.
+  await alice.post(`/api/tasks/${X}/people`, { user: "oscar", role: "own" });
+  check((await oscar.post(`/api/tasks/${X}/people`, { user: "bob", role: "view" })).status === 200 && (await taskIn(bob, X))?.role === "view", "made an Owner, he puts bob on it");
+  check((await oscar.post(`/api/tasks/${X}/visibility`, { visibility: "public" })).status === 200 && (await taskIn(alice, X)).visibility === "public" && (await oscar.post(`/api/tasks/${X}/later`)).status === 403, "and says who sees it; Later stays hers");
+  await oscar.post(`/api/tasks/${X}/people`, { user: "bob", remove: true });
   await oscar.post(`/api/tasks/${X}/link`, { post: "sess-a", linked: false });
   const told = (await wren.get("/context")).text || "";
   check(told.includes("Ship the importer v2") && told.includes("shared with @alice") && told.includes("keep secrets out"), "a thread on it is told, when it starts, who sees it");

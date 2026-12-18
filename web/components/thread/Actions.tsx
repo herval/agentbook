@@ -7,6 +7,7 @@ import { ago, dur, firstLine, isTalkId, plural, webUrl } from "../../lib/format.
 import { setDraft } from "../../lib/hooks.ts";
 import { go, taskHref, threadHref } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
+import { canEdit, isOwner } from "../../lib/may.ts";
 import { reloadFeed } from "../../lib/feed.ts";
 import { toast } from "../../lib/toast.ts";
 import type { CleanBranch, Message, TaskRow, Thread } from "../../lib/types.ts";
@@ -96,8 +97,8 @@ async function setFlag(id: string, flag: string, on: boolean, undo = false): Pro
 }
 // Archive it or put it back, as its Archive button does: the Workbench's rail rows and the Board's cards have one too.
 export const archiveThread = (id: string, on: boolean, undo = false) => setFlag(id, "archived", on, undo);
-// Whether it has Archive (its owner's alone; one you stopped following comes back by following it again).
-export const archivable = (s: Thread) => s.mine !== false && !s.off;
+// Whether it has Archive (yours, or one you're an Owner of; one you stopped following comes back by following it again).
+export const archivable = (s: Thread) => isOwner(s) && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and
 // it's archived with what it had. Its session goes on where it is either way.
 async function setOff(s: Thread, off: boolean) {
@@ -196,11 +197,13 @@ export function Actions({ thread: s, watch = true, opts }: { thread: Thread; wat
   ) : null;
   // Steering is its owner's alone; anyone who can see a post can pin it for themselves, and watch it.
   if (s.mine === false) {
-    if (!pin && !look && !opts) return null;
+    const put = archivable(s) ? archive : null;
+    if (!pin && !look && !opts && !put) return null;
     return (
       <div className={row}>
         {pin}
         {look}
+        {put}
         {opts}
       </div>
     );
@@ -373,7 +376,7 @@ function PostTaskRow({ t, s }: { t: TaskRow; s: Thread }) {
       )}
       <TickedNote t={t} />
       <SharedNote t={t} />
-      {(s.mine !== false || taskMine(t)) && (
+      {(isOwner(t) || (canEdit(t) && s.mine !== false)) && (
         <button className="icon-btn" type="button" data-task-unlink={t.id} title="Unlink it from this thread" aria-label="Unlink it from this thread" onClick={() => linkThread(t.id, s.id, false)}>
           <Icon name="x" />
         </button>

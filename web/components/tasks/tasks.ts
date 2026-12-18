@@ -8,6 +8,7 @@ import { listText } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { go, groupHref, NO_SCOPE, SCOPE_KEYS, scopeHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
+import { canEdit } from "../../lib/may.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
 import { sessionById } from "../worktrees/wips.ts";
@@ -164,8 +165,7 @@ export function tickTask(t: TaskRow, done: boolean) {
 export const openNote = (id: string) => setUi({ taskOpen: new Set(ui().taskOpen).add(id) });
 // Editing it in place: its title (or its body, `at` "note"), with what it says as the box's draft.
 export function editTask(t: TaskRow | undefined, at: string | null = null) {
-  // One shared with you is its owner's to change and tick off: you add your threads.
-  if (!t || t.done || !taskMine(t)) return;
+  if (!t || t.done || !canEdit(t)) return;
   setDraft(`task-${t.id}`, t.text);
   setDraft(`task-${t.id}-note`, t.note || "");
   setDraft(`task-${t.id}-ws`, t.workspace || "");

@@ -6,11 +6,13 @@ import { post } from "../../lib/api.ts";
 import { ago, listText, plural } from "../../lib/format.ts";
 import { agentHref, groupHref, machineHref, noteHref, pageHref, personHref, taskHref, theirThingHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
+import type { Role } from "../../../plugin/shared/roles.ts";
 import type { Person, SeenThread, Sees, SeesCounts, Share, Through } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { VisCorner } from "../Visibility.tsx";
-import { RolePick, share, type ShareKind } from "./Sharing.tsx";
+import { RolePick } from "./RolePick.tsx";
+import { rolesFor, share, whoIs, type ShareKind } from "./Sharing.tsx";
 
 // "28 threads, 1 artifact and 1 group".
 export const seesWords = (n: SeesCounts): string => listText((["threads", "artifacts", "groups", "tasks", "agents"] as const).filter((k) => n[k]).map((k) => plural(n[k]!, k.slice(0, -1))));
@@ -92,11 +94,15 @@ function TakeOut({ x, t, reload }: { x: Sees["on"][number]; t: SeenThread; reloa
     </button>
   );
 }
+// Their role on one of yours, and the menu that takes them off it or lets them do less. More is given on the thing itself,
+// which says what of yours that would open (Sharing.tsx).
+const Their = ({ who, role, of, done }: { who: Person; role: Role; of: { kind: ShareKind; id: string }; done: () => unknown }) => (
+  <RolePick who={whoIs(who.username, who)} roles={rolesFor(of.kind, of.id)} most={role} on={role} onGive={(to) => void share(of, who.username, to, { was: role, done })} off={{ run: () => void share(of, who.username, null, { was: role, done }) }} />
+);
 // Something they're on, and what of yours that shows them.
 function OnOf({ who, x, reload }: { who: Person; x: Sees["on"][number]; reload: () => unknown }) {
-  const it = { kind: x.kind as ShareKind, id: x.id, name: x.kind === "page" || x.kind === "note" ? `"${x.name}"` : x.name };
+  const it = { kind: x.kind as ShareKind, id: x.id };
   const role = x.role || "edit";
-  const roles = x.kind === "page" || x.kind === "note" ? x.kind : null;
   return (
     <section className="card box sees-on" data-sees={x.whose ? `${x.whose}/${x.kind}:${x.id}` : `${x.kind}:${x.id}`}>
       <div className="sees-h">
@@ -106,12 +112,7 @@ function OnOf({ who, x, reload }: { who: Person; x: Sees["on"][number]; reload: 
           {x.threads.length ? <small>{[x.whose ? `@${x.whose}'s ${x.kind}` : "", plural(x.threads.length, "thread")].filter(Boolean).join(" · ")}</small> : null}
         </h3>
         {x.archived ? <span className="chip">Archived</span> : null}
-        {roles && x.on ? <RolePick kind={roles} who={who.username} role={role} most={role} onPick={(to) => void share(it, who.username, false, reload, { role: to, was: role })} /> : null}
-        {x.on ? (
-          <button className="btn btn--sm btn--line" type="button" aria-label={`Remove @${who.username} from ${x.name}`} onClick={() => void share(it, who.username, true, reload, roles ? { role } : {})}>
-            Remove
-          </button>
-        ) : null}
+        {x.on ? <Their who={who} role={role} of={it} done={reload} /> : null}
       </div>
       <Rows list={x.threads.map((t) => <ThreadLine key={t.id} t={t} act={x.whose ? <TakeOut x={x} t={t} reload={reload} /> : null} />)}>
         {x.docs?.map((d) => (
@@ -188,11 +189,7 @@ export function SeesTab({ who, sees, offline, reload }: { who: Person; sees: See
               <ThreadLine
                 key={t.id}
                 t={t}
-                act={
-                  <button className="icon-btn" type="button" aria-label={`Remove @${who.username}`} title={`Remove @${who.username}`} onClick={() => void share({ kind: "thread", id: t.id, name: t.title }, who.username, true).then(() => reload())}>
-                    <Icon name="x" />
-                  </button>
-                }
+                act={<Their who={who} role={t.role || "comment"} of={{ kind: "thread", id: t.id }} done={reload} />}
               />
             ))}
           />

@@ -8,6 +8,7 @@ import { post } from "../../lib/api.ts";
 import { ago, agoText, hueVars } from "../../lib/format.ts";
 import { agentHref, taskHref, threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
+import { canEdit } from "../../lib/may.ts";
 import { toast } from "../../lib/toast.ts";
 import type { TaskRow, Thread } from "../../lib/types.ts";
 import { taskChanges, type TaskChange } from "../../../plugin/shared/task-changes.ts";
@@ -294,7 +295,7 @@ export function TaskFeedCard({ task: t }: { task: TaskRow }) {
 }
 
 function TaskActs({ t }: { t: TaskRow }): ReactNode {
-  if (t.done && !taskMine(t)) return null;
+  if (!canEdit(t)) return null;
   return (
     <div className="post-acts">
       {t.done ? null : (
@@ -303,7 +304,7 @@ function TaskActs({ t }: { t: TaskRow }): ReactNode {
           Assign agent
         </button>
       )}
-      {t.done && taskMine(t) ? (
+      {t.done ? (
         <button type="button" onClick={() => void tickTask(t, false)}>
           <Icon name="undo" />
           Reopen
