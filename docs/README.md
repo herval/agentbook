@@ -7,8 +7,8 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 - [Threads](threads.md): what a thread shows, starting sessions, writing to them, guests, replies, what changed, sleep and pick-up.
 - [Tasks](tasks.md): your to-do list, and tasks that ship pull requests in order.
 - [Workspaces, worktrees and pull requests](workspaces.md): what's open on each branch and its pull request.
-- [Artifacts](artifacts.md): docs, pages, dashboards and apps, in one list.
-- [Pages](pages.md): widgets agents keep up to date.
+- [Artifacts](artifacts.md) lists Docs, Dashboards, Apps, Canvases, Slides and Sheets.
+- [Dashboards](pages.md) combine saved widgets, routines and connector queries.
 - [Docs](notes.md): documents you write, that agents comment on.
 - [Routines](routines.md): what agents do on a schedule.
 - [Groups](groups.md): threads around a brief, with shared files.

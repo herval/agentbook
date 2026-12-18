@@ -35,7 +35,8 @@ import type { Device } from "../relay.ts";
 import { pushLive } from "../core/services.ts";
 import { fillAllAgents, foldersByAgent } from "./agents-on.ts";
 import * as marks from "./marks.ts";
-import { createProfile, PROFILE_PATH, type ProfileField } from "../profile.ts";
+import { createProfile, PROFILE_FIELDS, PROFILE_PATH, type ProfileField } from "../profile.ts";
+import { onPresenceKey, presence } from "./presence.ts";
 import { AccountTables } from "../storage/accounts.ts";
 import { hasPicture, pictureBytes, prunePictures, savePicture } from "../avatars.ts";
 import { allAgents } from "./agents.ts";
@@ -451,9 +452,11 @@ const contactsCopy = createContactsCopy({
   peers: () => storage.use(PeerTables).list(),
   fetch: (row, p, init) => mesh.peerFetch(row, p, init),
   isHub,
+  presence,
   changed: pushLive,
   log,
 });
+onPresenceKey.push(() => contactsCopy.soon());
 // ---------- your primary hub (server/primary.ts) ----------
 // The hub that runs your contacts connection, your connectors' syncs and the background reads of your pull requests;
 // while the one you picked is offline, another hub acts as primary.
@@ -572,12 +575,13 @@ const profile = createProfile({
   person: () => ACCOUNT?.person || null,
   profileOf: (uid) => {
     const u = storage.use(AccountTables).userById(uid);
-    return u && !u.deleted ? { display_name: u.display_name, bio: u.bio, avatar: accounts.byId(uid)?.avatar || null, theme: state.prefs?.[uid]?.theme } : null;
+    return u && !u.deleted ? { display_name: u.display_name, bio: u.bio, avatar: accounts.byId(uid)?.avatar || null, theme: state.prefs?.[uid]?.theme, invisible: state.prefs?.[uid]?.invisible } : null;
   },
   setProfile: (uid, p) => {
     if (p.display_name != null || p.bio != null) accounts.updateProfile(uid, { display_name: p.display_name, bio: p.bio });
     if (p.avatar !== undefined) accounts.setAvatar(uid, p.avatar);
     if (p.theme !== undefined) commit({ t: "prefs.set", user: uid, theme: p.theme });
+    if (p.invisible !== undefined) commit({ t: "prefs.set", user: uid, invisible: p.invisible });
   },
   peers: () => storage.use(PeerTables).list(),
   fetch: (row, p, init) => mesh.peerFetch(row, p, init),
@@ -585,18 +589,19 @@ const profile = createProfile({
   pictures: { has: hasPicture, read: pictureBytes, save: savePicture },
   took: (fields) => {
     if (fields.includes("avatar")) prunePictures(allAgents());
-    if (fields.some((f) => f !== "theme")) connection.profileChanged();
+    if (fields.some((f) => f !== "theme" && f !== "invisible")) connection.profileChanged();
+    if (fields.includes("invisible")) presence.hid(ACCOUNT!.person);
     pushLive();
   },
   log,
 });
-// You changed your name, bio, picture or theme on this page (api/people.ts).
+// You changed your name, bio, picture, theme or Invisible on this page (api/people.ts).
 export const profileEdited = (fields: ProfileField[]) => profile.edited(fields);
 // What changed while this page was off, to pages linked since, and to one whose machine is back (with newer code,
 // maybe, that takes it now).
 setTimeout(() => profile.soon(0), 5000).unref();
 meshChanged.on("changed", () => profile.soon());
-meshChanged.on("hello", () => profile.soon());
+meshChanged.on("hello", (name: string) => profile.hello(name));
 // Another page of yours sends this one your profile, as it is there.
 route("POST", PROFILE_PATH, async (req, res) => {
   const D = deviceOf(req, res);
@@ -605,7 +610,7 @@ route("POST", PROFILE_PATH, async (req, res) => {
   if (!row?.machine || !row.site) return fail(res, 403, "Only another page of yours linked to this one sends it your profile.");
   if (!ACCOUNT?.person || ownerOf(D)?.id !== ACCOUNT.person) return fail(res, 403, "That machine isn't this page's person's.");
   const r = profile.take(await readBody(req).catch(() => null), row.name);
-  "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+  "error" in r ? fail(res, r.status, r.error) : ok(res, { ...r, knows: PROFILE_FIELDS });
 });
 
 // ---------- pictures, page to page ----------

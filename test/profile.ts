@@ -7,7 +7,7 @@
 // Run: node test/profile.ts
 
 import { pictureOf } from "../plugin/shared/pictures.ts";
-import { createProfile, PROFILE_PATH, type Profile } from "../server/profile.ts";
+import { createProfile, PROFILE_FIELDS, PROFILE_PATH, type Profile } from "../server/profile.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import type { Avatar } from "../plugin/shared/types.ts";
 
@@ -27,6 +27,8 @@ const pic2 = pictureOf(P2);
 
 type Other = { profile: ReturnType<typeof createProfile> };
 const UID = "u-oscar";
+// Whether the pages answer as ones with today's code do, saying what they take (server/api/mesh.ts).
+const knows = { all: true };
 function makePage(name: string, person: string, me: Profile) {
   const meta = new Map<string, string>();
   const files = new Map<string, Buffer>();
@@ -44,7 +46,7 @@ function makePage(name: string, person: string, me: Profile) {
       calls.push({ to: p, body });
       if (p !== PROFILE_PATH || !other) return new Response("{}", { status: 404 });
       const r = other.profile.take(body, name);
-      return new Response(JSON.stringify(r), { status: "error" in r ? r.status : 200 });
+      return new Response(JSON.stringify("error" in r || !knows.all ? r : { ...r, knows: PROFILE_FIELDS }), { status: "error" in r ? r.status : 200 });
     },
     meta: { get: (k) => meta.get(k) ?? null, set: (k, v) => void meta.set(k, v) },
     pictures: {
@@ -119,6 +121,28 @@ await beta.profile.sendTo(beta.row);
 check(String(alpha.me.theme) === "original", "Original resets both machines");
 beta.profile.take({ person: UID, set: { theme: firstTheme } }, "alpha");
 check(beta.me.theme === "original", "a delayed theme cannot undo the reset");
+
+// Invisible (server/presence.ts) goes to every page too, and to one whose code was older as its machine is next back.
+const sends = () => alpha.calls.length;
+alpha.me.invisible = true;
+knows.all = false;
+alpha.profile.edited(["invisible"]);
+await sleep(50);
+delete beta.me.invisible;
+const asked = sends();
+await alpha.profile.sendTo(alpha.row);
+check(sends() === asked, "a page with older code, which takes the rest, isn't sent the same again and again");
+knows.all = true;
+alpha.profile.hello("beta");
+await alpha.profile.sendTo(alpha.row);
+check(sends() === asked + 1, "but is as its machine is back, with newer code maybe");
+alpha.profile.hello("beta");
+await alpha.profile.sendTo(alpha.row);
+check(sends() === asked + 1, "and not once it has all of it");
+alpha.me.invisible = false;
+alpha.profile.edited(["invisible"]);
+await sleep(50);
+check((beta.me as Profile).invisible === false, "visible again on one is visible on the other");
 
 // ---------- older, or not right ----------
 const old = { person: UID, set: { bio: { v: "Old bio", at: "2020-01-01T00:00:00.000Z" } } };

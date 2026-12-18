@@ -285,7 +285,7 @@ function TaskThreadsCard({ t, threads }: { t: TaskRow; threads: Thread[] }) {
               <ThreadRow thread={s} />
               {/* Only a thread's owner, or the task's, unlinks it; you link your own threads. */}
               {isOwner(t) || (canEdit(t) && s.mine !== false) ? (
-                <button className="icon-btn" type="button" title="Unlink it from this task" aria-label="Unlink it from this task" onClick={() => void linkThread(t.id, s.id, false)}>
+                <button className="icon-btn" type="button" title="Unlink thread" aria-label="Unlink thread" onClick={() => void linkThread(t.id, s.id, false)}>
                   <Icon name="x" />
                 </button>
               ) : null}
@@ -317,18 +317,18 @@ function TaskPagesCard({ t }: { t: TaskRow }) {
   return (
     <section className="card tk-sec tk-pages-card">
       <h2 className="tk-h">
-        Pages
+        Dashboards &amp; apps
         {pages.length ? <span className="n">{pages.length}</span> : null}
         <span className="tk-h-end">
           {own && more.length && !t.done ? (
             <MenuPick
               id={`task-page:${t.id}`}
-              label="Page"
-              title="Link a page to this task"
+              label="Link artifact"
+              title="Link artifact"
               face={
                 <>
                   <Icon name="link" />
-                  <span className="opt-v">Link a page</span>
+                  <span className="opt-v">Link artifact</span>
                 </>
               }
               none
@@ -355,7 +355,7 @@ function TaskPagesCard({ t }: { t: TaskRow }) {
                   <time>{ago(p.updated)}</time>
                 </a>
                 {own ? (
-                  <button className="icon-btn" type="button" title="Unlink it from this task" aria-label="Unlink it from this task" onClick={() => void linkPage(t.id, p.id, false)}>
+                  <button className="icon-btn" type="button" title="Unlink artifact" aria-label="Unlink artifact" onClick={() => void linkPage(t.id, p.id, false)}>
                     <Icon name="x" />
                   </button>
                 ) : null}

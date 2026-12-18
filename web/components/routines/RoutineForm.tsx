@@ -132,9 +132,9 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
       e.preventDefault();
       if (!writer) return;
       const schedule = scheduleOfForm(f);
-      const prompt = `Keep the page "${page.title}" up to date ${formScheduleWords(f)} with a routine (schedule: "${schedule}"). Read it with ab_page_read. Write a routine with ab_routine_write for everything a program can fetch (numbers, series, tables, statuses), calling the same tools you'd use yourself, and test it with test: true until the numbers it returns are right. Then save it once: I OK it on the page before it runs. Say in cant_keep which widgets code can't keep, and why.`;
+      const prompt = `Keep "${page.title}" up to date ${formScheduleWords(f)}. Read the dashboard with ab_page_read. Use ab_routine_write with schedule "${schedule}" to refresh saved widgets by id. Skip widgets with a query because connectors refresh those automatically. Only include saved widgets a program can fetch. Use test: true to verify the values, then save once for approval. List any saved widgets that still need judgment in cant_keep.`;
       setBusy(true);
-      if (await launchForPage(page, writer, prompt, `Asked ${agentName(writer)} to write it. The routine waits for your OK on the page's Routines tab.`)) setRoutineUi({ form: null });
+      if (await launchForPage(page, writer, prompt, `Asked ${agentName(writer)} to write the routine.`)) setRoutineUi({ form: null });
       setBusy(false);
     };
     return (
@@ -211,16 +211,16 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
     pages.length || docs.length || threads.length ? (
       <select
         className="rtf-add"
-        aria-label="Link a page, a doc or a thread"
+        aria-label="Link an artifact or thread"
         value=""
         onChange={(e) => {
           const [kind, ...rest] = e.target.value.split(":");
           if (kind) setForm({ links: [...f.links, { kind: kind as RoutineLink["kind"], id: rest.join(":") }] });
         }}
       >
-        <option value="">+ Link a page, doc or thread</option>
+        <option value="">+ Link an artifact or thread</option>
         {pages.length ? (
-          <optgroup label="Pages">
+          <optgroup label="Dashboards & apps">
             {pages.map((p) => (
               <option key={p.id} value={`page:${p.id}`}>
                 {`${p.emoji ? `${p.emoji} ` : ""}${p.title}`}

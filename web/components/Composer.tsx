@@ -670,7 +670,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
       const slidesNew = pageId === "new" && slides;
       const taking = pageId === "new" && take;
       const asked = dashNew
-        ? `Make a dashboard (ab_dashboard_write): find what my connectors can answer with ab_source, try each query, then save it. It should show: ${prompt}`
+        ? `Make a dashboard with ab_dashboard_write. Use data for saved widgets and query for panels backed by a connector. Use ab_source to check any connector queries.\n\n${prompt}`
         : artNew
           ? `Make an app, HTML of its own (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
           : canvasNew
@@ -934,7 +934,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     );
   const whereRows: MenuRow[] = [
     { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
-    ...(places.length ? [{ divider: "Pages you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
+    ...(places.length ? [{ divider: "Artifacts you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
     ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
   ];
   const whereChip = places.length > 0 || circles.length > 0 ? (
@@ -970,7 +970,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
         ? "Write something, or @ an agent to bring it in…"
         : page === "new"
           ? dash
-            ? "What should a dashboard show? “Checkout latency and errors by service, from Datadog”…"
+            ? "What should the dashboard track?"
             : art
               ? "What should an app be? “An interactive explainer of how our deploys roll out”…"
               : canvas
@@ -979,7 +979,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
                 ? "What are the slides about? “The Q3 results, for the board, in 10 minutes”"
                 : take
                   ? "Paste the link: https://claude.ai/artifact/…"
-                  : "What should a page keep track of? An agent makes it, and keeps it up to date…"
+                  : "What should the dashboard track?"
           : grp
             ? bar
               ? "What should it work on?"
@@ -1162,7 +1162,6 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
         }}
       >
         <div className="compose-row">
-          <YouAvatar size="" />
           <div className="text-box">
             {msgBox}
             {cloudBtn}

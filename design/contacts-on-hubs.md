@@ -40,6 +40,7 @@ yours (encrypted), and never to a spoke (an agent there could read the key):
 | space_people, spaces_in, space_threads | yes | Who's in what of yours, and what you're in of theirs |
 | remote_comments | yes | Comments on your threads: they're content, and the threads are already on every hub |
 | remote_records | yes | So a hub shows a contact's things before their agentbook next sends `all` |
+| The presence key (server/presence.ts) | yes | Every hub's page says you're online as you; added 2026-12-18 |
 | door.db outbox, unsent | yes | What you said that hasn't gone yet |
 | door.db inbox, published, reach | no | Made again by the new home |
 | Follows (remote_follows, your feed's) | no | Follows stay per page (hubs-and-spokes.md) |

@@ -2233,7 +2233,7 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-form.is-drop .text-box, form[data-launch].is-drop .text-box { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--well); }
 .is-sending { opacity: 0.55; pointer-events: none; }
 .staged { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 36px; }
-.compose .staged { margin: 10px 0 0 50px; }
+.compose .staged { margin: 10px 0 0; }
 .staged-file { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; padding: 5px 4px 5px 6px; border-radius: 10px; background: var(--well); font-size: 0.8125rem; }
 .staged-file .ext { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--card); color: var(--ink-2); font-size: 9.5px; font-weight: 700; }
 .staged-file > span:nth-child(2) { min-width: 0; }
@@ -2350,6 +2350,7 @@ svg.rs-price .low { fill: var(--green); }
 .bio-add { margin: 0 0 10px; padding: 0; border: 0; background: none; color: var(--ink-3); font-size: 0.90625rem; }
 .bio-add:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .person-top .prof-acts { align-self: flex-start; padding-top: 6px; }
+.prof-acts .prof-invisible { align-self: center; align-items: center; margin: 0 12px 0 0; padding: 0; }
 .tabs .tab-end { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .tabs .tab-end svg.i { width: 16px; height: 16px; }
 .prof-edit { display: grid; gap: 8px; max-width: 560px; }
@@ -2585,7 +2586,6 @@ svg.rs-price .low { fill: var(--green); }
 
 @media (max-width: 520px) {
   .compose-row > .av { display: none; }
-  .compose .staged { margin-left: 0; }
 }
 
 body.signed-out .search, body.signed-out .top-right { visibility: hidden; }
@@ -4505,10 +4505,8 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .chip--did { background: color-mix(in srgb, var(--hue) 10%, var(--card)); color: light-dark(var(--hue), color-mix(in srgb, var(--hue) 58%, white)); font-weight: 600; }
 .bar-foot { border-top: 1px solid var(--line); }
 .bar-foot .compose { padding: 10px 12px; border-radius: 0 0 18px 18px; box-shadow: none; }
-.bar-foot .compose .compose-row > .av { display: none; }
 .bar-foot .compose :is(textarea, ab-box) { min-height: 40px; padding: 9px 4px 9px 14px; font-size: 0.875rem; }
 .bar-foot .compose .text-box .icon-btn { width: 30px; height: 32px; }
-.bar-foot .compose .staged { margin-left: 0; }
 /* on a phone, the box that opens the feed's sheet over the bar: the keyboard pushed a box inside the bar off screen */
 .compose-open { width: 100%; align-items: center; border: 0; color: var(--ink-3); font: inherit; text-align: left; cursor: text; }
 .compose-open.has-draft { color: var(--ink); }
@@ -4608,6 +4606,11 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .wg .bad { color: var(--red); font-weight: 600; }
 .wg .spark { display: block; width: 100%; height: 30px; margin-top: 10px; }
 .wg-note { font-size: 0.875rem; }
+.wg-read { display: none; }
+@media screen and (max-width: 600px) {
+  .wg-brief { max-height: 12rem; overflow: hidden; mask-image: linear-gradient(to bottom, black calc(100% - 2.5rem), transparent); }
+  .wg-read { display: block; align-self: start; background: none; border: 0; cursor: pointer; padding: 8px 0; min-height: 40px; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--hue); }
+}
 /* a widget of its own: what an agent wrote, in its own sandboxed frame, as tall as it says it is */
 /* Its block's document is light or dark as the page is: in the other, a browser paints a ground of its own under it. */
 .wg-frame { display: block; width: 100%; border: 0; background: transparent; }
@@ -6243,7 +6246,7 @@ del.sg .mchip { text-decoration: line-through; }
 .to-chip button:hover { background: color-mix(in srgb, var(--hue) 14%, var(--card)); opacity: 1; }
 .to-chip svg.i { width: 12px; height: 12px; stroke-width: 2.4; }
 .to-later { font-weight: 500; }
-.compose .compose-hint { margin: 8px 0 0 50px; }
+.compose .compose-hint { margin: 8px 0 0; }
 .talk-in { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .talk-in li { display: flex; align-items: center; gap: 2px; }
 .talk-in li > a { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 7px 6px; border-radius: 10px; color: var(--ink); text-decoration: none; }
@@ -6256,7 +6259,7 @@ del.sg .mchip { text-decoration: line-through; }
 .talk-in .icon-btn { width: 30px; height: 30px; }
 .talk-in .icon-btn svg.i { width: 14px; height: 14px; }
 .talk-none { margin: 6px 2px; font-size: 0.8125rem; }
-@media (max-width: 600px) { .to-row, .compose .compose-hint { margin-left: 0; } }
+@media (max-width: 600px) { .to-row { margin-left: 0; } }
 
 /* ---------- more visual (server/ui/visual.js draws most of it) ---------- */
 
@@ -7298,7 +7301,11 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .their-widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .their-widget { min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--well); }
 .their-widget.is-wide { grid-column: 1 / -1; }
-.their-widget > h3 { margin: 0 0 6px; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
+.their-widget h3 { margin: 0; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
+.their-w-h:empty { display: none; }
+.their-widget .their-w-h { min-height: 0; margin: 0 0 6px; }
+.their-w-h time { flex: none; margin-left: auto; color: var(--ink-3); font-size: 0.71875rem; font-weight: 550; white-space: nowrap; }
+.their-view { margin: 6px 0 10px; color: var(--ink-2); font-size: 0.8125rem; }
 .their-rows { margin: 8px 0 0; padding: 0; list-style: none; }
 .their-rows .act-row { gap: 10px; margin: 0 -8px; padding: 6px 8px; }
 .their-rows .act-row svg.i { width: 16px; height: 16px; color: var(--ink-3); }
@@ -7786,7 +7793,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-title.wb-hello { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; text-align: center; white-space: normal; }
 .wb-new .compose { border: 1px solid var(--line-2); border-radius: 18px; box-shadow: 0 2px 14px rgba(18, 24, 33, 0.07); }
 .wb-new .compose:focus-within { border-color: var(--ink-3); }
-.wb-new .compose-row > .av { display: none; }
 .wb-new .compose .text-box, .wb-new .compose .text-box:focus-within { align-items: flex-end; background: none; box-shadow: none; }
 .wb-new .compose :is(textarea, ab-box) { min-height: 80px; padding: 8px 6px 8px 4px; }
 .wb-new .compose-bar { margin-top: 2px; padding-top: 6px; border-top: 0; }
@@ -8016,7 +8022,6 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 /* a new thread's, the same box, with who and where under it */
 .cm-reply .compose { padding: 2px 5px 8px 4px; border: 1px solid var(--line-2); border-radius: 25px; background: var(--card); box-shadow: none; }
 .cm-reply .compose:focus-within { border-color: var(--ink-3); }
-.cm-reply .compose-row > .av { display: none; }
 .cm-reply .compose .text-box, .cm-reply .compose .text-box:focus-within { background: none; box-shadow: none; }
 .cm-reply .compose .text-box :is(textarea, ab-box) { min-height: 42px; padding-left: 14px; font-size: 1rem; }
 .cm-reply .compose--rail .compose-bar { margin: 0; padding: 0 8px; border: 0; }

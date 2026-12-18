@@ -18,7 +18,7 @@ import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { TalkBtn } from "./comments.tsx";
 import { Icon } from "../Icon.tsx";
 import { PageTasks } from "../tasks/Lists.tsx";
-import { barHref, byName, dateOf, filterOf, keeperOf, narrowTo, onPageMachine, periodLabel, periodStart, routineEvery, routineName, WIDTH_COLS, WIDTH_NAMES } from "./pages.ts";
+import { barHref, byName, dateOf, filterOf, keeperOf, narrowTo, onPageMachine, periodLabel, periodStart, routineEvery, routineName, widgetFilters, WIDTH_COLS, WIDTH_NAMES } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, editOf, getPageUi, reloadPage, setPageUi, usePageDetail, usePageUi } from "./state.ts";
 import { chartSeriesHas, SERIES, WFilter, WidgetBody } from "./widgets.tsx";
@@ -127,12 +127,13 @@ export function NarrowBar({ p, filters }: { p: PageRec; filters: Record<string, 
 // open and the tab shows, and when its filters change, with them as its inputs. What it returns shows on its
 // widgets here, and isn't a version. live[page]: { key (the filters asked for), asked, busy, routines }.
 const liveRoutines = (p: PageRec | undefined) => (p?.routines || []).filter((r) => r.every?.kind === "live" && r.on && r.live_v);
-const liveKey = (r: Route = getApp().route) => JSON.stringify(r.filters || {});
+const liveKey = (p: PageRec, r: Route) => JSON.stringify(widgetFilters(p, r));
 const setLive = (id: string, o: Partial<PageLive>) => setPageUi((s) => ({ live: { ...s.live, [id]: { ...s.live[id], ...o } } }));
 async function loadLive(p: PageRec) {
-  const key = liveKey();
+  const filters = widgetFilters(p);
+  const key = JSON.stringify(filters);
   setLive(p.id, { busy: true, asked: Date.now(), want: key });
-  const res = await post<{ routines?: PageLive["routines"] }>(`/api/pages/${encodeURIComponent(p.id)}/live`, { filters: getApp().route.filters || {} }).catch(() => null);
+  const res = await post<{ routines?: PageLive["routines"] }>(`/api/pages/${encodeURIComponent(p.id)}/live`, { filters }).catch(() => null);
   setLive(p.id, { busy: false });
   if (!res?.ok || getPageUi().live[p.id]?.want !== key) return;
   setLive(p.id, { key, routines: res.data.routines || [] });
@@ -149,7 +150,7 @@ export function useLivePoll(id: string) {
       if (!rs.length || editOf(p)) return;
       const L = getPageUi().live[p.id];
       const every = Math.min(...rs.map((x) => x.every.everyMs));
-      if (!L || (!L.busy && (L.want !== liveKey(r) || (document.visibilityState === "visible" && Date.now() - L.asked >= every)))) loadLive(p);
+      if (!L || (!L.busy && (L.want !== liveKey(p, r) || (document.visibilityState === "visible" && Date.now() - L.asked >= every)))) loadLive(p);
     };
     tick();
     const t = setInterval(tick, 1000);
@@ -158,7 +159,7 @@ export function useLivePoll(id: string) {
 }
 // What a live routine last returned for a widget, for the filters on the page now: { data, at, routine, failed }.
 function liveOf(p: PageRec, w: Widget, L: PageLive | undefined = getPageUi().live[p.id], r: Route = getApp().route) {
-  if (!L?.routines || L.key !== liveKey(r)) return null;
+  if (!L?.routines || L.key !== liveKey(p, r)) return null;
   for (const x of L.routines) {
     const got = (x.widgets || []).find((y) => y.id === w.id);
     if (got || (x.keeps || []).includes(w.id)) return { data: got?.data || null, at: x.at, routine: x, failed: !x.ok || !!x.failed, error: x.error };
@@ -262,10 +263,10 @@ function frameState(pid: string) {
   const at = r.tab === "at" && ui.at?.page === p.id && ui.at.snapshot ? ui.at.snapshot.widgets : null;
   const now = (w: Widget) => (!at && !ed && liveOf(p, w)?.data) || w.data;
   const widgets = (ed?.widgets || at || p.widgets).map((w) => ({ id: w.id, type: w.type, title: w.title || "", data: w.type === "html" ? { data: (now(w) as { data?: unknown })?.data ?? null } : now(w) }));
-  const filters = ed ? {} : r.filters || {};
+  const filters = ed ? {} : widgetFilters(p, r);
   const ranges = Object.fromEntries(Object.entries(filters).filter(([id]) => (filterOf(p, id)?.data as { kind?: string })?.kind === "time").map(([id, v]) => [id, { from: new Date(periodStart(v)).toISOString(), to: new Date().toISOString() }]));
   const L = ui.live[p.id];
-  return { key: `${p.version}|${at ? r.v : ""}|${ed ? "edit" : ""}|${JSON.stringify(filters)}|${L?.key === liveKey(r) && L.routines ? JSON.stringify(L.routines.map((x) => x.at)) : ""}`, filters, ranges, widgets };
+  return { key: `${p.version}|${at ? r.v : ""}|${ed ? "edit" : ""}|${JSON.stringify(filters)}|${L?.key === liveKey(p, r) && L.routines ? JSON.stringify(L.routines.map((x) => x.at)) : ""}`, filters, ranges, widgets };
 }
 // Tell the frames on the page what's new, or one frame (that just started) all of it; and each, what was set in it
 // elsewhere.
@@ -287,8 +288,10 @@ async function frameQuery(f: HTMLIFrameElement, m: { id?: unknown; params?: unkn
   const r = getApp().route;
   const reply = (x: { data?: unknown; error?: string; at?: string }) => answerFrame(f, m, x);
   if (r.name !== "page" || r.id !== f.dataset.page || r.tab !== "page") return reply({ error: "Nothing to ask here." });
+  const p = pageNow(r.id);
+  if (!p) return reply({ error: "Dashboard unavailable." });
   type Got = { routines?: { ok?: boolean; error?: string; at?: string; widgets?: { id: string; data?: { data?: unknown } }[] }[]; error?: string };
-  const res: Got | null = await fetch(`/api/pages/${encodeURIComponent(r.id)}/live`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ widget: f.dataset.wid, params: m.params && typeof m.params === "object" ? m.params : {}, filters: r.filters || {} }) })
+  const res: Got | null = await fetch(`/api/pages/${encodeURIComponent(r.id)}/live`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ widget: f.dataset.wid, params: m.params && typeof m.params === "object" ? m.params : {}, filters: widgetFilters(p, r) }) })
     .then((x) => x.json())
     .catch(() => null);
   const x = (res?.routines || [])[0];
@@ -462,32 +465,31 @@ export function WidgetCard({ p, w: given, latest = true, edit = null, stacked = 
   );
 }
 
-// Widgets in order; the ones that share a stack sit in one column, where the first of them is. `card`: what draws
-// each (a dashboard's panels draw their answers); the rest goes to it. The frames on it hear what changed.
-export function WidgetGrid({ p, widgets, card: Card = WidgetCard, edit = null, latest = true, filters = {} }: { p: PageRec; widgets: EditW[]; card?: ComponentType<CardProps> } & Omit<CardProps, "p" | "w" | "stacked">) {
-  const L = usePageUi((s) => s.live[p.id]);
-  useEffect(() => tellFrames());
-  void L;
+// The first widget of a stack places and sizes the column, on the original and on a shared copy.
+export function widgetColumns<W extends { stack?: string | null; width?: string | null }>(widgets: W[], card: (w: W, stacked: boolean) => ReactNode) {
   const stacked = new Set<string>();
   const cards: ReactNode[] = [];
   for (const w of widgets) {
-    if (!w.stack) cards.push(<Card key={w.id} p={p} w={w} edit={edit} latest={latest} filters={filters} />);
+    if (!w.stack) cards.push(card(w, false));
     else if (!stacked.has(w.stack)) {
       stacked.add(w.stack);
       cards.push(
-        <div key={`stack:${w.stack}`} className="wg-col" data-span={WIDTH_COLS[w.width] || 4}>
-          {widgets
-            .filter((x) => x.stack === w.stack)
-            .map((x) => (
-              <Card key={x.id} p={p} w={x} edit={edit} latest={latest} filters={filters} stacked />
-            ))}
+        <div key={`stack:${w.stack}`} className="wg-col" data-span={WIDTH_COLS[w.width || ""] || 4}>
+          {widgets.filter((x) => x.stack === w.stack).map((x) => card(x, true))}
         </div>,
       );
     }
   }
+  return cards;
+}
+
+export function WidgetGrid({ p, widgets, card: Card = WidgetCard, edit = null, latest = true, filters = {} }: { p: PageRec; widgets: EditW[]; card?: ComponentType<CardProps> } & Omit<CardProps, "p" | "w" | "stacked">) {
+  const L = usePageUi((s) => s.live[p.id]);
+  useEffect(() => tellFrames());
+  void L;
   return (
     <div className="wg-grid">
-      {cards}
+      {widgetColumns(widgets, (w, stacked) => <Card key={w.id} p={p} w={w} edit={edit} latest={latest} filters={filters} stacked={stacked} />)}
       {edit ? <AddWidgetBar /> : null}
     </div>
   );
@@ -512,7 +514,7 @@ export function startEdit(p: PageRec) {
   if (p.lean) return;
   setPageUi({ edit: { pid: p.id, base: p.version, widgets: structuredClone(p.widgets), original: structuredClone(p.widgets), removed: [], open: null, title: p.title, emoji: p.emoji, about: p.about || "" } });
 }
-function WidgetTools({ w, edit }: { w: EditW; edit: PageEdit }) {
+export function WidgetTools({ w, edit }: { w: EditW; edit: PageEdit }) {
   const i = edit.widgets.findIndex((x) => x.id === w.id);
   // Swap it with the one before or after it.
   const move = (by: number) =>
@@ -525,27 +527,31 @@ function WidgetTools({ w, edit }: { w: EditW; edit: PageEdit }) {
     });
   return (
     <div className="wg-tools">
-      <button className="icon-btn" type="button" aria-label="Move it earlier" title="Move it earlier" disabled={i === 0} onClick={() => move(-1)}>
+      <button className="icon-btn" type="button" aria-label="Move earlier" title="Move earlier" disabled={i === 0} onClick={() => move(-1)}>
         <Icon name="back" />
       </button>
-      <button className="icon-btn" type="button" aria-label="Move it later" title="Move it later" disabled={i === edit.widgets.length - 1} onClick={() => move(1)}>
+      <button className="icon-btn" type="button" aria-label="Move later" title="Move later" disabled={i === edit.widgets.length - 1} onClick={() => move(1)}>
         <Icon name="next" />
       </button>
-      <label className="wg-width" title="Width">
-        <select aria-label="Width" value={w.width || "half"} onChange={(e) => changeEdit((x) => ({ widgets: x.widgets.map((y) => (y.id === w.id ? { ...y, width: e.target.value as WidgetWidth } : y)) }))}>
-          {WIDTH_NAMES.map(([k, l]) => (
-            <option key={k} value={k}>
-              {l}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button className="icon-btn" type="button" aria-label="Edit it" title="Edit it" onClick={() => changeEdit(() => ({ open: w.id }))}>
-        <Icon name="pencil" />
-      </button>
-      <button className="icon-btn" type="button" aria-label="Remove it" title="Remove it" onClick={() => changeEdit((e) => ({ widgets: e.widgets.filter((x) => x.id !== w.id), removed: e.original.some((x) => x.id === w.id) ? [...e.removed, w.id] : e.removed }))}>
-        <Icon name="x" />
-      </button>
+      {!w.query ? (
+        <>
+          <label className="wg-width" title="Width">
+            <select aria-label="Width" value={w.width || "half"} onChange={(e) => changeEdit((x) => ({ widgets: x.widgets.map((y) => (y.id === w.id ? { ...y, width: e.target.value as WidgetWidth } : y)) }))}>
+              {WIDTH_NAMES.map(([k, l]) => (
+                <option key={k} value={k}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="icon-btn" type="button" aria-label="Edit widget" title="Edit widget" onClick={() => changeEdit(() => ({ open: w.id }))}>
+            <Icon name="pencil" />
+          </button>
+          <button className="icon-btn" type="button" aria-label="Remove widget" title="Remove widget" onClick={() => changeEdit((e) => ({ widgets: e.widgets.filter((x) => x.id !== w.id), removed: e.original.some((x) => x.id === w.id) ? [...e.removed, w.id] : e.removed }))}>
+            <Icon name="x" />
+          </button>
+        </>
+      ) : null}
     </div>
   );
 }

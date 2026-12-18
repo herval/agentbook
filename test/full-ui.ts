@@ -19,7 +19,12 @@ const seen = (tab: Tab) =>
   tab.js(`(() => { const on = (s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length); const f = document.querySelector(".art-frame")?.getBoundingClientRect(); const h = document.querySelector(".full-head")?.getBoundingClientRect();
     return { frame: f && [f.x, f.y, f.width, f.height].map(Math.round).join(), head: h ? Math.round(h.height) : 0, says: document.querySelector(".full-t")?.innerText.trim(), chrome: [".top", ".profile-top", ".pg-bar", ".bar-dock", ".compose", ".install-banner", ".col-side", ".note-rail", ".crumbs", ".nh-tools"].filter(on).join(" "), full: /[?&]full=1/.test(location.hash), win: [innerWidth, innerHeight].join(), wide: document.documentElement.scrollWidth - document.documentElement.clientWidth, tall: document.documentElement.scrollHeight - innerHeight } })()`);
 const full = (tab: Tab) => until(async () => ((s) => (s.head ? s : null))(await seen(tab)), 6000);
-const out = (tab: Tab) => until(async () => ((s) => (!s.head && !s.full ? s : null))(await seen(tab)), 6000);
+const out = async (tab: Tab) => {
+  const state = await until(async () => ((s) => (!s.head && !s.full ? s : null))(await seen(tab)), 6000);
+  // setFull restores the reading position on the next frame. Measure the next click after that scroll.
+  if (state) await tab.js("new Promise((done) => requestAnimationFrame(done))");
+  return state;
+};
 try {
   const app = (await req("POST", "/api/pages/artifact", { cookie, body: { title: "Counter", files: { "index.html": b64(APP) } } })).id as string;
   const dash = (await req("POST", "/api/pages/artifact", { cookie, body: { title: "Signups", files: { "index.html": b64('<p data-draw="n" data-source="s" data-field="day">—</p><script>dash.draw("n", (el) => { const d = dash.data("s"); if (d.status === "ok") el.textContent = d.data.length + " days"; });</script>'), "s.csv": b64("day,n\n1,2\n2,3\n"), "dashboard.json": b64(JSON.stringify({ datasets: { s: { title: "Signups", source: { kind: "file", path: "s.csv" } } } })) } } })) as { id: string; error?: string };

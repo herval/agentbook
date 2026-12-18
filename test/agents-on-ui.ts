@@ -112,11 +112,11 @@ try {
   await tab.go(`#/groups/${group}`);
   await until(() => tab.js(`!!document.querySelector('.gwip')`));
   await tab.shot("group-home");
-  const boxed = `[...document.querySelectorAll('input')].find((x) => /^Add a page/i.test(x.placeholder) && x.checkVisibility())`;
+  const boxed = `[...document.querySelectorAll('input')].find((x) => x.getAttribute('aria-label') === 'Put a dashboard in the group' && x.checkVisibility())`;
   await tab.cdp("Page.bringToFront");
   await tab.js(`${boxed}?.focus()`);
   await tab.type("Salar");
-  check(await until(() => tab.js(`/Salaries/.test(document.querySelector('.find-list:not([hidden])')?.textContent || '')`), 4000), "the group's Pages finds it", JSON.stringify(await tab.js(`[${boxed}?.value, document.activeElement?.placeholder, document.querySelector('.find-list')?.innerText]`)));
+  check(await until(() => tab.js(`/Salaries/.test(document.querySelector('.find-list:not([hidden])')?.textContent || '')`), 4000), "the group can find a dashboard by title", JSON.stringify(await tab.js(`[${boxed}?.value, document.activeElement?.placeholder, document.querySelector('.find-list')?.innerText]`)));
   await tab.key("Enter");
   const asks = await until(() => tab.js(`document.querySelector('.gnote-ask')?.innerText`), 5000);
   check(asks && /@bob will see "Salaries"/.test(String(asks)) && !((await req("GET", `/api/groups/${group}`, { cookie })).pages || []).length, "who'll see it is said first, and it isn't in the group yet", String(asks));

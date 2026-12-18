@@ -75,6 +75,8 @@ interface Page {
   meta: Map<string, string>;
   connection: { state: "up" | "elsewhere"; db: InstanceType<typeof PageSide> | null; key: { x: string; d: string } | null; home: string | null; checks: number };
   copy: Copier;
+  // Their presence key (server/presence.ts), as the page has it.
+  presence: string | null;
   sent: string[];
   secret: string;
 }
@@ -88,7 +90,7 @@ function page(name: string, machine: string): Page {
   const meta = new Map<string, string>();
   const secret = newKey();
   const sealer = createSecrets(secret);
-  const p = { name, machine, file, storage, people: storage.use(PeopleTables), accounts, state, meta, connection: { state: "elsewhere" as const, db: null, key: null, home: ALPHA, checks: 0 }, sent: [] as string[], secret } as unknown as Page;
+  const p = { name, machine, file, storage, people: storage.use(PeopleTables), accounts, state, meta, connection: { state: "elsewhere" as const, db: null, key: null, home: ALPHA, checks: 0 }, presence: null, sent: [] as string[], secret } as unknown as Page;
   const usernameFor = (handle: string) => {
     if (!accounts.byUsername(handle)) return handle;
     for (let n = 2; ; n++) if (!accounts.byUsername(`${handle}-${n}`)) return `${handle}-${n}`;
@@ -124,6 +126,7 @@ function page(name: string, machine: string): Page {
       return new Response(JSON.stringify(r), { status: "error" in r ? r.status : 200 });
     },
     isHub: (m) => HUBS.includes(m),
+    presence: { key: () => p.presence, take: (k) => void (typeof k === "string" && (p.presence = k)) },
     changed: () => {},
     log: () => {},
   });
@@ -163,6 +166,7 @@ try {
   alpha.connection.db!.putPerson({ acct: "acct-bob", handle: "bob", key: bobKey });
   alpha.connection.db!.send("acct-bob", "records", { items: [] }, "feed");
 
+  alpha.presence = "presence-1";
   alpha.copy.soon(0);
   const bobThere = await until(() => beta.people.byAcct("acct-bob"));
   check(bobThere?.user_id === "u-bob" && beta.people.byAcct("acct-carol")?.user_id === "u-carol", "beta has bob and carol, with the ids alpha gave them");
@@ -177,6 +181,7 @@ try {
   check(!beta.meta.get("door_copy")!.includes(CONNECTION_KEY.d) && ![beta.file, `${beta.file}-wal`].some((f) => fs.existsSync(f) && fs.readFileSync(f).includes(CONNECTION_KEY.d)), "nothing beta keeps has the connection's key in plain");
   const open = beta.copy.kept();
   check(open?.key.d === CONNECTION_KEY.d && open.outbox.length === 1 && open.outbox[0].to_acct === "acct-bob" && open.outbox[0].dedupe === "feed", "beta opens it to run the connection, with what waited to go out to bob");
+  check(beta.presence === "presence-1" && gamma.presence === null, "beta says oscar's online with the key alpha does, and gamma, a spoke, isn't given one");
   check(sentTo(alpha, "gamma") === 0 && !gamma.people.byAcct("acct-bob") && !gamma.meta.get("door_copy"), "gamma, a spoke, gets nothing: no people, no key");
   check(beta.copy.about()?.key === true && beta.copy.about()?.from === ALPHA, "beta says it has a copy from alpha that holds the key");
 
@@ -196,8 +201,11 @@ try {
   check(await until(() => !contactOn(beta, "u-bob") && contactOn(beta, "u-carol")?.at && contactOn(beta, "u-dave")?.ask === ME), "bob removed, carol a contact, oscar's ask of dave: beta has it as alpha does");
   check(!beta.people.comment("c-1"), "and bob's comment, gone from alpha, is gone from beta");
   check(!beta.people.contactSeesNew().length && beta.people.contactSees("u-bob").map((r) => r.id).join() === "me,p-1", "what oscar dealt with on alpha, of what bob sees, is dealt with on beta, and what bob no longer sees is gone");
-  const { sees: _, ...older } = alpha.copy.make()!;
-  check((beta.copy.take({ ...older, at: new Date(Date.now() + 1).toISOString() }, ALPHA) as Json).took && beta.people.contactSees("u-bob").length === 2, "a copy from before that was kept leaves beta's as it is");
+  alpha.presence = "presence-2";
+  alpha.copy.soon(0);
+  check(await until(() => beta.presence === "presence-2"), "a new presence key, as one is made when a contact goes, reaches beta");
+  const { sees: _, presence: __, ...older } = alpha.copy.make()!;
+  check((beta.copy.take({ ...older, at: new Date(Date.now() + 1).toISOString() }, ALPHA) as Json).took && beta.people.contactSees("u-bob").length === 2 && beta.presence === "presence-2", "a copy from before that was kept leaves beta's as it is");
 
   // ---------- what's refused ----------
   const copy = alpha.copy.make()!;

@@ -41,6 +41,7 @@ import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
 import { boxOf, boxesFor, runsOn } from "./machines.ts";
 import { prefsOf } from "./prefs.ts";
+import { onlineOf } from "./presence.ts";
 import { accountNames, meshStatus } from "./mesh.ts";
 import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
@@ -182,6 +183,7 @@ export interface View {
   mesh_trouble?: string | null;
   machines_gone?: string[];
   prefs?: PageData["prefs"];
+  online?: PageData["online"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
@@ -384,6 +386,7 @@ export function viewForReq(req: Viewer): View {
   if (req.user) {
     const { list, used } = bookOf(state.prefs?.[req.user.id]);
     v.prefs = prefsOf(req.user.id);
+    v.online = onlineOf(req.user.id);
     v.presets = { list, used };
   }
   for (const m of v.machines) m.here = m.name === v.machine;

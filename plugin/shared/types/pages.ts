@@ -10,7 +10,7 @@ import type { LiveStates } from "../live-state.ts";
 import type { Role } from "../roles.ts";
 
 export type PageColor = "purple" | "teal" | "red" | "amber" | "blue" | "pink" | "green" | "gray";
-// A page of widgets agents and people keep up to date (pages.ts), or a dashboard of panels that hold queries.
+// A grid of saved widgets and optional queries (pages.ts), or an artifact with files.
 export interface Page {
   id: string;
   // The machine it belongs to (design/hubs-and-spokes.md): its id on its person's agentbook account. A hub's page
@@ -49,8 +49,7 @@ export interface Page {
   last?: PageLast;
   // Its latest versions that weren't quiet, newest last.
   recent?: { v: number; at: Iso; by: By }[];
-  // A dashboard's panels hold queries; an artifact (design/artifacts.md) is a document of its own, its `files`, and
-  // has no widgets.
+  // Original pages omit kind. Dashboard grids can mix saved and query widgets. File artifacts have no widgets.
   kind?: "dashboard" | "artifact";
   dash?: PageDash;
   files?: ArtifactFiles;

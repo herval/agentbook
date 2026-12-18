@@ -13,7 +13,7 @@ export const elsewhere = {
   // back, or why not), or null for someone here, and for someone there who's on it already.
   ask: (_space: string, _name: string, _uid: string, _remove: boolean, _role?: Role): Answer | null => null,
   pages: (_o: User): Record<string, unknown>[] => [],
-  readPage: (_o: User, _id: string): Answer | null => null,
+  readPage: async (_o: User, _id: string): Promise<Answer | null> => null,
   writePage: (_o: User, _me: Asker, _b: Record<string, unknown>): Answer | null => null,
   // The pages elsewhere a person's words name to an agent of theirs ("@alice/ledger"): it's on each from then on.
   named: (_req: Viewer, _text: string, _agent: string): void => {},

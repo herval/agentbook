@@ -110,7 +110,7 @@ export function TopBar() {
           {me ? (
             <>
               <a className="me" href={personHref(me.username)} title={`${me.display_name} (@${me.username})`}>
-                <PersonAvatar who={me} />
+                <PersonAvatar who={me} self />
               </a>
               {waits ? (
                 <a className="badge me-badge" href={personHref(me.username, "routines")} title={`${plural(waits, "routine")} waiting for your OK`}>
@@ -151,7 +151,7 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
           </button>
         ) : me ? (
           <button className="top-you" type="button" data-drawer="left" aria-expanded={menuOpen} aria-label="Menu" title="Menu" onClick={() => toggleDrawer("left")}>
-            <PersonAvatar who={me} />
+            <PersonAvatar who={me} self />
             {waits ? <i className="top-dot" title={`${plural(waits, "routine")} waiting for your OK`} /> : null}
           </button>
         ) : null}

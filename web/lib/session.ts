@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { getJSON, loader } from "./api.ts";
 import { closeLive, openLive } from "./live.ts";
+import { startHere } from "./here.ts";
 import { askPasskeyAtSignIn } from "./passkey-ask.ts";
 import { replaceHash } from "./route.ts";
 import { shell } from "./shell.ts";
@@ -65,6 +66,7 @@ export async function boot() {
   } catch {}
   loadPeople();
   openLive();
+  startHere();
   void askPasskeyAtSignIn();
 }
 

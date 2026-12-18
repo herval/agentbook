@@ -1,7 +1,5 @@
-// Dashboards: a page (kind "dashboard") whose panels hold queries, not numbers. A panel is a
-// widget (a number, a chart, a table, a list) plus its query, in its source's own language, and a shape that says how
-// the answer becomes the widget's data. agentbook runs the queries for the range and variables whoever's looking picks,
-// through its owner's connectors, keeps each answer a minute or so for everyone, and never saves numbers as versions.
+// A dashboard mixes saved widgets with panels whose queries run for each viewer's range and variables.
+// Only query results stay outside the version history. A shape turns a connector answer into widget data.
 //
 // This module is what both sides share: the ranges and the interval a range gets, the variables, checking a panel as
 // it's written, and turning a source's frames into a widget's data (shapeAnswer). Running a query is the server's
@@ -54,8 +52,6 @@ interface ShapeField {
 export type Answer = WidgetData & { raw?: number | null; times?: number[]; thresholds?: Thresholds };
 
 export const PANEL_TYPES: WidgetType[] = ["metric", "chart", "table", "list", "html"];
-// What else a dashboard may hold: words about it, written as on any page.
-export const PLAIN_TYPES: WidgetType[] = ["note", "doc", "link"];
 export const RANGES = ["15m", "1h", "4h", "12h", "24h", "2d", "7d", "30d", "90d"];
 export const DEFAULT_RANGE = "24h";
 export const ROWS_DRAWN = 5000; // the most rows an html panel is given
@@ -309,24 +305,18 @@ function thresholdsFrom(t: unknown): Thresholds | null {
   return { ...(warn != null ? { warn } : {}), ...(bad != null ? { bad } : {}) };
 }
 
-// A panel as an agent writes it, merged over the one it updates (its query, shape and thresholds are replaced
-// whole when given). It never has numbers: `data` is refused. A dashboard's plain widgets (a note, a doc, a link)
-// are checked as a page's are, by `plain`. Throws with what's wrong; adds to `notes` what was left out.
-// `plain(input, prev)`: a plain widget, checked as a page's.
-export function panelFrom(input: WidgetGiven, prev: WidgetWritten | null = null, notes: string[] = [], plain: ((input: WidgetGiven, prev: WidgetWritten | null) => WidgetWritten) | null = null): WidgetWritten {
+// Connector queries only. Grid writes choose the validator in dashboardWidgetFrom (pages.ts).
+export function panelFrom(input: WidgetGiven, prev: WidgetWritten | null = null, notes: string[] = []): WidgetWritten {
   if (!isObj(input)) throw new Error("Each panel is an object: { id, type, title, query, shape }.");
   const id = str(input.id, 60).trim();
   if (!id) throw new Error("Each panel needs an id, so a later write can update it.");
   const type = input.type || prev?.type;
-  if (isPlainType(type)) {
-    if (!plain) throw new Error(`Panel "${id}": a ${type} is written as on a page.`);
-    return plain(input, prev?.type === type ? prev : null);
-  }
-  if (!isPanelType(type)) throw new Error(`Panel "${id}": type is one of ${[...PANEL_TYPES, ...PLAIN_TYPES].join(", ")}.`);
+  if (!isPanelType(type)) throw new Error(`Panel "${id}": a query needs one of ${PANEL_TYPES.join(", ")}.`);
   const errors: string[] = [];
-  if (input.data != null && !(isObj(input.data) && !Object.keys(input.data).length)) errors.push("a panel's numbers come from its query; give it one (query), not data.");
+  if (input.data != null && !(isObj(input.data) && !Object.keys(input.data).length)) errors.push("choose query or data. To switch to saved data, send query: null with data.");
   if (input.width != null && !WIDTHS[input.width]) errors.push(`width is one of ${Object.keys(WIDTHS).join(", ")}, not ${JSON.stringify(input.width)}.`);
-  const same = prev && prev.type === type;
+  const kept = prev && prev.type === type;
+  const same = kept && prev.query;
   const query = input.query != null ? panelQueryFrom(input.query, "query", errors) : same ? prev.query : (errors.push("it needs a query: { source, lang, text }."), null);
   let shape: PanelShape = {};
   let thresholds: Thresholds | null = null;
@@ -343,13 +333,15 @@ export function panelFrom(input: WidgetGiven, prev: WidgetWritten | null = null,
   if (type === "html" && !shape.html) errors.push("shape.html is missing: the HTML it draws in.");
   if (errors.length) throw new Error(errors.map((e) => `Panel "${id}": ${e}`).join("\n"));
   notes.push(...local.map((n) => `Panel "${id}": ${n}`));
-  const width = WIDTHS[input.width] ? (input.width as WidgetWritten["width"]) : same && prev.width ? prev.width : WIDGETS[type].width;
-  const stack = input.stack === null ? null : input.stack ? str(input.stack, 40) : same ? prev.stack || null : null;
+  const width = WIDTHS[input.width] ? (input.width as WidgetWritten["width"]) : kept && prev.width ? prev.width : WIDGETS[type].width;
+  const stack = input.stack === null ? null : input.stack ? str(input.stack, 40) : kept ? prev.stack || null : null;
   return { id, type, title: input.title != null ? str(input.title, 120) : prev?.title || "", width, stack, data: {}, query, shape, ...(thresholds ? { thresholds } : {}), ...(markers ? { markers } : {}) };
 }
 export const isPanelType = (t: unknown): t is WidgetType => (PANEL_TYPES as unknown[]).includes(t);
-const isPlainType = (t: unknown): t is WidgetType => (PLAIN_TYPES as unknown[]).includes(t);
 export const isPanel = (w: { query?: unknown; type?: string } | null | undefined): boolean => !!w?.query && isPanelType(w.type);
+// Whether a grid asks its owner's connectors: a widget with a query, or a dataset, which holds one. Variables and a
+// range on their own ask nothing.
+export const usesConnector = (p: { widgets?: { query?: unknown }[]; dash?: { datasets?: object } | null } | null | undefined): boolean => !!p?.widgets?.some((w) => w.query) || !!Object.keys(p?.dash?.datasets || {}).length;
 
 // A dashboard's datasets, as written: { <name>: { title, description?, query } }, each added to the ones it has or in
 // place of the one of its name; null takes one off. Throws with what's wrong.

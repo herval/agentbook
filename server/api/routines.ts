@@ -628,11 +628,18 @@ export function archivePagesRoutines() {
     if (n) log(`page ${p.id}: archived, and now ${n} routine${n === 1 ? "" : "s"} of it too`);
   }
 }
+function queryConflict(p: Page | undefined, keeps: string[]) {
+  const panel = p?.widgets.find((w) => w.query && keeps.includes(w.id));
+  return panel ? `Widget "${panel.id}" runs a connector query. A routine can update only saved widgets.` : null;
+}
+
 // Why it can't come back now, if it can't: it isn't archived, its page or its doc is, or another routine keeps its widgets since.
 function unarchivable(r: Routine) {
   if (!r.archived) return `"${r.name}" isn't archived.`;
   const held = archivedWith(r);
   if (held) return `"${held.title}" is archived, and so are its routines: unarchive the ${held.what} first.`;
+  const query = r.page && queryConflict(state.pages[r.page], r.keeps);
+  if (query) return query;
   const other = r.page && Object.values(state.routines).find((x) => !x.archived && x.page === r.page && x.id !== r.id && x.keeps.some((wid) => r.keeps.includes(wid)));
   return other ? `"${other.name}" keeps ${other.keeps.filter((wid) => r.keeps.includes(wid)).join(", ")} now. Two routines can't keep the same widget: remove that one first.` : null;
 }
@@ -834,7 +841,6 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   if (b.remove || b.restore) return routineArchiveForAgent(o, me, p, b);
   if (p && !pageKeptBy(p, o)) return noRoutines(p, o);
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
-  if (p?.kind === "dashboard") return { error: `"${p.title}" is a dashboard: its panels run their own queries whenever someone looks, so it needs no routine. ab_dashboard_write gives a panel its query.`, status: 400 };
   // An artifact's routine is a live one (design/artifacts.md): code that runs while it's open and gives its frame data.
   if (p?.kind === "artifact") {
     const was = b.routine ? state.routines[str(b.routine, 60)] : null;
@@ -907,6 +913,8 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   } else {
     keeps = input.keeps || r?.keeps || [];
     if (p) {
+      const query = queryConflict(p, keeps);
+      if (query) return { error: query, status: 400 };
       const other = Object.values(state.routines).find((x) => !x.archived && x.page === p.id && x.id !== r?.id && x.keeps.some((wid) => keeps.includes(wid)));
       if (other) return { error: `"${other.name}" keeps ${other.keeps.filter((wid) => keeps.includes(wid)).join(", ")} already. Two routines can't keep the same widget.`, status: 400 };
     }

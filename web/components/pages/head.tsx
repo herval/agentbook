@@ -24,7 +24,7 @@ import { DashChips } from "./dash.tsx";
 import { ArtifactActs, artifactSize, isArtifact } from "./artifact.tsx";
 import { ByAvatar, saveEdit, startEdit } from "./grid.tsx";
 import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
-import { byName, contributorCount, isDash, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
+import { byName, contributorCount, hasQueries, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { reloadPage, setPageUi, useEdit } from "./state.ts";
 
@@ -122,7 +122,7 @@ function TidyBtn({ p }: { p: PageRec }) {
     const use = writers.find((a) => a.id === p.last?.by?.agent)?.id || writers[0]?.id;
     if (!use) return void toast("No agent that writes pages is online.");
     setBusy(true);
-    if (!(await launchForPage(p, use, tidyPrompt(p), `Asked ${agentName(use)} to tidy it. The thread is beside the page, and every old version stays.`))) setBusy(false);
+    if (!(await launchForPage(p, use, tidyPrompt(p), `Asked ${agentName(use)} to tidy the dashboard.`))) setBusy(false);
   };
   return (
     <button className="btn pg-tidy" type="button" disabled={busy} title="Tidy: ask an agent to fold what repeats into one place and take off what's done, as one version you can restore" aria-label="Tidy" onClick={tidy}>
@@ -136,7 +136,7 @@ function TidyBtn({ p }: { p: PageRec }) {
 function whoSees(p: PageRec): string {
   if (p.archived) return "Archived: off the feed and the sidebar.";
   if (p.mine === false) return "";
-  return levelOf(p.visibility) === "public" ? "Visible to you, your contacts, and the people and agents on the page." : "Visible to you, and the people and agents on the page.";
+  return levelOf(p.visibility) === "public" ? "Visible to you, your contacts and contributors." : "Visible to you and contributors.";
 }
 
 export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
@@ -145,7 +145,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   useApp((s) => s.data?.agents);
   const [folded, setFolded] = usePref("headFolded", "0");
   const fold = folded === "1";
-  const dash = isDash(p);
+  const dash = hasQueries(p);
   const art = isArtifact(p);
   const type = typeOfPage(p);
   const nFiles = Object.keys(p.files || {}).length;
@@ -171,9 +171,9 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       <CopyLink p={p} />
       {art ? <ArtifactActs p={p} /> : null}
       {isOwner(p) ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="moves to Archived in Artifacts, and routines stop" className="icon-btn pg-act" /> : null}
-      {p.can_edit && !p.archived && !dash && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
-      {p.can_edit && !p.archived && !dash && !art ? (
-        <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title={p.lean ? "It's still opening" : "Edit it"} disabled={!!p.lean} onClick={edit}>
+      {p.can_edit && !p.archived && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
+      {p.can_edit && !p.archived && !art ? (
+        <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title={p.lean ? "Loading widgets" : undefined} disabled={!!p.lean} onClick={edit}>
           <Icon name="pencil" />
           <span className="pg-edit-t">Edit</span>
         </button>
@@ -252,10 +252,10 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
         </div>
         <div className="prof-acts">{acts}</div>
       </div>
-      <nav className="tabs" aria-label="Page">
+      <nav className="tabs" aria-label={artType(type).one}>
         {tabLink("page", artType(type).one)}
         {art ? tabLink("source", "Source", nFiles) : null}
-        {(p.routines || []).length || (p.mine && !p.archived && !dash && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
+        {(p.routines || []).length || (p.mine && !p.archived && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
         {tabLink("versions", "Versions", p.version)}
         {tabLink("contributors", "People", contributorCount(p))}
         {tab === "page" && !e ? <FullBtn className="btn btn--sm tab-end pg-full" /> : null}

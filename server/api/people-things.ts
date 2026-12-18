@@ -19,7 +19,8 @@ import { recordHolds } from "../../plugin/shared/contacts-connection/sign.ts";
 import type { InboxRow } from "../../plugin/shared/contacts-connection/db.ts";
 import type { User } from "../accounts.ts";
 import { accounts, blobs, log, state, store } from "../core/state.ts";
-import { pushLive } from "../core/services.ts";
+import { dashboards, pushLive } from "../core/services.ts";
+import { isPanel } from "../../plugin/shared/dashboards.ts";
 import { agentOnFeed, contactOf, followsPerson } from "../core/follows.ts";
 import { theirFeeds } from "./views.ts";
 import type { TheirCard } from "../../plugin/shared/api.ts";
@@ -27,7 +28,7 @@ import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
 import { clean, fileOfPage, keyOf, recordsFor, type Rec } from "../publish.ts";
-import { PIECE_BYTES } from "../../plugin/shared/contacts-connection/wire.ts";
+import { MAX_BYTES, PIECE_BYTES, withinDepth } from "../../plugin/shared/contacts-connection/wire.ts";
 import { askFor, sweep, takePiece, theirFiles, waitFor } from "../their-files.ts";
 import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../live-block.ts";
 import { theirArtifactLink } from "./artifacts.ts";
@@ -35,6 +36,7 @@ import { PREVIEW_URL } from "../config.ts";
 import { PREVIEW_HOST } from "../core/http.ts";
 import { connection, relOf, remoteInfo, type Who } from "./contacts-connection.ts";
 import { agentFollowFor } from "./contacts.ts";
+import { onPresenceKey } from "./presence.ts";
 import type { RemoteRecordRow } from "../storage/people.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 
@@ -133,9 +135,26 @@ function feedAll() {
   }
   checkRefused();
 }
-// One message's worth: under the 256 KB a message may be, with room for each record's author signature.
+// Use the same byte count for feeds and refreshes. A single record (e.g. a long note in UTF-8)
+// can exceed the batch target and still fit on its own, with room for the envelope and signature.
 const BATCH_BYTES = 180e3;
 const PER_RECORD = 2000;
+function* recordBatches(records: Rec[]) {
+  let batch: Rec[] = [];
+  let bytes = 0;
+  for (const r of records) {
+    const size = Buffer.byteLength(JSON.stringify(r)) + PER_RECORD;
+    if (size > MAX_BYTES - 8 * 1024) continue;
+    if (batch.length && (bytes + size > BATCH_BYTES || batch.length >= 400)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(r);
+    bytes += size;
+  }
+  if (batch.length) yield batch;
+}
 // Records sent, by their outbox row, until their agentbook took them: refused ones go again (they may have arrived
 // before that person's page knew they follow you).
 const inFlight = new Map<number, { uid: string; acct: string; ids: string[]; at: number }>();
@@ -154,26 +173,13 @@ export function feedOne(uid: string, again = false) {
   const ids = new Set(want.map(keyOf));
   const changed = again ? want : want.filter((r) => had.get(keyOf(r)) !== r.v);
   const gone = [...had.keys()].filter((id) => !ids.has(id));
-  let batch: Rec[] = [];
-  let bytes = 0;
-  const flush = () => {
-    if (!batch.length) return;
+  for (const batch of recordBatches(changed)) {
     const n = connection.send(uid, "records", { items: batch });
     if (n) {
       inFlight.set(n, { uid, acct: p.acct, ids: batch.map(keyOf), at: Date.now() });
       for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
     }
-    batch = [];
-    bytes = 0;
-  };
-  for (const r of changed) {
-    const n = JSON.stringify(r).length + PER_RECORD;
-    if (n > BATCH_BYTES) continue;
-    if (bytes + n > BATCH_BYTES || batch.length >= 400) flush();
-    batch.push(r);
-    bytes += n;
   }
-  flush();
   for (let i = 0; i < gone.length; i += 1000) {
     const some = gone.slice(i, i + 1000);
     if (connection.send(uid, "withdraw", { ids: some })) for (const id of some) db.setPublished(p.acct, id, null);
@@ -281,13 +287,15 @@ function dropGone(uid: string) {
   }
 }
 
-// ---------- files: an artifact's, an html widget's code ----------
-// The files of the pages of theirs you have: an artifact's, and each html widget's code, by sha256, with their size.
+// ---------- files: artifacts, HTML code and saved widget data ----------
 type FileOf = { sha: string; size: number };
 function filesOfRecord(body: Record<string, any>): FileOf[] {
   const out: FileOf[] = [];
   for (const f of body.files || []) if (f?.sha && f.size > 0) out.push({ sha: f.sha, size: f.size });
-  for (const w of body.widgets || []) if (w?.type === "html" && w.code?.sha && w.code.size > 0) out.push({ sha: w.code.sha, size: w.code.size });
+  for (const w of body.widgets || []) {
+    if (w?.type === "html" && w.code?.sha && w.code.size > 0) out.push({ sha: w.code.sha, size: w.code.size });
+    if (w?.dataFile && !w.panel) out.push(w.dataFile);
+  }
   return out;
 }
 // What's kept of theirs that no record of theirs names any more goes (./their-files.ts).
@@ -309,6 +317,35 @@ function fetchFile(uid: string, page: string, f: FileOf): boolean {
   });
 }
 
+// On open, fill only the data field of a saved widget. Its identity, permissions, and any code stay
+// in the signed record. Leave the reference in place until all the pieces have been verified.
+export function widgetData(uid: string, page: string, widgets: Record<string, any>[]): FileOf[] {
+  const missing: FileOf[] = [];
+  for (const w of widgets) {
+    const file = w.dataFile as FileOf | undefined;
+    if (!file) continue;
+    if (w.panel || w.data) {
+      delete w.dataFile;
+      continue;
+    }
+    if (!fetchFile(uid, page, file)) {
+      missing.push(file);
+      continue;
+    }
+    const bytes = theirFiles.read(file.sha);
+    delete w.dataFile;
+    try {
+      const data = bytes?.length === file.size ? JSON.parse(bytes.toString("utf8")) : null;
+      if (data && typeof data === "object" && !Array.isArray(data) && withinDepth(data)) w.data = data;
+      else w.invalidData = true;
+    } catch {
+      w.invalidData = true;
+    }
+  }
+  return missing;
+}
+export const waitForData = (uid: string, missing: FileOf[]) => Promise.all(missing.map((f) => waitFor(uid, f.sha, 4e3)));
+
 // ---------- your follows of their agents ----------
 // An agent of theirs, as your page names it: r:<their user id>:<its id on their page>.
 export const remoteAgentId = (owner: string, agent: string) => `r:${owner}:${agent}`;
@@ -326,6 +363,8 @@ function shownAs(acct: unknown, handle: unknown): Shown {
 // Who's in a group or on anything else of theirs, and whose each of a group's threads is, as your page knows them.
 function withPeople(type: string, body: Record<string, any>): Record<string, any> {
   const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x): OnTheirs => ({ ...shownAs(x?.acct, x?.handle), acct: typeof x?.acct === "string" ? x.acct : null, role: x?.role, made: !!x?.made })) : xs);
+  // What you ask the relay with whether they're online is this page's alone (./presence.ts).
+  if (type === "person") return { ...body, presence: undefined };
   if (type === "group") return { ...body, members: list(body.members), threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
   if (body.people) return { ...body, people: list(body.people) };
   return body;
@@ -376,17 +415,38 @@ route("GET", "/api/people/:username/things", (req, res, { params }) => {
   const agents = of("agent").map((a) => ({ ...a, ref: remoteAgentId(t.u.id, a.id), follow: agentFollowFor(req, remoteAgentId(t.u.id, a.id), t.u.id) }));
   ok(res, { as_of: t.r.seen, remote: remoteInfo(t.u.id), person: of("person")[0] || null, agents, threads: of("thread"), pages: of("page"), tasks: of("task"), groups: of("group"), notes: of("note") });
 });
-route("GET", "/api/people/:username/things/:id", (req, res, { params }) => {
+// With `?fresh=1`, a dashboard's connector panels have newer numbers asked for first, waited for a little: their
+// agentbook asks its own connector, for the range the dashboard opens on. Off, or slow, what came last is the answer.
+const FRESH_WAIT_MS = Number(process.env.AGENTBOOK_FRESH_WAIT_MS) || 12e3;
+route("GET", "/api/people/:username/things/:id", async (req, res, { params, query }) => {
   const t = theirs(req, res, params.username);
   if (!t) return;
-  const r = people().record(t.u.id, params.id);
+  let r = people().record(t.u.id, params.id);
   if (!r) return fail(res, 404, "They haven't sent that, or not any more.");
+  if (query.get("fresh") && r.type === "page" && !r.space && !r.item && (JSON.parse(r.body).widgets || []).some((w: Record<string, any>) => w.panel)) {
+    const waited = waitForRecord(t.u.id, (x) => x.rid === params.id, FRESH_WAIT_MS);
+    if (requestWant(t.u.id, params.id)) await waited;
+    r = people().record(t.u.id, params.id);
+    if (!r) return fail(res, 404, "They haven't sent that, or not any more.");
+  }
   // A thread's comments (./people-comments.ts), each by whoever wrote it, in the order they were written.
   const id = r.item ? JSON.parse(r.item).id : r.rid;
   const comments = r.type === "thread" ? people().records({ owner: t.u.id, type: "comment" }).map(parsed).filter((c) => c.body.thread === id).sort((a, b) => String(a.body.at).localeCompare(String(b.body.at))) : [];
   // Its work, turn by turn (server/publish.ts's workRecords): a thread of theirs only, not one they pass on.
   const work = r.type === "thread" && !r.space && !r.item ? people().records({ owner: t.u.id, type: "work" }).map(parsed).filter((w) => w.body.thread === id && !w.space).sort((a, b) => (Number(a.body.turn) || 0) - (Number(b.body.turn) || 0)) : [];
-  ok(res, { thing: parsed(r), comments, work, as_of: t.r.seen });
+  let thing = parsed(r);
+  if (r.type === "page" && !r.space && !r.item) {
+    const missing = widgetData(t.u.id, r.rid, thing.body.widgets || []);
+    if (missing.length) {
+      await waitForData(t.u.id, missing);
+      // The owner can withdraw or replace the dashboard during the transfer.
+      const latest = people().record(t.u.id, params.id);
+      if (!latest || latest.type !== "page" || latest.space || latest.item) return fail(res, 404, "Dashboard no longer shared.");
+      if (latest.v !== r.v) thing = parsed(latest);
+      widgetData(t.u.id, latest.rid, thing.body.widgets || []);
+    }
+  }
+  ok(res, { thing, comments, work, as_of: t.r.seen });
 });
 
 // An html widget of theirs, as the document its frame shows: their code (fetched when it's first opened), made into
@@ -395,13 +455,23 @@ route("GET", "/api/people/:username/things/:id", (req, res, { params }) => {
 route("GET", "/api/people/:username/pages/:id/frame/:wid", async (req, res, { params }) => {
   const t = theirs(req, res, params.username);
   if (!t) return;
-  const r = people().record(t.u.id, params.id);
-  const b = r?.type === "page" && !r.space && !r.item ? JSON.parse(r.body) : null;
-  const w = (b?.widgets || []).find((x: Record<string, any>) => x.id === params.wid && x.type === "html" && x.code?.sha);
-  if (!w) return fail(res, 404, "They haven't sent that widget, or not any more.");
-  const code = { sha: String(w.code.sha), size: Number(w.code.size) };
-  if (!fetchFile(t.u.id, r!.rid, code)) await waitFor(t.u.id, code.sha, 8e3);
-  const got = theirFiles.read(code.sha);
+  const current = () => {
+    const r = people().record(t.u.id, params.id);
+    const b = r?.type === "page" && !r.space && !r.item ? JSON.parse(r.body) : null;
+    return b?.widgets?.find((x: Record<string, any>) => x.id === params.wid && x.type === "html" && x.code?.sha);
+  };
+  let w = current();
+  if (!w) return fail(res, 404, "Widget no longer shared.");
+  const missing = widgetData(t.u.id, params.id, [w]);
+  if (!fetchFile(t.u.id, params.id, w.code)) missing.push(w.code);
+  if (missing.length) {
+    await waitForData(t.u.id, missing);
+    w = current();
+    if (!w) return fail(res, 404, "Widget no longer shared.");
+    widgetData(t.u.id, params.id, [w]);
+  }
+  if (w.invalidData) return fail(res, 422, "Invalid widget data.");
+  const got = w.dataFile ? null : theirFiles.read(w.code.sha);
   const c = got ? codeFrom(got) : null;
   res.writeHead(200, WIDGET_HEADERS);
   if (!c) return res.end(`<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="2"><style>body{margin:0;padding:12px;font:14px system-ui,sans-serif;color:#8a93a0}</style></head><body>Opening…</body></html>`);
@@ -472,7 +542,7 @@ function theirCards(): Card[] {
       const b = withPeople(r.type, JSON.parse(r.body));
       const base = { id: `${u.id}:${r.rid}`, rid: r.rid, username: u.username, name, avatar: person.emoji || null, owner: u.id, agent_id: null };
       if (r.type === "page") {
-        const widgets = (b.widgets || []).filter((w: Record<string, any>) => DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null }));
+        const widgets = (b.widgets || []).filter((w: Record<string, any>) => !w.dataFile && DRAWN.has(w.type)).slice(0, 3).map((w: Record<string, any>) => ({ id: w.id, type: w.type, title: w.title ?? null, width: w.width ?? null, data: w.data ?? null, ...(w.code ? { code: w.code } : {}), ...(w.panel ? { panel: true, at: w.at ?? null, thresholds: w.thresholds ?? null, cut: !!w.cut } : {}) }));
         const files = b.kind === "artifact" ? { n: (b.files || []).length, bytes: (b.files || []).reduce((n: number, f: Record<string, any>) => n + (Number(f.size) || 0), 0) } : null;
         list.push({ ...base, type: "page", title: b.title ?? null, text: b.about ?? null, emoji: b.emoji ?? null, version: b.version ?? null, widgets, kind: b.kind === "artifact" ? "artifact" : null, files, updated: b.updated || r.got });
         continue;
@@ -573,27 +643,22 @@ export function wirePeopleThings() {
     const u = accounts.byId(who.user_id);
     const handle = connection.status().handle;
     if (!db || !m || !p || !u || !handle) return;
-    const all = recordsFor(u, m, handle, named);
-    const hits = all.filter((r) => keyOf(r) === b.id || r.id === b.id || ((r.type === "work" || r.type === "comment") && r.body.thread === b.id));
-    if (!hits.length) return;
-    let batch: Rec[] = [];
-    let bytes = 0;
-    const flush = () => {
-      if (!batch.length) return;
-      if (connection.send(who.user_id, "records", { items: batch })) {
-        for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
+    const hitsNow = () => (fedTo(who.user_id) ? recordsFor(u, m, handle, named) : []).filter((r) => keyOf(r) === b.id || r.id === b.id || ((r.type === "work" || r.type === "comment") && r.body.thread === b.id));
+    const reply = (hits: Rec[]) => {
+      for (const batch of recordBatches(hits)) {
+        if (connection.send(who.user_id, "records", { items: batch })) {
+          for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
+        }
       }
-      batch = [];
-      bytes = 0;
     };
-    for (const r of hits) {
-      const sz = JSON.stringify(r).length + PER_RECORD;
-      if (sz > BATCH_BYTES) continue;
-      if (bytes + sz > BATCH_BYTES || batch.length >= 400) flush();
-      batch.push(r);
-      bytes += sz;
-    }
-    flush();
+    const hits = hitsNow();
+    if (!hits.length) return;
+    // A dashboard with a connector: its own view is asked first, so what goes is its latest numbers. Not waited for
+    // here, as messages are taken one at a time and a source may be slow; what they may see is looked at again after.
+    const page = hits.find((r) => r.type === "page");
+    const dash = page && state.pages[page.id];
+    if (dash?.widgets.some(isPanel)) return void dashboards.renew(dash).catch((e) => log(`dashboard ${dash.id}: ${e.message}`)).then(() => reply(hitsNow()));
+    reply(hits);
   });
   // A file of a page of yours they got, asked for as they open it: sent a piece at a time, only when that page's
   // record went to them (what they may see now) and the file is one of its own (an artifact's, a widget's code).
@@ -605,9 +670,9 @@ export function wirePeopleThings() {
     const u = accounts.byId(who.user_id);
     const handle = connection.status().handle;
     if (!m || !u || !handle) return;
-    const went = recordsFor(u, m, handle, named).some((r) => r.type === "page" && r.id === b.page);
+    const went = recordsFor(u, m, handle, named).find((r) => r.type === "page" && r.id === b.page);
     const p = went ? state.pages[b.page] : null;
-    const found = p ? fileOfPage(p, b.sha) : null;
+    const found = p && went ? fileOfPage(p, b.sha, went) : null;
     const bytes = found === "blob" ? blobs.read(b.sha) : found;
     if (!bytes) return log(`contacts: @${who.handle} asked for a file that isn't one of a page of yours they have: not sent`);
     const k = `${who.user_id}/${b.sha}`;
@@ -664,6 +729,8 @@ export function wirePeopleThings() {
     if (op.t === "contact" && op.act === "remove") for (const uid of [op.user, op.person]) if (connection.isRemote(uid)) dropGone(uid);
   });
   connection.onUp(() => feedSoon());
+  // Your contacts get who you are to the relay now (./presence.ts).
+  onPresenceKey.push(feedSoon);
   sweepFiles();
   connection.onProfile(() => feedSoon());
 }

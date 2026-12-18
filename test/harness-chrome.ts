@@ -11,6 +11,7 @@ import type { Json } from "./harness-types.ts";
 
 const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
 const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+export const hasChrome = !!CHROME && fs.existsSync(CHROME);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {
   const end = Date.now() + ms;
@@ -31,7 +32,7 @@ const KEYS: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace:
 // `name`: the test's, for its folders. `port` and `span`: its band of ports (harness-ports.ts). `more`: what else its
 // agentbook has in its environment, given its folder, before it starts.
 export async function start(name: string, port: number, span = 30, more: (home: string) => NodeJS.ProcessEnv = () => ({})) {
-  if (!CHROME || !fs.existsSync(CHROME)) {
+  if (!hasChrome) {
     console.log("SKIP  no Chrome here (set CHROME to its path)");
     process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
   }
@@ -46,8 +47,6 @@ export async function start(name: string, port: number, span = 30, more: (home: 
   for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES", "AGENTBOOK_PREVIEW_URL", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR"]) delete env[k];
   Object.assign(env, more(HOME));
   const server = spawnAgentbook({ env, stdio: "ignore" });
-  const profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-chrome-`)));
-  const chrome = spawnTied(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
 
   async function req(method: string, p: string, { body, cookie }: { body?: unknown; cookie?: string } = {}): Promise<Json> {
     const raw = body instanceof Uint8Array;
@@ -64,6 +63,23 @@ export async function start(name: string, port: number, span = 30, more: (home: 
   const hello = (more: object = {}) => req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project, ...more } });
   await hello();
 
+  const { openTab, frame, errors, close } = await browserFor(name, URL, cookie);
+  const end = async () => {
+    try {
+      server.kill("SIGTERM");
+    } catch {}
+    await close();
+    fs.rmSync(HOME, { recursive: true, force: true });
+    console.log(failures ? `\n${failures} failed` : "\nAll passed");
+    process.exit(failures ? 1 : 0);
+  };
+  return { HOME, URL, project, cookie, req, hello, openTab, frame, errors, end };
+}
+
+// Tests with more than one agentbook can open a tab on a server they already started.
+export async function browserFor(name: string, URL: string, cookie: string) {
+  const profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-chrome-`)));
+  const chrome = spawnTied(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore", detached: true });
   const endpoint = await until(async () => {
     const [p, ep] = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n");
     return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;
@@ -190,20 +206,13 @@ export async function start(name: string, port: number, span = 30, more: (home: 
     };
     return { js, go, shot, click, clickAt, type, key, cdp };
   }
-  // How it ends: what it started stopped, its folders gone, and what failed as the exit code.
-  const end = async () => {
+  const close = async () => {
     ws.close();
     try {
       process.kill(-chrome.pid!, "SIGTERM");
     } catch {}
-    try {
-      server.kill("SIGTERM");
-    } catch {}
     await sleep(300);
     fs.rmSync(profile, { recursive: true, force: true });
-    fs.rmSync(HOME, { recursive: true, force: true });
-    console.log(failures ? `\n${failures} failed` : "\nAll passed");
-    process.exit(failures ? 1 : 0);
   };
-  return { HOME, URL, project, cookie, req, hello, openTab, frame, errors, end };
+  return { openTab, frame, errors, close };
 }

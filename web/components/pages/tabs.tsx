@@ -16,10 +16,10 @@ import { Icon } from "../Icon.tsx";
 import { RoutineItem } from "../routines/parts.tsx";
 import { RoutineFormView } from "../routines/RoutineForm.tsx";
 import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } from "../routines/routines.ts";
-import { DashTab, OldPanelCard } from "./dash.tsx";
+import { DashCard, OldPanelCard, QueryControls } from "./dash.tsx";
 import { ArtifactFrame, FileDiff, isArtifact } from "./artifact.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
-import { byName, isDash, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
+import { byName, hasQueries, widgetFilters, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
 import { isOwner, mayOn } from "../../lib/may.ts";
@@ -71,11 +71,13 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
           </section>
         </div>
       );
+    const past = { ...p, widgets: v.snapshot.widgets, dash: v.snapshot.dash };
+    const filters = widgetFilters(past, r);
     const banner = (
       <div className="ver-banner">
         <Icon name="history" />
         <p>
-          You're looking at <b>v{v.v}</b>, from {when(v.at)}, by {byName(p, v.by)}.{isDash(p) ? " The panels ask what they asked then, and the answers are from now." : ""}
+          You're looking at <b>v{v.v}</b>, from {when(v.at)}, by {byName(p, v.by)}.{hasQueries(past) ? " Connector panels show the queries saved with this version." : ""}
         </p>
         {p.can_edit ? (
           <RestoreBtn p={p} v={v.v} className="btn btn--dark btn--sm">
@@ -88,13 +90,6 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
         </a>
       </div>
     );
-    if (isDash(p))
-      return (
-        <div className="pg-body">
-          {banner}
-          <WidgetGrid p={p} widgets={v.snapshot.widgets} latest={false} card={OldPanelCard} />
-        </div>
-      );
     if (isArtifact(p))
       return (
         <div className="pg-body pg-body--art">
@@ -105,12 +100,11 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
     return (
       <div className="pg-body">
         {banner}
-        <NarrowBar p={p} filters={r.filters || {}} />
-        <WidgetGrid p={p} widgets={v.snapshot.widgets} latest={false} filters={r.filters || {}} />
+        <NarrowBar p={past} filters={filters} />
+        <WidgetGrid p={past} widgets={past.widgets} latest={false} filters={filters} card={OldPanelCard} />
       </div>
     );
   }
-  if (isDash(p)) return <DashTab p={p} bar={bar} />;
   // An artifact is its document, in its frame: threads on it start from its bar or Ask, as on any page.
   if (isArtifact(p)) {
     const frame = (
@@ -122,12 +116,13 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
     return bar ? frame : <div className="pg-body pg-body--art">{frame}</div>;
   }
   const widgets = e ? e.widgets : p.widgets;
-  const filters = e ? {} : r.filters || {};
+  const connected = hasQueries(p);
+  const filters = e ? {} : widgetFilters(p, r);
   // What its widgets show comes with the page (lib/side.ts's fullPage), the first time it opens: until then, they wait.
   const waiting = !e && p.lean === true;
   const inner = (
     <>
-      {/* The people who keep it (its owner and whoever can edit it) start threads on it, on their own agents. */}
+      {connected && !e ? <QueryControls p={p} /> : null}
       {!bar && !e && p.can_edit && !p.archived ? <Composer page={p.id} /> : null}
       {e ? (
         <form className="card pe-meta" onSubmit={(x) => x.preventDefault()}>
@@ -135,21 +130,19 @@ export function PageTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
             <input value={e.emoji} aria-label="Emoji" title="Emoji" onChange={(x) => changeEdit(() => ({ emoji: x.target.value }))} />
           </span>
           <input className="pe-title" value={e.title} aria-label="Title" onChange={(x) => changeEdit(() => ({ title: x.target.value }))} />
-          <input className="pe-about" value={e.about} placeholder="What it keeps track of" aria-label="What it keeps track of" onChange={(x) => changeEdit(() => ({ about: x.target.value }))} />
-          <p className="muted">Editing by hand. Saving makes it v{p.version + 1}; what an agent writes meanwhile stays, except on the widgets you change.</p>
+          <input className="pe-about" value={e.about} placeholder="Description" aria-label="Description" onChange={(x) => changeEdit(() => ({ about: x.target.value }))} />
         </form>
       ) : null}
       {!widgets.length && !e ? (
         <section className="card empty-card">
-          <h2>Nothing on it yet</h2>
-          <p>{p.can_edit ? `Ask an agent ${bar ? "in its threads" : "above"} to fill it in, or edit it by hand.` : "The people who keep it haven't added anything yet."}</p>
+          <h2>No widgets yet.</h2>
         </section>
       ) : null}
       <NarrowBar p={p} filters={filters} />
-      {waiting && widgets.length ? <p className="muted pg-wait">Opening it…</p> : widgets.length || e ? <WidgetGrid p={p} widgets={widgets} edit={e} filters={filters} /> : null}
+      {waiting && widgets.length ? <p className="muted pg-wait">Loading widgets…</p> : widgets.length || e ? <WidgetGrid p={p} widgets={widgets} edit={e} filters={filters} card={connected ? DashCard : undefined} /> : null}
     </>
   );
-  return bar ? inner : <div className={`pg-body${e ? " is-editing" : ""}`}>{inner}</div>;
+  return bar ? inner : <div className={`pg-body pg-dash${e ? " is-editing" : ""}`}>{inner}</div>;
 }
 
 export function VersionsTab({ p }: { p: PageRec }) {

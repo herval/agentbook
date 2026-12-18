@@ -11,12 +11,12 @@
 // a path in the thread's folder reads from there.
 //
 // Never: anything of a machine but its name; a thread's folder, branch and terminal; files; questions and permission
-// prompts; routines, settings, connectors; a dashboard (its panels run your connectors' queries).
+// prompts; routines, settings, connectors or a grid's queries.
 //
 // Code goes, to run there in a frame with no site and no network, as here (design/artifacts.md, "Other agentbooks"):
 // a page's html widgets, their code by its sha256 (widgetCode), and an artifact, its files by theirs. Neither is in
 // the record: their page asks for each file when it's opened (want_file), and your contacts connection sends it in
-// pieces (./api/people-things.ts).
+// pieces (./api/people-things.ts). Large saved widget data takes the same route.
 
 import type { User } from "./accounts.ts";
 import type { RECORD_TYPES } from "../plugin/shared/contacts-connection/wire.ts";
@@ -25,11 +25,16 @@ import { accounts, relay, state, work } from "./core/state.ts";
 import { postRef } from "./core/refs.ts";
 import { ARTIFACT_FILES } from "../plugin/shared/artifacts.ts";
 import { AVATAR_BIRDS } from "../plugin/shared/avatar-birds.ts";
-import { pageRole } from "../plugin/shared/pages.ts";
+import { PAGE_WIDGETS, pageRole } from "../plugin/shared/pages.ts";
+import { WIDGET_MAX } from "../plugin/shared/widgets.ts";
+import { ALL, isPanel } from "../plugin/shared/dashboards.ts";
+import { fitAnswer } from "./dashboards.ts";
+import { dashboards } from "./core/services.ts";
 import type { Role } from "../plugin/shared/roles.ts";
-import type { Page, Task } from "../plugin/shared/types.ts";
+import type { Page, PageDash, Task } from "../plugin/shared/types.ts";
 import { levelOf } from "../plugin/shared/visibility.ts";
 import { taskRole } from "./core/may.ts";
+import { presence } from "./api/presence.ts";
 import { threadOwnerId } from "./api/tasks.ts";
 import { contactOf } from "./core/follows.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
@@ -59,7 +64,6 @@ export interface Rec {
 export const THREAD_MESSAGES = 60;
 const MESSAGE_CHARS = 4000;
 const THREAD_BYTES = 150e3;
-const PAGE_WIDGETS = 30;
 // How much of a thread's work goes: its latest turns, each within a size (under what one message carries).
 export const WORK_TURNS = 10;
 const WORK_STEPS = 300;
@@ -74,6 +78,7 @@ const text =
     typeof v === "string" ? v.slice(0, max) : typeof v === "number" ? String(v).slice(0, max) : undefined;
 const when: Field = (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : undefined);
 const yes: Field = (v) => (typeof v === "boolean" ? v : undefined);
+const num: Field = (v) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 const count: Field = (v) => (Number.isSafeInteger(v) && (v as number) >= 0 ? v : undefined);
 const oneOf =
   (...vals: string[]): Field =>
@@ -94,7 +99,7 @@ const shape =
     }
     return out;
   };
-// Any JSON, of at most `max` bytes: a widget's data, which the page shows as it shows its own (no html).
+// Older senders counted UTF-16 code units. Continue to accept their inline data within the wire's byte limit.
 const json =
   (max: number): Field =>
   (v) => {
@@ -108,7 +113,17 @@ const MESSAGE = shape({ id: text(100), from: oneOf("human", "agent"), text: text
 const PR = shape({ url: text(500), title: text(300), state: text(20), number: count, repo: text(200) });
 const SHA = (v: unknown) => (typeof v === "string" && /^[0-9a-f]{64}$/.test(v) ? v : undefined);
 // An html widget's data is what it shows (agentbook.data) and its height; its code is `code`, by its sha256 and size.
-const WIDGET = shape({ id: text(100), type: text(30), title: text(200), width: text(20), data: json(40e3), code: shape({ sha: SHA, size: count }) });
+// `panel`: its numbers are a connector's, which only its owner's agentbook asks: the last ones for the range the
+// dashboard opens on, `at` when they came (`cut`: fewer points or rows than there are), and its thresholds. Its query,
+// its connector and what went wrong with it are never in it.
+const WIDGET_BYTES = 40e3;
+const WIDGET_FILE = shape({ sha: SHA, size: count });
+// Widget validation counts UTF-16 code units. Each takes at most three bytes in UTF-8.
+const dataFile: Field = (v) => {
+  const f = WIDGET_FILE(v) as { sha?: string; size?: number } | undefined;
+  return f?.sha && f.size && f.size <= WIDGET_MAX * 3 ? f : undefined;
+};
+const WIDGET = shape({ id: text(100), type: text(30), title: text(200), width: text(20), stack: text(40), data: json(WIDGET_BYTES), dataFile, code: WIDGET_FILE, panel: yes, at: when, cut: yes, thresholds: shape({ warn: num, bad: num }) });
 // An artifact's file: its path in it, its sha256, size and type.
 const ART_FILE = shape({ path: text(300), sha: SHA, size: count, type: text(100) });
 const PLAN_ITEM = shape({ text: text(500), status: oneOf("pending", "in_progress", "completed") });
@@ -125,8 +140,9 @@ const WHO = shape({ acct: text(64), handle: text(30), role: text(20), made: yes 
 export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // You: your @handle, name, bio, and your avatar: the emoji you picked, or which picture you show (its id: the
   // picture comes in your contacts connection's card, server/contacts-connection.ts, which their page asks for when the
-  // id is new to it).
-  person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20) },
+  // id is new to it). `presence`, for your contacts alone: what they ask agentbook-relay with whether you're online
+  // (./presence.ts).
+  person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20), presence: text(43) },
   // An agent: its name, its runtime, its glyph, emoji or named bird, a line about it, the name of its machine, and
   // whether it's working now.
   agent: { name: text(80), kind: text(40), glyph: text(8), emoji: text(16), bird: oneOf(...AVATAR_BIRDS), bio: text(500), machine: text(80), working: yes },
@@ -142,7 +158,8 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   work: { thread: text(200), turn: count, steps: list(STEP, WORK_STEPS), files: list(FILE, WORK_FILES), totals: shape({ files: count, add: count, del: count }), commits: list(COMMIT, 20), cut: shape({ steps: count, files: count, lines: count }), updated: when },
   // A page: its current version. An artifact (`kind`) has files in place of widgets. `role`: what whoever gets it may do
   // with it, as one of its people (roles.ts), said whatever it is, so that one with none is an older agentbook's.
-  page: { title: text(200), role: text(20), visibility: text(20), people: list(WHO, 50), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
+  // `view`: what its connector panels' numbers are for, the range it opens on and what its variables pick.
+  page: { view: shape({ range: text(10), vars: list(shape({ label: text(60), value: text(200) }), 8) }), title: text(200), role: text(20), visibility: text(20), people: list(WHO, 50), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
   // A task: its title, whether it's done, and the threads on it (their records' ids); for the people on it (`people`)
   // its note and pull requests too.
   task: { title: text(500), done: yes, done_at: when, updated: when, threads: list(text(200), 50), note: text(4000), role: text(20), visibility: text(20), people: list(WHO, 50), prs: list(PR, 20) },
@@ -180,9 +197,9 @@ export function rec(type: RecordType, id: string, body: Record<string, unknown>,
 }
 
 // ---------- what each type of record says ----------
-export function personRecord(u: User, handle: string): Rec {
+export function personRecord(u: User, handle: string, presence: string | null = null): Rec {
   const avatar = u.avatar?.emoji ? { emoji: u.avatar.emoji } : u.avatar?.image && pictureTravels(u.avatar) ? { picture: u.avatar.image } : {};
-  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "", ...avatar });
+  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "", ...avatar, ...(presence ? { presence } : {}) });
 }
 type Row = Record<string, any>;
 export function agentRecord(a: Row): Rec {
@@ -302,6 +319,27 @@ function workRecord(thread: string, turn: number, steps: Row[], changes: Row | n
   }
   return rec("work", `${thread}/w${turn}`, body);
 }
+// The complete grid record, under what one message carries (./api/people-things.ts's BATCH_BYTES).
+const PAGE_BYTES = 150e3;
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+// The exact same data inline and by digest. HTML, CSS and JS only travel as code.
+const savedData = (w: Row) => (w.type === "html" ? { data: w.data?.data ?? null, height: w.data?.height } : w.data ?? {});
+// Each file request rechecks access against the current record. A write replaces the widget, so we
+// can reuse its size and digest without keeping another copy of the data or caching permissions.
+const savedFiles = new WeakMap<Row, { sha: string; size: number }>();
+function savedFile(w: Row) {
+  let file = savedFiles.get(w);
+  if (!file) {
+    const json = JSON.stringify(savedData(w));
+    file = { sha: sha256(json), size: Buffer.byteLength(json) };
+    savedFiles.set(w, file);
+  }
+  return file;
+}
+// An html widget's code: its own, or for a connector's panel what its shape draws its rows with.
+const codeOfWidget = (w: Row) => widgetCode(w.query ? { data: w.shape } : w);
+// What a dashboard's own view is of, in words: its range, and each variable that picks something.
+const viewSaid = (d: PageDash | undefined) => ({ range: d?.range, vars: (d?.vars || []).filter((v) => v.default && v.default !== ALL).map((v) => ({ label: v.label, value: ([] as string[]).concat(v.default!).join(", ") })) });
 // Who's on a thread, for an Owner of it on another agentbook: whoever started it, then each with their role.
 const threadWho = (id: string, rows: Row[]): Someone[] => [
   ...(whoOf(threadOwnerId(id) || "") ? [{ ...whoOf(threadOwnerId(id)!)!, role: "own", made: true }] : []),
@@ -319,21 +357,57 @@ export function pageRecord(p: Row, named: Named, role: Role | null = null, peopl
     if (p.rows && isItsRows(p)) files.push({ path: SHEET_KEPT, sha: p.rows.sha, size: p.rows.size, type: "application/gzip" });
     return rec("page", p.id, { kind: "artifact", title: p.title, ...on, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: [], files }, mentioned(named, p.title, p.about));
   }
-  const widgets = (p.widgets || []).filter((w: Row) => !w.query).slice(0, PAGE_WIDGETS);
-  const shown = (w: Row) => {
-    if (w.type !== "html") return { id: w.id, type: w.type, title: w.title, width: w.width, data: w.data };
-    const code = widgetCode(w);
-    return { id: w.id, type: w.type, title: w.title, width: w.width, data: { data: w.data?.data ?? null, height: w.data?.height }, code: { sha: sha256(code), size: code.length } };
+  const widgets = (p.widgets || []).slice(0, PAGE_WIDGETS) as Row[];
+  const codeOf = (w: Row) => {
+    const code = codeOfWidget(w);
+    return { sha: sha256(code), size: code.length };
   };
-  const body = { title: p.title, ...on, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: widgets.map(shown) };
-  return rec("page", p.id, body, mentioned(named, p.title, p.about, ...widgets.map((w: Row) => w.title)));
+  const panels = widgets.some(isPanel);
+  const answers = panels ? dashboards.shared(p as Page) : {};
+  const rows: Row[] = widgets.map((w) => ({
+    id: w.id, type: w.type, title: w.title, width: w.width, stack: w.stack,
+    ...(w.type === "html" ? { code: codeOf(w) } : {}),
+    ...(isPanel(w) ? { panel: true, thresholds: w.thresholds, at: answers[w.id]?.at } : {}),
+  }));
+  const body = { title: p.title, ...on, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, ...(panels ? { view: viewSaid(p.dash) } : {}), widgets: rows };
+  const mentions = mentioned(named, p.title, p.about, ...widgets.map((w) => w.title));
+  // Reserve the actual header and every card before allocating data. Small values go first,
+  // leaving the rest of the budget for larger cards without changing their display order.
+  let room = PAGE_BYTES - jsonBytes(rec("page", p.id, body, mentions));
+  const parts = widgets.map((w, i) => {
+    const row = rows[i];
+    const answer = row.panel ? answers[w.id] : null;
+    return { w, row, answer, size: row.panel ? jsonBytes(answer?.data ?? null) : savedFile(w).size };
+  }).sort((a, b) => b.size - a.size);
+  while (parts.length) {
+    const limit = Math.min(WIDGET_BYTES, Math.floor(room / parts.length) - jsonBytes({ data: {} }));
+    const { w, row, answer, size } = parts.pop()!;
+    if (row.panel) {
+      if (!answer) continue;
+      const overhead = jsonBytes({ cut: true, ...(w.type === "html" ? { data: null, height: w.shape?.height } : {}) });
+      const fit = fitAnswer(answer.data, limit - overhead);
+      row.data = w.type === "html" ? { data: fit?.data ?? null, height: w.shape?.height } : fit?.data ?? {};
+      if (!fit || fit.cut) row.cut = true;
+    } else if (size > limit) {
+      row.dataFile = savedFile(w);
+    } else {
+      row.data = savedData(w);
+    }
+    room -= jsonBytes({ data: row.data, dataFile: row.dataFile, cut: row.cut });
+  }
+  return rec("page", p.id, body, mentions);
 }
-// The bytes of a file of a page someone may see, by its sha256: one of an artifact's, or an html widget's code.
-export function fileOfPage(p: Row, sha: string): Buffer | null | "blob" {
+// Serve only files named in the current record for the recipient, including saved data too large to inline.
+export function fileOfPage(p: Row, sha: string, record: Rec): Buffer | null | "blob" {
   if (p.kind === "artifact") return Object.values((p.files || {}) as Record<string, Row>).some((f) => f.sha === sha) || (p.rows?.sha === sha && isItsRows(p)) ? "blob" : null;
+  const dataId = (record.body.widgets as Row[]).find((w) => w.dataFile?.sha === sha)?.id;
   for (const w of (p.widgets || []) as Row[]) {
-    if (w.type !== "html" || w.query) continue;
-    const code = widgetCode(w);
+    if (w.id === dataId && !w.query) {
+      const bytes = Buffer.from(JSON.stringify(savedData(w)));
+      if (sha256(bytes) === sha) return bytes;
+    }
+    if (w.type !== "html") continue;
+    const code = codeOfWidget(w);
     if (sha256(code) === sha) return code;
   }
   return null;
@@ -358,7 +432,7 @@ export const recordSources: Source[] = [];
 export function recordsFor(viewer: User, me: User, handle: string, named: Named, { work = true } = {}): Rec[] {
   const req = { user: viewer };
   const v = viewForReq(req);
-  const out: Rec[] = [personRecord(me, handle)];
+  const out: Rec[] = [personRecord(me, handle, contactOf(viewer.id, me.id) ? presence.id() : null)];
   const agents = new Set<string>();
   for (const a of v.agents) {
     if (a.owner !== me.username) continue;
@@ -374,7 +448,7 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
     out.push(threadRecord({ ...s, ...t.record, id: s.id, agent: s.agent ?? null }, t.messages as Row[], named));
     if (work) out.push(...workRecords(s.id));
   }
-  for (const p of v.pages as Row[]) if (!p.archived && (!p.kind || p.kind === "artifact") && (p.owner == null || p.owner === me.username)) {
+  for (const p of v.pages as Row[]) if (!p.archived && (p.owner == null || p.owner === me.username)) {
     const role = pageRole(state.pages[p.id] || (p as Page), viewer.username);
     out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : []));
   }

@@ -1,5 +1,5 @@
 // Files of things your contacts share with you (design/artifacts.md, "Other agentbooks"): an artifact's files, and
-// an html widget's code. A record says each by its sha256 and size; the bytes come only when you open it, asked of
+// widget code and large saved widget data. A record says each by its sha256 and size; the bytes come only when you open it, asked of
 // their agentbook (want_file) and sent a piece at a time (file_piece), as a file is bigger than a message between
 // agentbooks may be.
 //
@@ -27,7 +27,7 @@ export const theirFiles = {
 };
 
 // What's on its way, by "<their user id>/<sha>": its size, its bytes so far, which pieces came, and who waits.
-type Coming = { size: number; buf: Buffer | null; got: Set<number>; bytes: number; until: number; waiters: ((ok: boolean) => void)[] };
+type Coming = { sha: string; size: number; buf: Buffer | null; got: Set<number>; bytes: number; until: number; waiters: ((ok: boolean) => void)[] };
 const coming = new Map<string, Coming>();
 const keyOf = (uid: string, sha: string) => `${uid}/${sha}`;
 function tidy() {
@@ -48,7 +48,7 @@ export function askFor(uid: string, sha: string, size: number, send: () => boole
   tidy();
   const k = keyOf(uid, sha);
   if (coming.has(k)) return false;
-  coming.set(k, { size, buf: null, got: new Set(), bytes: 0, until: Date.now() + ASK_MS, waiters: [] });
+  coming.set(k, { sha, size, buf: null, got: new Set(), bytes: 0, until: Date.now() + ASK_MS, waiters: [] });
   if (!send()) coming.delete(k);
   return false;
 }
@@ -99,6 +99,13 @@ export function takePiece(uid: string, p: { sha: string; at: number; size: numbe
 }
 // Files no record names any more go (`named`: every sha256 the records you have name).
 export function sweep(named: Set<string>): number {
+  // A new version or a withdrawal can also arrive while a file is in flight. Wake any readers and
+  // reject late pieces as unasked, so the old data cannot reappear after the sweep.
+  for (const [key, c] of coming) {
+    if (named.has(c.sha)) continue;
+    coming.delete(key);
+    for (const w of c.waiters) w(false);
+  }
   let n = 0;
   for (const sha of theirFiles.list()) {
     if (named.has(sha)) continue;

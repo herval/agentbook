@@ -98,7 +98,9 @@ async function stop() {
   check(/oscar started this thread from the page "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the page/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
   check(/v3, last changed 21 hours ago by Claude heron, in "Build it": "Refreshed latency"/.test(told) && /keeps track of: "Prod health for the API"/.test(told) && /p95 \("p95 latency", a number, 412 ms\); slo \("SLOs", a table, 5 rows\)/.test(told), "and what's on it: its widgets, its last change, what it keeps track of");
   check(/Also open on it: Claude kite, "Keep it fresh", working now/.test(told), "and the other posts on it");
-  check(/ab_page_write with page: "reliability" adds, changes, removes and reorders widgets/.test(told) && /oscar can see and restore/.test(told), "and what it can do with it");
+  check(/ab_dashboard_write with dashboard: "reliability"/.test(told) && /ab_page_write with page: "reliability" still updates saved widgets/.test(told) && /oscar can see and restore/.test(told), "the agent can change the dashboard and keep using existing page writes for saved widgets");
+  const fresh = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", page: { new: true } });
+  check(/ab_dashboard_write \(title and panels\)/.test(fresh), "the new dashboard prompt and the thread agree on the tool");
   check(/Keep it one page: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one page");
   const big = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
   check(/It has 24 widgets, more than reads well \(about 12\): fold some together when you change it/.test(big), "and when it has more widgets than reads well, how many");
@@ -158,6 +160,8 @@ async function stop() {
   const listed = await handle({ id: 1, method: "tools/list" }, { proc: "x" });
   const tools = Object.fromEntries(("result" in listed ? listed.result : null).tools.map((t) => [t.name, t]));
   check(tools.ab_page_write.description.includes(widgetDocs()) && tools.ab_attach.description.includes(widgetDocs(ATTACHABLE)) && tools.ab_attach.inputSchema.properties.type.enum.join() === ATTACHABLE.join(), "ab_page_write and ab_attach describe widgets from their definitions");
+  check(tools.ab_dashboard_write.inputSchema.properties.states && /query: null/.test(tools.ab_dashboard_write.description) && /sparkline/.test(tools.ab_dashboard_write.description), "the dashboard tool explains saved sparklines, query changes and shared state");
+  check([tools.ab_page_write, tools.ab_dashboard_write].every((tool) => tool.description.includes("60 widgets")), "both agent tools describe the same widget limit");
   const docs = widgetDocs();
   check(/- metric: data \{ value, unit\?, .*status\? \(a badge under it/.test(docs) && /image\? \(a picture of it\)/.test(docs) && /label\? \(beside its status\)/.test(docs) && !/\bok_by\b|\bchosen\?/.test(docs), "so agents hear of every field the page draws (a metric's status, an option's image, a list item's label), and not of what the page sets itself");
   check(Object.keys(WIDGETS).every((t) => docs.includes(`- ${t}: data {`)), "every kind is described");
@@ -298,7 +302,7 @@ try {
   await owner.post(`/api/pages/${id}/contributors`, { user: "alice", remove: true });
   check(!(await stateOf(alice.get)).pages.some((p) => p.id === id), "taken off, they don't");
 
-  // ---------- the answer says when the page repeats itself, and an agent can't take it past 30 widgets ----------
+  // ---------- shape advice and the shared widget limit ----------
   const spend = await claude.post("/pages", {
     title: "Spend: platform",
     widgets: [
@@ -326,13 +330,15 @@ try {
   const many = Array.from({ length: 14 }, (_, i) => ({ id: `m${i}`, type: "metric", title: `Service ${String.fromCharCode(97 + i)} cost`, data: { value: i } }));
   const grown = await claude.post("/pages", { page: spend.id, widgets: many });
   check(grown.changed && /It has 20 widgets now, 14 of them new in this write/.test(grown.advice[0]), "past 16 widgets, a write that adds some is asked to fold some in");
-  const tooMany = await claude.post("/pages", { page: spend.id, widgets: Array.from({ length: 11 }, (_, i) => ({ id: `x${i}`, type: "metric", title: `Extra ${i}`, data: { value: i } })) });
-  check(tooMany.status === 400 && /would give the page 31 widgets, and an agent can't take a page past 30/.test(tooMany.error) && (await claude.get(`/pages/${spend.id}`)).widgets.length === 20, "an agent can't take a page past 30 widgets, and nothing of that write is saved");
-  check((await claude.post("/pages", { page: spend.id, remove: ["m0"], widgets: Array.from({ length: 11 }, (_, i) => ({ id: `x${i}`, type: "metric", title: `Extra ${i}`, data: { value: i } })) })).status === 200, "taking one off in the same write gets it to 30, which it can");
-  check((await owner.post(`/api/pages/${spend.id}/write`, { widgets: [{ id: "h1", type: "note", title: "By hand", data: { text: "one" } }, { id: "h2", type: "note", title: "By hand too", data: { text: "two" } }] })).status === 200, "the person takes it past 30 by hand");
-  check((await claude.post("/pages", { page: spend.id, widgets: [{ id: "total", data: { value: "$163.4k" } }] })).status === 200, "an agent still keeps a page that's past 30 up to date");
-  check((await claude.post("/pages", { page: spend.id, widgets: [{ id: "y", type: "metric", title: "One more", data: { value: 1 } }] })).status === 400, "but doesn't make it bigger");
-  check((await claude.post("/pages", { page: spend.id, remove: ["h1", "h2", "x0"] })).status === 200, "and can make it smaller");
+  const extras = Array.from({ length: 40 }, (_, i) => ({ id: `x${i}`, type: "metric", data: { value: i } }));
+  const atCapacity = await claude.post("/pages", { page: spend.id, widgets: extras });
+  check(atCapacity.changed && (await claude.get(`/pages/${spend.id}`)).widgets.length === 60, "an agent can grow a page to 60 widgets despite the size advice");
+  const oneMore = { id: "y", type: "metric", data: { value: 1 } };
+  const tooMany = await claude.post("/pages", { page: spend.id, widgets: [oneMore] });
+  const tooManyByHand = await owner.post(`/api/pages/${spend.id}/write`, { widgets: [oneMore] });
+  check(tooMany.status === 400 && /60 widgets/.test(tooMany.error) && tooManyByHand.status === 400 && tooManyByHand.error === tooMany.error, "an agent and a person get the same limit on the 61st widget");
+  check((await claude.post("/pages", { page: spend.id, widgets: [{ id: "total", data: { value: "$163.4k" } }] })).changed, "an agent can refresh a full page");
+  check((await claude.post("/pages", { page: spend.id, remove: ["m0"], widgets: [oneMore] })).changed, "an agent can replace a widget on a full page in one write");
   await owner.post(`/api/pages/${spend.id}/archive`, { archived: true });
 
   // ---------- by hand, from scratch ----------

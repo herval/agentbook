@@ -746,6 +746,32 @@ export function WFilter({ w, filters, onPick }: { w: Widget; filters: Record<str
   );
 }
 
+// Long briefings can push every metric below the first phone screen. Measure the rendered
+// Markdown so links, pictures and text size count. A keyboard focus inside always reveals the link.
+function WNote({ text, pics }: { text: string; pics: string | null }) {
+  const body = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current!;
+    const measure = () => setMore(el.offsetHeight > 12 * parseFloat(getComputedStyle(document.documentElement).fontSize));
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <>
+      <div className={more && !open ? "wg-brief" : undefined} onFocus={() => setOpen(true)}>
+        <div ref={body}>
+          <Markdown className="wg-note md" text={text} pics={pics} />
+        </div>
+      </div>
+      {more ? <button className="wg-read" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "Show less" : "Read more"}</button> : null}
+    </>
+  );
+}
+
 // A widget's body, by its type. `tasks`: what draws a page's checklist (its tasks, from your Tasks list).
 // `sortKey`: a table's, so you can sort it here. `act`: deciding on a list's OKs and options' picks. `onZoom`: a
 // dashboard's chart, dragged across.
@@ -763,7 +789,7 @@ export function WidgetBody({ w, pics = null, sortKey = "", act = null, tasks = n
     case "list":
       return <WList d={d} act={act} />;
     case "note":
-      return d.text ? <Markdown className="wg-note md" text={String(d.text)} pics={pics} /> : <p className="muted">Empty.</p>;
+      return d.text ? <WNote text={String(d.text)} pics={pics} /> : <p className="muted">Empty.</p>;
     case "doc":
       return d.text ? <Markdown className="doc md" text={String(d.text)} pics={pics} /> : <p className="muted">Empty.</p>;
     case "link":
