@@ -57,7 +57,7 @@ case "$1" in
     # agentbook-cli and the plugin as one file in its data, for the cloud machines it makes to download
     # (server/cli-bundle.ts). Made here, since the server can't read the plugin: it only hands the file on.
     if [ -d "$here/.claude-plugin" ] && [ -f "$here/bin/agentbook-cli" ]; then
-      ( cd "$here" && tar -czf "$data/cli-bundle.tgz.new" --exclude .DS_Store --exclude node_modules .claude-plugin plugin bin/agentbook-cli package.json 2>/dev/null \
+      ( cd "$here" && "$node_bin" build.ts --cli-archive "$data/cli-bundle.tgz.new" \
         && mv "$data/cli-bundle.tgz.new" "$data/cli-bundle.tgz" \
         && sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' plugin/.claude-plugin/plugin.json | head -1 > "$data/cli-bundle.version" ) || rm -f "$data/cli-bundle.tgz.new"
     fi

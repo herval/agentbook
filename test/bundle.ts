@@ -5,12 +5,13 @@
 // mcp/server.mjs), which picks the bundle when it's there.
 // Run: node test/bundle.ts
 
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { buildBundle } from "../build.ts";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildBundle, buildCliArchive } from "../build.ts";
+import { reviewCheckout } from "./harness-pipelines.ts";
 import { freePort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -49,6 +50,21 @@ const stop = async () => {
 };
 
 try {
+  // An image built by a hub gets the plugin and CLI without npm or web/.
+  const archive = path.join(BASE, "cli.tgz");
+  const image = path.join(BASE, "image");
+  fs.mkdirSync(image);
+  await buildCliArchive(archive);
+  execFileSync("tar", ["-xzf", archive, "-C", image]);
+  if (!fs.existsSync(path.join(image, "plugin/agentbook.mjs"))) {
+    const project = path.join(BASE, "project");
+    reviewCheckout(project);
+    const reader = pathToFileURL(path.join(image, "plugin/cli/pipelines/discover.ts"));
+    const { checkout } = await import(reader.href);
+    const { pipelines } = await (await checkout(project)).catalog();
+    check(!fs.existsSync(path.join(image, "node_modules")) && pipelines.length === 1 && !pipelines[0].problems.length && !pipelines[0].needs.length, "the cloud CLI reads a committed workflow without installing packages");
+  }
+
   const bytes = await buildBundle({ out: BUNDLE });
   check(fs.existsSync(BUNDLE) && bytes > 1e6 && bytes < 18 * 1048576, `build.ts makes it (${(bytes / 1048576).toFixed(1)} MB), the page's text gzipped in it`);
   const text = fs.readFileSync(BUNDLE, "utf8");
