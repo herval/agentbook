@@ -77,7 +77,6 @@ const STEP: Record<BotStep, (n: string) => [string, string]> = {
   routine: (n) => [`${n} sets a routine that checks in`, "Checks in on a schedule"],
   hello: (n) => [`${n} says hello`, "Said hello"],
   woke: (n) => [`agentbook wakes ${n}`, "Woke when called"],
-  steps: (n) => [`${n} sends steps`, "Sends steps"],
 };
 export const setupLeft = (b: BotView): BotStep[] => MAKERS[b.maker].steps.filter((s) => !b.steps[s]);
 

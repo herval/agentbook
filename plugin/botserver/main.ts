@@ -8,7 +8,6 @@
 //   POST /mcp                 the bots' MCP server (Streamable HTTP, answers as plain JSON)
 //   POST /v1/<tool>           the same tools as a plain request, for agentbook-bot: a form or JSON in, text out
 //   PUT  /v1/files?name=…     a file's bytes, for a thread (send_file's, from a bot's own computer)
-//   POST /v1/steps?agent=…    new lines of a bot's own record of one of its sessions (agentbook-bot send-steps)
 //   GET  /f/<token>           a file its person sent the bot, at an address only the bot was told, for a day
 //   GET  /bot                 agentbook-bot, the command-line tool, as text
 //   anything else             404
@@ -22,7 +21,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { pipeline } from "node:stream";
 import type { BotTool } from "./tools.ts";
-import { ANSWER_MS, AT_ONCE, CALL_MAX, CALLS_A_MINUTE, FILE_MAX, FILES_AT_ONCE, hashKey, OUT_AT_ONCE, SEND_MS, STEPS_TOOL, TAKE_MS } from "./wire.ts";
+import { ANSWER_MS, AT_ONCE, CALL_MAX, CALLS_A_MINUTE, FILE_MAX, FILES_AT_ONCE, hashKey, OUT_AT_ONCE, SEND_MS, TAKE_MS } from "./wire.ts";
 import type { BotKey, FromBotServer, OutFile, ToBotServer } from "./wire.ts";
 
 const at = process.argv.indexOf("--dir");
@@ -301,13 +300,6 @@ async function upload(req: http.IncomingMessage, res: http.ServerResponse, q: UR
     fs.rmSync(p, { force: true });
   }
 }
-// The lines as they came, for agentbook-cli to read: which session they're of goes with them.
-async function steps(req: http.IncomingMessage, res: http.ServerResponse, q: URLSearchParams, bot: string) {
-  const lines = await bodyOf(req, CALL_MAX);
-  if (!lines.trim()) return send(res, 400, "Send the session's new lines.\n");
-  const args = Object.fromEntries(["bot", "agent", "session"].flatMap((k) => (q.get(k) ? [[k, q.get(k)!.slice(0, 300)]] : [])));
-  answered(res, await ask({ bot, tool: STEPS_TOOL, args: { ...args, lines } }, res));
-}
 function fetchOut(res: http.ServerResponse, token: string) {
   const f = files.get(token);
   if (!f || f.until < Date.now()) return nothing(res);
@@ -334,12 +326,11 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   const token = /^\/f\/([\w-]{20,100})$/.exec(u.pathname)?.[1];
   if (token && req.method === "GET") return fetchOut(res, token);
   const t = /^\/v1\/([a-z_]{1,40})$/.exec(u.pathname)?.[1];
-  const named = t && t !== "files" && t !== STEPS_TOOL ? tools.find((x) => x.name === t) : null;
-  const known = u.pathname === "/mcp" || !!named || u.pathname === "/v1/files" || t === STEPS_TOOL;
+  const named = t && t !== "files" ? tools.find((x) => x.name === t) : null;
+  const known = u.pathname === "/mcp" || !!named || u.pathname === "/v1/files";
   if (!known) return nothing(res);
   // An MCP client asks for a stream with GET, and to end its session with DELETE: there are neither.
-  const way = u.pathname === "/v1/files" ? "PUT" : "POST";
-  if (req.method !== way) return send(res, 405, "Not that way.\n", { allow: way });
+  if (req.method !== (u.pathname === "/v1/files" ? "PUT" : "POST")) return send(res, 405, "Not that way.\n", { allow: u.pathname === "/v1/files" ? "PUT" : "POST" });
   const who = await botOf(req);
   if ("error" in who) return u.pathname === "/mcp" ? send(res, who.status, { error: who.error }, who.status === 401 ? { "www-authenticate": "Bearer" } : {}) : send(res, who.status, `${who.error}\n`);
   const file = u.pathname === "/v1/files";
@@ -348,7 +339,6 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     return send(res, 429, u.pathname === "/mcp" ? { error } : `${error}\n`);
   }
   if (u.pathname === "/mcp") return mcp(req, res, who.bot);
-  if (t === STEPS_TOOL) return steps(req, res, u.searchParams, who.bot);
   return named ? plain(req, res, named, who.bot) : upload(req, res, u.searchParams, who.bot);
 }
 

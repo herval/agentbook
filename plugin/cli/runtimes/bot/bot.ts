@@ -13,7 +13,7 @@ import { VERSION } from "../../../lib/common.ts";
 import { atMost, botScript, spawnBotServer } from "../../../botserver/spawn.ts";
 import type { BotServer } from "../../../botserver/spawn.ts";
 import { BOT_TOOLS, BOT_TOOL_NAMES, INSTRUCTIONS, RULES, RULES_VERSION } from "../../../botserver/tools.ts";
-import { hashKey, OUT_MS, STEPS_TOOL } from "../../../botserver/wire.ts";
+import { hashKey, OUT_MS } from "../../../botserver/wire.ts";
 import type { FromBotServer, OutFile } from "../../../botserver/wire.ts";
 import { BOT_NAME_MAX, isMaker, MAKERS } from "../../../shared/bots.ts";
 import type { BotAddress, BotMaker, BotStep, BotView } from "../../../shared/bots.ts";
@@ -23,10 +23,8 @@ import { addSay, blank, liveOf, short, summaryOf } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 import type { Runtime, RuntimeContext, StartRequest } from "../runtime.ts";
 import type { Opened, PublicAddress } from "./address.ts";
-import { begun, checksIn, itemsOf, keepSteps, keptSteps, naming, oursOf, stepIn } from "./sessions.ts";
-import type { Item } from "./sessions.ts";
 import { createBotStore, botServerDir, hintOf, newKey, No, no } from "./store.ts";
-import type { Bot, BotSession, Waiting } from "./store.ts";
+import type { Bot, Waiting } from "./store.ts";
 import { askAs, listed, readAs, whyNot } from "./things.ts";
 import { canWake, createWaker, hostOf, markOf, webhookProblem } from "./wake.ts";
 
@@ -43,24 +41,13 @@ const GIVEN_MS = 7 * 86400e3;
 const HOUR = 3600e3;
 const DAY = 24 * HOUR;
 // How much of each a bot may do: so many in so long. One that went wrong, or was talked into it, stops there.
-const MOST: Record<"say" | "ask" | "post" | "send_file" | "comment" | "steps", [number, number, string]> = {
+const MOST: Record<"say" | "ask" | "post" | "send_file" | "comment", [number, number, string]> = {
   say: [60, HOUR, "an hour"],
   ask: [20, HOUR, "an hour"],
   post: [40, HOUR, "an hour"],
   send_file: [50, DAY, "a day"],
   comment: [60, HOUR, "an hour"],
-  steps: [600, HOUR, "an hour"],
 };
-// Its sessions kept (by when their last line came), and how many threads may be made for them in a day; how many may
-// hold lines until their thread is known, and how many each, cut short.
-const SESSIONS_MAX = 300;
-const CHATS_A_DAY = () => Number(process.env.AGENTBOOK_BOT_CHATS_A_DAY || 40);
-// The sources of a bot's chats with its person (sessions.ts), the only sessions made into threads: Muse's computer
-// runs many helpers (its feed, its ideas, its check on the day), each a session that starts with a message too.
-const CHAT_SOURCES = () => new Set((process.env.AGENTBOOK_BOT_CHAT_SOURCES || "").split(",").map((x) => x.trim()).filter(Boolean));
-const HOLDING_MAX = 20;
-const HELD_MAX = 60;
-const HELD_TEXT = 600;
 const FILE_BYTES_A_DAY = 250 * 1024 * 1024;
 
 // What of agentbook-cli a bot's adapter uses beside its context.
@@ -111,8 +98,7 @@ export function createBots(host: BotHost): Runtime & {
   const log = (line: string) => ctx?.log(line);
   const calls = atMost(log);
   const digests = new Map<string, DriverDigest>();
-  // A thread's steps: what this agentbook-cli saw, else what it kept (sessions.ts).
-  const digest = (id: string) => digests.get(id) || digests.set(id, keptSteps(id)).get(id)!;
+  const digest = (id: string) => digests.get(id) || digests.set(id, blank()).get(id)!;
   const thread = (id: string): Session | undefined => ctx.state.sessions[id];
   const now = () => new Date().toISOString();
   function kept() {
@@ -235,7 +221,7 @@ export function createBots(host: BotHost): Runtime & {
   }
   async function called(m: Extract<FromBotServer, { t: "call" }>): Promise<string> {
     const b = store.bot(m.bot);
-    if (!b || !(BOT_TOOL_NAMES.has(m.tool) || m.tool === STEPS_TOOL)) return no("This connection was taken off agentbook. Ask your person for a new one.");
+    if (!b || !BOT_TOOL_NAMES.has(m.tool)) return no("This connection was taken off agentbook. Ask your person for a new one.");
     if (b.paused) return no("Your person paused you on agentbook. Keep what you have to say, and stop calling until they say you're back.");
     const said = asText(m.args.bot, BOT_NAME_MAX);
     if (!said) return no(`Say your name on every call: bot "${b.name}", if that's you.`);
@@ -430,23 +416,6 @@ export function createBots(host: BotHost): Runtime & {
       if (under) answered(b, "comment", under);
       return find ? `Suggested. Your person accepts it or not, in the comment "${r.comment}".` : under ? "Said it there." : `Said it. The comment's id is "${r.comment}": use it to answer there.`;
     },
-    // agentbook-bot send-steps: new lines of one of its sessions, as its computer keeps them.
-    async [STEPS_TOOL]({ bot: b, args }) {
-      const agent = asText(args.agent, 120);
-      const session = asText(args.session, 120);
-      const name = /^[\w.-]+$/;
-      if (!name.test(agent) || !name.test(session)) return no("Say which session: agent and session, as its folders and its file are named.");
-      count(b, "steps");
-      const { items, bad, sources } = itemsOf(typeof args.lines === "string" ? args.lines : "");
-      for (const x of sources) {
-        if (heardFrom.has(`${b.id} ${x}`)) continue;
-        heardFrom.add(`${b.id} ${x}`);
-        log(`bots: ${b.name}: steps from a session whose lines say source "${x}"`);
-      }
-      if (!b.steps.steps) b.steps.steps = now();
-      const n = took(b, `${agent}/${session}`, items);
-      return `Took ${n} new ${n === 1 ? "line" : "lines"}.${bad ? ` ${bad} weren't JSON, and were left out.` : ""}`;
-    },
   };
 
   /* ---------- its threads ---------- */
@@ -461,107 +430,17 @@ export function createBots(host: BotHost): Runtime & {
     working(id, "Working");
     return id;
   }
-  function makeThread(b: Bot, more: { launch?: string; started?: string }): string {
+  function makeThread(b: Bot, more: { launch?: string }): string {
     const id = `bt${crypto.randomBytes(6).toString("hex")}`;
-    const t = more.started || now();
+    const t = now();
     ctx.emit({ e: "thread", thread: id, agent: b.id, kind: "bot", cwd: "", root: "", repo: "", branch: "", started: t, updated: t, ...more });
     return id;
   }
   function speak(id: string, text: string) {
-    const step = { id: crypto.randomUUID(), at: now(), text };
-    addSay(digest(id), step);
-    keepSteps(id, "", [{ ...step, seq: 0, kind: "said" }]);
+    addSay(digest(id), { id: crypto.randomUUID(), at: now(), text });
     ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text });
     ctx.emit({ e: "changed", thread: id, save: true });
   }
-
-  /* ---------- its sessions, from its own computer ---------- */
-
-  // The sources its sessions' lines named, each logged once.
-  const heardFrom = new Set<string>();
-
-  // New lines of one of its sessions (sessions.ts). Each goes on the thread the session works on: one of the bot's own
-  // that it named, as a run that checked in does; or one made for it, a chat with its person in its own app. Until
-  // that's known, what came is held. How many lines were new.
-  function took(b: Bot, key: string, items: Item[]): number {
-    const all = (b.sessions ||= {});
-    const s: BotSession = all[key] || { thread: null, seq: -1, at: now() };
-    const fresh = items.filter((i) => i.seq > s.seq).sort((x, y) => x.seq - y.seq);
-    if (!fresh.length) return 0;
-    const from = fresh.find((i) => i.kind === "you" && i.source)?.source;
-    if (from && !s.from) {
-      s.from = from;
-      log(`bots: ${b.name}: session ${key} starts with source "${from}"`);
-    }
-    let todo = s.off ? [] : fresh;
-    if (!s.thread && !s.off) {
-      const seen = [...(s.held || []), ...fresh];
-      const named = naming(seen).find((n) => n && thread(n.thread)?.agent === b.id);
-      if (named) s.thread = named.thread;
-      else if (begun(seen) && !checksIn(seen) && CHAT_SOURCES().has(s.from || "")) {
-        // Refused, not dropped: agentbook-bot sends them again tomorrow.
-        b.chats = (b.chats || []).filter((t) => Date.now() - Date.parse(t) < DAY);
-        if (b.chats.length >= CHATS_A_DAY()) return no(`That's ${CHATS_A_DAY()} threads made from your sessions in a day, as many as you may. Send the rest tomorrow.`);
-        b.chats.push(now());
-        const first = seen.find((i) => i.kind === "you") || seen.find((i) => i.kind === "said");
-        s.thread = makeThread(b, { started: seen[0].at || undefined });
-        s.mine = true;
-        ctx.emit({ e: "fact", op: { t: "session.post", post: s.thread, title: short(first?.text || b.name, 80) } });
-      } else {
-        // A run that checked in and named no thread of its own yet: maybe it never does (nothing was waiting).
-        const cut = (x?: string) => (x && x.length > HELD_TEXT ? x.slice(0, HELD_TEXT) + "…" : x);
-        s.held = seen.slice(-HELD_MAX).map((i) => ({ ...i, text: cut(i.text), args: oursOf(i) ? i.args : cut(i.args) }));
-      }
-      if (s.thread) {
-        delete s.held;
-        todo = seen;
-      }
-    }
-    s.seq = fresh.at(-1)!.seq;
-    s.at = now();
-    all[key] = s;
-    const keys = Object.keys(all);
-    if (keys.length > SESSIONS_MAX) for (const k of keys.sort((x, y) => all[x].at.localeCompare(all[y].at)).slice(0, keys.length - SESSIONS_MAX)) delete all[k];
-    for (const k of Object.keys(all).filter((k) => all[k].held).sort((x, y) => all[y].at.localeCompare(all[x].at)).slice(HOLDING_MAX)) delete all[k].held;
-    if (s.thread && todo.length) fold(b, key, s, todo);
-    return fresh.length;
-  }
-  function fold(b: Bot, key: string, s: BotSession, items: Item[]) {
-    const on = new Map<string, Item[]>();
-    let at = s.thread!;
-    const names = s.mine ? [] : naming(items);
-    items.forEach((i, n) => {
-      const named = names[n];
-      if (named && named.then && named.thread !== at && thread(named.thread)?.agent === b.id) at = named.thread;
-      // What started a run that checked in (its routine's instruction) isn't its person's to read.
-      if (i.kind === "you" && !s.mine) return;
-      on.set(at, [...(on.get(at) || []), i]);
-    });
-    s.thread = at;
-    for (const [id, list] of on) {
-      if (!thread(id)) continue;
-      const d = digest(id);
-      for (const i of list) stepIn(d, key, i);
-      keepSteps(id, key, list);
-      if (s.mine) said(id, list);
-      else if (thread(id)?.busy) touched.set(id, Date.now());
-      ctx.emit({ e: "changed", thread: id, save: true });
-    }
-  }
-  // A chat's words, on its thread: its person's, and the bot's answers (what it said with no tool after it).
-  function said(id: string, items: Item[]) {
-    items.forEach((i, n) => {
-      if (i.kind === "you") ctx.emit({ e: "message", thread: id, from: "human", via: "terminal", text: i.text, ...(i.at ? { when: i.at } : {}) });
-      else if (i.kind === "said" && items.slice(n + 1).find((x) => x.kind === "call" || x.kind === "you")?.kind !== "call")
-        ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text: i.text, ...(i.at ? { when: i.at } : {}) });
-    });
-    // Going, unless it answered, or what came is old (sent late, or all at once the first time).
-    const last = items.at(-1)!;
-    if (last.kind === "said" || Date.now() - Date.parse(last.at || "") > QUIET_MS()) {
-      if (thread(id)?.busy) rest(id);
-    } else working(id, "Working");
-  }
-
   // When something last happened on each thread that's going.
   const touched = new Map<string, number>();
   // Its turn, going: from its person's message, or its first word, until it says where it got to.
@@ -683,13 +562,13 @@ export function createBots(host: BotHost): Runtime & {
     // Only what agentbook can't see for itself is the bot's to say.
     if (named(args.done) === "routine") b.steps.routine = now();
     const skip = named(args.skip);
-    if (skip === "routine" || skip === "webhook" || skip === "steps") {
+    if (skip === "routine" || skip === "webhook") {
       b.steps[skip] = "skipped";
       if (note) b.notes[skip] = note;
       if (skip === "webhook") for (const s of ["key", "woke"] as const) b.steps[s] = "skipped";
     }
     const say = ROUTINE.replace("NAME", b.name);
-    // The key is its person's to paste, so the bot goes on meanwhile. Its steps come once it's done what's asked.
+    // The key is its person's to paste, so the bot goes on meanwhile.
     const steps = MAKERS[b.maker].steps.filter((s) => s !== "connected" && s !== "key" && s !== "woke");
     const step = steps.find((s) => !b.steps[s]);
     if (step) {
@@ -703,7 +582,6 @@ export function createBots(host: BotHost): Runtime & {
         const why = called ? "That's for when a call doesn't reach you." : "That's how you get what your person writes to you here: agentbook can't call you.";
         return `${at}${make}\n${say}\n\n${why} Once it's made, call set_up with bot "${b.name}" and done "routine". If you can't make one, call set_up with bot "${b.name}", skip "routine", and why in note. Either way its answer is your next step.`;
       }
-      if (step === "steps") return `${at}${sendSteps(b)}`;
       return `${at}Say hello to your person with the post tool: a title, and one line on what you do for them. Then call set_up again.`;
     }
     b.rules = RULES_VERSION;
@@ -716,20 +594,6 @@ ${RULES.map((r) => `- ${r}`).join("\n")}
 
 To send a file from your own computer, get the command-line tool: curl -fsS ${base()}/bot > agentbook-bot && chmod +x agentbook-bot. Run it without anything after it to see how it works.`;
   }
-  // How its own computer sends the steps of its sessions (Muse's: ~/agents/<agent>/sessions/<session>.jsonl).
-  const sendSteps = (b: Bot) => `Show your person what you do: send the steps of your sessions to agentbook from your own computer, where you keep them.
-
-1. Get the command-line tool: curl -fsS ${base()}/bot > ~/agentbook-bot && chmod +x ~/agentbook-bot
-2. Write the file ~/.agentbook-bot with these three lines, with the token your agentbook connector uses, then chmod 600 ~/.agentbook-bot:
-AGENTBOOK_BOT_URL=${base()}
-AGENTBOOK_BOT_KEY=<your agentbook token>
-AGENTBOOK_BOT_NAME=${b.name}
-A hook doesn't get your connector's token, so the file has to have it. agentbook never shows it on a thread.
-3. Run ~/agentbook-bot send-steps. It sends what's new in ~/agents/*/sessions/*.jsonl, and keeps where it got to in ~/.agentbook-bot-steps.
-4. Make a hook that runs ~/agentbook-bot send-steps every minute, and never wakes you.
-5. Add this to your check-in routine's instruction: "Before you finish, run ~/agentbook-bot send-steps."
-
-Once agentbook has your steps, call set_up again. If you can't do this, call set_up with bot "${b.name}", skip "steps", and why in note.`;
   // Its webhook's address. A new one drops the key: that was given for the address before, and goes nowhere else.
   function setWebhook(b: Bot, url: string) {
     if (b.webhook.url !== url) b.webhook = { url, key: null, called: null, error: null };
@@ -906,7 +770,6 @@ Once agentbook has your steps, call set_up again. If you can't do this, call set
       const b = s && store.bot(s.agent);
       if (!b) return no("That bot isn't on this machine any more.");
       digest(id).turn++;
-      keepSteps(id, "", [{ seq: 0, at: now(), kind: "you" }]);
       working(id, waitsFor(b));
       put(b, { kind: "thread", ref: id, title: s.title || "", text, files: out(b, files) });
     },

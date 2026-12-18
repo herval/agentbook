@@ -8,9 +8,6 @@ import type { BotTool } from "./tools.ts";
 // The most a call's body holds, and a file.
 export const CALL_MAX = 128 * 1024;
 export const FILE_MAX = 25 * 1024 * 1024;
-// What `agentbook-bot send-steps` calls, with the new lines of a bot's own record of its sessions: no tool of the MCP
-// server's, so the bot's model is never offered it.
-export const STEPS_TOOL = "steps";
 // Calls a minute for one key.
 export const CALLS_A_MINUTE = 60;
 // How many one bot may have going at once, and how many of them files; how long it has to send a call.

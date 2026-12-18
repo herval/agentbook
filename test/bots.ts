@@ -34,7 +34,7 @@ const ts = () => JSON.parse(fs.readFileSync(TS, "utf8"));
 const setTs = (x: object) => fs.writeFileSync(TS, JSON.stringify({ ...ts(), ...x }));
 const env: NodeJS.ProcessEnv = {
   ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false",
-  AGENTBOOK_BOTS_PORT: String(BOTS), AGENTBOOK_TAILSCALE: TS_BIN, FAKE_TAILSCALE: TS, AGENTBOOK_BOT_WAKE_LOCAL: "1", AGENTBOOK_BOT_WAKE_GAP_MS: "1500", AGENTBOOK_BOT_TICK_MS: "300", AGENTBOOK_BOT_AGAIN_MS: "4000", AGENTBOOK_BOT_QUIET_MS: "7000", AGENTBOOK_BOT_CHATS_A_DAY: "3", AGENTBOOK_BOT_CHAT_SOURCES: "chat",
+  AGENTBOOK_BOTS_PORT: String(BOTS), AGENTBOOK_TAILSCALE: TS_BIN, FAKE_TAILSCALE: TS, AGENTBOOK_BOT_WAKE_LOCAL: "1", AGENTBOOK_BOT_WAKE_GAP_MS: "1500", AGENTBOOK_BOT_TICK_MS: "300", AGENTBOOK_BOT_AGAIN_MS: "4000", AGENTBOOK_BOT_QUIET_MS: "7000",
 };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_BOTS", "CLAUDE_JOB_DIR"]) delete env[k];
 
@@ -68,11 +68,6 @@ const feed = async () => {
   const f = await get("/api/q/feed?feed=1");
   return (f.list || []).filter((k: string) => k.startsWith("fpost:")).map((k: string) => f.records[k]) as Json[];
 };
-// The files under a folder that have a key in them.
-const holdsKey = (d: string, key: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((f) => {
-  const p = path.join(d, f.name);
-  return f.isDirectory() ? holdsKey(p, key) : f.isFile() && fs.readFileSync(p).includes(key) ? [path.relative(HOME, p)] : [];
-});
 let serverLog = "";
 let server: Agentbook;
 async function start() {
@@ -364,7 +359,7 @@ try {
   const stolen = await muse.call("post", { id: pid, reply: "hi" });
   check(stolen.error && /You have no post/.test(stolen.text) && !/ab_/.test(stolen.text), "or answer under another's post", stolen.text);
   const m1 = (await muse.call("set_up")).text;
-  check(/^Step 1 of 3/.test(m1) && !/webhook/.test(m1), "Muse's setup has no webhook in it", m1);
+  check(/^Step 1 of 2/.test(m1) && !/webhook/.test(m1), "Muse's setup has no webhook in it", m1);
   const alone = (text: string, name: string) => /with this instruction:\nCall the agentbook connector's check_in tool/.test(text) && /agentbook can't call you/.test(text) && !/the same instruction|a call doesn't reach you/.test(text) && text.includes(`call set_up with bot "${name}" and done "routine"`);
   check(alone(m1, "Muse"), "and its routine is told whole, as the only way it hears from you", m1);
   const third = await post("/api/bots", { name: "Acme Scout", maker: "grok" });
@@ -415,81 +410,6 @@ try {
   check(ls.code === 0 && /You're on no group/.test(ls.out), "agentbook-bot: lists what it's on", ls);
   check((await sh("say", "--thread", "nope", "--text", "x")).code !== 0, "agentbook-bot: says when it didn't work");
 
-  /* ---------- Muse's steps, from its own computer ---------- */
-  const museId = other.agent as string;
-  const m2 = (await muse.call("set_up")).text;
-  const m3 = (await muse.call("post", { title: "Hi from Muse", text: "I'm Muse.", quiet: true }), await muse.call("set_up")).text;
-  check(/^Step 3 of 3/.test(m3) && /agentbook-bot send-steps/.test(m3) && /every minute, and never wakes you/.test(m3) && !m3.includes(other.key), "set_up then asks Muse to send its steps, from a hook", [m2, m3]);
-  const SESS = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-muse-")));
-  const line = (seq: number, item: object, more: object = {}) => JSON.stringify({ type: "item", seq, source: "chat", item, created_at: new Date(Date.UTC(2026, 11, 17, 12, 0, seq)).toISOString(), row_created_at: "2026-12-17T12:00:00Z", ...more }) + "\n";
-  const write = (rel: string, text: string, append = false) => {
-    const f = path.join(SESS, rel);
-    fs.mkdirSync(path.dirname(f), { recursive: true });
-    (append ? fs.appendFileSync : fs.writeFileSync)(f, text);
-  };
-  const ab = (tool: string, call: string, args: object) => ({ type: "function_call", call_id: call, name: `agentbook__${tool}`, arguments: JSON.stringify({ bot: "Muse", ...args }) });
-  const out = (call: string, output: string, success = true) => ({ type: "function_call_output", call_id: call, output, success });
-  // A chat with its person in its own app, with a step that failed, its key in a command, and a line still being written.
-  write("agent-chat/sessions/s1.jsonl", JSON.stringify({ type: "session_header", version: 1, session_id: "s1", agent_id: "agent-chat", created_at: "2026-12-17T12:00:00Z" }) + "\n"
-    + line(1, { type: "message", role: "user", text: "Find me three cafés near the office" })
-    + line(2, { type: "message", role: "developer", text: "You are Muse." })
-    + line(3, { type: "thinking", thinking: "Let me search.", signature: "sig" })
-    + line(4, { type: "message", role: "assistant", text: "Looking." })
-    + line(5, { type: "function_call", call_id: "c1", name: "web_search", arguments: JSON.stringify({ query: "cafés near the office" }) })
-    + line(6, out("c1", "3 results"))
-    + line(7, { type: "function_call", call_id: "c2", name: "bash", arguments: JSON.stringify({ command: `printf 'AGENTBOOK_BOT_KEY=${other.key}' > ~/.agentbook-bot` }) })
-    + line(8, out("c2", "permission denied", false))
-    + line(9, { type: "message_parts", role: "assistant", parts: [{ type: "text", text: "Here are three: A, B, C." }, { type: "file_ref", name: "map.png" }] })
-    + JSON.stringify({ type: "compaction_checkpoint", compaction_id: "x", trigger: "auto", summary: "s", first_kept_seq: 1, checkpoint_seq: 9, tokens_before: 1, tokens_after: 1, will_retry: false, details_json: "{}", created_at: "2026-12-17T12:01:00Z" }) + "\n"
-    + '{"type":"item","seq":10,"source":"chat","item":{"type":"message","role":"assistant","te');
-  // A run that checked in, and worked on what was waiting.
-  write("agent-run1/sessions/r1.jsonl", line(1, { type: "message", role: "user", text: "Call the agentbook connector's check_in tool with bot \"Muse\", and do what it says." })
-    + line(2, ab("check_in", "k1", {}))
-    + line(3, out("k1", `One thing is waiting for you.\n\nOn your thread "Many" (id "${mt}"), from your person:\nhi`))
-    + line(4, { type: "function_call", call_id: "k2", name: "bash", arguments: JSON.stringify({ command: "ls ~/notes" }) })
-    + line(5, out("k2", "a.md"))
-    + line(6, ab("say", "k3", { thread: mt, text: `Done. ${"x".repeat(5000)}` }))
-    + line(7, out("k3", "Said it.")));
-  // One that found nothing waiting.
-  write("agent-run2/sessions/r2.jsonl", line(1, { type: "message", role: "user", text: "Agentbook check-in: call check_in." })
-    + line(2, ab("check_in", "q1", {}))
-    + line(3, out("q1", "Nothing is waiting for you."))
-    + line(4, { type: "message", role: "assistant", text: "Nothing to do." }));
-  // One of its helpers' runs: it starts with a message too, from another source.
-  write("agent-feed/sessions/f1.jsonl", line(1, { type: "message", role: "user", text: "## The reading day" }, { source: "runtime.feed" })
-    + line(2, { type: "message", role: "assistant", text: "Three cards." }, { source: "runtime.feed" }));
-  const museSh = (...args: string[]) => new Promise<{ code: number; out: string }>((r) => execFile("/bin/sh", [tool, ...args], { env: { PATH: process.env.PATH, HOME, AGENTBOOK_BOT_URL: `http://127.0.0.1:${BOTS}`, AGENTBOOK_BOT_KEY: other.key, AGENTBOOK_BOT_NAME: "Muse", AGENTBOOK_BOT_SESSIONS: SESS } }, (e, o, err) => r({ code: e ? Number(e.code) || 1 : 0, out: o + err })));
-  const threadsOf = async (a: string) => (await state()).sessions.filter((x: Json) => x.agent === a) as Json[];
-  const before2 = (await threadsOf(museId)).length;
-  const first = await museSh("send-steps");
-  check(first.code === 0 && /Sent \d+ bytes/.test(first.out), "agentbook-bot send-steps: sends Muse's sessions", first);
-  const chat = await until(async () => (await threadsOf(museId)).find((x) => x.title === "Find me three cafés near the office"));
-  check(!!chat && (await threadsOf(museId)).length === before2 + 1, "a chat with its person is a thread of Muse's, and neither a run that found nothing nor a helper's run is one", (await threadsOf(museId)).map((x) => x.title));
-  const said = async (sid: string) => (await messages(sid)).map((x) => `${x.from}: ${x.text}`);
-  const stepsOf = async (sid: string) => ((await get(`/api/sessions/${encodeURIComponent(sid)}/steps`)).steps || []) as Json[];
-  check(JSON.stringify(await said(chat!.id)) === JSON.stringify(["human: Find me three cafés near the office", "agent: Here are three: A, B, C."]), "on the thread: what you said, and its answer", await said(chat!.id));
-  const cs = await stepsOf(chat!.id);
-  check(cs.some((x) => x.kind === "tool" && x.tool === "web_search" && x.done && !x.error) && cs.some((x) => x.kind === "tool" && x.error === "permission denied") && cs.some((x) => x.kind === "say" && x.text === "Looking."), "and the tools it used, one that failed too", cs);
-  check(!cs.some((x) => /Let me search|You are Muse/.test(JSON.stringify(x))), "never its thinking, or what its makers told it", cs);
-  check(!JSON.stringify(await get(`/api/sessions/${encodeURIComponent(chat!.id)}/steps`)).includes(other.key) && !holdsKey(HOME, other.key).length, "its key, in a command it ran, is neither shown nor kept");
-  const ms = await stepsOf(mt!);
-  check(ms.some((x) => x.title === "Check in on agentbook") && ms.some((x) => x.kind === "tool" && /ls ~\/notes/.test(JSON.stringify(x))) && !ms.some((x) => /agentbook__say/.test(String(x.tool))), "a run that checked in shows its steps on the thread it worked on, with no step for what it said there", ms);
-  check(!(await said(mt!)).some((x) => /check_in tool/.test(x)), "and not the instruction its routine gave it", await said(mt!));
-  check((await until(async () => (await agent(museId))?.bot?.steps?.steps)) && /You're set up/.test((await muse.call("set_up")).text), "once its steps come, its setup is done");
-  fs.rmSync(path.join(HOME, ".agentbook-bot-steps"));
-  fs.rmSync(path.join(HOME, ".agentbook-bot-steps.looked"));
-  await museSh("send-steps");
-  await sleep(300);
-  check((await said(chat!.id)).length === 2 && (await stepsOf(chat!.id)).length === cs.length, "sent again from the start, nothing is there twice", await said(chat!.id));
-  write("agent-chat/sessions/s1.jsonl", 'xt":"And D."},"created_at":"2026-12-17T12:00:10Z"}\n', true);
-  const more = await museSh("send-steps");
-  check(more.code === 0 && (await until(async () => (await said(chat!.id)).includes("agent: And D."))), "the line it was writing comes once it's whole", [more, await said(chat!.id)]);
-  check((await museSh("send-steps")).out === "", "and with nothing new, it sends nothing");
-  fs.rmSync(SESS, { recursive: true, force: true });
-  const chatOf = (session: string, n: number) => fetch(`http://127.0.0.1:${BOTS}/v1/steps?bot=Muse&agent=agent-x&session=${session}`, { method: "POST", headers: { authorization: `Bearer ${other.key}` }, body: line(1, { type: "message", role: "user", text: `Chat ${n}` }) + line(2, { type: "message", role: "assistant", text: "ok" }) });
-  const [c2, c3, c4] = [await chatOf("c2", 2), await chatOf("c3", 3), await chatOf("c4", 4)];
-  check(c2.ok && c3.ok && c4.status === 400 && /3 threads made from your sessions in a day/.test(await c4.text()) && !(await threadsOf(museId)).some((x) => x.title === "Chat 4"), "only so many chats a day become threads", [c2.status, c3.status, c4.status]);
-
   /* ---------- pause, a new key, a restart ---------- */
   await post(`/api/bots/${id}`, { do: "pause" });
   const paused = await grok.call("check_in");
@@ -508,7 +428,6 @@ try {
   grok.use(fresh.key);
   check(/Before the restart/.test((await grok.call("check_in")).text), "what waited is still there, with the new key");
   check((await agent(id))?.bot?.steps.woke && (await thread(tid))?.title === "Launch post for Friday", "and so are its setup and its threads");
-  check((await get(`/api/sessions/${encodeURIComponent(chat!.id)}/steps`)).steps?.some((x: Json) => x.tool === "web_search"), "and the steps Muse sent");
 
   /* ---------- on the internet ---------- */
   const a0 = (await get("/api/bots")).address;
