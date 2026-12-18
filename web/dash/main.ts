@@ -144,6 +144,8 @@ function unwrapped(v: unknown): unknown {
 async function shaped(s: Source): Promise<Table | { value: unknown; meta?: Meta[] }> {
   const raw = s.raw!;
   const loader = raw.rows ? null : loaders.get(s.id);
+  // A saved widget keeps the same shape as ab_page_read, including table columns and series.
+  if (!loader && s.def.source.kind === "widget") return { value: raw.answer };
   if (!loader) return raw.rows || rowsIn(raw.answer) || { value: raw.answer };
   const src = s.def.source;
   const call = () => Promise.reject(new Error("agentbook can't ask claude.ai's connectors: this shows what was saved when the dashboard was brought here."));
@@ -174,7 +176,7 @@ async function answer(s: Source): Promise<void> {
     }
     return;
   }
-  if (d.kind === "query") {
+  if (d.kind === "query" || d.kind === "widget") {
     const r = await bridge.call("dash.query", { id: s.id, params: filtersOf(s.def) }, 60000).catch((e) => {
       throw ["not_granted", "revoked"].includes(e.code) ? new Off("connect", e.message) : e;
     });
@@ -183,6 +185,10 @@ async function answer(s: Source): Promise<void> {
     s.about = { name: r.source, link: r.link, notes: r.notes };
     s.at = r.at;
     s.next = Date.now() + Math.max(30e3, Number(r.fresh_ms) || 60e3);
+    if (d.kind === "widget") {
+      s.raw = { answer: r.data, items: [] };
+      return;
+    }
     s.raw = { answer: { columns: r.columns, rows: r.rows }, items: [], ...(loaders.has(s.id) ? {} : { rows: tableOf(r.columns, r.rows, { truncated: r.truncated }) }) };
   }
 }
@@ -228,6 +234,13 @@ function load(s: Source, again = false) {
   };
   run().catch((e) => {
     if (s.asking !== n) return;
+    if (src.kind === "widget") {
+      // Access may have been revoked. Clear the previous answer and try again on the next refresh.
+      s.raw = undefined;
+      s.at = null;
+      s.about = {};
+      s.next = Date.now() + 60e3;
+    }
     const status: Status = e instanceof Off ? e.status : "error";
     const message = String(e?.message || e);
     // What it showed stays up, dimmed, when asking again fails.
@@ -433,7 +446,7 @@ addEventListener("message", (e) => {
       refilter();
     }
   }
-  if (m.type === "again") for (const s of sources.values()) if (s.key !== null && s.def.source.kind === "query") load(s, true);
+  if (m.type === "again") for (const s of sources.values()) if (s.key !== null && (s.def.source.kind === "query" || s.def.source.kind === "widget")) load(s, true);
   if (m.type === "rows") {
     const r = data(String(m.id || ""));
     const t = rowsIn(r.data) || tableOf(["value"], [{ value: typeof r.data === "object" ? JSON.stringify(r.data) : r.data }] as never);
@@ -564,7 +577,7 @@ async function start() {
       marks();
     }
   }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
-  // Queries are asked again as often as their answers are kept, while someone's looking.
+  // Queries and maintained widgets refresh only while the tab is visible.
   setInterval(() => {
     if (document.visibilityState === "hidden") return;
     for (const s of sources.values()) if (s.next <= Date.now()) load(s, true);

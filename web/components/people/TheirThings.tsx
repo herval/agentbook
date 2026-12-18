@@ -5,7 +5,7 @@
 // What you do here goes to their agentbook and waits for their page to take it (server/api/people-comments.ts,
 // server/api/people-spaces.ts): a comment on a thread of theirs, yes or no to being in a group, task, page or note of
 // theirs, and once in, a note, a comment or one of your threads.
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { typeOfFiles } from "../../../plugin/shared/artifact-type.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural } from "../../lib/format.ts";
@@ -14,12 +14,16 @@ import { copyShareLink } from "../../lib/links.ts";
 import { personHref, theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { useApp } from "../../lib/store.ts";
-import type { Person, Shown, TheirSpace, TheirThing, TheirThings as Things, Widget } from "../../lib/types.ts";
+import type { Person, Shown, TheirSpace, TheirThing, TheirThings as Things } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import { FollowMenu } from "../agents/FollowMenu.tsx";
 import { Markdown } from "../Markdown.tsx";
-import { WidgetBody } from "../pages/widgets.tsx";
-import { TheirArtifactFrame, TheirWidgetFrame } from "./their-frames.tsx";
+import { WIDTH_COLS } from "../pages/pages.ts";
+import { widgetColumns } from "../pages/grid.tsx";
+import { TheirArtifactFrame } from "./their-frames.tsx";
+import { TheirWidget, type TheirWidgetRow } from "./TheirWidget.tsx";
+import { rangeLabel } from "../../../plugin/shared/dashboards.ts";
+import { unpictured } from "../../lib/their-text.ts";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
 import { TheirAgentAvatar } from "./TheirCard.tsx";
@@ -32,12 +36,7 @@ import type { ShareKind } from "./Sharing.tsx";
 
 const enc = encodeURIComponent;
 // A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
-const unpictured = (v: unknown): unknown =>
-  typeof v === "string" ? v.replace(/!\[/g, "[") : Array.isArray(v) ? v.map(unpictured) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unpictured(x)])) : v;
 const Text = ({ text, className = "md" }: { text: unknown; className?: string }) => <Markdown className={className} text={String(unpictured(text) || "")} />;
-// The widgets drawn from their data alone: none that loads pictures, runs a query or is theirs to act on.
-const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram"]);
-type WidgetType = Widget["type"];
 
 // How fresh it is: their agentbook answered last time, or "as of" when it last did.
 function AsOf({ things }: { things: Things }) {
@@ -556,20 +555,22 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
   return (
     <section className="their-page">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · their page{b.version ? `, v${b.version}` : ""} {word} <CopyTheirLink t={t} />
+        <a href={personHref(who.username)}>@{who.username}</a> · dashboard{b.version ? `, v${b.version}` : ""} {word} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}
-        {b.title || "A page"}
+        {b.title || "Dashboard"}
       </h2>
       {b.about ? <Text text={b.about} /> : null}
       <Names t={t} />
-      {(b.widgets || []).map((w: { id: string; type: string; title?: string; data?: unknown }) => (
-        <section key={w.id} className="card box">
-          {w.title ? <h3>{w.title}</h3> : null}
-          {w.type === "html" ? <TheirWidgetFrame username={who.username} page={t.id} w={w} /> : DRAWN.has(w.type) ? <WidgetBody w={{ type: w.type as WidgetType, title: w.title || "", data: unpictured(w.data || {}) as never }} /> : <p className="muted">A {w.type} widget, which shows on their own page only.</p>}
-        </section>
-      ))}
+      {b.view ? <p className="their-view">{[rangeLabel(b.view.range), ...(b.view.vars || []).map((v: { label?: string; value?: string }) => `${v.label}: ${v.value}`)].join(" · ")}</p> : null}
+      <div className="wg-grid">
+        {widgetColumns<TheirWidgetRow>(b.widgets || [], (w, stacked) => (
+          <section key={w.id} className={`card wg wg--${w.type}`} data-span={stacked ? undefined : WIDTH_COLS[w.width || ""] || 6}>
+            <TheirWidget username={who.username} page={t.id} w={w} />
+          </section>
+        ))}
+      </div>
       {sharing ? <div className="card box">{sharing}</div> : null}
     </section>
   );
@@ -609,7 +610,36 @@ function TheirPrs({ prs }: { prs?: Record<string, string>[] }) {
 
 // One thing of theirs, opened (#/people/<them>/things/<id>).
 export function TheirThing({ who, id, things }: { who: Person; id: string; things: Things }) {
-  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(`/api/people/${enc(who.username)}/things/${enc(id)}`);
+  const url = `/api/people/${enc(who.username)}/things/${enc(id)}`;
+  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url);
+  // A connector's numbers: their agentbook is asked for newer ones as you open the dashboard, and each minute while you
+  // look. What came last shows meanwhile.
+  const asks = !!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.panel);
+  const { set, reload } = one;
+  // A large saved widget can still be on the way, including on a grid with no connector.
+  useEffect(() => {
+    if (!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.dataFile)) return;
+    const timer = setTimeout(() => void reload(), 5000);
+    return () => clearTimeout(timer);
+  }, [one.data, reload]);
+  useEffect(() => {
+    if (!asks) return;
+    let gone = false;
+    const ask = async () => {
+      if (document.visibilityState !== "visible") return;
+      const r = await fetch(`${url}?fresh=1`).catch(() => null);
+      const got = r?.ok ? await r.json().catch(() => null) : null;
+      if (gone) return;
+      if (got) set(() => got);
+      else if (r?.status === 404) void reload();
+    };
+    void ask();
+    const timer = setInterval(() => void ask(), 60e3);
+    return () => {
+      gone = true;
+      clearInterval(timer);
+    };
+  }, [asks, url, set, reload]);
   if (one.missing) return <p className="list-empty">They haven't sent that, or took it back.</p>;
   if (!one.data) return <p className="muted">{one.error || "Loading…"}</p>;
   const t = one.data.thing;
@@ -650,14 +680,14 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
         )
       : tab === "pages"
         ? card(
-            "Pages",
-            `${first} hasn't shared a page with you.`,
+            "Dashboards & apps",
+            `${first} hasn't shared a dashboard or app with you.`,
             things.pages.map((p) => (
               <li key={p.id}>
                 <a className="act-row" href={theirThingHref(who.username, p.id)}>
                   <ThingFace kind="page" of={p.body} className="pg-ico" />
                   <span>
-                    <b>{p.body.title || "A page"}</b>
+                    <b>{p.body.title || "Untitled"}</b>
                     <small>
                       v{p.body.version || 1}
                       {p.body.updated ? `, changed ${agoText(p.body.updated)}` : ""}

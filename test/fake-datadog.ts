@@ -46,7 +46,7 @@ interface DdBody {
       filter?: { from: string | number; to?: string | number };
     };
   };
-  filter?: { from: string | number; to: string | number };
+  filter?: { from: string | number; to: string | number; query?: string };
 }
 // What a test makes it do (see above).
 interface DdOpts {
@@ -136,7 +136,9 @@ export async function startDatadog({ apiKey = "dd-api-0123456789abcdef", appKey 
       const from = Number(body.filter.from);
       const to = Number(body.filter.to);
       const t = Math.round(from + (to - from) * 0.6);
-      return send(200, { data: [{ id: "e1", type: "event", attributes: { timestamp: new Date(t).toISOString(), message: "Deployed", tags: ["service:core-api"], attributes: { title: "core-api a41c9e deployed", timestamp: t, service: "core-api" } } }] });
+      const env = body.filter.query?.match(/\benv:(\w+)/)?.[1];
+      const title = env ? `Deployed to ${env}` : "core-api a41c9e deployed";
+      return send(200, { data: [{ id: "e1", type: "event", attributes: { timestamp: new Date(t).toISOString(), message: "Deployed", tags: ["service:core-api"], attributes: { title, timestamp: t, service: "core-api" } } }] });
     }
     if (url.pathname === "/api/v1/metrics") return send(200, { from: url.searchParams.get("from"), metrics: METRICS });
     const tags = url.pathname.match(/^\/api\/v2\/metrics\/([^/]+)\/all-tags$/);

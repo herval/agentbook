@@ -54,6 +54,8 @@ export interface ContactsCopy {
   // What each of them sees of yours, so a hub that takes the connection over doesn't tell you of all of it as new (a
   // home before this was kept has none).
   sees?: ContactSeesRow[];
+  // What your pages ping agentbook-relay with as you're online (a home before that has none).
+  presence?: string;
   records: RemoteRecordRow[];
   outbox: Out[];
 }
@@ -78,6 +80,8 @@ interface Deps {
   peers: () => PeerRow[];
   fetch: (row: PeerRow, path: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
   isHub: (machine: string) => boolean;
+  // What you ping agentbook-relay with, for your contacts to see you online (./presence.ts): every hub pings as you.
+  presence?: { key: () => string | null; take: (key: unknown) => void };
   // Something people see changed.
   changed: () => void;
   log: (line: string) => void;
@@ -110,6 +114,7 @@ export function createContactsCopy(d: Deps) {
     const key = d.connection.ownKey();
     const s = d.connection.status();
     if (!a || !db || !key || s.state !== "up" || s.key !== key.x) return null;
+    const presence = d.presence?.key();
     const people: Person[] = [];
     for (const p of d.people.people()) {
       const u = d.accounts.byId(p.user_id);
@@ -131,6 +136,7 @@ export function createContactsCopy(d: Deps) {
       replies: d.people.replies(),
       sees: d.people.contactSees().filter((r) => ids.has(r.user_id)),
       records: d.people.records(),
+      ...(presence ? { presence } : {}),
       outbox: db.waiting().map(({ to_acct, kind, body, dedupe }) => ({ to_acct, kind, body, dedupe })),
     };
   }
@@ -304,6 +310,7 @@ export function createContactsCopy(d: Deps) {
     else if (!was || was.key) d.log(`contacts copy: your contacts connection's key isn't kept here (${d.secrets().problem}), so this machine can't run your contacts connection`);
     const outbox = list<Out>(c.outbox).filter((o) => str(o.to_acct) && str(o.kind) && o.body && typeof o.body === "object");
     d.meta.set(KEPT, JSON.stringify({ from, at: c.at, acct: c.acct, x: c.key.x, key, outbox } satisfies Kept));
+    d.presence?.take(c.presence);
     d.changed();
     return { took: true, people: here.size };
   }

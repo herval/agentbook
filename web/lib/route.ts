@@ -94,9 +94,9 @@ export function parseRoute(hash: string = location.hash): Route {
   // their own: their addresses open it at their type.
   if (/^\/artifacts\/?(?:\?.*)?$/.test(h)) {
     const q = new URLSearchParams(qs);
-    return { name: "artifacts", type: q.get("type") || "", show: q.get("show") || "all" };
+    return { name: "artifacts", type: q.get("type") === "page" ? "dashboard" : q.get("type") || "", show: q.get("show") || "all" };
   }
-  if ((m = h.match(/^\/(notes|pages|dashboards)\/?$/))) return { name: "artifacts", type: { notes: "doc", pages: "page", dashboards: "dashboard" }[m[1]], show: "all" };
+  if ((m = h.match(/^\/(notes|pages|dashboards)\/?$/))) return { name: "artifacts", type: { notes: "doc", pages: "dashboard", dashboards: "dashboard" }[m[1]], show: "all" };
   // ?full=1, on a doc or a page: in full screen (lib/full.ts).
   const full = new URLSearchParams(qs).get("full") === "1";
   if ((m = h.match(/^\/notes\/([^/?]+)\/?(?:\?.*)?$/))) return { name: "note", id: m[1], full };
@@ -107,7 +107,7 @@ export function parseRoute(hash: string = location.hash): Route {
   // ?in=<name>: an artifact, at its own #name (its frame and the address keep it in step, pages/artifact.tsx).
   const w = new URLSearchParams(qs).get("w") || null;
   const inPart = (new URLSearchParams(qs).get("in") || "").slice(0, 200) || null;
-  const filters = Object.fromEntries([...new URLSearchParams(qs)].filter(([k, v]) => k !== "w" && k !== "in" && k !== "full" && /^[\w-]{1,40}$/.test(k) && v));
+  const filters = Object.fromEntries([...new URLSearchParams(qs)].filter(([k, v]) => k !== "w" && k !== "in" && k !== "full" && /^(?:filter\.)?[\w-]{1,40}$/.test(k) && v));
   if ((m = h.match(/^\/pages\/([^/?]+)\/(?:threads|posts)(?:\/([^/?]+))?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: "page", thread: m[2] || null, bar: true, w, full, filters };
   if ((m = h.match(/^\/pages\/([^/?]+)(?:\/(versions|contributors|routines|source|at)(?:\/(\d+))?)?\/?(?:\?.*)?$/))) return { name: "page", id: m[1], tab: m[2] || "page", v: m[3] || null, w, in: inPart, full, filters };
   // A post on the feed (ab_feed_post, or a source's key): #/posts/<id> is a thread's old address, so it's under the feed.

@@ -1,5 +1,5 @@
-// Your profile on every page of yours: your name, bio, picture and theme, as you set them on one of your machines' pages, go
-// to every other page linked to it (server/mesh.ts), a spoke's too, as the person is the same on all of them
+// Your profile on every page of yours: your name, bio, picture, theme and whether you're invisible (./presence.ts), as
+// you set them on one of your machines' pages, go to every other page linked to it (server/mesh.ts), a spoke's too, as the person is the same on all of them
 // (mesh.ts, samePerson). Without this a page kept what it had when it first linked, and never a picture.
 //
 // - Set here (POST /api/me, /api/me/avatar, /api/me/prefs): kept with when (`edited`), and sent over iroh to every page linked to this
@@ -9,7 +9,9 @@
 // - Set before profiles traveled: what this page has is kept as set long ago (LONG_AGO, `before`), so what's set since
 //   on any page wins, and a page with none takes another's.
 // - Sent to a page again only once what this page has changed since (`profile_sent`); to one that couldn't be reached,
-//   a minute later. One with older code (404) gets it as this page next changes it, or as it sends its own.
+//   a minute later. One with older code (404) gets it as this page next changes it, or as it sends its own; one that
+//   takes a profile but not all that's in it now (`knows`) gets it again as its machine is next back, with newer code
+//   maybe: a page that missed Invisible would go on saying you're online.
 // Only between pages of one person: a page takes it for its own person only, from a machine of theirs linked to it.
 
 import { isTheme, type ThemeId } from "../plugin/shared/themes.ts";
@@ -20,12 +22,12 @@ import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import type { Avatar, Iso } from "../plugin/shared/types.ts";
 
 export const PROFILE_PATH = "/api/cli/mesh/profile";
-export const PROFILE_FIELDS = ["display_name", "bio", "avatar", "theme"] as const;
+export const PROFILE_FIELDS = ["display_name", "bio", "avatar", "theme", "invisible"] as const;
 export type ProfileField = (typeof PROFILE_FIELDS)[number];
-type Mark = { v: string | Avatar | null; at: Iso };
+type Mark = { v: string | boolean | Avatar | null; at: Iso };
 export type ProfileMarks = Partial<Record<ProfileField, Mark>>;
 // The person as this page keeps them: what's unset is null (a name: their username shows).
-export type Profile = { display_name: string | null; bio: string | null; avatar: Avatar | null; theme?: ThemeId };
+export type Profile = { display_name: string | null; bio: string | null; avatar: Avatar | null; theme?: ThemeId; invisible?: boolean };
 
 interface Deps {
   // This page's person, and their profile here.
@@ -51,12 +53,16 @@ function clean(f: ProfileField, v: unknown): Mark["v"] | undefined {
   if (f === "display_name") return typeof v === "string" && v.trim().length <= 60 ? v.trim() : undefined;
   if (f === "bio") return typeof v === "string" && v.trim().length <= 500 ? v.trim() : undefined;
   if (f === "theme") return isTheme(v) ? v : undefined;
+  if (f === "invisible") return typeof v === "boolean" ? v : undefined;
   if (v === null) return null;
   const a = v as Avatar;
   if (!a || typeof a !== "object") return undefined;
   if (typeof a.emoji === "string") return emojiOf(a.emoji) === a.emoji ? { emoji: a.emoji } : undefined;
   return typeof a.image === "string" && /^[0-9a-f]{20}$/.test(a.image) && TYPES.includes(String(a.type)) ? { image: a.image, type: a.type } : undefined;
 }
+// What a page that doesn't say takes; and before what was sent to one that took only some of it (`profile_sent`).
+const KNOWN = ["display_name", "bio", "avatar", "theme"];
+const PART = "part:";
 const unset = (v: Mark["v"] | undefined) => v === undefined || v === null || v === "";
 const picOf = (v: Mark["v"] | undefined): Avatar | null => (v && typeof v === "object" && v.image ? v : null);
 
@@ -164,13 +170,17 @@ export function createProfile(d: Deps) {
   const busy = new Set<string>();
   const again = new Set<string>();
   const missed: Record<string, number> = {};
+  // Pages heard from since they were last sent to, which may have newer code than they had then.
+  const back = new Set<string>();
   async function sendTo(row: PeerRow): Promise<void> {
     const set = mine();
     if (!set) return;
     if (busy.has(row.name)) return void again.add(row.name);
     before();
     const sig = canonical(set);
-    if (!Object.keys(set).length || sent[row.name] === sig) return;
+    const part = sent[row.name]?.startsWith(PART) && sent[row.name].slice(PART.length) === sig;
+    if (!Object.keys(set).length || sent[row.name] === sig || (part && !back.has(row.name))) return;
+    back.delete(row.name);
     busy.add(row.name);
     try {
       const pic = picOf(set.avatar?.v);
@@ -179,7 +189,9 @@ export function createProfile(d: Deps) {
       const r = await d.fetch(row, PROFILE_PATH, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(30e3) });
       if (r.status >= 500) throw new Error(`its page answered ${r.status}`);
       if (!r.ok) return void d.log(`profile: ${row.name}'s page didn't take your profile (${r.status})`);
-      sent[row.name] = sig;
+      const { knows } = (await r.json().catch(() => ({}))) as { knows?: unknown };
+      const all = (Object.keys(set) as ProfileField[]).every((f) => (Array.isArray(knows) ? knows : KNOWN).includes(f));
+      sent[row.name] = all ? sig : PART + sig;
       keepSent();
       delete missed[row.name];
     } catch (e) {
@@ -205,5 +217,11 @@ export function createProfile(d: Deps) {
     timer.unref?.();
   }
 
-  return { edited, take, before, soon, sendTo, marks: () => mine() };
+  // A machine of yours is back.
+  function hello(name: string): void {
+    if (name) back.add(name);
+    soon();
+  }
+
+  return { edited, take, before, soon, hello, sendTo, marks: () => mine() };
 }

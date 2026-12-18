@@ -61,6 +61,7 @@ export interface SideView extends FeedView {
   mesh_trouble?: string | null;
   machines_gone?: string[];
   prefs?: PageData["prefs"];
+  online?: PageData["online"];
   presets?: PageData["presets"];
 }
 // The chrome (sideOf): its records by `type:id`, each kind's keys in order, and what isn't a record.
@@ -273,15 +274,15 @@ export function sideOf(v: SideView): Side {
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:
   // the routines' failures they took off Needs you. `mesh_trouble`: only for the page's own person (views.ts), and
   // null rather than left out once it clears, since the page merges `data` into what it had.
-  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
+  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], online: v.online || [], ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
 }
 
 // A page as the chrome has it: its widgets without what they show, which its own screen asks for with the page
 // (GET /api/pages/:id) and the chrome would otherwise send again each time it changes; but for what its thumbnail
 // draws and a filter's values, and how many of its list's items wait for an OK (`oks`), which its sidebar counts.
-// `lean`: the page fills it in from what it asks for. A dashboard as it is: its panels hold queries, not answers.
+// `lean`: the page fills it in from what it asks for. Query definitions already omit answers. Saved widgets on the same dashboard still need trimming.
 export function leanPage(p: PageRow): PageRow {
-  if (p.kind === "dashboard" || !p.widgets?.length) return p;
+  if (!p.widgets?.length || p.widgets.every((w) => w.query)) return p;
   const thumbs = new Set(thumbWidgets(p).map((w) => w.id));
   let oks = 0;
   for (const w of p.widgets) if (w.type === "list" && Array.isArray(w.data?.items)) for (const it of w.data.items) if (it?.ask === "ok" && it.ok == null) oks++;

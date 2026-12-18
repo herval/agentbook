@@ -240,6 +240,7 @@ try {
   // ---------- Artifacts: every type in one list ----------
   // A page, a dashboard and two docs beside the app, one of them archived.
   await req("POST", "/api/procs/box-1/pages", { body: { title: "Launch plan", widgets: [{ id: "n", type: "note", data: { text: "What's left before Friday" } }] } });
+  await req("POST", "/api/procs/box-1/dashboards", { body: { title: "Traffic report", panels: [{ id: "n", type: "metric", title: "Visitors", data: { value: 52, series: [49, 52] } }] } });
   await req("POST", "/api/notes", { cookie, body: { title: "Pricing memo", text: "Two plans, billed yearly." } });
   const old = await req("POST", "/api/notes", { cookie, body: { title: "Old memo" } });
   await req("POST", `/api/notes/${old.id}/archive`, { cookie, body: { archived: true } });
@@ -250,7 +251,7 @@ try {
   const listed = "(() => { const tiles = [...document.querySelectorAll('.pg-tile')].map((t) => `${t.querySelector('.at-type')?.textContent}: ${t.querySelector('.ls-t b')?.textContent}`).sort(); const head = document.querySelector('.ls-page .page-h')?.textContent; return head ? { head, tiles: tiles.join(), pills: [...document.querySelectorAll('.ls-pills button')].map((b) => b.textContent).join(), on: document.querySelector('.ls-pills .is-on')?.dataset.type ?? null } : null })()";
   await tab.go("#/artifacts");
   const list = await until(async () => ((v) => (v?.tiles.includes("Pricing memo") ? v : null))(await tab.js(listed)));
-  check(list?.head === "Artifacts" && list.tiles === "App: Demo,Doc: Pricing memo,Page: Launch plan" && list.pills === "All3,Docs1,Pages1,Apps1" && list.on === "", "Artifacts lists them together, each saying its type, with a pill for each type there is, and none archived", JSON.stringify(list));
+  check(list?.head === "Artifacts" && list.tiles === "App: Demo,Dashboard: Launch plan,Dashboard: Traffic report,Doc: Pricing memo" && list.pills === "All4,Docs1,Dashboards2,Apps1" && list.on === "", "Artifacts lists them together, each saying its type, with a pill for each type there is, and none archived", JSON.stringify(list));
   check(await tab.js("/4 files/.test(document.querySelector('.vz-pt-art')?.textContent || '') && /Two plans/.test(document.querySelector('.at-sheet')?.textContent || '')"), "an app is drawn as a window with its files, a doc as a sheet with how it starts");
   await tab.shot("artifact-list");
   await tab.js("document.querySelector('.ls-pills [data-type=doc]').click()");
@@ -261,7 +262,7 @@ try {
   await tab.js("document.querySelector('[data-show=archived]').click()");
   const gone = await until(async () => ((v) => (v?.tiles.includes("Old memo") ? v : null))(await tab.js(listed)));
   check(gone?.tiles === "Doc: Old memo" && (await tab.js("location.hash")) === "#/artifacts?type=doc&show=archived", "and Show has the archived ones", JSON.stringify(gone));
-  for (const [was, head] of [["#/notes", "Docs"], ["#/pages", "Pages"], ["#/dashboards", "Dashboards"]]) {
+  for (const [was, head] of [["#/notes", "Docs"], ["#/pages", "Dashboards"], ["#/dashboards", "Dashboards"], ["#/artifacts?type=page", "Dashboards"]]) {
     await tab.go(was);
     const at = await until(() => tab.js(listed));
     check(at?.head === head, `${was}, its list from before, opens it at ${head}`, JSON.stringify(at));
@@ -271,9 +272,13 @@ try {
     await until(() => tab.js("document.querySelector('.at-new .menu-btn-x') ? true : null"));
     await tab.js("document.querySelector('.at-new .menu-btn-x').click()");
     await until(() => tab.js(`document.querySelector('[data-new=${type}]') ? true : null`));
+    if (type === "dashboard") check(await tab.js("!document.querySelector('[data-new=page]')"), "the New menu offers no duplicate Page type");
     await tab.js(`document.querySelector('[data-new=${type}]').click()`);
   };
   await tab.go("#/artifacts");
+  await pickNew("dashboard");
+  check(await until(() => tab.js("document.activeElement?.matches('.ls-page .compose ab-box') && document.activeElement.getAttribute('data-ph') === 'What should the dashboard track?'")), "New opens a single dashboard composer for saved values and connector queries");
+  await tab.js("document.querySelector('.ls-page .page-head .row-acts > button.btn--line').click()");
   await pickNew("app");
   const box = await until(() => tab.js("(() => { const b = document.querySelector('.ls-page .compose ab-box'); return b ? { ph: b.getAttribute('data-ph') } : null })()"));
   const focused = await until(() => tab.js("document.activeElement?.matches('.ls-page .compose ab-box') || null"));

@@ -28,7 +28,7 @@ export const WIDTH_NAMES = [["quarter", "¼"], ["third", "⅓"], ["half", "½"],
 export const pageById = (id: string | null | undefined, data: PageData | null = getApp().data): PageRec | undefined => (data?.pages || []).find((p) => p.id === id) as unknown as PageRec | undefined;
 // Ids inside a page's widgets are its machine's own: on the hub, "claude" there is "laptop~claude".
 export const onPageMachine = (p: { id: string }, id: string | null | undefined): string | null | undefined => (id && p.id.includes("~") && !String(id).includes("~") ? `${p.id.split("~")[0]}~${id}` : id);
-export const isDash = (p: { kind?: string } | null | undefined) => p?.kind === "dashboard";
+export const hasQueries = (p: { widgets?: { query?: unknown }[] } | null | undefined) => !!p?.widgets?.some((w) => w.query);
 export const barHref = (p: { id: string }, id = "") => pageHref(p, id ? `threads/${encodeURIComponent(id)}` : "");
 
 // Who made a version or a widget: an agent in one of its posts, or a person by hand.
@@ -118,14 +118,14 @@ export const pageWriters = () => (getApp().data?.agents || []).filter((a) => wri
 
 // What Tidy asks of the agent: the page made one page again (plugin/shared/page-shape.ts says why pages grow).
 export function tidyPrompt(p: PageRec) {
-  return `Tidy this page, "${p.title}": it has ${plural(p.widgets.length, "widget")}, and pages grow a section per thread that writes them. Read it with ab_page_read, and its routines with ab_routine_read.
-Make it one page:
+  return `Tidy the dashboard "${p.title}" with ${plural(p.widgets.length, "widget")}. Read the grid with ab_page_read and the routines with ab_routine_read.
+Keep one dashboard.
 - One note on what matters, at the top, and one on sources, at the bottom. Fold every intro, "what stands out" and method note into the widgets they explain.
 - Each number once: one total per period, and one table where two show the same figures (keep the one that reads best, and fold in what only the other has).
 - Replace logs and diaries with what's still true; the page's versions keep the rest.
 - Take off what's done, stale or superseded.
-Keep every fact that still matters, the widgets a code routine keeps (same ids, their data as it is), html widgets' code, filters and tasks. About 12 widgets reads well.
-Write it as one version with ab_page_write (remove, order, and a summary of what you merged where), so I can restore the old one. If an agent routine would put the old widgets back, change the playbook it follows, or tell me what its prompt needs: I OK prompt changes. Then tell me what you merged, what you took off and why, and anything you weren't sure of.`;
+Keep every fact that still matters, every widget a code routine keeps (same IDs and data), HTML widgets' code, filters and tasks. About 12 widgets reads well.
+Keep connector queries and their widget IDs unchanged. Write one version with ${p.dash ? "ab_dashboard_write" : "ab_page_write"} (remove, order, and a summary of what you merged where), so I can restore the old one. If an agent routine would put the old widgets back, update the playbook or ask me to approve the new prompt. Then tell me what you merged, what you took off and why, and anything you weren't sure of.`;
 }
 // A launch for the page: its agent is told the page, and starts where the page's posts work.
 // What /api/launch answered (its `lid`), or null when it couldn't start it.
@@ -142,9 +142,21 @@ export async function launchForPage(p: { id: string }, agentId: string, prompt: 
 // doesn't change the page, so it makes no version.
 export function narrowHref(p: { id: string }, filters: Record<string, string | null | undefined>, r: Route) {
   const q = new URLSearchParams(Object.entries(filters).filter(([, v]) => v != null && v !== "") as [string, string][]);
+  if (r.full) q.set("full", "1");
   return `${r.bar ? barHref(p, r.thread || "") : pageHref(p, r.tab === "at" && r.v ? `at/${r.v}` : "")}${q.size ? `?${q}` : ""}`;
 }
-export const narrowTo = (p: { id: string }, id: string, value: string | null, r: Route = getApp().route) => void (location.hash = narrowHref(p, { ...(r.filters || {}), [id]: value }, r));
+// The address carries two independent sets of controls. Only a colliding local filter needs a prefix.
+const connectorKey = (p: PageRec, id: string) => hasQueries(p) && (["range", "from", "to", "compare"].includes(id) || p.dash?.vars?.some((x) => x.id === id));
+export function widgetFilters(p: PageRec, r: Route = getApp().route): Record<string, string> {
+  const entries = Object.entries(r.filters || {}).filter(([id]) => !connectorKey(p, id));
+  return Object.fromEntries(entries.map(([key, value]) => [key.replace(/^filter\./, ""), value]));
+}
+export function narrowTo(p: PageRec, id: string, value: string | null, r: Route = getApp().route) {
+  const key = connectorKey(p, id) || ["full", "w", "in"].includes(id) ? `filter.${id}` : id;
+  const filters = { ...r.filters };
+  delete filters[`filter.${id}`];
+  location.hash = narrowHref(p, { ...filters, [key]: value }, r);
+}
 export const filterOf = (p: PageRec, id: string) => (p.widgets || []).find((w) => w.id === id && w.type === "filter");
 // A time filter's periods count back from when you look: "24h" from this hour, "7d" from the start of the day
 // six days ago, so it's today and the six before.

@@ -65,7 +65,7 @@ export function TaskComposer({ scope }: { scope: Scope }) {
                 id="task-compose:where"
                 label="Where it goes"
                 what="page or group"
-                title={pg ? `On ${pg.title}: the page lists it with its tasks` : gr ? `In ${gr.name}: its threads are told about it` : "On your Tasks. Pick a page or a group to put it there too"}
+                title={pg?.title || gr?.name || "Task location"}
                 face={
                   pg ? (
                     <>
@@ -86,7 +86,7 @@ export function TaskComposer({ scope }: { scope: Scope }) {
                 }
                 rows={[
                   { value: "", text: "Your Tasks", face: <Icon name="tasks" />, on: !pg && !gr },
-                  ...(pages.length ? [{ divider: "Pages" }, ...pages.map((p) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === pg }))] : []),
+                  ...(pages.length ? [{ divider: "Dashboards & apps" }, ...pages.map((p) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === pg }))] : []),
                   ...(groups.length ? [{ divider: "Groups" }, ...groups.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === gr }))] : []),
                 ]}
                 set={!!(pg || gr)}

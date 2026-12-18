@@ -8,21 +8,19 @@ import { post } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { personHref, theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
-import type { TheirCard, TheirSaid, Widget } from "../../lib/types.ts";
+import type { TheirCard, TheirSaid } from "../../lib/types.ts";
 import { AgentPortrait, Avatar } from "../Avatar.tsx";
 import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
-import { WidgetBody } from "../pages/widgets.tsx";
-import { TheirWidgetFrame } from "./their-frames.tsx";
+import { unpictured } from "../../lib/their-text.ts";
+import { THEIRS_DRAWN, TheirWidget } from "./TheirWidget.tsx";
 import { Hl } from "../post/util.tsx";
 import { PlanBar } from "../visual/PlanBar.tsx";
 
 const enc = encodeURIComponent;
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 // A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
-export const unpictured = (v: unknown): unknown =>
-  typeof v === "string" ? v.replace(/!\[/g, "[") : Array.isArray(v) ? v.map(unpictured) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unpictured(x)])) : v;
 const Text = ({ text, className = "post-text md" }: { text: string | null | undefined; className?: string }) => (text ? <Markdown className={className} text={String(unpictured(text))} /> : null);
 const firstName = (c: TheirCard) => (c.name || c.username).split(" ")[0];
 // People elsewhere are grey, as on their profile: their colour is their own page's to pick.
@@ -238,9 +236,8 @@ function ThreadOf({ c }: { c: TheirCard }) {
   );
 }
 
-const DRAWN = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram", "html"]);
 function PageOf({ c }: { c: TheirCard }) {
-  const widgets = (c.widgets || []).filter((w) => DRAWN.has(w.type));
+  const widgets = (c.widgets || []).filter((w) => THEIRS_DRAWN.has(w.type));
   if (c.kind === "artifact")
     return (
       <>
@@ -263,8 +260,7 @@ function PageOf({ c }: { c: TheirCard }) {
           <div className="their-widgets">
             {widgets.map((w) => (
               <section key={w.id} className={`their-widget${w.width === "full" || w.width === "two-thirds" || w.type === "table" || w.type === "chart" ? " is-wide" : ""}`}>
-                {w.title ? <h3>{w.title}</h3> : null}
-                {w.type === "html" ? <TheirWidgetFrame username={c.username} page={c.rid} w={w} /> : <WidgetBody w={{ type: w.type as Widget["type"], title: w.title || "", data: unpictured(w.data || {}) as never }} />}
+                <TheirWidget username={c.username} page={c.rid} w={w} />
               </section>
             ))}
           </div>

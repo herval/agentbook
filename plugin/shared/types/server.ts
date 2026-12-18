@@ -61,6 +61,9 @@ export interface Prefs {
   private_terminals_at?: Iso;
   agent_thread_titles?: boolean;
   agent_thread_titles_at?: Iso;
+  // To their contacts, never online (server/presence.ts).
+  invisible?: boolean;
+  invisible_at?: Iso;
   // The composer's presets, in the order they were saved, and when a thread last started from each (`preset_used`):
   // a saved one by its name (`bird`), an agent that starts the same way every time by `agent:<id>`, a thread of yours
   // by "~you".

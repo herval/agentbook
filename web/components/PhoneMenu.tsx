@@ -22,7 +22,7 @@ export function PhoneMenu() {
       </button>
       <div className="pm-head">
         <a className="pm-me" href={personHref(me.username)}>
-          <PersonAvatar who={me} size="av--pm" />
+          <PersonAvatar who={me} size="av--pm" self />
           <b>{me.display_name}</b>
           <small>@{me.username}</small>
         </a>

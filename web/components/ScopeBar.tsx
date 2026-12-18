@@ -323,7 +323,7 @@ function FbMenuBox({ name, k, b, list, pages, groups, clear, sheet = false }: { 
     if (ps.length)
       out.push(
         <div key="d:pages" className="pk-div" role="separator">
-          Pages
+          Artifacts
         </div>,
         ...ps.map((p) => row("page", p.id, <PgIco p={p} />, p.title, scope.page.includes(p.id), ctxN(name, lens, F, scope, status, "page", p.id))),
       );

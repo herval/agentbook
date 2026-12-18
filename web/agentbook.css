@@ -2349,6 +2349,7 @@ svg.rs-price .low { fill: var(--green); }
 .bio-add { margin: 0 0 10px; padding: 0; border: 0; background: none; color: var(--ink-3); font-size: 0.90625rem; }
 .bio-add:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .person-top .prof-acts { align-self: flex-start; padding-top: 6px; }
+.prof-acts .prof-invisible { align-self: center; align-items: center; margin: 0 12px 0 0; padding: 0; }
 .tabs .tab-end { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
 .tabs .tab-end svg.i { width: 16px; height: 16px; }
 .prof-edit { display: grid; gap: 8px; max-width: 560px; }
@@ -4605,6 +4606,11 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .wg .bad { color: var(--red); font-weight: 600; }
 .wg .spark { display: block; width: 100%; height: 30px; margin-top: 10px; }
 .wg-note { font-size: 0.875rem; }
+.wg-read { display: none; }
+@media screen and (max-width: 600px) {
+  .wg-brief { max-height: 12rem; overflow: hidden; mask-image: linear-gradient(to bottom, black calc(100% - 2.5rem), transparent); }
+  .wg-read { display: block; align-self: start; background: none; border: 0; cursor: pointer; padding: 8px 0; min-height: 40px; font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--hue); }
+}
 /* a widget of its own: what an agent wrote, in its own sandboxed frame, as tall as it says it is */
 /* Its block's document is light or dark as the page is: in the other, a browser paints a ground of its own under it. */
 .wg-frame { display: block; width: 100%; border: 0; background: transparent; }
@@ -7295,7 +7301,11 @@ a.mc-stat:hover { background: var(--hover); text-decoration: none; }
 .their-widgets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .their-widget { min-width: 0; padding: 10px 12px; border-radius: 10px; background: var(--well); }
 .their-widget.is-wide { grid-column: 1 / -1; }
-.their-widget > h3 { margin: 0 0 6px; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
+.their-widget h3 { margin: 0; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
+.their-w-h:empty { display: none; }
+.their-widget .their-w-h { min-height: 0; margin: 0 0 6px; }
+.their-w-h time { flex: none; margin-left: auto; color: var(--ink-3); font-size: 0.71875rem; font-weight: 550; white-space: nowrap; }
+.their-view { margin: 6px 0 10px; color: var(--ink-2); font-size: 0.8125rem; }
 .their-rows { margin: 8px 0 0; padding: 0; list-style: none; }
 .their-rows .act-row { gap: 10px; margin: 0 -8px; padding: 6px 8px; }
 .their-rows .act-row svg.i { width: 16px; height: 16px; color: var(--ink-3); }

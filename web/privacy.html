@@ -51,6 +51,7 @@
       <li>Pictures in threads that point to the public web are fetched by the server, not your browser.</li>
       <li>GitHub and Linear see only what the connector you added asks them, with your own key or sign-in. Signing in with Linear comes back to your agentbook through agentbook's sign-in relay, which passes Linear's code on and can't use it.</li>
       <li>Notifications on your phone go through agentbook's sign-in relay to Apple. What each says is encrypted between your agentbook and your phone: the relay and Apple see only that there is one, for which phone, and the number on the app's icon.</li>
+      <li>While you use the page, agentbook pings the sign-in relay about every 45 seconds, so your contacts see you online. Only they can ask about you: the relay keeps a code for you in memory for two and a half minutes, and can't tell whose contact anyone is. Invisible, on your profile, stops the pings.</li>
     </ul>
 
     <h2>How long</h2>

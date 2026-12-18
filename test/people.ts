@@ -24,6 +24,9 @@
 //     by "@bob's Claude", no html, alice restores the one before); a task and a note carol is on; and what each may do
 //     on a page or a note of alice's (view, comment, edit): the ask says it, their copy carries it, her connection holds them to
 //     it.
+//   - A dashboard with a connector (a stand-in Datadog, test/fake-datadog.ts, on alice's alone): a copy has each panel's
+//     latest numbers and when they came, never a query; opening it has alice's agentbook ask again; nobody elsewhere
+//     changes a panel.
 // Run: node test/people.ts
 
 import { spawnSync } from "node:child_process";
@@ -33,7 +36,9 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
+import { browserFor, hasChrome } from "./harness-chrome.ts";
 import { fakeRelay } from "./fake-relay.ts";
+import { startDatadog } from "./fake-datadog.ts";
 import { stateOf } from "./harness-state.ts";
 import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
@@ -50,6 +55,7 @@ const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pe
 const IROH_DIR = path.join(BASE, "iroh");
 fs.mkdirSync(IROH_DIR);
 const relay = await fakeRelay();
+const dd = await startDatadog();
 
 let failures = 0;
 const check = (cond: unknown, label: string) => {
@@ -83,7 +89,7 @@ interface Who {
 // Long enough that a command naming a file in it is cut partway through it, in a title of 70 characters: a Mac's
 // temp folder is, and Linux's /tmp isn't.
 const HOME_DIR = path.join(BASE, BASE.length < 70 ? `home-${"x".repeat(70 - BASE.length)}` : "home");
-const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300" };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: HOME_DIR, CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_CONTACTS: "1", AGENTBOOK_CONTACTS_RETRY_MS: "500", AGENTBOOK_FEED_MS: "300", AGENTBOOK_DATADOG_URL: dd.url, AGENTBOOK_PANEL_KEEP_MS: "500" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
 async function person(name: string, port: number): Promise<Who> {
   const home = path.join(BASE, name);
@@ -148,7 +154,7 @@ const askOf = async (w: Who, user: string) => ((await contactsOf(w)).asks || [])
 const connectionOf = async (w: Who) => (await get(w, "/api/contacts/connection")).connection || {};
 const connectionDb = (w: Who) => sql(path.join(w.home, "door", "door.db"));
 // The records `from`'s connection sent `w`'s, as `w`'s connection kept them.
-const recordsCame = (w: Who, from: Who): Json[] => (connectionDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ?").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
+const recordsCame = (w: Who, from: Who): Json[] => (connectionDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ? order by n").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
 
 // A Claude Code session on someone's machine, its hooks as Claude Code runs them: one turn, with steps in it (a
 // command it ran, a file it wrote, one in its home folder it couldn't read), in a folder on a branch. A step's
@@ -330,7 +336,11 @@ try {
     K[level] = (await post(alice, "/api/tasks", { text: `TASK-${level}` })).id;
     await post(alice, `/api/tasks/${K[level]}/visibility`, { visibility: level });
   }
-  const wrote = await post(alice, `/api/pages/${P.public}/write`, { widgets: [{ id: "w_note", type: "note", title: "NOTE-widget", data: { text: "What the page says ![a picture](https://example.com/x.png)" } }, { id: "w_html", type: "html", title: "HTML-widget", data: { html: "<b>SECRET-HTML</b>" } }] });
+  const wrote = await post(alice, `/api/pages/${P.public}/write`, { widgets: [
+    { id: "w_note", type: "note", title: "NOTE-widget", data: { text: "What the page says ![a picture](https://example.com/x.png)" } },
+    { id: "w_html", type: "html", title: "HTML-widget", data: { html: "<b>SECRET-HTML</b>" } },
+    ...Array.from({ length: 58 }, (_, i) => ({ id: `metric_${i + 3}`, type: "metric", data: { value: i + 3 } })),
+  ] });
   check(!!T.private && !!P.private && !!K.private && wrote.status === 200, `alice has a thread of her own, a page and a task, public and private (${wrote.status} ${wrote.error || ""})`);
   turn(alice, "alice-1", "970001", "run the tests on alice", "AGENT-SAID the tests pass.");
   const thread = await until(async () => ((await stateOf((p) => get(alice, p))).sessions || []).find((s: Json) => s.id === "alice-1" || s.session_id === "alice-1"));
@@ -357,7 +367,7 @@ try {
 
   // Exactly the lists' fields, as alice's connection sent them (bob's connection keeps what came).
   const FIELDS: Record<string, string> = {
-    person: "bio,handle,name",
+    person: "bio,handle,name,presence",
     agent: "bio,bird,emoji,glyph,kind,machine,name,working",
     thread: "agent,busy,earlier,headline,messages,plan,prs,started,state,talk,title,updated,updates",
     work: "commits,cut,files,steps,thread,totals,turn,updated",
@@ -387,7 +397,8 @@ try {
   check((agentOpened.work || []).some((w: Json) => w.body.turn >= 1 && (w.body.files || []).some((f: Json) => f.path === "notes.md")), `bob opens her agent's thread with its work, turn by turn (${JSON.stringify(agentOpened.work)?.slice(0, 200)})`);
   const pageRec = await get(bob, `/api/people/alice/things/${encodeURIComponent(P.public)}`);
   const htmlW = pageRec.thing?.body?.widgets?.find((w: Json) => w.type === "html");
-  check(pageRec.thing?.body?.widgets?.length === 2 && pageRec.thing.body.widgets[0].title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `her public page, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
+  check(pageRec.thing?.body?.widgets?.length === 60 && pageRec.thing.body.widgets.at(-1)?.data?.value === 60, "a shared page reaches the other agentbook with all 60 widgets in order");
+  check(pageRec.thing?.body?.widgets?.[0]?.title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `her public page, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
 
   // Her picture: her connection's card carries it, and her person record says which it is, so bob's page, which has her
   // card already, asks for it again.
@@ -465,6 +476,8 @@ try {
   check(["all", "working", "needs", "idle", "done", "threads", "pages", "tasks", "groups", "notes"].every((k) => k in (peopleFeed.counts?.states || {})) && !("archived" in peopleFeed.counts.states) && peopleFeed.counts.states.all === (peopleFeed.list || []).length, `People's counts are what the Feed's Status menu reads: its statuses and each kind, none hidden or archived (${JSON.stringify(peopleFeed.counts?.states)})`);
   const tasksOnly = await peopleKeys("&filter=tasks");
   check(tasksOnly.length > 0 && tasksOnly.every((k) => peopleFeed.records[k]?.type === "task") && (peopleFeed.counts?.states?.tasks || 0) === tasksOnly.length, `People's Tasks filter has her tasks alone, as many as it counts (${tasksOnly.join(", ")})`);
+  const pageCard = peopleFeed.records[theirKey(peopleFeed.list || [], P.public) || ""];
+  check(pageCard?.widgets?.find((w: Json) => w.id === "w_html")?.code?.sha === htmlW.code.sha, "a feed card carries the same code hash as the shared dashboard");
   // Her agent's thread, as its card shows it: its agent, and who said each of its latest messages.
   const agentCard = peopleFeed.records[theirKey(peopleFeed.list || [], thread?.id) || ""];
   const said = agentCard?.convo?.at(-1);
@@ -692,12 +705,15 @@ try {
   // ---------- a task and a note carol is on ----------
   const tid = (await post(alice, "/api/tasks", { text: "TASK-shared ship the importer" })).id;
   const askT = await post(alice, `/api/tasks/${tid}/people`, { user: "carol" });
-  const nid = (await post(alice, "/api/notes", { title: "NOTE-shared", text: "The importer reads CSV." })).id;
+  // A contact's record can fit on the wire alone even when UTF-8 puts it over the batch target.
+  const sharedText = "The importer reads CSV. " + "表".repeat(64000);
+  const nid = (await post(alice, "/api/notes", { title: "NOTE-shared", text: sharedText })).id;
   const askN = await post(alice, `/api/notes/${nid}/people`, { user: "carol" });
   check(askT.asked === true && askN.asked === true, "alice puts carol on a task and a note: she's asked");
   await until(async () => ((await get(carol, "/api/people/alice/spaces")).spaces || []).filter((x: Json) => x.state === "asked").length >= 2);
   await post(carol, `/api/people/alice/spaces/task/${tid}`, { yes: true });
   await post(carol, `/api/people/alice/spaces/note/${nid}`, { yes: true });
+  check(await until(async () => (await get(carol, "/api/people/alice/things")).notes?.some((n: Json) => n.id === nid && n.body.text === sharedText)), "a 192 KB note goes alone and arrives intact");
   // A thread of alice's agent's that comments in the note reads what carol writes there: no Full access for it.
   turn(alice, "alice-2", "970002", "write up the importer", "AGENT-SAID wrote it up.");
   const alice2 = await until(async () => ((await stateOf((p) => get(alice, p))).sessions || []).find((s: Json) => s.id === "alice-2" || s.session_id === "alice-2"));
@@ -732,9 +748,14 @@ try {
   // ---------- what someone may do there ----------
   // alice asks bob onto a page to comment, and carol onto a doc to view: each hears which, their copies carry it, and her
   // connection refuses the rest.
-  const rp = (await post(alice, "/api/pages", { title: "PAGE-roles" })).id;
+  // The page is one ab_dashboard_write made, with no connector: its variables and range alone keep nobody off it.
+  const rp = (await post(alice, "/api/procs/alice-box/dashboards", { title: "PAGE-roles", range: "7d", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [] })).id;
   await post(alice, `/api/pages/${rp}/write`, { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "hers alone" } }] });
   const askR = await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "comment" });
+  await post(alice, "/api/connectors", { kind: "datadog", api_key: dd.apiKey, app_key: dd.appKey, settings: { site: "us5.datadoghq.com" } });
+  const LATENCY = { id: "latency", type: "metric", title: "Latency", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{env:$env}" }, thresholds: { warn: 1, bad: 2 } };
+  const pendingQuery = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, test: true, panels: [LATENCY] });
+  check(pendingQuery.test === true && pendingQuery.notes?.some((n: string) => /^@bob on another agentbook is on this dashboard or invited/.test(n)), `her agent may connect a source while he's asked, and hears he'll see its numbers (${JSON.stringify(pendingQuery).slice(0, 300)})`);
   const line = await until(async () => (await bell(bob)).find((x) => x.kind === "space" && x.space === `page:${rp}`));
   check(askR.asked === true && line?.role === "comment" && /invited you to their page "PAGE-roles" as Commenter/.test(line.text || ""), `alice asks bob onto a page, to comment: his bell says so (${JSON.stringify(line)} ${JSON.stringify(askR)})`);
   const roleThere = async (w: Who, space: string) => (await get(w, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === space)?.role;
@@ -744,6 +765,73 @@ try {
   check(await until(async () => (await onPage())?.role === "comment"), "he says yes: on it, to comment");
   const copyRole = (w: Who, id: string, role: string) => until(async () => (await get(w, `/api/people/alice/things/${id}`)).thing?.body?.role === role, 30e3);
   check(await copyRole(bob, rp, "comment"), "his copy of it carries that");
+  // A connector on it: his copy has each panel's numbers for the range it opens on, and when they came.
+  const PANELS = [LATENCY, { id: "by_service", type: "chart", title: "By service", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{env:$env} by {service}" }, shape: { series: "labels.service" } }, { id: "drawn", type: "html", title: "Drawn", query: { source: "datadog", lang: "spans", text: "env:$env", compute: "count", by: "service", limit: 3 }, shape: { html: "<ol id=o></ol>", js: "agentbook.on(() => document.getElementById('o').replaceChildren(...(agentbook.data?.rows || []).map((r) => Object.assign(document.createElement('li'), { textContent: Object.values(r).join(': ') }))))" } }, { id: "number", type: "metric", data: { value: 52, series: [48, 52] } }];
+  const datasetOnly = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, datasets: { latency: { query: LATENCY.query } } });
+  check(datasetOnly.changed && !datasetOnly.notes?.some((n: string) => n.includes("@bob")), "a named dataset alone shares no numbers");
+  const events = { id: "events", type: "chart", query: { source: "datadog", lang: "metrics", text: "avg:release.duration{*}" }, markers: { source: "datadog", lang: "events", text: "env:$env" } };
+  const stacked = PANELS.map((p) => ["latency", "number"].includes(p.id) ? { ...p, width: "quarter", stack: "totals" } : p);
+  const connected = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [...stacked, events] });
+  check(connected.notes?.some((n: string) => n.includes("@bob")), "the first visible panel names outside viewers even when the grid already has a dataset");
+  const bobsCopy = async (q = "") => (await get(bob, `/api/people/alice/things/${rp}${q}`)).thing?.body;
+  const w = (b: Json, id: string) => b?.widgets?.find((x: Json) => x.id === id);
+  const copied = await until(async () => {
+    const b = await bobsCopy();
+    return w(b, "latency")?.at ? b : null;
+  }, 30e3);
+  check(connected.changed && w(copied, "latency")?.panel === true && Number(w(copied, "latency").data?.value) > 0 && w(copied, "latency").thresholds?.bad === 2 && w(copied, "by_service")?.data?.series?.length === 4 && w(copied, "by_service").data.times?.length > 10 && w(copied, "drawn")?.data?.data?.rows?.length === 3 && w(copied, "number")?.data?.value === 52 && !w(copied, "number").panel, `his copy has each panel's numbers, with when they came, beside the saved widgets (${JSON.stringify([connected.error, copied])?.slice(0, 500)})`);
+  check(copied?.view?.range === "7d" && copied.view.vars?.[0]?.label === "Env" && copied.view.vars[0].value === "prod", `and says what they're for: the range it opens on and what's picked (${JSON.stringify(copied?.view)})`);
+  check(w(copied, "latency")?.stack === "totals" && w(copied, "number")?.stack === "totals", "a connector panel and a saved metric keep their shared column");
+  const secret = (b: unknown) => /datadog|trace\.http|"query"|dd-ap[ip]/i.test(JSON.stringify(b));
+  check(!!copied && !secret(copied) && !secret(recordsCame(bob, alice).filter((r) => r.id === rp)), "nothing that reached his agentbook has a query or names the connector");
+  const frame = await call(bob, `/api/people/alice/pages/${rp}/frame/drawn`).then((r) => r.text());
+  check(/<ol id=o>/.test(frame) && !secret(frame), "a panel with code of its own opens in a frame of his agentbook's");
+  // He opens it: alice's agentbook asks again, for that range alone.
+  await sleep(600);
+  const local = await post(alice, `/api/pages/${rp}/panels`, { vars: { env: "staging" }, panels: ["events"] });
+  const callsBefore = dd.calls.length;
+  const newer = await bobsCopy("?fresh=1&range=90d&env=staging");
+  check(local.panels?.[0]?.data?.markers?.[0]?.label === "Deployed to staging" && w(newer, "events")?.data?.markers?.[0]?.label === "Deployed to prod", "a staging event on the owner's chart never replaces a production event on the shared default view");
+  check(Date.parse(w(newer, "latency")?.at) > Date.parse(w(copied, "latency").at) && dd.calls.length > callsBefore && !JSON.stringify(dd.calls.slice(callsBefore)).includes("staging") && newer.view.range === "7d", `opening it brings newer numbers, and he picks nothing (${w(copied, "latency").at} -> ${w(newer, "latency")?.at})`);
+  if (hasChrome) {
+    await post(bob, "/api/history", { machine: bob.env.AGENTBOOK_MACHINE, days: 0, out_agents: [], out_folders: [], codex_tools: false, claude_plugin: false });
+    const browser = await browserFor("shared-grid", bob.base, bob.cookie);
+    try {
+      const tab = await browser.openTab();
+      // Advance the dashboard's minute interval on demand, with the page still open.
+      await tab.go("#/people");
+      await tab.js(`(() => {
+        const start = window.setInterval.bind(window);
+        window.setInterval = (fn, ms, ...args) => {
+          if (ms === 60000 && document.querySelector('.their-page')) window.pollGrid = fn;
+          return start(fn, ms, ...args);
+        };
+        location.hash = '#/people/alice/things/${rp}';
+      })()`);
+      const address = /\/frame\/drawn/;
+      const first = await browser.frame(address);
+      check(first && await until(() => first.js("document.querySelectorAll('#o li').length === 3")), "his browser draws the first version of the HTML panel");
+      check(await tab.js(`(() => {
+        const items = document.querySelectorAll('.their-page .wg-col[data-span="3"] > .wg--metric');
+        if (items.length !== 2) return false;
+        const [a,b] = [...items].map(x => x.getBoundingClientRect());
+        return a.left === b.left && a.bottom < b.top;
+      })()`), "nonadjacent members of the same stack appear one above the other at quarter width");
+      const edit = async (title: string, changes: Json) => {
+        const saved = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [{ id: "drawn", title, ...changes }] });
+        if (!saved.changed || !(await until(async () => (await bobsCopy())?.version === saved.version))) return false;
+        if (!(await tab.js("typeof window.pollGrid === 'function' && (window.pollGrid(), true)"))) return false;
+        return until(() => tab.js(`document.querySelector('.their-page .wg--html h3')?.textContent === ${JSON.stringify(title)}`));
+      };
+      const same = await edit("Two services", { query: { ...PANELS.find((p) => p.id === "drawn")!.query, limit: 2 } });
+      check(same && first && await until(() => first.js("document.querySelectorAll('#o li').length === 2")), "new rows reach the same frame when the code has not changed");
+      const changed = await edit("New caption", { shape: { html: "<h4>Totals by service</h4>" } });
+      const next = changed && first && await browser.frame(address, [first.id]);
+      check(next && await until(() => next.js("document.querySelector('h4')?.textContent === 'Totals by service'")), "new HTML under the same widget id replaces the old document on the next poll");
+    } finally {
+      await browser.close();
+    }
+  }
   // Naming it to the agent puts it on, as naming one of his own does.
   await post(bob, `/api/sessions/${encodeURIComponent((await stateOf((p) => get(bob, p))).sessions.find((s: Json) => s.session_id === "bob-2" || s.id === "bob-2")?.id)}/messages`, { text: `have a look at @alice/${rp}` });
   const inList = JSON.stringify(await until(async () => {
@@ -751,6 +839,13 @@ try {
     return JSON.stringify(l).includes(`@alice/${rp}`) ? l : null;
   }));
   const noWrite = await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "by bob's agent" } }] });
+  // Let the agent open the large widget first. A list of dashboards only reads the headers.
+  const appendix = "Results ".repeat(5200) + "End of report";
+  const extended = await post(alice, `/api/pages/${rp}/write`, { widgets: [{ id: "appendix", type: "doc", data: { text: appendix } }] });
+  await until(async () => (await things()).pages?.some((page: Json) => page.id === rp && page.body.version === extended.version));
+  const agentRead = JSON.stringify(await tool("ab_page_read", { page: `@alice/${rp}` }));
+  check(extended.changed && agentRead.includes(appendix), "the agent can read the full saved document without opening the grid in a browser");
+  check(/Latency/.test(agentRead) && /Newer ones were just asked for/.test(agentRead) && !secret(agentRead), `his agent reads the numbers, and how old they are (${agentRead.slice(0, 200)})`);
   check(inList.includes("you can only read it") && noWrite?.isError && /they're a Commenter of it/.test(JSON.stringify(noWrite)), `his agent is told, and can't write it (${JSON.stringify(noWrite)?.slice(0, 300)})`);
   const past = (id: string, text: string) => connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id, what: "page", body: { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text } }], agent: "Claude" } }), null);
   past("proposal-role-1", "past his page");
@@ -762,15 +857,59 @@ try {
   const his = (await get(bob, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === `page:${rp}`)?.agents?.[0]?.id;
   await post(bob, `/api/people/alice/spaces/page/${rp}/agents`, { agent: his, role: "edit" });
   check((await copyRole(bob, rp, "edit")) && !(await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "let edit" } }] }))?.isError && (await until(async () => (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit")), "she lets him edit it: his page hears so, and his agent writes it");
+  const overPanel = [await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "latency", type: "metric", data: { value: 1 } }] }), await tool("ab_page_write", { page: `@alice/${rp}`, remove: ["latency"] })];
+  connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id: "proposal-panel", what: "page", body: { widgets: [{ id: "latency", type: "metric", data: { value: 1 } }], agent: "Claude" } }), null);
+  check(overPanel.every((r) => r?.isError && /connector's numbers/.test(JSON.stringify(r))) && (await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: "Latency" shows a connector's numbers`))) && !!w(await get(alice, `/api/pages/${rp}`), "latency")?.query, "let edit it, his agent still can't change or take out a panel, nor can one sent past his page");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "view" });
   check((await copyRole(bob, rp, "view")) && (await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "no more" } }] }))?.isError, "and only view it: his agent doesn't write it any more");
   past("proposal-role-2", "past it again");
   check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You're a Viewer here`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit", "nor does her connection take it");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", remove: true });
   check(await until(async () => (await get(bob, `/api/people/alice/things/${rp}`)).status === 404, 30e3), "taken off it, his copy of it goes");
-  const onDash = await post(alice, "/api/hello", { proc: "alice-box", agent: "Claude", session_id: "alice-2", cwd: project }).then(() => post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", panels: [{ id: "n", type: "note", title: "What", data: { text: "x" } }] }));
-  const noDash = await post(alice, `/api/pages/${onDash.id}/contributors`, { user: "bob", role: "view" });
-  check(!!onDash.id && noDash.status === 400 && /not on a dashboard yet/.test(noDash.error || ""), `a dashboard doesn't take someone on another agentbook, and says so (${noDash.status} ${noDash.error})`);
+  // Off it, he's sent nothing of it when his agentbook asks.
+  connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "want", JSON.stringify({ id: rp }), null);
+  await sleep(1500);
+  check((await get(bob, `/api/people/alice/things/${rp}`)).status === 404, "and asking for newer numbers brings nothing back");
+  // The saved text by itself is larger than a contacts message. Both normal delivery and pull-to-refresh
+  // must keep the new version, the 60 widgets in order and a usable default connector answer.
+  const report = await post(alice, "/api/procs/alice-box/dashboards", { title: "Quarterly report", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [PANELS[3], { id: "intro", type: "note", data: { text: "Highlights" } }] });
+  await post(alice, `/api/pages/${report.id}/visibility`, { visibility: "public" });
+  const reportCopy = async (q = "") => (await get(bob, `/api/people/alice/things/${report.id}${q}`)).thing?.body;
+  check(await until(async () => (await reportCopy())?.widgets?.length === 2), "the public report reaches a contact before the large update");
+  const sections = Array.from({ length: 57 }, (_, i) => ({ id: `section${i}`, type: "doc", title: `Part ${i}`, data: { text: `Report ${i}: `.padEnd(3208, "x") } }));
+  const expanded = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: report.id, panels: [LATENCY, ...sections] });
+  check(expanded.changed && expanded.notes?.some((n: string) => /contacts/i.test(n)), "the agent hears that a public grid shares the first connector result without any named invitations");
+  const complete = (b: Json) => b?.version === expanded.version && b?.widgets?.length === 60 && w(b, "latency")?.at && sections.every((s, i) => b.widgets[i + 3]?.data?.text === s.data.text);
+  const delivered = await until(async () => {
+    const b = await reportCopy();
+    return complete(b) ? b : null;
+  }, 15e3);
+  check(!!delivered, "all 60 widgets reach a contact when the saved text alone exceeds one message");
+  await sleep(600);
+  const refreshed = await reportCopy("?fresh=1");
+  check(complete(refreshed) && Date.parse(w(refreshed, "latency").at) > Date.parse(w(delivered, "latency")?.at) && !secret(refreshed), "refresh brings a newer answer and keeps the entire large dashboard without any source query");
+  // This version would pass a character count while exceeding even the 256 KB transport limit in UTF-8.
+  const translated = sections.map(({ id }, i) => ({ id, data: { text: `${i} ${"東京".repeat(800)}` } }));
+  const savedOnly = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: report.id, panels: [{ id: "latency", query: null, data: { value: 10 } }, ...translated] });
+  check(savedOnly.changed && await until(async () => {
+    const b = await reportCopy();
+    return b?.version === savedOnly.version && !w(b, "latency")?.panel && translated.every((s) => w(b, s.id)?.data?.text === s.data.text);
+  }, 15e3), "a 60-widget grid with only saved data keeps every multibyte section");
+  await post(alice, `/api/pages/${report.id}/visibility`, { visibility: "private" });
+
+  // Someone invited to one that has a connector already; its source failing leaves the last numbers, with their time.
+  const onDash = await post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [...PANELS, { id: "n", type: "note", title: "What", data: { text: "DASH-note" } }] });
+  const askDash = await post(alice, `/api/pages/${onDash.id}/contributors`, { user: "carol", role: "view" });
+  await until(async () => (await roleThere(carol, `page:${onDash.id}`)) === "view");
+  await post(carol, `/api/people/alice/spaces/page/${onDash.id}`, { yes: true });
+  const carols = async (q = "") => (await get(carol, `/api/people/alice/things/${onDash.id}${q}`)).thing?.body;
+  const dashCopy = await until(() => carols(), 30e3);
+  check(askDash.asked === true && w(dashCopy, "latency")?.at && w(dashCopy, "n")?.data?.text === "DASH-note", `alice asks carol onto a dashboard with a connector: her copy has its numbers (${JSON.stringify([askDash, dashCopy])?.slice(0, 300)})`);
+  dd.set({ fail: "all" });
+  await sleep(600);
+  const failing = await carols("?fresh=1");
+  dd.set({ fail: null });
+  check(w(failing, "latency")?.at === w(dashCopy, "latency")?.at && w(failing, "latency").data?.value === w(dashCopy, "latency").data?.value && !/error|fail/i.test(JSON.stringify(failing)), `its source failing leaves the last numbers, as old as they are, and no word of why (${JSON.stringify(w(failing, "latency"))?.slice(0, 200)})`);
   // carol, on alice's doc to edit (no role said), then only to view it.
   check((await roleThere(carol, `note:${nid}`)) === "edit", "carol was put on the doc with no role said: to edit it, as before there were roles");
   await post(alice, `/api/notes/${nid}/people`, { user: "carol", role: "view" });
@@ -888,6 +1027,42 @@ try {
   await post(alice, `/api/groups/${beta}/members`, { user: "bob", remove: true });
   check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes")?.by === "carol", 30e3), `bob out of it: the line is of carol alone (${await why()})`);
 
+  // ---------- who's online ----------
+  // A page on the screen says so (web/lib/here.ts); the relay hears it, and a contact's page asks.
+  const onlineOn = async (w: Who): Promise<string[]> => (await side(w)).data?.online || [];
+  const look = (w: Who) => post(w, "/api/live/here", {});
+  // Their next look asks the relay again now, not 45 seconds after their last.
+  const lookAgain = async (w: Who) => {
+    for (const invisible of [true, false]) await post(w, "/api/me/prefs", { invisible });
+    await look(w);
+  };
+  const idAt = (w: Who, from: Who) => recordsCame(w, from).filter((r) => r.type === "person" && r.body?.presence).at(-1)?.body.presence as string | undefined;
+  const aliceId = await until(() => idAt(bob, alice), 30e3);
+  check(/^[\w-]{43}$/.test(aliceId || "") && (await until(() => idAt(carol, alice) === aliceId, 30e3)) && !(await connectionOf(alice)).invite.includes(aliceId!), "bob and carol, her contacts, have what they ask the relay about alice with: her invite link doesn't");
+  check(!recordsCame(bob2, alice).length, "and the other bob, no contact of hers, has nothing of hers");
+  check(!JSON.stringify(await things()).includes(aliceId!), "bob's page doesn't show it");
+  // Bob's page was open in a browser above, with Chrome here: that's a look of his, and nobody else's.
+  check(!relay.pings.some((x) => x.on && !(hasChrome && x.account === bob.acct)) && !relay.online(aliceId!) && !(await onlineOn(bob)).length, "nobody else has looked: the relay has no contact of bob's online");
+  const pingsBefore = relay.pings.length;
+  await lookAgain(bob);
+  check(await until(() => relay.pings.slice(pingsBefore).some((x) => x.account === bob.acct && x.on && x.ask?.includes(aliceId!))), "bob looks at his page: it says he's online, and asks about alice");
+  check(!(await onlineOn(bob)).length, "she isn't");
+  await look(alice);
+  check((await until(() => relay.online(aliceId!))) && (await until(async () => (await onlineOn(alice)).includes("bob"))), "alice looks at hers: she's online, and sees that bob is");
+  await lookAgain(bob);
+  check(await until(async () => (await onlineOn(bob)).join() === "alice"), `and he sees her (${await onlineOn(bob)})`);
+  const hid = await post(alice, "/api/me/prefs", { invisible: true });
+  check(hid.prefs?.invisible === true && (await until(() => !relay.online(aliceId!))), "she goes invisible: the relay has her online no more, at once");
+  await lookAgain(bob);
+  check(await until(async () => !(await onlineOn(bob)).length), "nor does bob's page");
+  const pingsThen = relay.pings.length;
+  await look(alice);
+  await sleep(500);
+  check(!relay.pings.slice(pingsThen).some((x) => x.account === alice.acct && x.on) && (await onlineOn(alice)).includes("bob"), "she looks again: nothing says so, and she still sees him");
+  check(JSON.stringify(recordsCame(bob, alice)).includes("invisible") === false, "and nothing tells bob she's invisible");
+  await post(alice, "/api/me/prefs", { invisible: false });
+  check(await until(() => relay.online(aliceId!)), "visible again: online at once");
+
   // PEOPLE_PAUSE=<file>: the three pages stay up as they are here, with an ask of alice's to bob waiting, for a look,
   // until that file is gone.
   if (process.env.PEOPLE_PAUSE) {
@@ -901,11 +1076,14 @@ try {
   // Removed: bob's page drops all of hers.
   await post(alice, "/api/people/bob/contact", { act: "remove" });
   check(await until(async () => (await ids()).size === 0, 30e3), "alice removes bob: her things go from his page");
+  const newId = await until(() => (idAt(carol, alice) !== aliceId ? idAt(carol, alice) : undefined), 30e3);
+  check(!!newId && relay.online(newId) && !relay.online(aliceId!) && idAt(bob, alice) === aliceId, "and what bob asked about her with is nobody's now: carol got the new one, which is online");
 } catch (e) {
   check(false, `no error: ${e.stack}`);
 } finally {
   await Promise.all([stopIt(alice), stopIt(bob), stopIt(carol), stopIt(bob2)]);
   await relay.close();
+  await dd.close();
   if (failures) for (const w of [alice, bob, carol, bob2]) console.log(`--- ${w.name}.log (end)\n${fs.readFileSync(logFile(w), "utf8").split("\n").slice(-60).join("\n")}`);
   if (!failures || !process.env.KEEP) fs.rmSync(BASE, { recursive: true, force: true });
 }

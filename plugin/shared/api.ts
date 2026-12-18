@@ -315,11 +315,11 @@ export interface TheirCard {
   prs?: { url: string; title: string | null; state: string | null; number: number | null; repo: string | null }[];
   step?: string | null;
   comments?: number;
-  // A page: its emoji, version and a few of its widgets (an html widget's in a frame, by its id); an artifact
-  // (`kind`), how many files it has and their size.
+  // A page: its emoji, version and a few of its widgets (an html widget's in a frame, by its id; a connector's `panel`,
+  // with when its numbers came); an artifact (`kind`), how many files it has and their size.
   emoji?: string | null;
   version?: number | null;
-  widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown }[];
+  widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown; code?: { sha: string; size: number }; panel?: boolean; at?: string | null; thresholds?: { warn?: number; bad?: number } | null; cut?: boolean }[];
   kind?: "artifact" | null;
   files?: { n: number; bytes: number } | null;
   // A task: done or not, who's on it, its threads; a group: its threads, how many people and notes; a note: who's
@@ -519,7 +519,9 @@ export interface PageData {
   boxes?: BoxRow[];
   // On this page's own person's: what wants a look in how this page's machine links their machines, or null.
   mesh_trouble?: string | null;
-  prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles">;
+  prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles" | "invisible">;
+  // Your contacts who are online now, by username (server/presence.ts).
+  online?: string[];
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -993,7 +995,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "presets">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "presets">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };

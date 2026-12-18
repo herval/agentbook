@@ -16,7 +16,7 @@ import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { PageCorner } from "../Visibility.tsx";
-import { byName, isDash, onPageMachine, pageLive, pageLiveText, pagePost, routineName, todayCount } from "../pages/pages.ts";
+import { byName, hasQueries, onPageMachine, pageLive, pageLiveText, pagePost, routineName, todayCount } from "../pages/pages.ts";
 import type { PageRec } from "../pages/pages.ts";
 import { Spark } from "../pages/widgets.tsx";
 import { VersionTicks } from "../visual/PageThumb.tsx";
@@ -171,7 +171,7 @@ function PageChangeTile({ w, c }: { w: Widget; c: Change & { from?: unknown; tex
   );
 }
 
-function PageBtn({ className, title, url, body, said, children }: { className: string; title: string; url: string; body: object; said: string; children: React.ReactNode }) {
+function PageBtn({ className, title, url, body, said, children }: { className: string; title?: string; url: string; body: object; said: string; children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
@@ -190,10 +190,10 @@ function PageBtn({ className, title, url, body, said, children }: { className: s
     </button>
   );
 }
-// Following a page is yours alone: it shows on your feed when it changes. Unfollowed, it's in Pages and the
+// Following a page is yours alone: it shows on your feed when it changes. Unfollowed, it's in Artifacts and the
 // sidebar, and off the feed.
 export const FollowBtn = ({ p, cls = "" }: { p: PageRow; cls?: string }) => (
-  <PageBtn className={`${cls}${p.followed ? " is-on" : ""}`.trim()} title={p.followed ? "It shows on your feed when it changes. Unfollow to keep it to Pages and the sidebar." : "Follow it to see it on your feed when it changes."} url="/api/follows" body={{ page: p.id, followed: !p.followed }} said={!p.followed ? "Following: it shows on your feed when it changes." : "Unfollowed: it's off your feed, still in Pages and the sidebar."}>
+  <PageBtn className={`${cls}${p.followed ? " is-on" : ""}`.trim()} url="/api/follows" body={{ page: p.id, followed: !p.followed }} said={p.followed ? "Unfollowed." : "Following."}>
     <Icon name={p.followed ? "check" : "plus"} />
     {p.followed ? "Following" : "Follow"}
   </PageBtn>
@@ -277,17 +277,17 @@ export function PageFeedCard({ page }: { page: PageRow }) {
   const changed = (p.last?.changes || []).filter((c) => c.id);
   // A dashboard's panels draw their last answers, and say how old they are.
   const face = (p.face || {}) as Record<string, { data?: unknown; at?: string }>;
-  const widgets = (p.widgets || []).map((w) => (isDash(p) && face[w.id] ? ({ ...w, data: face[w.id].data || {} } as Widget) : w));
+  const widgets = (p.widgets || []).map((w) => (w.query && face[w.id] ? ({ ...w, data: face[w.id].data || {} } as Widget) : w));
   const tiles: React.ReactNode[] = [];
   for (const c of changed) {
     const w = widgets.find((x) => x.id === c.id);
     if (!w || c.kind === "removed") continue;
-    const at = isDash(p) && face[w.id]?.at;
+    const at = w.query && face[w.id]?.at;
     tiles.push(<PageChangeTile key={c.id} w={w} c={at ? { ...c, kind: "changed", from: null, text: agoText(at) } : c} />);
     if (tiles.length === 3) break;
   }
   // A page that's mostly text shows how it starts (a dashboard, its numbers first).
-  const doc = !tiles.length || (p.version === 1 && !isDash(p)) ? widgets.find((w) => (w.type === "doc" || w.type === "note") && (w.data as { text?: string })?.text) : null;
+  const doc = !tiles.length || (p.version === 1 && !hasQueries(p)) ? widgets.find((w) => (w.type === "doc" || w.type === "note") && (w.data as { text?: string })?.text) : null;
   const n = todayCount(p);
   return (
     <article className="card post pg-post" style={pageStyle(p)}>

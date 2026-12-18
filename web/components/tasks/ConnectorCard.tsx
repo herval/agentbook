@@ -10,8 +10,7 @@ import { cloudOf } from "../../lib/images.ts";
 import { machineHref, pageHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { PageRow } from "../../lib/types.ts";
-import type { Widget } from "../../../plugin/shared/types.ts";
+import { isPanel } from "../../../plugin/shared/dashboards.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { MODAL_FORM } from "../ModalForm.tsx";
@@ -23,10 +22,6 @@ import { ConnCard, Fact } from "./ConnCard.tsx";
 import type { MenuRow, Tone } from "./ConnCard.tsx";
 import { ListOf, categoryOf, dataOnly, effectiveIssueSync, keyCommand, kindOf, kindText, openForm, reloadConnectors, signin, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
-
-const isDash = (p: PageRow | null | undefined) => p?.kind === "dashboard";
-const DASH_PANELS = ["metric", "chart", "table", "list", "html"];
-const isPanelOf = (w: Widget | null | undefined) => DASH_PANELS.includes(w?.type) && !!w.query;
 
 export function ConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   const k = kindOf(x, c.kind);
@@ -161,7 +156,7 @@ function parseDataWho(who: string | null | undefined): { account: string; scope:
 
 function DataConnectorCard({ c }: { c: ConnSeen }) {
   const pages = useApp((s) => s.data?.pages);
-  const uses = (pages || []).filter((p) => isDash(p) && (p.widgets || []).some((w) => isPanelOf(w) && (w.query.source === c.id || w.query.source === c.kind)));
+  const uses = (pages || []).filter((p) => (p.widgets || []).some((w) => isPanel(w) && (w.query.source === c.id || w.query.source === c.kind)));
   const info = parseDataWho(c.who);
   const tone: Tone = c.off ? "idle" : c.error ? "err" : c.syncing ? "warn" : c.who ? "ok" : "idle";
   const status = c.off ? "Off" : c.syncing ? "Checking…" : c.error ? "Can't reach" : c.calls ? `${c.calls}/hr` : c.who ? "Connected" : "Not checked";

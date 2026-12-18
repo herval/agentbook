@@ -4,7 +4,7 @@ import type { By, Iso } from "./common.ts";
 
 export type WidgetType = "metric" | "chart" | "table" | "list" | "tasks" | "note" | "doc" | "link" | "options" | "diagram" | "html" | "filter";
 export type WidgetWidth = "quarter" | "third" | "half" | "two-thirds" | "full";
-// A widget on a page, or a dashboard's panel (one with a `query`, whose data stays empty).
+// A grid widget has saved data or a query. Only a query-backed widget keeps its data empty.
 export interface Widget {
   id: string;
   type: WidgetType;
@@ -27,7 +27,7 @@ export type Status = "ok" | "warn" | "bad" | "idle";
 export type ChartKind = "line" | "bar" | "stacked" | "scatter";
 export type NodeState = "on" | "done" | "failed" | "off";
 // A widget's data, as widgets.ts keeps it: each kind has some of these fields (a metric's value, a table's rows…), and
-// a dashboard's panel has none.
+// a connector panel stores answers separately.
 export interface WidgetData {
   // A metric: a number, its unit, its change and which way is good, a badge, and a sparkline (`series`).
   value?: Text;

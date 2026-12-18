@@ -63,7 +63,7 @@ function pageLines(p, who, now = Date.now()) {
   if (p.archived) lines.push(`It's archived: nobody can change it until ${keeper.name} brings it back.`);
   else if (p.canEdit)
     lines.push(
-      `${p.owner ? `${who.cap} can edit it` : `${who.cap} keeps it`}, so you can change it. ab_page_read gives its widgets as data, and its latest versions (who changed what, when). ab_page_write with page: "${p.id}" adds, changes, removes and reorders widgets, and changes its title, emoji and description; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
+      `${p.owner ? `${who.cap} can edit it` : `${who.cap} keeps it`}, so you can change it. ab_page_read gives saved widgets, connector queries, answers and recent versions. ab_dashboard_write with dashboard: "${p.id}" updates the grid. Use data for saved widgets and query for connectors. ab_page_write with page: "${p.id}" still updates saved widgets; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
     );
   else if (p.canComment) lines.push(`${who.cap} can comment on it, not change it, and so can you: ab_page_read reads it, with what's said on it, and ab_note_comment with page: "${p.id}" comments. If a change is asked for, say in a comment what it would be, for ${keeper.name} to make.`);
   else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} says on the page which people and agents change it.`);
@@ -118,7 +118,7 @@ export function contextText(f) {
   lines.push("");
 
   if (f.task) lines.push(`Sent from ${who.their} Tasks: ${quote(f.task, 200)}. Tick it off with ab_tasks once it's done.`);
-  if (f.page?.new) lines.push(`${who.cap} asked for a page: make it with ab_page_write (a title, and widgets), then keep it up to date. It starts private.`);
+  if (f.page?.new) lines.push(`${who.cap} asked for a new artifact. For a dashboard or a page of widgets use ab_dashboard_write (title and panels). Follow the request for custom layouts, apps, canvases or slides. New artifacts start private.`);
   else if (f.page) lines.push(...pageLines(f.page, who, f.now), "");
   lines.push(`On ${who.their} agentbook you see what ${who.name} put you on, what you made, and what's public. For a page, a doc, a group or a task you can't find, ${who.name} puts you on it: by mentioning you in a comment there, or by naming it to you here.`);
   const kept = (f.pages || []).filter((p) => p.id !== f.page?.id);
