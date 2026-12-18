@@ -705,12 +705,15 @@ try {
   // ---------- a task and a note carol is on ----------
   const tid = (await post(alice, "/api/tasks", { text: "TASK-shared ship the importer" })).id;
   const askT = await post(alice, `/api/tasks/${tid}/people`, { user: "carol" });
-  const nid = (await post(alice, "/api/notes", { title: "NOTE-shared", text: "The importer reads CSV." })).id;
+  // A contact's record can fit on the wire alone even when UTF-8 puts it over the batch target.
+  const sharedText = "The importer reads CSV. " + "表".repeat(64000);
+  const nid = (await post(alice, "/api/notes", { title: "NOTE-shared", text: sharedText })).id;
   const askN = await post(alice, `/api/notes/${nid}/people`, { user: "carol" });
   check(askT.asked === true && askN.asked === true, "alice puts carol on a task and a note: she's asked");
   await until(async () => ((await get(carol, "/api/people/alice/spaces")).spaces || []).filter((x: Json) => x.state === "asked").length >= 2);
   await post(carol, `/api/people/alice/spaces/task/${tid}`, { yes: true });
   await post(carol, `/api/people/alice/spaces/note/${nid}`, { yes: true });
+  check(await until(async () => (await get(carol, "/api/people/alice/things")).notes?.some((n: Json) => n.id === nid && n.body.text === sharedText)), "a 192 KB note goes alone and arrives intact");
   // A thread of alice's agent's that comments in the note reads what carol writes there: no Full access for it.
   turn(alice, "alice-2", "970002", "write up the importer", "AGENT-SAID wrote it up.");
   const alice2 = await until(async () => ((await stateOf((p) => get(alice, p))).sessions || []).find((s: Json) => s.id === "alice-2" || s.session_id === "alice-2"));

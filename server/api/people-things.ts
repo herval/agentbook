@@ -28,7 +28,7 @@ import { fail, ok, readBody, route } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
 import { clean, fileOfPage, keyOf, recordsFor, type Rec } from "../publish.ts";
-import { PIECE_BYTES, withinDepth } from "../../plugin/shared/contacts-connection/wire.ts";
+import { MAX_BYTES, PIECE_BYTES, withinDepth } from "../../plugin/shared/contacts-connection/wire.ts";
 import { askFor, sweep, takePiece, theirFiles, waitFor } from "../their-files.ts";
 import { WIDGET_HEADERS, codeFrom, widgetDocument } from "../live-block.ts";
 import { theirArtifactLink } from "./artifacts.ts";
@@ -131,10 +131,26 @@ function feedAll() {
   }
   checkRefused();
 }
-// One message's worth: under the 256 KB a message may be, with room for each record's author signature.
+// Use the same byte count for feeds and refreshes. A single record (e.g. a long note in UTF-8)
+// can exceed the batch target and still fit on its own, with room for the envelope and signature.
 const BATCH_BYTES = 180e3;
 const PER_RECORD = 2000;
-const recordBytes = (r: Rec) => Buffer.byteLength(JSON.stringify(r)) + PER_RECORD;
+function* recordBatches(records: Rec[]) {
+  let batch: Rec[] = [];
+  let bytes = 0;
+  for (const r of records) {
+    const size = Buffer.byteLength(JSON.stringify(r)) + PER_RECORD;
+    if (size > MAX_BYTES - 8 * 1024) continue;
+    if (batch.length && (bytes + size > BATCH_BYTES || batch.length >= 400)) {
+      yield batch;
+      batch = [];
+      bytes = 0;
+    }
+    batch.push(r);
+    bytes += size;
+  }
+  if (batch.length) yield batch;
+}
 // Records sent, by their outbox row, until their agentbook took them: refused ones go again (they may have arrived
 // before that person's page knew they follow you).
 const inFlight = new Map<number, { uid: string; acct: string; ids: string[]; at: number }>();
@@ -152,26 +168,13 @@ export function feedOne(uid: string, again = false) {
   const ids = new Set(want.map(keyOf));
   const changed = again ? want : want.filter((r) => had.get(keyOf(r)) !== r.v);
   const gone = [...had.keys()].filter((id) => !ids.has(id));
-  let batch: Rec[] = [];
-  let bytes = 0;
-  const flush = () => {
-    if (!batch.length) return;
+  for (const batch of recordBatches(changed)) {
     const n = connection.send(uid, "records", { items: batch });
     if (n) {
       inFlight.set(n, { uid, acct: p.acct, ids: batch.map(keyOf), at: Date.now() });
       for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
     }
-    batch = [];
-    bytes = 0;
-  };
-  for (const r of changed) {
-    const n = recordBytes(r);
-    if (n > BATCH_BYTES) continue;
-    if (bytes + n > BATCH_BYTES || batch.length >= 400) flush();
-    batch.push(r);
-    bytes += n;
   }
-  flush();
   for (let i = 0; i < gone.length; i += 1000) {
     const some = gone.slice(i, i + 1000);
     if (connection.send(uid, "withdraw", { ids: some })) for (const id of some) db.setPublished(p.acct, id, null);
@@ -631,24 +634,11 @@ export function wirePeopleThings() {
     if (!db || !m || !p || !u || !handle) return;
     const hitsNow = () => (fedTo(who.user_id) ? recordsFor(u, m, handle, named) : []).filter((r) => keyOf(r) === b.id || r.id === b.id || ((r.type === "work" || r.type === "comment") && r.body.thread === b.id));
     const reply = (hits: Rec[]) => {
-      let batch: Rec[] = [];
-      let bytes = 0;
-      const flush = () => {
-        if (!batch.length) return;
+      for (const batch of recordBatches(hits)) {
         if (connection.send(who.user_id, "records", { items: batch })) {
           for (const r of batch) db.setPublished(p.acct, keyOf(r), r.v);
         }
-        batch = [];
-        bytes = 0;
-      };
-      for (const r of hits) {
-        const sz = recordBytes(r);
-        if (sz > BATCH_BYTES) continue;
-        if (bytes + sz > BATCH_BYTES || batch.length >= 400) flush();
-        batch.push(r);
-        bytes += sz;
       }
-      flush();
     };
     const hits = hitsNow();
     if (!hits.length) return;
