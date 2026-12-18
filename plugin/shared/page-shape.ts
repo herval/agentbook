@@ -3,12 +3,11 @@
 // off. The answer to a write names what it can see of that, so the agent folds what it has into the widgets
 // that are there instead of adding more: how many widgets the page has once it's past what reads well, notes
 // that do the same job, titles that say the same thing, tables that show the same numbers, a note that's long,
-// and text that grew by being added to. An agent can't take a page past AGENT_MAX widgets.
+// and text that grew by being added to.
 
 import type { Text, Widget } from "./types.ts";
 
 export const READS_WELL = 16; // past this, a write that adds widgets is asked to fold some in
-export const AGENT_MAX = 30; // an agent's write can't take a page past this many (a person's, 60)
 const NOTE_LONG = 1200; // characters of a note's text
 const GREW = 200; // characters a note or doc grew by being added to
 const SHARED_NUMBERS = 8; // distinct numbers two tables, lists or notes both show

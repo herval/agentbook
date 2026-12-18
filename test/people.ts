@@ -330,7 +330,11 @@ try {
     K[level] = (await post(alice, "/api/tasks", { text: `TASK-${level}` })).id;
     await post(alice, `/api/tasks/${K[level]}/visibility`, { visibility: level });
   }
-  const wrote = await post(alice, `/api/pages/${P.public}/write`, { widgets: [{ id: "w_note", type: "note", title: "NOTE-widget", data: { text: "What the page says ![a picture](https://example.com/x.png)" } }, { id: "w_html", type: "html", title: "HTML-widget", data: { html: "<b>SECRET-HTML</b>" } }] });
+  const wrote = await post(alice, `/api/pages/${P.public}/write`, { widgets: [
+    { id: "w_note", type: "note", title: "NOTE-widget", data: { text: "What the page says ![a picture](https://example.com/x.png)" } },
+    { id: "w_html", type: "html", title: "HTML-widget", data: { html: "<b>SECRET-HTML</b>" } },
+    ...Array.from({ length: 58 }, (_, i) => ({ id: `metric_${i + 3}`, type: "metric", data: { value: i + 3 } })),
+  ] });
   check(!!T.private && !!P.private && !!K.private && wrote.status === 200, `alice has a thread of her own, a page and a task, public and private (${wrote.status} ${wrote.error || ""})`);
   turn(alice, "alice-1", "970001", "run the tests on alice", "AGENT-SAID the tests pass.");
   const thread = await until(async () => ((await stateOf((p) => get(alice, p))).sessions || []).find((s: Json) => s.id === "alice-1" || s.session_id === "alice-1"));
@@ -387,7 +391,8 @@ try {
   check((agentOpened.work || []).some((w: Json) => w.body.turn >= 1 && (w.body.files || []).some((f: Json) => f.path === "notes.md")), `bob opens her agent's thread with its work, turn by turn (${JSON.stringify(agentOpened.work)?.slice(0, 200)})`);
   const pageRec = await get(bob, `/api/people/alice/things/${encodeURIComponent(P.public)}`);
   const htmlW = pageRec.thing?.body?.widgets?.find((w: Json) => w.type === "html");
-  check(pageRec.thing?.body?.widgets?.length === 2 && pageRec.thing.body.widgets[0].title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `her public page, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
+  check(pageRec.thing?.body?.widgets?.length === 60 && pageRec.thing.body.widgets.at(-1)?.data?.value === 60, "a shared page reaches the other agentbook with all 60 widgets in order");
+  check(pageRec.thing?.body?.widgets?.[0]?.title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `her public page, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
 
   // Her picture: her connection's card carries it, and her person record says which it is, so bob's page, which has her
   // card already, asks for it again.

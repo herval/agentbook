@@ -96,7 +96,7 @@ export interface TaskItem {
 
 export const COLORS: PageColor[] = ["purple", "teal", "red", "amber", "blue", "pink", "green", "gray"];
 export const VERSIONS_KEPT = 300; // per page; older ones go
-const WIDGETS_MAX = 60;
+export const PAGE_WIDGETS = 60; // saved widgets and connector panels combined
 
 const str = (v: unknown, max?: number): string => (v == null ? "" : String(v).slice(0, max));
 

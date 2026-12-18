@@ -227,7 +227,7 @@ async function proposed(row: InboxRow, who: Who) {
       if (!atLeast(pageMay(who.user, p), "edit")) return refused(mayNot(pageRole(p, who.user.username), "edit"));
       const why = theirWrite(p, x);
       if (why) return refused(why);
-      const { tasks: _t, notes: _n, ...change } = pageWrite(p, x as never, { agent: true });
+      const { tasks: _t, notes: _n, ...change } = pageWrite(p, x as never);
       commit({ t: "page.write", pid: p.id, by: { ...by, as: str(x.agent, 60).trim() || "an agent" }, ...change });
     } else if (sp.kind === "note" && b.what === "comment") {
       const r = noteCommentForAgent(who.user, {} as Asker, { note: sp.id, text: x.text, quote: x.quote }, by);

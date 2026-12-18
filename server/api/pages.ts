@@ -2,8 +2,8 @@ import path from "node:path";
 import { agentPublic, pageFor, postPublic, seenAt } from "../policy.ts";
 import { isLevel } from "../../plugin/shared/visibility.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
-import { contributes, dashboardWidgetFrom, filterInputs, outline, pageDetail, pageId, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
-import { AGENT_MAX, pageAdvice } from "../../plugin/shared/page-shape.ts";
+import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageId, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
+import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
 import { setStates, statesWrong } from "./live-state.ts";
 import { dashFrom, isPanel, queryOf } from "../../plugin/shared/dashboards.ts";
@@ -126,9 +126,7 @@ export const pageReachable = (p: Page, o: User) => !!pageMay(o, p) || seenAt(p.v
 
 // What a write asks for, checked and merged over the page as it is: its widgets, whole, and the rest as given.
 // It throws with what's wrong in all of its widgets at once, and says what was cut or left out of them (`notes`).
-// An agent's write (`agent`) can't take a page past AGENT_MAX widgets; one that's past it already can still be
-// kept up to date, and made smaller.
-export function pageWrite(p: Page | null, b: PageWriteBody, { agent = false, panel = null }: { agent?: boolean; panel?: typeof widgetFrom | null } = {}) {
+export function pageWrite(p: Page | null, b: PageWriteBody, { panel }: { panel?: typeof widgetFrom } = {}) {
   const list = b.widgets == null ? [] : b.widgets;
   if (!Array.isArray(list)) throw new Error("widgets is a list of widgets: [{ id, type, title, data }].");
   const byId = new Map((p?.widgets || []).map((w) => [w.id, w]));
@@ -158,11 +156,7 @@ export function pageWrite(p: Page | null, b: PageWriteBody, { agent = false, pan
   if (remove.some((id) => seen.has(id))) throw new Error("A widget cannot be changed and removed in the same write.");
   const ids = new Set([...(p?.widgets || []).map((w) => w.id), ...widgets.map((w) => w.id)]);
   for (const id of remove) ids.delete(id);
-  if (agent && ids.size > AGENT_MAX && ids.size > (p?.widgets?.length || 0)) {
-    const kind = panel ? "dashboard" : "page";
-    throw new Error(`Saving would give the ${kind} ${ids.size} widgets, and an agent can't take a ${kind} past ${AGENT_MAX}. Update existing widgets or use remove in the same write.`);
-  }
-  if (ids.size > 60) throw new Error("A page holds up to 60 widgets.");
+  if (ids.size > PAGE_WIDGETS) throw new Error(`A dashboard holds up to ${PAGE_WIDGETS} widgets.`);
   return {
     widgets,
     remove,
@@ -549,7 +543,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   const widgets = [...list, ...follow.map((w) => ({ id: w.id, query: w.query, markers: w.markers }))];
   let change: ReturnType<typeof pageWrite>;
   try {
-    change = pageWrite(p, { ...b, widgets }, { agent: true, panel: (w, prev, notes) => dashboardWidgetFrom(named(w), prev, notes) });
+    change = pageWrite(p, { ...b, widgets }, { panel: (w, prev, notes) => dashboardWidgetFrom(named(w), prev, notes) });
   } catch (e) {
     return { error: e.message, status: 400 };
   }
@@ -656,7 +650,7 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
     if (!title) return { error: "A new page needs a title.", status: 400 };
     let w;
     try {
-      w = pageWrite(null, b, { agent: true });
+      w = pageWrite(null, b);
     } catch (e) {
       return { error: e.message, status: 400 };
     }
@@ -675,7 +669,7 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
   if (p.kind === "artifact") return { error: `"${p.title}" is an artifact: its files are what it shows, and ab_artifact_write changes them.`, status: 400 };
   let w;
   try {
-    w = pageWrite(p, b, { agent: true });
+    w = pageWrite(p, b);
   } catch (e) {
     return { error: e.message, status: 400 };
   }

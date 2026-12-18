@@ -2,10 +2,11 @@ import { tool, text, notesText } from "./tool.ts";
 import { pageTaskLines, widgetStates, withWidgetImages } from "../widget-write.ts";
 import { TYPES, WIDTHS } from "../../shared/widgets.ts";
 import { RANGES, SHAPES } from "../../shared/dashboards.ts";
+import { PAGE_WIDGETS } from "../../shared/pages.ts";
 
 export default tool({
   name: "ab_dashboard_write",
-  description: `Make or change a dashboard. Mix saved data and connector queries on one grid. New dashboards start private. Each change creates a restorable version.
+  description: `Make or change a dashboard. Mix saved data and connector queries on one grid of up to ${PAGE_WIDGETS} widgets. New dashboards start private. Each change creates a restorable version.
 - To create, give title and panels. To edit, give dashboard (the id from ab_page_list, including existing pages) and just the changes. Read first with ab_page_read. Keep stable ids. Omitted panels stay. Use remove: [ids] and order: [ids].
 - Each panel is { id, type, title, width?, stack?, data OR query }. Widths: ${Object.keys(WIDTHS).join(", ")}. Partial edits keep the source. To replace a query with saved data send query: null and data explicitly.
 - Saved widgets use the same data fields as ab_page_write (${TYPES.join(", ")}). Data merges by key. Examples: metric data { value: 52, series: [47, 50, 52] } draws a sparkline, note data { text: "Weekly summary" } takes Markdown, tasks data { items: [{ text: "Review" }] } creates real Tasks. Use a filter with data.match or data.per for local choices. Agents and routines can update saved widgets by id.

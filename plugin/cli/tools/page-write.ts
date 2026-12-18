@@ -1,7 +1,7 @@
 import { tool, text, notesText } from "./tool.ts";
 import { pageTaskLines, widgetStates, withWidgetImages } from "../widget-write.ts";
 import { WIDTHS, widgetDocs } from "../../shared/widgets.ts";
-import { AGENT_MAX } from "../../shared/page-shape.ts";
+import { PAGE_WIDGETS } from "../../shared/pages.ts";
 
 // What the page's shape says back to a write (page-shape.ts): repeats, and more widgets than a page reads well with.
 const adviceText = (lines) => (lines?.length ? `\nAbout the page as it is now:\n${lines.map((n) => `- ${n}`).join("\n")}` : "");
@@ -10,7 +10,7 @@ export default tool({
   description: `Update saved widgets on a dashboard, including a former page. A dashboard can mix these widgets with connector panels. Use ab_dashboard_write to create a mixed grid or change a query. Existing page ids, share settings and history still apply.
 - To make one: a title (and an emoji, widgets). It starts private, and the person decides who sees it. It's theirs, and you're on it: another agent changes it once they put it on the page too.
 - To update one: its page id. Widgets you send replace or update the ones with the same id (data merges key by key); the ones you leave out stay. remove: [ids] takes widgets off, order: [ids] puts them in that order.
-- Keep it one page, however many threads write it. Read it first, and put what you have in the widgets that are there (a row in a table, a column, a line in a note, a point on a chart) before you add one. Each number once. One note on what matters, at the top, and one on sources, at the bottom: never an intro, "what stands out" or method note per section. A note is a few lines on what's true now: replace its text, don't add to it (the versions keep what it said, and summary says what changed). Remove what's done or stale in the same write. About 12 widgets reads well; the answer says when the page has more or repeats itself, and an agent can't take a page past ${AGENT_MAX}.
+- Read the dashboard first. Update existing widgets before adding more (a row in a table, a point on a chart). Show each number once. Keep one summary at the top and one sources note at the bottom. Replace stale text and remove finished work in the same write. Versions preserve earlier text. The tool flags large grids and repeated content. A grid holds up to ${PAGE_WIDGETS} widgets, including connector panels.
 A widget: { id, type, title, width?, stack?, data }. width: ${Object.keys(WIDTHS).join(", ").replace(/, (?=[^,]*$)/, " or ")}. stack: a name; widgets with the same one sit in one column, e.g. beside a long doc.
 ${widgetDocs()}`,
   inputSchema: {

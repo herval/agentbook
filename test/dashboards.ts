@@ -315,22 +315,22 @@ try {
   const off = await claude.post("/dashboards", { dashboard: "shared", datasets: { slow: null }, remove: ["a"] });
   check(off.status === 400 && /The panel "b" asks the dataset "slow", which this takes off/.test(off.error || ""), "one that's still drawn isn't taken off", off.error);
 
-  // Both agent tools count the resulting grid, including saved widgets and connector panels.
-  const thirty = Array.from({ length: 30 }, (_, i) => ({ id: `w${i}`, type: "metric", data: { value: i } }));
-  const full = await claude.post("/pages", { title: "Full grid", widgets: thirty });
+  // Saved widgets and connector panels count toward the same limit.
+  const metrics = Array.from({ length: 59 }, (_, i) => ({ id: `w${i}`, type: "metric", data: { value: i } }));
+  const full = await claude.post("/pages", { title: "Full grid", widgets: metrics.slice(0, 30) });
+  const viaDashboard = await claude.post("/dashboards", { dashboard: full.id, vars: VARS, panels: [PANELS[0]] });
+  check(viaDashboard.changed && viaDashboard.tests.lines.length === 1, "ab_dashboard_write can add a connector as widget 31 to a page");
+  const atLimit = await claude.post("/dashboards", { dashboard: full.id, panels: metrics.slice(30) });
+  check(atLimit.changed && (await oscar.get(`/api/pages/${full.id}`)).widgets.length === 60, "an agent can grow a mixed dashboard to 60 widgets");
   const extra = { id: "extra", type: "note", data: { text: "One more" } };
-  const viaPage = await claude.post("/pages", { page: full.id, widgets: [extra] });
-  const viaDashboard = await claude.post("/dashboards", { dashboard: full.id, panels: [extra] });
+  const overLimit = await claude.post("/dashboards", { dashboard: full.id, panels: [extra] });
   const intact = await oscar.get(`/api/pages/${full.id}`);
-  check(viaPage.status === 400 && viaDashboard.status === 400 && /dashboard.*31 widgets.*30/.test(viaDashboard.error) && intact.version === 1 && intact.widgets.length === 30, "an agent cannot bypass the 30-widget limit by switching to ab_dashboard_write", JSON.stringify(viaDashboard));
-  const overLimit = await claude.post("/dashboards", { title: "Oversized grid", test: true, vars: VARS, panels: [...thirty, PANELS[0]] });
-  check(overLimit.status === 400 && /31 widgets/.test(overLimit.error), "a new dashboard dry run counts a connector as the 31st widget", JSON.stringify(overLimit));
-  const atLimit = await claude.post("/dashboards", { dashboard: full.id, vars: VARS, panels: [PANELS[0]], remove: ["w0"] });
-  check(atLimit.changed && atLimit.tests.lines.length === 1, "an agent can replace a saved widget with a connector in the same write at 30 widgets");
-  const larger = await oscar.post(`/api/pages/${full.id}/write`, { widgets: [extra] });
-  const refresh = await claude.post("/dashboards", { dashboard: full.id, panels: [{ id: "w1", data: { value: 42 } }] });
-  const grow = await claude.post("/dashboards", { dashboard: full.id, panels: [thirty[0]] });
-  check(larger.changed && refresh.changed && grow.status === 400, "an agent can refresh a dashboard enlarged by hand but cannot grow the grid further");
+  check(overLimit.status === 400 && /60 widgets/.test(overLimit.error) && intact.version === atLimit.version && intact.widgets.length === 60, "the 61st widget is rejected without changing the dashboard");
+  const previewGrid = { title: "Full dashboard", test: true, vars: VARS };
+  const atCapacity = await claude.post("/dashboards", { ...previewGrid, panels: [...metrics, PANELS[0]] });
+  check(atCapacity.test && atCapacity.tests.lines.length === 1, "a new dashboard dry run accepts 59 saved widgets and a connector");
+  const dryRun = await claude.post("/dashboards", { ...previewGrid, panels: [...metrics, extra, PANELS[0]] });
+  check(dryRun.status === 400 && /60 widgets/.test(dryRun.error), "a new dashboard dry run counts the connector toward the 60-widget limit");
 
   // The same saved widgets can be kept by an agent, a person or a routine in a grid with queries.
   const savedWidgets = [

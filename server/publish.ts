@@ -25,7 +25,7 @@ import { relay, state, work } from "./core/state.ts";
 import { postRef } from "./core/refs.ts";
 import { ARTIFACT_FILES } from "../plugin/shared/artifacts.ts";
 import { AVATAR_BIRDS } from "../plugin/shared/avatar-birds.ts";
-import { pageRole } from "../plugin/shared/pages.ts";
+import { PAGE_WIDGETS, pageRole } from "../plugin/shared/pages.ts";
 import type { Role } from "../plugin/shared/roles.ts";
 import type { Page } from "../plugin/shared/types.ts";
 import { contactOf } from "./core/follows.ts";
@@ -55,7 +55,6 @@ export interface Rec {
 export const THREAD_MESSAGES = 60;
 const MESSAGE_CHARS = 4000;
 const THREAD_BYTES = 150e3;
-const PAGE_WIDGETS = 30;
 // How much of a thread's work goes: its latest turns, each within a size (under what one message carries).
 export const WORK_TURNS = 10;
 const WORK_STEPS = 300;
