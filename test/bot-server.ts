@@ -97,6 +97,12 @@ try {
   const up = await req("PUT", `/v1/files?bot=B&thread=t1&name=${encodeURIComponent("a b.md")}`, { body: "# Hello", type: "application/octet-stream" });
   check(up.status === 200 && uploaded === "# Hello" && calls.at(-1)?.tool === "send_file" && calls.at(-1)?.args.name === "a b.md" && calls.at(-1)?.upload?.size === 7, "a file's bytes come in for a thread");
   check(!fs.readdirSync(path.join(dir, "in")).length, "and aren't kept in the bot server's folder");
+  const sent = '{"type":"item","seq":1}\n{"type":"item","seq":2}\n';
+  const st = await req("POST", "/v1/steps?bot=B&agent=agent-1&session=s1&secret=x", { body: sent, type: "application/x-ndjson" });
+  check(st.status === 200 && calls.at(-1)?.tool === "steps" && JSON.stringify(calls.at(-1)?.args) === JSON.stringify({ bot: "B", agent: "agent-1", session: "s1", lines: sent }), "a session's lines come in as they are, with which session they're of", calls.at(-1));
+  const n0 = calls.length;
+  check((await req("GET", "/v1/steps")).status === 405 && (await req("POST", "/v1/steps", { key: null, body: sent })).status === 401 && (await req("POST", "/v1/steps", { body: " " })).status === 400 && calls.length === n0, "not another way, not without a key, and not empty");
+  check((await rpc("tools/call", { name: "steps", arguments: { sent } })).body?.result?.isError && calls.length === n0, "and a bot's model is never offered that as a tool");
   // A disk that takes nothing.
   fs.chmodSync(path.join(dir, "in"), 0o500);
   const unkept = await req("PUT", "/v1/files?bot=B&thread=t1&name=x", { key: OTHER, body: "x", type: "application/octet-stream" }).catch(() => null);

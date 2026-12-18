@@ -10,6 +10,7 @@ import type { OutFile } from "../../../botserver/wire.ts";
 import type { BotMaker, BotStep } from "../../../shared/bots.ts";
 import type { Iso } from "../../../shared/types.ts";
 import type { Opened } from "./address.ts";
+import type { Item } from "./sessions.ts";
 
 // What a bot, or its page, is told instead of an answer.
 export class No extends Error {}
@@ -61,6 +62,22 @@ export interface Bot {
   dropped?: number;
   // When it opened its threads today.
   opened: Iso[];
+  // Its sessions as its own computer keeps them, by "<agent>/<session>" (sessions.ts): the most recent SESSIONS_MAX.
+  sessions?: Record<string, BotSession>;
+  // When threads were made for its sessions today.
+  chats?: Iso[];
+}
+// One of its sessions, and the thread its steps go on.
+export interface BotSession {
+  // The thread its steps go on now: null until that's known.
+  thread: string | null;
+  // A thread made for it (a chat with its person, in its own app): what they said to each other is on the thread too.
+  mine?: boolean;
+  // The last line taken, and when.
+  seq: number;
+  at: Iso;
+  // What came before its thread was known.
+  held?: Item[];
 }
 interface Kept {
   bots: Bot[];

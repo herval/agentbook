@@ -17,11 +17,12 @@ export interface MakerInfo {
   keyInMessage: boolean;
 }
 // connected: it called with its key. webhook: the address agentbook calls to wake it. key: that address's key, which
-// its person pastes here. routine: it checks in by itself. hello: it posted. woke: it checked in after a call.
-export type BotStep = "connected" | "webhook" | "key" | "routine" | "hello" | "woke";
+// its person pastes here. routine: it checks in by itself. hello: it posted. woke: it checked in after a call. steps: its
+// own computer sent the steps of its sessions (agentbook-bot send-steps).
+export type BotStep = "connected" | "webhook" | "key" | "routine" | "hello" | "woke" | "steps";
 export const MAKERS: Record<BotMaker, MakerInfo> = {
   grok: { id: "grok", name: "Grok Bot", company: "xAI", steps: ["connected", "webhook", "key", "routine", "hello", "woke"], keyInMessage: true },
-  muse: { id: "muse", name: "Muse", steps: ["connected", "routine", "hello"], keyInMessage: false },
+  muse: { id: "muse", name: "Muse", steps: ["connected", "routine", "hello", "steps"], keyInMessage: false },
   other: { id: "other", name: "Another bot", steps: ["connected", "webhook", "key", "routine", "hello", "woke"], keyInMessage: true },
 };
 export const isMaker = (x: unknown): x is BotMaker => typeof x === "string" && Object.hasOwn(MAKERS, x);

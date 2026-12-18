@@ -18,6 +18,7 @@
 #   agentbook-bot list
 #   agentbook-bot read --page ID | --doc ID | --group ID [--thread NAME] | --thread ID [--file PATH] [--from N]
 #   agentbook-bot comment --page ID | --doc ID [--comment ID] [--text TEXT] [--on PLACE] [--find WORDS --replace WORDS]
+#   agentbook-bot send-steps                               what's new in your sessions (~/agents/*/sessions/*.jsonl)
 #
 # --text - reads the text from stdin.
 set -eu
@@ -54,6 +55,7 @@ call() {
 *}"
   case "$code" in 2*) return 0 ;; *) return 1 ;; esac
 }
+enc() { printf '%s' "$1" | od -An -v -tx1 | tr -s ' \n' '  ' | sed 's/ *$//; s/ \{1,\}/%/g'; }
 form() {
   tool="$1"; shift
   [ -z "$name" ] || set -- --data-urlencode "bot=$name" "$@"
@@ -73,9 +75,53 @@ case "$cmd" in
         *) usage ;;
       esac
     done
-    enc() { printf '%s' "$1" | od -An -v -tx1 | tr -s ' \n' '  ' | sed 's/ *$//; s/ \{1,\}/%/g'; }
     call PUT "/v1/files?bot=$(enc "$name")&name=$(enc "$(basename "$file")")&thread=$(enc "$thread")&title=$(enc "$title")" -H 'content-type: application/octet-stream' --data-binary "@$file" ;;
   test) form check_in --data-urlencode "peek=true" ;;
+  send-steps)
+    # Each session's new whole lines, once: where each got to is kept in the steps file, and only the sessions that
+    # changed since the last run are looked at. A run sends at most 8 calls: the next one goes on.
+    [ $# -eq 0 ] || usage
+    dir="${AGENTBOOK_BOT_SESSIONS:-$HOME/agents}"
+    state="${AGENTBOOK_BOT_STEPS:-$HOME/.agentbook-bot-steps}"
+    [ -d "$dir" ] || { say "No sessions in $dir."; exit 0; }
+    most=120000; sends=0; left=""; sent=0
+    tmp="$(mktemp)"; list="$(mktemp)"
+    trap 'rm -f "$tmp" "$tmp.2" "$list" "$state.new"' EXIT
+    [ -f "$state" ] || : > "$state"
+    chmod 600 "$state"
+    : > "$state.looking"
+    if [ -f "$state.looked" ]; then find "$dir" -path '*/sessions/*.jsonl' -type f -newer "$state.looked" > "$list"
+    else find "$dir" -path '*/sessions/*.jsonl' -type f > "$list"; fi
+    remember() {
+      awk -v k="$k" '$1 != k' "$state" > "$state.new"
+      printf '%s %s\n' "$k" "$at" >> "$state.new"
+      mv "$state.new" "$state"
+    }
+    while IFS= read -r f; do
+      sid="$(basename "$f" .jsonl)"
+      aid="$(basename "$(dirname "$(dirname "$f")")")"
+      k="$aid/$sid"
+      at="$(awk -v k="$k" '$1 == k { n = $2 } END { print n + 0 }' "$state")"
+      size="$(wc -c < "$f" | tr -d ' ')"
+      # One that's shorter than before was made again: from its start (agentbook skips the lines it has).
+      [ "$at" -le "$size" ] || at=0
+      while [ "$at" -lt "$size" ]; do
+        [ "$sends" -lt 8 ] || { left=1; break; }
+        tail -c +"$((at + 1))" "$f" | head -c "$most" > "$tmp"
+        if [ "$(tail -c 1 "$tmp" | od -An -tx1 | tr -d ' \n')" != 0a ]; then sed '$d' "$tmp" > "$tmp.2"; mv "$tmp.2" "$tmp"; fi
+        n="$(wc -c < "$tmp" | tr -d ' ')"
+        if [ "$n" -eq 0 ]; then
+          # A line longer than a call holds is left out once it's whole; one still being written waits.
+          long="$(tail -c +"$((at + 1))" "$f" | LC_ALL=C awk '{ print length($0) + 1; exit }')"
+          [ "$long" -gt "$most" ] && [ "$((at + long))" -le "$size" ] || break
+          at=$((at + long)); remember; continue
+        fi
+        out="$(call POST "/v1/steps?bot=$(enc "$name")&agent=$(enc "$aid")&session=$(enc "$sid")" -H 'content-type: application/x-ndjson' --data-binary "@$tmp")" || { say "$out"; exit 1; }
+        sends=$((sends + 1)); sent=$((sent + n)); at=$((at + n)); remember
+      done
+    done < "$list"
+    if [ -n "$left" ]; then rm -f "$state.looking"; else mv "$state.looking" "$state.looked"; fi
+    [ "$sent" -eq 0 ] || printf 'Sent %s bytes of steps.%s\n' "$sent" "${left:+ There is more: run again.}" ;;
   set-up|check-in|post|open-thread|say|ask|list|read|comment)
     tool="$(printf '%s' "$cmd" | tr - _)"
     n=$#
