@@ -470,6 +470,7 @@ interface SideLoop {
   next?: string | null;
   ended?: string | null;
   expires?: string | null;
+  created?: string;
   enabled?: boolean;
   last?: string | null;
   runs?: number | null;
@@ -481,7 +482,7 @@ interface SideLoop {
 const repeats = (l: SideLoop) => l.repeats !== false;
 function LoopLi({ l }: { l: SideLoop }) {
   const busy = useLoopBusy((b) => b.busy === l.id);
-  const when = l.live ? routineWhen(l) : l.ended ? `Stopped ${agoText(l.ended)}` : l.expires && Date.parse(l.expires) < Date.now() ? `Ended ${agoText(l.expires)}, a week after it began` : !l.enabled && l.agent === "codex" ? "Paused" : "Not running";
+  const when = l.live ? routineWhen(l) : l.ended ? `Stopped ${agoText(l.ended)}` : l.expires && Date.parse(l.expires) < Date.now() ? `Ended ${agoText(l.expires)}${l.created ? `, after ${plural(Math.round((Date.parse(l.expires) - Date.parse(l.created)) / 86400e3), "day")}` : ""}` : !l.enabled && l.agent === "codex" ? "Paused" : "Not running";
   const ran = l.runs != null ? (l.runs ? `Ran ${plural(l.runs, "time")}${l.last ? `, last ${agoText(l.last)}` : ""}` : "Hasn't run yet") : l.last ? `Ran ${agoText(l.last)}` : "";
   const ends = l.live && l.expires ? `Ends ${dayTime(l.expires)}` : "";
   const acts = l.acts || [];
