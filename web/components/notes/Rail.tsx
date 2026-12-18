@@ -17,6 +17,8 @@ import { FullAccessBox, startAcceptPath, unacceptedStart } from "../FullAccess.t
 import { untrustedIn } from "../thread/Bubble.tsx";
 import { when } from "../groups/groups.ts";
 import { plainMentions, withMentions } from "./html.ts";
+import { MentionRoles, useNamedIn } from "../people/MentionRoles.tsx";
+import type { WrittenOn } from "../people/MentionRoles.tsx";
 import { boxes, NE, noteAgents, noteDecorate, noteDeselect, noteLayout, noteResolve, noteSend, noteSetActive, noteSettle, noteTyped } from "./editor.tsx";
 import { begunByMe, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, setNote, useNote } from "./store.ts";
 import type { NoteComment, NoteFull } from "./store.ts";
@@ -174,7 +176,7 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
     );
     msgs = msgs.filter(shown);
   }
-  const ph = c.draft ? "Comment, or @ an agent to ask it" : agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent to ask it";
+  const ph = c.draft ? "Comment, or @ an agent" : agent ? `Reply to ${agentOf(agent).name}, or @ another agent` : "Reply, or @ an agent";
   // Someone who can only comment answers any, and resolves the ones they began.
   const says = noteSays(n);
   const settles = says && (!noteRo(n) || begunByMe(c));
@@ -207,7 +209,7 @@ function CommentCard({ n, c, quote = false, res = false }: { n: NoteFull; c: Not
         </Fragment>
       ))}
       {res ? null : <NoteLive c={c} />}
-      {says && !res && (on || ask) ? <NBox id={c.id} ph={ph} send={noteSend} away={noteDeselect} /> : null}
+      {says && !res && (on || ask) ? <NBox id={c.id} ph={ph} send={noteSend} away={noteDeselect} on={{ kind: "note", agents: n.agents, most: n.mine !== false ? "own" : n.agents_most }} /> : null}
     </div>
   );
 }
@@ -356,8 +358,9 @@ export function NoteLive({ c }: { c: NoteComment }) {
 // A comment's box: what's typed in it is kept (by comment) while the rail is drawn again. Enter sends it, Shift-Enter
 // is a new line (on a phone or a tablet, Enter too: enterSends), Esc closes it; @ lists the agents and threads to ask, and what it can name.
 // `send` and `away` (Esc) are its page's: a doc's, or a page's side bar (pages/comments.tsx).
-export function NBox({ id, ph, send, away }: { id: string; ph: string; send: (id: string) => void; away: () => void }) {
+export function NBox({ id, ph, send, away, on }: { id: string; ph: string; send: (id: string) => void; away: () => void; on: WrittenOn }) {
   const ref = useRef<HTMLDivElement>(null);
+  const named = useNamedIn(ref);
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && boxes.get(id) && !el.innerHTML) el.innerHTML = boxes.get(id);
@@ -386,11 +389,14 @@ export function NBox({ id, ph, send, away }: { id: string; ph: string; send: (id
     document.execCommand("insertText", false, text);
   };
   return (
-    <div className="cc-box">
-      <div ref={ref} className="nbox" contentEditable suppressContentEditableWarning role="textbox" aria-label={ph} data-nbox={id} data-ph={ph} onInput={input} onKeyDown={key} onPaste={paste} />
-      <button className="icon-btn" type="button" title="Send (Enter)" aria-label="Send" onClick={() => send(id)}>
-        <Icon name="send" />
-      </button>
-    </div>
+    <>
+      <div className="cc-box">
+        <div ref={ref} className="nbox" contentEditable suppressContentEditableWarning role="textbox" aria-label={ph} data-nbox={id} data-ph={ph} onInput={input} onKeyDown={key} onPaste={paste} />
+        <button className="icon-btn" type="button" title="Send (Enter)" aria-label="Send" onClick={() => send(id)}>
+          <Icon name="send" />
+        </button>
+      </div>
+      <MentionRoles box={id} named={named} on={on} />
+    </>
   );
 }

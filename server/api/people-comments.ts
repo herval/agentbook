@@ -3,9 +3,10 @@
 //   - On your threads: anyone elsewhere who sees one of your threads writes on it from their own page, through their
 //     connection. Each person's messages open a card of theirs in the thread's conversation (the page's `person`
 //     subthread), on your bell, and each is held for you: the thread needs you until you send it on, reply to them,
-//     or take it down. None reaches its agent by itself: Send to sends it as your next message, wrapped as theirs
+//     or take it down. Send to sends it to its agent as your next message, wrapped as theirs
 //     (../../plugin/shared/people-said.ts), so it's you who decided, with a line of yours if you add one; its agent's
-//     answer shows in their card. What you write back goes in the same card. Everyone who gets the thread gets its
+//     answer shows in their card. One from someone you made an Editor or an Owner of the thread goes to its agent by
+//     itself, when its machine takes it without your passkey (./thread-roles.ts); a Viewer writes nothing. What you write back goes in the same card. Everyone who gets the thread gets its
 //     comments too, each signed by whoever wrote it and passed on as it came, and your replies, signed by
 //     your contacts connection; the thread's own record says which you sent on (`heard`), so whoever wrote one sees where it stands.
 //   - On theirs: yours goes to their agentbook, signed by yours, and shows under their thread once their page sends it
@@ -22,7 +23,9 @@ import { accounts, log } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
-import { postOr404 } from "../core/follows.ts";
+import { postOr404, threadMay } from "../core/follows.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
+import { tellAgent } from "./thread-roles.ts";
 import { steer } from "../core/commands.ts";
 import { ownerOf, postRef } from "../core/refs.ts";
 import { live } from "../core/services.ts";
@@ -59,9 +62,10 @@ function claimsOf(certificate: string): { acct?: string; key?: string } | null {
 }
 // Someone's comment on a thread of yours: kept when they see the thread, it's signed by their own connection and its
 // time isn't ahead of this machine's.
-function took(row: InboxRow, who: Who) {
+async function took(row: InboxRow, who: Who) {
   const b = row.body as Body;
   if (!yours(b.thread) || !threadSeen({ user: who.user } as Viewer, b.thread)) return log(`contacts: @${who.handle} commented on a thread they don't see: dropped`);
+  if (!atLeast(threadMay({ user: who.user } as Viewer, b.thread), "comment")) return log(`contacts: @${who.handle} commented on a thread they're a Viewer of: dropped`);
   const c = b.author ? claimsOf(b.author.certificate) : null;
   if (!b.author || c?.acct !== who.acct || c.key !== who.door_key || !recordHolds(commentRecord(b), b.author.handle, b.author.sig, who.door_key)) return log(`contacts: a comment from @${who.handle} wasn't signed by them: dropped`);
   const at = Date.parse(b.at);
@@ -69,6 +73,11 @@ function took(row: InboxRow, who: Who) {
   if (people().putComment({ id: b.id, thread: b.thread, user_id: who.user_id, text: b.text, at: b.at, author: JSON.stringify(b.author) })) {
     log(`contacts: @${who.handle} commented on ${b.thread}`);
     changed(b.thread);
+    const p = isTalkId(b.thread) ? null : postRef(b.thread);
+    if (p && (await tellAgent(p, who.user, b.text))) {
+      people().passed(b.id, now());
+      changed(b.thread);
+    }
   }
 }
 // The thread's page, its row on the feed (Needs you while one is held) and what everyone who gets it gets.

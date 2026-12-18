@@ -9,6 +9,8 @@
 
 import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
 import type { ThemeId } from "./themes.ts";
+import type { AgentSet } from "./agents-on.ts";
+import type { Role } from "./roles.ts";
 import type { GroupOp } from "./groups.ts";
 import type { Mode } from "./runtimes.ts";
 import type { GuestOp } from "./guests.ts";
@@ -182,7 +184,9 @@ export type TaskOp =
   | { t: "task.scope"; tid: string; scope: "thread" | null }
   // Its place on its owner's list, or on `user`'s, someone it's shared with.
   | { t: "task.move"; tid: string; rank: number; user?: string }
-  | { t: "task.person"; tid: string; user: string; remove?: boolean; by?: string | null; rank?: number }
+  | { t: "task.person"; tid: string; user: string; role?: Role; remove?: boolean; by?: string | null; rank?: number }
+  // The agents on it (agents-on.ts): put on, let do more or less, or taken off.
+  | { t: "task.agents"; tid: string; set: AgentSet[] }
   | { t: "task.visibility"; tid: string; visibility?: Visibility; show_work?: boolean }
   // `forget`: a connector's task goes too, rather than staying out of sight so its issue doesn't come back.
   // `machine`: the one it belonged to (core/machines.ts stamps it), so its removal reaches the pages that had it.
@@ -212,8 +216,8 @@ export type FollowOp =
   // `${person}|${user}`: their things in your feed, or not (`remove`).
   | { t: "person.follow"; person: string; user: string; remove?: boolean }
   | { t: "contact"; user: string; person: string; act: ContactAct; note?: string | null }
-  // A person (account id) on a thread (the page's id), put there by its owner (`by`, their username), or off it.
-  | { t: "thread.people"; post: string; user: string; by?: string | null; remove?: boolean };
+  // A person (account id) on a thread (the page's id), what they may do there, put there by `by` (a username), or off it.
+  | { t: "thread.people"; post: string; user: string; role?: Role; by?: string | null; remove?: boolean };
 
 /* ---------- the server's own ---------- */
 
@@ -238,7 +242,7 @@ export type ServerOp =
   | { t: "feed.archive"; user: string; page?: string; task?: string; fpost?: string; moved?: string; on?: boolean }
   // A thread started on a routine from its page (`key`, which routine; `lid`, the start it went out as).
   | { t: "routine.thread"; key: string; lid: string; agent?: string | null; user?: string | null }
-  | ({ t: "prefs.set"; user: string; theme?: ThemeId } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles"]?: boolean })
+  | ({ t: "prefs.set"; user: string; theme?: ThemeId } & { [K in "auto_archive" | "private_terminals" | "agent_thread_titles" | "invisible"]?: boolean })
   // The composer's presets: one saved (one the same as it, kept instead), one removed (by its name, `bird`), one
   // given another name (`to`), and a thread started from one (`key`: its name, `agent:<id>`, or "~you"); and another
   // hub's, merged with the ones here (mergePresets), by this page's ids.

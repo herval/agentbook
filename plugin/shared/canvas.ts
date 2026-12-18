@@ -12,9 +12,14 @@
 import { artifactPath } from "./artifacts.ts";
 import { DECK_JSON, deckSays, slideFile } from "./deck.ts";
 import { SHEET_JSON, SHEET_ROWS } from "./sheet.ts";
+import { BOARD_JSON, ELEMENTS_MAX, META, PAGES, PICTURES, PICTURE_TYPES, boardFiles, boardSays, boardText, isElement, pictureId } from "./board.ts";
 
 export const CANVAS_JSON = "canvas.json";
 type Files = Record<string, Uint8Array>;
+
+// How many files one that's brought in is read from, at most: a whiteboard from elsewhere has one for each of its elements.
+// What's kept has ARTIFACT_FILES.
+export const READ_FILES = ELEMENTS_MAX + 100;
 
 export interface Board {
   file: string;
@@ -105,7 +110,7 @@ export function extOf(b: Uint8Array): string {
 
 export interface BroughtIn {
   files: Files;
-  kind: "canvas" | "slides" | "sheet" | "app";
+  kind: "canvas" | "slides" | "sheet" | "whiteboard" | "app";
   title: string;
   // What it names that isn't in what was given: its screens, and uploads kept on claude.ai.
   missing: string[];
@@ -119,6 +124,9 @@ export interface BroughtIn {
 //   screen loads as ./support.js. Its project folder becomes the root, with the runtime by each screen.
 // - Claude's Slides (project/deck.json, deck.css, slides/), or a deck downloaded from here: deck.ts.
 // - A Sheet downloaded from here, or written as files: sheet.json, with its rows.json (sheet.ts).
+// - A whiteboard: board.json and rows.json, as one downloaded from here is, or Open Artifacts' db/board/meta.json and
+//   db/elements/<id>.json. Its rows are kept as they come, with the pictures they name: an upload by its id, wherever it
+//   was saved, or a file by its path.
 // - Anything else with an index.html: as it is.
 export function bringIn(given: Files): BroughtIn | { error: string } {
   const paths = Object.keys(given);
@@ -127,6 +135,8 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
     const under = sheetAt.slice(0, -SHEET_JSON.length);
     return { files: { [SHEET_JSON]: given[sheetAt], [SHEET_ROWS]: given[under + SHEET_ROWS] }, kind: "sheet", title: "", missing: [], uploads: [] };
   }
+  const board = boardIn(given);
+  if (board) return board;
   const deckAt = paths.filter((p) => /(^|\/)deck\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
   if (deckAt && paths.some((p) => p.startsWith(`${deckAt.slice(0, -DECK_JSON.length)}slides/`))) return deckIn(given, deckAt.slice(0, -DECK_JSON.length));
   // Where it starts: the folder of its canvas.json or index.html that's nearest the top.
@@ -136,7 +146,7 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
   let root = canvasAt ?? roots[0];
   // One HTML file by itself is its index.html, whatever its name.
   const alone = !root && html.length === 1 ? html[0] : null;
-  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json or sheet.json there." };
+  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json, sheet.json or board.json there." };
   root = (alone || root).split("/").slice(0, -1).join("/");
   const under = root ? `${root}/` : "";
   const files: Files = {};
@@ -184,6 +194,46 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
   return { files, kind: canvas ? "canvas" : "app", title, missing, uploads };
 }
 
+
+function boardIn(given: Files): BroughtIn | { error: string } | null {
+  const text = (p: string) => new TextDecoder().decode(given[p]);
+  const made = (meta: string, rows: string, under: string): BroughtIn | { error: string } => {
+    const says = boardSays(meta);
+    if ("error" in says) return says;
+    const bytes = new TextEncoder();
+    const { files, uploads } = picturesIn(given, under, rows);
+    return { files: { [BOARD_JSON]: bytes.encode(boardText({ ...says.meta, asIs: true })), [SHEET_ROWS]: bytes.encode(rows), ...files }, kind: "whiteboard", title: String(says.meta.title || "").trim(), missing: [], uploads };
+  };
+  const at = Object.keys(given).filter((p) => /(^|\/)board\.json$/.test(p)).sort((a, b) => a.length - b.length)[0];
+  if (at) {
+    const under = at.slice(0, -BOARD_JSON.length);
+    return made(text(at), given[under + SHEET_ROWS] ? text(under + SHEET_ROWS) : "{}", under);
+  }
+  const files = boardFiles(Object.keys(given));
+  if (!files) return null;
+  const rows = files.rows.filter(([path]) => path === PAGES || isElement(path)).map(([path, file]) => `${JSON.stringify(path)}:${text(file)}`);
+  return made(text(`${files.under}${META}.json`), `{${rows.join(",")}}`, files.under);
+}
+// The pictures a whiteboard's rows name, of the files given. -> those, and the ids of the uploads that aren't there.
+function picturesIn(given: Files, under: string, rows: string): { files: Files; uploads: string[] } {
+  const files: Files = {};
+  const uploads = new Set<string>();
+  const saved = new Map(Object.keys(given).map((p) => [p.slice(p.lastIndexOf("/") + 1).replace(/\.[a-z0-9]{2,5}$/i, ""), p]));
+  let all: unknown;
+  try {
+    all = JSON.parse(rows);
+  } catch {}
+  for (const d of Object.values((all || {}) as Record<string, { type?: unknown; src?: unknown } | null>)) {
+    if (d?.type !== "image" || typeof d.src !== "string" || d.src.startsWith("data:")) continue;
+    const id = pictureId(d.src);
+    const named = d.src.replace(/^\.\//, "");
+    const at = id ? saved.get(id) : under + named;
+    const ext = at && given[at] ? extOf(given[at]) || /\.([a-z]{3,4})$/i.exec(at)?.[1].toLowerCase() : "";
+    if (ext && Object.hasOwn(PICTURE_TYPES, ext)) files[id ? `${PICTURES}${id}.${ext}` : named] = given[at!];
+    else if (id) uploads.add(id);
+  }
+  return { files, uploads: [...uploads] };
+}
 
 // Uploads: each one given (its file is named by its id, wherever it was saved) goes in _blob/, and what names it is
 // pointed there (`from`: what goes before that path, from each file). -> those named and not given.

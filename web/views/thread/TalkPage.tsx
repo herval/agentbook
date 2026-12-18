@@ -8,6 +8,7 @@ import { setChrome } from "../../lib/chrome.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { threadName, workspaces } from "../../lib/agents.ts";
+import { isOwner } from "../../lib/may.ts";
 import { personHref, threadHref } from "../../lib/route.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { copyShareLink } from "../../lib/links.ts";
@@ -18,7 +19,7 @@ import { Icon } from "../../components/Icon.tsx";
 import { SendBox, SendButton } from "../../components/SendBox.tsx";
 import { useSided } from "../../components/Shell.tsx";
 import { ShareAsk, VisCorner, levelOf, privateWords } from "../../components/Visibility.tsx";
-import { ThreadPeople } from "../../components/people/Sharing.tsx";
+import { ThreadSharing } from "../../components/people/Sharing.tsx";
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
@@ -123,7 +124,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
               <Icon name="link" />
             </button>
           )}
-          <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} {...privateWords(s)} />
+          <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} edit={isOwner(s)} {...privateWords(s)} />
         </div>
         {others ? (
           <a href={personHref(s.owner)}>
@@ -455,9 +456,9 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
             <dd>{ws ? `in ${ws.name}` : "in a folder of its own"}</dd>
             <dt>Who sees it</dt>
             <dd>{s.mine === false ? SEES[levelOf(s.visibility)] : <VisCorner kind="talk" id={s.id} level={s.visibility} label {...privateWords(s)} />}</dd>
-            {s.mine !== false && <ThreadPeople s={s} />}
           </dl>
         </section>
+        {s.mine !== false || s.role ? <ThreadSharing s={s} agent={null} /> : null}
       </aside>
     </div>
   );

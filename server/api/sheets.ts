@@ -14,7 +14,7 @@
 import zlib from "node:zlib";
 import { typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { fileType, mb } from "../../plugin/shared/artifacts.ts";
-import { ROW_BYTES, ROWS_BYTES, ROWS_MAX, RowsError, rowsMark } from "../../plugin/shared/app-rows.ts";
+import { ROW_BYTES, ROWS_BYTES, ROWS_MAX, RowsError } from "../../plugin/shared/app-rows.ts";
 import { COLUMNS_MAX, SHAPE, SHEET_JSON, SHEET_KEPT, SHEET_ROWS, isFormula, isSpill, newId, rowsGiven, shapeFrom, shapeSays, shapeText, valueOf } from "../../plugin/shared/sheet.ts";
 import type { Cell, SheetRow, Shape } from "../../plugin/shared/sheet.ts";
 import { bookFrom, rowsIn as rowsOfTab, wordsOf } from "../../plugin/shared/sheet-book.ts";
@@ -33,6 +33,8 @@ import type { Came } from "../sheet-calc.ts";
 import { sheetEngine } from "../sheet-engine.ts";
 import { AppTables } from "../storage/app-rows.ts";
 import { filesBy, keepRows, keptOf, rowsIn, rowsTouched } from "./app-history.ts";
+import { changedSince as itsChanges, fill, rowsNow, rowsReady as itsReady, rowsThen } from "./its-rows.ts";
+import type { Bodies } from "./its-rows.ts";
 
 const tables = storage.use(AppTables);
 export const isSheet = (p: Page | null | undefined): boolean => !!p && typeOfPage(p) === "sheet";
@@ -42,32 +44,11 @@ type Data = Record<string, unknown>;
 
 // Whether its rows are here. A Sheet that's kept here and has none is given the ones in its latest version: this
 // agentbook took the place of the one that had them.
-export async function rowsReady(p: Page): Promise<boolean> {
-  if (tables.rev(p.id).rev > 0) return true;
-  if (!firesHere(p)) return false;
-  if (p.rows && (await bring(p, [p.rows]))) return false;
-  const then = p.rows ? rowsIn(p.rows) : null;
-  const shape = shapeSays(blobs.read(p.files?.[SHEET_JSON]?.sha || "")?.toString("utf8") || "");
-  if (tables.rev(p.id).rev > 0) return true;
-  if (then) fill(p.id, then.map(([path, data]) => [path, JSON.stringify(data)]), p.by);
-  else if (!("error" in shape)) fill(p.id, [[SHAPE, JSON.stringify(shape)]], p.by);
-  return tables.rev(p.id).rev > 0;
-}
-type Bodies = [path: string, body: string][];
-// An app's rows, all of them at once, as kept in the version that's being made.
-function fill(app: string, rows: Bodies, by: object): void {
-  const now = new Date().toISOString();
-  const said = JSON.stringify(by);
-  tables.together(() => {
-    const want = new Map(rows);
-    for (const r of tables.rows(app)) {
-      if (want.get(r.path) === r.body) want.delete(r.path);
-      else if (!want.has(r.path)) tables.remove(app, r.path);
-    }
-    for (const [path, body] of want) tables.put(app, path, body, now, said);
-    tables.saved(app, tables.rev(app).rev);
+export const rowsReady = (p: Page): Promise<boolean> =>
+  itsReady(p, () => {
+    const shape = shapeSays(blobs.read(p.files?.[SHEET_JSON]?.sha || "")?.toString("utf8") || "");
+    return "error" in shape ? null : [[SHAPE, JSON.stringify(shape)]];
   });
-}
 
 // The workbook, from its rows here: made again once they've changed. The few last used are kept.
 const books = new Map<string, { rev: number; book: Book }>();
@@ -348,14 +329,9 @@ setInterval(() => {
 // All of its rows, as gzipped JSON. `live`: as they are now, with the rev that what changes is asked for after; else as
 // version `v` kept them. Null when they aren't here.
 export async function sheetRows(p: Page, v: number, live: boolean): Promise<Buffer | null> {
-  if (live && (await rowsReady(p))) {
-    setTimeout(() => void recalculate(p), 0);
-    const { rev } = tables.rev(p.id);
-    return zlib.gzipSync(`{"rev":${rev},"rows":[${tables.rows(p.id).map((r) => `[${JSON.stringify(r.path)},${r.body}]`).join(",")}]}`, { level: 4 });
-  }
-  const kept = live ? p.rows : state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot.rows;
-  if (!kept || (await bring(p, [kept]))) return null;
-  return blobs.read(kept.sha);
+  if (!live || !(await rowsReady(p))) return rowsThen(p, v, live);
+  setTimeout(() => void recalculate(p), 0);
+  return rowsNow(p);
 }
 // Its workbook at version `v`, one of its own to change. Null when its rows aren't here.
 export async function sheetAt(p: Page, v: number): Promise<Book | null> {
@@ -393,22 +369,7 @@ export async function sheetCall(p: Page, op: string, a: Data, edits: boolean, by
   }
   return changedSince(p, a);
 }
-// The rows changed since a rev the frame has, and for each tab whose rows aren't the ones it has (`marks`: theirs, by
-// rowsMark), which they are now.
-export function changedSince(p: Page, a: Data): { rev: number; rows: [string, unknown][]; ids: Record<string, string[]> } {
-  const { rev } = tables.rev(p.id);
-  const since = Number(a.since) || 0;
-  const marks = (a.marks && typeof a.marks === "object" ? a.marks : {}) as Data;
-  const now = new Map<string, string[]>(Object.keys(marks).map((t) => [t, []]));
-  for (const { path } of tables.paths(p.id)) {
-    if (path === SHAPE) continue;
-    const at = path.indexOf("/");
-    const tab = path.slice(0, at);
-    (now.get(tab) || now.set(tab, []).get(tab)!).push(path.slice(at + 1));
-  }
-  const ids = Object.fromEntries([...now].filter(([t, list]) => rowsMark(list) !== marks[t]));
-  return { rev, rows: tables.since(p.id, since > rev ? 0 : since).map((r) => [r.path, JSON.parse(r.body)]), ids };
-}
+const changedSince = (p: Page, a: Data) => itsChanges(p, a, SHAPE);
 
 /* ---------- search ---------- */
 

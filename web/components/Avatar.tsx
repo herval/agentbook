@@ -92,15 +92,19 @@ export function AgentFace({ agent, size = "av--xs" }: { agent: string; size?: st
   return <Avatar agent={agent} size={size} on={off ? "offline" : true} onTitle={why} />;
 }
 
-// A person's avatar. `who`: a username, or the person; `letter`: the one to show when they have no picture.
-export function PersonAvatar({ who, size = "av--sm", letter = "" }: { who: string | Person | null | undefined; size?: string; letter?: string }) {
+// A person's avatar, with a green dot in its corner while they're online (your contacts: server/presence.ts), but for
+// the smallest, which the dot would cover. `who`: a username, or the person; `letter`: the one to show when they have no
+// picture. `self`: yours, with a grey dot while you're invisible.
+export function PersonAvatar({ who, size = "av--sm", letter = "", self = false }: { who: string | Person | null | undefined; size?: string; letter?: string; self?: boolean }) {
   const u = useApp((s) => personOf(who, s));
   const me = useApp((s) => s.me);
   const pic = u?.avatar;
   const you = !!u?.username && u.username === me?.username;
+  const dot = useApp((s) => (you ? (self && s.auth.prefs?.invisible ? "Invisible" : "") : size !== "av--xs" && u?.username && s.data?.online?.includes(u.username) ? "Online" : ""));
   return (
     <span className={`av ${size}${pic?.image ? " av--pic" : ""}${you ? " you" : ""}`} style={you ? undefined : ({ "--hue": "#4a5462", "--tint": "#eef0f3" } as React.CSSProperties)} title={u?.username ? (you ? "You" : `@${u.username}`) : undefined}>
       <Face pic={pic} src={pic?.image ? `/api/people/${encodeURIComponent(u.username)}/avatar?v=${encodeURIComponent(pic.image)}` : undefined} letter={letter || (u?.display_name || u?.username || "?")[0].toUpperCase()} />
+      {dot && <i className={you ? "on on--offline" : "on"} role="img" aria-label={dot} title={dot} />}
     </span>
   );
 }

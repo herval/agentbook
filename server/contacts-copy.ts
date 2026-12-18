@@ -28,7 +28,7 @@ import type { Contact } from "../plugin/shared/types.ts";
 import type { createAccounts } from "./accounts.ts";
 import type { ContactsConnection, ConnectionKey } from "./contacts-connection.ts";
 import type { Secrets } from "./secrets.ts";
-import type { CommentReplyRow, PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
+import type { CommentReplyRow, ContactSeesRow, PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
 
 export const CONTACTS_COPY_PATH = "/api/cli/mesh/door-copy";
 export const HANDOVER_PATH = "/api/cli/mesh/door-handover";
@@ -51,6 +51,11 @@ export interface ContactsCopy {
   comments: RemoteCommentRow[];
   // What you wrote back in someone's card (a home before these had each comment's one `answer` instead).
   replies?: CommentReplyRow[];
+  // What each of them sees of yours, so a hub that takes the connection over doesn't tell you of all of it as new (a
+  // home before this was kept has none).
+  sees?: ContactSeesRow[];
+  // What your pages ping agentbook-relay with as you're online (a home before that has none).
+  presence?: string;
   records: RemoteRecordRow[];
   outbox: Out[];
 }
@@ -75,6 +80,8 @@ interface Deps {
   peers: () => PeerRow[];
   fetch: (row: PeerRow, path: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<Response>;
   isHub: (machine: string) => boolean;
+  // What you ping agentbook-relay with, for your contacts to see you online (./presence.ts): every hub pings as you.
+  presence?: { key: () => string | null; take: (key: unknown) => void };
   // Something people see changed.
   changed: () => void;
   log: (line: string) => void;
@@ -107,6 +114,7 @@ export function createContactsCopy(d: Deps) {
     const key = d.connection.ownKey();
     const s = d.connection.status();
     if (!a || !db || !key || s.state !== "up" || s.key !== key.x) return null;
+    const presence = d.presence?.key();
     const people: Person[] = [];
     for (const p of d.people.people()) {
       const u = d.accounts.byId(p.user_id);
@@ -126,7 +134,9 @@ export function createContactsCopy(d: Deps) {
       space_threads: d.people.spaceThreads(),
       comments: d.people.comments(),
       replies: d.people.replies(),
+      sees: d.people.contactSees().filter((r) => ids.has(r.user_id)),
       records: d.people.records(),
+      ...(presence ? { presence } : {}),
       outbox: db.waiting().map(({ to_acct, kind, body, dedupe }) => ({ to_acct, kind, body, dedupe })),
     };
   }
@@ -283,12 +293,24 @@ export function createContactsCopy(d: Deps) {
     }
     for (const x of d.people.spaceThreads()) if (!st.has(`${x.home} ${x.space} ${x.thread}`)) d.people.setSpaceThread(x.home, x.space, x.thread, false, c.at);
 
+    if (c.sees) {
+      const se = new Set<string>();
+      for (const x of list<ContactSeesRow>(c.sees)) {
+        const uid = L(x.user_id);
+        if (!uid || !str(x.kind) || !str(x.id)) continue;
+        se.add(`${uid} ${x.kind} ${x.id}`);
+        d.people.putContactSees({ user_id: uid, kind: x.kind, id: x.id, at: str(x.at) ? x.at : null, way: str(x.way) ? x.way : null, done: x.done ? 1 : 0 });
+      }
+      for (const x of d.people.contactSees()) if (!se.has(`${x.user_id} ${x.kind} ${x.id}`)) d.people.dropContactSees(x);
+    }
+
     // The key, sealed with this page's own secret key; without one, people and contacts only.
     let key: string | null = null;
     if (d.secrets().ready) key = d.secrets().seal(JSON.stringify(c.key), sealedAs(c.acct));
     else if (!was || was.key) d.log(`contacts copy: your contacts connection's key isn't kept here (${d.secrets().problem}), so this machine can't run your contacts connection`);
     const outbox = list<Out>(c.outbox).filter((o) => str(o.to_acct) && str(o.kind) && o.body && typeof o.body === "object");
     d.meta.set(KEPT, JSON.stringify({ from, at: c.at, acct: c.acct, x: c.key.x, key, outbox } satisfies Kept));
+    d.presence?.take(c.presence);
     d.changed();
     return { took: true, people: here.size };
   }

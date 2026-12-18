@@ -17,7 +17,8 @@ import { ChgSize, WipWho, WipWord } from "../worktrees/WipRow.tsx";
 import { ghName, gitKey, PR_ASK, prAt, prKey, prLaunch, WIP_ASK, wipHref, wipLaunch, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "../worktrees/wips.ts";
 import { WipDot } from "../worktrees/Timeline.tsx";
 import { SetBar } from "./Ship.tsx";
-import { me, taskMine } from "./tasks.ts";
+import { me } from "./tasks.ts";
+import { canEdit, isOwner } from "../../lib/may.ts";
 
 // Changing a task's landing order: which task, and its parts' ids in the order you're putting them in (S.setOrder).
 const useSetOrder = create<{ id: string | null; keys: string[] }>(() => ({ id: null, keys: [] }));
@@ -41,13 +42,14 @@ export function TaskShipCard({ t, x }: { t: TaskRow; x: TaskShip }) {
   const inWay = parts.filter((p) => ["stuck", "needs"].includes(partStatus(p).k)).length;
   const note = ordering ? "Drag them into the order they land, the first first" : inWay ? `${plural(inWay, "thing")} in the way` : "";
   const open = parts.filter((p) => !DONE.has(partStatus(p).k)).length;
-  // What it ships, its order and landing are its owner's: anyone else on it (or reading a public one) sees them.
-  const acts = !taskMine(t) ? null : (
+  // What it ships and its order are its Editors' to change, and landing it an Owner's: a Viewer only sees them.
+  const acts = !canEdit(t) ? null : (
     <>
-      <SetOrderActs x={x} queue={queue} next={next} />
+      <SetOrderActs x={x} queue={queue} next={next} lands={isOwner(t)} />
       {t.done || ordering ? null : <SetAddPick x={x} />}
     </>
   );
+  if (!parts.length && !acts) return null;
   return (
     <section className="card tk-sec tk-wip tk-ship-card">
       <h2 className="tk-h">
@@ -142,7 +144,7 @@ function SetPartRow({ x, p, n = 0, wait = "" }: { x: TaskShip; p: ShipPart; n?: 
         {inner(<span className="wl-t">{title}</span>)}
       </a>
     );
-  const out = p.item && (!x.task || taskMine(x.task));
+  const out = p.item && (!x.task || canEdit(x.task));
   return (
     <li className={[done ? "is-done" : "", n ? "has-ord" : ""].filter(Boolean).join(" ") || undefined}>
       {n ? (
@@ -178,7 +180,7 @@ function setNextNote(x: TaskShip, p: ShipPart) {
 }
 // Its head's buttons for the order: Landing order, to put them in one; with one, Land them in order (or Stop, while
 // they do) and Reorder; changing it, Save the order, Cancel and No order.
-function SetOrderActs({ x, queue, next }: { x: TaskShip; queue: ShipPart[]; next: number }) {
+function SetOrderActs({ x, queue, next, lands }: { x: TaskShip; queue: ShipPart[]; next: number; lands: boolean }) {
   const ordering = useSetOrder((s) => s.id === x.id);
   const [busy, setBusy] = useState(false);
   // Changing it: what's in it that hasn't landed (and what the order had).
@@ -239,7 +241,7 @@ function SetOrderActs({ x, queue, next }: { x: TaskShip; queue: ShipPart[]; next
         <Icon name="steps" />
         Reorder
       </button>
-      {next < 0 ? null : x.landing ? (
+      {next < 0 || !lands ? null : x.landing ? (
         <button className="btn btn--line btn--sm" type="button" disabled={busy} title="Stop asking each one's thread to land it in turn" onClick={() => void landing(false)}>
           <Icon name="stop" />
           Stop

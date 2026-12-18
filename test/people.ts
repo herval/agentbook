@@ -154,7 +154,7 @@ const askOf = async (w: Who, user: string) => ((await contactsOf(w)).asks || [])
 const connectionOf = async (w: Who) => (await get(w, "/api/contacts/connection")).connection || {};
 const connectionDb = (w: Who) => sql(path.join(w.home, "door", "door.db"));
 // The records `from`'s connection sent `w`'s, as `w`'s connection kept them.
-const recordsCame = (w: Who, from: Who): Json[] => (connectionDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ?").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
+const recordsCame = (w: Who, from: Who): Json[] => (connectionDb(w).prepare("select body from inbox where kind = 'records' and from_acct = ? order by n").all(from.acct) as { body: string }[]).flatMap((r) => JSON.parse(r.body).items as Json[]);
 
 // A Claude Code session on someone's machine, its hooks as Claude Code runs them: one turn, with steps in it (a
 // command it ran, a file it wrote, one in its home folder it couldn't read), in a folder on a branch. A step's
@@ -367,7 +367,7 @@ try {
 
   // Exactly the lists' fields, as alice's connection sent them (bob's connection keeps what came).
   const FIELDS: Record<string, string> = {
-    person: "bio,handle,name",
+    person: "bio,handle,name,presence",
     agent: "bio,bird,emoji,glyph,kind,machine,name,working",
     thread: "agent,busy,earlier,headline,messages,plan,prs,started,state,talk,title,updated,updates",
     work: "commits,cut,files,steps,thread,totals,turn,updated",
@@ -757,7 +757,7 @@ try {
   const pendingQuery = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, test: true, panels: [LATENCY] });
   check(pendingQuery.test === true && pendingQuery.notes?.some((n: string) => /^@bob on another agentbook is on this dashboard or invited/.test(n)), `her agent may connect a source while he's asked, and hears he'll see its numbers (${JSON.stringify(pendingQuery).slice(0, 300)})`);
   const line = await until(async () => (await bell(bob)).find((x) => x.kind === "space" && x.space === `page:${rp}`));
-  check(askR.asked === true && line?.role === "comment" && /invited you to comment on their page "PAGE-roles"/.test(line.text || ""), `alice asks bob onto a page, to comment: his bell says so (${JSON.stringify(line)} ${JSON.stringify(askR)})`);
+  check(askR.asked === true && line?.role === "comment" && /invited you to their page "PAGE-roles" as Commenter/.test(line.text || ""), `alice asks bob onto a page, to comment: his bell says so (${JSON.stringify(line)} ${JSON.stringify(askR)})`);
   const roleThere = async (w: Who, space: string) => (await get(w, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === space)?.role;
   check((await roleThere(bob, `page:${rp}`)) === "comment" && (await get(alice, `/api/spaces/page/${rp}/elsewhere`)).people?.find((x: Json) => x.username === "bob")?.role === "comment", "both pages say what he's asked to do");
   await post(bob, `/api/people/alice/spaces/page/${rp}`, { yes: true });
@@ -789,10 +789,10 @@ try {
   // He opens it: alice's agentbook asks again, for that range alone.
   await sleep(600);
   const local = await post(alice, `/api/pages/${rp}/panels`, { vars: { env: "staging" }, panels: ["events"] });
-  const before = dd.calls.length;
+  const callsBefore = dd.calls.length;
   const newer = await bobsCopy("?fresh=1&range=90d&env=staging");
   check(local.panels?.[0]?.data?.markers?.[0]?.label === "Deployed to staging" && w(newer, "events")?.data?.markers?.[0]?.label === "Deployed to prod", "a staging event on the owner's chart never replaces a production event on the shared default view");
-  check(Date.parse(w(newer, "latency")?.at) > Date.parse(w(copied, "latency").at) && dd.calls.length > before && !JSON.stringify(dd.calls.slice(before)).includes("staging") && newer.view.range === "7d", `opening it brings newer numbers, and he picks nothing (${w(copied, "latency").at} -> ${w(newer, "latency")?.at})`);
+  check(Date.parse(w(newer, "latency")?.at) > Date.parse(w(copied, "latency").at) && dd.calls.length > callsBefore && !JSON.stringify(dd.calls.slice(callsBefore)).includes("staging") && newer.view.range === "7d", `opening it brings newer numbers, and he picks nothing (${w(copied, "latency").at} -> ${w(newer, "latency")?.at})`);
   if (hasChrome) {
     await post(bob, "/api/history", { machine: bob.env.AGENTBOOK_MACHINE, days: 0, out_agents: [], out_folders: [], codex_tools: false, claude_plugin: false });
     const browser = await browserFor("shared-grid", bob.base, bob.cookie);
@@ -846,11 +846,16 @@ try {
   const agentRead = JSON.stringify(await tool("ab_page_read", { page: `@alice/${rp}` }));
   check(extended.changed && agentRead.includes(appendix), "the agent can read the full saved document without opening the grid in a browser");
   check(/Latency/.test(agentRead) && /Newer ones were just asked for/.test(agentRead) && !secret(agentRead), `his agent reads the numbers, and how old they are (${agentRead.slice(0, 200)})`);
-  check(inList.includes("comment") && noWrite?.isError && /can comment on/.test(JSON.stringify(noWrite)), `his agent is told, and can't write it (${JSON.stringify(noWrite)?.slice(0, 300)})`);
+  check(inList.includes("you can only read it") && noWrite?.isError && /they're a Commenter of it/.test(JSON.stringify(noWrite)), `his agent is told, and can't write it (${JSON.stringify(noWrite)?.slice(0, 300)})`);
   const past = (id: string, text: string) => connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id, what: "page", body: { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text } }], agent: "Claude" } }), null);
   past("proposal-role-1", "past his page");
-  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can comment on it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "hers alone", "one sent past his page is refused by her connection");
+  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You're a Commenter here`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "hers alone", "one sent past his page is refused by her connection");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "edit" });
+  await copyRole(bob, rp, "edit");
+  const asViewer = await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "not yet" } }] });
+  check(asViewer?.isError && /your person can make you an Editor/.test(JSON.stringify(asViewer)), `named there, his agent is a Viewer of it, and is told so (${JSON.stringify(asViewer)?.slice(0, 300)})`);
+  const his = (await get(bob, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === `page:${rp}`)?.agents?.[0]?.id;
+  await post(bob, `/api/people/alice/spaces/page/${rp}/agents`, { agent: his, role: "edit" });
   check((await copyRole(bob, rp, "edit")) && !(await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "let edit" } }] }))?.isError && (await until(async () => (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit")), "she lets him edit it: his page hears so, and his agent writes it");
   const overPanel = [await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "latency", type: "metric", data: { value: 1 } }] }), await tool("ab_page_write", { page: `@alice/${rp}`, remove: ["latency"] })];
   connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `page:${rp}`, id: "proposal-panel", what: "page", body: { widgets: [{ id: "latency", type: "metric", data: { value: 1 } }], agent: "Claude" } }), null);
@@ -858,7 +863,7 @@ try {
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "view" });
   check((await copyRole(bob, rp, "view")) && (await tool("ab_page_write", { page: `@alice/${rp}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "no more" } }] }))?.isError, "and only view it: his agent doesn't write it any more");
   past("proposal-role-2", "past it again");
-  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You can view it, not change it.`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit", "nor does her connection take it");
+  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for page:${rp} was refused: You're a Viewer here`))) && (await get(alice, `/api/pages/${rp}`)).widgets[0].data.text === "let edit", "nor does her connection take it");
   await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", remove: true });
   check(await until(async () => (await get(bob, `/api/people/alice/things/${rp}`)).status === 404, 30e3), "taken off it, his copy of it goes");
   // Off it, he's sent nothing of it when his agentbook asks.
@@ -927,6 +932,137 @@ try {
   await sleep(1000);
   check((await get(carol, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `group:${gid}` && x.state === "in") && (await members()).includes("carol"), "and carol is still in alice's");
 
+  // ---------- what's new to a contact ----------
+  // Each thing of alice's that bob or carol sees since is a line on her Needs you (server/api/sees.ts), by what shows it.
+  type Line = Json & { kind: string };
+  const seesLines = async (): Promise<Line[]> => (await bell(alice)).filter((x) => x.kind === "sees");
+  const dismiss = (x: Line) => post(alice, "/api/bell/dismiss", { key: `new:sees::${x.id}:${x.by || ""}`, at: x.at });
+  const saysNew = (title: string, text: string) => until(async () => (await seesLines()).find((x) => x.title === title && x.text === text), 30e3);
+  const why = async () => JSON.stringify((await seesLines()).map((x) => [x.title, x.text, x.by, x.count]));
+  const before = await seesLines();
+  check(before.length > 0 && before.every((x) => x.needs === true && /^Now visible to /.test(x.text) && x.link), `all the above told her as it went: a line each, on her Needs you (${await why()})`);
+  check(!JSON.stringify(before).includes("TALK-private") && !(await get(bob, "/api/q/side")).text?.includes("Now visible"), "nothing she kept private among them");
+  for (const x of before) await dismiss(x);
+  check(await until(async () => !(await seesLines()).length), `dismissed, they're gone (${await why()})`);
+
+  // Her agent private, so its threads are hers alone until something shows them.
+  await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "private" });
+  const TITLES = ["Sitemap fixes", "Pricing notes", "Launch list", "Interview notes"];
+  for (const [i, title] of TITLES.entries()) turn(alice, `new-${i}`, `98010${i}`, title, "Done.");
+  const made = await until(async () => {
+    const all = ((await stateOf((p) => get(alice, p))).sessions || []) as Json[];
+    const ids = TITLES.map((title) => all.find((x) => x.title === title || x.ai_title === title || x.prompt === title)?.id as string | undefined);
+    return ids.every(Boolean) ? (ids as string[]) : null;
+  });
+  const [n1, n2, n3, n4] = made || [];
+  check(made && !(await seesLines()).length, `four threads of her agent's that nobody else sees: nothing told (${await why()})`);
+  const beta = (await post(alice, "/api/groups", { name: "Beta test", brief: "" })).id;
+  await post(alice, `/api/groups/${beta}/threads`, { post: n1 });
+  const put2 = await post(alice, `/api/groups/${beta}/threads`, { post: n2 });
+  check(put2.status === 200, `two of them in a group (${put2.status} ${put2.error || ""})`);
+  // His connection takes five asks a day from one person (wire.ts, LIMITS), counted while it runs, and alice's above were
+  // that many.
+  await stopIt(bob);
+  run(bob);
+  await healthy(bob);
+  const joins = async (w: Who) => {
+    await post(alice, `/api/groups/${beta}/members`, { user: w.name });
+    await until(async () => (await get(w, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `group:${beta}`), 30e3);
+    check(!(await seesLines()).length, `${w.name} asked into a group of hers: nothing until ${w.name} says yes (${await why()})`);
+    const yes = await post(w, `/api/people/alice/spaces/group/${beta}`, { yes: true });
+    check(yes.status === 200, `and ${w.name} does (${yes.status} ${yes.error || ""})`);
+  };
+  await joins(bob);
+  const group1 = await saysNew("Beta test and 2 threads", "Now visible to @bob");
+  check(group1?.by === "bob" && group1.link === "#/people/bob/sees" && group1.count === 2 && group1.items?.map((x: Json) => x.title).sort().join() === "Pricing notes,Sitemap fixes", `bob in a group of hers: one line, for the group and the two threads in it, to the list of what he sees (${await why()})`);
+  const bobSees = await get(alice, "/api/people/bob/sees");
+  const betaOn = bobSees.on?.find((x: Json) => x.id === beta);
+  check(betaOn?.new && betaOn.threads.length === 2 && betaOn.threads.every((x: Json) => x.new), "where they're marked as new");
+  await dismiss(group1!);
+  check(await until(async () => !(await seesLines()).length), "dismissed");
+  await post(alice, `/api/groups/${beta}/threads`, { post: n3 });
+  const group2 = await saysNew("Launch list", "Now visible to @bob through Beta test");
+  check(group2, `a thread put in the group later is a line of its own, saying through what: not the two from before (${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n4 });
+  const group3 = await saysNew("2 threads", "Now visible to @bob through Beta test");
+  check(group3 && (await seesLines()).length === 1 && group3.at > group2!.at, `and one more joins that line, later (${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n4, remove: true });
+  check(await saysNew("Launch list", "Now visible to @bob through Beta test"), `taken out again, it's off the line (${await why()})`);
+  // The same one by a second way isn't new to him.
+  await post(alice, `/api/threads/${n3}/people`, { user: "bob" });
+  await sleep(1500);
+  check((await seesLines()).length === 1, `put on that thread himself too: nothing new (${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n3, remove: true });
+  check(await saysNew("Launch list", "Now visible to @bob"), `out of the group, he still sees it, and the line says by what now (${await why()})`);
+  await post(alice, `/api/threads/${n3}/people`, { user: "bob", remove: true });
+  check(await until(async () => !(await seesLines()).length, 30e3), `off the thread: he doesn't see it, and the line goes (${await why()})`);
+  // carol too: a line for both.
+  await joins(carol);
+  const carolIn = await until(async () => (await seesLines()).find((x) => x.by === "carol"), 30e3);
+  check(carolIn?.title === "Beta test and 2 threads", `carol in it as well: a line for her alone (${await why()})`);
+  await dismiss(carolIn!);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n3 });
+  const both = await until(async () => (await seesLines()).find((x) => x.title === "Launch list" && !x.by), 30e3);
+  check(both && /^Now visible to (@bob and @carol|your contacts) through Beta test$/.test(both.text) && both.link === `#/groups/${beta}/members` && (await seesLines()).length === 1, `a thread two people see since is one line, to the group's members (${await why()} ${both?.link})`);
+  // Restarted, and from a version that didn't keep this: what they see already isn't news; what comes after is.
+  await stopIt(alice);
+  run(alice);
+  await healthy(alice);
+  await until(async () => (await connectionOf(alice)).state === "up", 30e3);
+  check((await seesLines()).length === 1, `after a restart the line is there, and no other (${await why()})`);
+  await stopIt(alice);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(alice.home, "storage.db"));
+  db.exec("delete from contact_sees");
+  db.close();
+  run(alice);
+  await healthy(alice);
+  await until(async () => (await connectionOf(alice)).state === "up", 30e3);
+  const kept = () => (sql(path.join(alice.home, "storage.db")).prepare("select count(*) n from contact_sees where user_id in (select user_id from remote_people where handle = 'bob')").get() as Json).n as number;
+  await post(alice, "/api/talks", { text: "Just hers" });
+  check((await until(() => kept() > 3, 30e3)) && !(await seesLines()).length, `from before this was kept: what bob sees is taken as it is, with nothing said (${kept()} ${await why()})`);
+  await post(alice, `/api/groups/${beta}/threads`, { post: n4 });
+  check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes"), 30e3), `and what's new after that is told (${await why()})`);
+  // Out of the group: what it showed him goes, with her group.
+  await post(alice, `/api/groups/${beta}/members`, { user: "bob", remove: true });
+  check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes")?.by === "carol", 30e3), `bob out of it: the line is of carol alone (${await why()})`);
+
+  // ---------- who's online ----------
+  // A page on the screen says so (web/lib/here.ts); the relay hears it, and a contact's page asks.
+  const onlineOn = async (w: Who): Promise<string[]> => (await side(w)).data?.online || [];
+  const look = (w: Who) => post(w, "/api/live/here", {});
+  // Their next look asks the relay again now, not 45 seconds after their last.
+  const lookAgain = async (w: Who) => {
+    for (const invisible of [true, false]) await post(w, "/api/me/prefs", { invisible });
+    await look(w);
+  };
+  const idAt = (w: Who, from: Who) => recordsCame(w, from).filter((r) => r.type === "person" && r.body?.presence).at(-1)?.body.presence as string | undefined;
+  const aliceId = await until(() => idAt(bob, alice), 30e3);
+  check(/^[\w-]{43}$/.test(aliceId || "") && (await until(() => idAt(carol, alice) === aliceId, 30e3)) && !(await connectionOf(alice)).invite.includes(aliceId!), "bob and carol, her contacts, have what they ask the relay about alice with: her invite link doesn't");
+  check(!recordsCame(bob2, alice).length, "and the other bob, no contact of hers, has nothing of hers");
+  check(!JSON.stringify(await things()).includes(aliceId!), "bob's page doesn't show it");
+  // Bob's page was open in a browser above, with Chrome here: that's a look of his, and nobody else's.
+  check(!relay.pings.some((x) => x.on && !(hasChrome && x.account === bob.acct)) && !relay.online(aliceId!) && !(await onlineOn(bob)).length, "nobody else has looked: the relay has no contact of bob's online");
+  const pingsBefore = relay.pings.length;
+  await lookAgain(bob);
+  check(await until(() => relay.pings.slice(pingsBefore).some((x) => x.account === bob.acct && x.on && x.ask?.includes(aliceId!))), "bob looks at his page: it says he's online, and asks about alice");
+  check(!(await onlineOn(bob)).length, "she isn't");
+  await look(alice);
+  check((await until(() => relay.online(aliceId!))) && (await until(async () => (await onlineOn(alice)).includes("bob"))), "alice looks at hers: she's online, and sees that bob is");
+  await lookAgain(bob);
+  check(await until(async () => (await onlineOn(bob)).join() === "alice"), `and he sees her (${await onlineOn(bob)})`);
+  const hid = await post(alice, "/api/me/prefs", { invisible: true });
+  check(hid.prefs?.invisible === true && (await until(() => !relay.online(aliceId!))), "she goes invisible: the relay has her online no more, at once");
+  await lookAgain(bob);
+  check(await until(async () => !(await onlineOn(bob)).length), "nor does bob's page");
+  const pingsThen = relay.pings.length;
+  await look(alice);
+  await sleep(500);
+  check(!relay.pings.slice(pingsThen).some((x) => x.account === alice.acct && x.on) && (await onlineOn(alice)).includes("bob"), "she looks again: nothing says so, and she still sees him");
+  check(JSON.stringify(recordsCame(bob, alice)).includes("invisible") === false, "and nothing tells bob she's invisible");
+  await post(alice, "/api/me/prefs", { invisible: false });
+  check(await until(() => relay.online(aliceId!)), "visible again: online at once");
+
   // PEOPLE_PAUSE=<file>: the three pages stay up as they are here, with an ask of alice's to bob waiting, for a look,
   // until that file is gone.
   if (process.env.PEOPLE_PAUSE) {
@@ -940,6 +1076,8 @@ try {
   // Removed: bob's page drops all of hers.
   await post(alice, "/api/people/bob/contact", { act: "remove" });
   check(await until(async () => (await ids()).size === 0, 30e3), "alice removes bob: her things go from his page");
+  const newId = await until(() => (idAt(carol, alice) !== aliceId ? idAt(carol, alice) : undefined), 30e3);
+  check(!!newId && relay.online(newId) && !relay.online(aliceId!) && idAt(bob, alice) === aliceId, "and what bob asked about her with is nobody's now: carol got the new one, which is online");
 } catch (e) {
   check(false, `no error: ${e.stack}`);
 } finally {

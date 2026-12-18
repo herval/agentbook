@@ -63,7 +63,7 @@ try {
         check((await tab.js(said)) === "" && (can.length > 0 || kind === "dashboard"), `${kind}: who can edit it is shown how, and no word of what they may do`, JSON.stringify(all));
         continue;
       }
-      check((await tab.js(said)) === (role === "comment" ? "Can comment" : "View only") && !can.length, `${kind}: who can ${role === "comment" ? "comment on" : "only view"} it is told so, with nothing that changes it`, JSON.stringify([await tab.js(said), can]));
+      check((await tab.js(said)) === (role === "comment" ? "Commenter" : "Viewer") && !can.length, `${kind}: who can ${role === "comment" ? "comment on" : "only view"} it is told so, with nothing that changes it`, JSON.stringify([await tab.js(said), can]));
       if (kind === "doc") continue;
       const box = all.some((c) => /^types in Comment/.test(c));
       check(role === "comment" ? box && all.includes("Comments1") : !box && !all.some((c) => /Comment/.test(c)), `${kind}: ${role === "comment" ? "with the comments on it, and a box for theirs" : "no comments on it, and no box for one"}`, JSON.stringify(all));
@@ -79,9 +79,9 @@ try {
       const two = !!(await until(() => tab.js(one), 5000));
       const v = await changes(tab);
       await tab.go(hash(kind, "contributors"));
-      await until(() => tab.js(`document.querySelectorAll('section[aria-label="People"] .ctb').length === 4`));
-      const roles = await tab.js(`[...document.querySelectorAll('section[aria-label="People"] .ctb')].map((r) => (r.querySelector('b')?.textContent || '') + ' ' + (r.querySelector('.role')?.textContent || '')).join()`);
-      const want = "@oscar Owner,@ed Can edit,@cam Can comment,@vic Can view".replace(`@${user}`, "You");
+      await until(() => tab.js(`document.querySelectorAll('section[aria-label="Shared with"] .ctb').length >= 4`));
+      const roles = await tab.js(`[...document.querySelectorAll('section[aria-label="Shared with"] .ctb')].filter((r) => r.querySelector('b')?.textContent !== 'Agent').map((r) => (r.dataset.on || '') + ' ' + (r.querySelector('.role')?.textContent || '')).join()`);
+      const want = "oscar Owner,ed Editor,cam Commenter,vic Viewer";
       check(two && !v.length && roles === want && !(await changes(tab)).length && (await controls(tab)).includes("Leave"), `${kind}: its versions to look at and not restore; on People each one's role as a word, and Leave`, JSON.stringify([v, roles, await changes(tab)]));
     }
   }
@@ -136,8 +136,8 @@ try {
   await vic.go(hash("doc"));
   await until(() => vic.js(ready("doc")));
   await vic.js(`[...document.querySelectorAll('.nh-tools button')].find((b) => b.textContent.trim() === 'People').click()`);
-  const rows = `[...document.querySelectorAll('section[aria-label="People"] .ctb')].map((r) => (r.querySelector('b')?.textContent || '') + ' ' + (r.querySelector('.role')?.textContent || '') + (r.querySelector('button')?.textContent || '')).join()`;
-  check(await until(async () => (await vic.js(rows)) === "@oscar Owner,@ed Can edit,@cam Can comment,You Can viewLeave", 5000), "People says what each may do, with Leave on your own row and nothing to pick", String(await vic.js(rows)));
+  const rows = `[...document.querySelectorAll('section[aria-label="Shared with"] .ctb')].map((r) => (r.dataset.on || '') + ' ' + (r.querySelector('.role')?.textContent || '') + (r.querySelector('button')?.textContent || '')).join()`;
+  check(await until(async () => (await vic.js(rows)) === "oscar Owner,ed Editor,cam Commenter,vic ViewerLeave", 5000), "People says what each may do, with Leave on your own row and nothing to pick", String(await vic.js(rows)));
   await vic.shot("doc-viewer-people");
 
   // ---------- a page, commented on ----------
@@ -152,17 +152,17 @@ try {
   await vic.go(hash("page"));
   await until(() => vic.js(ready("page")));
   await req("POST", `${api("page")}/contributors`, { cookie, body: { user: "vic", role: "comment" } });
-  check(await until(async () => (await vic.js(said)) === "Can comment" && (await controls(vic)).some((c) => /^types in Comment/.test(c)), 8000), "let comment on it while they look, they get the box without a reload", JSON.stringify([await vic.js(said), await controls(vic)]));
+  check(await until(async () => (await vic.js(said)) === "Commenter" && (await controls(vic)).some((c) => /^types in Comment/.test(c)), 8000), "let comment on it while they look, they get the box without a reload", JSON.stringify([await vic.js(said), await controls(vic)]));
   await req("POST", `${api("page")}/contributors`, { cookie, body: { user: "vic", role: "view" } });
-  check(await until(async () => (await vic.js(said)) === "View only" && !(await controls(vic)).some((c) => /Comment/.test(c)), 8000), "and lose it when it's taken back", JSON.stringify(await controls(vic)));
+  check(await until(async () => (await vic.js(said)) === "Viewer" && !(await controls(vic)).some((c) => /Comment/.test(c)), 8000), "and lose it when it's taken back", JSON.stringify(await controls(vic)));
 
   // ---------- left ----------
   const ed = tabs.ed;
   await ed.go(hash("doc"));
   await until(() => ed.js(`!!document.querySelector('.nh-tools')`));
   await ed.js(`[...document.querySelectorAll('.nh-tools button')].find((b) => b.textContent.trim() === 'People').click()`);
-  await until(() => ed.js(`!!document.querySelector('section[aria-label="People"] .ctb button')`));
-  await ed.js(`[...document.querySelectorAll('section[aria-label="People"] .ctb button')].find((b) => b.textContent.trim() === 'Leave').click()`);
+  await until(() => ed.js(`!!document.querySelector('section[aria-label="Shared with"] .ctb button')`));
+  await ed.js(`[...document.querySelectorAll('section[aria-label="Shared with"] .ctb button')].find((b) => b.textContent.trim() === 'Leave').click()`);
   check(await until(async () => !(await doc()).people?.some((x: Json) => x.user === "ed") && /artifacts/.test(String(await ed.js("location.hash"))), 6000), "Leave takes them off it, and back to the docs", String(await ed.js("location.hash")));
 
   // ---------- each, light and dark, at both widths ----------

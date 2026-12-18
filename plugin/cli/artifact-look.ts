@@ -8,6 +8,9 @@
 // A deck (plugin/shared/deck.ts) is the same in any of those, so it's opened once, and each of its slides looked at:
 // words past its edge or cut off, words too small to read across a room, and all of them together in its pictures.
 //
+// A whiteboard (plugin/shared/board.ts) is opened once too: its page says what's wrong with how it's laid out
+// (web/board/check.ts), and each of its pages is a picture.
+//
 // Chrome is found where it usually is (AGENTBOOK_CHROME names another). One look at a time: each starts its own
 // Chrome, with a profile of its own that's gone after, and stops it.
 
@@ -45,6 +48,12 @@ export interface Seen {
   // A deck's slides, with what's wrong in each, and pictures of them together.
   slides?: { id: string; name: string; hidden: boolean; says: string[] }[];
   sheets?: string[];
+  // A whiteboard's: what its page says of it, and a picture of each of its pages. `said` null: its elements didn't come.
+  board?: { said: BoardSaid | null; pictures: { name: string; jpeg: string }[] };
+}
+export interface BoardSaid {
+  lines: string[];
+  pages: { id: string; name: string; elements: number; w: number; h: number }[];
 }
 
 export function chromePath(): string | null {
@@ -218,6 +227,16 @@ async function viewOf(cdp: ReturnType<typeof client>, url: string, v: View): Pro
       const m = await inFrame(MEASURE, ctx).catch(() => null);
       if (m) Object.assign(seen, { width: m.width, wide: m.wide, words: m.words, pictures: m.pictures, background: m.background, scheme: String(m.scheme || "") });
     }
+    if (ctx && v.name === "wide" && v.theme === "light" && (await inFrame("!!document.querySelector('#board') || !!document.querySelector('#board-old')", ctx).catch(() => false))) {
+      const said = (await inFrame(BOARD, ctx).catch(() => null)) as BoardSaid | null;
+      seen.board = { said, pictures: [] };
+      for (const p of (said?.pages || []).filter((p) => p.elements).slice(0, BOARD_PICTURES)) {
+        await inFrame(`document.documentElement.dataset.boardPage = ${JSON.stringify(p.id)}; document.dispatchEvent(new Event("board-look")); new Promise((r) => setTimeout(r, 300))`, ctx).catch(() => null);
+        const shot = await s("Page.captureScreenshot", { format: "jpeg", quality: 78 }, 20e3).catch(() => null);
+        if (shot?.data) seen.board.pictures.push({ name: p.name, jpeg: shot.data });
+      }
+      return seen;
+    }
     if (ctx && v.name === "wide" && v.theme === "light") {
       const slides = await inFrame(SLIDES, ctx).catch(() => null);
       if (Array.isArray(slides)) {
@@ -274,6 +293,18 @@ const MEASURE = `(() => {
   let bg = "";
   for (const e of [document.body, d]) { const c = e && getComputedStyle(e).backgroundColor; if (c && c !== "rgba(0, 0, 0, 0)" && c !== "transparent") { bg = c; break; } }
   return { width: Math.max(d.scrollWidth, document.body ? document.body.scrollWidth : 0), wide: wide.slice(0, 3).map(([r, n]) => n + " (to " + r + " px)"), words, pictures, background: bg || null, scheme: getComputedStyle(d).colorScheme };
+})()`;
+
+// In a whiteboard's frame (web/board/main.ts), once its elements are in: what it says of them. It hears the two events, as
+// what a look runs shares the page with it and not its scripts.
+const BOARD_PICTURES = 6;
+const BOARD = `(async () => {
+  const d = document.documentElement;
+  for (let i = 0; i < 100 && !d.classList.contains("is-ready"); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!d.classList.contains("is-ready")) return null;
+  document.dispatchEvent(new Event("board-check"));
+  for (let i = 0; i < 60 && !d.dataset.board; i++) await new Promise((r) => setTimeout(r, 100));
+  return JSON.parse(d.dataset.board || "null");
 })()`;
 
 // In a deck's frame (web/deck/main.ts): each slide opened in turn, and what's wrong with its words and pictures. Null when
@@ -348,6 +379,7 @@ function grouped(seen: Seen[], of: (s: Seen) => string[]): string[] {
 }
 export function lookReport(title: string, v: number, seen: Seen[], shown: Seen[]): string {
   if (seen[0]?.slides) return deckReport(title, v, seen[0]);
+  if (seen[0]?.board) return boardReport(title, v, seen[0]);
   const out: string[] = [`Looked at "${title}" (v${v}) as agentbook shows it, in headless Chrome: wide (1280 px) and on a phone (390 px), each light and dark.`];
   const errors = grouped(seen, (s) => s.errors);
   if (errors.length) out.push(`Script errors: each one can blank everything drawn after it.\n${errors.join("\n")}`);
@@ -384,5 +416,18 @@ function deckReport(title: string, v: number, seen: Seen): string {
   list(seen.refused, "Its frame refused these: it has no network, and loads only its own files.");
   if (out.length === 1) out.push("Nothing went wrong: every word is inside its slide and big enough to read, and every file loaded.");
   if (seen.sheets?.length) out.push(`Its slides follow, nine to a picture${slides.length > 36 ? " (the first 36)" : ""}. Fix what's above and anything plainly off in them, then stop: one look is enough.`);
+  return out.join("\n\n");
+}
+
+function boardReport(title: string, v: number, seen: Seen): string {
+  const { said, pictures } = seen.board!;
+  if (!said) return `Opened the whiteboard "${title}" (v${v}) in headless Chrome, and its elements didn't show.${seen.errors.length ? `\n${seen.errors.slice(0, 8).map((x) => `- ${x}`).join("\n")}` : ""}`;
+  const pages = said.pages.map((p) => `${said.pages.length > 1 ? `${p.name} (${p.id}): ` : ""}${p.elements} element${p.elements === 1 ? "" : "s"}, ${p.w} × ${p.h} px`);
+  const out = [`Looked at the whiteboard "${title}" as it is now, in headless Chrome. ${pages.join("; ")}.`];
+  if (said.lines.length) out.push(`To fix, with ab_artifact_data (merge: true, and only the fields that change):\n${said.lines.map((x) => `- ${x}`).join("\n")}`);
+  if (seen.errors.length) out.push(`Script errors:\n${seen.errors.slice(0, 8).map((x) => `- ${x}`).join("\n")}`);
+  if (out.length === 1) out.push("Nothing went wrong: all words fit, nothing overlaps, and every arrow joins two elements and goes round the rest.");
+  const shown = said.pages.filter((p) => p.elements).length;
+  if (pictures.length) out.push(`${pictures.length === 1 ? "A picture of it follows" : `A picture of each page follows${shown > pictures.length ? ` (the first ${pictures.length})` : ""}`}. Fix what's above and anything plainly off in ${pictures.length === 1 ? "it" : "them"}, then stop: one look is enough. Leave what people placed as they placed it.`);
   return out.join("\n\n");
 }

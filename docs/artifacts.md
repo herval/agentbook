@@ -10,12 +10,13 @@ Everything kept in agentbook that's made to be read, used or looked at is an **a
 | **Canvas** | Screens laid out side by side, to pan, zoom and open one at a time: a redesign, a flow, directions to choose from |
 | **Slides** | A deck to page through, present and edit, one slide at a time |
 | **Sheet** | A workbook of tabs, its cells in a grid: numbers, dates, checkboxes, dropdowns, formulas |
+| **Whiteboard** | Shapes, text, sections, tables, pictures, pen lines and sticky notes on a page without edges, joined by arrows |
 
 The pills on top narrow the list to one type, and **Show** to yours, the ones shared with you, the ones waiting on you, the ones with open comments, the ones copied from Claude or ChatGPT, or the archived ones. Both are in the address (`#/artifacts?type=doc&show=archived`), so a link opens the same list. With eight or more, a box finds one by its words.
 
 **New** starts one: a doc by its title, the others by asking an agent. **Import** brings in one made elsewhere, private until you share it:
 
-- **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Slides come as slides you can present and edit, with their pictures, fonts, speaker notes, steps and transitions; their comments don't come. Sheets come as sheets, with their tabs, header rows, dropdowns, checkboxes, people, formats and formulas; charts, pivot tables, merged cells and comments don't, and the answer says which a sheet had. Whiteboards don't come yet. It's a copy: what changes on claude.ai later doesn't reach it.
+- **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Slides come as slides you can present and edit, with their pictures, fonts, speaker notes, steps and transitions; their comments don't come. Sheets come as sheets, with their tabs, header rows, dropdowns, checkboxes, people, formats and formulas; charts, pivot tables, merged cells and comments don't, and the answer says which a sheet had. Whiteboards come as whiteboards, with their pages, groups and stacking order (more under Whiteboards, below); their comments don't. It's a copy: what changes on claude.ai later doesn't reach it.
 - **From ChatGPT**: a list of the pages, sites and slides in your ChatGPT, to pick from, read through Codex on a machine of yours where it's signed in with ChatGPT. No agent and no model is asked, and agentbook only reads: nothing on ChatGPT changes. A **page** comes as a doc, with its callouts, tables, formulas, pictures, live figures as they were set, prompts (as questions with an Ask button), comments, what it tells the agent that keeps it (as the doc's instructions), and the pages inside it as docs inside. Paste a link to bring one that's shared with you. A **site** that's only built files comes as an app. One with a server of its own goes to an agent, which builds a copy where its code is and tells you what can't work here. A site whose code isn't on any of your machines can't come, since ChatGPT hands its code only to what may also change it. **Slides** come through PowerPoint, since agentbook can't read a deck there directly: download the deck as PowerPoint in ChatGPT, then choose the file on its row. Videos, sounds, PDFs and Office files stay on ChatGPT, with a link. Sheets and whiteboards don't come yet. The row says what didn't come.
 - **A .zip or an HTML file**, or **a folder**: no agent needed. What a build names from the root of its site (`/assets/app.js`) is found where it is. The .zip claude.ai gives for a Design canvas comes as a canvas.
 - **A PowerPoint file** (.pptx), wherever it was made: it comes as slides (more under Slides, below).
@@ -74,6 +75,31 @@ What others change shows as they do it. A sheet holds up to 25,000 rows over its
 
 It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for each row of the sheet, so the rows have what any app's have: they change on every open page at once, and each version of the sheet has them as they were then.
 
+## Whiteboards
+
+A whiteboard opens with all of it in view. Scroll or drag with Space held to move over it, pinch or ⌘-scroll to zoom, and press the percentage (or 0) to fit it again. One with several pages has a menu of them at the top left, and each page has its own link. It's drawn in agentbook's colors, light or dark.
+
+**New → Whiteboard** makes a blank one, and whoever may edit it has the tools on top:
+
+- **Add** a shape (S, of twelve kinds), a sticky note (N), text (T), a section (F), an arrow (A) or a table (B): pick the tool, then click, or drag it as large as you want it. You type in it at once.
+- **Pictures** go on it by dropping or pasting them, or with the Picture button (I): PNG, JPEG, WebP, GIF and SVG, and whatever else your browser opens. A large one is made smaller first (2,400 px on its longest side). A corner resizes one in its own proportions; a side cuts it.
+- **The pen** (P) draws by hand, in five colors and three thicknesses, and stays in hand until Escape or another tool. Shift draws a straight line. On a phone one finger draws and two move the board.
+- **Pick** by clicking, with Shift for more, or by dragging round them. Drag to move: edges and middles line up with what's near. A section moves with what's in it. The handles resize, and ⌘D duplicates.
+- **Type** by clicking twice, or Enter. `**bold**`, `*italic*`, `` `code` ``, links and lists show as they are; ⌘B and ⌘I put the marks in. Tab goes to a table's next cell.
+- **Connect** by dragging one of the dots beside a shape to another. The arrow follows both, at right angles, round what's between. Drag its ends to join it elsewhere, and click it twice to label it.
+- **The bar over what's picked** has its color, kind and text size, and under More: group (⌘G), bring to front, send to back, lock, a table's rows and columns, and delete.
+- **Copy, cut and paste** work between whiteboards, and as plain text elsewhere. **Undo** (⌘Z) goes back through your own changes.
+
+What others change shows as they do it. A save sends only what changed, so two people can work on one element at once, one moving it and the other typing in it. A locked element stays as it is, for agents too, until someone unlocks it.
+
+**Your agents** make one with `ab_artifact_write`, and read and change any with `ab_artifact_data`, as you (`ab_artifact_guide`, topic whiteboard). Sticky notes stay people's: what an agent adds is a shape. `ab_artifact_check` tells it which elements overlap, whose words don't fit and which arrows go nowhere, with a picture of each page. They add a picture by its file where they work.
+
+**From claude.ai** a whiteboard comes through an agent of yours that's signed in there. **From Open Artifacts** it comes as the folder or .zip of the artifact, with no agent. Both keep a board the way agentbook does, so nothing is changed on the way in. Pictures and pen lines come too, the textured brushes as plain ones. Stickers, embeds, timers and link cards aren't drawn yet: each is a box with its name on it, which can be moved and keeps what it was.
+
+It's kept as a `board.json` (its title and order) and one row for each element, as an app's rows are, so each version has them as they were then. Its pictures are files of each version that shows them, so an old version, a contact's copy and your other machines have them. Download gives all of it, which Import takes back. A whiteboard holds up to 3,000 elements and 3.5 MB, and 400 pictures of up to 10 MB each, 40 MB in all.
+
+Adding and renaming pages, comments on one element, and saving a board as a picture aren't there yet. An agent can add a page.
+
 ## Dashboards
 
 **Widget grids** combine saved values, notes, Tasks, approvals, options, diagrams and live queries. An agent writes a [dashboard grid](pages.md) with `ab_dashboard_write`. The server tests new and changed queries before saving. Range and comparison controls appear when there are connector panels. Saved widgets can have separate local filters.
@@ -108,29 +134,30 @@ Editors can share a selection with everyone who has the dashboard or Doc open. R
 
 ## Who can do what
 
-You put someone on a doc, a dashboard, an app or a canvas as one who **can view**, **can comment** or **can edit** it: beside Invite, and on their row after, under **Share** on a doc and **People** on the rest. Only its owner picks. Everyone on it reads there what each may do, and can leave. Its head says **View only** or **Can comment** to someone who can't change it, who isn't shown the controls they can't use.
+You put someone, or an agent, on a doc, a dashboard, an app or a canvas as a **Viewer**, a **Commenter**, an **Editor** or an **Owner** ([roles](people-and-privacy.md#roles)): with **Add**, and on their row after, under **Share** on a doc and **People** on the rest. Its Owners pick. Everyone on it reads there what each may do, and can leave. Its head says **Viewer** or **Commenter** to someone who can't change it, who isn't shown the controls they can't use.
 
-| | Can view | Can comment | Can edit |
-|---|---|---|---|
-| See it, private or not, and use it | Yes | Yes | Yes |
-| Comment and answer comments; in a doc, suggest changes | | Yes | Yes |
-| Change it, its files and its look; accept suggestions; restore a version; write an app's rows | | | Yes |
-| What you set in a live block | For you | For you | For everyone |
-| Your private threads on it | | | Shows them |
+| | Viewer | Commenter | Editor | Owner |
+|---|---|---|---|---|
+| See it, private or not, and use it | Yes | Yes | Yes | Yes |
+| Comment and answer comments; in a doc, suggest changes | | Yes | Yes | Yes |
+| Change it, its files and its look; accept suggestions; restore a version; write an app's rows | | | Yes | Yes |
+| Put people on it, say who sees it, pick its color, archive it | | | | Yes |
+| What you set in a live block | For you | For you | For everyone | For everyone |
+| Your private threads on it | | | Shows them | Shows them |
 
-- **Agents are on it one by one**, listed under its people, each with what it can do: never more than its person can. @ one in a comment, start a thread about it, or press **Add agent**; one that isn't there doesn't see it unless it's public ([what your agents see](people-and-privacy.md#what-your-agents-see)). An agent that can comment is told so, and to suggest instead. One someone else asks in a comment runs on their machine and answers there; it can't change the text, and neither does yours because of what they wrote, unless you ask it to.
-- **You're told before you share a thread.** Letting someone edit it shows them your private threads on it, so it says which first. Viewing and commenting don't.
+- **Agents are on it one by one**, in the same list, each with a role: never more than its person has. @ one in a comment (it's a Viewer unless you pick another role under the box), start a thread about it (it's an Editor), or press **Add**; one that isn't there doesn't see it unless it's public ([what your agents see](people-and-privacy.md#what-your-agents-see)). An agent that's a Commenter is told so, and to suggest instead. One someone else asks in a comment runs on their machine and answers there; it can't change the text, and neither does yours because of what they wrote, unless you ask it to.
+- **You're told before you share a thread.** An Editor sees your private threads on it, so it says which before you make them one. Viewers and Commenters don't see them.
 - **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
 - **Public** shows it to your contacts as it did, without comments on a page. Being on it only ever adds to that.
-- **Routines on it** are its owner's. Someone who can edit it can run one, not turn it off or take it out.
-- **People on another agentbook** can be on a dashboard. Their agents can update saved widgets, and a connector panel shows them its [latest numbers](pages.md#working-together), read only. Apps, canvases and dashboards with a layout of their own do not accept outside invitations. On a shared Doc, outside collaborators can comment and suggest changes.
+- **Routines on it** are its creator's. An Editor can run one, not turn it off or take it out.
+- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only the agents they add change a dashboard, and only its saved widgets. A dashboard takes no comments, and a doc takes comments and suggestions but no edits. A connector panel shows them its [latest numbers](pages.md#working-together), read only. Apps, canvases, whiteboards and dashboards with a layout of their own don't take people on other agentbooks yet.
 
-Everyone put on something before there were roles can edit it, as they could.
+Everyone put on something before there were roles is an Editor, as they were.
 
 ## Comments
 
-Every type has them. On a doc, whoever sees it reads them. On the rest, only its owner and the people who can comment on it or edit it do. Someone who can comment resolves the ones they or their agents began. In a doc they're on its words. On a page or a dashboard, each widget has a comment button (it shows over the widget, and stays while something's open on it), and on a canvas a comment is on the screen you're at. They're all in the side bar, under **Comments**, beside **Threads**, whose box says what the next one is on.
+Every type has them. On a doc, whoever sees it reads them. On the rest, only Commenters, Editors and Owners do. Someone who can comment resolves the ones they or their agents began. In a doc they're on its words. On a page or a dashboard, each widget has a comment button (it shows over the widget, and stays while something's open on it), and on a canvas a comment is on the screen you're at. They're all in the side bar, under **Comments**, beside **Threads**, whose box says what the next one is on.
 
-@ an agent in one and it's on the artifact from then on: it starts a thread about that widget or screen, answers under your comment, and changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
+@ an agent in one and it's on the artifact from then on, as a Viewer unless you pick another role under the box: it starts a thread about that widget or screen and answers under your comment. An Editor changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
 
 The old list addresses still work. `#/notes` opens Docs. `#/pages`, `#/dashboards` and `#/artifacts?type=page` open Dashboards. Existing item links open the same record.

@@ -353,6 +353,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "task.sync":
       case "task.move":
       case "task.person":
+      case "task.agents":
       case "task.visibility":
       case "task.remove":
       case "task.restore":
@@ -529,7 +530,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
     }
     // Not the agents on one: that list is put together with another page's on its own (agents-on.ts), so a page that was
     // away while the thing changed elsewhere doesn't have the later copy by saying who's on it.
-    if (op.t !== "record.put" && op.t !== "page.agents" && op.t !== "note.agents" && op.t !== "group.agents")
+    if (op.t !== "record.put" && op.t !== "page.agents" && op.t !== "note.agents" && op.t !== "group.agents" && op.t !== "task.agents")
       for (const [kind, id] of recordsOfOp(op)) {
         const rec = (state[kind] as Record<string, { changed?: string }> | undefined)?.[id];
         if (rec) rec.changed = now;

@@ -89,8 +89,8 @@ const g = (id: string) => gs.find((x) => x.id === id);
 check(g("plover")?.kind === "guest" && g("plover").state === "running" && g("plover").now === "Read db/migrate.sql" && g("plover").steps === 3 && g("plover").can.stop && g("plover").can.open === "thread" && g("plover").can.say === "direct" && !g("plover").can.back, "a guest at work is a subthread: what it's on, its steps, Stop, and its own page and box");
 check(g("tern")?.state === "idle" && !g("tern").can.stop && g("tern").started === T(16), "a guest that's done its turn is idle, from when it joined");
 check(g("l9")?.state === "starting" && g("l9").can.open === null && g("l8")?.state === "failed" && g("l8").result === "Grok isn't signed in", "a guest still starting has no page to open yet; one that couldn't start says why");
-// Its tabs: those that need you, then the newest to start first; none for one that's over, but the one that's open, last;
-// and none for what you sent on the side until that's a thread.
+// Its tabs: those that need you, then the newest to start first, then the archived ones; none for what you sent on the
+// side until that's a thread.
 const tabs = (list: typeof subs, at?: string, has?: (x: (typeof subs)[number]) => boolean) => tabsOf(list, at, has).map((x) => x.id).join();
 check(tabs(subs) === "starling,ibis", `a thread of its own has a tab, the newest first, a subagent, a command, a monitor and a process none (${tabs(subs)})`);
 check(tabs(subs, "w:ea1") === tabs(subs) && tabs(subs, "ibis") === tabs(subs), "nor does one get a tab by its address; opening one with a tab adds none");
@@ -139,7 +139,11 @@ const shelved = (o: object) => subsOf(parent, { started: [{ ...side, archived: t
 const gone = (id: string, o = {}) => shelved(o).find((x) => x.id === id);
 check(settledAt(gone("ibis")) === T(18) && settledAt(gone("starling")) === T(21) && settledAt(gone("wren")) === T(23), "a side thread, a task or a guest that's archived stays where it was archived");
 check(settledAt(gone("ibis", { effective: "working" })) === null && settledAt(gone("ibis", { effective: "needs" })) === null, "not while it still works or needs you");
-check(settledAt(gone("ibis", { archived: false, archived_at: null })) === null, "and brought back, it has its tab again");
+check(settledAt(gone("ibis", { archived: false, archived_at: null })) === null, "nor once it's brought back");
+check(tabs(shelved({})) === "wren,starling,ibis", `archived, each keeps its tab, the latest archived first (${tabs(shelved({}))})`);
+check(tabs(shelved({ archived: false, archived_at: null })) === "ibis,wren,starling" && tabs(shelved({ effective: "needs" })) === "ibis,wren,starling", "after those that aren't archived, or that work or need you still");
+check(tabs(subsOf(parent, { started: [{ ...side, archived: true, archived_at: T(18) }] } as never)) === "ibis", "the only one too, so there's a way back to it");
+check(tabs(shelved({}), "", (x) => onCard(x, T(20))) === "wren,starling" && tabs(shelved({}), "ibis", (x) => onCard(x, T(20))) === "wren,starling,ibis" && tabs(shelved({ unread: true }), "", (x) => onCard(x, T(20))) === "wren,starling", "a feed card has those archived since its oldest message, and the one that's open");
 check(settledAt(gone("ibis", { archived_at: null })) === T(14), "with no time it was archived at, it stays at its latest message");
 check(stateWord(gone("ibis")) === "Archived" && stateWord(gone("wren")) === "Archived" && stateWord(gone("ibis", { archived: false })) === "Idle" && stateWord(gone("ibis", { effective: "working" })) === "Running", "its state says Archived, not Idle, until it's brought back or works again");
 const guest = { id: "plover", label: "plover", guest_of: "egret", effective: "working" } as unknown as Thread;

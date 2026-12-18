@@ -21,6 +21,7 @@ import { mergeText, movedBlocks, movedOff } from "../../../plugin/shared/notes-m
 import { noteHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import { forgetRoles, rolesPicked } from "../people/MentionRoles.tsx";
 import { faceHtml } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
@@ -1416,7 +1417,8 @@ export async function noteSend(cid: string) {
   box.innerHTML = "";
   setNote({ note: { ...now, comments }, active: cid, ...(draft ? { draft: null } : {}) });
   const url = `/api/notes/${encodeURIComponent(n.id)}/comments${draft ? "" : `/${encodeURIComponent(cid)}`}`;
-  const r = await post(url, draft ? { cid, mid, quote: draft.quote, nth: draft.nth, text, ...(to ? { to } : {}) } : { mid, text, ...(to ? { to } : {}) });
+  const r = await post(url, { ...(draft ? { cid, quote: draft.quote, nth: draft.nth } : {}), mid, text, ...(to ? { to } : {}), ...rolesPicked(cid) });
+  forgetRoles(cid);
   if (r.ok && r.data.queued) toast(waits(r.data, "it gets this"));
   loadNote();
 }

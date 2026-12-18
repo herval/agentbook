@@ -9,5 +9,6 @@ export function prefsOf(uid: string) {
     auto_archive: !!p.auto_archive,
     private_terminals: !!p.private_terminals,
     agent_thread_titles: !!p.agent_thread_titles,
+    invisible: !!p.invisible,
   };
 }

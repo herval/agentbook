@@ -20,6 +20,8 @@ import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
 import { allPosts, deviceFor, isOwner, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { isContact, seesPost } from "../core/follows.ts";
+import { groupMay, taskMay } from "../core/may.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
 import { readOf, signedOr428, steer } from "../core/commands.ts";
 import { connectors } from "../core/services.ts";
 import { rowsFor } from "./views.ts";
@@ -115,14 +117,16 @@ export function groupsNamed(req: Viewer, text) {
 // A thread you @ a task or a group in goes on that task, or in that group (the first one named: a thread is in one
 // group at most), as a thread of yours started for it would. -> what it named, each with `here` once it's on or in it.
 export async function mentionLinks(req: Viewer, p: PostRef, text: string): Promise<Linked> {
-  const tasks = tasksIn(text, tasksNamed(req.user, text)).map((x) => x.task);
+  // One they're a Viewer of, they only name.
+  const named = tasksIn(text, tasksNamed(req.user, text)).map((x) => x.task);
+  const tasks = named.filter((t) => atLeast(taskMay(req.user, t), "edit"));
   const groups = groupsIn(text, groupsNamed(req, text)).map((x) => x.group);
-  const g = groups[0];
+  const g = groups.find((x) => atLeast(groupMay(req.user, x), "edit"));
   for (const t of tasks) if (!(t.posts || []).some((e) => e.post === p.id)) commit({ t: "task.link", tid: t.id, post: p.id, linked: true, user: req.user.id });
   // Everyone on it: a task shared with others shows them the thread now.
   for (const t of tasks) flagsTask(t);
   if (g && state.group_posts[p.id]?.group !== g.id) await groupPost(g.id, p, byYou(req), { wait: 0 });
-  return { tasks: Object.fromEntries(tasks.map((t) => [t.id, { ...t, here: true }])), groups: Object.fromEntries(groups.map((x) => [x.id, { ...x, here: x === g }])) };
+  return { tasks: Object.fromEntries(named.map((t) => [t.id, { ...t, here: tasks.includes(t) }])), groups: Object.fromEntries(groups.map((x) => [x.id, { ...x, here: x === g }])) };
 }
 // A thread's title, from a prompt that names tasks, groups, notes, threads or agents: their names in words, for
 // whoever sees them (their own tasks, the groups, notes, threads and agents they see), else "a task", "a group",

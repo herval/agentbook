@@ -25,6 +25,7 @@ import { agentsOf, busyFirst, day, isMe, KINDS, machinesOf } from "../../compone
 import { byName, inFilter, shelf } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { ContactsBox, PersonContactActs } from "../../components/people/Contacts.tsx";
+import { InvisibleSwitch } from "../../components/people/Invisible.tsx";
 import { AccountBox } from "../../components/people/Machines.tsx";
 import { MachineAgents, MachineWorkspaces } from "../../components/people/MachineAgents.tsx";
 import { RoutinesTab } from "../../components/routines/parts.tsx";
@@ -192,6 +193,7 @@ export function PersonPage() {
     </div>
   ) : (
     <div className="prof-acts">
+      <InvisibleSwitch />
       <button className="btn btn--line" type="button" onClick={() => setEditing(true)}>
         <Icon name="pencil" />
         Edit profile

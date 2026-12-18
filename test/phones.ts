@@ -212,6 +212,24 @@ try {
   const cleared = await noteOf((n) => n.kind === "clear");
   check(cleared?.quiet === true && cleared.note.keys?.[0] === `question:${q.id || q.qid || asked.note.key.slice(9)}` && cleared.note.badge === 0, `and what it answered is taken back off every phone (${JSON.stringify(cleared?.note)})`);
 
+  // Something of yours a contact sees since, kept as it goes to them (people.ts): it goes to the phone, and opens the
+  // list of what they see. Dealt with on the page, it's taken back.
+  await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "ana", display_name: "Ana" }) });
+  const launch = (await browser.post("/api/tasks", { text: "Launch list" })).id as string;
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(path.join(BASE, "hub", "storage.db"));
+  db.exec("pragma busy_timeout = 5000");
+  const ana = (db.prepare("select id from users where username = 'ana'").get() as Json).id;
+  db.prepare("insert into contact_sees (user_id, kind, id, at, way, done) values (?, 'task', ?, ?, ?, 0)").run(ana, launch, new Date().toISOString(), JSON.stringify({ kind: "task", id: launch, name: "Launch list" }));
+  db.close();
+  await browser.post("/api/tasks", { text: "Something else" }); // a change, so it looks
+  const sees = await noteOf((n) => n.kind === "news" && n.title === "Launch list", 15000);
+  check(!!launch && sees?.note.body === "Now visible to @ana" && sees.note.hash === "/people/ana/sees" && sees.note.badge === 1, `what's new to a contact goes to the phone, and opens what they see (${JSON.stringify(sees?.note)})`);
+  const line = (await browser.get("/api/q/side")).data?.added?.find((x: Json) => x.kind === "sees");
+  await browser.post("/api/bell/dismiss", { key: `new:sees::${line?.id}:${line?.by || ""}`, at: line?.at });
+  const goneBack = await noteOf((n) => n.kind === "clear" && !!n.keys?.includes(sees?.note.key as string), 15000);
+  check(!!line && goneBack?.note.badge === 0, `dismissed on the page, it's taken back (${JSON.stringify(goneBack?.note)})`);
+
   // At your desk: it waits, and doesn't go when you saw to it meanwhile.
   await signed(browser, "/api/sessions/s-1/messages", { text: "at my desk", files: [] }, (e) => mine.sign(e, site));
   const before2 = pushed.length;

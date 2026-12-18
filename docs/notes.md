@@ -29,8 +29,8 @@ Your machines do the same: a doc changed on two of them while they were apart ha
 
 ## How agents keep it
 
-Agents you put on a doc read it, comment and suggest: @ one in a comment, or press **Add agent** under **Share**. Only the agent that made a doc writes its text. On a doc, it's on the docs inside too.
+Agents you put on a doc do what their [role](people-and-privacy.md#roles) says: a Viewer reads it and answers where you ask it something, a Commenter comments and suggests too, and an Editor writes it. @ one in a comment (a Viewer unless you pick another role under the box), or press **Add** under **Share**. On a doc, it's on the docs inside too.
 
-At its foot, **Add instructions** says what any agent that works on the doc should know: where its facts come from, what to leave alone, how long it may get. Every agent that reads the doc is told. **Keep it up to date** makes a [routine](routines.md) for it, and the doc lists the routines that keep it. A routine run by the agent that made the doc writes it. One run by another agent suggests edits, which you accept or reject. Only the people who can comment on the doc or edit it see its instructions.
+At its foot, **Add instructions** says what any agent that works on the doc should know: where its facts come from, what to leave alone, how long it may get. Every agent that reads the doc is told. **Keep it up to date** makes a [routine](routines.md) for it, and the doc lists the routines that keep it. A routine run by an agent that's an Editor of the doc writes it. One run by a Commenter suggests edits, which you accept or reject. Only the people who can comment on the doc or edit it see its instructions.
 
 It's all markdown: **Markdown** in its head shows it, and what markdown has no words for is written so it still reads as markdown.

@@ -10,7 +10,8 @@
 // bell's badge counts the ones since you last opened it, and those have a dot while it's open (useBell's `fresh`).
 // What someone else asks you, names you in, says on your thread or put you in (`needs` on its line: an ask to be your
 // contact or into something of theirs, a mention, a comment, a group, task, page or thread of theirs) is on Needs you
-// too (`invites`), until you answer it, open it or dismiss it (./invites.tsx).
+// too (`invites`), until you answer it, open it or dismiss it (./invites.tsx). So is something of yours that a contact
+// sees since (kind "sees").
 import { useMemo } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
@@ -42,6 +43,10 @@ export type BellLine = Added & {
   role?: Role;
   // What they wrote: a comment on your thread.
   quote?: string;
+  // Something of yours that's new to a contact, when it's more than one thing: the newest threads and docs of it, and how
+  // many there are (server/api/sees.ts).
+  items?: { kind: string; id: string; title: string }[];
+  count?: number;
 };
 // A thread whose last turn ended asking you something, blocked, or stopped by an API error (store.ts endedAsking).
 export type AskingThread = Thread & { asking?: { kind: string; line?: string; at: string } | null };
@@ -59,7 +64,7 @@ export interface Failing {
 export const freshKey = (x: BellLine) => `${addedKey(x)}@${x.at}`;
 // A kind this page doesn't know (the server is newer than the page, until it reloads) isn't drawn as another kind's
 // line.
-const ADDED_KINDS = new Set(["news", "archived", "task", "fpost", "group", "page", "thread", "contact-ask", "contact", "mention", "space", "comment"]);
+const ADDED_KINDS = new Set(["news", "archived", "task", "fpost", "group", "page", "thread", "contact-ask", "contact", "mention", "space", "comment", "sees"]);
 export const ASKING_WORDS: Record<string, string> = { blocked: "is blocked", needs_you: "needs you", stopped: "stopped", person: "has a message for you" };
 
 // What the bell keeps in this page: the notifications that were new when it opened (`fresh`, their keys, marked with a

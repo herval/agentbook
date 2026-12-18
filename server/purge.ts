@@ -7,7 +7,8 @@
 // - What they made on the server: their pages (with their versions, and the threads that were on them lose the
 //   link), routines (with their code and runs), groups (with their notes, files, events and threads), notes (with
 //   their versions), threads they started themselves (with their guests), WIPs, tasks and workspaces; and their
-//   name comes off the contributors of other people's pages and out of other people's groups. The log of the ops
+//   name comes off the contributors of other people's pages and out of other people's groups. One with an Owner of its own
+//   here (plugin/shared/roles.ts) isn't deleted: whoever has been one longest has it now. The log of the ops
 //   that made them is cut back to the checkpoint, so none of it stays in the database.
 // - The bytes they sent (blobs): the uploads they made from the page, and every blob that only they sent. One
 //   someone else sent too stays, theirs.
@@ -20,7 +21,8 @@
 
 import type { Store } from "../plugin/shared/store.ts";
 import type { State } from "../plugin/shared/types.ts";
-import type { Accounts } from "./accounts.ts";
+import { roleOf } from "../plugin/shared/roles.ts";
+import type { Accounts, User } from "./accounts.ts";
 import type { Blobs } from "./blobs.ts";
 import type { Relay } from "./relay.ts";
 
@@ -53,7 +55,9 @@ export interface Purged {
 }
 export interface PurgeArgs {
   uid: string;
-  accounts: Pick<Accounts, "deviceIdsOf" | "forgetDevices" | "byId">;
+  accounts: Pick<Accounts, "deviceIdsOf" | "forgetDevices" | "byId"> & Partial<Pick<Accounts, "byUsername">>;
+  // Someone whose agentbook is elsewhere: what's here can't be theirs.
+  isRemote?: (uid: string) => boolean;
   relay: Pick<Relay, "destroy" | "forgetHomes">;
   store: Store;
   blobs: Pick<Blobs, "forget">;
@@ -64,7 +68,7 @@ export interface PurgeArgs {
 }
 
 // -> what went: { machines, threads, pages, routines, groups, notes, talks, wips, tasks, workspaces, blobs }.
-export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null, machineOf = () => null, log = () => {} }: PurgeArgs): Purged {
+export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null, machineOf = () => null, isRemote = () => false, log = () => {} }: PurgeArgs): Purged {
   const gone: Purged = { machines: 0, threads: 0, pages: 0, routines: 0, groups: 0, notes: 0, talks: 0, wips: 0, tasks: 0, workspaces: 0, blobs: 0 };
 
   /* ---------- their machines ---------- */
@@ -86,6 +90,32 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   const s = store.state;
   // Pages' contributors and groups' people are named by username.
   const username = accounts.byId?.(uid)?.username || null;
+  // Whose a thing of theirs is from now on: the one who's been an Owner of it longest, with an account here; else nobody's,
+  // and it goes.
+  const heir = (people: { user: string; role?: unknown; at?: string }[] | undefined, named: boolean): User | null => {
+    for (const p of [...(people || [])].filter((x) => roleOf(x) === "own").sort((a, b) => String(a.at).localeCompare(String(b.at)))) {
+      const u = named ? accounts.byUsername?.(p.user) : accounts.byId(p.user);
+      if (u && u.id !== uid && !u.deleted && !u.disabled && !isRemote(u.id)) return u;
+    }
+    return null;
+  };
+  for (const p of Object.values(s.pages || {})) {
+    const to = p.owner === uid ? heir(p.contributors, true) : null;
+    if (to) (p.owner = to.id), (p.contributors = p.contributors.filter((c) => c.user !== to.username));
+  }
+  for (const g of Object.values(s.groups || {})) {
+    const to = g.owner === uid ? heir(g.members, true) : null;
+    if (to) (g.owner = to.id), (g.members = g.members.filter((m) => m.user !== to.username));
+  }
+  for (const part of [s.notes, s.tasks])
+    for (const x of Object.values(part || {})) {
+      const to = x.owner === uid ? heir(x.people, false) : null;
+      if (!to) continue;
+      x.owner = to.id;
+      x.people = x.people!.filter((p) => p.user !== to.id);
+      // A task keeps its place on the list of whoever has it now.
+      if ("ranks" in x && x.ranks?.[to.id] != null) x.rank = x.ranks[to.id];
+    }
   const pages = new Set(pick(s.pages, (p) => p.owner === uid));
   drop(s.pages, [...pages]);
   gone.pages = pages.size;
@@ -107,7 +137,7 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   drop(s.group_posts, Object.keys(s.group_posts || {}).filter((k) => groups.has(s.group_posts[k]?.group) || posts.has(k)));
 
   // Their agents, on other people's.
-  for (const x of [...Object.values(s.pages || {}), ...Object.values(s.notes || {}), ...Object.values(s.groups || {})]) if (Array.isArray(x.agents)) x.agents = x.agents.filter((a) => !agents.has(a.agent));
+  for (const x of [...Object.values(s.pages || {}), ...Object.values(s.notes || {}), ...Object.values(s.groups || {}), ...Object.values(s.tasks || {})]) if (Array.isArray(x.agents)) x.agents = x.agents.filter((a) => !agents.has(a.agent));
 
   // When they last opened the bell, and what they dismissed from it.
   if (s.bell_seen) delete s.bell_seen[uid];

@@ -21,7 +21,7 @@
 import type { User } from "./accounts.ts";
 import type { RECORD_TYPES } from "../plugin/shared/contacts-connection/wire.ts";
 import { versionOf } from "../plugin/shared/contacts-connection/sign.ts";
-import { relay, state, work } from "./core/state.ts";
+import { accounts, relay, state, work } from "./core/state.ts";
 import { postRef } from "./core/refs.ts";
 import { ARTIFACT_FILES } from "../plugin/shared/artifacts.ts";
 import { AVATAR_BIRDS } from "../plugin/shared/avatar-birds.ts";
@@ -31,7 +31,11 @@ import { ALL, isPanel } from "../plugin/shared/dashboards.ts";
 import { fitAnswer } from "./dashboards.ts";
 import { dashboards } from "./core/services.ts";
 import type { Role } from "../plugin/shared/roles.ts";
-import type { Page, PageDash } from "../plugin/shared/types.ts";
+import type { Page, PageDash, Task } from "../plugin/shared/types.ts";
+import { levelOf } from "../plugin/shared/visibility.ts";
+import { taskRole } from "./core/may.ts";
+import { presence } from "./api/presence.ts";
+import { threadOwnerId } from "./api/tasks.ts";
 import { contactOf } from "./core/follows.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
 import { seenAt } from "./policy.ts";
@@ -39,7 +43,8 @@ import { pictureTravels } from "./avatars.ts";
 import { threadSeen, viewForReq } from "./api/views.ts";
 import { widgetCode } from "./live-block.ts";
 import { sha256 } from "../plugin/shared/hash.ts";
-import { SHEET_JSON, SHEET_KEPT } from "../plugin/shared/sheet.ts";
+import { isItsRows } from "../plugin/shared/artifact-type.ts";
+import { SHEET_KEPT } from "../plugin/shared/sheet.ts";
 
 export type RecordType = (typeof RECORD_TYPES)[number];
 export interface Rec {
@@ -130,12 +135,14 @@ const FILE = shape({ path: text(400), kind: text(20), add: count, del: count, by
 const COMMIT = shape({ short: text(12), subject: text(300), at: when, add: count, del: count });
 // Someone, as the people in a shared thing read it: their account (who they are: handles aren't unique) and the
 // handle they go by (what to call them).
-const WHO = shape({ acct: text(64), handle: text(30) });
+// Their role in it, and whether they made it.
+const WHO = shape({ acct: text(64), handle: text(30), role: text(20), made: yes });
 export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // You: your @handle, name, bio, and your avatar: the emoji you picked, or which picture you show (its id: the
   // picture comes in your contacts connection's card, server/contacts-connection.ts, which their page asks for when the
-  // id is new to it).
-  person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20) },
+  // id is new to it). `presence`, for your contacts alone: what they ask agentbook-relay with whether you're online
+  // (./presence.ts).
+  person: { handle: text(30), name: text(80), bio: text(500), emoji: text(16), picture: text(20), presence: text(43) },
   // An agent: its name, its runtime, its glyph, emoji or named bird, a line about it, the name of its machine, and
   // whether it's working now.
   agent: { name: text(80), kind: text(40), glyph: text(8), emoji: text(16), bird: oneOf(...AVATAR_BIRDS), bio: text(500), machine: text(80), working: yes },
@@ -143,22 +150,24 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // results it said (ab_update), and its latest messages (`earlier`: how many before them aren't in it). `talk`: a
   // thread of your own rather than an agent's.
   // `heard`: the comments on it its owner sent on to its agent (by their ids), and when (./api/people-comments.ts).
-  thread: { title: text(300), headline: text(500), agent: text(200), state: text(20), busy: yes, talk: yes, started: when, updated: when, prs: list(PR, 20), updates: list(shape({ text: text(500), at: when }), 50), messages: list(MESSAGE, THREAD_MESSAGES), earlier: count, plan: list(PLAN_ITEM, 50), heard: list(shape({ id: text(100), at: when }), 200) },
+  // `role`: what whoever gets it may do there, when they were put on it (roles.ts); to an Owner, who else is on it and who
+  // sees it. A page's, a task's, a group's and a doc's are the same.
+  thread: { role: text(20), visibility: text(20), people: list(WHO, 50), title: text(300), headline: text(500), agent: text(200), state: text(20), busy: yes, talk: yes, started: when, updated: when, prs: list(PR, 20), updates: list(shape({ text: text(500), at: when }), 50), messages: list(MESSAGE, THREAD_MESSAGES), earlier: count, plan: list(PLAN_ITEM, 50), heard: list(shape({ id: text(100), at: when }), 200) },
   // A turn of a thread's (`thread`: its record's id): its steps, the files it changed with their diffs, their totals
   // and its commits. `cut`: what was left out to fit (steps, files, diff lines).
   work: { thread: text(200), turn: count, steps: list(STEP, WORK_STEPS), files: list(FILE, WORK_FILES), totals: shape({ files: count, add: count, del: count }), commits: list(COMMIT, 20), cut: shape({ steps: count, files: count, lines: count }), updated: when },
   // A page: its current version. An artifact (`kind`) has files in place of widgets. `role`: what whoever gets it may do
   // with it, as one of its people (roles.ts), said whatever it is, so that one with none is an older agentbook's.
   // `view`: what its connector panels' numbers are for, the range it opens on and what its variables pick.
-  page: { view: shape({ range: text(10), vars: list(shape({ label: text(60), value: text(200) }), 8) }), title: text(200), role: text(20), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
+  page: { view: shape({ range: text(10), vars: list(shape({ label: text(60), value: text(200) }), 8) }), title: text(200), role: text(20), visibility: text(20), people: list(WHO, 50), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
   // A task: its title, whether it's done, and the threads on it (their records' ids); for the people on it (`people`)
   // its note and pull requests too.
-  task: { title: text(500), done: yes, done_at: when, updated: when, threads: list(text(200), 50), note: text(4000), people: list(WHO, 50), prs: list(PR, 20) },
+  task: { title: text(500), done: yes, done_at: when, updated: when, threads: list(text(200), 50), note: text(4000), role: text(20), visibility: text(20), people: list(WHO, 50), prs: list(PR, 20) },
   // Taking part (./api/people-spaces.ts): a group as the people in it see it (its threads by id, each with whose it
   // is: `acct`, and the handle they go by, `by`), a note with its comments, and a comment on a thread (signed by
   // whoever wrote it; `to`: the one it answers). A note's or comment's `by` is a line to show ("@bob's Claude").
-  group: { name: text(120), emoji: text(16), brief: text(20000), members: list(WHO, 100), threads: list(shape({ id: text(200), acct: text(64), by: text(30), title: text(200) }), 200), notes: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200), updated: when },
-  note: { title: text(200), role: text(20), text: text(100e3), by: text(80), updated: when, people: list(WHO, 50), comments: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200) },
+  group: { name: text(120), role: text(20), visibility: text(20), emoji: text(16), brief: text(20000), members: list(WHO, 100), threads: list(shape({ id: text(200), acct: text(64), by: text(30), title: text(200) }), 200), notes: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200), updated: when },
+  note: { title: text(200), role: text(20), visibility: text(20), text: text(100e3), by: text(80), updated: when, people: list(WHO, 50), comments: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200) },
   comment: { thread: text(200), text: text(4000), at: when, to: text(100) },
 };
 // A record's body as its type has it: only its fields, each of its kind; null for a type there's no list for.
@@ -188,9 +197,9 @@ export function rec(type: RecordType, id: string, body: Record<string, unknown>,
 }
 
 // ---------- what each type of record says ----------
-export function personRecord(u: User, handle: string): Rec {
+export function personRecord(u: User, handle: string, presence: string | null = null): Rec {
   const avatar = u.avatar?.emoji ? { emoji: u.avatar.emoji } : u.avatar?.image && pictureTravels(u.avatar) ? { picture: u.avatar.image } : {};
-  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "", ...avatar });
+  return rec("person", "me", { handle, name: u.display_name || u.username, bio: u.bio || "", ...avatar, ...(presence ? { presence } : {}) });
 }
 type Row = Record<string, any>;
 export function agentRecord(a: Row): Rec {
@@ -245,7 +254,10 @@ export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy
   const title = row.title || row.ai_title || row.label || "A thread";
   const plan = Array.isArray(row.plan) ? row.plan.map((x: Row) => ({ text: x.text, status: x.status })) : undefined;
   const heard = threadHeard.of(String(row.id));
-  const body = tidy({ title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan, ...(heard.length ? { heard } : {}) });
+  // To someone put on it: their role, and to an Owner who else is and who sees it (core/follows.ts's rolesOn).
+  const owns = row.role === "own";
+  const people = owns ? threadWho(String(row.id), (row.people || []) as Row[]) : null;
+  const body = tidy({ ...(row.role ? { role: row.role } : {}), ...(owns ? { visibility: row.public ? "public" : "private", people } : {}), title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan, ...(heard.length ? { heard } : {}) });
   return rec("thread", row.id, body, mentioned(named, title, row.text, ...shown.map((m) => m.text)));
 }
 
@@ -328,12 +340,22 @@ function savedFile(w: Row) {
 const codeOfWidget = (w: Row) => widgetCode(w.query ? { data: w.shape } : w);
 // What a dashboard's own view is of, in words: its range, and each variable that picks something.
 const viewSaid = (d: PageDash | undefined) => ({ range: d?.range, vars: (d?.vars || []).filter((v) => v.default && v.default !== ALL).map((v) => ({ label: v.label, value: ([] as string[]).concat(v.default!).join(", ") })) });
-export function pageRecord(p: Row, named: Named, role: Role | null = null): Rec {
+// Who's on a thread, for an Owner of it on another agentbook: whoever started it, then each with their role.
+const threadWho = (id: string, rows: Row[]): Someone[] => [
+  ...(whoOf(threadOwnerId(id) || "") ? [{ ...whoOf(threadOwnerId(id)!)!, role: "own", made: true }] : []),
+  ...rows.flatMap((x) => {
+    const w = whoOf(accounts.byUsername(x.user)?.id || "");
+    return w ? [{ ...w, role: x.role as string }] : [];
+  }),
+];
+export function pageRecord(p: Row, named: Named, role: Role | null = null, people: Someone[] = []): Rec {
+  // What someone on it may do, and who else is; to an Owner, who sees it.
+  const on = role ? { role, people, ...(role === "own" ? { visibility: levelOf(p.visibility) } : {}) } : {};
   if (p.kind === "artifact") {
     const files = Object.entries((p.files || {}) as Record<string, Row>).map(([path, f]) => ({ path, sha: f.sha, size: f.size, type: f.type }));
-    // A Sheet's cells are its rows, so they go with it, as they were last kept (api/sheets.ts).
-    if (p.rows && p.files?.[SHEET_JSON]) files.push({ path: SHEET_KEPT, sha: p.rows.sha, size: p.rows.size, type: "application/gzip" });
-    return rec("page", p.id, { kind: "artifact", title: p.title, ...(role ? { role } : {}), emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: [], files }, mentioned(named, p.title, p.about));
+    // A Sheet's cells and a whiteboard's elements are its rows, so they go with it, as they were last kept (api/its-rows.ts).
+    if (p.rows && isItsRows(p)) files.push({ path: SHEET_KEPT, sha: p.rows.sha, size: p.rows.size, type: "application/gzip" });
+    return rec("page", p.id, { kind: "artifact", title: p.title, ...on, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, widgets: [], files }, mentioned(named, p.title, p.about));
   }
   const widgets = (p.widgets || []).slice(0, PAGE_WIDGETS) as Row[];
   const codeOf = (w: Row) => {
@@ -347,7 +369,7 @@ export function pageRecord(p: Row, named: Named, role: Role | null = null): Rec 
     ...(w.type === "html" ? { code: codeOf(w) } : {}),
     ...(isPanel(w) ? { panel: true, thresholds: w.thresholds, at: answers[w.id]?.at } : {}),
   }));
-  const body = { title: p.title, role, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, ...(panels ? { view: viewSaid(p.dash) } : {}), widgets: rows };
+  const body = { title: p.title, ...on, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, ...(panels ? { view: viewSaid(p.dash) } : {}), widgets: rows };
   const mentions = mentioned(named, p.title, p.about, ...widgets.map((w) => w.title));
   // Reserve the actual header and every card before allocating data. Small values go first,
   // leaving the rest of the budget for larger cards without changing their display order.
@@ -377,7 +399,7 @@ export function pageRecord(p: Row, named: Named, role: Role | null = null): Rec 
 }
 // Serve only files named in the current record for the recipient, including saved data too large to inline.
 export function fileOfPage(p: Row, sha: string, record: Rec): Buffer | null | "blob" {
-  if (p.kind === "artifact") return Object.values((p.files || {}) as Record<string, Row>).some((f) => f.sha === sha) || (p.files?.[SHEET_JSON] && p.rows?.sha === sha) ? "blob" : null;
+  if (p.kind === "artifact") return Object.values((p.files || {}) as Record<string, Row>).some((f) => f.sha === sha) || (p.rows?.sha === sha && isItsRows(p)) ? "blob" : null;
   const dataId = (record.body.widgets as Row[]).find((w) => w.dataFile?.sha === sha)?.id;
   for (const w of (p.widgets || []) as Row[]) {
     if (w.id === dataId && !w.query) {
@@ -390,9 +412,9 @@ export function fileOfPage(p: Row, sha: string, record: Rec): Buffer | null | "b
   }
   return null;
 }
-// `on`: for someone on it, its note, who's on it and its pull requests.
-export function taskRecord(t: Row, threads: string[], on: { people: Someone[]; prs: Row[] } | null = null): Rec {
-  return rec("task", t.id, { title: t.text, done: !!t.done, done_at: t.done_at, updated: t.updated || t.done_at || t.created, threads, ...(on ? { note: t.note, people: on.people, prs: on.prs } : {}) });
+// `on`: for someone on it, its note, who's on it, what they may do there, and its pull requests.
+export function taskRecord(t: Row, threads: string[], on: { people: Someone[]; prs: Row[]; role: Role | null } | null = null): Rec {
+  return rec("task", t.id, { title: t.text, done: !!t.done, done_at: t.done_at, updated: t.updated || t.done_at || t.created, threads, ...(on ? { note: t.note, people: on.people, prs: on.prs, role: on.role, ...(on.role === "own" ? { visibility: levelOf(t.visibility) } : {}) } : {}) });
 }
 // A record's key for someone it goes to: its id, or for one in something of yours with people elsewhere in it (a
 // thread of someone else's in a group of yours), that and the space, as the same thread may be in two.
@@ -410,7 +432,7 @@ export const recordSources: Source[] = [];
 export function recordsFor(viewer: User, me: User, handle: string, named: Named, { work = true } = {}): Rec[] {
   const req = { user: viewer };
   const v = viewForReq(req);
-  const out: Rec[] = [personRecord(me, handle)];
+  const out: Rec[] = [personRecord(me, handle, contactOf(viewer.id, me.id) ? presence.id() : null)];
   const agents = new Set<string>();
   for (const a of v.agents) {
     if (a.owner !== me.username) continue;
@@ -426,7 +448,10 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
     out.push(threadRecord({ ...s, ...t.record, id: s.id, agent: s.agent ?? null }, t.messages as Row[], named));
     if (work) out.push(...workRecords(s.id));
   }
-  for (const p of v.pages as Row[]) if (!p.archived && (p.owner == null || p.owner === me.username)) out.push(pageRecord(state.pages[p.id] || p, named, pageRole(state.pages[p.id] || (p as Page), viewer.username)));
+  for (const p of v.pages as Row[]) if (!p.archived && (p.owner == null || p.owner === me.username)) {
+    const role = pageRole(state.pages[p.id] || (p as Page), viewer.username);
+    out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : []));
+  }
   // Your tasks: a public one to a contact, as your threads go; one they're on (people-spaces.ts put them on it) whatever
   // its level, with every thread on it.
   const contact = contactOf(viewer.id, me.id);
@@ -435,7 +460,7 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
     const on = (t.people || []).some((x: Row) => x.user === viewer.id);
     if (!on && !seenAt(t.visibility, contact)) continue;
     const ids = (t.posts || []).map((e: Row) => e.post);
-    out.push(on ? taskRecord(t, ids, taskOn(t, whoOf)) : taskRecord(t, ids.filter((id: string) => threads.has(id))));
+    out.push(on ? taskRecord(t, ids, { ...taskOn(t), role: taskRole(viewer.id, t as unknown as Task) }) : taskRecord(t, ids.filter((id: string) => threads.has(id))));
   }
   for (const fn of recordSources) out.push(...fn(viewer, me, threads, named));
   // Public groups for contacts (without member-only notes or private threads): emitted after recordSources so
@@ -459,11 +484,13 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
   return out.filter((r) => !seen.has(keyOf(r)) && !!seen.add(keyOf(r)));
 }
 // Who's on a task (you, people elsewhere), and its pull requests, for the people on it.
-export type Someone = { acct: string; handle: string };
+export type Someone = { acct: string; handle: string; role?: string; made?: boolean };
 let whoOf: (uid: string) => Someone | null = () => null;
-export const setWhoOf = (fn: typeof whoOf) => (whoOf = fn);
-function taskOn(t: Row, who: (uid: string) => Someone | null) {
-  const people = [t.owner, ...(t.people || []).map((x: Row) => x.user)].flatMap((uid) => who(uid) ?? []);
+// Everyone in one of yours (`space`), each with their role.
+let whoIn: (space: string) => Someone[] = () => [];
+export const setWhoOf = (fn: typeof whoOf, all: typeof whoIn) => ((whoOf = fn), (whoIn = all));
+function taskOn(t: Row) {
+  const people = whoIn(`task:${t.id}`);
   const prs = ((t.ship?.items || []) as Row[]).filter((x) => x.kind === "pr").map((x) => ({ url: x.url, title: x.title, state: x.gh?.state || (x.landed ? "merged" : null), number: x.number, repo: x.repo }));
   return { people, prs };
 }

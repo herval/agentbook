@@ -1,5 +1,6 @@
-// The thread a card of the board opens (Board.tsx), over the board: who and where, its pull request, its conversation as
-// the Workbench has it, and the box to write to it. Its page, with its changes, files and terminal, is a click away.
+// The thread a card of the board opens (Board.tsx), over the board: who and where, its pull requests as the Workbench's
+// About lists them, its conversation as the Workbench has it, and the box to write to it. Its page, with its changes,
+// files and terminal, is a click away.
 // It's in the address (#/?open=<thread>), so Back shuts it and a reload brings it back; while the board shows, a
 // thread's address (⌘K, the bell, a link in the conversation) opens here too (route.ts followHash). ✕, Esc or a click
 // beside it shuts it, and what you were writing is kept, as any box's is (hooks.ts useDraft).
@@ -19,7 +20,9 @@ import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import type { ThreadX } from "../../components/thread/types.ts";
-import { BoardPr, whereOf, Who } from "./board-parts.tsx";
+import { useThreadPrs } from "../../components/thread/Results.tsx";
+import { Sec } from "../../components/thread/Sec.tsx";
+import { whereOf, Who } from "./board-parts.tsx";
 import { OpenConvo } from "./Workbench.tsx";
 
 // What's open over it, which Esc shuts first: a menu, a list to pick from, a picture or ⌘K.
@@ -102,7 +105,6 @@ export function BoardThread({ id, close }: { id: string; close: () => void }) {
                 <Who t={t} />
                 {where && <span className="where">{where}</span>}
                 <StatusChip thread={t} />
-                <BoardPr t={t} />
               </div>
             ) : null}
           </div>
@@ -126,9 +128,23 @@ export function BoardThread({ id, close }: { id: string; close: () => void }) {
             <Icon name="x" />
           </button>
         </header>
+        {t ? <BoardPrs t={t} /> : null}
         {detail ? <OpenConvo key={id} detail={detail} /> : o?.gone ? <p className="wb-note muted">Thread not found.</p> : <Loading />}
       </section>
     </div>,
     document.body,
+  );
+}
+// Its pull requests, over its conversation: folded to how many until you open them, which is kept apart from the fold on a
+// thread's page.
+function BoardPrs({ t }: { t: ThreadX }) {
+  const prs = useThreadPrs(t);
+  if (!prs.n) return null;
+  return (
+    <div className="bmodal-prs" data-board-prs>
+      <Sec k="board-prs" label="Pull requests" count={<span className="muted">{prs.n}</span>}>
+        {prs.rows}
+      </Sec>
+    </div>
   );
 }

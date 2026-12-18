@@ -36,6 +36,7 @@ import { PREVIEW_URL } from "../config.ts";
 import { PREVIEW_HOST } from "../core/http.ts";
 import { connection, relOf, remoteInfo, type Who } from "./contacts-connection.ts";
 import { agentFollowFor } from "./contacts.ts";
+import { onPresenceKey } from "./presence.ts";
 import type { RemoteRecordRow } from "../storage/people.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 
@@ -113,6 +114,9 @@ export function feedSoon() {
 // What else goes out with each feed: your threads in other people's groups and tasks (./people-spaces.ts).
 const feeders: (() => void)[] = [];
 export const alsoFeed = (fn: () => void) => feeders.push(fn);
+// Whoever hears what someone gets as it goes to them (./sees.ts): everything they get now, null once they get nothing
+// more, and whether anything had gone to them before.
+export const onFed: ((u: User, m: User, recs: Rec[] | null, before: boolean) => void)[] = [];
 function feedAll() {
   if (!connection.db()) return;
   for (const fn of feeders) {
@@ -163,7 +167,8 @@ export function feedOne(uid: string, again = false) {
   const handle = connection.status().handle;
   if (!db || !m || !p || !u || !handle) return;
   if (!again && held(uid)) return;
-  const want = fedTo(uid) ? recordsFor(u, m, handle, named) : [];
+  const fed = fedTo(uid);
+  const want = fed ? recordsFor(u, m, handle, named) : [];
   const had = new Map(db.publishedTo(p.acct));
   const ids = new Set(want.map(keyOf));
   const changed = again ? want : want.filter((r) => had.get(keyOf(r)) !== r.v);
@@ -180,6 +185,7 @@ export function feedOne(uid: string, again = false) {
     if (connection.send(uid, "withdraw", { ids: some })) for (const id of some) db.setPublished(p.acct, id, null);
   }
   if (changed.length || gone.length) log(`contacts: @${p.handle} gets ${changed.length} new or changed, ${gone.length} taken back`);
+  for (const fn of onFed) fn(u, m, fed ? want : null, had.size > 0);
 }
 // Who's fed: your contacts, and whoever other parts say (people in a group of yours).
 const fedBy: ((uid: string) => boolean)[] = [(uid) => relOf(uid).includes("contact")];
@@ -347,15 +353,20 @@ export const remoteAgentId = (owner: string, agent: string) => `r:${owner}:${age
 // Someone a record names, for your page: the handle they go by, their username here when your page knows them, and
 // whether it's you. Their account stays here.
 type Shown = { handle: string | null; username: string | null; you: boolean };
+// Someone on a thing of theirs: their role there, whether they made it, and their account, which an Owner there names
+// them by to its agentbook.
+type OnTheirs = Shown & { acct: string | null; role: unknown; made: boolean };
 function shownAs(acct: unknown, handle: unknown): Shown {
   const u = typeof acct === "string" ? personOfAcct(acct) : null;
   return { handle: typeof handle === "string" ? handle : null, username: u?.username ?? null, you: !!u && u.id === me()?.id };
 }
-// Who's in a group, on a note or a task, and whose each of a group's threads is, as your page knows them.
+// Who's in a group or on anything else of theirs, and whose each of a group's threads is, as your page knows them.
 function withPeople(type: string, body: Record<string, any>): Record<string, any> {
-  const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x) => shownAs(x?.acct, x?.handle)) : xs);
+  const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x): OnTheirs => ({ ...shownAs(x?.acct, x?.handle), acct: typeof x?.acct === "string" ? x.acct : null, role: x?.role, made: !!x?.made })) : xs);
+  // What you ask the relay with whether they're online is this page's alone (./presence.ts).
+  if (type === "person") return { ...body, presence: undefined };
   if (type === "group") return { ...body, members: list(body.members), threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
-  if (type === "note" || type === "task") return { ...body, people: list(body.people) };
+  if (body.people) return { ...body, people: list(body.people) };
   return body;
 }
 // For your page: whom it names, as your page knows them (the rest it can't name: nobody can be looked up); who wrote it
@@ -718,6 +729,8 @@ export function wirePeopleThings() {
     if (op.t === "contact" && op.act === "remove") for (const uid of [op.user, op.person]) if (connection.isRemote(uid)) dropGone(uid);
   });
   connection.onUp(() => feedSoon());
+  // Your contacts get who you are to the relay now (./presence.ts).
+  onPresenceKey.push(feedSoon);
   sweepFiles();
   connection.onProfile(() => feedSoon());
 }

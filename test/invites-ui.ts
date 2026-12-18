@@ -195,7 +195,7 @@ try {
   await tab.go("#/");
   check(await until(async () => (await tab.js(DECK_KIND)) === "space"), `next, the invitation (${await tab.js(DECK_KIND)})`);
   const invText = String(await tab.js(DECK_TEXT));
-  check(/Ledger import/.test(invText) && /@bob invited you to their group/.test(invText) && /Accept to join it/.test(invText), `it says which group, whose, and what Accept does (${invText.slice(0, 240)})`);
+  check(/Ledger import/.test(invText) && /@bob invited you to their group/.test(invText) && /You see nothing in "Ledger import" until you accept/.test(invText), `it says which group, whose, and what Accept does (${invText.slice(0, 240)})`);
   await tab.js(`${button(DECK, "Decline")}.click()`);
   check(await until(async () => sent.some((x) => x.at === "POST /api/people/bob/spaces/group/ledger-import" && x.body.yes === false)), "Decline says no to it, on his agentbook's ask");
   added = added.filter((x) => x !== invite);
@@ -211,7 +211,7 @@ try {
   await tab.go("#/");
   check(await until(async () => (await tab.js(DECK_KIND)) === "comment"), `then the comment (${await tab.js(DECK_KIND)})`);
   const comText = String(await tab.js(DECK_TEXT));
-  check(/Rotate the keys/.test(comText) && /@dave wrote on your thread/.test(comText) && /did you try the staging vault\?/.test(comText) && /The agent doesn't see it until you send it on\. Reply or send it on in their card on the thread/.test(comText), `it says what he wrote, and where to answer it (${comText.slice(0, 260)})`);
+  check(/Rotate the keys/.test(comText) && /@dave wrote on your thread/.test(comText) && /did you try the staging vault\?/.test(comText) && /The agent hasn't seen the message/.test(comText), `it says what he wrote, and where to answer it (${comText.slice(0, 260)})`);
   check(await tab.js(`${button(DECK, "Open")}?.getAttribute('href') === '#/threads/t-7'`), "Open goes to your thread, where their card is");
   await tab.shot("invites-inbox-comment");
 

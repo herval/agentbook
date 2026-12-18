@@ -73,6 +73,7 @@ import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
 import { artifactLinks } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
+import { claudeBoard, readsBoard } from "./claude-board.ts";
 import { dataOf, dataRead, readsData } from "./claude-data.ts";
 import { bookIn, docOf, docRead } from "./claude-doc.ts";
 import { bookRead, sheetOf } from "./claude-sheet.ts";
@@ -1054,11 +1055,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     return out;
   };
-  // Folders sessions work in now (a turn, or subagents and shells after it): their worktrees are read fresh.
-  const workingDirs = () =>
-    Object.values(state.sessions)
-      .filter((s) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id))))
-      .map((s) => s.cwd);
+  // Whether a session works in its folder now (a turn, or subagents and shells after it).
+  const atWork = (s: Session) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id)));
+  // The folders they work in: their worktrees are read fresh.
+  const workingDirs = () => Object.values(state.sessions).filter(atWork).map((s) => s.cwd);
   // `many`: what every folder's wipOf needs, made once for all of them (knownFolders): looking through every thread
   // for each folder, at every info, was folders × threads.
   function wipOf(root: string, fresh = false, many?: { posts: Map<string, Set<string>>; working: () => string[] }) {
@@ -1086,15 +1086,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // machine knows and shares, whatever its server says. AGENTBOOK_MAIN_MS: how often (0: never).
   const MAIN_MS = Number(process.env.AGENTBOOK_MAIN_MS ?? 15 * 60e3);
   const MAIN_RETRY_MAX = 3600e3;
-  const mains = new Map<string, { due: number; fails: number; why: string | null }>(); // by root
-  // An agent works in a checkout: mid-turn there (or asking, mid-turn), and not in a worktree inside it.
-  const workedIn = (dir: string) => {
+  const mains = new Map<string, { due: number; fails: number; why: string | null; who: string | null }>(); // by root
+  // The threads whose agents work in a checkout, as the log names them, or null: mid-turn there (or asking, mid-turn),
+  // and not in a worktree inside it.
+  const workersIn = (dir: string) => {
     const at = real(dir);
-    const waiting = Object.values(state.sessions).filter((s) => s.cwd && !s.cloud && !s.asleep && s.state === "waiting").map((s) => s.cwd);
-    return [...workingDirs(), ...waiting].some((d) => {
-      const top = placeOf(d)?.top;
+    const there = Object.values(state.sessions).filter((s) => {
+      if (!atWork(s) && !(s.cwd && !s.cloud && !s.asleep && s.state === "waiting")) return false;
+      const top = placeOf(s.cwd)?.top;
       return !!top && real(top) === at;
     });
+    return there.map((s) => `${s.label} (${s.id})`).sort().join(", ") || null;
   };
   let syncingMains = false;
   async function syncMains() {
@@ -1107,12 +1109,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         const was = mains.get(root);
         if (was && Date.now() < was.due) continue;
         if (!gitFacts(root).remote || (await gate.pathRefusal(root))) continue;
-        const r = await syncMain(root, workedIn);
+        const r = await syncMain(root, workersIn);
         // Turned off while it was read.
         if (!kept().includes(root)) continue;
         const why = r.state === "stuck" ? r.why : null;
         const fails = why ? (was?.fails || 0) + 1 : 0;
-        mains.set(root, { due: Date.now() + Math.min(MAIN_MS * 2 ** Math.max(0, fails - 1), Math.max(MAIN_MS, MAIN_RETRY_MAX)), fails, why });
+        const who = r.state === "busy" ? r.who : null;
+        mains.set(root, { due: Date.now() + Math.min(MAIN_MS * 2 ** Math.max(0, fails - 1), Math.max(MAIN_MS, MAIN_RETRY_MAX)), fails, why, who });
+        // Once for the same threads, not at every look.
+        if (who && who !== was?.who) log(`${root}: ${r.branch} waits to move to ${r.to.slice(0, 7)} for ${who}`);
         if (r.state === "moved") {
           log(`${root}: ${r.branch} moved from ${r.from.slice(0, 7)} to ${r.to.slice(0, 7)}`);
           wipOf(root, true);
@@ -2506,6 +2511,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
       return ok(res, { id: made.id, version: made.version, url: made.url, kind: "sheet", title, tabs: sheet.tabs, rows: sheet.rows, notes: sheet.notes });
     }
+    // A whiteboard (claude-board.ts): its database again, with a board in it.
+    if (readsBoard(data) && !got.doc) {
+      const w = claudeBoard(data, url, read, Array.isArray(b.skip) ? b.skip.map(String) : []);
+      if ("need" in w) return ok(res, { need: w.need, kind: "whiteboard" });
+      const files = await noteFilesUp(res, Object.fromEntries(Object.entries(w.files).map(([p, x]) => [p, Buffer.from(x)])));
+      if (!files) return;
+      const title = str(b.title) || w.title || "Claude whiteboard";
+      const made = await ask("POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write: b.into ? { artifact: str(b.into), summary: "Brought again from claude.ai", files } : { title, from: url, files } }, 60e3);
+      if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
+      return ok(res, { id: made.id, version: made.version, url: made.url, kind: "whiteboard", title, elements: w.elements, notes: w.notes });
+    }
     // A dashboard (claude-data.ts): its database was read, where a doc has none.
     if (readsData(data) && !got.doc) {
       const d = dataOf(data, url, read, Array.isArray(b.skip) ? b.skip.map(String) : []);
@@ -2648,8 +2664,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("POST", "/api/procs/:proc/artifacts/data", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
-    const { artifact, ...b } = await readBody(req);
-    await askOr(res, "POST", "/artifacts/data", { ...b, page: artifact, post, agent: state.sessions[post].agent }, 60e3);
+    const { artifact, pictures, ...b } = await readBody(req);
+    // A whiteboard's, which go up first as an artifact's files do.
+    const named: Record<string, { sha: string }> = {};
+    for (const [p, b64] of Object.entries(pictures || {})) {
+      const sha = await blobPut(Buffer.from(String(b64), "base64"));
+      if (!sha) return fail(res, 502, `Couldn't send ${p} to agentbook's server: try again in a moment.`);
+      named[p] = { sha };
+    }
+    await askOr(res, "POST", "/artifacts/data", { ...b, ...(pictures ? { pictures: named } : {}), page: artifact, post, agent: state.sessions[post].agent }, 60e3);
   });
   // A Sheet's cells (ab_sheet).
   route("POST", "/api/procs/:proc/artifacts/sheet", async (req, res, { params }) => {
@@ -2670,13 +2693,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const url = !r.preview && serverUrl && !serverElsewhere ? `${String(serverUrl).replace(/\/$/, "")}${r.path}` : String(r.url);
     let seen: Seen[];
     try {
-      // A deck is the same light or dark, and on a phone, and a Sheet's grid is agentbook's own: once is enough.
-      seen = await lookAt(url, r.deck || r.sheet ? VIEWS.slice(0, 1) : VIEWS);
+      // A deck is the same light or dark, and on a phone, and a Sheet's grid and a whiteboard are agentbook's own: once is enough.
+      seen = await lookAt(url, r.deck || r.sheet || r.board ? VIEWS.slice(0, 1) : VIEWS);
     } catch (e) {
       return fail(res, 503, `Couldn't look at it: ${e.message}`);
     }
     const shown = b.all ? seen : seen.filter((s) => (s.view.name === "wide" && s.view.theme === "light") || (s.view.name === "phone" && s.view.theme === "dark"));
-    ok(res, { text: [lookReport(String(r.title), Number(r.version), seen, shown), ...(r.sheet ? [r.sheet.length ? `In its cells:\n${r.sheet.map((x: string) => `- ${x}`).join("\n")}` : "Its cells: nothing wrong found."] : [])].join("\n\n"), pictures: seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
+    ok(res, { text: [lookReport(String(r.title), Number(r.version), seen, shown), ...(r.sheet ? [r.sheet.length ? `In its cells:\n${r.sheet.map((x: string) => `- ${x}`).join("\n")}` : "Its cells: nothing wrong found."] : [])].join("\n\n"), pictures: seen[0]?.board ? seen[0].board.pictures.map((p) => ({ view: p.name, jpeg: p.jpeg })) : seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
   });
   route("GET", "/api/procs/:proc/sources", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
@@ -2986,6 +3009,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const gid = str(query.get("group"), 200).trim() || null;
     const own = gid ? null : state.sessions[post].group;
     await askOr(res, "POST", "/group/read", { post, agent: state.sessions[post].agent, gid, thread: query.get("thread") || null, file: query.get("file") || null, v: query.get("v") || null, dir: own ? groupFiles.dirOf(own).replace(os.homedir(), "~") : null }, undefined, "group");
+  });
+  // Its thread's group renamed or archived, by an agent that's an Owner of it.
+  route("POST", "/api/procs/:proc/group", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const gid = state.sessions[post].group;
+    if (!gid) return fail(res, 404, "This thread isn't in a group. The person puts threads in groups on agentbook.");
+    const b = await readBody(req);
+    await askOr(res, "POST", "/group/edit", { post, agent: state.sessions[post].agent, gid, name: b.name, archive: b.archive === true }, 30e3);
   });
   // ab_thread_read: the conversation it's in, with guests (the server keeps who's a guest where), or a file handed
   // over in one (`file`), which may be on another machine.

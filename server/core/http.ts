@@ -141,6 +141,19 @@ function options(list) {
 export const routes: { method: string; re: RegExp; handler: Handler }[] = [];
 export const route = (method: string, pattern: string, handler: Handler) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), handler });
 
+// Asks one of the routes for someone with no browser here (a person on another agentbook, in ../api/people-spaces.ts): as
+// them, so it checks what they may do as it checks anyone, and its answer. Whoever calls it says which routes may be asked.
+export async function askRoute(user: User, method: string, at: string, body: unknown): Promise<{ status: number; body: Record<string, unknown> }> {
+  const hit = routes.map((r) => ({ r, m: r.method === method ? r.re.exec(at) : null })).find((x) => x.m);
+  if (!hit) return { status: 404, body: { error: "No such route" } };
+  const req = { user, method, url: at, headers: {}, rawBody: Buffer.from(JSON.stringify(body ?? {})) } as unknown as Req;
+  let status = 200;
+  let said = "";
+  const res = { req, writeHead: (n: number) => void (status = n), end: (x?: unknown) => void (said = x == null ? "" : String(x)) } as unknown as Res;
+  await hit.r.handler(req, res, { params: Object.fromEntries(Object.entries(hit.m!.groups || {}).map(([k, v]) => [k, decodeURIComponent(v)])), query: new URLSearchParams() });
+  return { status, body: said ? JSON.parse(said) : {} };
+}
+
 // Query handlers return their contract's payload; this is the single place that sends it.
 type QueryArgs<P extends QueryPath> = {
   params: QueryContracts[P]["params"];

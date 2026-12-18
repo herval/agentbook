@@ -32,7 +32,7 @@ async function start() {
   const child = spawnAgentbook({ env, stdio: ["ignore", "pipe", "pipe"] });
   let err = "";
   child.stderr.on("data", (d) => (err += d));
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) { // 20 s: with every test running at once, 5 wasn't always enough
     try {
       if ((await fetch(URL + "/api/health")).ok) return Object.assign(child, { err: () => err });
     } catch {}

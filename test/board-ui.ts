@@ -132,6 +132,9 @@ try {
   // What it asked a while ago: it has gone on talking since, past the window's height.
   for (let i = 1; i <= 25; i++) await req("POST", "/api/procs/p-heron/messages", { body: { from: "agent", text: `Checked part ${i} of the queue while you decide.\n\nNothing to change there.` } });
 
+  // More pull requests than the thread over the board has room for at once.
+  for (let n = 1; n <= 9; n++) await req("POST", "/api/sessions/robin-0001/prs", { cookie, body: { url: `https://github.com/acme/importer/pull/${n}` } });
+
   const openTab = await connectChrome();
   const card = (name: string) => `document.querySelector('.fcard[data-thread="${name}-0001"]')`;
   const modal = `document.querySelector(".bmodal")`;
@@ -208,6 +211,7 @@ try {
   const at = await tab.js(`({ hash: location.hash, cards: document.querySelectorAll('.fcard[data-thread]').length, page: !!document.querySelector('.sess-shell'), said: ${modal}.innerText.includes("Tasca do Chico has a table"), title: ${modal}.querySelector("h2").textContent })`);
   check(at.hash.includes("open=lark-0001") && at.cards === 4 && !at.page && at.said && at.title === "Dinner on Friday", `with its conversation, the board still under it and the thread in the address (${JSON.stringify(at)})`);
   check(await tab.js(`${modal}.contains(document.activeElement) && document.querySelector("[data-view]").inert`), "the keys are the modal's while it's up");
+  check(await tab.js(`!${modal}.querySelector("[data-board-prs]")`), "a thread with no pull request has no section for them");
   await tab.shot("board-open");
 
   // Written to, and what's half written kept as it shuts.
@@ -235,10 +239,27 @@ try {
   check(await shut(), "Back shuts it");
   await tab.click(card("robin"));
   await opened("robin");
+  // Its pull requests, over its conversation: how many, until you open them; then all of them, scrolling, with about half
+  // the window still the conversation's.
+  const prs = `(() => {
+    const m = ${modal}, s = m.querySelector("[data-board-prs]"), l = s?.querySelector("ul") || s;
+    if (!s) return null;
+    const r = s.getBoundingClientRect(), w = m.getBoundingClientRect(), c = m.querySelector(".wb-chat").getBoundingClientRect(), b = m.querySelector(".wb-replycard").getBoundingClientRect();
+    return { head: s.querySelector(".sec-h").textContent.trim(), rows: s.querySelectorAll("[data-pr-row]").length, again: m.querySelectorAll(".bmodal-h .fcard-pr").length, over: r.bottom <= c.top + 1, scrolls: l !== s && l.scrollHeight > l.clientHeight, spills: s.scrollHeight > s.clientHeight + 1, wide: l.scrollWidth > l.clientWidth, chat: c.height / w.height, reply: b.bottom <= w.bottom && b.height > 0 };
+  })()`;
+  const prsFit = (p: Json | null) => p && /^Pull requests\s*9$/.test(p.head) && p.rows === 9 && !p.again && p.over && p.scrolls && !p.spills && !p.wide && p.reply;
+  const folded = await until(() => tab.js(prs));
+  check(folded && /^Pull requests\s*9$/.test(folded.head) && !folded.rows && !folded.again, `its pull requests start folded, saying how many (${JSON.stringify(folded)})`);
+  await tab.shot("board-prs-folded");
+  await tab.click(`${modal}.querySelector('[data-sec="board-prs"]')`);
+  const many = await until(() => tab.js(`(() => { const p = ${prs}; return p?.rows ? p : null; })()`));
+  check(prsFit(many) && folded.chat > many.chat && many.chat > 0.4, `opened, they're a row each over its conversation, and scroll under their heading (${JSON.stringify(many)})`);
+  await tab.shot("board-prs");
   await tab.click(`${modal}.querySelector('[aria-label="Close"]')`);
   check(await shut(), "so does its ✕");
   await tab.click(card("robin"));
   await opened("robin");
+  check(await until(() => tab.js(`${modal}.querySelectorAll("[data-pr-row]").length === 9`)), "its pull requests stay open the next time");
   await tab.clickAt(20, 450);
   check(await shut(), "and a click beside it");
 
@@ -379,6 +400,10 @@ try {
   check(fits.x === 0 && fits.y === 0 && fits.w === 390 && fits.h === 844 && fits.right <= 390 && fits.bottom <= 844, `on a phone it's the whole window, its box in view (${JSON.stringify(fits)})`);
   await sleep(300);
   await phone.shot("board-phone-open");
+  await phone.js(`location.hash = "#/?open=robin-0001"`);
+  const onPhone = await until(() => phone.js(`${modal}?.dataset.boardOpen === "robin-0001" && ${prs}`));
+  check(prsFit(onPhone) && onPhone.chat > 0.35, `and its pull requests leave room for the conversation there too (${JSON.stringify(onPhone)})`);
+  await phone.shot("board-phone-prs");
 
   await phone.js(`location.hash = "#/groups/${group.id}"`);
   await until(() => phone.js(`!!document.querySelector(".gr-shell > .rail .gr-about")`));

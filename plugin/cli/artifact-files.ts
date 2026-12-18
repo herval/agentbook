@@ -5,6 +5,8 @@
 import path from "node:path";
 import zlib from "node:zlib";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, mb } from "../shared/artifacts.ts";
+import { boardFiles } from "../shared/board.ts";
+import { READ_FILES } from "../shared/canvas.ts";
 import { PPTX_LIMITS, pptxDeck } from "../shared/pptx.ts";
 import { SHEET_FILE } from "../shared/sheet.ts";
 import { sheetFromFile } from "../shared/sheet-import.ts";
@@ -30,7 +32,7 @@ export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
   if (st) {
     if (st.size > ARTIFACT_BYTES) return { error: `${where} is ${mb(st.size)}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
     if (/\.zip$/i.test(where)) {
-      const r = await unzip(await disk.read(where), inflate, { max: ARTIFACT_BYTES, files: ARTIFACT_FILES });
+      const r = await unzip(await disk.read(where), inflate, { max: ARTIFACT_BYTES, files: READ_FILES });
       if ("error" in r) return r;
       const kept = Object.entries(r.files).filter(([p]) => artifactPath(p) && !secretFileRefusal(`/${p}`));
       const skipped = Object.keys(r.files).filter((p) => !kept.some(([k]) => k === p));
@@ -75,7 +77,7 @@ export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
         skipped.push(p);
         continue;
       }
-      if (Object.keys(files).length >= ARTIFACT_FILES) return `${where} has more than the ${ARTIFACT_FILES} files an artifact may hold.`;
+      if (Object.keys(files).length >= READ_FILES) return tooMany;
       const size = (await disk.stat(full))?.size ?? 0;
       bytes += size;
       if (bytes > ARTIFACT_BYTES) return `${where}'s files are over the ${mb(ARTIFACT_BYTES)} an artifact may hold.`;
@@ -83,6 +85,7 @@ export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
     }
     return null;
   };
-  const why = await walk(where, "", top);
+  const tooMany = `${where} has more than the ${ARTIFACT_FILES} files an artifact may hold.`;
+  const why = (await walk(where, "", top)) || (Object.keys(files).length > ARTIFACT_FILES && !boardFiles(Object.keys(files)) ? tooMany : null);
   return why ? { error: why } : { files, ...(skipped.length ? { skipped } : {}) };
 }

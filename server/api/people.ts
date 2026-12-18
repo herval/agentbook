@@ -29,6 +29,7 @@ import { terminals } from "./terminals.ts";
 import { allAgents, avatarFrom, sendPicture } from "./agents.ts";
 import { archiveSoon, archiveStartsNow } from "./archive.ts";
 import { prefsOf } from "./prefs.ts";
+import { presence } from "./presence.ts";
 import { wsLevel, wsShownTo } from "./workspaces.ts";
 import { contactFor } from "./contacts.ts";
 import { contactOf } from "../core/follows.ts";
@@ -96,7 +97,7 @@ route("POST", "/api/me/avatar", async (req, res) => {
 // Your machines receive changes to the settings they apply locally on their next poll.
 route("POST", "/api/me/prefs", async (req, res) => {
   if (!req.user) return fail(res, 403, "Sign in to change settings.");
-  const b = await readBody<{ theme?: unknown; auto_archive?: unknown; private_terminals?: unknown; agent_thread_titles?: unknown }>(req);
+  const b = await readBody<{ theme?: unknown; auto_archive?: unknown; private_terminals?: unknown; agent_thread_titles?: unknown; invisible?: unknown }>(req);
   const was = prefsOf(req.user.id);
   const set: Prefs = {};
   if (!b || typeof b !== "object") return fail(res, 400, "Missing settings.");
@@ -104,14 +105,16 @@ route("POST", "/api/me/prefs", async (req, res) => {
     if (!isTheme(b.theme)) return fail(res, 400, "Unknown theme.");
     set.theme = b.theme;
   }
-  for (const k of ["auto_archive", "private_terminals", "agent_thread_titles"]) if (typeof b[k] === "boolean") set[k] = b[k];
+  for (const k of ["auto_archive", "private_terminals", "agent_thread_titles", "invisible"]) if (typeof b[k] === "boolean") set[k] = b[k];
   if (!Object.keys(set).length) return fail(res, 400, "Missing settings.");
   if (set.auto_archive && !was.auto_archive) archiveStartsNow(req.user.id);
   // Private terminals: what's on agentbook already and wasn't started in it goes off every list, until it's off.
   if (set.private_terminals && !was.private_terminals) commit({ t: "private.off", user: req.user.id, posts: [...allPosts()].filter((p) => ownerOf(p.D)?.id === req.user.id && !p.s.launch).map((p) => p.id) });
   if (set.private_terminals === false && was.private_terminals) commit({ t: "private.off", user: req.user.id, clear: true });
   commit({ t: "prefs.set", user: req.user.id, ...set });
-  if (set.theme && set.theme !== was.theme && req.user.id === ACCOUNT?.person) profileEdited(["theme"]);
+  const moved = (["theme", "invisible"] as const).filter((k) => k in set && set[k] !== was[k]);
+  if (moved.length && req.user.id === ACCOUNT?.person) profileEdited(moved);
+  if (moved.includes("invisible")) presence.hid(req.user.id);
   if (["private_terminals", "agent_thread_titles"].some(k => k in set && set[k] !== was[k])) {
     for (const D of relay.devices.values()) if (ownerOf(D)?.id === req.user.id) relay.nudge(D);
   }
@@ -235,7 +238,7 @@ function deleteAccount(u: User) {
   const deviceIds = accounts.deviceIdsOf(u.id);
   images.forget(u.id);
   vault.forget(u.id);
-  purgeUser({ uid: u.id, accounts, relay, store, blobs, terminals, machineOf: (id) => machineOfDevice(relay.devices.get(id)), log });
+  purgeUser({ uid: u.id, accounts, relay, store, blobs, terminals, machineOf: (id) => machineOfDevice(relay.devices.get(id)), isRemote: (id) => connection.isRemote(id), log });
   for (const id of deviceIds) search.dropDevice(id);
   search.rebuildServerScope();
   dashboards.tidyAll(state.pages);

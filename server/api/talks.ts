@@ -15,7 +15,9 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import { agentRef, isOwner, postRef, takesFolders, viewerName } from "../core/refs.ts";
-import { isContact, sharedOf, threadPeople, threadPeopleRows, throughOf } from "../core/follows.ts";
+import { isContact, rolesOn, sharedOf, threadMay, threadPeople, threadPeopleRows, threadRole, throughOf } from "../core/follows.ts";
+import { mayNot } from "../core/may.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
 import { canStart, steer } from "../core/commands.ts";
 import { agentSees } from "../core/acting.ts";
 import { viewForReq } from "./views.ts";
@@ -37,10 +39,11 @@ export const talkMine = (req: Viewer, t: Talk) => !!req.user && !!t && t.owner =
 // Who reads it: its owner, its owner's contacts once it's public (and not archived), and the people it's shared with
 // (sharedOf: the people on it, and on a task, group, page or note it's in).
 export const talkSeen = (req: Viewer, t: Talk) => !!t && (talkMine(req, t) || (levelOf(t.visibility) === "public" && !t.archived && isContact(req, t.owner)) || sharedOf(req, t.id) !== undefined) && agentSees(req.user, t.id, null, levelOf(t.visibility) === "public");
-function talkOr404(req: Viewer, res: Res, id: string, need = "see") {
+function talkOr404(req: Viewer, res: Res, id: string, need: "see" | "share" | "own" = "see") {
   const t = talkOf(id);
   if (!talkSeen(req, t)) return void fail(res, 404, "No such thread");
-  if (need === "own" && !talkMine(req, t)) return void fail(res, 403, "Only its owner can do that.");
+  if (need === "own" && !talkMine(req, t)) return void fail(res, 403, "Only the creator can do that.");
+  if (need === "share" && !atLeast(threadMay(req, t.id), "own")) return void fail(res, 403, mayNot(threadRole(req.user?.id, t.id), "own"));
   return t;
 }
 export const talkPerson = (t: Talk) => {
@@ -109,7 +112,7 @@ export function talkRecord(req: Viewer, t: Talk) {
     last_messages: said.slice(-3),
     last_files: guestFiles(req, said.slice(-3)),
     guests: gs,
-    ...(mine ? { people: threadPeopleRows(t.id) } : {}),
+    ...(mine ? { people: threadPeopleRows(t.id) } : rolesOn(req, t.id)),
   };
 }
 // Where an agent on machine D works for it: its workspace's checkout there; else null, and it works in a folder of the
@@ -286,9 +289,9 @@ route("POST", "/api/talks/:id/guests", async (req, res, { params }) => {
   commit({ t: "thread.guest", gid: g.id, remove: true, by: { user: viewerName(req) } });
   ok(res);
 });
-// Its title, archived or not, and who sees it.
+// Its title, archived or not, and who sees it: its Owners'.
 route("POST", "/api/talks/:id", async (req, res, { params }) => {
-  const t = talkOr404(req, res, params.id, "own");
+  const t = talkOr404(req, res, params.id, "share");
   if (!t) return;
   const b = await readBody<{ title?: string; archived?: boolean; visibility?: string }>(req);
   if ("title" in b) commit({ t: "talk.title", tid: t.id, title: str(b.title, 200) });

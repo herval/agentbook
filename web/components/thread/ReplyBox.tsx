@@ -9,6 +9,7 @@ import { useShallow } from "zustand/react/shallow";
 import { drivenBy, machineOf, postOwner, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
+import { atLeast } from "../../../plugin/shared/roles.ts";
 import { sendingDone, sendingStarted, useMedia } from "../../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
 import { dvQuote, saidShort } from "../../lib/said.ts";
@@ -31,7 +32,7 @@ import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
-import { addressing, asMentions, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, useReplyTo } from "./guest-rows.ts";
+import { addressing, asMentions, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sayToThread, sentToast } from "./send.ts";
@@ -527,7 +528,7 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   const staged = stagedOf(key);
   if (!text && !staged.length) return;
   // Resolve against today's thread, including a guest that may have left since this box rendered.
-  const current = threadForReply(id) || s;
+  const current = threadToSend(id) || s;
   // An agent or a model picked that nobody here has starts a subthread, unless the box names who it's to.
   const at = replyMentions(id, text);
   const fresh = at.host || at.to.length ? null : freshOf(current);
@@ -537,7 +538,8 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
   const receivers = replyThreads(current, text);
   const receiver = receivers.length === 1 ? receivers[0] : current;
   if (how === "side") {
-    if (receivers.length !== 1 || !sideOk(receiver)) return toast("Choose one recipient to start a subthread from.");
+    if (receivers.length !== 1) return toast("Choose one recipient to start a subthread from.");
+    if (!sideOk(receiver)) return toast(`${agentOf(receiver.agent).name} can't start a subthread from this thread.`);
     return void sendSide(receiver, key, text, staged);
   }
   // A slash command its agent runs goes as one, and waits for a turn that's running to end; one it can't run from
@@ -663,6 +665,29 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
   return r.ok || !!r.data?.lid;
 }
 
+// On someone else's thread where you're an Editor: what you write goes to its agent, as yours. Its machine and its
+// settings are its owner's, so there's none of those here.
+function EditorBox({ s }: { s: Thread }) {
+  const key = `editor:${s.id}`;
+  const [text, setText] = useDraft(key);
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    const words = text.trim();
+    if (!words || busy) return;
+    setBusy(true);
+    const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: words, files: [] });
+    setBusy(false);
+    if (r.ok) setText("");
+  };
+  return (
+    <form className="editor-box" onSubmit={(e) => (e.preventDefault(), void send())}>
+      <textarea rows={2} value={text} aria-label="Message" placeholder={`Message ${s.agent ? agentOf(s.agent).name : `@${postOwner(s)}'s agent`}`} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), void send())} />
+      <button className="btn btn--dark btn--sm" type="submit" disabled={busy || !text.trim()}>
+        Send
+      </button>
+    </form>
+  );
+}
 // The same box wherever a thread is written to: its page, the Workbench, its card and its row on the feed, the Inbox,
 // the Chat, a page's bar and a subthread's tab, with who it goes to and what they run on under it (Switch.tsx).
 // `wide`: one with room to say which key does what (a thread's own page, on a wide screen). `plain`: a chat's
@@ -714,7 +739,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
         };
       })
     : [];
-  if (s.mine === false) return <p className="ended muted">Only @{postOwner(s) || "its owner"} can write to this thread.</p>;
+  if (s.mine === false) return atLeast(s.role, "edit") && !s.archived && !s.off ? <EditorBox s={s} /> : null;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
   if (s.off) return <p className="ended muted">You stopped following this thread, so nothing written here reaches its session until you follow it again.</p>;
   const unavailable = receiver.rt?.kind === "cloud" && !runtimeOfRow(receiver).caps.replies ? (

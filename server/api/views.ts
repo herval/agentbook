@@ -11,7 +11,11 @@ import { bellLine } from "../news.ts";
 import { notableOf, unreadStateOf } from "../unread.ts";
 import { searchWords } from "../../plugin/shared/search.ts";
 import { pageRole, pageTalk } from "../../plugin/shared/pages.ts";
+import { roleOf, threadRoleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
+import { groupRole } from "../../plugin/shared/groups.ts";
+import { taskRole } from "../core/may.ts";
+import { waitsSigned } from "./thread-roles.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
@@ -28,7 +32,7 @@ import type { CodeRun, Iso, NewsItem, Page, Question, Task, VerdictKind } from "
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { agentsById, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { agentOnFeed, followsPerson, isContact, liveAccount, seesPost, seesWork, sharedOf, threadPeopleRows, throughOf } from "../core/follows.ts";
+import { agentOnFeed, followsPerson, isContact, liveAccount, rolesOn, seesPost, seesWork, sharedOf, threadPeopleRows, throughOf } from "../core/follows.ts";
 import { signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
 import { cloud, connectors, dashboards, images, imagesOf, live } from "../core/services.ts";
@@ -37,6 +41,7 @@ import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
 import { boxOf, boxesFor, runsOn } from "./machines.ts";
 import { prefsOf } from "./prefs.ts";
+import { onlineOf } from "./presence.ts";
 import { accountNames, meshStatus } from "./mesh.ts";
 import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
@@ -66,7 +71,7 @@ interface BellLine {
   by: string | null;
   at: Iso;
   level?: string;
-  // What a page or a doc they put you on lets you do (plugin/shared/roles.ts).
+  // What they let you do there (plugin/shared/roles.ts).
   role?: Role;
   why?: string | null;
   agent?: string | null;
@@ -95,8 +100,9 @@ type ThreadRow = MachineQ["sessions"][number] & {
   guest_of?: string;
   pinned?: boolean;
   pinned_at?: Iso | null;
-  // The people you put on it (yours only): threadPeopleRows.
+  // The people put on it (yours, and one you're an Owner of): threadPeopleRows. And your role on someone else's.
   people?: ReturnType<typeof threadPeopleRows>;
+  role?: Role;
   // Who else sees it through what it's in (yours only): throughOf.
   through?: Through[];
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
@@ -177,6 +183,7 @@ export interface View {
   mesh_trouble?: string | null;
   machines_gone?: string[];
   prefs?: PageData["prefs"];
+  online?: PageData["online"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
@@ -233,9 +240,10 @@ function withoutKeptOff<V extends { sessions: { id: string }[]; questions?: { po
 // Some are on Needs you too (`needs`), until the person answers, opens or dismisses them: someone asks them something
 // (to be their contact, into a group, task, page or note elsewhere), names them in a thread, comments on a thread of
 // theirs (until they answer it or pass it on), or put them in something of theirs here. An ask stays there however
-// old, while it waits for their answer.
+// old, while it waits for their answer. So does something of theirs a contact sees since (api/sees.ts), until they open or
+// dismiss it.
 const ADDED_DAYS = 7;
-const NEEDS_KINDS = new Set(["contact-ask", "space", "mention", "comment", "task", "group", "page", "thread"]);
+const NEEDS_KINDS = new Set(["contact-ask", "space", "mention", "comment", "task", "group", "page", "thread", "sees"]);
 export function addedFor(req: Viewer): BellLine[] {
   const u = req?.user;
   if (!u) return [];
@@ -246,15 +254,15 @@ export function addedFor(req: Viewer): BellLine[] {
   const add = (kind: string, id: string, title: string, emoji: string | null, m: { by?: string | null; at?: Iso; level?: string } | undefined, role?: Role) => {
     if (m?.by && m.by !== u.username && Date.parse(m.at) > since) out.push({ kind, id, title, emoji, by: m.by, at: m.at, ...(m.level ? { level: m.level } : {}), ...(role ? { role } : {}) });
   };
-  for (const t of Object.values(state.tasks || {})) if (!t.removed && !t.done) add("task", t.id, t.text, null, (t.people || []).find((x) => x.user === u.id));
-  for (const g of Object.values(state.groups || {})) if (!g.archived) add("group", g.id, g.name, g.emoji || "👥", (g.members || []).find((m) => m.user === u.username));
+  for (const t of Object.values(state.tasks || {})) if (!t.removed && !t.done) add("task", t.id, t.text, null, (t.people || []).find((x) => x.user === u.id), taskRole(u.id, t) || undefined);
+  for (const g of Object.values(state.groups || {})) if (!g.archived) add("group", g.id, g.name, g.emoji || "👥", (g.members || []).find((m) => m.user === u.username), groupRole(g, u.username) || undefined);
   for (const p of Object.values(state.pages || {})) if (!p.archived) add("page", p.id, p.title, p.emoji || "📄", (p.contributors || []).find((c) => c.user === u.username), pageRole(p, u.username) || undefined);
   for (const [id, x] of Object.entries(state.thread_people || {})) {
     const m = x.people.find((p) => p.user === u.id);
     if (!m) continue;
     const tk = isTalkId(id) ? talkOf(id) : null;
     const p = tk ? null : postRef(id);
-    if (tk || p) add("thread", id, tk ? talkTitle(tk) : titleOf(p.s), null, m);
+    if (tk || p) add("thread", id, tk ? talkTitle(tk) : titleOf(p.s), null, m, threadRoleOf(m));
   }
   // Someone who asks to be their contact, with what they said; someone who said yes to theirs.
   for (const c of Object.values(state.contacts || {})) {
@@ -378,6 +386,7 @@ export function viewForReq(req: Viewer): View {
   if (req.user) {
     const { list, used } = bookOf(state.prefs?.[req.user.id]);
     v.prefs = prefsOf(req.user.id);
+    v.online = onlineOf(req.user.id);
     v.presets = { list, used };
   }
   for (const m of v.machines) m.here = m.name === v.machine;
@@ -401,7 +410,7 @@ export function viewForReq(req: Viewer): View {
   const pins = req.user ? accounts.pins(req.user.id) : new Map();
   for (const s of v.sessions) Object.assign(s, { pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
   // The people you put on a thread of yours, on its row too: its card's + menu ticks them, and its corner says so.
-  for (const s of v.sessions) if (s.mine !== false && state.thread_people?.[s.id]) s.people = threadPeopleRows(s.id);
+  for (const s of v.sessions) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));
   // And who sees one of yours through a group, a page, a task or a doc it's in, which its corner says too.
   const through = req.user ? throughOf(req.user.id, v.sessions.filter((s) => s.mine !== false).map((s) => s.id)) : null;
   if (through?.size) for (const s of v.sessions) if (s.mine !== false && through.has(s.id)) s.through = through.get(s.id);
@@ -573,7 +582,7 @@ export function taskSeenBy(t: Task, uid: string) {
   const name = (id) => accounts.byId(id)?.username || null;
   const { ranks, ...rest } = t;
   const by = (list) => (list || []).map((e) => (e.user ? { ...e, user: name(e.user) } : e));
-  const out = { ...rest, posts: by(t.posts), sent: by(t.sent), mine: t.owner === uid, owner_name: name(t.owner), done_user: t.done_user ? name(t.done_user) : null, ...(t.reopened ? { reopened: { ...t.reopened, user: t.reopened.user ? name(t.reopened.user) : null } } : {}), people: (t.people || []).map((x) => ({ user: name(x.user), at: x.at })).filter((x) => x.user) };
+  const out = { ...rest, posts: by(t.posts), sent: by(t.sent), mine: t.owner === uid, owner_name: name(t.owner), done_user: t.done_user ? name(t.done_user) : null, ...(t.reopened ? { reopened: { ...t.reopened, user: t.reopened.user ? name(t.reopened.user) : null } } : {}), people: (t.people || []).map((x) => ({ user: name(x.user), role: roleOf(x), at: x.at })).filter((x) => x.user), agents: undefined, ...(taskRole(uid, t) ? { role: taskRole(uid, t) } : {}) };
   if (t.owner === uid) return out;
   const o = { user: accounts.byId(uid) };
   return { ...out, parts: taskParts(t, null, { work: true }), rank: ranks?.[uid] ?? t.rank, workspace: null, agent: null, pages: (t.pages || []).filter((e) => pageSeen(o, e.page)), group: t.group && groupSeen(o, state.groups[t.group]) ? t.group : null };
@@ -703,7 +712,7 @@ export function threadDetail(req: Viewer, id: string) {
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
-  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : {}), ...moreOf(req, p.id) };
+  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id), waits_signed: waitsSigned(p) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
   return { p, mine, detail };
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept

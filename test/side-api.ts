@@ -201,6 +201,19 @@ try {
   const fresh = await owner.get("/api/q/side");
   check(same(h.records, fresh.records) && same(h.order, fresh.order) && same(h.data, fresh.data), "after every event, the page's chrome is the chrome as asked for now");
   check(!("thread:sess-3" in h.records), "an archived thread's row goes");
+  // One that's a subthread stays, for its parent's card, until the card's messages are all from after that.
+  seen = page.events.length;
+  await req("POST", "/api/hello", { body: { proc: "box-5", label: "bird5", agent: "Claude", session_id: "sess-5", cwd: project } });
+  await req("POST", "/api/hello", { body: { proc: "box-6", label: "bird6", agent: "Claude", session_id: "sess-6", cwd: project } }); // its agent names its latest
+  await owner.post("/api/sessions/sess-5/from", { from: "sess-4" });
+  await req("POST", "/api/procs/box-4/messages", { body: { from: "agent", text: "Before" } });
+  await owner.post("/api/sessions/sess-5/flag", { archived: true });
+  await settled();
+  for (const e of page.events.slice(seen)) h.apply(e);
+  check(h.records["thread:sess-5"]?.archived === true && (await owner.get("/api/q/side")).records["thread:sess-5"]?.started_from === "sess-4", "an archived subthread's row stays while its parent's card has messages from before that");
+  for (let i = 0; i < 8; i++) await req("POST", "/api/procs/box-4/messages", { body: { from: "agent", text: `After ${i}` } });
+  await settled();
+  check(!("thread:sess-5" in (await owner.get("/api/q/side")).records), "and goes once they're all from after");
 
   // ---------- someone else ----------
   const hers = stream(alice.cookie, "side-page-0002");

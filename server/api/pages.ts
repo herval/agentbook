@@ -22,7 +22,7 @@ import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, agentsById, allPosts, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
 import { contactOf, isContact, notContact, seesPost } from "../core/follows.ts";
-import { mayNot, NO_ROLE, pageMay, pageOwner } from "../core/may.ts";
+import { mayNot, noRole, pageMay, pageOwner } from "../core/may.ts";
 import { dashboards, live } from "../core/services.ts";
 import { TASKS_DONE_MS, rowsFor } from "./views.ts";
 import { SELF_URL, titleOf } from "./cli.ts";
@@ -33,7 +33,7 @@ import { blobOk, byYou } from "./groups.ts";
 import { rowsBack } from "./app-data.ts";
 import { writesPages } from "./launch.ts";
 import { wholeName } from "../../plugin/shared/ids.ts";
-import { atLeast, isRole, roleOf } from "../../plugin/shared/roles.ts";
+import { atLeast, isRole, roleOf, ROLES_ON } from "../../plugin/shared/roles.ts";
 import type { May } from "../../plugin/shared/roles.ts";
 import { actingAs, agentSees } from "../core/acting.ts";
 import { agentRows, mostFor, putOn } from "./agents-on.ts";
@@ -66,9 +66,9 @@ export function notKept(p: Page, o: User) {
   const owner = pageOwnerName(p) ? `@${pageOwnerName(p)}` : "its owner";
   const who = o.display_name || o.username;
   const role = pageRole(p, o.username);
-  if (role === "comment") return { error: `${who} can comment on "${p.title}", not change it, and so can you: say what you'd change with ab_note_comment (page: "${p.id}"), for ${owner} to decide.`, status: 403 };
-  if (role) return { error: `${who} can view "${p.title}", not change it or comment on it, and so can you: tell ${who} what you'd change. ${owner === "its owner" ? "Its owner" : owner} says who does what on its People tab.`, status: 403 };
-  return { error: `Only the people who keep "${p.title}" change it (${owner} and whoever can edit it), and your person isn't one of them: its owner adds people on its People tab.`, status: 403 };
+  if (role === "comment") return { error: `${who} is a Commenter there: they can comment on "${p.title}", not change it, and so can you: say what you'd change with ab_note_comment (page: "${p.id}"), for ${owner} to decide.`, status: 403 };
+  if (role) return { error: `${who} is a Viewer there: they can see "${p.title}", not change it or comment on it, and so can you: tell ${who} what you'd change. ${owner === "its owner" ? "Its owner" : owner} says who does what, under Share there.`, status: 403 };
+  return { error: `Only the people who keep "${p.title}" change it (${owner} and whoever can edit it), and your person isn't one of them: its owner adds people under Share there.`, status: 403 };
 }
 export const pageLink = (id: string) => `${SELF_URL}/#/pages/${encodeURIComponent(id)}`;
 // A page this request may see, without answering for it.
@@ -106,15 +106,15 @@ export const threadPages = () => {
 };
 // Whether someone sees a page: its owner, its contributors, and while it isn't archived, whoever its visibility lets.
 export const pageSees = (req: Viewer, p: Page) => !!pageMay(req.user, p);
-// A page this request may see ("view"), comment on ("comment"), change ("edit"), or say who sees and changes it
-// ("manage": its owner's alone), as core/may.ts says: the page, or a 404 (not visible) or 403 (visible, not theirs to
-// do) sent.
+// A page this request may see ("view"), comment on ("comment"), change ("edit"), say who sees and changes it ("own"), or
+// do its creator's part of ("manage"), as core/may.ts says: the page, or a 404 (not visible) or 403 (visible, not theirs
+// to do) sent.
 export function pageOr404(req: Viewer, res: Res, id: string, need: May = "view") {
   const p = state.pages[id];
   const may = pageMay(req.user, p);
   if (!p || !may) return void fail(res, 404, "No such page");
   if (atLeast(may, need)) return p;
-  return void fail(res, 403, need === "manage" ? "Only its owner can do that." : mayNot(pageRole(p, viewerName(req)), need as "comment" | "edit"));
+  return void fail(res, 403, mayNot(pageRole(p, viewerName(req)), need));
 }
 // Which threads it names they may see (seesPost): their own, public ones of their contacts', and the ones shared with
 // them.
@@ -335,7 +335,7 @@ route("POST", "/api/pages/:id/restore", async (req, res, { params }) => {
   ok(res, { version: p.version, changed: p.version !== before });
 });
 route("POST", "/api/pages/:id/visibility", async (req, res, { params }) => {
-  const p = pageOr404(req, res, params.id, "manage");
+  const p = pageOr404(req, res, params.id, "own");
   if (!p) return;
   // Who sees it. The people who keep it always see the work of the threads on it.
   const { visibility } = await readBody<{ visibility?: string }>(req);
@@ -344,22 +344,22 @@ route("POST", "/api/pages/:id/visibility", async (req, res, { params }) => {
   ok(res);
 });
 route("POST", "/api/pages/:id/color", async (req, res, { params }) => {
-  const p = pageOr404(req, res, params.id, "manage");
+  const p = pageOr404(req, res, params.id, "own");
   if (!p) return;
   commit({ t: "page.color", pid: p.id, color: (await readBody<{ color?: string | null }>(req)).color || null });
   ok(res);
 });
-// Put someone with an account here on it, say what they may do with it (`role`: view, comment or edit, and every agent
+// Put someone with an account here on it, say what they may do with it (`role`: view, comment, edit or own, and every agent
 // of theirs with them; without it, what they may already, or edit for someone new), or take them off.
 route("POST", "/api/pages/:id/contributors", async (req, res, { params }) => {
-  const p = pageOr404(req, res, params.id, "manage");
+  const p = pageOr404(req, res, params.id, "own");
   if (!p) return;
   const b = await readBody<{ user?: string; remove?: boolean; role?: unknown }>(req);
   if (!b.user) return fail(res, 400, "Say who: a page's contributors are people. An agent goes on one under Agents.");
-  if (b.role != null && !isRole(b.role)) return fail(res, 400, NO_ROLE);
+  if (b.role != null && !isRole(b.role)) return fail(res, 400, noRole(ROLES_ON.page));
   const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
   if (!u) return fail(res, 404, "No one with that username here.");
-  if (u.id === pageOwner(p)) return fail(res, 400, "That's its owner, who can always change it.");
+  if (u.id === pageOwner(p)) return fail(res, 400, `@${u.username} made "${p.title}", so @${u.username} stays.`);
   const stranger = b.remove ? null : notContact(pageOwner(p), u);
   if (stranger) return fail(res, 409, stranger);
   const role = isRole(b.role) ? b.role : undefined;
@@ -372,12 +372,12 @@ route("POST", "/api/pages/:id/contributors", async (req, res, { params }) => {
 route("POST", "/api/pages/:id/leave", (req, res, { params }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
-  if (pageMine(req, p)) return fail(res, 400, "It's yours: take the others off it, or archive it.");
+  if (pageMine(req, p)) return fail(res, 400, "You made this page. Archive the page instead.");
   if (contributes(p, viewerName(req))) commit({ t: "page.contributor", pid: p.id, who: { user: viewerName(req)! }, remove: true, by: viewerName(req) });
   ok(res);
 });
 route("POST", "/api/pages/:id/archive", async (req, res, { params }) => {
-  const p = pageOr404(req, res, params.id, "manage");
+  const p = pageOr404(req, res, params.id, "own");
   if (!p) return;
   const archived = !!(await readBody<{ archived?: boolean }>(req)).archived;
   commit({ t: "page.archive", pid: p.id, archived });
@@ -443,7 +443,7 @@ function roleSaid(p: Page, o: User): { role?: May } {
   if (pageOwner(p) !== o.id) return pageRole(p, o.username) && may ? { role: may } : {};
   return may && !atLeast(may, "edit") ? { role: may } : {};
 }
-export const pageForAgent = (p: Page, o: User) => ({ id: p.id, ...(p.kind ? { kind: p.kind } : {}), title: p.title, emoji: p.emoji, about: p.about, visibility: p.visibility, version: p.version, updated: p.updated, url: pageLink(p.id), can_edit: pageKeptBy(p, o), can_comment: atLeast(pageMay(o, p), "comment"), ...roleSaid(p, o), archived: !!p.archived, kept_by: [pageOwnerName(p), ...p.contributors.filter((c) => roleOf(c) === "edit").map((c) => c.user)].filter(Boolean).map((u) => `@${u}`) });
+export const pageForAgent = (p: Page, o: User) => ({ id: p.id, ...(p.kind ? { kind: p.kind } : {}), title: p.title, emoji: p.emoji, about: p.about, visibility: p.visibility, version: p.version, updated: p.updated, url: pageLink(p.id), can_edit: pageKeptBy(p, o), can_comment: atLeast(pageMay(o, p), "comment"), ...roleSaid(p, o), archived: !!p.archived, kept_by: [pageOwnerName(p), ...p.contributors.filter((c) => atLeast(roleOf(c), "edit")).map((c) => c.user)].filter(Boolean).map((u) => `@${u}`) });
 // What readers set in a widget of its, if anything (live-state.ts).
 const stateOf = (p: Page, wid: string) => (p.states?.[wid] ? { state: p.states[wid].v, state_set: p.states[wid].at } : {});
 function pageReadForAgent(D: Device, o: User, me: Asker, id: string) {
@@ -649,6 +649,14 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
   // One it can't see is as one that isn't there, title or not: an id is for changing one, and agentbook gives a new one its own.
   const p = at && pageReachable(at, o) ? at : null;
   if (b.page && !p) return notThereYet(o, "page", str(b.page, 60), "page");
+  // Archived, with its routines, as an Owner does from the page: on its own, nothing written.
+  if (b.archive === true) {
+    if (!p) return { error: "Say which page to archive: page, its id.", status: 400 };
+    if (!atLeast(pageMay(o, p), "own")) return { error: `Not archived: an Owner of "${p.title}" archives it, and you aren't one.`, status: 403 };
+    commit({ t: "page.archive", pid: p.id, archived: true });
+    routinesArchivedWith("page", p.id, true, by);
+    return { id: p.id, archived: true, url: pageLink(p.id) };
+  }
   if (!p) {
     const title = str(b.title, 120).trim();
     if (!title) return { error: "A new page needs a title.", status: 400 };
@@ -693,7 +701,7 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
 // nothing when it wrote none.
 function pageTasksFrom(o: User, me: Asker, pid: string, tasks) {
   const items = (tasks || []).flatMap((x) => x.items);
-  return items.length ? { tasks: pageTasksForAgent(o.id, me, pid, items) } : {};
+  return items.length ? { tasks: pageTasksForAgent(o, me, pid, items) } : {};
 }
 // A page's checklist is the person's tasks on it. What an agent writes in a tasks widget: each item one of their
 // tasks. One with an id, or that looks like a task already on the page, is that task: its note changes, it's ticked
@@ -701,7 +709,8 @@ function pageTasksFrom(o: User, me: Asker, pid: string, tasks) {
 // ticked), and its text changes too when it gave the id. An open task on no page that looks the same (a to-do it
 // left before) joins the page. The rest are added on top of their list, in the order given, from its thread and
 // linked to it, in the workspace it works in, and for its agent when `for` is "me". Answers what happened to each.
-function pageTasksForAgent(owner, me: Asker, page, items) {
+function pageTasksForAgent(o: User, me: Asker, page: string, items) {
+  const owner = o.id;
   const mine = Object.values(state.tasks).filter((t) => t.owner === owner && !t.removed);
   const onPage = mine.filter((t) => onTaskPage(t, page));
   const taken = new Set();
@@ -732,7 +741,7 @@ function pageTasksForAgent(owner, me: Asker, page, items) {
     const edit = { ...(it.note && it.note !== (t.note || "") && (!joined || !t.note) ? { note: it.note } : {}), ...(it.id && it.text && it.text !== t.text && !joined ? { text: it.text } : {}) };
     if (Object.keys(edit).length) commit({ t: "task.edit", tid: t.id, ...edit });
     // It unticks only what an agent ticked: what the person or a connector ticked stays ticked.
-    const tick = it.done !== null && it.done !== t.done && (it.done || t.done_by === "agent") ? tickForAgent(owner, t.id, it.done, me.post) : null;
+    const tick = it.done !== null && it.done !== t.done && (it.done || t.done_by === "agent") ? tickForAgent(o, t.id, it.done, me.post) : null;
     return { id: t.id, text: t.text, done: t.done, ...(joined ? { joined: true } : Object.keys(edit).length ? { changed: true } : {}), ...(tick?.ok ? { [it.done ? "ticked" : "unticked"]: true } : {}), ...(tick?.closes ? { closes: tick.closes } : {}) };
   });
 }

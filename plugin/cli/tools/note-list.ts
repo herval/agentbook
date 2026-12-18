@@ -8,6 +8,6 @@ export default tool({
     const listed = await call("GET", "/notes");
     const { notes } = listed;
     if (!notes.length) return text("You're on no docs yet. ab_note_write with a title makes one, and the person puts you on one of theirs by naming it to you or mentioning you in a comment there.");
-    return text(served(listed, notes.map((n) => `- ${n.id}: ${n.emoji} ${n.title}${n.parent ? ` (in ${n.parent})` : ""}, v${n.version}, changed ${n.updated}${n.comments ? `, ${n.comments} open comment${n.comments === 1 ? "" : "s"}` : ""}${n.yours ? ", you made it" : ""}${n.owner ? `, ${n.owner}'s (${n.can_comment ? `shared with the person${n.role === "comment" ? " to comment on" : ""}: comment and suggest in it` : "read only"})` : ""} ${n.url}`).join("\n")));
+    return text(served(listed, notes.map((n) => `- ${n.id}: ${n.emoji} ${n.title}${n.parent ? ` (in ${n.parent})` : ""}, v${n.version}, changed ${n.updated}${n.comments ? `, ${n.comments} open comment${n.comments === 1 ? "" : "s"}` : ""}${n.yours ? ", you made it" : n.can_write ? ", you can write it" : ""}${n.owner ? `, ${n.owner}'s (${n.can_comment ? `shared with the person${n.role === "comment" ? " to comment on" : ""}: comment and suggest in it` : "read only"})` : ""} ${n.url}`).join("\n")));
   },
 });

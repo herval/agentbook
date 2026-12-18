@@ -3,7 +3,7 @@
 // in progress of those threads, each branch and pull request. You edit, tick, send and delete it here as on your
 // list, and link a thread to it or unlink one. Clicking a task's title anywhere opens it.
 import { useEffect, useState, type ReactNode } from "react";
-import { agentName, threadName, workspaces } from "../../lib/agents.ts";
+import { agentName, briefly, threadCalled, workspaces } from "../../lib/agents.ts";
 import { ago, agoText, pageStyle } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
@@ -25,6 +25,9 @@ import { atNames, connectorName, deleteTask, editTask, groupById, leaveTask, lin
 import { shipOfTask, type TaskShip } from "../../components/worktrees/ship.ts";
 import { sessionById, useWorld } from "../../components/worktrees/wips.ts";
 import { ThreadsElsewhere } from "../../components/people/AskedElsewhere.tsx";
+import { canEdit, isOwner, mayOn } from "../../lib/may.ts";
+import { roleOf } from "../../../plugin/shared/roles.ts";
+import { levelOf } from "../../../plugin/shared/visibility.ts";
 import { Sharing } from "../../components/people/Sharing.tsx";
 
 function Facts({ items, acts = null }: { items: [IconName | "", ReactNode, string?][]; acts?: ReactNode }) {
@@ -84,8 +87,8 @@ function TaskHead({ t }: { t: TaskRow }) {
   const gr = t.group && groupById(t.group);
   // One you're not on (a public one, by its link) is only to read.
   const ro = t.on === false;
-  // Its title and body are its owner's to change, and ticking it off.
-  const fixed = ro || !taskMine(t);
+  // Its title and body are an Editor's to change, and ticking it off.
+  const fixed = ro || !canEdit(t);
   const note = t.note?.trim();
   const edit = (at: string | null) => (e: React.MouseEvent) => !(e.target as HTMLElement).closest("a, button") && editTask(taskById(t.id), at);
   const body = editing ? null : note ? (
@@ -107,27 +110,22 @@ function TaskHead({ t }: { t: TaskRow }) {
   const from = t.from && sessionById(t.from);
   const by = t.done && t.done_by === "agent" ? sessionById(t.done_post) : null;
   const toggleShare = () => setUi({ taskShare: sharing ? null : t.id });
-  // Yours: Share (not a thread's own to-do) and Delete. Shared with you: Leave. A public one you're not on: nothing.
+  // On it: Share, which lists who is (not a thread's own to-do), and for an Owner, Delete. A public one you're not on: nothing.
   const acts =
-    editing || t.on === false ? null : taskMine(t) ? (
+    editing || t.on === false ? null : (
       <span className="tk-acts">
         {t.scope ? null : (
-          <button className={`wf-btn wf-btn--plain${sharing ? " is-on" : ""}`} type="button" aria-expanded={sharing} title="Put people on it" onClick={toggleShare}>
+          <button className={`wf-btn wf-btn--plain${sharing ? " is-on" : ""}`} type="button" aria-expanded={sharing} onClick={toggleShare}>
             <Icon name="group" />
-            Share
+            {isOwner(t) ? "Share" : "People"}
           </button>
         )}
-        <button className="wf-btn" type="button" title="Delete it, with Undo for a few seconds" onClick={() => void deleteTask(t)}>
-          <Icon name="x" />
-          Delete
-        </button>
-      </span>
-    ) : (
-      <span className="tk-acts">
-        <button className="wf-btn" type="button" title="Take yourself off it: it leaves your Tasks, and its threads stop showing to you" onClick={() => void leaveTask(t, t.id)}>
-          <Icon name="out" />
-          Leave
-        </button>
+        {isOwner(t) ? (
+          <button className="wf-btn" type="button" onClick={() => void deleteTask(t)}>
+            <Icon name="x" />
+            Delete
+          </button>
+        ) : null}
       </span>
     );
   // Who's on it, when that's more than you alone. Who sees it is its corner's to say (TaskCorner).
@@ -217,29 +215,33 @@ function TaskHead({ t }: { t: TaskRow }) {
         acts={acts}
       />
       <TaskSourceNote t={t} />
-      {sharing && taskMine(t) ? <TaskSharePanel t={t} /> : null}
+      {sharing && t.on !== false && !t.scope ? <TaskSharePanel t={t} /> : null}
     </article>
   );
 }
 
-// Sharing it, its owner's, under its head: who's on it, and inviting people (Sharing), who see its threads' work too,
-// always: there's no switch for it. Who sees it besides them is its corner's to say.
-const TaskSharePanel = ({ t }: { t: TaskRow }) => (
-  <div className="tk-share">
-    <Sharing
-      kind="task"
-      id={t.id}
-      name="the task"
-      title="People"
-      mine
-      owner={{ user: t.owner_name || me() }}
-      people={(t.people || []).map((p) => ({ user: p.user, at: p.at }))}
-      willSee={() => ({ threads: threadsOnTask(t).filter((s) => s.mine !== false && !s.public).map((s) => threadName(s)) })}
-      offTip="it leaves their Tasks, and its threads stop showing to them"
-      small
-    />
-  </div>
-);
+// Under its head: who's on it, each with their role (Sharing). They all see its threads' work.
+function TaskSharePanel({ t }: { t: TaskRow }) {
+  const full = useLoad<{ task: TaskRow }>(`/api/tasks/${encodeURIComponent(t.id)}`, t.posts.length);
+  return (
+    <div className="tk-share">
+      <Sharing
+        kind="task"
+        id={t.id}
+        may={mayOn(t)}
+        owner={t.owner_name || me()}
+        people={(t.people || []).map((p) => ({ user: p.user, role: roleOf(p) }))}
+        agents={full.data?.task.agents}
+        most={taskMine(t) ? "own" : full.data?.task.agents_most || null}
+        opens={() => ({ name: briefly(t.text), open: levelOf(t.visibility) === "public", threads: threadsOnTask(t).filter((s) => s.mine !== false && !s.public).map(threadCalled) })}
+        leaving={({ agent }) => (agent ? threadsOnTask(t).filter((s) => s.agent === agent).map(threadCalled) : [])}
+        leave={() => void leaveTask(t, t.id)}
+        onChange={full.reload}
+        small
+      />
+    </div>
+  );
+}
 
 // Its threads, a row each as in the feed, with its status chip and an × that unlinks it; the ones it just went out
 // as, starting; and Link a thread, which finds any thread of yours. The composer above them starts another on it.
@@ -282,8 +284,8 @@ function TaskThreadsCard({ t, threads }: { t: TaskRow; threads: Thread[] }) {
             <li className="tk-thread" key={s.id}>
               <ThreadRow thread={s} />
               {/* Only a thread's owner, or the task's, unlinks it; you link your own threads. */}
-              {taskMine(t) || s.mine !== false ? (
-                <button className="icon-btn" type="button" title="Unlink artifact" aria-label="Unlink artifact" onClick={() => void linkThread(t.id, s.id, false)}>
+              {isOwner(t) || (canEdit(t) && s.mine !== false) ? (
+                <button className="icon-btn" type="button" title="Unlink thread" aria-label="Unlink thread" onClick={() => void linkThread(t.id, s.id, false)}>
                   <Icon name="x" />
                 </button>
               ) : null}
@@ -302,13 +304,13 @@ function TaskThreadsCard({ t, threads }: { t: TaskRow; threads: Thread[] }) {
 
 // Its pages, any number, as its threads: a row each as in the feed, with an × that unlinks it, and Link a page,
 // which finds any page you see. A page lists the tasks linked to it (its checklist, and its head), and an agent
-// that writes a page's checklist links the tasks on it. None, and done: no card. Its pages are its owner's to
-// change: someone it's shared with sees the ones they see, and no × or Link.
+// that writes a page's checklist links the tasks on it. None, and done: no card. Its Editors change them: a Viewer has
+// no × or Link.
 function TaskPagesCard({ t }: { t: TaskRow }) {
   const all = useApp((s) => s.data?.pages);
   const on = new Set(taskPageIds(t));
   const pages = taskPagesOf(t);
-  const own = taskMine(t);
+  const own = canEdit(t);
   if (!pages.length && (t.done || !own)) return null;
   const by = new Map((t.pages || []).map((e) => [e.page, e]));
   const more = (all || []).filter((p) => !p.archived && !on.has(p.id)).sort((a, b) => Number(!!b.mine) - Number(!!a.mine) || (b.updated || "").localeCompare(a.updated || ""));
@@ -511,7 +513,6 @@ function TaskSeenPage({ id }: { id: string }) {
           ) : (
             <p className="muted">None you can see: only the public ones on it show to you.</p>
           )}
-          <p className="muted tk-seen-note">You're not on this task. @{t.owner_name || "its owner"} puts people on it.</p>
         </section>
         {x.parts.length ? <TaskShipCard t={t} x={x} /> : null}
         {hist.length ? (
@@ -547,7 +548,7 @@ export function TaskPage() {
       <div className="feed">
         <TaskHead t={t} />
         {/* The feed's composer, for a thread on it, above its threads as on the feed (not once it's done). */}
-        {t.done ? null : <Composer task={t.id} />}
+        {t.done || !canEdit(t) ? null : <Composer task={t.id} />}
         <TaskThreadsCard t={t} threads={threads} />
         {taskMine(t) ? <ThreadsElsewhere kind="task" id={t.id} card /> : null}
         <TaskPagesCard t={t} />

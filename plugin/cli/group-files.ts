@@ -91,10 +91,14 @@ export function createGroupFiles({ home, upload, fetchBlob, credit = async () =>
     seen.set(abs, { mtimeMs: st.mtimeMs, size: st.size, sha: sha256(buf) });
   }
 
+  // What the server refused of a folder, by path: the content's sha256, or "gone" for a file deleted here.
+  const refused = new Map<string, string>();
   // The server's files for a group, as they stand: [{ path, v, sha, deleted }]. What's newer than this machine had
   // is written (or deleted), unless it was changed here since: then this machine's goes up as the newer version.
   function sync(gid, files = [], { archived = false } = {}) {
     groups.set(gid, { archived: !!archived });
+    // Its people's roles may have changed: what was refused is tried once more.
+    for (const abs of refused.keys()) if (abs.startsWith(dirOf(gid) + path.sep)) refused.delete(abs);
     return serial(gid, async () => {
       const dir = dirOf(gid);
       fs.mkdirSync(dir, { recursive: true });
@@ -188,11 +192,16 @@ export function createGroupFiles({ home, upload, fetchBlob, credit = async () =>
         }
         if (sha256(buf) !== now) continue; // changing as it's read: the next look gets it
         const post = await credit(gid, abs).catch(() => null);
+        // The server said no to this very content (a Viewer's change, or a file only the group's creator puts there): it
+        // stays here, and isn't sent again.
+        if (refused.get(abs) === now) continue;
         const r = await upload(gid, p, { buf, sha: now }, post);
         if (r?.error) {
           log(`group ${gid}: couldn't send ${p} up: ${r.error}`);
+          if (r.status === 403) refused.set(abs, now);
           continue;
         }
+        refused.delete(abs);
         k[p] = { v: r.v, sha: now };
         changed = true;
       }
@@ -201,8 +210,13 @@ export function createGroupFiles({ home, upload, fetchBlob, credit = async () =>
         if (!had.sha || here.has(p)) continue;
         const abs = path.join(dir, p);
         seen.delete(abs);
+        if (refused.get(abs) === "gone") continue;
         const r = await upload(gid, p, null, await credit(gid, abs).catch(() => null));
-        if (r?.error) continue;
+        if (r?.error) {
+          if (r.status === 403) refused.set(abs, "gone");
+          continue;
+        }
+        refused.delete(abs);
         k[p] = { v: r.v, sha: null };
         changed = true;
       }

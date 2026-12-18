@@ -1,6 +1,7 @@
-// What a person may do with an artifact: view it, comment on it, edit it, or manage it (its owner's alone), or nothing.
-// Every check of it asks here, whichever way it's asked: a click on the page, an agent of theirs, a request from someone
-// else's agentbook, a figure saving what was set in it, an app's rows.
+// What a person may do with a page, a doc, a group or a task: view it, comment on it, edit it, own it with whoever made it,
+// or manage it (whoever made it alone), or nothing. A thread's is ./follows.ts's threadMay. Every check of it asks here,
+// whichever way it's asked: a click on the page, an agent of theirs, a request from someone else's agentbook, a figure
+// saving what was set in it, an app's rows.
 //
 // An agent does the lesser of two things: what its person may (asked as them: core/acting.ts), and what it was given
 // itself. It has that from its own entry on the thing or, for a doc, on one it's inside of; it views what's in a group it's
@@ -14,14 +15,15 @@
 import { seenAt } from "../policy.ts";
 import { agentsOn } from "../../plugin/shared/agents-on.ts";
 import type { AgentOn } from "../../plugin/shared/agents-on.ts";
+import { groupRole } from "../../plugin/shared/groups.ts";
 import { pageRole } from "../../plugin/shared/pages.ts";
-import { atLeast, roleOf, stronger } from "../../plugin/shared/roles.ts";
+import { aRole, atLeast, roleFrom, roleOf, roleOn, ROLE_WORDS, stronger } from "../../plugin/shared/roles.ts";
 import type { May, Role } from "../../plugin/shared/roles.ts";
-import type { Note, Page } from "../../plugin/shared/types.ts";
+import type { Group, Note, Page, Task } from "../../plugin/shared/types.ts";
 import { storedLevel } from "../../plugin/shared/visibility.ts";
 import type { Acting, User } from "../accounts.ts";
-import { uidInGroup } from "../api/groups.ts";
-import { agentInGroup, agentOn, groupWith, heldAgent, personOf } from "./acting.ts";
+import { groupOwner, uidInGroup } from "../api/groups.ts";
+import { agentInGroup, agentOn, agentWorksOn, groupWith, heldAgent, offTask, personOf } from "./acting.ts";
 import { accounts, firstAdmin, state } from "./state.ts";
 import { contactOf } from "./follows.ts";
 
@@ -54,7 +56,7 @@ export function agentPageRole(agent: string | null, p: Page | null | undefined):
 }
 // The people who change it, by account id: its owner, and whoever is on it to edit. They see each other's threads on it;
 // the others on it don't.
-export const pageKeepers = (p: Page): string[] => [pageOwner(p), ...(p.contributors || []).filter((c) => roleOf(c) === "edit").map((c) => accounts.byUsername(c.user)).filter((u) => u && !u.deleted).map((u) => u!.id)].filter((id): id is string => !!id);
+export const pageKeepers = (p: Page): string[] => [pageOwner(p), ...(p.contributors || []).filter((c) => atLeast(roleOf(c), "edit")).map((c) => accounts.byUsername(c.user)).filter((u) => u && !u.deleted).map((u) => u!.id)].filter((id): id is string => !!id);
 
 /* ---------- docs ---------- */
 
@@ -110,17 +112,59 @@ export function noteAgents(n: Note): (AgentOn & { from?: string })[] {
   return [...out.values()];
 }
 // The people who change it, as a page's.
-export const noteKeepers = (n: Note): string[] => [n.owner, ...[...noteRoles(n)].filter(([id, x]) => x.role === "edit" && !accounts.byId(id)?.deleted).map(([id]) => id)].filter((id): id is string => !!id);
+export const noteKeepers = (n: Note): string[] => [n.owner, ...[...noteRoles(n)].filter(([id, x]) => atLeast(x.role, "edit") && !accounts.byId(id)?.deleted).map(([id]) => id)].filter((id): id is string => !!id);
+
+/* ---------- groups ---------- */
+
+// Someone in one sees all of it; to its brief, files, Broadcast and their own threads in it, they edit. One that's public
+// and they aren't in has a view of its own (policy.ts's groupFor).
+export function groupMay(u: Who, g: Group | null | undefined): May | null {
+  if (!u || !g) return null;
+  const may = groupOwner(g) === u.id ? "manage" : groupRole(g, u.username);
+  return capped(u, may, (agent) => agentOn(g, agent));
+}
+
+/* ---------- tasks ---------- */
+
+export const taskRole = (uid: string | null | undefined, t: Pick<Task, "people"> | null | undefined): Role | null => {
+  const x = uid ? (t?.people || []).find((p) => p.user === uid) : null;
+  return x ? roleOf(x) : null;
+};
+// Someone on it, what their role says; a contact while it's public, and whoever is in its group, view it. A to-do its
+// thread keeps is its owner's alone.
+export function taskMay(u: Who, t: Task | null | undefined): May | null {
+  if (!u || !t) return null;
+  const seen = () => !t.scope && (seenAt(t.visibility, contactOf(u.id, t.owner)) || (!!t.group && uidInGroup(state.groups[t.group], u.id)));
+  const may = t.owner === u.id ? "manage" : (taskRole(u.id, t) ?? (seen() ? "view" : null));
+  return capped(u, may, (agent) => agentTaskRole(agent, t));
+}
+// What an agent was given on one: itself; else it changes the ones it works on (given to it, made by it, with a thread of
+// its own on them), unless it was taken off; and does in a group's tasks, and a page's, what it does in the group or on
+// the page.
+export function agentTaskRole(agent: string | null, t: Task | null | undefined): Role | null {
+  if (!t) return null;
+  const own = agentOn(t, agent) ?? (agentWorksOn(t, agent) && !offTask(t, agent) ? "edit" : null);
+  if (own) return own;
+  let out: Role | null = storedLevel(t.visibility) === "public" ? "view" : null;
+  if (offTask(t, agent)) return out;
+  for (const x of [t.group ? state.groups[t.group] : null, ...(t.pages || []).map((e) => state.pages[e.page])]) {
+    const role = agentOn(x, agent);
+    if (role) out = most(out, roleOn("task", role));
+  }
+  return out;
+}
 
 /* ---------- saying no ---------- */
 
-// A role someone sends that isn't one.
-export const NO_ROLE = "What may they do with it: view, comment or edit?";
+// A role someone sends that isn't one there.
+export const noRole = (roles: Role[]): string => `Which role: ${roles.map((r) => ROLE_WORDS[r]).join(", ").replace(/, ([^,]*)$/, " or $1")}?`;
 
-// Why someone who sees one may not do what they asked, to them: `on`, their role when they're on it.
-export function mayNot(on: Role | null, need: "comment" | "edit"): string {
-  if (need === "comment") return on ? "You can view it, not comment on it." : "Only the people on it can comment on it.";
-  return on === "comment" ? "You can comment on it, not change it." : on === "view" ? "You can view it, not change it." : "Only the people on it can change it.";
+// Why someone who sees a thing may not do what they asked, to them: `on`, their role when they're on it.
+export function mayNot(on: Role | null, need: May): string {
+  if (need === "manage") return "Only the creator can do that.";
+  if (need === "own") return on ? `You're ${aRole(on)} here. An Owner can do that.` : "Only an Owner can do that.";
+  const verb = need === "comment" ? "comment" : "make changes";
+  return on ? `You're ${aRole(on)} here, so you can't ${verb}.` : `Only people added here can ${verb}.`;
 }
 
 // What an agent hears of a thing that isn't there for it: the same whether it's there for someone else or not, so it
@@ -140,5 +184,5 @@ export function agentMayNot(o: User, name: string, may: (u: User) => May | null,
   if (heldAgent(o) === undefined || !atLeast(may(personOf(o)), need)) return null;
   const who = o.display_name || o.username;
   const yours = may(o);
-  return { error: `You can ${yours === "comment" ? "comment on" : "view"} "${name}", not ${need === "edit" ? "change" : "comment on"} it: ${who} lets you under Agents, where its people are, or by @-mentioning you in a comment there.${yours === "comment" ? " ab_note_comment says what you'd change." : ""}`, status: 403 };
+  return { error: `You're ${aRole(yours ? roleFrom(yours) : "view")} on "${name}", so you can't ${need === "edit" ? "change" : "comment on"} it: ${who} can make you ${aRole(need === "edit" ? "edit" : "comment")} under Share there.${yours === "comment" ? " Until then, say what you'd change with ab_note_comment, or ab_note_suggest on a doc." : ""}`, status: 403 };
 }

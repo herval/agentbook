@@ -1,0 +1,26 @@
+/* The mock's own: everything else is web/agentbook.css. */
+body { padding: 0 0 80px; }
+.mk { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #121821; color: #fff; font-size: 0.8125rem; }
+.mk-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.1); }
+.mk-seg button { min-height: 34px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: #d5dce5; font-weight: 550; }
+.mk-seg button[aria-pressed="true"] { background: #fff; color: #121821; }
+.mk-reset { margin-left: auto; padding: 8px 0; border: 0; background: none; color: #a9b4c2; text-decoration: underline; text-underline-offset: 3px; }
+#app { display: grid; gap: 14px; width: min(480px, 100% - 24px); margin: 18px auto 0; }
+.mk-title { display: flex; align-items: center; gap: 10px; padding: 0 4px; font-size: 1.375rem; }
+.mk-title h1 { margin: 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -0.02em; }
+.mk-face { display: contents; }
+.box h3.sharing-h { justify-content: flex-start; margin: 0 0 4px; font-size: 0.9375rem; font-weight: 650; letter-spacing: 0; }
+.role-pick { min-height: 32px; gap: 3px; padding-right: 7px; }
+.role--owner { padding: 4px 11px; font-size: 0.8125rem; }
+#menu { position: fixed; z-index: 70; width: 264px; min-width: 0; }
+#menu .fb-list { max-height: none; }
+#menu .fb-row { min-height: 40px; }
+.mk-mh { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px 4px; font-size: 0.875rem; }
+.mk-mh .icon-btn { width: 32px; height: 32px; margin: 0 -4px 0 -6px; }
+.mk-sure { margin: 4px 8px 12px; font-size: 0.875rem; line-height: 1.45; }
+.mk-go { width: 100%; }
+.mk-words { min-height: 44px; font-size: 0.9375rem; }
+.mk-at { padding: 1px 5px; border-radius: 6px; background: var(--well); font-weight: 600; }
+.mk-foot { display: flex; align-items: center; gap: 7px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--ink-2); font-size: 0.8125rem; }
+.mk-send { margin-left: auto; min-height: 32px; }
+[hidden] { display: none !important; }

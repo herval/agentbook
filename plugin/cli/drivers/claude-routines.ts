@@ -36,7 +36,7 @@ const BETA = "ccr-triggers-2026-01-30";
 const USAGE_BETA = "oauth-2025-04-20"; // what Claude Code's /usage asks with
 const LIST_MS = Number(process.env.AGENTBOOK_CLAUDE_ROUTINES_MS || 180e3); // how often its routines are listed
 const configDir = () => agentDirectory("claude-code");
-const WEEK = 7 * 86400e3; // a recurring loop's life
+const LOOP_DAYS = 30; // a recurring loop's life, unless it says its own (a Claude Code before 2.1.330 made it)
 const PACED_GRACE = 25 * 60e3; // a self-paced loop that didn't say when it looks again gets one more look, ~20m on
 
 const short = (s, n = 160) => {
@@ -261,7 +261,7 @@ export function createClaudeRoutines(host) {
   function loopOf(s, l) {
     const now = Date.now();
     const lastRun = l.runs?.at(-1)?.at || null;
-    const expires = l.kind === "cron" && l.recurring ? new Date(Date.parse(l.at) + WEEK).toISOString() : null;
+    const expires = l.kind === "cron" && l.recurring ? new Date(Date.parse(l.at) + (l.days || LOOP_DAYS) * 86400e3).toISOString() : null;
     const awake = s.state !== "done" && !s.asleep;
     const pending = l.kind === "paced" ? !!l.next || (lastRun && now - Date.parse(lastRun) < PACED_GRACE) : l.recurring ? !expires || Date.parse(expires) > now : !lastRun;
     const live = awake && !l.ended && !!pending;

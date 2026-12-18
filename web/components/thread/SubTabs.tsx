@@ -2,9 +2,9 @@
 // feed card, a page's threads column): the thread's own, then one for each of its subthreads (tabsOf in lib/subs.ts).
 // One is open at a time, and what's under them is that one's (on its page and its feed card, what the thread is about and
 // its buttons too, not only its conversation and box): a subthread's is SubPane.tsx's.
-// One that's archived has no tab: a line among the messages, where that happened (SubLines), which opens it in one, a
-// greyed one. A thread with no subthreads going has no tabs. Its agent's background tasks never have one: BgTasks.tsx
-// has them.
+// One that's archived keeps its tab, greyed and after the others, and is a line among the messages too, where that
+// happened (SubLines), which opens the tab. A thread with no subthreads has no tabs. Its agent's background tasks never
+// have one: BgTasks.tsx has them.
 import { useLayoutEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { archivedNow, threadName } from "../../lib/agents.ts";

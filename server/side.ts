@@ -31,6 +31,7 @@ export interface SideThread extends FeedThread {
   routine?: Thread["routine"];
   started_from?: string | null;
   side_at?: Iso;
+  archived_at?: Iso | null;
 }
 // What the chrome reads of a person's view (main.ts's viewForReq), besides what the feed does. Each record goes out
 // with its other fields as the view has them.
@@ -60,6 +61,7 @@ export interface SideView extends FeedView {
   mesh_trouble?: string | null;
   machines_gone?: string[];
   prefs?: PageData["prefs"];
+  online?: PageData["online"];
   presets?: PageData["presets"];
 }
 // The chrome (sideOf): its records by `type:id`, each kind's keys in order, and what isn't a record.
@@ -243,6 +245,13 @@ export function sideOf(v: SideView): Side {
       for (const m of t.last_messages || []) nameRefs(m.text);
     }
   }
+  // The subthreads you archived since the oldest message their parent's card shows: the card keeps a greyed tab for each
+  // (web/lib/subs.ts's onCard).
+  const open = new Map(v.sessions.filter((s) => !s.archived).map((s) => [s.id, s]));
+  for (const s of v.sessions) {
+    const parent = s.archived ? open.get(s.started_from || (typeof s.guest_of === "string" ? s.guest_of : "")) : null;
+    if (parent && (s.archived_at || "") >= (parent.last_messages?.[0]?.at || "")) name(s.id);
+  }
   // Rows: every thread not archived, and the archived ones something here names.
   for (const s of [...v.sessions].sort(feedOrder)) if (!s.archived || named.has(s.id)) put("thread", s.id, rowOf(s, ws));
   // And the threads people started themselves (talks): every active one (so @ can reference them) and any archived one named here.
@@ -265,7 +274,7 @@ export function sideOf(v: SideView): Side {
   // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:
   // the routines' failures they took off Needs you. `mesh_trouble`: only for the page's own person (views.ts), and
   // null rather than left out once it clears, since the page merges `data` into what it had.
-  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
+  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], online: v.online || [], ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
 }
 
 // A page as the chrome has it: its widgets without what they show, which its own screen asks for with the page

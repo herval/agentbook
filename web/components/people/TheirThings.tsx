@@ -28,9 +28,11 @@ import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
 import { TheirAgentAvatar } from "./TheirCard.tsx";
 import { threadName } from "../../lib/agents.ts";
-import { ROLE_VERB, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
-import { AgentsOn } from "./AgentsOn.tsx";
-import { FROM_HERE } from "./AskedElsewhere.tsx";
+import { ROLE_WORDS, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
+import type { Role } from "../../../plugin/shared/roles.ts";
+import type { AgentOnRow } from "../../../plugin/shared/api.ts";
+import { Sharing } from "./Sharing.tsx";
+import type { ShareKind } from "./Sharing.tsx";
 
 const enc = encodeURIComponent;
 // A picture in their text, as a link to it (`![a](u)` and `![a][r]` both).
@@ -87,7 +89,7 @@ function SendBox({ to, body, label, placeholder, sent }: { to: string; body: (te
     const r = await post(to, body(text.trim()));
     if (!r.ok) return;
     setText("");
-    toast("Sent. It shows here once their agentbook has it.");
+    toast("Sent to their agentbook.");
     sent();
   };
   return (
@@ -241,18 +243,7 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
       <h2>{b.title || "A thread"}</h2>
       {b.headline ? <p className="muted">{b.headline}</p> : null}
       <Names t={t} />
-      {(b.prs || []).length > 0 && (
-        <ul className="their-prs">
-          {b.prs.map((p: Record<string, string>) => (
-            <li key={p.url}>
-              <a href={p.url} target="_blank" rel="noopener">
-                {p.title || p.url}
-              </a>
-              {p.state ? <span className="chip">{p.state}</span> : null}
-            </li>
-          ))}
-        </ul>
-      )}
+      <TheirPrs prs={b.prs} />
       {(b.updates || []).length > 0 && (
         <ul className="their-results">
           {b.updates.map((u: { text: string; at: string }, i: number) => (
@@ -275,14 +266,92 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
         ))}
       </ol>
       <WorkOf work={work} />
-      <p className="their-foot">Read only: it's {t.passed_on ? `${t.yours ? "yours" : `@${t.author || "someone"}'s`}, passed on by ${who.display_name.split(" ")[0]}` : `${who.display_name.split(" ")[0]}'s, on their agentbook`}.</p>
+      {t.passed_on ? <p className="their-foot">{t.yours ? "Yours" : `@${t.author || "someone"}'s`}, passed on by {who.display_name.split(" ")[0]}.</p> : null}
       <CommentsOf comments={comments} heard={b.heard} owner={who.display_name.split(" ")[0]} agent={b.talk ? null : agent} />
-      {!t.space && !t.passed_on && reload ? (
-        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Write" placeholder={`Write to ${who.display_name.split(" ")[0]} about this: everyone who sees this thread reads it, and its agent only if ${who.display_name.split(" ")[0]} sends it on`} sent={reload} />
+      {!t.space && !t.passed_on && reload && b.role !== "view" ? (
+        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Send" placeholder={!b.talk && atLeast(b.role, "edit") ? `Message ${agent || "the agent"}` : "Comment"} sent={reload} />
       ) : null}
+      {b.role && reload ? <TheirSharing kind="thread" t={t} who={who} /> : null}
     </section>
   );
 }
+
+// Who's on one of theirs you're on, each with their role (Sharing.tsx), as their agentbook last said, and what your role
+// lets you do to it. All of it goes to their agentbook, which does it and sends back how it stands.
+const SEES = { public: "Make private", private: "Make public" };
+function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: ShareKind; t: TheirThing; who: Person; agents?: AgentOnRow[]; most?: Role | null; leave?: () => void; onChange?: () => unknown }) {
+  const b = t.body;
+  const me = useApp((s) => s.me?.username);
+  const role = roleOf(b);
+  const owns = atLeast(role, "own");
+  const people: Shown[] = b.members || b.people || [];
+  const made = people.find((x) => x.made);
+  const [name, setName] = useState<string | null>(null);
+  const was: string = (kind === "task" ? b.title : b.name) || "";
+  const act = async (body: Record<string, unknown>) => {
+    const r = await post(`/api/people/${enc(who.username)}/acts/${kind}/${enc(t.id)}`, body);
+    if (r.ok) toast(`Sent to @${who.username}'s agentbook.`);
+    return r.ok;
+  };
+  const seen = b.visibility === "public" ? "public" : "private";
+  const btn = (word: string, body: Record<string, unknown>) => (
+    <button className="btn btn--sm btn--line" type="button" onClick={() => void act(body)}>
+      {word}
+    </button>
+  );
+  const renames = kind === "group" ? owns : kind === "task" && atLeast(role, "edit");
+  return (
+    <div className="their-share">
+      <Sharing
+        kind={kind}
+        id={t.id}
+        home={who.username}
+        may={role}
+        owner={made ? (made.you ? me : made.username || made.handle) : who.username}
+        people={people.filter((x) => !x.made).map((x) => ({ user: (x.you ? me : x.username || x.handle) || "someone", role: roleOf(x), acct: x.acct || undefined, you: x.you, stranger: !x.you && !x.username }))}
+        agents={agents}
+        most={most}
+        agentsAt={agents ? `/api/people/${enc(who.username)}/spaces/${kind}/${enc(t.id)}` : undefined}
+        leave={leave}
+        onChange={onChange}
+      />
+      {name !== null ? (
+        <form
+          className="their-send"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const to = name.trim();
+            if (to) void act({ do: "name", [kind === "task" ? "text" : "name"]: to }).then((ok) => ok && setName(null));
+          }}
+        >
+          <input value={name} autoFocus maxLength={kind === "task" ? 500 : 80} aria-label="Name" onChange={(e) => setName(e.target.value)} />
+          <button className="btn btn--sm" type="submit" disabled={!name.trim() || name.trim() === was}>
+            Save
+          </button>
+        </form>
+      ) : owns || renames ? (
+        <div className="their-acts">
+          {kind === "task" ? btn(b.done ? "Reopen" : "Done", { do: "done", done: !b.done }) : null}
+          {renames ? (
+            <button className="btn btn--sm btn--line" type="button" onClick={() => setName(was)}>
+              Rename
+            </button>
+          ) : null}
+          {owns ? btn(SEES[seen], { do: "visibility", visibility: seen === "public" ? "private" : "public" }) : null}
+          {owns ? btn(kind === "task" ? "Delete" : "Archive", { do: "archive", ...(kind === "task" ? {} : { archived: true }) }) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+// Yours to leave: you come off it there, and what you put in goes with you.
+const leaveTheirs = (who: Person, kind: TheirSpace["kind"], id: string, name: string, then: () => unknown) => () =>
+  void post(`/api/people/${enc(who.username)}/spaces/${kind}/${enc(id)}/leave`, {}).then((r) => {
+    if (!r.ok) return;
+    toast(`You left ${name}.`);
+    then();
+  });
+const toPerson = (who: Person) => () => void (location.hash = personHref(who.username));
 
 // Where one of a group's threads goes: yours, theirs, or someone else's they pass on.
 type GroupThread = Shown & { id: string; title?: string };
@@ -290,13 +359,15 @@ function threadHref(who: Person, gid: string, x: GroupThread) {
   if (x.you) return `#/threads/${enc(x.id)}`;
   return theirThingHref(who.username, x.username === who.username ? x.id : `group:${gid}/${x.id}`);
 }
-// A group of theirs you're in: its brief, who's in it, its threads and notes; your note, your threads in it, Leave.
+// A group of theirs you're in: its brief, its threads and notes, and who's in it; as an Editor, your notes and your
+// threads in it.
 function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; who: Person; reload: () => unknown }) {
   const b = t.body;
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
   const rows = useApp((st) => st.rows);
   const space = spaces.data?.spaces.find((x) => x.space === `group:${t.id}` && x.state === "in");
   const member = !!space;
+  const adds = member && atLeast(space.role || roleOf(b), "edit");
   const base = `/api/people/${enc(who.username)}/spaces/group/${enc(t.id)}`;
   const mineIn = new Set(space?.threads || []);
   const yours = Object.values(rows || {}).filter((r) => r.mine !== false && !r.talk && !mineIn.has(r.id));
@@ -311,14 +382,14 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
   return (
     <section className="card box their-group">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · {member ? "their group, which you're in" : "their public group"} <CopyTheirLink t={t} />
+        <a href={personHref(who.username)}>@{who.username}</a> · {member ? "their group" : "their public group"} {member ? <span className="role">{ROLE_WORDS[space.role || roleOf(b)]}</span> : null} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}
         {b.name || "A group"}
       </h2>
       {b.brief ? <Text text={b.brief} /> : <p className="muted">No brief.</p>}
-      {(b.members || []).length > 0 && <p className="their-names">In it: {(b.members || []).map(shownName).join(", ")}</p>}
+      {!member && (b.members || []).length > 0 && <p className="their-names">{(b.members || []).map(shownName).join(", ")}</p>}
       <h3>Threads</h3>
       <ul className="act-list">
         {(b.threads || []).map((x: GroupThread) => (
@@ -328,25 +399,25 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
               <small>{x.you ? "Yours" : `${shownName(x)}'s`}</small>
             </span>
             {member && x.you ? (
-              <button className="btn btn--sm btn--line" type="button" onClick={() => act(`${base}/threads`, { post: x.id, remove: true }, "Taken out of it.")}>
-                Take out
+              <button className="btn btn--sm btn--line" type="button" onClick={() => act(`${base}/threads`, { post: x.id, remove: true }, "Thread removed.")}>
+                Remove
               </button>
             ) : null}
           </li>
         ))}
       </ul>
-      {member && yours.length > 0 && (
+      {adds && yours.length > 0 && (
         <div className="their-send">
           <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Put a thread of yours in it…</option>
+            <option value="">Add a thread of yours</option>
             {yours.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.title || threadName(r)}
               </option>
             ))}
           </select>
-          <button className="btn btn--sm" type="button" disabled={!pick} onClick={() => act(`${base}/threads`, { post: pick }, "Put in. The others see its conversation, not its steps.")}>
-            Put in
+          <button className="btn btn--sm" type="button" disabled={!pick} onClick={() => act(`${base}/threads`, { post: pick }, "Thread added. Others see the conversation, not the steps.")}>
+            Add
           </button>
         </div>
       )}
@@ -365,12 +436,8 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
           ) : (
             <p className="muted">No notes yet.</p>
           )}
-          <SendBox to={`${base}/propose`} body={(text) => ({ what: "note", body: { text } })} label="Leave a note" placeholder="A note: everyone in it reads it, and their threads in it hear it as yours" sent={reload} />
-          <p className="their-foot">
-            <button className="btn btn--sm btn--line" type="button" onClick={() => act(`${base}/leave`, {}, "You left it.")}>
-              Leave the group
-            </button>
-          </p>
+          {adds ? <SendBox to={`${base}/propose`} body={(text) => ({ what: "note", body: { text } })} label="Send" placeholder="A note to everyone in the group, and their agents" sent={reload} /> : null}
+          <TheirSharing kind="group" t={t} who={who} leave={leaveTheirs(who, "group", t.id, b.name || "the group", toPerson(who))} />
         </>
       )}
     </section>
@@ -378,14 +445,15 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
 }
 const threadRowTitle = (rows: Record<string, { title?: string; label?: string }> | undefined, id: string) => rows?.[id]?.title || rows?.[id]?.label || null;
 
-// A note of theirs you're on: its text, its comments, and a box for yours when you may comment on it.
+// A note of theirs you're on: its text, its comments, a box for yours when you may comment on it, and who's on it. Its
+// words are changed on their agentbook only, so an Editor here comments and suggests.
 function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who: Person; reload: () => unknown }) {
   const b = t.body;
   const role = roleOf(b);
   return (
     <section className="card box their-note">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · their doc · {FROM_HERE.note[role]}
+        <a href={personHref(who.username)}>@{who.username}</a> · their doc <span className="role">{ROLE_WORDS[role]}</span>
       </p>
       <h2>{b.title || "A doc"}</h2>
       <Text text={b.text} />
@@ -399,7 +467,8 @@ function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who
           ))}
         </ul>
       )}
-      {atLeast(role, "comment") ? <SendBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} body={(text) => ({ what: "comment", body: { text } })} label="Comment" placeholder="A comment on the doc" sent={reload} /> : null}
+      {atLeast(role, "comment") ? <SendBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} body={(text) => ({ what: "comment", body: { text } })} label="Comment" placeholder={atLeast(role, "edit") ? "Comment. Only agents can edit from another agentbook." : "Comment"} sent={reload} /> : null}
+      <TheirSharing kind="note" t={t} who={who} leave={leaveTheirs(who, "note", t.id, `"${b.title || "the doc"}"`, toPerson(who))} />
     </section>
   );
 }
@@ -417,9 +486,7 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
     spaces.reload();
     reload();
   };
-  // A page or a doc: being on it is to do something there.
-  const onIt = (x: TheirSpace) => x.kind === "page" || x.kind === "note";
-  const has = (x: TheirSpace) => [...things.groups, ...things.notes, ...things.pages].some((r) => r.id === x.id);
+  const has = (x: TheirSpace) => [...things.groups, ...things.notes, ...things.pages, ...things.tasks].some((r) => r.id === x.id);
   return (
     <section className="card box">
       <h3>Shared with you</h3>
@@ -429,13 +496,13 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
             <span>
               <b>{x.name || `A ${KIND_WORD[x.kind]}`}</b>
               <small>
-                their {KIND_WORD[x.kind]}
-                {x.state === "asked" ? ` · they invited you${onIt(x) ? ` to ${ROLE_VERB[x.role || "edit"]} it` : ""} ${agoText(x.at)}` : onIt(x) ? ` · ${FROM_HERE[x.kind][x.role || "edit"]}` : " · you're in it"}
+                their {KIND_WORD[x.kind]} · {ROLE_WORDS[x.role || "edit"]}
+                {x.state === "asked" ? ` · invited ${agoText(x.at)}` : ""}
               </small>
             </span>
             {x.state === "asked" ? (
               <>
-                <button className="btn btn--sm" type="button" onClick={() => act(x, "", { yes: true }, "You're in. What's in it comes from their agentbook.")}>
+                <button className="btn btn--sm" type="button" onClick={() => act(x, "", { yes: true }, `You're on ${x.name || `their ${KIND_WORD[x.kind]}`}.`)}>
                   Accept invitation
                 </button>
                 <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "", { yes: false }, "Declined.")}>
@@ -444,12 +511,12 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
               </>
             ) : (
               <>
-                {x.kind !== "task" && has(x) ? (
+                {has(x) ? (
                   <a className="btn btn--sm btn--line" href={theirThingHref(who.username, x.id)}>
                     Open
                   </a>
                 ) : null}
-                <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "/leave", {}, "You left it.")}>
+                <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "/leave", {}, `You left ${x.name || `their ${KIND_WORD[x.kind]}`}.`)}>
                   Leave
                 </button>
               </>
@@ -463,15 +530,17 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
 
 // A page of theirs, its current version, the widgets drawn from their data, and their html widgets in frames; or an
 // artifact of theirs, in its frame.
-function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person }) {
+function PageOf({ t, who }: { t: TheirThing; who: Person }) {
   const b = t.body;
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
   const on = spaces.data?.spaces.find((x) => x.space === `page:${t.id}` && x.state === "in");
+  const word = b.role ? <span className="role">{ROLE_WORDS[roleOf(b)]}</span> : null;
+  const sharing = on ? <TheirSharing kind="page" t={t} who={who} agents={on.agents || []} most={on.role || "edit"} leave={leaveTheirs(who, "page", t.id, `"${b.title || "the page"}"`, toPerson(who))} onChange={spaces.reload} /> : null;
   if (b.kind === "artifact")
     return (
       <section className="their-page their-artifact">
         <p className="their-crumb">
-          <a href={personHref(who.username)}>@{who.username}</a> · their {typeOfFiles(b.files)}{b.version ? `, v${b.version}` : ""} <CopyTheirLink t={t} />
+          <a href={personHref(who.username)}>@{who.username}</a> · their {typeOfFiles(b.files)}{b.version ? `, v${b.version}` : ""} {word} <CopyTheirLink t={t} />
         </p>
         <h2>
           {b.emoji ? `${b.emoji} ` : ""}
@@ -480,13 +549,13 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
         {b.about ? <Text text={b.about} /> : null}
         <Names t={t} />
         <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} />
+        {sharing}
       </section>
     );
   return (
     <section className="their-page">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · dashboard{b.version ? `, v${b.version}` : ""}
-        {b.role ? ` · ${FROM_HERE.page[roleOf(b)]}` : ""} <CopyTheirLink t={t} />
+        <a href={personHref(who.username)}>@{who.username}</a> · dashboard{b.version ? `, v${b.version}` : ""} {word} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}
@@ -502,8 +571,40 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
           </section>
         ))}
       </div>
-      {on ? <AgentsOn kind="page" id={t.id} at={`/api/people/${enc(who.username)}/spaces/page/${enc(t.id)}`} name={b.title || "Dashboard"} mine={false} most={on.role || "edit"} agents={on.agents} onChange={spaces.reload} /> : null}
+      {sharing ? <div className="card box">{sharing}</div> : null}
     </section>
+  );
+}
+
+// A task of theirs: its title, its note, its pull requests, and, when you're on it, who else is and ticking it off.
+function TaskOf({ t, who }: { t: TheirThing; who: Person }) {
+  const b = t.body;
+  return (
+    <section className="card box their-task">
+      <p className="their-crumb">
+        <a href={personHref(who.username)}>@{who.username}</a> · their task {b.role ? <span className="role">{ROLE_WORDS[roleOf(b)]}</span> : null} <CopyTheirLink t={t} />
+      </p>
+      <h2>{b.title || "A task"}</h2>
+      {b.done ? <p className="muted">Done {agoText(b.done_at)}</p> : null}
+      {b.note ? <Text text={b.note} /> : null}
+      <TheirPrs prs={b.prs} />
+      {b.role ? <TheirSharing kind="task" t={t} who={who} leave={leaveTheirs(who, "task", t.id, `"${b.title || "the task"}"`, toPerson(who))} /> : null}
+    </section>
+  );
+}
+function TheirPrs({ prs }: { prs?: Record<string, string>[] }) {
+  if (!prs?.length) return null;
+  return (
+    <ul className="their-prs">
+      {prs.map((p) => (
+        <li key={p.url}>
+          <a href={p.url} target="_blank" rel="noopener">
+            {p.title || p.url}
+          </a>
+          {p.state ? <span className="chip">{p.state}</span> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -548,13 +649,13 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
       {t.type === "thread" ? (
         <ThreadOf t={t} things={things} who={who} comments={one.data.comments || []} work={one.data.work || []} reload={one.reload} />
       ) : t.type === "page" ? (
-        <PageOf t={t} things={things} who={who} />
+        <PageOf t={t} who={who} />
       ) : t.type === "group" ? (
         <GroupOf t={t} things={things} who={who} reload={one.reload} />
       ) : t.type === "note" ? (
         <NoteOf t={t} things={things} who={who} reload={one.reload} />
       ) : (
-        <p className="muted">A {t.type} of theirs.</p>
+        <TaskOf t={t} who={who} />
       )}
     </>
   );
@@ -604,7 +705,9 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
                 <li key={k.id} className="act-row">
                   <Icon name={k.body.done ? "check" : "steps"} />
                   <span>
-                    <b>{k.body.title}</b>
+                    <b>
+                      <a href={theirThingHref(who.username, k.id)}>{k.body.title}</a>
+                    </b>
                     <small>
                       {k.body.done ? `Done ${agoText(k.body.done_at)}` : plural((k.body.threads || []).length, "thread")}
                       {k.body.people?.length ? ` · with ${k.body.people.map(shownName).join(", ")}` : ""}

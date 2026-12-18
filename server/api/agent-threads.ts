@@ -12,6 +12,8 @@ import { noFullAccess } from "../core/guards.ts";
 import { titleOf } from "./cli.ts";
 import { agentInGroup, agentSees, heldAgent } from "../core/acting.ts";
 import { seesPost } from "../core/follows.ts";
+import { groupMay } from "../core/may.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
 import { groupPost, seesGroup, whoOf } from "./groups.ts";
 import { together } from "./guests.ts";
 import { keptOutFrom } from "./thread-search.ts";
@@ -27,7 +29,7 @@ export const groupList = (o: User) => {
   const all = agentGroups(o);
   const held = heldAgent(o) !== undefined;
   if (all.length) return ` ${held ? "You're in" : `${personOf(o)}'s groups:`} ${all.map((g) => `${quoted(g.name, 60)} (${g.id})`).join(", ")}.`;
-  return held ? ` You're in no groups. ${personOf(o)} puts you in one by @-mentioning you in its Broadcast, or under Agents on its Members tab.` : ` ${personOf(o)} has no groups: they make one on agentbook.`;
+  return held ? ` You're in no groups. ${personOf(o)} puts you in one by @-mentioning you in its Broadcast, or under Share there.` : ` ${personOf(o)} has no groups: they make one on agentbook.`;
 };
 // One of them, by its id or its name (case aside): the group, or why not.
 export function groupNamed(o: User, want: string): { g?: Group; error?: string; status?: number } {
@@ -70,6 +72,7 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   const found = want ? groupNamed(o, want) : { g: own };
   if (!found.g) return { error: found.error, status: found.status };
   const g = found.g;
+  if (!atLeast(groupMay(o, g), "edit")) return { error: `You're a Viewer in ${quoted(g.name)}, so you can't put threads in it: ${personOf(o)} can make you an Editor, under Share there.`, status: 403 };
   const t = namedThread(D, o, me, str(b.thread, 300).trim());
   if (!t.p) return { error: t.error, status: t.status };
   const p = t.p;
@@ -79,7 +82,7 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   if (was === g.id) return { text: `${name} is in ${quoted(g.name)} already.` };
   if (was && state.groups[was] && b.move !== true) return { error: `${name} is in the group ${quoted(state.groups[was].name)}. Say move: true to move it to ${quoted(g.name)}.`, status: 409 };
   // It puts nobody's agent in: only its person does.
-  if (heldAgent(o) !== undefined && !agentInGroup(g, relay.idOf(p.D, p.s.agent))) return { error: `${p.agent?.name || "Its agent"} isn't in ${quoted(g.name)}, so its threads can't be: ${personOf(o)} adds it, under Agents on the group's Members tab.`, status: 403 };
+  if (heldAgent(o) !== undefined && !agentInGroup(g, relay.idOf(p.D, p.s.agent))) return { error: `${p.agent?.name || "Its agent"} isn't in ${quoted(g.name)}, so its threads can't be: ${personOf(o)} adds it, under Share there.`, status: 403 };
   const shared = p.s.mode === "full" ? noFullAccess({ group: g.id }) : null;
   if (shared) return { error: `${shared} ${self ? "This thread runs" : `${threadNameOf(p)} runs`} in Full access: ${personOf(o)} takes it out of that first.`, status: 403 };
   await groupPost(g.id, p, null, { putBy: self ? null : whoOf(me.post) });

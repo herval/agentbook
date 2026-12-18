@@ -4,36 +4,29 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { post } from "../../lib/api.ts";
-import { plural } from "../../lib/format.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { GroupRow, GroupView } from "../../lib/types.ts";
+import type { GroupRow, GroupView, Thread } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
-import { groupIn, groupMine, groupPeople, groupThreads, loadGroup } from "./groups.ts";
-import { AgentsOn } from "../people/AgentsOn.tsx";
+import { groupMine, groupPeople, groupPublic, groupThreads, loadGroup } from "./groups.ts";
+import { canEdit, isOwner, mayOn } from "../../lib/may.ts";
+import { roleOf } from "../../../plugin/shared/roles.ts";
 import { Sharing } from "../people/Sharing.tsx";
-import { threadName } from "../../lib/agents.ts";
+import { threadCalled } from "../../lib/agents.ts";
 
-// Who's in it: its owner and the people its owner put in it, and the agents each of them put in it (AgentsOn). Its owner
-// invites people and takes them out (Sharing); anyone in it Leaves.
+// Who's in it: the people and the agents, each with their role (Sharing); anyone in it but whoever made it Leaves.
 export function GroupMembers({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const me = useApp((s) => s.me?.username);
   useApp((s) => s.rows);
-  const ts = groupThreads(g);
   const mine = groupMine(g);
-  // Someone's threads in it (the ones you see), by name.
-  const threadsLine = (u: string | null | undefined) => {
-    const theirs = ts.filter((s) => (u === me ? s.mine !== false : s.owner === u));
-    return theirs.length ? `${plural(theirs.length, "thread")} here: ${theirs.map((s) => threadName(s)).join(", ")}` : "No threads here yet";
-  };
+  const names = (is: (s: Thread) => boolean) => groupThreads(g).filter(is).map(threadCalled);
   // Leaving it: your threads here leave with you.
   const leave = async () => {
     if (!(await post(`/api/groups/${encodeURIComponent(g.id)}/leave`, {})).ok) return;
     location.hash = "#/groups";
     toast(`You left ${g.name}. Your threads there left with you.`);
   };
-  const owner = mine ? me : g.owner;
   return (
     <div className="prof-body prof-body--one pg-cols">
       <div className="prof-col">
@@ -41,24 +34,23 @@ export function GroupMembers({ g, d }: { g: GroupRow; d: GroupView | null }) {
           <Sharing
             kind="group"
             id={g.id}
-            name={g.name}
-            title="Members"
-            mine={mine}
+            may={mayOn(g)}
+            owner={mine ? me : g.owner}
+            people={(g.members || []).flatMap((m) => (m.user ? [{ user: m.user, role: roleOf(m) }] : []))}
+            agents={d?.agents}
+            most={mine ? "own" : d?.agents_most || null}
             closed={!!g.archived}
-            owner={{ user: owner, says: threadsLine(owner) }}
-            people={(g.members || []).map((m) => ({ user: m.user, at: m.at, says: threadsLine(m.user) }))}
-            willSee={() => ({ threads: ts.filter((s) => s.mine !== false && !s.public && !s.archived).map((s) => threadName(s)) })}
-            offTip="their threads leave with them, and the group's threads stop showing to them"
-            leave={{ tip: "Leave it: your threads here leave with you, and you stop seeing its threads", run: leave }}
+            opens={() => ({ name: g.name || "the group", open: groupPublic(g), threads: names((s) => s.mine !== false && !s.public && !s.archived) })}
+            leaving={({ user, agent }) => names((s) => (agent ? s.agent === agent : s.mine === false && s.owner === user))}
+            leave={() => void leave()}
+            onChange={loadGroup}
           />
-          <AgentsOn kind="group" id={g.id} name={g.name} mine={mine} most={groupIn(g) ? "edit" : null} closed={!!g.archived} agents={d?.agents} onChange={loadGroup} />
         </section>
       </div>
     </div>
   );
 }
-// Its brief: its name and emoji (its owner's), its brief (anyone in it), Archive (its owner's), how threads get in,
-// and what a thread in it is told.
+// Its brief: its name and emoji (an Owner's), its brief (an Editor's), how threads get in, and what a thread in it is told.
 export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const draftKey = `group-brief:${g.id}`;
   const [brief, setBrief] = useDraft(draftKey);
@@ -68,11 +60,11 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
   const mine = groupMine(g);
   const [name, setName] = useState(g.name);
   const [emoji, setEmoji] = useState(g.emoji || "👥");
-  // Its name and emoji, and what its threads are told, are its owner's: the people in it change its brief.
-  const off = mine ? {} : { disabled: true, title: `Only @${g.owner} renames it` };
+  const edits = canEdit(g);
+  const off = { disabled: !isOwner(g) };
   const save = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    const res = await post(`/api/groups/${encodeURIComponent(g.id)}`, { name, emoji, brief: had ? brief : g.brief ?? "" });
+    const res = await post(`/api/groups/${encodeURIComponent(g.id)}`, { ...(isOwner(g) ? { name, emoji } : {}), brief: had ? brief : g.brief ?? "" });
     if (!res.ok) return;
     setDraft(draftKey, "");
     setHad(false);
@@ -89,17 +81,18 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
               <input className="gnf-emoji" name="emoji" value={emoji} onChange={(e) => setEmoji(e.target.value)} maxLength={16} aria-label="Emoji" {...off} />
               <input name="name" value={name} onChange={(e) => setName(e.target.value)} aria-label="Name" {...off} />
             </div>
-            <textarea className="brief-edit" name="brief" aria-label="The group's brief" placeholder="The goal, the ground rules, where things go." value={had ? brief : g.brief ?? ""} onChange={(e) => {
+            <textarea className="brief-edit" name="brief" aria-label="The group's brief" placeholder="The goal, the ground rules, where things go." readOnly={!edits} value={had ? brief : g.brief ?? ""} onChange={(e) => {
                 setHad(true);
                 setBrief(e.target.value);
               }}
             />
-            <div className="gnf-acts">
-              <p className="muted">Markdown. Every thread in the group is told it when it starts; a change reaches the running ones with their next message.</p>
-              <button className="btn btn--dark btn--sm" type="submit">
-                Save
-              </button>
-            </div>
+            {edits ? (
+              <div className="gnf-acts">
+                <button className="btn btn--dark btn--sm" type="submit">
+                  Save
+                </button>
+              </div>
+            ) : null}
           </form>
         </section>
         <section className="card box">

@@ -49,6 +49,13 @@ const dataOf = () => getApp().data;
 const machineOf = (x: { machine?: string | null; cloud?: unknown }) => (x.cloud ? null : x.machine || dataOf()?.machine || null);
 // The chrome's small rows don't carry a guest roster. Address replies from the open conversation or its feed card.
 export const threadForReply = (id: string, s: AppState = getApp()) => (s.open?.detail?.id === id ? s.open.detail : null) || (s.feed?.records[`thread:${id}`] as Thread) || threadRow(id, s);
+// The same to send with. One that's only a row here (a subthread's tab: its thread is neither open nor on the feed) has
+// no session, runtime or what it has going: the record its tab read says those, as its box shows them (SubPane.tsx).
+export function threadToSend(id: string, s: AppState = getApp()): Thread | undefined {
+  const t = threadForReply(id, s);
+  const isRow = !!t && (t === s.rows[id] || t === s.more[id]);
+  return isRow ? { ...useSides.getState().side[id]?.rec, ...t } : t;
+}
 
 // The rows that say they went on from a thread (started_from), and those that say they're guests in one (guestHostId),
 // by that thread, in the rows' order: worked out once per state of the rows, not by every card or box that asks.

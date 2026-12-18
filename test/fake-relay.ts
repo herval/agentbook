@@ -15,6 +15,9 @@
 //                                               woke as they came, and lost them)
 //   relay.connectionOf(acct)                    an account's connection, as the relay has it (PROTOCOL.md, 10)
 //   relay.certifyConnection(acct, key)          certifies a contacts connection with no machine signing for it (test/contacts-connection.ts)
+//   relay.online(id)                            whether whoever gave this presence id is online (PROTOCOL.md, 12)
+//   relay.presence = false                      a relay from before it knew who's online
+//   relay.pings                                 each POST /presence it took: the machine's account and what it said
 //   relay.close()
 
 import crypto from "node:crypto";
@@ -61,8 +64,12 @@ export async function fakeRelay() {
   const machines = new Map<string, Machine>();
   const devices = new Map<string, Device>(); // by the poll secret's hash
   const connections = new Map<string, { key: string; machine: string }>(); // account → its connection
+  const online = new Map<string, number>(); // a presence key's hash → until when
   const relay = {
     url: "",
+    presence: true,
+    pings: [] as { account: string; key?: string; on?: boolean; ask?: string[] }[],
+    online: (id: string) => (online.get(id) ?? 0) > Date.now(),
     person: { sub: "google:1001", acct: crypto.randomUUID(), email: "ada@example.com", name: "Ada Lovelace" } as FakePerson,
     // A page's sign-in: `cancels` to say Cancel there, or claims to change in the token.
     cancels: false,
@@ -222,6 +229,15 @@ export async function fakeRelay() {
         connections.delete(m.account);
         res.writeHead(204);
         return res.end();
+      }
+      if (req.method === "POST" && u.pathname === "/presence" && relay.presence) {
+        const { key, on, ask = [] } = body as { key?: string; on?: boolean; ask?: string[] };
+        const shape = /^[A-Za-z0-9_-]{43}$/;
+        if (text.length > 4096 || (key === undefined ? on !== undefined : !shape.test(key) || typeof on !== "boolean") || ask.length > 80 || !ask.every((x) => shape.test(x))) return json(400, { error: "invalid_request" });
+        relay.pings.push({ account: m.account, key, on, ask });
+        if (key && on) online.set(hash(key), Date.now() + 150e3);
+        else if (key) online.delete(hash(key));
+        return json(200, { online: ask.filter(relay.online) });
       }
       const one = /^\/machines\/([^/]+)$/.exec(u.pathname);
       if (req.method === "DELETE" && one) {

@@ -1,4 +1,5 @@
 /* A Sheet in its frame (main.ts): the bar, the grid (grid.ts) and the tabs. */
+@import "./ui.css";
 :root{color-scheme:light;--bg:#fff;--ink:#1c2128;--soft:#59636e;--side:#f4f5f7;--head:#eef0f3;--line:#dfe3e8;--hard:#c3cad2;--blue:#2f6feb;--tint:#2f6feb14;--red:#c93c37;--chip:#e6e9ee;--pop:#fff;--shade:0 8px 28px #1c212833,0 0 0 1px #1c212814}
 :root[data-theme=dark]{color-scheme:dark;--bg:#16191d;--ink:#e6e9ed;--soft:#9aa4b0;--side:#1d2126;--head:#242930;--line:#2c333b;--hard:#49535f;--blue:#6ea0ff;--tint:#6ea0ff24;--red:#f47067;--chip:#333b45;--pop:#22272d;--shade:0 10px 30px #0009,0 0 0 1px #ffffff1a}
 *{box-sizing:border-box}
@@ -84,18 +85,6 @@ a:hover{text-decoration:underline}
 .ch.is-on::after{content:"";width:9px;height:5px;margin:-3px 4px 0 auto;border:solid var(--blue);border-width:0 0 2px 2px;rotate:-45deg}
 .ch.is-quiet{color:var(--soft)}
 
-.pop{position:fixed;z-index:20;overflow-y:auto;border-radius:12px;background:var(--pop);box-shadow:var(--shade)}
-.menu{display:flex;flex-direction:column;min-width:210px;padding:5px}
-.menu hr{align-self:stretch;margin:5px 8px;border:0;border-top:1px solid var(--line)}
-.mi{display:flex;align-items:center;gap:10px;min-height:34px;padding:5px 10px;border:0;border-radius:8px;background:none;text-align:left;white-space:nowrap;cursor:pointer;outline:0}
-.mi:is(:hover,:focus-visible){background:var(--tint)}
-.mi>span{flex:1}
-.mi small{color:var(--soft);font-size:13px}
-.mi svg{flex:none;color:var(--soft)}
-.mi i{width:16px;height:16px;flex:none}
-.mi i svg{display:block;color:var(--blue)}
-.mi.is-bad{color:var(--red)}
-.mi.is-up{gap:4px;padding-left:4px;color:var(--soft);font-weight:550}
 .opts,.filt{display:flex;flex-direction:column;gap:8px;width:272px;padding:12px}
 .opts-list,.filt-list{display:flex;flex-direction:column;gap:4px;max-height:46vh;overflow-y:auto}
 .opt{display:flex;align-items:center;gap:4px}
@@ -119,8 +108,6 @@ a:hover{text-decoration:underline}
 .fi input{width:16px;height:16px;margin:0;accent-color:var(--blue)}
 .fi span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fi small{color:var(--soft);font-variant-numeric:tabular-nums}
-#say{position:fixed;bottom:52px;left:50%;z-index:30;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);padding:10px 16px;border-radius:10px;background:var(--ink);color:var(--bg);translate:-50%;box-shadow:var(--shade)}
-#say button{padding:0;border:0;background:none;color:inherit;font-weight:650;text-decoration:underline;cursor:pointer}
 
 .pill{display:inline-block;max-width:100%;margin-right:4px;padding:0 9px;overflow:hidden;border-radius:99px;background:var(--chip);color:var(--ink);line-height:21px;text-overflow:ellipsis;vertical-align:middle}
 .pill:last-child,.chip:last-child{margin-right:0}
@@ -153,7 +140,7 @@ a:hover{text-decoration:underline}
   .l>.lm{opacity:1}
   .corner{width:16px;height:16px;margin:-4px 0 0 -4px;border-radius:99px}
   #edit{padding-top:9px;font-size:16px;line-height:21px}
-  .mi,.ch{min-height:42px}
+  .ch{min-height:42px}
 }
 @media (max-width:720px){
   #name{min-width:56px;padding:12px 10px}

@@ -175,7 +175,7 @@ try {
   made.poll = "no-such-poll";
   check(Object.entries(made).every(([, id]) => typeof id === "string" && id), "olga has one of each, which Claude works on", made);
   const onIt = async (kind: "pages" | "notes" | "groups", id: string, who = "olga") => (((await get(who, `/api/${kind}/${id}`)).json.agents || []) as Json[]).map((a) => `${a.id}${a.role ? `:${a.role}` : ""}`).sort().join();
-  check((await onIt("pages", made.page)) === `${claude}:edit` && (await onIt("pages", made.sheet)) === `${claude}:edit` && (await onIt("notes", made.doc)) === `${claude}:edit` && (await onIt("groups", made.group)) === claude, "Claude is on what it made, what it was put on, and the group its thread went in", [await onIt("pages", made.page), await onIt("notes", made.doc), await onIt("groups", made.group)]);
+  check((await onIt("pages", made.page)) === `${claude}:edit` && (await onIt("pages", made.sheet)) === `${claude}:edit` && (await onIt("notes", made.doc)) === `${claude}:edit` && (await onIt("groups", made.group)) === `${claude}:edit`, "Claude is on what it made, what it was put on, and the group its thread went in", [await onIt("pages", made.page), await onIt("notes", made.doc), await onIt("groups", made.group)]);
 
   /* ---------- every ask ---------- */
 
@@ -204,6 +204,7 @@ try {
     ],
     "group/read": (x) => [{}, { gid: x.group }, { gid: x.group, file: "notes/secret.md" }, { gid: x.group, thread: x.thread }],
     "group/file": (x) => [{ gid: x.group, path: "notes/mine.md", deleted: true }],
+    "group/edit": (x) => [{ gid: x.group, name: "Mine" }, { gid: x.group, archive: true }],
     "group/add": (x) => [{ gid: x.group }, { gid: x.group, thread: x.thread }],
     "group/list": () => [{ named: true }],
     "group/news": () => [{}],
@@ -285,16 +286,27 @@ try {
   const at = `@agent:${codex}`;
 
   let r = await post("olga", `/api/pages/${made.page}/comments`, { text: `${at} what do you think?`, to: { agent: codex } });
-  check(r.status === 200 && added(r).join() === "Codex added to SECRET zebra plan." && (await onIt("pages", made.page)) === [`${claude}:edit`, `${codex}:edit`].sort().join(), "mentioned in a comment on a page, it's on the page, and olga is told so", r.text);
-  check(/SECRET zebras on the page/.test(JSON.stringify(await mac.codex("pages/read", { page: made.page }))) && (await mac.codex("pages/write", { write: { page: made.page, widgets: [{ id: "c", type: "note", data: { text: "Codex here" } }] } })).changed === true, "and reads and changes it");
-  check(added(await post("olga", `/api/pages/${made.page}/comments`, { text: `${at} and this?`, to: { agent: codex } })).length === 0, "mentioned again, nothing more is said");
+  check(r.status === 200 && added(r).join() === "Codex added to SECRET zebra plan." && (await onIt("pages", made.page)) === [`${claude}:edit`, `${codex}:view`].sort().join(), "mentioned in a comment on a page, it's on the page as a Viewer, and olga is told so", r.text);
+  const said = { page: made.page, text: "It reads well." };
+  const write = () => mac.codex("pages/write", { write: { page: made.page, widgets: [{ id: "c", type: "note", data: { text: "Codex here" } }] } });
+  check(/SECRET zebras on the page/.test(JSON.stringify(await mac.codex("pages/read", { page: made.page }))) && /Viewer/.test((await write()).error || "") && !!(await mac.codex("notes/comment", said)).error, "and reads it, and neither changes it nor comments on it elsewhere");
+  check((await mac.codex("notes/comment", { ...said, comment: r.json.comment })).comment === r.json.comment, "but answers in the comment that named it");
+  await post("olga", `/api/pages/${made.page}/agents`, { agent: codex, role: "edit" });
+  check((await write()).changed === true, "made an Editor, it changes it");
+  check(added(await post("olga", `/api/pages/${made.page}/comments`, { text: `${at} and this?`, to: { agent: codex } })).length === 0 && (await onIt("pages", made.page)).includes(`${codex}:edit`), "mentioned again, nothing more is said, and it's still an Editor");
+  const asEditor = await newPage("SECRET as an Editor");
+  await post("olga", `/api/pages/${asEditor}/comments`, { text: `${at} fix this`, to: { agent: codex }, roles: { [codex]: "edit" } });
+  check((await onIt("pages", asEditor)) === `${codex}:edit`, "with a role picked for it as it's mentioned, it has that one");
   r = await post("olga", `/api/notes/${made.doc}/comments`, { text: "have a look", to: { agent: codex } });
-  check((await onIt("notes", made.doc)).includes(`${codex}:edit`) && !(await mac.codex("notes/suggest", { note: made.doc, find: "hay", replace: "oats" })).error && /ab_note_suggest/.test((await mac.codex("notes/write", { note: made.doc, text: "Mine" })).error || ""), "asked in a comment in a doc, it reads and suggests there, and doesn't write its text");
+  const suggest = () => mac.codex("notes/suggest", { note: made.doc, find: "hay", replace: "oats" });
+  check((await onIt("notes", made.doc)).includes(`${codex}:view`) && !(await mac.codex("notes/read", { note: made.doc })).error && !!(await suggest()).error && !(await mac.codex("notes/comment", { note: made.doc, comment: r.json.comment, text: "Fine." }, { launch: r.json.lid })).error, "asked in a comment in a doc, it reads the doc as a Viewer and answers there, and suggests nothing", r.text);
+  await post("olga", `/api/notes/${made.doc}/agents`, { agent: codex, role: "comment" });
+  check(!(await suggest()).error && /ab_note_suggest/.test((await mac.codex("notes/write", { note: made.doc, text: "Mine" })).error || ""), "made a Commenter, it suggests there, and doesn't write its text", [await suggest(), await mac.codex("notes/write", { note: made.doc, text: "Mine" })]);
   const inside = await newDoc("SECRET inside", made.doc);
   check(!(await mac.codex("notes/read", { note: inside })).error, "and reads the docs inside it");
 
   r = await post("olga", `/api/groups/${made.group}/notes`, { text: `${at} join us` });
-  check(added(r).join() === "Codex added to SECRET zebra crew." && (await onIt("groups", made.group)) === [claude, codex].sort().join(), "named in a group's Broadcast, it's in the group", r.text);
+  check(added(r).join() === "Codex added to SECRET zebra crew." && (await onIt("groups", made.group)) === [`${claude}:edit`, `${codex}:view`].sort().join(), "named in a group's Broadcast, it's in the group as a Viewer", r.text);
   const crew = JSON.stringify(await mac.codex("group/read", { gid: "SECRET zebra crew" }));
   check(/SECRET brief/.test(crew) && /secret\.md/.test(crew) && /SECRET file about zebras/.test(JSON.stringify(await mac.codex("group/read", { gid: made.group, file: "notes/secret.md" }))), "and reads the group by its name: its brief and its files", crew);
   check(/SECRET rollout/.test(JSON.stringify(await mac.codex("thread/read", { thread: post1.claude }))) && /SECRET rollout/.test(JSON.stringify(await mac.codex("thread/search", { q: "zebras" }))), "and the other threads in it, by a search too");
@@ -303,22 +315,36 @@ try {
   await post("olga", `/api/groups/${made.group}/items`, { kind: "page", id: grouped });
   check((await reads(grouped)) && !!(await mac.codex("pages/write", { write: { page: grouped, title: "Mine" } })).error && JSON.stringify(await mac.codex("tasks")).includes(taskIn), "and its pages, to read, and its tasks");
 
+  // An Owner renames and archives, as its person does; an Editor writes, and does neither.
+  const [ownPage, ownDoc, ownGroup] = [await newPage("SECRET to archive"), await newDoc("SECRET to archive"), await newGroup("SECRET to rename")];
+  const as = async (role: string) => {
+    for (const [kind, id] of [["pages", ownPage], ["notes", ownDoc], ["groups", ownGroup]]) await post("olga", `/api/${kind}/${id}/agents`, { agent: codex, role });
+  };
+  const endings = async () => [await mac.codex("pages/write", { write: { page: ownPage, archive: true } }), await mac.codex("notes/write", { note: ownDoc, archive: true }), await mac.codex("group/edit", { gid: ownGroup, name: "SECRET renamed" }), await mac.codex("group/edit", { gid: ownGroup, archive: true })];
+  await as("edit");
+  const ofEditor = await endings();
+  check(ofEditor.every((x) => /an Owner of/.test(x.error || "")) && (await mac.codex("notes/read", { note: ownDoc })).can_write === true && (await mac.codex("notes/write", { note: ownDoc, text: "By Codex" })).changed === true, "an Editor of a doc is told it can write it, and does, and renames and archives nothing", ofEditor);
+  await as("own");
+  const ofOwner = await endings();
+  const [endPage, endDoc, endGroup] = (await Promise.all([get("olga", `/api/pages/${ownPage}`), get("olga", `/api/notes/${ownDoc}`), get("olga", `/api/groups/${ownGroup}`)])).map((x) => x.json);
+  check(ofOwner.every((x) => !x.error) && !!endPage.archived && !!endDoc.archived && !!endGroup.archived && endGroup.name === "SECRET renamed", "an Owner renames a group, and archives a group, a page and a doc", [ofOwner, endPage.archived, endDoc.archived, endGroup.archived, endGroup.name]);
+
   const started = await newPage("SECRET started on");
   r = await post("olga", "/api/launch", { agent: codex, page: started, prompt: "look at it" });
   check((await onIt("pages", started)) === `${codex}:edit`, "a thread started on a page puts its agent on the page", r.text);
   const g2 = await newGroup("SECRET second crew");
   r = await post("olga", "/api/launch", { agent: codex, group: g2, prompt: "start here" });
-  check((await onIt("groups", g2)) === codex, "one started in a group puts its agent in the group", r.text);
+  check((await onIt("groups", g2)) === `${codex}:edit`, "one started in a group puts its agent in the group", r.text);
   const threadOn = await newPage("SECRET thread put on");
   await post("olga", `/api/pages/${threadOn}/threads`, { post: post1.codex });
   const g3 = await newGroup("SECRET third crew");
   await post("olga", `/api/groups/${g3}/threads`, { post: post1.codex });
-  check((await onIt("pages", threadOn)) === `${codex}:edit` && (await onIt("groups", g3)) === codex, "so does putting a thread of its own on a page, or in a group");
+  check((await onIt("pages", threadOn)) === `${codex}:edit` && (await onIt("groups", g3)) === `${codex}:edit`, "so does putting a thread of its own on a page, or in a group");
 
   const [namedPage, namedDoc, namedGroup] = [await newPage("SECRET named"), await newDoc("SECRET named doc"), await newGroup("SECRET named crew")];
   const namedTask = (await post("olga", "/api/tasks", { text: "SECRET named task" })).json.id;
   r = await post("olga", `/api/sessions/${encodeURIComponent(post1.codex)}/messages`, { text: `see @${namedPage}, @note:${namedDoc}, @group:${namedGroup} and @task:${namedTask}` });
-  check((await onIt("pages", namedPage)) === `${codex}:edit` && (await onIt("notes", namedDoc)) === `${codex}:edit` && (await onIt("groups", namedGroup)) === codex && JSON.stringify(await mac.codex("tasks")).includes(namedTask), "a page, a doc, a group and a task named to it in a message are its own to see from then on", [r.text, await onIt("pages", namedPage), await onIt("notes", namedDoc), await onIt("groups", namedGroup)]);
+  check((await onIt("pages", namedPage)) === `${codex}:view` && (await onIt("notes", namedDoc)) === `${codex}:view` && (await onIt("groups", namedGroup)) === `${codex}:edit` && JSON.stringify(await mac.codex("tasks")).includes(namedTask), "a page, a doc, a group and a task named to it in a message are its own to see from then on", [r.text, await onIt("pages", namedPage), await onIt("notes", namedDoc), await onIt("groups", namedGroup)]);
   const quiet = "olga-quiet";
   await mac.thread(quiet, "claude", "Claude", "kite", "SECRET quiet work");
   const quietId = await until(async () => (await seenBy("olga")).sessions.find((s: Json) => s.label === "kite")?.id as string | undefined);
@@ -447,7 +473,7 @@ try {
   check(await start(), "the server starts again");
   const filled = async () => [await onIt("pages", kept), await onIt("pages", own), await onIt("pages", made.dash), await onIt("pages", made.page), await onIt("notes", made.doc), await onIt("groups", made.group)];
   const first = await filled();
-  check(first[0] === `${codex}:edit` && first[1] === `${codex}:edit` && first[2] === `${claude}:edit` && first[5] === claude, "each is on what it made, what a routine of its keeps, and the groups its threads are in", first);
+  check(first[0] === `${codex}:edit` && first[1] === `${codex}:edit` && first[2] === `${claude}:edit` && first[5] === `${claude}:edit`, "each is on what it made, what a routine of its keeps, and the groups its threads are in", first);
   check(first[3] === `${claude}:edit`, "and one that was taken off a page since isn't back on it, though it wrote there", first[3]);
   check(/agents: put on \d+ pages, docs and groups/.test(logged), "the log says how many");
   await stop();

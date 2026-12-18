@@ -1,5 +1,7 @@
 // Workspaces, tasks, what tasks ship, and legacy WIP sets. Types only, which Node strips: nothing here runs.
 
+import type { AgentOn } from "../agents-on.ts";
+import type { Role } from "../roles.ts";
 import type { By, DoneBy, Iso, Visibility } from "./common.ts";
 import type { PrCard, PrLineKind } from "./threads.ts";
 
@@ -77,8 +79,9 @@ export interface Task {
   // A to-do its thread keeps for you, or one put on your Tasks on purpose.
   scope?: "thread";
   later?: boolean;
-  // People on it besides its owner.
+  // People on it besides its owner, and the agents put on it (agents-on.ts).
   people?: TaskPerson[];
+  agents?: AgentOn[];
   visibility?: "public";
   // Its people don't see its threads' work.
   show_work?: boolean;
@@ -107,6 +110,8 @@ export interface TaskPage {
 }
 export interface TaskPerson {
   user: string;
+  // What they may do with it (roles.ts): none is to edit.
+  role?: Role;
   at: Iso;
   // Its owner's username.
   by: string | null;

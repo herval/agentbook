@@ -177,7 +177,20 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     minify: true,
     logLevel: "silent",
   });
+  // A whiteboard, in its frame (web/board/, server/board-frame.ts): the same.
+  const board = await esbuild.build({
+    entryPoints: { board: path.join(WEB, "board", "main.ts"), style: path.join(WEB, "board", "board.css") },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: "es2022",
+    write: false,
+    outdir: "/board",
+    minify: true,
+    logLevel: "silent",
+  });
   const assets: WebAssets = new Map(await buildCalc(esbuild));
+  for (const f of board.outputFiles) assets.set(`board/board${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of sheet.outputFiles) assets.set(`sheet/sheet${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of deck.outputFiles) assets.set(`deck/deck${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of dash.outputFiles) assets.set(`dash/dash${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });

@@ -7,15 +7,22 @@ import type { Disk } from "./tool.ts";
 import { pathOn } from "./disk.ts";
 import { filesFromDisk } from "../artifact-files.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, mb } from "../../shared/artifacts.ts";
-import { CANVAS_JSON } from "../../shared/canvas.ts";
+import { BOARD_JSON, boardFiles } from "../../shared/board.ts";
+import { CANVAS_JSON, bringIn } from "../../shared/canvas.ts";
 import { DECK_JSON } from "../../shared/deck.ts";
 import { SHEET_JSON } from "../../shared/sheet.ts";
 
 // An artifact's files from where the agent names: an HTML file (its index.html), a .zip, or a folder, with an
-// index.html in it, a canvas's canvas.json or a deck's deck.json (agentbook adds the viewer), a PowerPoint file, or an Excel file or a CSV. -> { files } or { error }.
+// index.html in it, a canvas's canvas.json, a deck's deck.json or a whiteboard's board.json (agentbook adds the viewer), a
+// PowerPoint file, or an Excel file or a CSV. -> { files } or { error }.
 export async function filesAt(disk: Disk, where: string): Promise<{ files: Record<string, Buffer>; skipped?: string[]; notes?: string[] } | { error: string }> {
   const r = await filesFromDisk(disk, where);
-  if ("error" in r || r.files[ARTIFACT_INDEX] || r.files[CANVAS_JSON] || r.files[DECK_JSON] || r.files[SHEET_JSON]) return r;
+  if ("error" in r || r.files[ARTIFACT_INDEX] || r.files[CANVAS_JSON] || r.files[DECK_JSON] || r.files[SHEET_JSON] || r.files[BOARD_JSON]) return r;
+  // A whiteboard as Open Artifacts keeps one: a file for each element.
+  if (boardFiles(Object.keys(r.files))) {
+    const b = bringIn(r.files);
+    return "error" in b ? b : { files: Object.fromEntries(Object.entries(b.files).map(([p, x]) => [p, Buffer.from(x)])) };
+  }
   return { error: `${where} has no ${ARTIFACT_INDEX}: it's what opens. Give the folder it's in, or the HTML file itself.` };
 }
 
@@ -28,6 +35,7 @@ export default tool({
 - A canvas, several screens side by side to pan, zoom and open (a redesign, a flow, directions to choose from): a folder with a canvas.json and an HTML file for each screen, and no index.html, which is agentbook's viewer. ab_artifact_guide, topic canvas, says how.
 - Slides, a deck to page through, present and change by hand: a folder with a deck.json, a deck.css and slides/<id>.html for each slide, and no index.html. ab_artifact_guide, topic slides, says how. A PowerPoint file (.pptx) as path becomes one.
 - A Sheet, from an Excel file or a CSV (.xlsx, .csv, .tsv) as path, its formulas working. ab_sheet makes one of your own, and reads and changes any.
+- A whiteboard, shapes joined by arrows that people move and add to: a folder with a board.json and a rows.json. ab_artifact_guide, topic whiteboard, says how; ab_artifact_data reads and changes one.
 - A dashboard with a layout of its own: the folder also has a dashboard.json, which names where its numbers come from (queries on the person's connectors, saved widgets, files, rows) and its filters, and agentbook gives its page dash and d3 to draw them with. ab_artifact_guide, topic dashboard, says how; a plain grid of panels is ab_dashboard_write.
 - To change one: artifact (its id), and path or html (all of its files: the ones you leave out are gone), or edits: [{ file?, find, replace }] (index.html unless file says; each find there exactly once), for a small change. title, emoji and about change on their own too.
 - ab_page_read reads one: its files, and one file's text. Use ab_dashboard_write for a grid of saved widgets and connector queries.`,
@@ -38,7 +46,7 @@ export default tool({
       title: { type: "string", description: "Its title. Required to make one." },
       emoji: { type: "string", description: "One emoji for it." },
       about: { type: "string", description: "A sentence on what it is." },
-      path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json, a deck's deck.json) and the files it loads, a .zip of one, a .pptx, an .xlsx or a .csv, where you work." },
+      path: { type: "string", description: "An HTML file, the folder with its index.html (or a canvas's canvas.json, a deck's deck.json, a whiteboard's board.json) and the files it loads, a .zip of one, a .pptx, an .xlsx or a .csv, where you work." },
       html: { type: "string", description: "The whole document, for one that's a single file." },
       edits: { type: "array", items: { type: "object" }, description: "Changes to its files: [{ file?: 'app.js', find: 'exact text, once in it', replace: 'new text' }]." },
       from: { type: "string", description: "To make one copied from somewhere: its link there (a ChatGPT site's, https://….chatgpt.site), which it then shows." },

@@ -1,4 +1,4 @@
-import { tool, text, notesText } from "./tool.ts";
+import { tool, text, err, notesText } from "./tool.ts";
 import { pageTaskLines, widgetStates, withWidgetImages } from "../widget-write.ts";
 import { WIDTHS, widgetDocs } from "../../shared/widgets.ts";
 import { PAGE_WIDGETS } from "../../shared/pages.ts";
@@ -25,10 +25,16 @@ ${widgetDocs()}`,
       states: widgetStates,
       order: { type: "array", items: { type: "string" }, description: "Widget ids in the order they should be." },
       summary: { type: "string", description: "What this version changed, past tense: 'Refreshed latency and the daily note'." },
+      archive: { type: "boolean", description: "With page, on its own: true archives the page (a dashboard, an app or a canvas too). Only when the person asks, and you're an Owner of it." },
     },
   },
   brief: "ab_page_write: a page of widgets you keep up to date for the person, outside any one thread (an exploration, a plan, a draft). Only when they ask for one, or for a page you keep; ab_page_list lists them, ab_page_read reads one. Change the widgets that are there before you add one, and say each thing once. Use ab_dashboard_write for connector queries in the same grid.",
   async run(args, ctx) {
+    if (args.archive === true) {
+      const r = await ctx.call("POST", "/pages", { page: args.page, archive: true }, { timeout: 15000 });
+      // A server from before this does nothing with it.
+      return r.archived ? text(`Archived the page "${r.id}": ${r.url}`) : err("Not archived: this agentbook is an older version, so the person archives it on its page.");
+    }
     const { widgets, unseen } = await withWidgetImages(args.widgets, ctx);
     const r = await ctx.call("POST", "/pages", { page: args.page, title: args.title, emoji: args.emoji, about: args.about, widgets, remove: args.remove, order: args.order, summary: args.summary, ...(args.states ? { states: args.states } : {}) }, { timeout: 15000 });
     const tasks = pageTaskLines(r);

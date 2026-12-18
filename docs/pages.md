@@ -43,4 +43,4 @@ Existing `ab_page_write` calls can update saved widgets by ID. Use `ab_dashboard
 
 ## How pages are kept
 
-The server stores each grid in the original page record. Writes that change the grid create a version with a snapshot, a summary and a link to the writer. A grid keeps up to 300 versions. Connector answers are cached separately.
+The server stores each grid in the original page record. Writes that change the grid create a version with a snapshot, a summary and a link to the writer. A grid keeps up to 300 versions. Connector answers are cached separately. Only an Owner archives a grid.

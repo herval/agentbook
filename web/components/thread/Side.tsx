@@ -1,7 +1,7 @@
 // A thread's page's side column: About this thread (its agent, its pull requests, its project and branch, when it
 // started, its model, the thread it was started from, its machine, how it runs and hears you, the people you put on
 // it) with its buttons (a terminal in its folder, its cloud's, Copy the resume command, Link a pull request); the
-// details its page hands it (`details`: where its time went, its steps, its files and tasks); the threads it started;
+// details its page hands it (`details`: its results, where its time went, its steps, its files and tasks); the threads it started;
 // its loops; the routines that write to it; and its agent's other threads. Its group, page and tasks, and who can see
 // it, are in its head, as on its card.
 import { useState } from "react";
@@ -22,7 +22,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
-import { ThreadPeople } from "../people/Sharing.tsx";
+import { ThreadSharing } from "../people/Sharing.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
 import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx";
@@ -409,7 +409,6 @@ function AboutCard({ s, brief = false }: { s: Thread; brief?: boolean }) {
             <dd>{s.channel ? "Live" : bg ? "Between turns, and wakes it when idle" : "At the end of each turn"}</dd>
           </>
         ) : null}
-        {s.mine !== false && !brief && <ThreadPeople s={s} />}
       </dl>
       {s.mine !== false && (
         <div className="side-acts">
@@ -471,6 +470,7 @@ interface SideLoop {
   next?: string | null;
   ended?: string | null;
   expires?: string | null;
+  created?: string;
   enabled?: boolean;
   last?: string | null;
   runs?: number | null;
@@ -482,7 +482,7 @@ interface SideLoop {
 const repeats = (l: SideLoop) => l.repeats !== false;
 function LoopLi({ l }: { l: SideLoop }) {
   const busy = useLoopBusy((b) => b.busy === l.id);
-  const when = l.live ? routineWhen(l) : l.ended ? `Stopped ${agoText(l.ended)}` : l.expires && Date.parse(l.expires) < Date.now() ? `Ended ${agoText(l.expires)}, a week after it began` : !l.enabled && l.agent === "codex" ? "Paused" : "Not running";
+  const when = l.live ? routineWhen(l) : l.ended ? `Stopped ${agoText(l.ended)}` : l.expires && Date.parse(l.expires) < Date.now() ? `Ended ${agoText(l.expires)}${l.created ? `, after ${plural(Math.round((Date.parse(l.expires) - Date.parse(l.created)) / 86400e3), "day")}` : ""}` : !l.enabled && l.agent === "codex" ? "Paused" : "Not running";
   const ran = l.runs != null ? (l.runs ? `Ran ${plural(l.runs, "time")}${l.last ? `, last ${agoText(l.last)}` : ""}` : "Hasn't run yet") : l.last ? `Ran ${agoText(l.last)}` : "";
   const ends = l.live && l.expires ? `Ends ${dayTime(l.expires)}` : "";
   const acts = l.acts || [];
@@ -643,8 +643,9 @@ export function ThreadSide({ s, brief = false, details = null, more = null }: { 
   return (
     <>
       <AboutCard s={s} brief={brief} />
+      {!brief && (s.mine !== false || s.role) ? <ThreadSharing s={s} agent={agentOf(s.agent).name} /> : null}
       {details}
-      {/* Its subthreads that are over; the rest have a tab over its conversation (SubTabs.tsx). */}
+      {/* Its subthreads and background tasks that are over, and when. */}
       <SubsCard s={s} />
       {more}
       {s.mine && <LoopsCard s={s} />}

@@ -97,8 +97,12 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   left?: Left[];
   // The routine it's a run of (routines.ts), by its id and name.
   routine?: { id: string; name: string } | null;
-  // The people its owner put on it, on its owner's page.
-  people?: { user: string; display_name: string; at: string }[];
+  // The people on it, each with their role there (roles.ts): on its owner's page, and an Owner's.
+  people?: { user: string; display_name: string; role?: Role; at: string }[];
+  // Yours there, when its owner put you on it.
+  role?: Role;
+  // Its machine, when that takes a message only with its owner's passkey: an Editor's wait for them.
+  waits_signed?: string | null;
   // Who else sees it, private or not, on its owner's page: through the groups, pages, tasks and docs it's in.
   through?: Through[];
   // What people on other agentbooks wrote on it, and its owner's replies, oldest first: each person's card on its page
@@ -515,7 +519,9 @@ export interface PageData {
   boxes?: BoxRow[];
   // On this page's own person's: what wants a look in how this page's machine links their machines, or null.
   mesh_trouble?: string | null;
-  prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles">;
+  prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles" | "invisible">;
+  // Your contacts who are online now, by username (server/presence.ts).
+  online?: string[];
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -632,12 +638,13 @@ export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people" 
 };
 
 // A group, with its threads, files and notes counted (groupSummary).
-export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
+export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; in?: boolean; role?: Role | null; agents_most?: Role | null; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
 // `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived
 // that card since.
-export type TaskRow = Task & { mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
+// `role`: yours on one that isn't yours. Its `agents`, and the most one of yours may do on it, are on its own page.
+export type TaskRow = Omit<Task, "agents"> & { agents?: AgentOnRow[]; agents_most?: Role | null; role?: Role | null; mine?: boolean; on?: boolean; owner_name?: string; parts?: SharedPart[]; moved?: Iso | null; feed_archived?: boolean };
 
 // A pull request or a branch of a task or a workspace shared with you, as its owner's page has it (sharedWips): the
 // threads on it, and how its branch stands on the machine that has it (`where`).
@@ -814,14 +821,14 @@ export interface ContactPerson {
 // they're in is under both, since taking them out of one leaves it showing through the other.
 export interface Sees {
   counts: SeesCounts;
-  // What they're on, with the threads of yours that shows them (`whose`: theirs or someone else's, with yours put in it). `role`: what they may do with a page or a doc; `on`: they
+  // What they're on, with the threads of yours that shows them (`whose`: theirs or someone else's, with yours put in it). `role`: what they may do with it; `on`: they
   // come off it here (false: they're on it through the doc it's in, or it's a machine). `docs`: the docs inside a doc.
-  on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; threads: SeenThread[]; docs?: { id: string; title: string; emoji?: string | null }[] })[];
+  on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; new?: boolean; threads: SeenThread[]; docs?: { id: string; title: string; emoji?: string | null; new?: boolean }[] })[];
   // The threads they're on themselves.
   threads: SeenThread[];
   // What every contact sees. `as`: what a thread follows while it has no setting of its own, its agent's; `talk`: one of
   // your own rather than an agent's.
-  public: { kind: "agent" | "thread" | "page" | "group" | "task"; id: string; title: string; emoji?: string | null; page_kind?: string | null; updated?: string | null; as?: Visibility; talk?: boolean }[];
+  public: { kind: "agent" | "thread" | "page" | "group" | "task"; id: string; title: string; emoji?: string | null; page_kind?: string | null; updated?: string | null; as?: Visibility; talk?: boolean; new?: boolean }[];
 }
 // A thread of yours someone sees, and how many changed files of it they read, with their diffs.
 export interface SeenThread {
@@ -832,6 +839,10 @@ export interface SeenThread {
   label: string | null;
   updated: string | null;
   files: number;
+  // What they may do on it, when they're on it themselves.
+  role?: Role | null;
+  // They see it since less than a week ago (everything on the list can be: `on`, `docs`, `public`).
+  new?: boolean;
 }
 export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "tasks" | "agents", number>>;
 
@@ -984,7 +995,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "presets">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "presets">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };

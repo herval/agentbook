@@ -14,7 +14,10 @@ import { noFullAccess } from "../core/guards.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
 import { agentOfPost, deviceFor, isOwner, markAll, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
-import { postOr404, seesPost } from "../core/follows.ts";
+import { postOr404, seesPost, threadMay, threadRole } from "../core/follows.ts";
+import { mayNot } from "../core/may.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
+import { tellAgent } from "./thread-roles.ts";
 import { canStart, readOf, signedOr428, steer } from "../core/commands.ts";
 import { news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
@@ -107,8 +110,16 @@ export const uploadsOf = (req: Viewer, ids: unknown) =>
 // conversation. On a machine that's off, it waits for it.
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; broadcast?: string; own?: string }>(req);
-  const p = postOr404(req, res, params.id, "own");
+  const p = postOr404(req, res, params.id, "see");
   if (!p) return;
+  // Someone else's: from one of its Editors, in words, as theirs (./thread-roles.ts).
+  if (!p.mine) {
+    if (!atLeast(threadMay(req, p.id), "edit")) return fail(res, 403, mayNot(threadRole(req.user?.id, p.id), "edit"));
+    const words = str(b.text, 4000).trim();
+    if (!words) return fail(res, 400, "Write something.");
+    if (await tellAgent(p, req.user!, words)) return ok(res);
+    return fail(res, 409, `${p.s.label} can't take a message from you now. @${ownerOf(p.D)?.username} can.`);
+  }
   const files = uploadsOf(req, b.files);
   // A widget named in short is one on the thread's page: written out in full, it means the same thing anywhere. Its
   // agent gets a note on what each page and widget it names showed (mentions.ts), of the pages its sender may see.
@@ -384,11 +395,12 @@ route("POST", "/api/cloud/pull", async (req, res, { query }) => {
 // subthreads go with it, and come back with it (`subs`: how many).
 route("POST", "/api/sessions/:id/flag", async (req, res, { params }) => {
   const b = await readBody<{ archived?: boolean; hidden?: boolean }>(req);
-  const p = postOr404(req, res, params.id, "own");
+  const p = postOr404(req, res, params.id, "share");
   if (!p) return;
+  if (b.hidden != null && !postOr404(req, res, p.id, "own")) return;
   // One its person stopped following stays archived until they follow it again (/off), and isn't put to sleep.
   if (p.s.off && typeof b.archived === "boolean") return fail(res, 409, "You stopped following it. Follow it again to bring it back.");
-  const a: Awaited<ReturnType<typeof archiveThread>> = b.archived === true ? await archiveThread(p, viewerName(req)) : {};
+  const a: Awaited<ReturnType<typeof archiveThread>> = b.archived === true ? await archiveThread(p, ownerOf(p.D)?.username || viewerName(req)) : {};
   const back = b.archived === false ? unarchiveThread(p) : 0;
   // Hidden: off the feed, still going.
   if (typeof b.hidden === "boolean") markAll(p, "post", { t: "session.flag", hidden: b.hidden });
@@ -529,7 +541,7 @@ route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
 });
 route("POST", "/api/sessions/:id/visibility", async (req, res, { params }) => {
   const b = await readBody<{ visibility?: string | null }>(req);
-  const p = postOr404(req, res, params.id, "own");
+  const p = postOr404(req, res, params.id, "share");
   if (!p) return;
   if (b.visibility !== undefined && b.visibility !== null && !isLevel(b.visibility)) return fail(res, 400, "Private or public?");
   // Who sees it; whoever does sees its work too (an old page's `show_work` is ignored).

@@ -31,7 +31,7 @@ export function ArchiveBtn({ kind, id, archived, tip, className = "icon-btn" }: 
     location.hash = k.list;
   };
   return (
-    <button className={`${className}${archived ? " is-on" : ""}`} type="button" aria-pressed={archived} aria-label={archived ? "Unarchive" : "Archive"} title={archived ? "Unarchive it: back where it was" : `Archive it: ${tip}`} onClick={go}>
+    <button className={`${className}${archived ? " is-on" : ""}`} type="button" aria-pressed={archived} aria-label={archived ? "Unarchive" : "Archive"} title={archived ? "Unarchive" : `Archive: ${tip}`} onClick={go}>
       <Icon name="archive" />
     </button>
   );

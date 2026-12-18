@@ -8,6 +8,7 @@
 //     change it. A private page's widget never reaches him.
 //   - An artifact of alice's: its record lists its files; opened, they come in pieces (a 3 MB picture is 18), checked
 //     against their sha256, and his page frames them under a token on its own, with the artifact's CSP.
+//   - A whiteboard of hers: its elements, which are rows, go with its files, so he sees the board.
 //   - Bytes that aren't the sha256 they were asked by are refused; a file of a page that didn't go to bob isn't sent
 //     him, whatever he asks; and once she takes the artifact back, its files go from his page.
 // Run: node test/artifact-contacts.ts
@@ -19,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
+import { boardFiles, png } from "./board-sample.ts";
 import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
 import { irohModule } from "../plugin/contacts-connection/spawn.ts";
@@ -218,6 +220,20 @@ try {
   check(index.bytes.toString().includes("<h1>Orbit</h1>") && index.bytes.toString().includes("window.agentbook = Object.freeze(") && sky.bytes.equals(BIG), "his page serves its files from what came: its HTML with the bridge, its picture byte for byte", `${index.status} ${sky.status} ${sky.bytes.length}`);
   check(/sandbox allow-scripts/.test(css) && /default-src 'none'/.test(css) && new RegExp(`connect-src http://127\\.0\\.0\\.1:${bob.port}/api/artifact/`).test(css), "in the artifact's frame on his side: sandboxed, its network only its own files there", css);
   check(theirFilesOf(bob).includes(sha(BIG)) && !fs.existsSync(path.join(bob.home, "server", "blobs", sha(BIG))), "kept apart from his own files");
+
+  // ---------- a whiteboard, whose elements aren't files of it ----------
+  const board = await post(alice, "/api/pages/artifact", { title: "Kayak orders", files: { ...Object.fromEntries(Object.entries(boardFiles()).map(([p, text]) => [p, b64(text)])), "_blob/abc.png": png(60, 40, [200, 60, 40]).toString("base64") } });
+  await post(alice, `/api/pages/${board.id}/visibility`, { visibility: "public" });
+  await until(() => thing(bob, "alice", board.id), 30e3);
+  const seen = await until(async () => {
+    const r = await get(bob, `/api/people/alice/things/${board.id}/artifact`);
+    return r.url ? r : null;
+  }, 60e3);
+  const boardAt = String(seen?.url || "").replace("index.html", "");
+  const boardPage = await raw(bob, String(seen?.url), { "sec-fetch-dest": "iframe" });
+  const boardRows = await raw(bob, `${boardAt}_board/rows.json`);
+  check(/_board\/board\.js/.test(boardPage.bytes.toString()) && JSON.parse(boardRows.bytes.toString() || "{}").rows?.length === 15, "a whiteboard of hers opens on his page with its elements", `${boardPage.status} ${boardRows.status} ${boardRows.bytes.toString().slice(0, 200)}`);
+  check((await raw(bob, `${boardAt}_blob/abc`)).bytes.equals(png(60, 40, [200, 60, 40])), "and the picture on it");
 
   // ---------- what's refused ----------
   // A file of a page that didn't go to him: asked for by hand from his connection, never sent.

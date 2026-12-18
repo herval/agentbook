@@ -59,7 +59,13 @@ function FailingRow({ f }: { f: Failing }) {
 function InviteRow({ x }: { x: BellLine }) {
   return (
     <a className="rail-need-row" data-invite={x.kind} href={inviteHref(x)} onClick={() => openedInvite(x)}>
-      <PersonAvatar who={x.by} size="av--xs" />
+      {x.by || x.kind !== "sees" ? (
+        <PersonAvatar who={x.by} size="av--xs" />
+      ) : (
+        <span className="rail-need-ico">
+          <Icon name="eye" />
+        </span>
+      )}
       <span className="rail-need-txt">
         <b>{x.title}</b>
         <small>{inviteWhat(x)}</small>

@@ -21,7 +21,9 @@ import { taskOr404 } from "./tasks.ts";
 import { pageKeptBy, pageOwnerName, pageRoot, pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { routineOr404, routineState, routines } from "./routines.ts";
-import { inGroup } from "./groups.ts";
+import { groupOr404, inGroup } from "./groups.ts";
+import { groupMay, taskMay } from "../core/may.ts";
+import { atLeast } from "../../plugin/shared/roles.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { putOn, routineOn } from "./agents-on.ts";
 
@@ -55,7 +57,7 @@ interface LaunchBody {
 // The page started a session for the task: `launch` is what /api/launch answered (with its machine's prefix
 // when it runs on another one).
 route("POST", "/api/tasks/:id/send", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id);
+  const t = taskOr404(req, res, params.id, "edit");
   if (!t) return;
   const b = await readBody<{ launch?: string; agent?: string }>(req);
   const launch = str(b.launch, 200);
@@ -111,7 +113,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   const mode = modeFor(b, D.store.state.agents[agent]);
   if (mode === false) return fail(res, 400, `${D.store.state.agents[agent]?.name || agent} can't start in that mode.`);
   // The tasks it names (@task:<id>): it goes on each, as one sent from it does, and its agent is told the first.
-  const namedTasks = tasksIn(prompt, tasksNamed(req.user, prompt)).map((x) => x.task);
+  const namedTasks = tasksIn(prompt, tasksNamed(req.user, prompt)).map((x) => x.task).filter((t) => atLeast(taskMay(req.user, t), "edit"));
   const task = str(typeof b.task === "object" ? b.task?.text : b.task, 500).trim() || namedTasks[0]?.text || undefined;
   // One of agentbook's routines it's on, from its page (routine-threads.ts, below): one of a page's goes as a thread for
   // its page, which it can change, being its person's.
@@ -128,8 +130,9 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   }
   // The group it's started in: it joins it when it starts, and can write its folder (with no folder of its own, it
   // starts there). None picked, the first one it names (@group:<id>).
-  const group = b.group ? state.groups[str(b.group, 80)] : groupsIn(prompt, groupsNamed(req, prompt))[0]?.group || null;
+  const group = b.group ? state.groups[str(b.group, 80)] : groupsIn(prompt, groupsNamed(req, prompt)).map((x) => x.group).find((x) => atLeast(groupMay(req.user, x), "edit")) || null;
   if (b.group && (!inGroup(req, group) || group.archived)) return fail(res, 404, "No such group.");
+  if (b.group && !groupOr404(req, res, group!.id, "edit")) return;
   const shared = mode === "full" && group ? noFullAccess({ group: group.id }) : null;
   if (shared) return fail(res, 403, shared);
   // A thread on a routine, from its page (routine-threads.ts): one of this agent's own (`on_routine`, its job), or one

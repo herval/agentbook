@@ -9,6 +9,7 @@ import { toast } from "../../lib/toast.ts";
 import type { PageVersionRow } from "../../lib/types.ts";
 import type { PageChange } from "../../../plugin/shared/types.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
+import { levelOf } from "../../../plugin/shared/visibility.ts";
 import { Composer } from "../Composer.tsx";
 import { RowChanges } from "../post/PageFeedCard.tsx";
 import { Icon } from "../Icon.tsx";
@@ -21,9 +22,9 @@ import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
 import { byName, hasQueries, widgetFilters, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
-import { AgentsOn } from "../people/AgentsOn.tsx";
+import { isOwner, mayOn } from "../../lib/may.ts";
 import { Sharing } from "../people/Sharing.tsx";
-import { threadName } from "../../lib/agents.ts";
+import { threadCalled, threadName } from "../../lib/agents.ts";
 
 // Restoring a version saves the page as it was then, as a new version. Undo in a thread beside the page (`stay`)
 // stays there; anywhere else, Versions opens.
@@ -443,32 +444,19 @@ export function RoutinesTab({ p }: { p: PageRec }) {
   );
 }
 
-// Who's on it: its owner and the people they put on it, and the agents each of them put on it (AgentsOn), with what each
-// may do (view it, comment on it, or change it).
+// Who's on it: the people and the agents, each with their role (Sharing), and its color, an Owner's to pick.
 export function ContributorsTab({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me);
-  const data = useApp((s) => s.data);
   const detail = usePageDetail(p);
-  // Whose a version is: the person who made it by hand, or whose agent did (one this page knows).
-  const whose = (by: { agent?: string | null; user?: string | null } | null | undefined) => {
-    if (by?.user) return by.user;
-    const a = by?.agent ? (data?.agents || []).find((x) => x.id === onPageMachine(p, by.agent)) : null;
-    return a ? (a.mine === false ? a.owner || null : me?.username || null) : null;
-  };
-  const made = (user: string | null | undefined) => {
-    const vs = detail && user ? (detail.history || []).filter((v) => whose(v.by) === user) : [];
-    return vs.length ? `${plural(vs.length, "version")}, latest v${vs[0].v}, ${agoText(vs[0].at)}` : "No versions yet";
-  };
-  // Your private threads on it, which someone new on it would see: the ones put on it by hand too.
+  // Your private threads on it, which an Editor sees: the ones put on it by hand too.
   const threads = () =>
     [...new Set([...pageThreadIds(p, getPageUi().detail), ...allRows().filter((s) => s.page === p.id).map((s) => s.id)])]
       .map((id) => threadRow(id))
       .filter((s) => s && s.mine !== false && !s.public && !s.archived)
-      .map((s) => threadName(s));
-  const owner = p.mine ? me?.username : p.owner;
+      .map(threadCalled);
   const leave = async () => {
     if (!(await post(`/api/pages/${encodeURIComponent(p.id)}/leave`, {})).ok) return;
-    toast(`You're off "${p.title}".`);
+    toast(`You left "${p.title}".`);
     location.hash = artifactsHref();
   };
   // Its color (archiving it is in its head, as a note's).
@@ -480,18 +468,16 @@ export function ContributorsTab({ p }: { p: PageRec }) {
           <Sharing
             kind="page"
             id={p.id}
-            name={`"${p.title}"`}
-            title="People"
-            mine={!!p.mine}
-            owner={{ user: owner, says: made(owner) }}
-            people={(p.contributors || []).map((c) => ({ user: c.user, at: c.at, role: roleOf(c), says: roleOf(c) === "edit" ? made(c.user) : null }))}
-            willSee={() => ({ threads: threads() })}
-            offTip="their agents leave with them. What they wrote stays"
-            leave={{ tip: "Take yourself off it: it stops showing to you while it's private", run: leave }}
+            may={mayOn(p)}
+            owner={p.mine ? me?.username : p.owner}
+            people={(p.contributors || []).map((c) => ({ user: c.user, role: roleOf(c) }))}
+            agents={detail?.agents}
+            most={p.mine ? "own" : detail?.agents_most || null}
+            opens={() => ({ name: p.title, open: levelOf(p.visibility) === "public", threads: threads() })}
+            leave={() => void leave()}
           />
-          <AgentsOn kind="page" id={p.id} name={`"${p.title}"`} mine={!!p.mine} most={p.mine ? "edit" : detail?.agents_most || null} agents={detail?.agents} />
         </section>
-        {p.mine ? (
+        {isOwner(p) ? (
           <section className="card box">
             <h3>This page</h3>
             <div className="pg-settings">

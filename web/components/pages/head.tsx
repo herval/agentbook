@@ -19,6 +19,7 @@ import { FollowBtn } from "../post/PageFeedCard.tsx";
 import { taskPageIds } from "../tasks/tasks.ts";
 import { levelOf, PageCorner } from "../Visibility.tsx";
 import { RoleWord } from "../people/Sharing.tsx";
+import { isOwner } from "../../lib/may.ts";
 import { DashChips } from "./dash.tsx";
 import { ArtifactActs, artifactSize, isArtifact } from "./artifact.tsx";
 import { ByAvatar, saveEdit, startEdit } from "./grid.tsx";
@@ -169,7 +170,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       <PageCorner page={p} cls=" vis-corner--head" />
       <CopyLink p={p} />
       {art ? <ArtifactActs p={p} /> : null}
-      {p.mine ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="off the feed and the sidebar, under Archived in Artifacts, its versions kept, its routines stopped until it's back" className="icon-btn pg-act" /> : null}
+      {isOwner(p) ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="moves to Archived in Artifacts, and routines stop" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
       {p.can_edit && !p.archived && !art ? (
         <button className="btn btn--dark pg-edit" type="button" aria-label="Edit" title={p.lean ? "Loading widgets" : undefined} disabled={!!p.lean} onClick={edit}>
