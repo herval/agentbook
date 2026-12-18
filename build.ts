@@ -4,6 +4,7 @@
 // The page (web/) is built first and carried inside it (server/web-assets.ts).
 //
 //   node build.ts [--out FILE] [--minify]
+//   node build.ts --cli-archive FILE
 //
 // By itself it makes dist/plugin/: the plugin folder with agentbook.mjs in it, which runs anywhere Node does
 // (`node dist/plugin/agentbook.mjs webui`). Never into this checkout's plugin/: the launchers there (cli/main.mjs,
@@ -12,7 +13,9 @@
 // build it itself (bin/agentbook-server, under Node's permission model: AGENTBOOK_WEB_DIR).
 // From the source, nothing needs this: Node runs the .ts files as they are, and the server builds the page itself.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -20,6 +23,36 @@ import { buildWeb } from "./server/web-assets.ts";
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DIST = path.join(ROOT, "dist", "plugin");
+// yaml's Node entry uses CommonJS to load the built-in process and buffer modules.
+const REQUIRE = 'import { createRequire as bundleRequire } from "node:module"; const require = bundleRequire(import.meta.url);';
+
+// A cloud machine receives the source plugin without node_modules. Compile
+// just the reader in a temporary copy. Never write generated code into the
+// checkout that is serving the page or replace its CLI launchers.
+export async function buildCliArchive(out: string) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-archive-"));
+  try {
+    const plugin = path.join(ROOT, "plugin");
+    const reader = "cli/pipelines/schema.ts";
+    fs.cpSync(plugin, path.join(tmp, "plugin"), {
+      recursive: true, verbatimSymlinks: true,
+      filter: (p) => ![".DS_Store", "node_modules"].includes(path.basename(p)),
+    });
+    if (!fs.existsSync(path.join(plugin, "agentbook.mjs"))) {
+      const esbuild = await import("esbuild");
+      await esbuild.build({
+        entryPoints: [path.join(plugin, reader)], outfile: path.join(tmp, "plugin", reader),
+        platform: "node", format: "esm", target: "node22", bundle: true, minify: true, banner: { js: REQUIRE },
+      });
+    }
+    execFileSync("tar", [
+      "-czf", path.resolve(out), "--exclude", ".DS_Store", "--exclude", "node_modules",
+      ".claude-plugin", "bin/agentbook-cli", "package.json", "-C", tmp, "plugin",
+    ], { cwd: ROOT });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
 
 // Build it into `out`. -> its size in bytes.
 export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.mjs"), minify = false }: { out?: string; minify?: boolean } = {}): Promise<number> {
@@ -37,7 +70,6 @@ export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.m
     AGENTBOOK_WEB: JSON.stringify(Object.fromEntries([...web].map(([k, v]) => [k, /^(text\/|application\/(json|manifest))/.test(v.type) ? { type: v.type, gz: zlib.gzipSync(v.body, { level: 9 }).toString("base64") } : { type: v.type, b64: v.body.toString("base64") }]))),
   };
   const r = await esbuild.build({
-    // The paths in its comments ("// plugin/cli/main.ts") are from the repo's top, wherever it's built.
     absWorkingDir: ROOT,
     entryPoints: [path.join(ROOT, "entry.ts")],
     outfile: out,
@@ -45,9 +77,13 @@ export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.m
     platform: "node",
     format: "esm",
     target: "node22",
+    // Keep identifiers and line breaks for stack traces in a default build.
+    // Drop indentation so the bundled YAML and JSON Schema readers fit.
     minify,
+    minifyWhitespace: true,
+    lineLimit: minify ? 0 : 160,
     define,
-    banner: { js: "#!/usr/bin/env node\n// agentbook, built by build.ts: the source is at https://github.com/herval/agentbook." },
+    banner: { js: "#!/usr/bin/env node\n// agentbook, built by build.ts: the source is at https://github.com/herval/agentbook.\n" + REQUIRE },
     legalComments: "none",
     // iroh is native, and loaded only where it's installed (plugin/shared/iroh.ts): a bundle without it links machines
     // over HTTP.
@@ -60,6 +96,11 @@ export async function buildBundle({ out = path.join(ROOT, "plugin", "agentbook.m
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
+  const archive = args.indexOf("--cli-archive");
+  if (archive >= 0) {
+    await buildCliArchive(args[archive + 1]);
+    process.exit(0);
+  }
   const web = args.indexOf("--web");
   if (web >= 0) {
     await buildWeb({ dir: path.resolve(args[web + 1]) });

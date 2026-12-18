@@ -16,6 +16,8 @@ import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
 import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import { createPipelines } from "./pipelines/runner.ts";
+import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -3130,6 +3132,42 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A read's or a command's answer when it fails: { error, status }.
   const no = (status, error, extra = {}) => ({ error, status, ...extra });
 
+  const pipelines = createPipelines({
+    state, storage: store.storage,
+    start: (args) => commands["post.start"](args),
+    deliver: (args, pending) => commands["post.deliver"](args, null, {}, pending),
+    withdraw: (post, mid) => {
+      if (state.outbox.some((o) => o.post === post && o.mid === mid && !o.delivered)) commit({ t: "message.drop", post, mids: [mid] });
+    },
+    stop: (post) => commands["post.stop"]({ post }),
+    notice: (r, text) => {
+      if (!r.post || !state.sessions[r.post]) return;
+      const query = new URLSearchParams({ machine: MACHINE, folder: sha256(r.root).slice(0, 16), run: r.id });
+      const link = `#/workspaces/${encodeURIComponent(r.workspace)}/pipelines?${query}`;
+      commit({ t: "session.update", post: r.post, text: text.slice(0, 300), link, notify: r.status === "waiting" || r.status === "failed" });
+    },
+  });
+  setInterval(() => {
+    if (!started) return;
+    try {
+      pipelines.reconcile();
+    } catch (e) {
+      log(`pipelines: ${e.message}`);
+    }
+  }, 15000).unref();
+  reads["read.pipelines"] = (args) => pipelines.read(args).catch((e) => no(409, e.message));
+  commands["post.pipeline"] = (args, c) => pipelines.command(args, c.by).catch((e) => no(409, e.message));
+  route("POST", "/api/procs/:proc/pipeline-step", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    try {
+      ok(res, pipelines.step(post, b as Parameters<typeof pipelines.step>[1]));
+    } catch (e) {
+      fail(res, 409, e.message);
+    }
+  });
+
   // Whether a thread's agent takes slash commands from here now: true, or why not ("terminal": it's open in one,
   // which takes them only there; "agent": its runtime has none). { runs: true, list, off } or { runs: false, why }.
   async function commandsReady(s: Session): Promise<true | "terminal" | "agent"> {
@@ -3777,7 +3815,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // `command`: a slash command's name, when that's what you wrote (`text` is the command as typed), for a thread that
   // runs them from here; elsewhere it goes as words.
   // `own`: of `text`, what you wrote, when that isn't all of it (a message's `own`).
-  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null, own = undefined }, c = null, from = {}) => {
+  commands["post.deliver"] = async ({ post, text = "", files: refs = [], bare = false, note = null, routine = null, ping = null, hook = null, poll = null, queue = false, command = null, own = undefined }, c = null, from = {}, pending?: { mid: string; valid: () => boolean }) => {
     let s = state.sessions[post];
     if (!s) return no(404, "No such thread");
     // One whose process is gone without saying so has ended: your message resumes it, as it would an ended one.
@@ -3814,7 +3852,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // its turn can end and your reply go in, rather than after the wait runs out.
     if (waits && !routine && !ping && !hook && !poll && !command) for (const q of state.questions) if (q.post === post && asking(q) && mcp.awaited(q.id)) commit({ t: "question.answer", qid: q.id, value: null, by: "comment" });
     // `note`: what the pages and widgets it names showed, which its agent gets with it (the thread keeps what you wrote).
-    commit({ t: "message.add", post, from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
+    // A pipeline may have stopped while delivery was waiting. Only the internal caller can supply the ticket.
+    if (pending && !pending.valid()) return no(409, "The pipeline stopped before delivery.");
+    commit({ t: "message.add", post, ...(pending ? { mid: pending.mid } : {}), from: "human", via: ping ? "ping" : hook ? "hook" : poll ? "poll" : "dash", text, files, ...(note && !command && !ping && !hook && !poll ? { note } : {}), ...(routine ? { routine } : {}), ...(ping ? { ping } : {}), ...(hook ? { hook } : {}), ...(poll ? { poll } : {}), ...(waits ? { queue: true } : {}), ...(command ? { command } : {}), ...(typeof own === "string" ? { own } : {}) });
     if (waits) return { held: true };
     if (queue) return { went: true };
     // One idle with nothing to take it gets it as its runtime reaches it (Claude Code's in a terminal: a nudge).
@@ -5684,6 +5724,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function start() {
     if (started) return;
     started = true;
+    // Settle interrupted pipeline deliveries before starting the drivers.
+    pipelines.reconcile(true);
     retire();
     // agentbook-cli where agents' commands can run it by its path (`vault run`), as the brief and ab_vault name it.
     vaultCli = writeVaultCli(log);

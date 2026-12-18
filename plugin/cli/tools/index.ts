@@ -48,6 +48,7 @@ import groupRead from "./group-read.ts";
 import threadRead from "./thread-read.ts";
 import ping from "./ping.ts";
 import when from "./when.ts";
+import pipelineStep from "./pipeline-step.ts";
 import search from "./search.ts";
 import groupWrite from "./group-write.ts";
 import groupAdd from "./group-add.ts";
@@ -112,6 +113,7 @@ export const TOOLS: Tool[] = [
   threadRead,
   ping,
   when,
+  pipelineStep,
   search,
   groupWrite,
   groupAdd,

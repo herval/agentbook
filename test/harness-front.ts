@@ -91,7 +91,7 @@ function dropStale(made: string, prefix: string) {
 // The plugin, agentbook-cli and their manifests as server/cli-bundle.ts hands them out, packed once into the system's
 // temp folder for each copy of agentbook as its files are (a folder's time changes with what's added or taken out of
 // it), as the page is, and copied into each server's data. Packing it at every start was a quarter of one.
-const BUNDLED = [".claude-plugin", "plugin", "bin/agentbook-cli", "package.json"];
+const BUNDLED = [".claude-plugin", "plugin", "bin/agentbook-cli", "package.json", "build.ts"];
 function builtBundle(): string | null {
   const newest = (p: string): number => {
     const st = fs.statSync(p);
@@ -103,7 +103,7 @@ function builtBundle(): string | null {
     const file = path.join(fs.realpathSync(os.tmpdir()), `agentbook-test-cli-bundle-${key}.tgz`);
     if (fs.existsSync(file)) return used(file);
     const tmp = `${file}.${process.pid}`;
-    if (spawnSync("tar", ["-czf", tmp, "--exclude", ".DS_Store", "--exclude", "node_modules", ...BUNDLED], { cwd: root }).status !== 0) {
+    if (spawnSync(process.execPath, ["build.ts", "--cli-archive", tmp], { cwd: root }).status !== 0) {
       fs.rmSync(tmp, { force: true });
       return null;
     }
