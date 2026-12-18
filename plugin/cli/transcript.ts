@@ -19,6 +19,7 @@ import type { Loop } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import type { McpServerSeen, McpState } from "../shared/types.ts";
 import { countMcp, mcpKey, mcpTool } from "../shared/mcps.ts";
+import { isVersion, olderVersion } from "../shared/versions.ts";
 
 // Claude Code's permission modes as a thread's (shared/runtimes.ts). Accept edits and Don't ask have none: a session
 // in one keeps the mode it had.
@@ -449,12 +450,13 @@ function mcpList(d): McpServerSeen[] | null {
 /* ---------- loops (/loop) ---------- */
 
 // What a session set itself to do again. `/loop 5m <prompt>` (or asking for a reminder) schedules a prompt on a
-// cron (CronCreate, until CronDelete; a recurring one expires after 7 days, a one-shot fires once). `/loop
+// cron (CronCreate, until CronDelete; a recurring one expires after 30 days, a one-shot fires once). `/loop
 // <prompt>` without an interval has Claude pick when to look again after each run (ScheduleWakeup), until it
 // stops. Both live in the session only. Each fire is noted ("scheduled_task_fire", with its task's id, cron and
 // prompt), then starts a turn of its own ("turnOrigin": "scheduled").
-// A loop: { id, kind: "cron" | "paced", cron, prompt, recurring, reason, at, next, ended, runs: [{ at, turn }] }.
+// A loop: { id, kind: "cron" | "paced", cron, prompt, recurring, days, reason, at, next, ended, runs: [{ at, turn }] }.
 const SCHEDULERS = new Set(["CronCreate", "CronDelete", "ScheduleWakeup"]);
+const DAYS_30 = "2.1.330"; // the Claude Code whose recurring loops last 30 days; one made by an older one keeps its 7
 const PACED = "paced"; // the self-paced loop: a session has one at a time
 const RUNS = 100; // runs kept per loop
 
@@ -472,11 +474,11 @@ export function loopName(prompt) {
 
 // A CronCreate, CronDelete or ScheduleWakeup came back. A wakeup is a loop (`slash`) when someone started one
 // (/loop) just before, or its prompt is one; otherwise Claude set itself a check, to look again once.
-function noteScheduler(d, call, r, at) {
+function noteScheduler(d, call, r, at, version) {
   const loops = (d.loops ||= {});
   const input = call.input || {};
   const slash = d.slashLoop || /^(\/loop\b|<<autonomous-loop)/.test(String(input.prompt || "").trim());
-  if (call.name === "CronCreate" && r?.id) loops[r.id] = { id: r.id, kind: "cron", cron: String(input.cron || r.humanSchedule || ""), prompt: short(input.prompt, 2000), recurring: r.recurring !== false, at, next: null, ended: null, runs: [] };
+  if (call.name === "CronCreate" && r?.id) loops[r.id] = { id: r.id, kind: "cron", cron: String(input.cron || r.humanSchedule || ""), prompt: short(input.prompt, 2000), recurring: r.recurring !== false, ...(isVersion(version) && olderVersion(version, DAYS_30) ? { days: 7 } : {}), at, next: null, ended: null, runs: [] };
   else if (call.name === "CronDelete" && loops[input.id || r?.id]) loops[input.id || r.id].ended ||= at;
   else if (call.name === "ScheduleWakeup") {
     const was = loops[PACED]?.ended ? null : loops[PACED];
@@ -662,7 +664,7 @@ function take(d, e, cwd, span) {
       const call = d.scheduling?.get(b.tool_use_id);
       if (call) {
         d.scheduling.delete(b.tool_use_id);
-        if (!b.is_error) noteScheduler(d, call, e.toolUseResult, at);
+        if (!b.is_error) noteScheduler(d, call, e.toolUseResult, at, e.version);
       }
       workerResult(d, b, e.toolUseResult, at);
       if (d.opened?.length) notePages(d, typeof b.content === "string" ? b.content : (Array.isArray(b.content) ? b.content : []).map((x) => (x?.type === "text" ? x.text || "" : "")).join("\n"));
