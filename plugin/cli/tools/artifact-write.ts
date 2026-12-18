@@ -28,9 +28,9 @@ export default tool({
 - A canvas, several screens side by side to pan, zoom and open (a redesign, a flow, directions to choose from): a folder with a canvas.json and an HTML file for each screen, and no index.html, which is agentbook's viewer. ab_artifact_guide, topic canvas, says how.
 - Slides, a deck to page through, present and change by hand: a folder with a deck.json, a deck.css and slides/<id>.html for each slide, and no index.html. ab_artifact_guide, topic slides, says how. A PowerPoint file (.pptx) as path becomes one.
 - A Sheet, from an Excel file or a CSV (.xlsx, .csv, .tsv) as path, its formulas working. ab_sheet makes one of your own, and reads and changes any.
-- A dashboard with a layout of its own: the folder also has a dashboard.json, which names where its numbers come from (queries on the person's connectors, files, rows) and its filters, and agentbook gives its page dash and d3 to draw them with. ab_artifact_guide, topic dashboard, says how; a plain grid of panels is ab_dashboard_write.
+- A dashboard with a layout of its own: the folder also has a dashboard.json, which names where its numbers come from (queries on the person's connectors, saved widgets, files, rows) and its filters, and agentbook gives its page dash and d3 to draw them with. ab_artifact_guide, topic dashboard, says how; a plain grid of panels is ab_dashboard_write.
 - To change one: artifact (its id), and path or html (all of its files: the ones you leave out are gone), or edits: [{ file?, find, replace }] (index.html unless file says; each find there exactly once), for a small change. title, emoji and about change on their own too.
-- ab_page_read reads one: its files, and one file's text. A page of widgets is ab_page_write; numbers from a system on a grid, ab_dashboard_write.`,
+- ab_page_read reads one: its files, and one file's text. Use ab_dashboard_write for a grid of saved widgets and connector queries.`,
   inputSchema: {
     type: "object",
     properties: {

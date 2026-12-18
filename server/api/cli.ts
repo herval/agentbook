@@ -505,8 +505,11 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       if (isElsewhere(b.page)) return elsewhere.readPage(o, str(b.page, 200)) || noneElsewhere(o, b.page);
       if (isArtifact(state.pages[str(b.page, 120)])) return artifactReadForAgent(o, me, str(b.page, 120), { file: str(b.file, 200), offset: Number(b.offset) || 0 });
       return dashboardReadForAgent(D, o, me, str(b.page, 120));
-    case "dashboards/write":
-      return dashboardWriteForAgent(D, o, me, b.write || {});
+    case "dashboards/write": {
+      const r = await dashboardWriteForAgent(D, o, me, b.write || {});
+      if ("id" in r && r.id) pagePicturesSent(r.id, b.pictures, D);
+      return r;
+    }
     // An artifact (design/artifacts.md): its files, sent first as blobs and named by their hash, or edits to them.
     case "artifacts/write":
       if (isElsewhere(b.write?.artifact)) return { error: "An artifact on someone else's agentbook can't be changed from here yet.", status: 400 };

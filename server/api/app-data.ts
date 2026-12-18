@@ -39,7 +39,7 @@ import { keepRows, putBack, rowsIn, rowsNow, rowsTouched, rulesBy } from "./app-
 import { filesAt, filesV, isArtifact, saveFiles } from "./artifacts.ts";
 import { isSheet, openBy, rowsReady, sheetCall, tellBy } from "./sheets.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
-import { notThere } from "../core/may.ts";
+import { notThere, pageKeepers, pageMay } from "../core/may.ts";
 
 const tables = storage.use(AppTables);
 const ASSET_BYTES = 32 * 1024 * 1024;
@@ -397,7 +397,7 @@ export function assetOf(page: string, id: string): { type: string; bytes: Buffer
 // names, with filters its rules allow, asked through its owner's connectors as a panel's query is. An older version asks
 // what it asked then (`v`). What's wrong comes back as { error }, which the page shows where the numbers would be.
 const dashes = new Map<string, DashSays>();
-async function datasetCall(p: Page, a: Data, v: number | null = null): Promise<unknown> {
+async function datasetCall(p: Page, u: User, a: Data, v: number | null = null): Promise<unknown> {
   const f = (v ? filesAt(p, v) : p.files)?.[DASH_JSON];
   if (!f) throw bad("It isn't a dashboard.");
   let says = dashes.get(f.sha);
@@ -410,6 +410,21 @@ async function datasetCall(p: Page, a: Data, v: number | null = null): Promise<u
   }
   const id = str(a.id, 64);
   try {
+    const src = Object.hasOwn(says.datasets, id) ? says.datasets[id].source : null;
+    if (src?.kind === "widget") {
+      // Only dashboard.json chooses the source. A shared layout must not use a viewer's
+      // permissions to fetch a widget that the people writing the layout can't read.
+      const grid = Object.hasOwn(state.pages, src.page) ? state.pages[src.page] : null;
+      const unavailable = { error: "Saved widget unavailable." };
+      if (!grid || grid.archived || isArtifact(grid) || !pageMay(u, grid)) return unavailable;
+      const keepers = pageKeepers(p);
+      if (!keepers.length || !keepers.every((uid) => pageMay(accounts.byId(uid), grid))) return unavailable;
+      const w = grid.widgets.find((w) => w.id === src.widget);
+      // Tasks are viewer-specific. Never return an answer cache, HTML code or shared interaction state.
+      if (!w || w.query || w.type === "tasks") return unavailable;
+      const data = w.type === "html" ? { data: w.data.data ?? null } : w.data;
+      return { data, at: w.at, source: w.title || w.id };
+    }
     const { query, vars, view } = datasetAsk(says, id, obj(a.params));
     const uid = pageOwner(p);
     const r = uid ? await dashboards.dataset(uid, query, view, vars) : { connect: query.source };
@@ -450,7 +465,7 @@ route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
       watching.get(p.id)!.set(id, req);
       return ok(res, { value: true });
     }
-    if (op === "dash.query") return ok(res, { value: await datasetCall(p, a, Number(b.v) || null) });
+    if (op === "dash.query") return ok(res, { value: await datasetCall(p, u, a, Number(b.v) || null) });
     if (isSheet(p) && op.startsWith("sheet.")) return ok(res, { value: (await sheetCall(p, op, a, mayWrite(saysOf(p).rules, "t/r", whoOf(p, u)), { user: viewerName(req) })) ?? null });
     const value = op.startsWith("db.") ? rowsCall(rowsOf(p, u, { user: viewerName(req) }), op, a) : op === "user.profiles" || op === "user.search" ? peopleCall(p, u, op, a) : op === "artifact.metadata" ? titlesCall(req, a) : op === "artifact.publish" ? await publish(p, u, a) : op === "assets.upload" || op === "assets.list" || op === "assets.delete" ? await assetsCall(p, u, op, a) : rowsCall(rowsOf(p, u, {}), op, a);
     ok(res, { value: value ?? null });
@@ -482,7 +497,7 @@ export async function lookCall(p: Page, u: User, token: string, q: string, v: nu
     if (op.startsWith("db.")) return { value: rowsCall(rowsOf(p, u, {}, `${LOOK}${token}`), op, a) ?? null };
     if (op.startsWith("user.")) return { value: peopleCall(p, u, op, a) };
     if (op === "artifact.metadata") return { value: titlesCall({ user: u }, a) };
-    if (op === "dash.query") return { value: await datasetCall(p, a, v) };
+    if (op === "dash.query") return { value: await datasetCall(p, u, a, v) };
     throw new RowsError("not_granted", "This is only a look at it: nothing is saved.");
   } catch (e) {
     return saidError(e);

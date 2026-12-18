@@ -486,12 +486,12 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
   return (
     <section className="their-page">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · their page{b.version ? `, v${b.version}` : ""}
+        <a href={personHref(who.username)}>@{who.username}</a> · dashboard{b.version ? `, v${b.version}` : ""}
         {b.role ? ` · ${FROM_HERE.page[roleOf(b)]}` : ""} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}
-        {b.title || "A page"}
+        {b.title || "Dashboard"}
       </h2>
       {b.about ? <Text text={b.about} /> : null}
       <Names t={t} />
@@ -501,7 +501,7 @@ function PageOf({ t, things, who }: { t: TheirThing; things: Things; who: Person
           {w.type === "html" ? <TheirWidgetFrame username={who.username} page={t.id} w={w} /> : DRAWN.has(w.type) ? <WidgetBody w={{ type: w.type as WidgetType, title: w.title || "", data: unpictured(w.data || {}) as never }} /> : <p className="muted">A {w.type} widget, which shows on their own page only.</p>}
         </section>
       ))}
-      {on ? <AgentsOn kind="page" id={t.id} at={`/api/people/${enc(who.username)}/spaces/page/${enc(t.id)}`} name={b.title || "A page"} mine={false} most={on.role || "edit"} agents={on.agents} onChange={spaces.reload} /> : null}
+      {on ? <AgentsOn kind="page" id={t.id} at={`/api/people/${enc(who.username)}/spaces/page/${enc(t.id)}`} name={b.title || "Dashboard"} mine={false} most={on.role || "edit"} agents={on.agents} onChange={spaces.reload} /> : null}
     </section>
   );
 }
@@ -549,14 +549,14 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
         )
       : tab === "pages"
         ? card(
-            "Pages",
-            `${first} hasn't shared a page with you.`,
+            "Dashboards & apps",
+            `${first} hasn't shared a dashboard or app with you.`,
             things.pages.map((p) => (
               <li key={p.id}>
                 <a className="act-row" href={theirThingHref(who.username, p.id)}>
                   <ThingFace kind="page" of={p.body} className="pg-ico" />
                   <span>
-                    <b>{p.body.title || "A page"}</b>
+                    <b>{p.body.title || "Untitled"}</b>
                     <small>
                       v{p.body.version || 1}
                       {p.body.updated ? `, changed ${agoText(p.body.updated)}` : ""}

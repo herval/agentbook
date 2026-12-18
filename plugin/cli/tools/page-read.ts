@@ -2,7 +2,7 @@ import { tool, text, err, served, without } from "./tool.ts";
 
 export default tool({
   name: "ab_page_read",
-  description: "Read a page: its widgets as data, with their ids, so you can update them with ab_page_write, and its latest versions: who changed what, and when. It says what you can do with it (role: view, comment or edit) when that isn't everything. A dashboard: its panels and what each answered just now. An artifact: its files, and one file's text (index.html unless file names another), a part at a time: past next_offset, read on with offset.",
+  description: "Read a page: its widgets as data, with their ids, so you can update them with ab_page_write, and its latest versions: who changed what, and when. It says what you can do with it (role: view, comment or edit) when that isn't everything. A dashboard includes saved data and keeper routines alongside queries and their answers. Update the grid with ab_dashboard_write. An artifact: its files, and one file's text (index.html unless file names another), a part at a time: past next_offset, read on with offset.",
   inputSchema: {
     type: "object",
     properties: {

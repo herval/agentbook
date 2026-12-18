@@ -1,4 +1,4 @@
-// Artifacts (#/artifacts): everything kept here, in one list: docs, pages, dashboards, apps, canvases and
+// Artifacts (#/artifacts): everything kept here, in one list: docs, dashboards, apps, canvases and
 // slides (lib/artifacts.ts). Its type pills narrow it to one type, Show to yours, what waits on you, archived and the rest,
 // and its box to what you type; the type and Show are in the address (?type=doc&show=archived), so a link or Back keeps
 // them. New makes one of a type: a doc or a Sheet by its title, the others by asking an agent. Import takes a file of yours, as
@@ -15,18 +15,18 @@ import { Menu } from "../../components/Menu.tsx";
 import { noteMake } from "../../components/notes/store.ts";
 import { dropArtifact, makeSheet, uploadArtifact } from "../../components/pages/artifact.tsx";
 import { dashFace, loadDash } from "../../components/pages/dash.tsx";
-import { pageWaits } from "../../components/pages/pages.ts";
+import { hasQueries, pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { getPageUi, setPageUi, usePageUi } from "../../components/pages/state.ts";
 import { Shell } from "../../components/Shell.tsx";
 import { ART_TYPES, artifactsHref, artMatches, artRows, artType, inShow, SHOWS } from "../../lib/artifacts.ts";
 import type { ArtRow, ArtType } from "../../lib/artifacts.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
-import { connectorsHref, go, useRoute } from "../../lib/route.ts";
+import { go, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 
 // What an agent makes, from the composer, and its draft's key there.
-const ASKED: Partial<Record<ArtType | "take", string>> = { page: "page:new", dashboard: "dash:new", app: "art:new", canvas: "canvas:new", slides: "slides:new", take: "take:new" };
+const ASKED: Partial<Record<ArtType | "take", string>> = { dashboard: "dash:new", app: "art:new", canvas: "canvas:new", slides: "slides:new", take: "take:new" };
 // A list this long gets a box to find one by its words.
 const FIND_FROM = 8;
 
@@ -52,7 +52,7 @@ export function Artifacts() {
 
   // Making one: opened by New, or there while its type has none yet or a draft is waiting in its composer.
   const key = ASKED[type as ArtType] || "";
-  const [draft] = useDraft(key || "page:new");
+  const [draft] = useDraft(key || "dash:new");
   const open: ArtType | "take" | "" = making || (type && (!here.length || (key && draft)) ? type : "");
   const start = (t: ArtType | "take") => {
     setPageUi({ making: t });
@@ -86,10 +86,9 @@ export function Artifacts() {
     };
   }, []);
 
-  // Dashboards keep no numbers in their versions: a tile draws the last answers agentbook-server kept for its own
-  // view (`face`); the first ones with none yet ask for theirs.
+  // Only query panels need a live answer when the server has no preview yet.
   useEffect(() => {
-    for (const x of list.filter((x) => x.type === "dashboard").slice(0, 12)) {
+    for (const x of list.filter((x) => hasQueries(x.page)).slice(0, 12)) {
       const p = x.page as unknown as PageRec;
       if (!getPageUi().dash[p.id] && !p.archived && !Object.keys(p.face || {}).length) loadDash(p);
     }
@@ -208,16 +207,11 @@ export function Artifacts() {
             list.map((x) => {
               if (x.note) return <DocTile key={x.key} n={x.note} />;
               const p = x.page as unknown as PageRec;
-              return <PageTile key={x.key} type={x.type} p={x.type === "dashboard" ? dashFace(p, answers[p.id]) : p} />;
+              return <PageTile key={x.key} type={x.type} p={hasQueries(p) ? dashFace(p, answers[p.id]) : p} />;
             })
           ) : (
             <div className="ls-empty">
               <p>{q.trim() ? `No match for “${q.trim()}”.` : `No ${t ? t.many.toLowerCase() : "artifacts"} ${here.length ? "here" : "yet"}.`}</p>
-              {type === "dashboard" && !here.length && !(data?.connectors || []).length ? (
-                <a className="btn btn--line" href={connectorsHref()}>
-                  Add a connector
-                </a>
-              ) : null}
             </div>
           )}
         </div>

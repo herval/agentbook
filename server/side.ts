@@ -271,9 +271,9 @@ export function sideOf(v: SideView): Side {
 // A page as the chrome has it: its widgets without what they show, which its own screen asks for with the page
 // (GET /api/pages/:id) and the chrome would otherwise send again each time it changes; but for what its thumbnail
 // draws and a filter's values, and how many of its list's items wait for an OK (`oks`), which its sidebar counts.
-// `lean`: the page fills it in from what it asks for. A dashboard as it is: its panels hold queries, not answers.
+// `lean`: the page fills it in from what it asks for. Query definitions already omit answers. Saved widgets on the same dashboard still need trimming.
 export function leanPage(p: PageRow): PageRow {
-  if (p.kind === "dashboard" || !p.widgets?.length) return p;
+  if (!p.widgets?.length || p.widgets.every((w) => w.query)) return p;
   const thumbs = new Set(thumbWidgets(p).map((w) => w.id));
   let oks = 0;
   for (const w of p.widgets) if (w.type === "list" && Array.isArray(w.data?.items)) for (const it of w.data.items) if (it?.ask === "ok" && it.ok == null) oks++;

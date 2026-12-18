@@ -23,7 +23,7 @@ import { routinesOfPage } from "./routines.ts";
 import { BODY_MAX, plural, titled } from "./text.ts";
 import { statesOf, withState } from "./live-state.ts";
 import { WIDGET_MAX, WIDGETS, WIDTHS, cleanData, noteLines } from "./widgets.ts";
-import { isPanel, rangeLabel } from "./dashboards.ts";
+import { isPanel, panelFrom, rangeLabel } from "./dashboards.ts";
 import { mb } from "./artifacts.ts";
 import type { ArtifactFiles, By, Iso, Launch, NoteComment, Page, PagePost, PageChange, PageRowChange, PageColor, PageContributor, PageDash, PageRows, PageSnapshot, PageVersion, PanelQuery, State, Widget, WidgetData, WidgetType, WidgetWidth } from "./types.ts";
 
@@ -203,7 +203,17 @@ export function widgetFrom(input: WidgetGiven, prev: WidgetWritten | null = null
   return { id, type, title: input.title != null ? str(input.title, 120) : prev?.title || "", width, stack, data };
 }
 
-// What a widget is, in a few words: "A table, 5 rows". A dashboard's panel keeps no numbers: "A chart, from datadog".
+// Partial edits inherit the source. Replacing a query requires an explicit switch
+// so a refresh that sends just a value cannot silently disconnect a panel.
+export function dashboardWidgetFrom(input: WidgetGiven, prev: WidgetWritten | null = null, notes: string[] = []): WidgetWritten {
+  if (input?.query !== null && (input?.query !== undefined || prev?.query)) return panelFrom(input, prev, notes);
+  const id = str(input?.id, 60).trim();
+  if (input?.shape != null || input?.thresholds != null || input?.markers != null) throw new Error(`Panel "${id}": shape, thresholds and markers require a query.`);
+  if (prev?.query && input?.data == null) throw new Error(`Panel "${id}": supply data with query: null to replace the query.`);
+  return widgetFrom(input, prev, notes);
+}
+
+// What a widget is, in a few words: "A table, 5 rows". A query panel keeps no numbers: "A chart, from datadog".
 export function describe(w: WidgetLike): string {
   const d = w.data || {};
   if (isPanel(w)) return `${WIDGETS[w.type]?.name || "A panel"}, from ${w.query.source}`;
@@ -291,7 +301,8 @@ function widgetChange(o: WidgetWritten, w: WidgetWritten): WidgetChange | null {
   if (looks(o) === looks(w)) return null;
   if (o.type !== w.type) return { text: `Now ${describe(w).toLowerCase()}` };
   // A panel: its query, how it's shown, or its thresholds.
-  if (isPanel(w) || isPanel(o)) {
+  if (isPanel(o) && !isPanel(w)) return { text: "Switched to saved data" };
+  if (isPanel(w)) {
     const moved = (k: keyof WidgetWritten) => JSON.stringify(o[k] ?? null) !== JSON.stringify(w[k] ?? null);
     const said = [moved("query") ? "a new query" : "", moved("shape") ? "shown differently" : "", moved("thresholds") ? "new thresholds" : "", moved("markers") ? "new markers" : ""].filter(Boolean);
     if (said.length) return { text: said.join(", ").replace(/^./, (c) => c.toUpperCase()) };
@@ -353,7 +364,8 @@ export function changesBetween(before: PageShape, after: PageShape): PageChange[
     const [a, b] = [before.dash?.datasets || {}, after.dash?.datasets || {}];
     out.push({ w: "Datasets", kind: "changed", text: [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).map((k) => (b[k] || a[k]).title).join(", ") });
   }
-  if ((before.dash?.range || null) !== (after.dash?.range || null) && after.dash) out.push({ w: "Range", kind: "changed", from: rangeLabel(before.dash?.range), to: rangeLabel(after.dash.range) });
+  if (!!before.dash !== !!after.dash) out.push({ w: "Connector settings", kind: after.dash ? "added" : "removed" });
+  else if (before.dash && after.dash && before.dash.range !== after.dash.range) out.push({ w: "Range", kind: "changed", from: rangeLabel(before.dash.range), to: rangeLabel(after.dash.range) });
   // An artifact's files, by their path: added, changed (other bytes) or removed.
   if (before.files || after.files) {
     const a = before.files || {};
@@ -450,13 +462,16 @@ function autoSummary(changes: PageChange[], restored: number | null): string {
 }
 
 // The page as a write (page.write's widgets, remove, order, title…) would leave it.
-function written(p: Page, op: PageWrite): PageShape {
+export function writtenPage(p: Page, op: PageWrite): PageShape {
   const byId = new Map(p.widgets.map((w) => [w.id, w]));
   const next: WidgetWritten[] = p.widgets.map((w) => ({ ...w }));
   const at = new Map(next.map((w, i) => [w.id, i]));
   for (const w of op.widgets || []) {
-    if (at.has(w.id)) next[at.get(w.id)] = { ...byId.get(w.id), ...w };
-    else {
+    if (at.has(w.id)) {
+      // Writes have already merged the data or query. Only keep the previous version stamp.
+      const { v, at: when, by } = byId.get(w.id);
+      next[at.get(w.id)] = { v, at: when, by, ...w };
+    } else {
       at.set(w.id, next.length);
       next.push({ ...w });
     }
@@ -472,7 +487,7 @@ function written(p: Page, op: PageWrite): PageShape {
   return { title: op.title || p.title, emoji: op.emoji || p.emoji, about: op.about != null ? op.about : p.about, widgets, ...(dash ? { dash } : {}), ...(files ? { files } : {}) };
 }
 // What a write would change, without making it.
-export const writeChanges = (p: Page, op: PageWrite): PageChange[] => changesBetween(snapshot(p), written(p, op));
+export const writeChanges = (p: Page, op: PageWrite): PageChange[] => changesBetween(snapshot(p), writtenPage(p, op));
 
 // What's set in a widget goes with the widget.
 function keepStates(p: Page): void {
@@ -484,7 +499,7 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
     case "page.create": {
       if (p) break;
       // `owner`: the person whose page it is (who made it, or whose agent did), on a server many people use.
-      // A dashboard (`kind`) has panels that hold queries, and its variables and range (`dash`: dashboards.ts).
+      // A dashboard adds variables and a range (`dash`) to a widget grid, used by connector panels.
       const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], ...madeBy(op.by?.agent, now), widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.rows ? { rows: op.rows } : {}), ...(op.from ? { from: op.from } : {}) } : {}) };
       state.pages[op.pid] = page;
       const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}), ...(page.files ? { files: {} } : {}) };
@@ -496,11 +511,11 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
     case "page.write": {
       if (!p) break;
       const before = snapshot(p);
-      const after = written(p, op);
+      const after = writtenPage(p, op);
       const changes = changesBetween(before, after);
       if (op.rows && op.rows.sha !== p.rows?.sha) changes.push({ w: "Rows", kind: "changed", text: plural(op.rows.n, "row") });
       if (!changes.length) break;
-      Object.assign(p, { title: after.title, emoji: after.emoji, about: after.about, widgets: after.widgets as Widget[], ...(after.dash ? { dash: after.dash } : {}), ...(after.files ? { files: after.files } : {}), ...(op.rows ? { rows: op.rows } : {}) });
+      Object.assign(p, { title: after.title, emoji: after.emoji, about: after.about, widgets: after.widgets as Widget[], ...(after.dash ? { kind: "dashboard", dash: after.dash } : {}), ...(after.files ? { files: after.files } : {}), ...(op.rows ? { rows: op.rows } : {}) });
       keepStates(p);
       addVersion(state, p, { at: now, by: op.by, summary: op.summary, changes, hand: !!op.hand, quiet: !!op.quiet });
       break;
@@ -514,7 +529,12 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
         p.rows = op.rows;
       }
       if (!changes.length) break;
-      Object.assign(p, { title: v.snapshot.title, emoji: v.snapshot.emoji, about: v.snapshot.about, widgets: v.snapshot.widgets.map((w) => ({ ...w })), ...(v.snapshot.dash ? { dash: v.snapshot.dash } : {}), ...(v.snapshot.files ? { files: { ...v.snapshot.files } } : {}) });
+      // A restored version can predate the first connector panel on a widget page.
+      if (p.kind === "dashboard" && !v.snapshot.dash) {
+        delete p.kind;
+        delete p.dash;
+      }
+      Object.assign(p, { title: v.snapshot.title, emoji: v.snapshot.emoji, about: v.snapshot.about, widgets: v.snapshot.widgets.map((w) => ({ ...w })), ...(v.snapshot.dash ? { kind: "dashboard", dash: v.snapshot.dash } : {}), ...(v.snapshot.files ? { files: { ...v.snapshot.files } } : {}) });
       keepStates(p);
       addVersion(state, p, { at: now, by: op.by, changes, restored: op.v, hand: true });
       break;

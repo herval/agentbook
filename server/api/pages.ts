@@ -2,11 +2,11 @@ import path from "node:path";
 import { agentPublic, pageFor, postPublic, seenAt } from "../policy.ts";
 import { isLevel } from "../../plugin/shared/visibility.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
-import { contributes, filterInputs, outline, pageDetail, pageId, pageRole, postPages, taskItems, widgetFrom } from "../../plugin/shared/pages.ts";
+import { contributes, dashboardWidgetFrom, filterInputs, outline, pageDetail, pageId, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
 import { AGENT_MAX, pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
 import { setStates, statesWrong } from "./live-state.ts";
-import { dashFrom, isPanel, isPanelType, panelFrom, queryOf } from "../../plugin/shared/dashboards.ts";
+import { dashFrom, isPanel, queryOf } from "../../plugin/shared/dashboards.ts";
 import { everyText } from "../../plugin/shared/routines.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
@@ -15,6 +15,7 @@ import { pageCommentsForAgent, screensOf } from "./page-comments.ts";
 import { commentThread } from "./notes.ts";
 import { accounts, blobs, commit, log, relay, state } from "../core/state.ts";
 import { fail, isColor, ok, readBody, route, str } from "../core/http.ts";
+import { connection } from "./contacts-connection.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker, Reply } from "../core/types.ts";
@@ -127,7 +128,7 @@ export const pageReachable = (p: Page, o: User) => !!pageMay(o, p) || seenAt(p.v
 // It throws with what's wrong in all of its widgets at once, and says what was cut or left out of them (`notes`).
 // An agent's write (`agent`) can't take a page past AGENT_MAX widgets; one that's past it already can still be
 // kept up to date, and made smaller.
-export function pageWrite(p: Page | null, b: PageWriteBody, { agent = false } = {}) {
+export function pageWrite(p: Page | null, b: PageWriteBody, { agent = false, panel = null }: { agent?: boolean; panel?: typeof widgetFrom | null } = {}) {
   const list = b.widgets == null ? [] : b.widgets;
   if (!Array.isArray(list)) throw new Error("widgets is a list of widgets: [{ id, type, title, data }].");
   const byId = new Map((p?.widgets || []).map((w) => [w.id, w]));
@@ -138,7 +139,10 @@ export function pageWrite(p: Page | null, b: PageWriteBody, { agent = false } = 
   const widgets = list.flatMap((w) => {
     let out;
     try {
-      out = widgetFrom(w, byId.get(String(w?.id ?? "").trim().slice(0, 60)), notes);
+      const prev = byId.get(str(w?.id, 60).trim());
+      // Hand edits, remote collaborators, routines and ab_page_write can only supply saved data.
+      if (!panel && (prev?.query || w?.query !== undefined)) throw new Error(`Widget "${w?.id}" uses a query. Change the query with ab_dashboard_write.`);
+      out = (panel || widgetFrom)(w, prev, notes);
     } catch (e) {
       wrong.push(e.message);
       return [];
@@ -150,6 +154,8 @@ export function pageWrite(p: Page | null, b: PageWriteBody, { agent = false } = 
   });
   if (wrong.length) throw new Error(`Nothing was saved:\n${wrong.join("\n")}`);
   const remove = Array.isArray(b.remove) ? b.remove.map((id) => str(id, 60)) : [];
+  if (!panel && remove.some((id) => byId.get(id)?.query)) throw new Error("Remove query panels with ab_dashboard_write.");
+  if (remove.some((id) => seen.has(id))) throw new Error("A widget cannot be changed and removed in the same write.");
   const ids = new Set([...(p?.widgets || []).map((w) => w.id), ...widgets.map((w) => w.id)]);
   for (const id of remove) ids.delete(id);
   if (ids.size > 60) throw new Error("A page holds up to 60 widgets.");
@@ -261,7 +267,7 @@ route("POST", "/api/pages/:id/act", async (req, res, { params }) => {
   const b = await readBody<{ act?: string; widget?: string; item?: { text?: string; i?: number } }>(req);
   const act = String(b.act || "");
   const w = p.widgets.find((x) => x.id === str(b.widget, 60));
-  const fits = w && ((w.type === "list" && ["ok", "no"].includes(act)) || (w.type === "options" && ["pick", "unpick"].includes(act)));
+  const fits = w && !w.query && ((w.type === "list" && ["ok", "no"].includes(act)) || (w.type === "options" && ["pick", "unpick"].includes(act)));
   if (!fits) return fail(res, 400, "There's nothing to do that to.");
   const items = (w.data?.items || []).map((it) => ({ ...it }));
   const key = w.type === "options" ? "name" : "text";
@@ -310,8 +316,6 @@ route("POST", "/api/pages/:id/write", async (req, res, { params }) => {
   const b = await readBody<PageWriteBody>(req);
   // An artifact has no widgets (design/artifacts.md): by hand, only its title, icon and words.
   if (p.kind === "artifact" && (b.widgets?.length || (Array.isArray(b.remove) && b.remove.length) || (Array.isArray(b.order) && b.order.length))) return fail(res, 400, "An artifact has no widgets: its files are what it shows.");
-  // A dashboard's panels are their queries, which an agent writes: by hand, only its title, words and order.
-  if (p.kind === "dashboard" && (b.widgets || []).some((w) => isPanelType(w?.type) || isPanel(p.widgets.find((x) => x.id === w?.id)))) return fail(res, 400, "A dashboard's panels are their queries: ask one of its agents to change them.");
   const { tasks: _, notes: __, ...w } = pageWrite(p, b);
   const before = p.version;
   commit({ t: "page.write", pid: p.id, by: { user: viewerName(req) }, hand: true, ...w });
@@ -321,11 +325,17 @@ route("POST", "/api/pages/:id/restore", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "edit");
   if (!p) return;
   const v = Number((await readBody<{ v?: number }>(req)).v);
-  if (!state.page_versions.some((x) => x.page === p.id && x.v === v)) return fail(res, 404, "That version isn't kept any more.");
+  const version = state.page_versions.find((x) => x.page === p.id && x.v === v);
+  if (!version) return fail(res, 404, "Version no longer available.");
+  const conflict = dashboardConflict(p, version.snapshot.widgets, !!version.snapshot.dash, req.user.id);
+  if (conflict) return fail(res, 400, conflict);
   const back = p.kind === "artifact" ? await rowsBack(p, v, req.user as User) : null;
   if (back && "error" in back) return fail(res, 503, back.error);
   const before = p.version;
+  const hadQueries = !!p.dash;
   commit({ t: "page.restore", pid: p.id, v, by: { user: viewerName(req) }, ...back });
+  if (p.dash) dashboards.tidy(p);
+  else if (hadQueries) dashboards.forget(p.id);
   ok(res, { version: p.version, changed: p.version !== before });
 });
 route("POST", "/api/pages/:id/visibility", async (req, res, { params }) => {
@@ -451,16 +461,22 @@ function pageReadForAgent(D: Device, o: User, me: Asker, id: string) {
   const said = pageCommentsForAgent(p, o, me);
   const comments = said.length ? { comments: said } : {};
   const items = p.widgets.some((w) => w.type === "tasks") ? pageTaskRows(o.id, p.id, me.agent) : null;
-  // A dashboard's panels are their queries (no numbers): dashboardReadForAgent adds what they answer.
-  if (p.kind === "dashboard") return { ...pageForAgent(p, o), dash: p.dash, versions, ...comments, panels: p.widgets.map(({ id: wid, type, title, width, stack, data, query, shape, thresholds, markers }) => ({ id: wid, type, title, width, ...(stack ? { stack } : {}), ...(query ? { query, shape, ...(thresholds ? { thresholds } : {}), ...(markers ? { markers } : {}) } : { data }), ...stateOf(p, wid) })) };
-  return { ...pageForAgent(p, o), versions, ...comments, widgets: p.widgets.map(({ id: wid, type, title, width, stack, data }) => ({ id: wid, type, title, width, ...(stack ? { stack } : {}), ...(keptBy[wid] ? { kept_by: keptBy[wid] } : {}), data: type === "tasks" ? { items } : data, ...stateOf(p, wid) })) };
+  const base = { ...pageForAgent(p, o), versions, ...comments };
+  const widgets = p.widgets.map(({ id: wid, type, title, width, stack, data, query, shape, thresholds, markers }) => ({
+    id: wid, type, title, width, ...(stack ? { stack } : {}),
+    ...(keptBy[wid] ? { kept_by: keptBy[wid] } : {}),
+    ...(query ? { query, shape, ...(thresholds ? { thresholds } : {}), ...(markers ? { markers } : {}) }
+      : { data: type === "tasks" ? { items } : data }),
+    ...stateOf(p, wid),
+  }));
+  return p.kind === "dashboard" ? { ...base, dash: p.dash, panels: widgets } : { ...base, widgets };
 }
 // A dashboard as an agent reads it: its panels, and what each answered for the range it opens on (kept a minute or
 // so for everyone, so reading it again soon asks nothing).
 export async function dashboardReadForAgent(D: Device, o: User, me: Asker, id: string) {
   const r = pageReadForAgent(D, o, me, id);
   const p = state.pages[id];
-  if ("error" in r || !("panels" in r) || p?.kind !== "dashboard") return r;
+  if ("error" in r || !("panels" in r) || p?.kind !== "dashboard" || !p.widgets.some(isPanel)) return r;
   const ran = await dashboards.run(p, {});
   const said = new Map(ran.panels.map((a) => [a.id, a]));
   return { ...r, view: ran.view, panels: r.panels.map((x) => (said.has(x.id) ? { ...x, answer: answerForAgent(said.get(x.id)) } : x)) };
@@ -476,28 +492,37 @@ function testLine(w, a) {
   const drew = w.type === "html" ? `${d.rows?.length || 0} rows${d.rows?.[0] ? `, the first ${JSON.stringify(d.rows[0])}` : ""}: look at it on the page` : w.type === "metric" ? `${d.value}${d.unit ? ` ${d.unit}` : ""}${d.change ? ` (${d.change})` : ""}${d.status ? `, ${d.status}` : ""}` : w.type === "chart" ? `${d.series?.length || 0} series of ${d.x?.length || 0} points${d.series?.length ? `: ${d.series.map((x) => x.name).slice(0, 6).join(", ")}` : ""}${d.series?.length && d.series.every((x) => x.values.every((v) => v == null)) ? " (all empty)" : ""}` : w.type === "table" ? `${d.rows?.length || 0} rows${d.rows?.[0] ? `, the first ${JSON.stringify(d.rows[0])}` : ""} (columns ${JSON.stringify(d.columns || [])})` : `${d.items?.length || 0} items${d.items?.[0] ? `, the first "${d.items[0].text}"` : ""}`;
   return `${w.id}: ${drew} (${a.ms ?? "?"} ms${a.cached ? ", kept from a moment ago" : ""})${a.notes?.length ? `. ${a.notes.join(" ")}` : ""}`;
 }
-// Make a dashboard, or change one its person keeps (dashboards-plan.md). Its panels are checked (a panel has a
-// query, never numbers), and each one that's new or changed runs once, for the range it opens on and its variables'
-// defaults, as its owner's connectors answer: a write whose panels fail isn't saved (unless keep_failing), and
-// `test` runs them without saving anything.
+// Existing grids keep their original sharing rules until someone connects a source. The owner's
+// credentials run the queries, and remote invitations can turn into access without another check.
+function dashboardConflict(p: Page | null, widgets: WidgetWritten[], connected: boolean, uid: string) {
+  if (!p || !connected) return null;
+  if (!p.dash) {
+    if (pageOwner(p) !== uid) return "Only the owner can connect the first data source.";
+    if (connection.people.spacePeople({ space: `page:${p.id}` }).length) return "People on another agentbook have access or a pending invitation. Remove outside access before connecting a data source.";
+  }
+  const queries = new Set(widgets.filter(isPanel).map((w) => w.id));
+  if (!queries.size) return null;
+  const r = Object.values(state.routines).find((r) => r.page === p.id && !r.archived && r.keeps.some((id) => queries.has(id)));
+  return r ? `Routine "${r.name}" keeps ${r.keeps.filter((id) => queries.has(id)).join(", ")}. Remove the routine before adding a query to the same widget.` : null;
+}
+
+// Only connector panels need a trial run. Assign saved widgets, their states and tasks after
+// validation and successful trials, so a failed query or dry run has no side effects on the page.
 export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   const by = { agent: me.agent, post: me.post };
   const id = b.dashboard ? str(b.dashboard, 60) : null;
   // One it can't see is as one that isn't there, title or not: an id is for changing one, and agentbook gives a new one its own.
   const p = id && state.pages[id] && pageReachable(state.pages[id], o) ? state.pages[id] : null;
   if (id && !p) return notThereYet(o, "dashboard", id, "dashboard");
-  if (p && p.kind !== "dashboard") return { error: p.kind === "artifact" ? `"${p.title}" is an artifact, not a dashboard: ab_artifact_write changes it.` : `"${p.title}" is a page, not a dashboard: ab_page_write changes it.`, status: 400 };
+  if (p?.kind === "artifact") return { error: `"${p.title}" is an artifact. Use ab_artifact_write.`, status: 400 };
   if (p && !pageKeptBy(p, o)) return notKept(p, o);
   if (p?.archived) return { error: `"${p.title}" is archived.`, status: 400 };
   const title = str(b.title, 120).trim();
   if (!p && !title) return { error: "A new dashboard needs a title.", status: 400 };
   const list = b.panels == null ? [] : b.panels;
-  if (!Array.isArray(list)) return { error: "panels is a list: [{ id, type, title, query, shape }].", status: 400 };
-  const notes = [];
+  if (!Array.isArray(list)) return { error: "panels must be a list of widgets with data or a query.", status: 400 };
   const byId = new Map((p?.widgets || []).map((w) => [w.id, w]));
-  const seen = new Set();
   const wrong = [];
-  const plain = (input, prev) => widgetFrom(input, prev, notes);
   let dash: PageDash;
   try {
     dash = dashFrom({ vars: b.vars, range: b.range, datasets: b.datasets }, p?.dash);
@@ -507,6 +532,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   // A panel that names a dataset is written with its query; a dataset that changed is written in each that has it.
   const named = (w) => {
     const was = byId.get(str(w?.id, 60).trim());
+    if (w?.query === null) return w;
     const query = w?.query ?? (was?.query?.dataset ? was.query : null);
     const markers = w?.markers === undefined && was?.markers?.dataset ? was.markers : w?.markers;
     return { ...w, ...(query ? { query: queryOf(query, dash.datasets) } : {}), ...(markers ? { markers: queryOf(markers, dash.datasets) } : {}) };
@@ -517,43 +543,48 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
     if (gone) wrong.push(`The panel "${w.id}" asks the dataset "${gone}", which this takes off: give it a query of its own, or remove it too.`);
     return !gone && JSON.stringify([named(w).query, named(w).markers]) !== JSON.stringify([w.query, w.markers]);
   });
-  const panels = [...list, ...follow.map((w) => ({ id: w.id, type: w.type, ...(w.query ? { query: w.query } : {}), ...(w.markers ? { markers: w.markers } : {}) }))].flatMap((w) => {
-    try {
-      const out = panelFrom(named(w), byId.get(str(w?.id, 60).trim()) || null, notes, plain);
-      if (seen.has(out.id)) throw new Error(`Two panels have the id "${out.id}".`);
-      seen.add(out.id);
-      return [out];
-    } catch (e) {
-      wrong.push(e.message);
-      return [];
-    }
-  });
   if (wrong.length) return { error: `Nothing was saved:\n${wrong.join("\n")}`, status: 400 };
-  const remove = Array.isArray(b.remove) ? b.remove.map((x) => str(x, 60)) : [];
-  const ids = new Set([...(p?.widgets || []).map((w) => w.id), ...panels.map((w) => w.id)]);
-  for (const x of remove) ids.delete(x);
-  if (ids.size > 60) return { error: "A dashboard holds up to 60 panels.", status: 400 };
+  const widgets = [...list, ...follow.map((w) => ({ id: w.id, query: w.query, markers: w.markers }))];
+  let change: ReturnType<typeof pageWrite>;
+  try {
+    change = pageWrite(p, { ...b, widgets }, { panel: (w, prev, notes) => dashboardWidgetFrom(named(w), prev, notes) });
+  } catch (e) {
+    return { error: e.message, status: 400 };
+  }
+  const { widgets: panels, notes, tasks, ...meta } = change;
   // The dashboard as the write would leave it, its new and changed panels run on it.
   const pid = p?.id || pageId(title, (x) => !!state.pages[x]);
-  const draft = { id: pid, owner: p ? p.owner : o.id, dash, widgets: [...(p?.widgets || []).filter((w) => !panels.some((x) => x.id === w.id) && !remove.includes(w.id)), ...panels] };
+  const draft = { id: pid, owner: p ? p.owner : o.id, dash, widgets: p ? writtenPage(p, change).widgets : panels };
   const tried = panels.filter(isPanel);
-  const ran = tried.length ? await dashboards.run(draft, {}, { ids: tried.map((w) => w.id) }) : { panels: [], view: null };
+  // Editing saved widgets on an existing page keeps the legacy record and cross-agentbook access.
+  const settings = !p || p.dash || tried.length || Object.keys(dash.datasets || {}).length || b.range != null || dash.vars.length ? { dash } : {};
+  const conflict = dashboardConflict(p, draft.widgets, !!settings.dash, o.id);
+  if (conflict) return { error: conflict, status: 400 };
+  const off = statesWrong(b.states, { page: { ...p, widgets: draft.widgets } as Page });
+  if (off) return { error: off, status: 400 };
+  const before = p?.version;
+  const pendingWrites: (() => void)[] = [];
+  const ran = tried.length ? await dashboards.run(draft, {}, { ids: tried.map((w) => w.id), pendingWrites }) : { panels: [], view: null };
   const lines = tried.map((w) => testLine(w, ran.panels.find((a) => a.id === w.id) || { error: "It didn't run." }));
   const failed = ran.panels.filter((a) => a.error && !a.stale);
   const tests = { view: ran.view, lines };
   if (b.test) return { test: true, tests, notes };
   if (failed.length && !b.keep_failing) return { error: `Nothing was saved: ${failed.length === 1 ? "a panel" : `${failed.length} panels`} failed its test run, ${ran.view ? `for ${ran.view.range || "its range"} with ${JSON.stringify(ran.view.vars)}` : ""}:\n${lines.join("\n")}\nFix the query (ab_source discover and query help), or send keep_failing: true to save it as it is.`, status: 400 };
-  const meta = { title: title || undefined, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, about: b.about != null ? str(b.about, 600) : undefined, summary: b.summary ? str(b.summary, 200) : undefined };
+  // Another write or a permission change may have landed while the connector was running.
+  if (p && (!pageKeptBy(p, o) || p.archived)) return notKept(p, o);
+  if (state.pages[pid]?.version !== before) return { error: "Dashboard changed during the test. Read the latest version and retry.", status: 409 };
+  const changed = dashboardConflict(p, draft.widgets, !!settings.dash, o.id);
+  if (changed) return { error: changed, status: 409 };
   if (!p) {
     commit({ t: "page.create", pid, kind: "dashboard", dash, title, emoji: meta.emoji || "📊", about: meta.about || "", by, owner: o.id, contributors: [], widgets: panels, summary: meta.summary || "Made the dashboard" });
-    dashboards.tidy(state.pages[pid]);
-    return { id: pid, version: 1, created: true, url: pageLink(pid), notes, tests };
+  } else {
+    commit({ t: "page.write", pid, by, widgets: panels, ...settings, ...meta });
   }
-  const before = p.version;
-  commit({ t: "page.write", pid: p.id, by, widgets: panels, remove, order: Array.isArray(b.order) ? b.order.map((x) => str(x, 60)) : null, dash, ...meta });
-  // Answers kept for panels it no longer has, or that asked what they no longer ask, go.
-  dashboards.tidy(state.pages[p.id]);
-  return { id: p.id, version: p.version, changed: p.version !== before, url: pageLink(p.id), notes, tests };
+  const saved = state.pages[pid];
+  for (const save of pendingWrites) save();
+  dashboards.tidy(saved);
+  setStates(b.states, { page: saved }, o.username);
+  return { id: pid, version: saved.version, ...(p ? { changed: saved.version !== before } : { created: true }), url: pageLink(pid), notes, tests, ...pageTasksFrom(o, me, pid, tasks) };
 }
 // Who made a page's version, as an agent of `o` reads it: "heron (Claude), in "Build the dashboard"", "alice,
 // by hand" (its own person), "@alice, by hand", or "you, in this thread".
@@ -639,7 +670,6 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
   }
   if (!pageKeptBy(p, o)) return notKept(p, o);
   if (p.archived) return { error: `"${p.title}" is archived.`, status: 400 };
-  if (p.kind === "dashboard") return { error: `"${p.title}" is a dashboard: its panels hold queries, and ab_dashboard_write changes them.`, status: 400 };
   if (p.kind === "artifact") return { error: `"${p.title}" is an artifact: its files are what it shows, and ab_artifact_write changes them.`, status: 400 };
   let w;
   try {
@@ -650,7 +680,7 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
   const { tasks, notes, ...change } = w;
   const before = p.version;
   const had = p.widgets.slice();
-  const off = statesWrong(b.states, { page: { ...p, widgets: [...had, ...((change.widgets || []) as Page["widgets"])] } });
+  const off = statesWrong(b.states, { page: { ...p, widgets: writtenPage(p, change).widgets } as Page });
   if (off) return { error: off, status: 400 };
   commit({ t: "page.write", pid: p.id, by, ...change });
   setStates(b.states, { page: p }, o.username);

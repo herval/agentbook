@@ -79,7 +79,11 @@ const waiting = [...items(30), ...items(12)].filter((it) => it.ask === "ok" && !
 check(lean.oks === waiting && waiting > 0, `its list's items waiting for an OK are counted (${waiting}), which the sidebar shows`);
 
 const dash = { ...page, id: "dash", kind: "dashboard" as const };
-check(leanPage(dash) === dash, "a dashboard goes as it is: its panels hold queries, not answers");
+const query = { ...W("latency", "metric", {}), query: { source: "datadog", lang: "metrics", text: "p95:latency{*}" } };
+const queries = { ...dash, widgets: [query] };
+check(leanPage(queries) === queries, "a query-only dashboard holds no saved answers to trim");
+const mixed = leanPage({ ...dash, widgets: [query, ...dash.widgets] });
+check(mixed.lean && mixed.oks === waiting && mixed.widgets[0].query === query.query && JSON.stringify(mixed.widgets.find((w) => w.id === "frame").data) === "{}", "a mixed dashboard keeps queries and counts approvals while trimming saved data");
 const empty = { ...page, id: "empty", widgets: [] };
 check(leanPage(empty) === empty, "and so does a page with nothing on it yet");
 const odd = { ...page, id: "odd", widgets: [W("t", "table", { rows: "oops" as never }), W("l", "list", { items: { a: 1 } as never })] };

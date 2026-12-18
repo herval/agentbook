@@ -146,21 +146,22 @@ type Dash = ReturnType<typeof useDash>;
 
 /* ---------- the strip over it, and Sources ---------- */
 
-const KIND = { query: "A query", file: "A file", store: "Kept on it", call: "Saved from claude.ai" };
-const nameOf = (s: Told) => (s.calc ? "Worked out here" : s.source?.kind === "query" ? s.about?.name || s.source.source : s.source?.kind === "file" ? s.source.name || s.source.path : s.source?.kind === "call" ? `${s.source.connector}, on claude.ai` : s.source ? KIND[s.source.kind] : "");
+const KIND = { query: "Query", widget: "Dashboard widget", file: "File", store: "Saved rows", call: "Saved from claude.ai" };
+const nameOf = (s: Told) => (s.calc ? "Worked out here" : s.source?.kind === "widget" ? s.about?.name || s.source.widget : s.source?.kind === "query" ? s.about?.name || s.source.source : s.source?.kind === "file" ? s.source.name || s.source.path : s.source?.kind === "call" ? `${s.source.connector}, on claude.ai` : s.source ? KIND[s.source.kind] : "");
 const bad = (s: Told) => s.status === "error" || s.status === "missing" || s.status === "connect" || s.status === "declined";
-const newest = (xs: Told[]) => xs.filter((s) => s.source?.kind === "query" && s.at).map((s) => s.at!).sort()[0];
+const refreshable = (s: Told) => s.source?.kind === "query" || s.source?.kind === "widget";
+const newest = (xs: Told[]) => xs.filter((s) => refreshable(s) && s.at).map((s) => s.at!).sort()[0];
 
 export function DashStrip({ p, dash }: { p: PageRec; dash: Dash }) {
   const { d, open, say } = dash;
   const asked = d.sources.filter((s) => !s.calc && s.status !== "idle");
   const going = asked.filter((s) => s.status === "loading" || s.refreshing);
   const off = asked.filter(bad);
-  const queries = asked.some((s) => s.source?.kind === "query");
+  const canRefresh = asked.some(refreshable);
   const old = asked.filter((s) => s.source?.kind === "call" && s.status === "ok");
   const at = newest(asked);
   const moved = Object.keys(d.params).some((k) => JSON.stringify(d.params[k]) !== JSON.stringify(d.begins[k] ?? null));
-  const said = !d.sources.length ? "Opening it…" : going.length ? `Asking ${listText([...new Set(going.map(nameOf))])}…` : off.length ? `${off[0].title}${off.length > 1 ? ` and ${off.length - 1} more` : ""} didn't come` : at ? `Updated ${agoText(at)}` : old.length ? `As it was on claude.ai${old[0].at ? `, ${agoText(old[0].at)}` : ""}` : "";
+  const said = !d.sources.length ? "Loading sources…" : going.length ? `Asking ${listText([...new Set(going.map(nameOf))])}…` : off.length ? `${off[0].title}${off.length > 1 ? ` and ${off.length - 1} more` : ""} failed to load` : at ? `Updated ${agoText(at)}` : old.length ? `Saved from claude.ai${old[0].at ? `, ${agoText(old[0].at)}` : ""}` : "";
   return (
     <div className="ds-strip">
       <span className={`ds-said${off.length && !going.length ? " task-err" : ""}`}>{said}</span>
@@ -169,8 +170,8 @@ export function DashStrip({ p, dash }: { p: PageRec; dash: Dash }) {
           Clear filters
         </button>
       ) : null}
-      {queries ? (
-        <button className="btn btn--line btn--sm" type="button" aria-label="Refresh now" title="Ask again now" onClick={() => say({ type: "again" })}>
+      {canRefresh ? (
+        <button className="btn btn--line btn--sm" type="button" aria-label="Refresh" title="Refresh" onClick={() => say({ type: "again" })}>
           <Icon name="sync" />
         </button>
       ) : null}
@@ -194,6 +195,7 @@ function Asked({ s }: { s: Told }) {
     );
   const x = s.source;
   if (!x) return null;
+  if (x.kind === "widget") return <a href={`#/pages/${enc(x.page)}?w=${enc(x.widget)}`}>@{x.page}/{x.widget}</a>;
   const text = x.kind === "query" ? [x.text, ...Object.entries(x.queries || {}).map(([k, q]) => `${k}: ${q}`), x.formula].filter(Boolean).join("\n") : x.kind === "call" ? `${x.tool}\n${asText(x.args)}` : x.path;
   return <pre className="ds-code">{text}</pre>;
 }

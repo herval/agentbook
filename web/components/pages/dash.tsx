@@ -1,7 +1,7 @@
-/* ---------- dashboards: pages whose panels hold queries, not numbers ---------- */
+/* ---------- connector panels in a dashboard grid ---------- */
 
-// A dashboard is a page (kind "dashboard") whose panels each hold a query and how to show its answer. The page asks
-// agentbook-server for their answers (POST /api/pages/:id/panels), for the range and the variables picked here,
+// Saved widgets use the regular widget cards. For query panels, the page asks
+// agentbook-server for answers (POST /api/pages/:id/panels) for the range and variables picked here,
 // which are in its address (?range=7d&service=core-api,ledger&compare=1, or from and to in ms), so a link or a
 // reload keeps them. The ones that take a while come on the page's stream (`panel` events). Picking makes no version.
 // dash[page]: { key (the view and version asked for), want (the one on its way), view (as the server said it),
@@ -16,21 +16,18 @@ import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { DashAnswers, DashView, PanelAnswer, Route } from "../../lib/types.ts";
 import type { DashVar, Widget, WidgetData } from "../../../plugin/shared/types.ts";
-import { varTakes } from "../../../plugin/shared/dashboards.ts";
+import { isPanel, varTakes } from "../../../plugin/shared/dashboards.ts";
 import { isNumber, ruleText } from "../../../plugin/shared/filter-rules.ts";
-import { Composer } from "../Composer.tsx";
 import { TalkBtn } from "./comments.tsx";
 import { Icon } from "../Icon.tsx";
-import { WFrame, WidgetCard, WidgetGrid } from "./grid.tsx";
+import { WFrame, WidgetCard, WidgetTools } from "./grid.tsx";
 import type { CardProps } from "./grid.tsx";
-import { narrowHref, pageById, WIDTH_COLS } from "./pages.ts";
+import { hasQueries, narrowHref, pageById, WIDTH_COLS } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { getPageUi, setPageUi, usePageUi } from "./state.ts";
 import { chartNum, SERIES, WidgetBody } from "./widgets.tsx";
 import type { ChartData, ChartLine } from "./widgets.tsx";
 
-export const DASH_PANELS = ["metric", "chart", "table", "list", "html"];
-export const isPanelOf = (w: Pick<Widget, "type" | "query"> | null | undefined) => DASH_PANELS.includes(w?.type) && !!w.query;
 const DASH_RANGES = [["15m", "Last 15 minutes"], ["1h", "Last hour"], ["4h", "Last 4 hours"], ["12h", "Last 12 hours"], ["24h", "Last 24 hours"], ["2d", "Last 2 days"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["90d", "Last 90 days"]];
 // A range's length in ms ("24h"), or null for one that isn't.
 const rangeMs = (r: string | null | undefined) => {
@@ -65,7 +62,9 @@ function dashView(p: PageRec, r: Route = getApp().route): DashAsk {
   for (const v of p.dash?.vars || []) if (f[v.id]) vars[v.id] = v.multi && f[v.id].includes(",") ? f[v.id].split(",") : f[v.id];
   return { ...(abs ? { from, to } : { range }), vars, compare: f.compare === "1" };
 }
-const dashKey = (p: PageRec, r: Route = getApp().route) => keyOf(`${p.version}|${JSON.stringify(dashView(p, r))}`);
+// Saved edits and routine refreshes increment the page version. Only the selected view and
+// the versions of query panels affect the connector answers.
+const dashKey = (p: PageRec, r: Route = getApp().route) => keyOf(JSON.stringify([dashView(p, r), p.dash?.vars, p.widgets.filter(isPanel).map((w) => [w.id, w.v])]));
 // A variable's value now: what's picked, or its default. A multi one's is a list, or "*" for all of them.
 function dashVar(p: PageRec, v: DashVar, r: Route = getApp().route): string | string[] {
   const got = dashView(p, r).vars[v.id];
@@ -95,6 +94,7 @@ const setDash = (id: string, fn: (L: DashAnswers) => Partial<DashAnswers>) =>
 
 // Ask for a dashboard's panels' answers, for the view in the address. What comes after a newer ask is dropped.
 export async function loadDash(p: PageRec) {
+  if (!hasQueries(p)) return;
   const view = dashView(p);
   const key = dashKey(p);
   setDash(p.id, () => ({ want: key, asked: Date.now() }));
@@ -126,7 +126,7 @@ onStream("panel", (raw) => {
 });
 // A dashboard as its tile in Dashboards and its card on the feed draw it: its panels with the answers the page has
 // for them, else the last ones of its own view that agentbook-server kept (`face`, small), without asking.
-export const dashFace = (p: PageRec, L: DashAnswers | undefined = getPageUi().dash[p.id]): PageRec => ({ ...p, widgets: (p.widgets || []).map((w) => (isPanelOf(w) ? { ...w, data: L?.panels[w.id]?.data || p.face?.[w.id]?.data || {} } : w)) });
+export const dashFace = (p: PageRec, L: DashAnswers | undefined = getPageUi().dash[p.id]): PageRec => ({ ...p, widgets: (p.widgets || []).map((w) => (isPanel(w) ? { ...w, data: L?.panels[w.id]?.data || p.face?.[w.id]?.data || {} } : w)) });
 
 // It asks when the dashboard opens and when what's asked changes; again, while the tab shows, as often as its
 // answers are kept (its interval, 30 s to 5 min), and never for a range wholly in the past.
@@ -136,7 +136,7 @@ function useDashPoll(id: string) {
       const r = getApp().route;
       if (r.name !== "page" || r.tab !== "page" || r.id !== id) return;
       const p = pageById(id);
-      if (p?.kind !== "dashboard") return;
+      if (!hasQueries(p)) return;
       const L = getPageUi().dash[p.id];
       if (!L || L.want !== dashKey(p, r)) return void loadDash(p);
       if (document.visibilityState !== "visible" || L.got == null || L.got < L.asked) return;
@@ -150,7 +150,7 @@ function useDashPoll(id: string) {
 }
 
 // The names of the sources its panels ask, as they answered (or as their queries name them, before they have).
-const dashSources = (p: PageRec, L: DashAnswers | undefined) => [...new Set((p.widgets || []).filter(isPanelOf).map((w) => L?.panels[w.id]?.source?.name || w.query.source))];
+const dashSources = (p: PageRec, L: DashAnswers | undefined) => [...new Set((p.widgets || []).filter(isPanel).map((w) => L?.panels[w.id]?.source?.name || w.query.source))];
 const SrcLogo = ({ name }: { name: string }) => (
   <span className="pn-lg" style={{ "--lg": /datadog/i.test(name) ? "#632ca6" : /posthog/i.test(name) ? "#f54e00" : "var(--ink-3)" } as React.CSSProperties}>
     {String(name || "?")[0].toUpperCase()}
@@ -384,7 +384,7 @@ export function DashCard(props: CardProps) {
   const L = usePageUi((s) => s.dash[p.id]);
   const menuOpen = usePageUi((s) => s.pnMenu === `${p.id}/${w.id}`);
   const queryOpen = usePageUi((s) => s.pnQuery === `${p.id}/${w.id}`);
-  if (!isPanelOf(w)) return <WidgetCard {...props} />;
+  if (!isPanel(w)) return <WidgetCard {...props} />;
   const a = L?.panels[w.id] || null;
   const old = !!a && a.key !== L.key;
   const coming = old || !a || !!L?.pending?.has(w.id);
@@ -448,6 +448,7 @@ export function DashCard(props: CardProps) {
   const bad = w.type === "metric" && a?.data?.status === "bad" && !a.stale;
   return (
     <section className={`card wg wg--${w.type} pn${coming && a ? " is-loading" : ""}${a?.stale ? " is-stale" : ""}${bad ? " is-alert" : ""}`} data-span={stacked ? undefined : WIDTH_COLS[w.width] || 6} data-wid={w.id}>
+      {props.edit ? <WidgetTools w={w} edit={props.edit} /> : null}
       <header className="wg-h">
         <h3>{w.title || ""}</h3>
         <span className="pn-src" title={tip}>
@@ -537,7 +538,7 @@ function panelCsv(w: Widget, d: WidgetData) {
 // An older version's panel: what it asked then (an answer is only ever for now).
 export function OldPanelCard(props: CardProps) {
   const { w, stacked = false } = props;
-  if (!isPanelOf(w)) return <WidgetCard {...props} latest={false} />;
+  if (!isPanel(w)) return <WidgetCard {...props} latest={false} />;
   const q = w.query || ({} as Widget["query"]);
   return (
     <section className={`card wg wg--${w.type} pn`} data-span={stacked ? undefined : WIDTH_COLS[w.width] || 6} data-wid={w.id}>
@@ -561,7 +562,7 @@ export function OldPanelCard(props: CardProps) {
 export function DashChips({ p }: { p: PageRec }) {
   const L = usePageUi((s) => s.dash[p.id]);
   if (!L) return null;
-  const panels = (p.widgets || []).filter(isPanelOf);
+  const panels = (p.widgets || []).filter(isPanel);
   const bad = panels.filter((w) => w.type === "metric" && L.panels[w.id]?.data?.status === "bad" && !L.panels[w.id].stale);
   const failed = panels.filter((w) => L.panels[w.id]?.error);
   return (
@@ -584,7 +585,7 @@ export function DashChips({ p }: { p: PageRec }) {
 
 // The dashboard, as it is: the bar, the box that asks its agents to change it, and its panels. A click anywhere but
 // on them closes the range's menu and a panel's.
-export function DashTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
+export function QueryControls({ p }: { p: PageRec }) {
   useDashPoll(p.id);
   const open = usePageUi((s) => s.dashPick || !!s.pnMenu);
   useEffect(() => {
@@ -596,20 +597,5 @@ export function DashTab({ p, bar = false }: { p: PageRec; bar?: boolean }) {
     document.addEventListener("click", close);
     return () => document.removeEventListener("click", close);
   }, [open]);
-  const inner = (
-    <>
-      <DashBar p={p} />
-      {/* Its placeholder was "Ask about <title>, or to add or change a panel…" (the old composer's `box`). */}
-      {!bar && p.can_edit && !p.archived ? <Composer page={p.id} box={`Ask about ${p.title}, or to add or change a panel…`} /> : null}
-      {!p.widgets.length ? (
-        <section className="card empty-card">
-          <h2>No panels yet</h2>
-          <p>{p.can_edit ? "Ask an agent above to add some: it finds what your connectors answer, writes a query for each panel and runs it before saving." : "The people who keep it haven't added any yet."}</p>
-        </section>
-      ) : (
-        <WidgetGrid p={p} widgets={p.widgets} card={DashCard} />
-      )}
-    </>
-  );
-  return bar ? <div className="pg-dash">{inner}</div> : <div className="pg-body pg-dash">{inner}</div>;
+  return <DashBar p={p} />;
 }

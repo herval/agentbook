@@ -257,7 +257,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
 
   // A panel's answer for a view: { id, at, ms, data, source, link, notes, error?, stale?, cached? }. With `onKept`,
   // a kept answer too old to be the answer goes to it at once (`refreshing`), before the source is asked.
-  async function runPanel(p: Dash, w: Panel, view: View, { onKept = null }: { onKept?: ((a: PanelAnswer) => void) | null } = {}): Promise<PanelAnswer> {
+  async function runPanel(p: Dash, w: Panel, view: View, { onKept = null, pendingWrites }: { onKept?: ((a: PanelAnswer) => void) | null; pendingWrites?: (() => void)[] } = {}): Promise<PanelAnswer> {
     const uid = ownerOf(p);
     const out: PanelAnswer = { id: w.id, type: w.type };
     let main: Prepared;
@@ -272,7 +272,7 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
     const def = defOf(w);
     const vk = viewKey(w, view, main);
     const kept = keptOf(p.id, w.id, vk, def);
-    if (kept) touch(p.id, w.id, vk);
+    if (kept && !pendingWrites) touch(p.id, w.id, vk);
     const keptOut: PanelAnswer | null = kept && { ...out, at: kept.at, ms: kept.ms, data: kept.data, notes: kept.notes || [] };
     // Answered within its interval: that's the answer (after a restart too).
     if (kept && !fresh(main.key) && Date.parse(kept.at) + main.keep > Date.now()) return { ...keptOut, cached: true };
@@ -288,7 +288,12 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
       if (mk?.failed) notes.push(`The markers didn't come: ${mk.failed}`);
       const data = shapeAnswer(w, got.frames, { before: was?.frames || null, shift: view.to - view.from, marks: markList, notes });
       Object.assign(out, { at: got.at, ms: got.ms, data, notes: [...new Set(notes)], cached: !!got.cached });
-      if (!got.cached || !kept || kept.at !== got.at) keep(p, w, vk, def, main.c?.id || null, vk === ownKey(p, w, uid), { at: got.at, ms: got.ms, data, notes: out.notes });
+      if (!got.cached || !kept || kept.at !== got.at) {
+        const save = () => keep(p, w, vk, def, main.c?.id || null, vk === ownKey(p, w, uid), { at: got.at, ms: got.ms, data, notes: out.notes });
+        // A trial must never evict the last good answer of a different, still published query.
+        if (pendingWrites) pendingWrites.push(save);
+        else save();
+      }
       return out;
     } catch (e) {
       const why = e.message || String(e);
@@ -300,11 +305,11 @@ export function createDashboards({ connectors, storage, log = () => {}, ownerOf 
   // A dashboard's panels for a view (`asked`: { range | from, to, vars, compare }), the ones named or all of them:
   // { view, panels }. With `onPanel`, the ones answered at once come back now, with the kept answers of the rest
   // (`refreshing`), and each of the rest goes to it when it comes (`pending` names them); without, it waits for all.
-  async function run(p: Dash, asked: Asked = {}, { ids = null, onPanel = null }: { ids?: string[] | null; onPanel?: ((a: PanelAnswer) => void) | null } = {}) {
+  async function run(p: Dash, asked: Asked = {}, { ids = null, onPanel = null, pendingWrites }: { ids?: string[] | null; onPanel?: ((a: PanelAnswer) => void) | null; pendingWrites?: (() => void)[] } = {}) {
     const view = viewOf(p, asked);
     const panels = p.widgets.filter((w) => isPanel(w) && (!ids || ids.includes(w.id)));
     const said = { range: view.rel, from: new Date(view.asked.from).toISOString(), to: new Date(view.asked.to).toISOString(), interval: intervalText(view.interval), interval_ms: view.interval, past: !!view.past, vars: view.vars, compare: view.compare };
-    if (!onPanel) return { view: said, panels: await Promise.all(panels.map((w) => runPanel(p, w, view))) };
+    if (!onPanel) return { view: said, panels: await Promise.all(panels.map((w) => runPanel(p, w, view, { pendingWrites }))) };
     const now: PanelAnswer[] = [];
     const pending: string[] = [];
     await Promise.all(

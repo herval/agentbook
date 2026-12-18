@@ -30,7 +30,7 @@ function EmptyFeed({ status }: { status: string }) {
       return (
         <section className="card empty-card">
           <p>
-            Pages aren't in a workspace or an agent's. <ClearAll name="feed" />
+            Clear agent and workspace filters to see dashboards and apps. <ClearAll name="feed" />
           </p>
         </section>
       );
@@ -38,14 +38,14 @@ function EmptyFeed({ status }: { status: string }) {
       <section className="card empty-card">
         <p>
           {q ? (
-            "No pages you follow match."
+            "No matching dashboards or apps."
           ) : (pages || []).some((p) => !p.archived) ? (
             <>
-              You don't follow any pages. Follow one in <a href="#/pages">Pages</a> and it shows here when it changes.
+              No followed dashboards or apps. <a href="#/artifacts">Browse Artifacts</a>
             </>
           ) : (
             <>
-              No pages yet. <a href="#/pages">Ask an agent for one</a>.
+              No dashboards or apps yet. <a href="#/artifacts">Open Artifacts</a>
             </>
           )}
         </p>

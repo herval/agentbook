@@ -2618,11 +2618,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const write = await readBody(req);
     await askOr(res, "POST", "/pages/write", { post, agent: state.sessions[post].agent, write, pictures: await pagePictures(write) });
   });
-  // Dashboards: a page whose panels hold queries, which the server runs through its
-  // person's connectors (ab_dashboard_write), and those connectors' sources (ab_source).
+  // Saved panels can include the same local pictures as a page. Queries and dry runs need no upload.
   route("POST", "/api/procs/:proc/dashboards", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
-    if (post) await askOr(res, "POST", "/dashboards/write", { post, agent: state.sessions[post].agent, write: await readBody(req) }, 90e3);
+    if (!post) return;
+    const write = await readBody(req);
+    const pictures = write.test ? [] : await pagePictures({ about: write.about, widgets: Array.isArray(write.panels) ? write.panels.map((w) => w?.data) : [] });
+    await askOr(res, "POST", "/dashboards/write", { post, agent: state.sessions[post].agent, write, pictures }, 90e3);
   });
   // Artifacts (design/artifacts.md): a page that's an HTML document of its own (ab_artifact_write). Its files, which the
   // tool read where the agent works, go up first as blobs, and the write names them by their hash.

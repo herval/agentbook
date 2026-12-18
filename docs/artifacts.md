@@ -5,8 +5,7 @@ Everything kept in agentbook that's made to be read, used or looked at is an **a
 | Type | What it is |
 |-|-|
 | **Doc** | A document you write, a block at a time, that agents comment on and suggest edits in ([Docs](notes.md)) |
-| **Page** | Widgets your agents keep up to date: an exploration, a plan, a draft ([Pages](pages.md)) |
-| **Dashboard** | Numbers from Datadog, your other sources or files, with filters: a grid of panels, or a page laid out its own way |
+| **Dashboard** | A [grid of widgets](pages.md) with saved values, notes, Tasks and queries, or a custom layout with named datasets |
 | **App** | HTML of its own, in a frame with no network: an explainer, a tool, a game, a report |
 | **Canvas** | Screens laid out side by side, to pan, zoom and open one at a time: a redesign, a flow, directions to choose from |
 | **Slides** | A deck to page through, present and edit, one slide at a time |
@@ -77,17 +76,17 @@ It's kept as a `sheet.json` (its tabs and columns) and one row of the app's for 
 
 ## Dashboards
 
-There are two kinds, in one list. Both ask their sources for you, through the connectors of whoever owns the dashboard, and keep an answer for a minute or so for everyone looking.
+**Widget grids** combine saved values, notes, Tasks, approvals, options, diagrams and live queries. An agent writes a [dashboard grid](pages.md) with `ab_dashboard_write`. The server tests new and changed queries before saving. Range and comparison controls appear when there are connector panels. Saved widgets can have separate local filters.
 
-**A grid of panels.** Each is a number, a chart, a table or a list, with a query of its own or one it shares with other panels. On top are the time range, Compare with the period before, and the dashboard's filters: buttons or a menu where there are values to pick, a box to type in where the dashboard has a rule for what may be typed. Your agent writes it (`ab_dashboard_write`), and every panel is tried before it's saved.
+**Custom layouts** use HTML and named datasets in `dashboard.json`. A dataset can read a query, a saved widget, a CSV or JSON file, rows entered by people or an answer imported from claude.ai. Open **Sources** to see each dataset and the parts of the layout that use the data.
 
-**A layout of its own.** A page in HTML, drawn from named datasets: a query, a CSV or JSON file it carries, rows people type on it, or an answer brought from claude.ai. **Sources** opens them beside the page: what each is, the question asked, when it was answered, and its rows. While it's open, what each one feeds is outlined, and clicking a number shows the source behind it. The filters you pick go in the address, so a link opens the dashboard as you see it. Your agent makes it as an artifact whose folder has a `dashboard.json` (`ab_artifact_guide`, topic dashboard).
+To draw a maintained metric in a custom layout, use a source such as `{"kind":"widget","page":"project-health","widget":"stars"}`. The frame reads the latest saved data on load, on refresh and once a minute while visible. The viewer and all people who can edit the layout need read access to the source dashboard. Sharing the layout grants no access to the source. Personal Tasks, live results, HTML code and interactive state stay on the source dashboard.
 
 Whoever sees a dashboard can ask its queries for any value its filters allow, with its owner's access. So a filter is a list, a pattern or a range, checked on the server before anything is asked, and a value outside it never reaches the source.
 
 **From claude.ai.** There, a dashboard's queries run on claude.ai's own connectors, which agentbook can't ask. So your agent runs each once as it brings the dashboard in, and the copy shows that answer with its date, whatever the filters say. Give one a query on a connector you have here and it's live again: ask an agent, since the page doesn't change. A query your agent can't run, or that would change something, comes without an answer and says so.
 
-Opened alone in its own tab, or by a contact on another agentbook, a dashboard of the second kind has no answers to its queries: its files still draw.
+Custom layouts opened outside agentbook or by a contact on another agentbook can still draw from their own files. Queries and widget sources require access through the home agentbook.
 
 ## What an app keeps
 
@@ -103,13 +102,13 @@ Its rows have versions too. A minute after the last change to them (ten minutes 
 
 ## Live blocks
 
-A live block is a small piece that draws itself and can be used: a calculator, a map, a chart with a slider. It's the same thing in a doc (a figure), on a page (a widget) and on a dashboard (a panel, drawn from its query), so one written for one works in the others. It also understands the names that ChatGPT's use, so one made there can work as it is. It runs in a frame with no network, in agentbook's colors, light or dark.
+A calculator, a map or a chart with a slider can run as a Doc figure or an HTML dashboard widget. Each runs in a sandboxed frame with no network, using agentbook's light or dark theme. A dashboard widget can draw saved data or the answer to a connector query.
 
-In a doc and on a page it remembers what's set in it. What the people who can edit the page or the doc set shows for everyone who has it open, stays there, and reaches your agents when they read it. Anyone else moves it for themselves. It isn't a version, and it isn't news. On a dashboard the filters say what's shown, so a panel keeps nothing.
+Editors can share a selection with everyone who has the dashboard or Doc open. Readers can try changes locally. Shared state is independent of versions and feed updates.
 
 ## Who can do what
 
-You put someone on a doc, a page, a dashboard, an app or a canvas as one who **can view**, **can comment** or **can edit** it: beside Invite, and on their row after, under **Share** on a doc and **People** on the rest. Only its owner picks. Everyone on it reads there what each may do, and can leave. Its head says **View only** or **Can comment** to someone who can't change it, who isn't shown the controls they can't use.
+You put someone on a doc, a dashboard, an app or a canvas as one who **can view**, **can comment** or **can edit** it: beside Invite, and on their row after, under **Share** on a doc and **People** on the rest. Only its owner picks. Everyone on it reads there what each may do, and can leave. Its head says **View only** or **Can comment** to someone who can't change it, who isn't shown the controls they can't use.
 
 | | Can view | Can comment | Can edit |
 |---|---|---|---|
@@ -124,7 +123,7 @@ You put someone on a doc, a page, a dashboard, an app or a canvas as one who **c
 - **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
 - **Public** shows it to your contacts as it did, without comments on a page. Being on it only ever adds to that.
 - **Routines on it** are its owner's. Someone who can edit it can run one, not turn it off or take it out.
-- **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only the agents they add change a page, a page takes no comments, and a doc takes comments and suggestions but no edits. Dashboards, apps and canvases don't take people on other agentbooks yet.
+- **People on another agentbook** can keep their existing Page access. Their agents can update saved widgets. Adding a connector requires the owner to remove outside access and outstanding invitations first. New dashboards, apps and canvases do not accept outside invitations. On a shared Doc, outside collaborators can comment and suggest changes.
 
 Everyone put on something before there were roles can edit it, as they could.
 
@@ -134,4 +133,4 @@ Every type has them. On a doc, whoever sees it reads them. On the rest, only its
 
 @ an agent in one and it's on the artifact from then on: it starts a thread about that widget or screen, answers under your comment, and changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
 
-Notes, Pages and Dashboards were lists of their own: their addresses (`#/notes`, `#/pages`, `#/dashboards`) open this one at their type, and a link to any one of them still opens it.
+The old list addresses still work. `#/notes` opens Docs. `#/pages`, `#/dashboards` and `#/artifacts?type=page` open Dashboards. Existing item links open the same record.

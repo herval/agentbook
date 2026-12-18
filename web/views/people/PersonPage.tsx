@@ -41,7 +41,7 @@ const PERSON_TABS: [string, string][] = [
   ["about", "About"],
   ["threads", "Threads"],
   ["agents", "Agents"],
-  ["pages", "Pages"],
+  ["pages", "Dashboards & apps"],
 ];
 // On a contact's: what they see of yours (Sees.tsx).
 const SEES_TAB: [string, string] = ["sees", "Shared by you"];
@@ -444,7 +444,7 @@ export function PersonPage() {
   } else if (tab === "pages")
     main = (
       <section className="card box">
-        <h3>Pages</h3>
+        <h3>Dashboards &amp; apps</h3>
         {pages.length ? (
           <ul className="act-list">
             {pages.map((pg) => (
@@ -466,10 +466,10 @@ export function PersonPage() {
           <p className="list-empty">
             {me ? (
               <>
-                No pages yet. Ask an agent for one on <a href="#/pages">Pages</a>.
+                No dashboards or apps yet. <a href="#/artifacts">Open Artifacts</a>
               </>
             ) : (
-              `${first} hasn't made a page public yet.`
+              `${first} hasn't shared a dashboard or app yet.`
             )}
           </p>
         )}

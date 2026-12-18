@@ -57,7 +57,10 @@ node test/sheets.ts   # Sheets: the format, one of Claude's, and what the server
 node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
 node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
 node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser
-node test/live-block.ts # a live block on a page, in a doc and on a dashboard: what's set in it kept, shared and read by agents
+node test/dashboards.ts # saved widgets, connector queries, approval, routines and restoring older grids
+node test/dash-page.ts # custom layouts, mixed filters and mobile briefings in a real browser
+node test/artifact-ui.ts # the Artifacts library, dashboard creation and old Page links
+node test/live-block.ts # sharing and reading state in a dashboard widget or a Doc figure
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name

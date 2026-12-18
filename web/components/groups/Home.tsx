@@ -632,8 +632,8 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
   useApp((s) => s.rows);
   const [typed, setTyped] = useState("");
   const { list, gone } = groupThings(g, kind);
-  const words = kind === "page" ? "Pages" : "Docs";
-  const one = kind === "page" ? "page" : "doc";
+  const words = kind === "page" ? "Dashboards & apps" : "Docs";
+  const one = kind === "page" ? "dashboard" : "doc";
   const href = (id: string) => (kind === "page" ? pageHref(id) : noteHref(id));
   const mine = groupMine(g);
   if (!mine && !list.length) return null;
@@ -707,7 +707,7 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           ))}
         </ul>
       ) : (
-        <p className="muted rail-empty">{kind === "page" ? "No pages in it yet. Put one of yours in it, and its threads are told it; the ones its threads keep show here too." : "No notes in it yet. Put one of yours in it, and its threads are told it; the ones its threads write show here too."}</p>
+        <p className="muted rail-empty">{kind === "page" ? "No dashboards or apps yet." : "No docs yet."}</p>
       )}
     </section>
   );

@@ -23,7 +23,8 @@ const P = { env: "prod", service: [] as string[], range: "7d" };
 check(!wrong({ params: P, datasets: { slow: { title: "Slow", source: QUERY } } }), "a query whose filters have rules and values to begin with is fine", wrong({ params: P, datasets: { slow: { title: "Slow", source: QUERY } } }));
 check(/source\.rules\.service says what it may be/.test(wrong({ params: P, datasets: { slow: { source: { ...QUERY, rules: { env: QUERY.rules.env } } } } })) && /source\.rules\.env says/.test(wrong({ params: P, datasets: { slow: { source: { ...QUERY, rules: { ...QUERY.rules, env: { description: "any" } } } } } })), "a filter in a query with no rule, or a rule that limits nothing, isn't");
 check(/params\.service gives/.test(wrong({ params: { env: "prod" }, datasets: { slow: { source: QUERY } } })) && /doesn't allow/.test(wrong({ params: { ...P, env: "dev" }, datasets: { slow: { source: QUERY } } })), "nor is one with no value to begin with, or one its rule doesn't allow");
-check(/isn't JSON/.test((dashSays("{") as { error: string }).error) && /kind is query, file, store or call/.test(wrong({ datasets: { x: { source: { kind: "sql" } } } })) && /can't be a dataset's name/.test(wrong({ datasets: { "a b": { source: QUERY } } })) && /params\.range is a time range/.test(wrong({ params: { ...P, range: "soon" }, datasets: { slow: { source: QUERY } } })), "what can't be read says where and why");
+check(/page id and a widget id/.test(wrong({ datasets: { bad: { source: { kind: "widget", page: "tracker" } } } })), "a maintained dataset must identify one page and widget");
+check(/isn't JSON/.test((dashSays("{") as { error: string }).error) && /kind is query, widget, file, store or call/.test(wrong({ datasets: { x: { source: { kind: "sql" } } } })) && /can't be a dataset's name/.test(wrong({ datasets: { "a b": { source: QUERY } } })) && /params\.range is a time range/.test(wrong({ params: { ...P, range: "soon" }, datasets: { slow: { source: QUERY } } })), "what can't be read says where and why");
 check(/names data\/x\.csv, which isn't in its files/.test(dashPageProblem(JSON.stringify({ datasets: { x: { source: { kind: "file", path: "data/x.csv" } } } }), ["index.html"]) || "") && /has an index\.html/.test(dashPageProblem('{"datasets":{}}', ["dashboard.json"]) || ""), "its files have to be there");
 check(ruleAllows({ pattern: "[a-z]+" }, "ab") && !ruleAllows({ pattern: "[a-z]+" }, "ab1") && !ruleAllows({ pattern: "a|b" }, "ax") && ruleAllows({ type: "integer", minimum: 1, maximum: 30 }, 7) && !ruleAllows({ type: "integer", minimum: 1 }, 1.5) && !ruleAllows({ type: "number", maximum: 9 }, "3") && !ruleAllows({ enum: ["a"] }, ["a"]) && ruleAllows({ items: { enum: ["a", "b"] } }, ["a"]) && !ruleAllows({ items: { enum: ["a"] }, minItems: 1 }, []), "a rule's pattern is the whole value's, its numbers are numbers, and a list is one only where it says");
 check(/can't be read/.test(ruleProblem({ pattern: "(" }) || "") && /has no "max"/.test(ruleProblem({ max: 3 }) || "") && /repeats/.test(ruleProblem({ pattern: "(a+)+b" }) || ""), "a rule that can't be one says so");
@@ -77,6 +78,7 @@ const DASH = {
     broken: { title: "Queue depth", source: { kind: "query", source: "datadog", lang: "metrics", text: "avg:no.such.metric{*}" } },
     other: { title: "Product analytics", source: { kind: "query", source: "posthog", lang: "hogql", text: "select 1" } },
     regions: { title: "Signups by region", source: { kind: "file", path: "data/regions.csv" }, fixed: true },
+    stars: { title: "Stars", source: { kind: "widget", page: "tracker", widget: "stars" } },
     notes: { title: "Notes", source: { kind: "store", path: "notes" } },
     funnel: { title: "Funnel", source: { kind: "call", connector: "Warehouse", tool: "execute_sql", args: { query: "select 1" } }, saved: { path: "data/funnel.json", at: "2026-11-20T10:00:00.000Z" } },
     gone: { title: "Not saved", source: { kind: "call", connector: "Warehouse", tool: "execute_sql", args: {} } },
@@ -89,6 +91,7 @@ const PAGE = `<h1 id="title">Checkout</h1>
 <p id="off" data-draw="off" data-source="broken"></p>
 <p id="none" data-draw="none" data-source="other"></p>
 <table data-draw="regions" data-source="regions" id="regions"><thead></thead></table>
+<p id="stars" data-draw="stars" data-source="stars"></p>
 <ul id="notes" data-draw="notes" data-source="notes"></ul>
 <p id="funnel" data-draw="funnel" data-source="funnel"></p>
 <p id="gone" data-draw="gone" data-source="gone"></p>
@@ -98,6 +101,7 @@ const $ = (id) => document.getElementById(id);
 window.runs = { slow: 0, data: 0 };
 dash.loader("funnel", { description: "Steps in order", fn: async ({ answer, read, args }) => (await read.bigquery(answer)).rows.map((r) => ({ ...r, asked: args.query })) });
 dash.calc("total", { title: "All signups", inputs: ["regions"], fn: (rows) => { const r = dash.params().region; return rows.filter((x) => !r || x.region === r).reduce((n, x) => n + Number(x.signups), 0); } });
+dash.draw("stars", el => { const r = dash.data("stars"); el.textContent = r.status === "ok" ? r.data.value + " / " + r.data.series.join(",") : r.status; });
 dash.draw("total", (el) => { const r = dash.data("total"); el.textContent = r.status === "ok" ? String(r.data) : r.message || "—"; });
 dash.draw("slow", (el) => {
   runs.slow++;
@@ -131,16 +135,29 @@ try {
 
   const bad = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Wrong", files: { ...FILES, "dashboard.json": b64('{"datasets":{"x":{"source":{"kind":"query","source":"datadog","lang":"metrics","text":"x{env:$env}"}}}}') } } });
   check(bad.status === 400 && /dashboard\.json: datasets\.x: its query uses \$env/.test(bad.text), "a dashboard.json that can't run isn't saved, and says why", bad.text);
+  const tracker = await req("POST", "/api/procs/box-1/pages", { body: { title: "Tracker", widgets: [
+    { id: "stars", type: "metric", data: { value: 52, series: [48, 50, 52] } },
+    { id: "secret", type: "note", data: { text: "Unbound text" } },
+  ] } });
+  check(tracker.id === "tracker", "an existing grid is available as a data source");
   const made = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Checkout", files: FILES } });
   const id = made.id as string;
   check(made.status === 200 && !!id, "an agent makes a dashboard with a layout of its own", made.text);
   const use = async (args: object, as = cookie) => (await req("POST", `/api/pages/${id}/use`, { cookie: as, body: { op: "dash.query", args } })).value;
+  const bound = await use({ id: "stars", page: "other", widget: "secret", params: { widget: "secret" } });
+  check(bound.data?.value === 52 && bound.data.series.join() === "48,50,52" && !JSON.stringify(bound).includes("Unbound"), "only the widget named in the saved manifest is read, regardless of frame arguments", JSON.stringify(bound));
   const one = await use({ id: "slow", params: { service: ["core-api"] } });
   check(one.rows.length > 20 && one.rows.every((r: { service: string }) => r.service === "core-api") && one.source === "Datadog" && one.fresh_ms > 0 && /datadoghq/.test(one.link || ""), "its query is asked of Datadog, for the filters given", JSON.stringify(one).slice(0, 400));
   const before = dd.calls.length;
   check(/isn't allowed for env/.test((await use({ id: "slow", params: { env: "x} by {host" } })).error) && /no query called/.test((await use({ id: "regions" })).error) && /no query called/.test((await use({ id: "constructor" })).error) && dd.calls.length === before, "a filter outside its rule, and anything that isn't one of its queries, never reaches Datadog");
   check((await req("POST", `/api/pages/${id}/use`, { cookie: alice, body: { op: "dash.query", args: { id: "slow" } } })).status === 404, "someone who can't see it asks nothing");
   await req("POST", `/api/pages/${id}/visibility`, { cookie, body: { visibility: "public" } });
+  const denied = await use({ id: "stars" }, alice);
+  check(!denied.data && /unavailable/.test(denied.error), "sharing a layout grants no access to a private source");
+  await req("POST", "/api/pages/tracker/visibility", { cookie, body: { visibility: "public" } });
+  check((await use({ id: "stars" }, alice)).data?.value === 52, "a viewer who can read both dashboards can see the saved value");
+  await req("POST", "/api/pages/tracker/visibility", { cookie, body: { visibility: "private" } });
+  check(!(await use({ id: "stars" }, alice)).data, "revoking source access takes effect on the next request");
   const theirs = await use({ id: "slow", params: { service: ["core-api"] } }, alice);
   check(theirs.at === one.at && dd.calls.length === before, "someone who can gets the same answer, without asking again");
   check((await use({ id: "other" })).connect === "posthog", "a source its owner hasn't connected is said");
@@ -152,6 +169,18 @@ try {
   const f = (await t.frame(/api\/artifact/))!;
   const text = (sel: string) => f.js(`(document.querySelector(${JSON.stringify(sel)})||{}).textContent`);
   check(await until(async () => Number(await f.js(`document.querySelectorAll("#slow path").length`)) === 4, 12000), "a chart is drawn from the query's rows, a line for each service", String(await f.js(`JSON.stringify([dash.data("slow"), document.getElementById("slow").outerHTML]).slice(0, 900)`)));
+  check(await until(async () => (await text("#stars")) === "52 / 48,50,52", 5000), "the layout draws the saved metric and sparkline data");
+  await req("POST", "/api/procs/box-1/pages", { body: { page: "tracker", widgets: [{ id: "stars", data: { value: 55, series: [50, 52, 55] } }] } });
+  await f.js('dash.refresh("stars")');
+  check(await until(async () => (await text("#stars")) === "55 / 50,52,55", 5000), "a layout follows the agent's update without rewriting the artifact");
+  // A new editor can change the layout code. That must not let the editor read the
+  // owner's private source through an already open layout, even in the owner's browser.
+  const editor = await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", role: "edit" } });
+  await f.js('dash.refresh("stars")');
+  check(editor.status === 200 && (await until(async () => (await text("#stars")) === "error" && await f.js('dash.data("stars").data.value === undefined'), 5000)), "adding a layout editor without source access clears the previous value even for the owner", editor.text);
+  await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", remove: true } });
+  await f.js('dash.refresh("stars")');
+  check(await until(async () => (await text("#stars")) === "55 / 50,52,55", 5000), "the layout can draw the widget again once all editors can read the source");
   check((await text("#total")) === "200" && (await text("#regions tbody")) === "EU120US80", "a table from its CSV, and a number worked out from it", `${await text("#total")} ${await text("#regions")}`);
   check(await until(async () => (await text("#notes")) === "n1: Deploy on Friday", 6000), "rows kept on it", String(await text("#notes")));
   check((await text("#funnel")) === 'ok:[{"step":"cart","n":40,"asked":"select 1"}]', "an answer saved from claude.ai, read by the page's own loader", String(await text("#funnel")));
@@ -172,7 +201,7 @@ try {
 
   // Sources: opened over the dashboard, each with what it's asked and its rows.
   await tab.click(".ds-open");
-  check(await until(async () => Number(await tab.js(`document.querySelectorAll(".ds-one").length`)) === 8, 4000), "Sources lists its datasets and what's worked out from them", String(await tab.js(`document.querySelector(".ds")?.innerText`)));
+  check(await until(async () => Number(await tab.js(`document.querySelectorAll(".ds-one").length`)) === 9, 4000), "Sources lists its datasets and what's worked out from them", String(await tab.js(`document.querySelector(".ds")?.innerText`)));
   check((await f.js(`document.documentElement.hasAttribute("data-dash-marks")`)) === true, "what they feed is outlined in it");
   await f.js(`document.querySelector("#slow path").dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
   check(await until(async () => /avg:trace\.http\.request\.duration/.test(String(await tab.js(`document.querySelector(".ds-one.is-on .ds-code")?.textContent`))) && Number(await tab.js(`document.querySelectorAll(".ds-one.is-on .ds-rows tbody tr").length`)) > 5, 4000), "a click there opens the query behind it, with its rows", String(await tab.js(`document.querySelector(".ds-panel")?.innerText`)));
@@ -218,7 +247,11 @@ try {
   check(look.status === 200 && /dataset "broken" failed: .*no\.such\.metric/.test(look.text) && !/"slow" failed/.test(look.text), "an agent's look at it draws its numbers, and says which of its queries fail", String(look.text).slice(0, 900));
 
   // A grid of panels: a filter that's typed, by its rule, and a query two panels share.
-  const grid = await req("POST", "/api/procs/box-1/dashboards", { body: { title: "Grid", vars: [{ id: "service", label: "Service", rule: { pattern: "[a-z-]{2,30}", description: "a service's name" } }, { id: "floor", label: "Floor", rule: { type: "integer", minimum: 0, maximum: 500 }, default: "10", all: false }], datasets: { slow: { title: "Response times", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{service:$service} by {service}" } } }, panels: [{ id: "a", type: "chart", title: "By service", query: { dataset: "slow" } }, { id: "b", type: "metric", title: "Average", query: { dataset: "slow" } }] } });
+  const grid = await req("POST", "/api/procs/box-1/dashboards", { body: { title: "Grid", vars: [{ id: "service", label: "Service", rule: { pattern: "[a-z-]{2,30}", description: "a service's name" } }, { id: "floor", label: "Floor", rule: { type: "integer", minimum: 0, maximum: 500 }, default: "10", all: false }], datasets: { slow: { title: "Response times", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{service:$service} by {service}" } } }, panels: [
+    { id: "service", type: "filter", title: "Site", data: { values: ["Docs", "Blog"] } },
+    { id: "count", type: "metric", title: "Visits", data: { value: 60, series: [55, 60], per: { service: { Docs: { value: 17 } } } } },
+    { id: "summary", type: "note", data: { text: "Today's highlights" } },
+    { id: "a", type: "chart", title: "By service", query: { dataset: "slow" } }, { id: "b", type: "metric", title: "Average", query: { dataset: "slow" } }] } });
   check(grid.created === true, "a grid of panels that share a query", grid.text);
   await tab.go(`#/pages/${grid.id}`);
   await until(() => tab.js(`document.querySelectorAll(".db-box").length === 2`));
@@ -229,9 +262,41 @@ try {
   };
   await type(0, "ledger");
   check((await until(async () => dd.calls.some((c) => /avg:trace\.http\.request\.duration\{service:ledger\}/.test(JSON.stringify(c.body))), 6000)) && /service=ledger/.test(String(await tab.js("location.hash"))), "what's typed in its filter is asked, and goes in the address", String(await tab.js("location.hash")));
+  check(await tab.js(`!!document.querySelector('.pg-edit') && !!document.querySelector('a[href$="/routines"]') && !!document.querySelector('[data-wid=count] .spark') && !document.querySelector('[data-wid=count] .wg-tag')`), "edit, routines and saved sparklines are available without query filters tagging the cards");
+  await tab.click("[data-wid=service] .nf button:nth-child(2)");
+  check(await until(() => tab.js(`location.hash.includes('service=ledger') && location.hash.includes('filter.service=Docs') && document.querySelector('[data-wid=count]').innerText.includes("17")`), 5000), "a local filter can share a name with a query variable without overriding either choice", String(await tab.js("location.hash")));
+  const calls = () => tab.js("performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/panels')).length");
+  const callsBefore = await calls();
+  await req("POST", "/api/procs/box-1/dashboards", { body: { dashboard: grid.id, panels: [{ id: "summary", data: { text: "Updated highlights" } }] } });
+  const refreshed = await until(() => tab.js(`document.querySelector('[data-wid=summary]')?.innerText.includes('Updated highlights')`), 5000);
+  await sleep(1200);
+  check(refreshed && callsBefore > 0 && (await calls()) === callsBefore, "updating a saved note doesn't refetch queries or reset the view");
   await tab.shot("dash-grid-typed");
   await type(1, "900");
   check((await until(async () => /Floor is a whole number from 0 to 500, not .900/.test(String(await tab.js("document.body.innerText"))), 4000)) && !/floor/.test(String(await tab.js("location.hash"))), "what its rule doesn't let isn't, and says why", String(await tab.js("location.hash")));
+  await tab.click(".pg-edit");
+  check(await until(() => tab.js(`!!document.querySelector('[data-wid=summary] [aria-label="Edit widget"]') && !!document.querySelector('[data-wid=a] [aria-label="Move earlier"]') && !document.querySelector('[data-wid=a] [aria-label="Edit widget"]')`), 5000), "saved notes can be edited alongside query panels that can only be moved");
+  await tab.click('[data-wid=a] [aria-label="Move earlier"]');
+  await tab.js(`[...document.querySelectorAll(".pg-head button")].find(b => b.textContent.includes("Save as v"))?.click()`);
+  const moved = await until(async () => {
+    const page = await req("GET", `/api/pages/${grid.id}`, { cookie });
+    return page.widgets[2]?.id === "a" ? page : null;
+  }, 4000);
+  check(moved?.widgets[2].query?.dataset === "slow" && moved.widgets[3].data.text === "Updated highlights", "saving a move across a note keeps the query and the latest text");
+  const brief = await req("POST", "/api/procs/box-1/dashboards", { body: { title: "Daily brief", panels: [
+    { id: "intro", type: "note", data: { text: "A long report. ".repeat(100) } },
+    { id: "stars", type: "metric", title: "Stars", data: { value: 52, series: [47, 50, 52] } },
+  ] } });
+  const phone = await t.openTab(cookie, 390, 844);
+  await phone.go(`#/pages/${brief.id}?full=1`);
+  check(await until(() => phone.js(`!!document.querySelector('.wg-read[aria-expanded="false"]') && document.querySelector('[data-wid=stars] .spark')?.getBoundingClientRect().bottom < innerHeight`), 5000), "the first sparkline fits below a long briefing on a phone");
+  const height = () => phone.js("document.querySelector('[data-wid=intro]').offsetHeight");
+  const folded = await height();
+  await phone.click(".wg-read");
+  check(await until(async () => (await height()) > folded, 2500), "Read more reveals the whole briefing");
+  await phone.click(".wg-read");
+  check(await until(async () => (await height()) === folded, 2500), "Show less folds the note again");
+  check(await phone.js(`!document.querySelector('.db-bar') && !performance.getEntriesByType('resource').some(e => e.name.endsWith('/panels'))`), "a dashboard with saved widgets alone needs no connector controls or requests");
   check(!t.errors.length, "and nothing broke on agentbook's page", t.errors.join("\n"));
 } finally {
   await dd.close();

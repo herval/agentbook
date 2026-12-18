@@ -10,6 +10,7 @@
 // A dataset's source is one of:
 // - query: what a panel asks (dashboards.ts), in its source's language, asked through the dashboard's owner's connectors
 //   for whoever's looking. Its $names are the dashboard's params, each with a rule (filter-rules.ts).
+// - widget: the saved data of one widget on another dashboard, subject to that dashboard's permissions on each read.
 // - file: one of the dashboard's files (a CSV, JSON or text).
 // - store: rows kept on the dashboard (app-rows.ts), a collection or one row.
 // - call: a claude.ai connector's call, as a dashboard brought from there has it. agentbook can't make it, so it shows
@@ -31,6 +32,7 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
 export type Rules = Record<string, Rule>;
 export type DatasetSource =
   | ({ kind: "query"; rules?: Rules } & PanelQuery)
+  | { kind: "widget"; page: string; widget: string }
   | { kind: "file"; path: string; name?: string; format: "csv" | "tsv" | "json" | "text" }
   | { kind: "store"; path: string }
   | { kind: "call"; connector: string; tool: string; args: Record<string, unknown>; rules?: Rules };
@@ -100,6 +102,9 @@ function datasetFrom(id: string, v: unknown, params: Params): Dataset | string {
       if (!ruleAllows(r, params[n])) return `params.${n} begins as ${JSON.stringify(params[n])}, which ${at}'s rule for it doesn't allow`;
     }
     out.source = { kind: "query", ...q, ...(rules ? { rules } : {}) };
+  } else if (s.kind === "widget") {
+    if (typeof s.page !== "string" || !ID.test(s.page) || typeof s.widget !== "string" || !s.widget.trim() || s.widget.length > 60) return `${at}.source needs a page id and a widget id`;
+    out.source = { kind: "widget", page: s.page, widget: s.widget.trim() };
   } else if (s.kind === "file") {
     const path = text(s.path, 400);
     if (!path) return `${at}.source.path names one of the dashboard's files`;
@@ -115,7 +120,7 @@ function datasetFrom(id: string, v: unknown, params: Params): Dataset | string {
     if (!s.connector || !s.tool) return `${at}.source is a claude.ai call: { kind: "call", connector, tool, args }`;
     out.source = { kind: "call", connector: text(s.connector, 120), tool: text(s.tool, 200), args: isObj(s.args) ? s.args : {}, ...(rules ? { rules } : {}) };
     if (isObj(v.saved) && v.saved.path) out.saved = { path: text(v.saved.path, 400), ...(v.saved.at ? { at: text(v.saved.at, 40) } : {}), ...(v.saved.as === "rows" ? { as: "rows" as const } : {}) };
-  } else return `${at}.source.kind is query, file, store or call`;
+  } else return `${at}.source.kind is query, widget, file, store or call`;
   return out;
 }
 

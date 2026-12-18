@@ -98,7 +98,9 @@ async function stop() {
   check(/oscar started this thread from the page "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the page/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
   check(/v3, last changed 21 hours ago by Claude heron, in "Build it": "Refreshed latency"/.test(told) && /keeps track of: "Prod health for the API"/.test(told) && /p95 \("p95 latency", a number, 412 ms\); slo \("SLOs", a table, 5 rows\)/.test(told), "and what's on it: its widgets, its last change, what it keeps track of");
   check(/Also open on it: Claude kite, "Keep it fresh", working now/.test(told), "and the other posts on it");
-  check(/ab_page_write with page: "reliability" adds, changes, removes and reorders widgets/.test(told) && /oscar can see and restore/.test(told), "and what it can do with it");
+  check(/ab_dashboard_write with dashboard: "reliability"/.test(told) && /ab_page_write with page: "reliability" still updates saved widgets/.test(told) && /oscar can see and restore/.test(told), "the agent can change the dashboard and keep using existing page writes for saved widgets");
+  const fresh = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", page: { new: true } });
+  check(/ab_dashboard_write \(title and panels\)/.test(fresh), "the new dashboard prompt and the thread agree on the tool");
   check(/Keep it one page: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one page");
   const big = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
   check(/It has 24 widgets, more than reads well \(about 12\): fold some together when you change it/.test(big), "and when it has more widgets than reads well, how many");
@@ -158,6 +160,7 @@ async function stop() {
   const listed = await handle({ id: 1, method: "tools/list" }, { proc: "x" });
   const tools = Object.fromEntries(("result" in listed ? listed.result : null).tools.map((t) => [t.name, t]));
   check(tools.ab_page_write.description.includes(widgetDocs()) && tools.ab_attach.description.includes(widgetDocs(ATTACHABLE)) && tools.ab_attach.inputSchema.properties.type.enum.join() === ATTACHABLE.join(), "ab_page_write and ab_attach describe widgets from their definitions");
+  check(tools.ab_dashboard_write.inputSchema.properties.states && /query: null/.test(tools.ab_dashboard_write.description) && /sparkline/.test(tools.ab_dashboard_write.description), "the dashboard tool explains saved sparklines, query changes and shared state");
   const docs = widgetDocs();
   check(/- metric: data \{ value, unit\?, .*status\? \(a badge under it/.test(docs) && /image\? \(a picture of it\)/.test(docs) && /label\? \(beside its status\)/.test(docs) && !/\bok_by\b|\bchosen\?/.test(docs), "so agents hear of every field the page draws (a metric's status, an option's image, a list item's label), and not of what the page sets itself");
   check(Object.keys(WIDGETS).every((t) => docs.includes(`- ${t}: data {`)), "every kind is described");

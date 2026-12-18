@@ -447,7 +447,7 @@ export function WsPages({ w }: { w: WsFull }) {
   if (!list.length) return null;
   return (
     <section className="card box related">
-      <h3>Pages</h3>
+      <h3>Dashboards &amp; apps</h3>
       {list.map((p) => (
         <a key={p.id} href={pageHref(p)} style={pageStyle(p)}>
           <ThingFace kind="page" of={p} className="pg-ico" />

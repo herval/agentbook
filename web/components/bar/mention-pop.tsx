@@ -22,7 +22,7 @@ export interface MentionPopProps {
 // The list. A click on a row picks it; pressing on it doesn't take the box's cursor away.
 export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPopProps) {
   const ref = useRef<HTMLDivElement>(null);
-  const pagesH = links ? (here ? "This page's widgets, your pages, notes, groups, tasks and workspaces" : "Your pages, notes, groups, tasks and workspaces") : here ? "This page's widgets, your pages, notes and workspaces" : "Your pages, notes and workspaces";
+  const pagesH = here ? "Widgets and artifacts" : "Artifacts";
   // Above the box (or the .text-box it's in), as wide as it, or below it when there's no room above.
   const place = useCallback(() => {
     const pop = ref.current;
@@ -61,7 +61,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     if (sec === "ctx-agent") return "Agents (as context)";
     if (sec === "people") return "Your contacts";
     if (sec === "ctx-thread") return "Threads (as context)";
-    return q ? (links ? "Pages, notes, groups, tasks and workspaces" : "Pages, notes and workspaces") : pagesH;
+    return links ? `${pagesH}, groups, tasks and workspaces` : `${pagesH} and workspaces`;
   };
   const firstSec = sectionOf(rows[0]);
   const hasSections = firstSec !== "pages" || rows.some((r) => sectionOf(r) !== "pages");

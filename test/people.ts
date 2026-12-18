@@ -732,9 +732,12 @@ try {
   // ---------- what someone may do there ----------
   // alice asks bob onto a page to comment, and carol onto a doc to view: each hears which, their copies carry it, and her
   // connection refuses the rest.
-  const rp = (await post(alice, "/api/pages", { title: "PAGE-roles" })).id;
+  const rp = (await post(alice, "/api/procs/alice-box/pages", { title: "PAGE-roles" })).id;
   await post(alice, `/api/pages/${rp}/write`, { widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "hers alone" } }] });
   const askR = await post(alice, `/api/pages/${rp}/contributors`, { user: "bob", role: "comment" });
+  const connectShared = () => post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, test: true, panels: [{ id: "latency", type: "metric", query: { source: "datadog", lang: "metrics", text: "avg:latency{*}" } }] });
+  const pendingQuery = await connectShared();
+  check(pendingQuery.status === 400 && /another agentbook/.test(pendingQuery.error), `a pending invitation blocks connecting a source to an existing page (${pendingQuery.status} ${pendingQuery.error})`);
   const line = await until(async () => (await bell(bob)).find((x) => x.kind === "space" && x.space === `page:${rp}`));
   check(askR.asked === true && line?.role === "comment" && /invited you to comment on their page "PAGE-roles"/.test(line.text || ""), `alice asks bob onto a page, to comment: his bell says so (${JSON.stringify(line)} ${JSON.stringify(askR)})`);
   const roleThere = async (w: Who, space: string) => (await get(w, "/api/people/alice/spaces")).spaces?.find((x: Json) => x.space === space)?.role;
@@ -744,6 +747,9 @@ try {
   check(await until(async () => (await onPage())?.role === "comment"), "he says yes: on it, to comment");
   const copyRole = (w: Who, id: string, role: string) => until(async () => (await get(w, `/api/people/alice/things/${id}`)).thing?.body?.role === role, 30e3);
   check(await copyRole(bob, rp, "comment"), "his copy of it carries that");
+  const sharedQuery = await connectShared();
+  const savedPanel = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: rp, panels: [{ id: "number", type: "metric", data: { value: 52, series: [48, 52] } }] });
+  check(sharedQuery.status === 400 && /another agentbook/.test(sharedQuery.error) && savedPanel.changed && !(await get(alice, `/api/pages/${rp}`)).kind, "outside access blocks queries and allows saved widgets without changing the sharing model");
   // Naming it to the agent puts it on, as naming one of his own does.
   await post(bob, `/api/sessions/${encodeURIComponent((await stateOf((p) => get(bob, p))).sessions.find((s: Json) => s.session_id === "bob-2" || s.id === "bob-2")?.id)}/messages`, { text: `have a look at @alice/${rp}` });
   const inList = JSON.stringify(await until(async () => {

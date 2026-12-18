@@ -167,11 +167,13 @@ dashboard.json:
   "datasets": {
     "signups": { "title": "Signups by day", "description": "From the product's own events.",
       "source": { "kind": "query", "source": "datadog", "lang": "metrics", "text": "sum:app.signups{env:$env}.as_count()", "rules": { "env": { "enum": ["prod", "staging"] } } } },
+    "stars": { "title": "Stars", "source": { "kind": "widget", "page": "project-health", "widget": "stars" } },
     "targets": { "title": "Targets", "source": { "kind": "file", "path": "data/targets.csv" }, "updated": { "at": "2026-05-04T10:00:00Z", "by": "Finance" } },
     "notes": { "title": "Notes", "source": { "kind": "store", "path": "notes" } } } }
 
 - query: a question in its source's language (ab_source lists the person's sources and tries one), which agentbook asks through the connectors of the dashboard's owner, for whoever is looking. $from, $to and $interval are filled in from params.range ("7d", "24h", or two dates with a / between).
 - Each other $name is a filter: its value to begin with is in params, and source.rules says what it may be. Whoever sees the dashboard can ask for any value the rule lets, whatever the page offers, with its owner's access: give the narrowest that works. { "enum": [...] }; { "pattern": "[a-z-]{1,40}" } (the whole value); { "type": "number", "minimum": 1, "maximum": 90 }; a list: { "items": { "enum": [...] }, "maxItems": 5 }. An empty value or list is all of them.
+- widget: read the latest saved data of one maintained widget by page and widget id from ab_page_read. For a metric, dash.data("stars").data has value, unit and series. A table keeps columns and rows. Dashboard viewers and everyone who can edit the layout need read access to the source. The frame checks once a minute while open and on dash.refresh(). A query panel needs a query source. Tasks stay on the grid. HTML exposes only data.data.
 - file: a CSV, TSV, JSON or text file in the folder. Everyone who sees the dashboard can read all of it. updated says when its data is from.
 - store: rows kept on the dashboard, a collection or one row (topic data): notes, ticks, targets people type.
 
