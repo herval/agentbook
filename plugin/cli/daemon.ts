@@ -1054,11 +1054,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
     return out;
   };
-  // Folders sessions work in now (a turn, or subagents and shells after it): their worktrees are read fresh.
-  const workingDirs = () =>
-    Object.values(state.sessions)
-      .filter((s) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id))))
-      .map((s) => s.cwd);
+  // Whether a session works in its folder now (a turn, or subagents and shells after it).
+  const atWork = (s: Session) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id)));
+  // The folders they work in: their worktrees are read fresh.
+  const workingDirs = () => Object.values(state.sessions).filter(atWork).map((s) => s.cwd);
   // `many`: what every folder's wipOf needs, made once for all of them (knownFolders): looking through every thread
   // for each folder, at every info, was folders × threads.
   function wipOf(root: string, fresh = false, many?: { posts: Map<string, Set<string>>; working: () => string[] }) {
@@ -1086,15 +1085,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // machine knows and shares, whatever its server says. AGENTBOOK_MAIN_MS: how often (0: never).
   const MAIN_MS = Number(process.env.AGENTBOOK_MAIN_MS ?? 15 * 60e3);
   const MAIN_RETRY_MAX = 3600e3;
-  const mains = new Map<string, { due: number; fails: number; why: string | null }>(); // by root
-  // An agent works in a checkout: mid-turn there (or asking, mid-turn), and not in a worktree inside it.
-  const workedIn = (dir: string) => {
+  const mains = new Map<string, { due: number; fails: number; why: string | null; who: string | null }>(); // by root
+  // The threads whose agents work in a checkout, as the log names them, or null: mid-turn there (or asking, mid-turn),
+  // and not in a worktree inside it.
+  const workersIn = (dir: string) => {
     const at = real(dir);
-    const waiting = Object.values(state.sessions).filter((s) => s.cwd && !s.cloud && !s.asleep && s.state === "waiting").map((s) => s.cwd);
-    return [...workingDirs(), ...waiting].some((d) => {
-      const top = placeOf(d)?.top;
+    const there = Object.values(state.sessions).filter((s) => {
+      if (!atWork(s) && !(s.cwd && !s.cloud && !s.asleep && s.state === "waiting")) return false;
+      const top = placeOf(s.cwd)?.top;
       return !!top && real(top) === at;
     });
+    return there.map((s) => `${s.label} (${s.id})`).sort().join(", ") || null;
   };
   let syncingMains = false;
   async function syncMains() {
@@ -1107,12 +1108,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         const was = mains.get(root);
         if (was && Date.now() < was.due) continue;
         if (!gitFacts(root).remote || (await gate.pathRefusal(root))) continue;
-        const r = await syncMain(root, workedIn);
+        const r = await syncMain(root, workersIn);
         // Turned off while it was read.
         if (!kept().includes(root)) continue;
         const why = r.state === "stuck" ? r.why : null;
         const fails = why ? (was?.fails || 0) + 1 : 0;
-        mains.set(root, { due: Date.now() + Math.min(MAIN_MS * 2 ** Math.max(0, fails - 1), Math.max(MAIN_MS, MAIN_RETRY_MAX)), fails, why });
+        const who = r.state === "busy" ? r.who : null;
+        mains.set(root, { due: Date.now() + Math.min(MAIN_MS * 2 ** Math.max(0, fails - 1), Math.max(MAIN_MS, MAIN_RETRY_MAX)), fails, why, who });
+        // Once for the same threads, not at every look.
+        if (who && who !== was?.who) log(`${root}: ${r.branch} waits to move to ${r.to.slice(0, 7)} for ${who}`);
         if (r.state === "moved") {
           log(`${root}: ${r.branch} moved from ${r.from.slice(0, 7)} to ${r.to.slice(0, 7)}`);
           wipOf(root, true);

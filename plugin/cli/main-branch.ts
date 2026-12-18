@@ -10,15 +10,17 @@ import os from "node:os";
 import { mainOf } from "./wip.ts";
 
 // How it went. "none": no main branch here, or it follows no remote. "ahead": it has all the remote's does, and
-// commits of its own. "busy": it's behind, and an agent is working where it's checked out, so it waits. "stuck": it's
-// behind and can't move, or couldn't be fetched (`why`, for its person: web/components/workspaces/Workspace.tsx).
+// commits of its own. "busy": it's behind, and an agent is working where it's checked out, so it waits (`who`, for the
+// log). "stuck": it's behind and can't move, or couldn't be fetched (`why`, for its person:
+// web/components/workspaces/Workspace.tsx).
 export interface MainSync {
   state: "none" | "current" | "ahead" | "moved" | "busy" | "stuck";
   branch?: string;
-  // Where it moved from and to.
+  // Where it moved from and to, or would once nobody works there.
   from?: string;
   to?: string;
   why?: string;
+  who?: string;
 }
 
 // Nobody's there to answer git: one that needs a password, or a host's key accepted, fails instead of asking, on a
@@ -57,8 +59,8 @@ function inTheWay(e: GitError): string | null {
   return `${/local changes/.test(e.said) ? "uncommitted changes" : "untracked files"} in the way: ${files[0]}${files.length > 1 ? ` and ${files.length - 1} more` : ""}`;
 }
 
-// `busy(dir)`: whether an agent is working in the checkout at `dir`, asked just before its files would change.
-export async function syncMain(root: string, busy: (dir: string) => boolean = () => false): Promise<MainSync> {
+// `busy(dir)`: who's working in the checkout at `dir`, if anyone, asked just before its files would change.
+export async function syncMain(root: string, busy: (dir: string) => string | null = () => null): Promise<MainSync> {
   const branch = await mainOf(root).catch(() => null);
   if (!branch) return { state: "none" };
   const config = (key: string) => git(root, ["config", "--get", key]).catch(() => "");
@@ -84,7 +86,8 @@ export async function syncMain(root: string, busy: (dir: string) => boolean = ()
     if (own) return stuck(`${plural(own, "commit")} on ${branch} ${own === 1 ? "isn't" : "aren't"} on ${name}`);
     const moved: MainSync = { state: "moved", branch, from, to };
     if (dir && fs.existsSync(dir)) {
-      if (busy(dir)) return { state: "busy", branch };
+      const who = busy(dir);
+      if (who) return { state: "busy", branch, from, to, who };
       await git(dir, ["-c", "merge.autoStash=false", "merge", "--quiet", "--ff-only", "--no-overwrite-ignore", to], { timeout: MERGE_MS });
     } else {
       // Checked out nowhere, so only its ref moves: as a fetch from here to here, which refuses anything but forward,

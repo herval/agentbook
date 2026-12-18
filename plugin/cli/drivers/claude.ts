@@ -612,10 +612,11 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
   }
 
   // Work a background session has going on its own, outside its turn: background shells, monitors, subagents,
-  // scheduled wakeups. Claude Code counts it in the session's saved state.
+  // scheduled wakeups. Claude Code counts it in the session's saved state, and leaves the count there when the session
+  // stops, so only a running one's says anything.
   function backgroundWork(sessionId: string | null | undefined) {
     const a = info(sessionId);
-    if (!a) return 0;
+    if (!a || !running(a)) return 0;
     const f = savedState(a.id)?.inFlight || {};
     return Math.max((f.tasks || 0) + (f.queued || 0), f.kinds?.length || 0);
   }
