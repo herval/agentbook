@@ -197,7 +197,6 @@ export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSetti
       <nav className="tabs" aria-label="Workspace">
         {tabLink("threads", "Threads", c.threads || 0)}
         {tabLink("worktrees", "Worktrees", open)}
-        {tabLink("pipelines", "Pipelines", 0)}
       </nav>
     </>
   );

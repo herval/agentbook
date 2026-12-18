@@ -1,98 +1,171 @@
 import { useState } from "react";
 import type { Pipeline, PipelineCard, PipelineCatalog, PipelineCheckout, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
-import { agoText, dayTime } from "../../lib/format.ts";
-import { go, useRoute, workspaceHref } from "../../lib/route.ts";
+import { agoText, dayTime, plural } from "../../lib/format.ts";
+import { go, pipelinesHref, useRoute, workspaceHref } from "../../lib/route.ts";
+import { useApp } from "../../lib/store.ts";
 import { Icon } from "../Icon.tsx";
 import { Loading } from "../Loading.tsx";
-import { endpoint, href, labels, request, useRead, type Location } from "./data.ts";
+import { endpoint, href, labels, request, useRead, useReads, type Location } from "./data.ts";
+import { mergeHistory, type Runs } from "./history.ts";
 import { Issue, Launch, RunPage, State } from "./Run.tsx";
 import { WorkflowMap } from "./WorkflowMap.tsx";
 import "./pipelines.css";
 
-export function Pipelines({ workspace }: { workspace: string }) {
+type Workspace = { id: string; name: string };
+
+// The page's workspace list is owner-only. Resolve checkout identities through
+// the same API used for launches, including when two folders share a remote.
+export function Pipelines() {
+  const route = useRoute();
+  const workspaces = useApp((s) => s.data?.workspaces);
+  if (!workspaces) return <Loading />;
+  if (!workspaces.length) return (
+    <section className="card pipe-blank pipes">
+      <Icon name="folder" />
+      <h3>No workspaces yet.</h3>
+      <a className="btn" href="#/workspaces/new">Add workspace</a>
+    </section>
+  );
+  const all = [...workspaces].sort((a, b) => a.name.localeCompare(b.name));
+  const selected = route.workspace ? all.find((w) => w.id === route.workspace) : all.length === 1 ? all[0] : null;
+  if ((route.workspace && !selected) || (!route.workspace && (route.pipeline?.path || route.pipeline?.run))) return (
+    <section className="card pipe-blank pipes">
+      <h3>Workspace unavailable</h3>
+      <a className="btn" href={pipelinesHref()}>All workspaces</a>
+    </section>
+  );
+  return <PipelineBrowser key={selected?.id || ""} all={all} selected={selected} />;
+}
+
+function PipelineBrowser({ all, selected }: { all: Workspace[]; selected: Workspace | null }) {
   const route = useRoute();
   const page = route.pipeline || {};
-  const { data, error, refresh } = useRead<{ checkouts: PipelineCheckout[] }>(endpoint(workspace));
-  const sources = data?.checkouts || [];
-  const source = sources.find((x) => (!route.machine || x.machine === route.machine) && (!page.folder || page.folder === x.folder));
-  const loc = { workspace, source };
   const history = page.history || !!page.run;
-  const key = source && source.machine + source.folder;
+  const workspaces = selected ? [selected] : all;
+  const checkouts = useReads<{ checkouts: PipelineCheckout[] }>(workspaces.map((w) => endpoint(w.id)));
   const [revision, setRevision] = useState(0);
-  const reload = () => { refresh(); setRevision((n) => n + 1); };
+  const reload = () => { checkouts.refresh(); setRevision((n) => n + 1); };
+  const sources = workspaces.flatMap((w, i) => {
+    const choices = checkouts.answers[i]?.data?.checkouts || [];
+    return choices.map((source) => {
+      const duplicate = choices.some((s) => s.machine === source.machine && s.folder !== source.folder);
+      const label = [w.name, source.machine, ...(duplicate ? [source.root] : [])].join(" · ");
+      return { workspace: w.id, label, source };
+    });
+  });
+  const scoped = !!(route.machine || page.folder || page.run || page.path);
+  const matches = sources.filter(({ source }) => (!route.machine || source.machine === route.machine) && (!page.folder || page.folder === source.folder));
+  const loc = selected && matches.length === 1 ? matches[0] : null;
+  const visible = loc ? [loc] : sources;
+  const online = visible.filter(({ source }) => source.online);
+  const offline = visible.filter(({ source }) => !source.online);
+  const tab = (history: boolean) => loc ? href(loc, { history }) : pipelinesHref({ workspace: selected?.id, history });
+  const failed = checkouts.answers.some((a) => a?.error);
   return (
-    <section className="prof-body prof-body--one pipes" aria-label="Pipelines">
-      <Issue error={error} refresh={refresh} />
-      {!data && !error && <Loading />}
-      {data && !source && (
+    <section className="pipes" aria-label="Pipelines">
+      <div className="pipe-tools">
+        <nav aria-label="Pipelines">
+          <a className={`pill ${history ? "" : "is-on"}`} aria-current={!history ? "page" : undefined} href={tab(false)}>Workflows</a>
+          <a className={`pill ${history ? "is-on" : ""}`} aria-current={history ? "page" : undefined} href={tab(true)}>Runs</a>
+        </nav>
+        <div className="pipe-group pipe-machine">
+          {all.length === 1 ? <span>{selected.name}</span> : (
+            <select aria-label="Workspace" value={selected?.id || ""} onChange={(e) => go(pipelinesHref({ workspace: e.target.value, history }))}>
+              <option value="">All workspaces</option>
+              {all.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+            </select>
+          )}
+          {selected && sources.length > 1 ? (
+            <select aria-label="Checkout" value={sources.indexOf(loc)} onChange={(e) => {
+              const next = sources[Number(e.target.value)];
+              go(next ? href(next, { history }) : pipelinesHref({ workspace: selected.id, history }));
+            }}>
+              <option value={-1}>All checkouts</option>
+              {sources.map(({ source: s }, i) => <option key={s.machine + s.folder} value={i}>{s.machine} · {s.root}{s.online ? "" : " · Offline"}</option>)}
+            </select>
+          ) : loc && <span><Icon name="laptop" />{loc.source.machine}</span>}
+          <button type="button" className="btn btn--sm btn--ghost" title="Refresh" aria-label="Refresh" onClick={reload}><Icon name="sync" /></button>
+        </div>
+      </div>
+      {checkouts.answers.map((a, i) => a?.error && <Issue key={workspaces[i].id} error={`${workspaces[i].name} · ${a.error}`} refresh={checkouts.refresh} />)}
+      {checkouts.loading ? <Loading /> : scoped && !loc ? (
+        <div className="card pipe-blank">
+          <h3>Checkout unavailable</h3>
+          <a className="btn" href={pipelinesHref({ workspace: selected?.id, history })}>View checkouts</a>
+        </div>
+      ) : !sources.length && !failed ? (
         <div className="card pipe-blank">
           <Icon name="folder" />
-          {sources.length ? <><h3>Checkout unavailable</h3><a className="btn" href={workspaceHref(workspace, "pipelines")}>View checkouts</a></>
-            : <><h3>No workspace checkout</h3><button className="btn" onClick={refresh}>Refresh</button></>}
+          <h3>No workspace checkout</h3>
+          {selected && <a className="btn" href={workspaceHref(selected.id)}>Open workspace</a>}
         </div>
-      )}
-      {source && <>
-        <div className="pipe-tools">
-          <nav aria-label="Pipelines">
-            <a className={`pill ${history ? "" : "is-on"}`} aria-current={!history ? "page" : undefined} href={href(loc)}>Workflows</a>
-            <a className={`pill ${history ? "is-on" : ""}`} aria-current={history ? "page" : undefined} href={href(loc, { view: "runs" })}>Runs</a>
-          </nav>
-          <div className="pipe-group pipe-machine">
-            {sources.length < 2 ? <span><Icon name="laptop" />{source.machine}</span> : (
-              <select aria-label="Checkout" value={sources.indexOf(source)} onChange={(e) => go(href({ workspace, source: sources[Number(e.target.value)] }, history ? { view: "runs" } : {}))}>
-                {sources.map((s, i) => <option key={s.machine + s.folder} value={i}>{s.machine} · {s.root}{s.online ? "" : " · Offline"}</option>)}
-              </select>
-            )}
-            <button type="button" className="btn btn--sm btn--ghost" title="Refresh" aria-label="Refresh" onClick={reload}><Icon name="sync" /></button>
-          </div>
-        </div>
-        {!source.online ? <Issue error={`${source.machine} is offline.`} refresh={refresh} /> :
-          <div key={key + revision} className="pipe-body">
-            {page.run ? <RunPage key={page.run} loc={loc} id={page.run} /> :
-              page.history ? <History loc={loc} /> :
-                page.path ? <Definition key={page.path} path={page.path} loc={loc} /> :
-                  <Catalog loc={loc} />}
-          </div>}
+      ) : <>
+        {online.length > 0 && <div key={JSON.stringify([revision, route.machine, page.folder])} className="pipe-body">
+          {page.run ? <RunPage key={page.run} loc={loc} id={page.run} /> :
+            page.history ? <History locs={online} /> :
+              page.path ? <Definition key={page.path} path={page.path} loc={loc} /> :
+                <Catalog locs={online} />}
+        </div>}
+        {offline.length > 0 && <details className="card pipe-unavailable" open={!online.length}>
+          <summary>{plural(offline.length, "checkout")} offline</summary>
+          {offline.map((l) => <div key={href(l)}>{l.label}</div>)}
+        </details>}
       </>}
     </section>
   );
 }
 
 // A phone can answer a gate while the catalog or run history is open.
-const refreshRuns = ({ runs }: { runs: PipelineSummary[] }) =>
+const refreshRuns = ({ runs }: Runs) =>
   runs.some((r) => r.status === "running" || r.status === "waiting") ? 4000 : 0;
 
-function Catalog({ loc }: { loc: Location }) {
-  const list = useRead<PipelineCatalog>(request(loc, "catalog"));
-  const runs = useRead<{ runs: PipelineSummary[] }>(request(loc, "runs"), refreshRuns);
+// A folder with no Git history shouldn't bury workflows from other checkouts.
+function Unavailable({ errors, refresh }: { errors: string[]; refresh: () => void }) {
+  if (!errors.length) return null;
+  if (errors.length === 1) return <Issue error={errors[0]} refresh={refresh} />;
+  return <details className="card pipe-unavailable">
+    <summary>{plural(errors.length, "checkout")} unavailable</summary>
+    {errors.map((error, i) => <div key={i}>{error}</div>)}
+    <button className="btn btn--sm" onClick={refresh}>Try again</button>
+  </details>;
+}
+
+function Catalog({ locs }: { locs: Location[] }) {
+  const list = useReads<PipelineCatalog>(locs.map((loc) => request(loc, "catalog")));
+  const runs = useReads<Runs>(locs.map((loc) => request(loc, "runs")), refreshRuns);
   const [filter, setFilter] = useState("");
-  const rows = list.data?.pipelines || [];
-  const visible = rows.filter((p) => (p.name + " " + p.path).toLowerCase().includes(filter.trim().toLowerCase()));
-  const waiting = runs.data?.runs.filter((r) => r.status === "waiting") || [];
-  if (list.error) return <Issue {...list} />;
-  if (!list.data) return <Loading />;
+  const rows = locs.flatMap((loc, i) => (list.answers[i]?.data?.pipelines || []).map((p) => ({
+    loc, p, latest: runs.answers[i]?.data?.runs.find((r) => r.path === p.path),
+  })));
+  const visible = rows.filter(({ p, loc }) => [p.name, p.path, loc.label].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
+  const waiting = locs.flatMap((loc, i) => (runs.answers[i]?.data?.runs || []).filter((r) => r.status === "waiting").map((run) => ({ loc, run })));
+  const errors = locs.flatMap((loc, i) => {
+    const error = list.answers[i]?.error || runs.answers[i]?.error;
+    return error ? [`${loc.label} · ${error}`] : [];
+  });
   return <>
-    <Issue {...runs} />
-    {waiting.length > 0 && <div className="card pipe-list">{waiting.map((r) => <RunRow key={r.id} loc={loc} run={r} />)}</div>}
-    {!rows.length ? (
+    {waiting.length > 0 && <div className="card pipe-list">{waiting.map(({ loc, run }) => <RunRow key={href(loc, { run: run.id })} loc={loc} run={run} />)}</div>}
+    {list.loading && <Loading />}
+    {!rows.length && !list.loading && list.answers.some((a) => a?.data) && (
       <div className="card pipe-blank">
         <Icon name="branch" />
         <h3>No workflows</h3>
         <p>Commit a factory under <code>.agents/pipelines/&lt;name&gt;/factory.yaml</code>.</p>
         <a className="btn" href="https://github.com/warpdotdev/open-factory-spec/blob/131a6e04ef01c287967a0470a55a9cf48b05b907/SPEC.md" target="_blank" rel="noopener noreferrer">Open Factory Spec <Icon name="external" /></a>
       </div>
-    ) : (
+    )}
+    {rows.length > 0 && (
       <div className="card pipe-list">
         <div className="pipe-list-head">
           <h2>Workflows <span>{rows.length}</span></h2>
-          {rows.length > 5 && <input type="search" aria-label="Search workflows" placeholder="Search workflows" value={filter} onChange={(e) => setFilter(e.target.value)} />}
-          <code className="chip chip--branch"><Icon name="commit" />{list.data.revision.slice(0, 8)}</code>
+          {(rows.length > 5 || filter) && <input type="search" aria-label="Search workflows" placeholder="Search workflows" value={filter} onChange={(e) => setFilter(e.target.value)} />}
         </div>
-        {visible.map((p) => <FactoryRow key={p.path} loc={loc} pipeline={p} latest={runs.data?.runs.find((r) => r.path === p.path)} />)}
+        {visible.map(({ loc, p, latest }) => <FactoryRow key={href(loc, { path: p.path })} loc={loc} pipeline={p} latest={latest} />)}
         {!visible.length && <div className="pipe-blank">No matching workflows.</div>}
-        {list.data.more && <div className="pipe-issue">Showing the first 40 factories.</div>}
       </div>
     )}
+    {locs.map((loc, i) => list.answers[i]?.data?.more && <div key={href(loc)} className="pipe-issue">{loc.label} · Showing the first 40 factories.</div>)}
+    <Unavailable errors={errors} refresh={() => { list.refresh(); runs.refresh(); }} />
   </>;
 }
 
@@ -104,8 +177,10 @@ function FactoryRow({ loc, pipeline: p, latest }: { loc: Location; pipeline: Pip
         <span className="pipe-symbol"><Icon name={p.stages ? "branch" : "agents"} /></span>
         <span className="pipe-row-text">
           <strong>{p.name}</strong>
+          <span className="pipe-source">{loc.label}</span>
           <code>{p.path}</code>
           <span className="pipe-meta">
+            <code><Icon name="commit" />{p.revision.slice(0, 8)}</code>
             {invalid ? <span className="pipe-error">{p.problems[0]}</span> :
               <><span>{p.stages ? `${p.stages} ${p.stages === 1 ? "step" : "steps"}` : "Delegated"}</span>
               <span>{p.workers} {p.workers === 1 ? "worker" : "workers"}</span>
@@ -143,6 +218,7 @@ function RunRow({ loc, run: r }: { loc: Location; run: PipelineSummary }) {
   return (
     <a className="pipe-row pipe-select" href={href(loc, { run: r.id })}>
       <span className="pipe-row-text"><strong>{r.name}</strong>
+        <span className="pipe-source">{loc.label}</span>
         {r.input && <span className="pipe-line">{r.input}</span>}
         <span className="pipe-meta"><span>{dayTime(r.started)}</span><code>{r.revision.slice(0, 8)}</code><span>{r.stage}</span></span>
       </span>
@@ -152,15 +228,14 @@ function RunRow({ loc, run: r }: { loc: Location; run: PipelineSummary }) {
   );
 }
 
-function History({ loc }: { loc: Location }) {
+function History({ locs }: { locs: Location[] }) {
   const [pages, setPages] = useState<string[]>([""]);
   const [filter, setFilter] = useState("");
-  const state = useRead<{ runs: PipelineSummary[]; next?: string }>(request(loc, "runs", { before: pages.at(-1), filter }), refreshRuns);
-  const rows = state.data?.runs;
+  const state = useReads<Runs>(locs.map((loc) => request(loc, "runs", { before: pages.at(-1), filter })), refreshRuns);
+  const { rows, next } = mergeHistory(state.answers.map((a) => a?.data));
+  const errors = state.answers.flatMap((a, i) => a?.error ? [`${locs[i].label} · ${a.error}`] : []);
   return <>
-    <Issue {...state} />
-    {!rows && !state.error && <Loading />}
-    {rows && <div className="card pipe-list">
+    <div className="card pipe-list">
       <div className="pipe-list-head">
         <h2>Runs</h2>
         <select aria-label="Run status" value={filter} onChange={(e) => { setPages([""]); setFilter(e.target.value); }}>
@@ -168,12 +243,14 @@ function History({ loc }: { loc: Location }) {
           {Object.entries(labels).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
         </select>
       </div>
-      {rows.map((r) => <RunRow key={r.id} loc={loc} run={r} />)}
-      {!rows.length && <div className="pipe-blank">{filter ? "No matching runs." : "No runs yet."}<a className="btn" href={href(loc)}>Workflows</a></div>}
-      {(pages.length > 1 || state.data.next) && <div className="pipe-list-head">
+      {state.loading && <Loading />}
+      {rows.map(({ source, run }) => <RunRow key={href(locs[source], { run: run.id })} loc={locs[source]} run={run} />)}
+      {!rows.length && !state.loading && !errors.length && <div className="pipe-blank">{filter ? "No matching runs." : "No runs yet."}</div>}
+      {(pages.length > 1 || next) && <div className="pipe-list-head">
         <button type="button" className="btn" disabled={pages.length === 1} onClick={() => setPages(pages.slice(0, -1))}>Newer</button>
-        <button type="button" className="btn" disabled={!state.data.next} onClick={() => setPages([...pages, state.data.next])}>Older</button>
+        <button type="button" className="btn" disabled={!next || state.loading} onClick={() => setPages([...pages, next])}>Older</button>
       </div>}
-    </div>}
+    </div>
+    <Unavailable errors={errors} refresh={state.refresh} />
   </>;
 }

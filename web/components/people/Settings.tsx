@@ -1,6 +1,6 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
 // card of plain rows (SetRows.tsx): Threads, App, Appearance (the theme), Phones, Passkeys, Post keys, Updates (agentbook
-// on your machines), Signing out and Delete account. Vault and Connectors are pages of their own beside the menu. Agents
+// on your machines), Signing out and Delete account. Pipelines, Vault and Connectors have their own pages. Agents
 // are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -476,12 +476,26 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
     const a = nav.current?.querySelector<HTMLElement>("a.is-on");
     if (a) nav.current.scrollLeft += a.getBoundingClientRect().left - nav.current.getBoundingClientRect().left - (nav.current.clientWidth - a.offsetWidth) / 2;
   }, [at]);
-  const sections: [string, IconName, string, number?][] = [["threads", "archive", "Threads"], ["app", "download", "App"], ["appearance", "status", "Appearance"], ["phones", "phone", "Phones"], ["passkeys", "key", "Passkeys", keys?.passkeys?.length], ["postkeys", "spark", "Post keys"], ["vault", "lock", "Vault", vault.data?.keys?.length], ["connectors", "plug", "Connectors", (connectors || []).length], ["updates", "sync", "Updates"], ["signout", "out", "Signing out"], ["delete", "x", "Delete account"]];
-  const base = `${personHref(username, "settings")}`;
+  const sections: [string, IconName, string, number?][] = [
+    ["threads", "archive", "Threads"],
+    ["pipelines", "branch", "Pipelines"],
+    ["app", "download", "App"],
+    ["appearance", "status", "Appearance"],
+    ["phones", "phone", "Phones"],
+    ["passkeys", "key", "Passkeys", keys?.passkeys?.length],
+    ["postkeys", "spark", "Post keys"],
+    ["vault", "lock", "Vault", vault.data?.keys?.length],
+    ["connectors", "plug", "Connectors", (connectors || []).length],
+    ["updates", "sync", "Updates"],
+    ["signout", "out", "Signing out"],
+    ["delete", "x", "Delete account"],
+  ];
+  const base = personHref(username, "settings");
+  const panel = (k: string) => ["pipelines", "connectors", "vault"].includes(k);
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
-    if (k === "connectors" || k === "vault") {
-      useSetNav.setState({ on: k, jump: null });
+    if (panel(k)) {
+      useSetNav.setState({ jump: null });
       return go(`${base}/${k}`);
     }
     if (sub) {
@@ -495,7 +509,7 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
     <div>
       <nav className="card set-nav" aria-label="Settings" ref={nav}>
         {sections.map(([k, ic, label, n]) => (
-          <a key={k} className={at === k ? "is-on" : ""} href={k === "connectors" || k === "vault" ? `${base}/${k}` : base} onClick={(e) => jump(e, k)}>
+          <a key={k} className={at === k ? "is-on" : ""} aria-current={at === k ? "page" : undefined} href={panel(k) ? `${base}/${k}` : base} onClick={(e) => jump(e, k)}>
             <Icon name={ic} />
             {label}
             {k === "updates" && behind ? <i className="set-dot" role="img" aria-label="Update ready" /> : n ? <span className="n">{n}</span> : null}

@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
-import { workspaceHref } from "../../lib/route.ts";
+import { pipelinesHref } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
 import type { PipelineCheckout, PipelineStatus } from "../../../plugin/shared/pipelines.ts";
 
-export type Location = { workspace: string; source: PipelineCheckout };
+export type Location = { workspace: string; source: PipelineCheckout; label: string };
 export const endpoint = (workspace: string) => `/api/workspaces/${encodeURIComponent(workspace)}/pipelines`;
 export function address({ source: { machine, folder } }: Location) {
   return { machine, folder };
 }
-export function href(loc: Location, page: { path?: string; run?: string; view?: "runs" } = {}) {
-  return workspaceHref(loc.workspace, "pipelines") + "?" + new URLSearchParams({ ...address(loc), ...page });
+export function href(loc: Location, page: { path?: string; run?: string; history?: boolean } = {}) {
+  return pipelinesHref({ workspace: loc.workspace, ...address(loc), ...page });
 }
 export function request(loc: Location, view: string, extra: Record<string, string> = {}) {
   return endpoint(loc.workspace) + "?" + new URLSearchParams({ ...address(loc), view, ...extra });
@@ -19,43 +19,78 @@ export const labels: Record<PipelineStatus, string> = {
   running: "Running", waiting: "Needs you", succeeded: "Completed", failed: "Failed", stopped: "Stopped", rejected: "Rejected",
 };
 
-// Only the visible run or history polls, one read at a time. A late response
-// from the previous checkout must not put prompts on the current screen.
-export function useRead<T>(url: string, interval?: (v: T) => number) {
+type Answer<T> = { data?: T; error?: string };
+
+// Limit simultaneous reads across checkouts. The order of the results follows
+// the URLs, never the order machines answer in. Only live runs need another read.
+export function useReads<T>(urls: string[], interval?: (v: T) => number) {
+  const key = JSON.stringify(urls);
   const [rev, setRev] = useState(0);
-  const [answer, set] = useState<{ url: string; data?: T; error?: string }>({ url: "" });
+  const [batch, set] = useState<{ key: string; answers: Answer<T>[] }>();
   const refresh = () => setRev((n) => n + 1);
   useEffect(() => {
-    if (!url) return;
+    if (!urls.length) return;
     const controller = new AbortController();
-    let timer: number;
+    const timers = new Set<number>();
+    const queue = urls.map((_, i) => i);
+    let active = 0;
     const reload = () => {
       if (!document.hidden) refresh();
     };
-    async function load() {
-      if (interval && document.hidden) return;
+    function pump() {
+      if (controller.signal.aborted || (interval && document.hidden)) return;
+      while (queue.length && active < 3) {
+        active++;
+        void load(queue.shift()!);
+      }
+    }
+    function update(i: number, result: Answer<T>) {
+      set((prev) => {
+        const answers = prev?.key === key ? prev.answers.slice() : [];
+        answers[i] = result.error ? { data: answers[i]?.data, ...result } : result;
+        return { key, answers };
+      });
+    }
+    async function load(i: number) {
+      let next = 0;
       try {
-        const res = await fetch(url, { signal: controller.signal });
+        const res = await fetch(urls[i], { signal: controller.signal });
         if (res.status === 401) signedOut();
         const data = await res.json();
         if (controller.signal.aborted) return;
         if (!res.ok) throw Error(data.error || `Couldn't load the workflow (${res.status}).`);
-        set({ url, data });
-        const next = interval?.(data);
-        if (next) timer = window.setTimeout(load, next);
+        update(i, { data });
+        next = interval?.(data) || 0;
       } catch (e) {
         if (controller.signal.aborted) return;
-        set((prev) => ({ url, data: prev.url === url ? prev.data : undefined, error: e.message }));
-        if (interval) timer = window.setTimeout(load, 8000);
+        update(i, { error: e.message });
+        if (interval) next = 8000;
+      } finally {
+        active--;
+        pump();
+      }
+      if (next) {
+        const timer = window.setTimeout(() => {
+          timers.delete(timer);
+          queue.push(i);
+          pump();
+        }, next);
+        timers.add(timer);
       }
     }
     if (interval) document.addEventListener("visibilitychange", reload);
-    if (!interval || !document.hidden) void load();
+    pump();
     return () => {
       controller.abort();
-      window.clearTimeout(timer);
+      timers.forEach((t) => window.clearTimeout(t));
       document.removeEventListener("visibilitychange", reload);
     };
-  }, [url, rev]);
-  return { ...(answer.url === url ? answer : {}), refresh };
+  }, [key, rev]);
+  const answers = urls.map((_, i) => batch?.key === key ? batch.answers[i] : undefined);
+  return { answers, loading: answers.some((a) => !a), refresh };
+}
+
+export function useRead<T>(url: string, interval?: (v: T) => number) {
+  const { answers, refresh } = useReads<T>([url], interval);
+  return { ...answers[0], refresh };
 }

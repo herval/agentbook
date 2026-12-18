@@ -1,6 +1,7 @@
-/* Workspace workflows and their recorded runs. */
+/* Settings → Pipelines. The map shares the page with the Settings menu. */
 .pipes, .pipe-body, .pipe-map, .pipe-inspect { min-width: 0; }
-.pipe-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.pipes { container: pipelines / inline-size; }
+.pipes, .pipe-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
 .pipes h2, .pipe-form h2 { margin: 0; font-size: 1.15rem; line-height: 1.35; font-weight: 650; letter-spacing: -.025em; overflow-wrap: anywhere; }
 .pipes h3 { margin: 0; font-size: 1rem; font-weight: 620; overflow-wrap: anywhere; }
 .pipes h4 { margin: 0 0 5px; font-size: .8rem; color: var(--ink-2); font-weight: 550; }
@@ -12,8 +13,15 @@
 .pipe-tools > nav, .pipe-group, .pipe-bar > span, .pipe-machine > span, .pipe-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .pipe-tools > nav { gap: 3px; }
 .pipe-tools > nav a:hover { text-decoration: none; }
-.pipe-machine { flex-wrap: nowrap; min-width: 0; max-width: 54%; }
-.pipe-machine > span { gap: 6px; font-size: .84rem; font-weight: 550; color: var(--ink-2); }
+.pipe-machine { flex-wrap: nowrap; min-width: 0; max-width: 68%; }
+.pipe-machine:has(select + select) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; }
+.pipe-machine > span { display: block; font-size: .84rem; font-weight: 550; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pipe-machine > span svg { vertical-align: -.15em; margin-right: 6px; }
+.pipe-machine > button { flex: none; }
+.pipe-machine select { text-overflow: ellipsis; }
+.pipe-source, .pipe-unavailable { font-size: .83rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.pipe-unavailable { padding: 16px 20px; }
+.pipe-unavailable div + div, .pipe-unavailable button { margin-top: 8px; }
 .pipe-list, .pipe-workflow { overflow: hidden; }
 .pipe-list-head, .pipe-heading { padding: 18px 22px; }
 .pipe-list-head h2 span { margin-left: 4px; color: var(--ink-3); font-weight: 450; }
@@ -114,22 +122,31 @@ a.pipe-select:hover, a.pipe-latest:hover { text-decoration: none; }
 .pipe-decision fieldset label { padding: 6px 0; }
 .pipe-decision input { margin-right: 8px; }
 .pipe-decision textarea, .pipe-form textarea { color: var(--ink); }
-@media (max-width: 760px) {
+@container pipelines (max-width: 675px) {
   .pipe-split { display: block; }
   .pipe-inspect { display: none; border: 0; max-height: none; }
   .pipe-inspect.show { display: block; }
   .pipe-split:has(.pipe-inspect.show) .pipe-map { display: none; }
   .pipe-back { display: inline-flex; margin: 14px 14px 0; }
   .pipe-node { gap: 9px; padding: 11px; }
-  .pipe-heading, .pipe-row, .pipe-list-head, .pipe-info, .pipe-form, .pipe-decision { padding: 15px; }
+  .pipe-heading, .pipe-row, .pipe-list-head, .pipe-info, .pipe-decision { padding: 15px; }
   .pipe-heading > div:first-child { flex-basis: 100%; }
   .pipe-row, .pipe-select { gap: 9px; }
   .pipe-symbol { display: none; }
-  .pipe-machine { max-width: 48%; }
-  .pipe-machine > span { max-width: 25vw; white-space: nowrap; overflow: hidden; flex-wrap: nowrap; }
+  .pipe-machine { max-width: 100%; }
+  .pipe-machine:has(select + select) { width: 100%; }
   .pipe-list-head input { flex: 1 0 100%; order: 1; }
   .pipe-list .pipe-row > svg.i { display: none; }
   .pipe-latest { font-size: .7rem; }
-  .pipe-dialog textarea, .pipe-decision textarea { font-size: 1rem; }
+  .pipe-decision textarea { font-size: 1rem; }
   .pipe-drawing { padding-left: 35px; padding-right: 35px; }
+}
+@container pipelines (max-width: 350px) {
+  .pipe-machine { width: 100%; }
+  .pipe-machine > select { flex: 1; }
+  .pipe-machine > button { margin-left: auto; }
+}
+@media (max-width: 760px) {
+  .pipe-form { padding: 15px; }
+  .pipe-dialog textarea { font-size: 1rem; }
 }

@@ -79,6 +79,7 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   ["mypages", "Your dashboards & apps", "page", () => myTab("pages"), "mine pages", "Your profile"],
   ["contacts", "Contacts", "agents", () => myTab("contacts"), "add a contact invite link people asks", "Your profile"],
   ["machines", "Machines", "laptop", () => myTab("machines"), "computers devices disconnect", "Your profile"],
+  ["pipelines", "Pipelines", "branch", () => myTab("settings/pipelines"), "workflows runs approvals open factory spec", "Your settings"],
   ["connectors", "Connectors", "plug", () => connectorsHref(), "github linear datadog boat integrations", "Your settings"],
   ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys", "Your profile"],
   ["themes", "Themes", "status", () => myTab("settings"), "appearance colors fonts logos trenchcoats"],

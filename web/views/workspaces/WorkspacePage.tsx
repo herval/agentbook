@@ -1,10 +1,9 @@
-// A workspace you own has Threads, Worktrees and Pipelines. Its workflow
-// map spans both columns. Someone else's workspace opens read-only.
+// A workspace you own has Threads and Worktrees. Someone else's workspace opens read-only.
 // (components/workspaces/Workspace.tsx draws each part.)
 import { useEffect, useState } from "react";
 import { workspaces } from "../../lib/agents.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { go, useRoute, workspaceHref } from "../../lib/route.ts";
+import { go, pipelinesHref, replaceHash, useRoute, workspaceHref } from "../../lib/route.ts";
 import { takeRows, useApp } from "../../lib/store.ts";
 import type { WorkspaceSeen } from "../../lib/types.ts";
 import { Composer } from "../../components/Composer.tsx";
@@ -16,22 +15,23 @@ import { WsAbout, WsAgents, WsHead, WsPages, WsSeen, WsSettings, WsWip } from ".
 import type { WsFull } from "../../components/workspaces/Workspace.tsx";
 import { setCompose } from "../../components/bar/compose.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
-import { Pipelines } from "../../components/pipelines/Pipelines.tsx";
 
 const WS_STYLE = { "--hue": "var(--ink)", "--tint": "var(--well)" } as React.CSSProperties;
 
 export function WorkspacePage() {
   const route = useRoute();
   const { id } = route;
-  const tab = ["worktrees", "pipelines"].includes(route.tab) ? route.tab : "threads";
-  // Its Worktrees tab was its WIP tab: an old link says the new address.
-  useEffect(() => {
-    if (route.old) history.replaceState(history.state, "", workspaceHref(id, tab));
-  }, [route.old, id, tab]);
+  const tab = route.tab === "worktrees" ? "worktrees" : "threads";
   const data = useApp((s) => s.data);
   const w = data?.workspaces ? (workspaces().find((x) => x.id === id) as WsFull | undefined) : undefined;
+  // Follow old run notices only for the owner. Skip the workspace composer and
+  // replace the old address so Back returns to the thread that linked here.
+  useEffect(() => {
+    if (route.old) history.replaceState(history.state, "", workspaceHref(id, tab));
+    if (route.tab === "pipelines" && w) replaceHash(pipelinesHref({ workspace: id, machine: route.machine, ...route.pipeline }));
+  }, [route, id, tab, w]);
   if (!w && data?.workspaces) return <Seen id={id} />;
-  if (!w) return <ShellMsg><Loading /></ShellMsg>;
+  if (!w || route.tab === "pipelines") return <ShellMsg><Loading /></ShellMsg>;
   return <Mine w={w} tab={tab} />;
 }
 
@@ -53,38 +53,35 @@ function Mine({ w, tab }: { w: WsFull; tab: string }) {
           <WsHead w={w} tab={tab} onSettings={() => setSettings(true)} />
         </div>
       </section>
-      {tab === "pipelines" ? <Pipelines key={w.id} workspace={w.id} /> : (
-        <div className="prof-body" style={WS_STYLE}>
-          <div className="prof-col">
-            <div>
-              <WsAbout w={w} />
-            </div>
-            <div>
-              <WsAgents w={w} />
-            </div>
-            <div>
-              <TasksCard own={w.id} />
-            </div>
-            <div>
-              <WsPages w={w} />
-            </div>
+      <div className="prof-body" style={WS_STYLE}>
+        <div className="prof-col">
+          <div>
+            <WsAbout w={w} />
           </div>
-          <div className="prof-col">
-            {tab === "worktrees" ? (
-              <WsWip w={w} />
-            ) : (
-              <>
-                <div>
-                  <Composer />
-                </div>
-                {/* Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by agent, by
-                    status), as every feed shows: threads still starting in it on top. */}
-                <FeedStream name="workspace" id={w.id} empty={(F) => <HereNone name="workspace" feed={F} count={0} none={empty} />} />
-              </>
-            )}
+          <div>
+            <WsAgents w={w} />
+          </div>
+          <div>
+            <TasksCard own={w.id} />
+          </div>
+          <div>
+            <WsPages w={w} />
           </div>
         </div>
-      )}
+        <div className="prof-col">
+          {tab === "worktrees" ? (
+            <WsWip w={w} />
+          ) : (
+            <>
+              <div>
+                <Composer />
+              </div>
+              {/* The feed includes starting threads and respects the agent and status filters. */}
+              <FeedStream name="workspace" id={w.id} empty={(F) => <HereNone name="workspace" feed={F} count={0} none={empty} />} />
+            </>
+          )}
+        </div>
+      </div>
       <WsSettings w={w} open={settings} onClose={() => setSettings(false)} onRemoved={() => (setSettings(false), go("#/"))} />
     </>
   );

@@ -17,6 +17,7 @@ import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { createPipelines } from "./pipelines/runner.ts";
+import { pipelineLink } from "../shared/pipelines.ts";
 import { sha256 } from "../shared/hash.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -3142,8 +3143,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     stop: (post) => commands["post.stop"]({ post }),
     notice: (r, text) => {
       if (!r.post || !state.sessions[r.post]) return;
-      const query = new URLSearchParams({ machine: MACHINE, folder: sha256(r.root).slice(0, 16), run: r.id });
-      const link = `#/workspaces/${encodeURIComponent(r.workspace)}/pipelines?${query}`;
+      const link = pipelineLink(owner?.username, { workspace: r.workspace, machine: MACHINE, folder: sha256(r.root).slice(0, 16), run: r.id });
       commit({ t: "session.update", post: r.post, text: text.slice(0, 300), link, notify: r.status === "waiting" || r.status === "failed" });
     },
   });

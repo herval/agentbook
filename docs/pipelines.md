@@ -1,6 +1,8 @@
 # Pipelines
 
-Open a workspace you own and select **Pipelines**. If the workspace has more than one checkout, choose a machine and folder. A catalog read uses local Git objects and starts no agents.
+Open **Settings → Pipelines** on your profile. **Workflows** lists committed workflows across your workspaces. **Runs** shows recent executions across those workspaces, newest updates first. Choose a workspace to narrow either list, then a machine and folder if the workspace has multiple checkouts. Opening the catalog reads local Git objects and starts no agents.
+
+You can also press **⌘K** or **Ctrl+K** and search for **Pipelines**. Existing workspace links and run notifications open the same checkout in Settings.
 
 ## Review a change
 

@@ -13,6 +13,7 @@ import { PipelineHistory } from "../plugin/shared/storage/pipelines.ts";
 import { Storage } from "../plugin/shared/storage.ts";
 import { PIPELINE_LIMIT, lastVisit, pendingGate } from "../plugin/shared/pipelines.ts";
 import { diagram, wire } from "../web/components/pipelines/diagram.ts";
+import { mergeHistory } from "../web/components/pipelines/history.ts";
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-factory-"));
 const dir = path.join(base, "sample");
@@ -198,5 +199,18 @@ assert.equal(rest.runs.length, 6);
 assert.equal(rest.next, undefined);
 assert.equal(new Set([...page.runs, ...rest.runs].map((s) => s.id)).size, 56);
 assert.deepEqual(history.list(dir, "ws", "", "stopped").runs.map((s) => s.id), [a.id]);
+// Both workspaces have more than one page, and their timestamps tie.
+for (let i = 55; i < 115; i++) history.save({ ...initial, workspace: "other", id: "same-millisecond-" + i, updated: "2050-01-02T00:00:00.000Z" });
+const combined = (before = "") => mergeHistory(["ws", "other"].map((workspace) => history.list(dir, workspace, before)));
+const firstPage = combined();
+const secondPage = combined(firstPage.next);
+const thirdPage = combined(secondPage.next);
+assert.deepEqual([firstPage, secondPage, thirdPage].map((p) => p.rows.length), [50, 50, 16]);
+assert.equal(thirdPage.next, undefined);
+const rows = [firstPage, secondPage, thirdPage].flatMap((p) => p.rows);
+assert.equal(new Set(rows.map((r) => r.run.id)).size, 116);
+assert.equal(rows.filter((r) => r.source === 1).length, 60);
+assert.deepEqual(rows.map((r) => r.cursor), rows.map((r) => r.cursor).sort().reverse());
+console.log("PASS  all-workspace history keeps tied timestamps in order across checkout pages");
 reopened.close();
 console.log("PASS  atomic state transitions, restart recovery and workspace scoping");

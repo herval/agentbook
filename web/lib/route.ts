@@ -1,6 +1,7 @@
 // Where you are: the address after the # names a screen (parseRoute), and every link on the page is one of these
 // addresses, so a reload, a link someone sends or Back opens the same screen. Old addresses still open what they did.
 import { parseContentHash } from "../../plugin/shared/links.ts";
+import { pipelineLink, type PipelinePage } from "../../plugin/shared/pipelines.ts";
 import { arrive, stepsOut } from "./scroll.ts";
 import { getApp, useApp, setApp } from "./store.ts";
 import type { Route, Scope } from "./types.ts";
@@ -23,6 +24,16 @@ export function scopeHref(name: "feed" | "tasks" | "worktrees", scope: Scope = N
   if (name === "feed" && sort && sort !== "started") q.push(`sort=${encodeURIComponent(sort)}`);
   if (name === "feed" && open) q.push(`open=${encodeURIComponent(open)}`);
   return `${SCOPED[name]}${q.length ? `?${q.join("&")}` : ""}`;
+}
+
+// Parse the raw query once. Pipeline paths can contain encoded &, + and #.
+function pipelineParams(q: URLSearchParams) {
+  return {
+    machine: q.get("machine") || undefined,
+    pipeline: {
+      folder: q.get("folder") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: q.get("view") === "runs",
+    },
+  };
 }
 
 export function parseRoute(hash: string = location.hash): Route {
@@ -67,10 +78,11 @@ export function parseRoute(hash: string = location.hash): Route {
   if ((m = h.match(/^\/agents\/([^/?]+)(?:\/([^/?]+))?/))) return { name: "agent", id: m[1], tab: AGENT_TABS.includes(m[2]) ? m[2] : "threads", workspace: new URLSearchParams(qs).get("workspace") || null };
   // One thing of someone's elsewhere, as their agentbook sent it (#/people/<them>/things/<its id>).
   if ((m = h.match(/^\/people\/([^/?]+)\/things\/([^?]+)/))) return { name: "person", id: m[1], tab: "threads", thing: decodeURIComponent(m[2]) };
-  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connectors|vault))?/))) {
+  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connectors|vault|pipelines))?/))) {
     const q = new URLSearchParams(qs);
     const open = q.get("open");
     const sub = m[2] === "settings" ? m[3] || null : null;
+    if (sub === "pipelines") return { name: "person", id: m[1], tab: "settings", sub, workspace: q.get("workspace"), ...pipelineParams(q) };
     const machine = q.get("machine");
     if (sub === "agents" || sub === "cloud-agents") {
       return { name: "person", id: m[1], tab: "agents", open: open || (sub === "cloud-agents" ? "cloud" : "add"), machine, old: true };
@@ -83,12 +95,9 @@ export function parseRoute(hash: string = location.hash): Route {
     const q = new URLSearchParams(qs);
     return { name: "addws", machine: q.get("machine"), ...(q.has("cloud") ? { cloud: q.get("cloud") } : {}) };
   }
-  // Parse the raw query once. A factory folder can include encoded &, + or #.
+  // Existing bookmarks and machine notices still carry the workspace address.
   if ((m = h.match(/^\/workspaces\/([^/?]+)\/pipelines\/?(?:\?.*)?$/))) {
-    const q = new URLSearchParams(hash.includes("?") ? hash.slice(hash.indexOf("?") + 1) : "");
-    return { name: "workspace", id: m[1], tab: "pipelines", machine: q.get("machine") || undefined, pipeline: {
-      folder: q.get("folder") || undefined, path: q.get("path") || undefined, run: q.get("run") || undefined, history: q.get("view") === "runs",
-    } };
+    return { name: "workspace", id: m[1], tab: "pipelines", ...pipelineParams(new URLSearchParams(qs)) };
   }
   // Its Worktrees tab was its WIP tab (#/workspaces/<id>/wip).
   if ((m = h.match(/^\/workspaces\/([^/?]+)(?:\/(wip|worktrees))?\/?$/))) return { name: "workspace", id: m[1], tab: m[2] ? "worktrees" : "threads", old: m[2] === "wip" };
@@ -138,6 +147,7 @@ const enc = encodeURIComponent;
 export const threadHref = (id: string, q = "") => `#/threads/${enc(id)}${q ? `?${q}` : ""}`;
 export const agentHref = (id: string | null, tab = "threads") => `#/agents/${enc(id ?? "~private")}${tab === "threads" ? "" : `/${tab}`}`;
 export const personHref = (username: string, tab = "") => `#/people/${enc(username)}${tab ? `/${tab}` : ""}`;
+export const pipelinesHref = (page: PipelinePage = {}) => pipelineLink(getApp().me.username, page);
 export const theirThingHref = (username: string, id: string) => `#/people/${enc(username)}/things/${enc(id)}`;
 export function setupHref(username: string, open = "", machine?: string) {
   const q = new URLSearchParams();

@@ -29,6 +29,22 @@ export type PipelineWorker = {
   secrets: string[];
 };
 export type PipelineSource = { path: string; revision: string };
+export type PipelinePage = { workspace?: string; machine?: string; folder?: string; path?: string; run?: string; history?: boolean };
+
+// A machine can recover a run before the account has reconnected. In that
+// case the workspace link lets the page resolve the owner after sign-in.
+export function pipelineLink(username: string | null, { workspace, machine, folder, path, run, history }: PipelinePage) {
+  const q = new URLSearchParams();
+  if (username && workspace) q.set("workspace", workspace);
+  if (machine) q.set("machine", machine);
+  if (folder) q.set("folder", folder);
+  if (path) q.set("path", path);
+  if (run) q.set("run", run);
+  if (history) q.set("view", "runs");
+  const base = username ? `#/people/${encodeURIComponent(username)}/settings/pipelines` : `#/workspaces/${encodeURIComponent(workspace)}/pipelines`;
+  return base + (q.size ? "?" + q : "");
+}
+
 export type PipelineCard = PipelineSource & {
   name: string;
   description?: string;

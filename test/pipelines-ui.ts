@@ -22,15 +22,42 @@ const app = await start("pipes", 7711, 20, (home) => {
 });
 const { project, req, cookie, openTab, errors, end } = app;
 try {
+  const settings = "#/people/oscar/settings/pipelines";
+  const desktop = await openTab();
+  await desktop.go(settings);
+  check(await until(() => desktop.js(`!!document.querySelector('.pipes a[href="#/workspaces/new"]')`)), "empty Settings links to Add workspace");
   const ws = await req("POST", "/api/workspaces", { cookie, body: { name: "Review", folder: { machine: "work", path: project } } });
   const endpoint = `/api/workspaces/${ws.id}/pipelines`;
   const source = await until(async () => (await req("GET", endpoint, { cookie })).checkouts?.find((s) => s.online && s.agents.some((a) => a.id === "codex")));
   assert.ok(source, "Machine registered");
-  const desktop = await openTab();
+  const other = path.join(app.HOME, "dev", "second");
+  reviewCheckout(other, "review + #1 & notes");
+  const second = await req("POST", "/api/workspaces", { cookie, body: { name: "Website", repo: "fixture/website", folder: { machine: "work", path: other } } });
+  assert.ok(second.id && second.id !== ws.id);
   await desktop.go(`#/workspaces/${ws.id}`);
-  assert.ok(await desktop.click(`a[href="#/workspaces/${ws.id}/pipelines"]`), "Pipelines tab");
+  assert.ok(await until(() => desktop.js("!!document.querySelector('nav[aria-label=Workspace]')")));
+  check(await desktop.js("!document.querySelector('nav[aria-label=Workspace]').innerText.includes('Pipelines')"), "Pipelines left the workspace tabs");
+  await desktop.js('document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true, bubbles: true }))');
+  assert.ok(await desktop.click("dialog.goto[open] input"));
+  await desktop.type("Pipelines");
+  assert.ok(await desktop.click(`.goto-row[href="${settings}"]`));
+  check(await until(() => desktop.js(`location.hash === "${settings}" && !!document.querySelector(".pipes")`)), "quick search opens Settings → Pipelines");
+  await desktop.go("#/people/oscar/settings");
+  assert.ok(await desktop.click(`.set-nav a[href="${settings}"]`), "Top-level Settings link");
+  check(await until(() => desktop.js(`location.hash === "${settings}" && document.querySelector(".set-nav .is-on")?.innerText === "Pipelines" && document.querySelectorAll(".pipe-row a.pipe-select").length === 2`)), "Settings lists workflows from both workspaces");
+  await desktop.shot("settings-pipelines");
+  const choose = (id: string) => desktop.js(`(() => {
+    const picker = document.querySelector('.pipes select[aria-label=Workspace]');
+    picker.value = ${JSON.stringify(id)};
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await choose(second.id);
+  check(await until(() => desktop.js(`document.querySelectorAll(".pipe-row a.pipe-select").length === 1 && document.querySelector(".pipe-row a.pipe-select")?.href.includes("workspace=${second.id}")`)), "workspace filter keeps same-named workflows distinct");
+  await choose(ws.id);
+  assert.ok(await until(() => desktop.js(`document.querySelector(".pipe-row a.pipe-select")?.href.includes("workspace=${ws.id}")`)));
   assert.ok(await desktop.click(".pipe-row a.pipe-select"), "Factory");
   assert.ok(await until(() => desktop.js(`document.querySelectorAll('.pipe-node').length === 4 && document.querySelectorAll('.pipe-wires > path').length === 6`)), "Workflow map");
+  await desktop.shot("settings-workflow");
   assert.ok(await desktop.click('[data-point="verify"]'), "Select the second step");
   check(await until(() => desktop.js(`document.querySelector('.pipe-info').innerText.includes('Trace a reproducible example')`)), "the inspector follows the selection in a factory with a +, # and & in the path");
   assert.ok(await desktop.click(".pipe-heading button"), "Run");
@@ -41,6 +68,7 @@ try {
   const hash = await until(() => desktop.js("location.hash.includes('run=') && location.hash"));
   assert.ok(hash, "Run opens");
   const query = new URLSearchParams(hash.split("?")[1]);
+  assert.ok(hash.startsWith(settings + "?") && query.get("workspace") === ws.id && query.get("folder") === source.folder, "Run link preserves the selected checkout in Settings");
   const id = query.get("run");
   const run = await until(async () => (await req("GET", `${endpoint}?view=run&machine=work&folder=${source.folder}&id=${id}`, { cookie })).run?.post);
   assert.ok(run, "Thread assigned");
@@ -48,13 +76,18 @@ try {
     body: { run: id, stage, version, result: "Keyboard focus issue", status: "done", ...extra },
   });
   assert.equal((await report("inspect", 1, { edge: 1, reason: "Verify focus" })).status, 200);
-  assert.equal((await report("verify", 2)).status, 200);
+  const pending = await report("verify", 2);
+  assert.equal(pending.status, 200);
+  assert.match(pending.instruction, /Settings → Pipelines → Runs/);
   check(await until(() => desktop.js("!!document.querySelector('.pipe-decision')")), "the running map updates without a reload");
 
   const phone = await openTab(cookie, 390, 844);
-  await phone.go(hash);
+  query.delete("workspace");
+  await phone.go(`#/workspaces/${ws.id}/pipelines?${query}`);
   assert.ok(await phone.click(".pipe-decision textarea"), "Pending decision on a phone");
+  check(await phone.js(`location.hash === ${JSON.stringify(hash)} && document.querySelector(".set-nav .is-on")?.innerText === "Pipelines"`), "old run notices open the same approval in Settings");
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth && document.querySelector('.pipe-decision button').disabled"), "evidence fits the phone and approval needs an answer");
+  await phone.shot("settings-approval-phone");
   await phone.type("Do not proceed");
   await phone.click(".pipe-decision .btn--line");
   check(await until(() => phone.js("!!document.querySelector('.pipe-state.is-rejected')")), "reject closes the workflow");
@@ -65,6 +98,24 @@ try {
   assert.ok(await phone.click(".pipe-bar button:last-child"));
   assert.ok(await phone.click(".pipe-log button"));
   check(await phone.js("document.querySelector('.pipe-inspect.show')?.innerText.includes('Verify focus')"), "the earlier attempt still shows the branch reason");
+  await phone.go(settings + "?view=runs");
+  check(await until(() => phone.js(`document.querySelector(".pipe-list .pipe-select")?.hash === ${JSON.stringify(hash)} && document.documentElement.scrollWidth <= innerWidth`)), "All workspaces shows the run with the right target on a phone");
+  await phone.shot("settings-runs-phone");
+  await phone.go(settings + "?workspace=missing");
+  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Workspace unavailable") && !document.querySelector(".pipe-row")`)), "a missing workspace never falls back to another checkout");
+
+  const untracked = await req("POST", "/api/workspaces", { cookie, body: { repo: "fixture/website", folder: { machine: "work", path: app.HOME } } });
+  assert.equal(untracked.id, second.id);
+  await phone.go(settings + "?workspace=" + second.id);
+  check(await until(() => phone.js(`document.querySelectorAll('.pipes select[aria-label=Checkout] option').length === 3 &&
+    document.querySelector(".pipe-issue")?.innerText.includes("No Git commit") && document.querySelector(".pipe-row .pipe-source")?.innerText.includes("/second") &&
+    document.documentElement.scrollWidth <= innerWidth`)), "a non-Git folder leaves the other checkout accessible");
+  await phone.shot("settings-checkouts-phone");
+  await phone.go(settings + "?workspace=" + second.id + "&machine=work&folder=gone&path=factory.yaml");
+  check(await until(() => phone.js(`document.querySelector(".pipes")?.innerText.includes("Checkout unavailable") && !document.querySelector(".pipe-workflow")`)), "a removed checkout never opens a different copy of a workflow");
+  await desktop.cdp("Page.bringToFront");
+  await desktop.go(`#/threads/${encodeURIComponent(run)}`);
+  check(await until(() => desktop.js(`[...document.querySelectorAll('a')].some(a => a.textContent === "View run" && a.hash === ${JSON.stringify(hash)})`)), "a new thread notification links directly to the same run in Settings");
   check(!errors.length, "no page errors", JSON.stringify(errors).slice(0, 400));
 } catch (e) {
   check(false, "Pipelines in the browser", e.stack || e.message);
