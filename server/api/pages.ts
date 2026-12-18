@@ -158,9 +158,11 @@ export function pageWrite(p: Page | null, b: PageWriteBody, { agent = false, pan
   if (remove.some((id) => seen.has(id))) throw new Error("A widget cannot be changed and removed in the same write.");
   const ids = new Set([...(p?.widgets || []).map((w) => w.id), ...widgets.map((w) => w.id)]);
   for (const id of remove) ids.delete(id);
+  if (agent && ids.size > AGENT_MAX && ids.size > (p?.widgets?.length || 0)) {
+    const kind = panel ? "dashboard" : "page";
+    throw new Error(`Saving would give the ${kind} ${ids.size} widgets, and an agent can't take a ${kind} past ${AGENT_MAX}. Update existing widgets or use remove in the same write.`);
+  }
   if (ids.size > 60) throw new Error("A page holds up to 60 widgets.");
-  if (agent && ids.size > AGENT_MAX && ids.size > (p?.widgets?.length || 0))
-    throw new Error(`Nothing was saved: this write would give the page ${ids.size} widgets, and an agent can't take a page past ${AGENT_MAX}. Fold what you have into the widgets that are there (a row, a column, a line) and take some off with remove, in the same write.`);
   return {
     widgets,
     remove,
@@ -547,7 +549,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   const widgets = [...list, ...follow.map((w) => ({ id: w.id, query: w.query, markers: w.markers }))];
   let change: ReturnType<typeof pageWrite>;
   try {
-    change = pageWrite(p, { ...b, widgets }, { panel: (w, prev, notes) => dashboardWidgetFrom(named(w), prev, notes) });
+    change = pageWrite(p, { ...b, widgets }, { agent: true, panel: (w, prev, notes) => dashboardWidgetFrom(named(w), prev, notes) });
   } catch (e) {
     return { error: e.message, status: 400 };
   }

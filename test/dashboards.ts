@@ -315,6 +315,23 @@ try {
   const off = await claude.post("/dashboards", { dashboard: "shared", datasets: { slow: null }, remove: ["a"] });
   check(off.status === 400 && /The panel "b" asks the dataset "slow", which this takes off/.test(off.error || ""), "one that's still drawn isn't taken off", off.error);
 
+  // Both agent tools count the resulting grid, including saved widgets and connector panels.
+  const thirty = Array.from({ length: 30 }, (_, i) => ({ id: `w${i}`, type: "metric", data: { value: i } }));
+  const full = await claude.post("/pages", { title: "Full grid", widgets: thirty });
+  const extra = { id: "extra", type: "note", data: { text: "One more" } };
+  const viaPage = await claude.post("/pages", { page: full.id, widgets: [extra] });
+  const viaDashboard = await claude.post("/dashboards", { dashboard: full.id, panels: [extra] });
+  const intact = await oscar.get(`/api/pages/${full.id}`);
+  check(viaPage.status === 400 && viaDashboard.status === 400 && /dashboard.*31 widgets.*30/.test(viaDashboard.error) && intact.version === 1 && intact.widgets.length === 30, "an agent cannot bypass the 30-widget limit by switching to ab_dashboard_write", JSON.stringify(viaDashboard));
+  const overLimit = await claude.post("/dashboards", { title: "Oversized grid", test: true, vars: VARS, panels: [...thirty, PANELS[0]] });
+  check(overLimit.status === 400 && /31 widgets/.test(overLimit.error), "a new dashboard dry run counts a connector as the 31st widget", JSON.stringify(overLimit));
+  const atLimit = await claude.post("/dashboards", { dashboard: full.id, vars: VARS, panels: [PANELS[0]], remove: ["w0"] });
+  check(atLimit.changed && atLimit.tests.lines.length === 1, "an agent can replace a saved widget with a connector in the same write at 30 widgets");
+  const larger = await oscar.post(`/api/pages/${full.id}/write`, { widgets: [extra] });
+  const refresh = await claude.post("/dashboards", { dashboard: full.id, panels: [{ id: "w1", data: { value: 42 } }] });
+  const grow = await claude.post("/dashboards", { dashboard: full.id, panels: [thirty[0]] });
+  check(larger.changed && refresh.changed && grow.status === 400, "an agent can refresh a dashboard enlarged by hand but cannot grow the grid further");
+
   // The same saved widgets can be kept by an agent, a person or a routine in a grid with queries.
   const savedWidgets = [
     { id: "stars", type: "metric", title: "Stars", width: "half", data: { value: 52, series: [47, 50, 52], per: { site: { docs: { value: 12 } } } } },
