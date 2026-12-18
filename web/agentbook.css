@@ -1431,7 +1431,7 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 /* on a phone, how long goes under what it's on, so its name has the line */
 @media (max-width: 600px) {
   .sr-btn { flex-wrap: wrap; row-gap: 0; }
-  .sr-m { order: 1; flex-basis: 100%; margin: 0 0 0 17px; }
+  .sr-m { order: 1; flex-basis: calc(100% - 17px); margin: 0 0 0 17px; }
 }
 /* under what you sent on the side, while it starts: how that goes */
 .sub-mark { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0 -8px; padding: 3px 8px; border-radius: 9px; color: var(--ink-2); font-size: 0.84375rem; }
@@ -3240,12 +3240,17 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .bmodal-sub .av { width: 18px; height: 18px; font-size: 9px; }
 .bmodal-sub > b { margin-left: -2px; color: var(--ink-2); font-weight: 600; }
 .bmodal-sub .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bmodal-sub .fcard-pr { padding: 0; border: 0; font-size: inherit; }
+/* Its pull requests, over the conversation: past a few, they scroll under their heading, so the conversation keeps its
+   room. */
+.bmodal-prs { display: flex; flex: none; flex-direction: column; max-height: min(240px, 30dvh); padding: 10px 24px; border-bottom: 1px solid var(--line); }
+.bmodal-prs > .sec-h { flex: none; margin: 0 !important; padding-top: 0; border-top: 0; font-size: 0.8125rem; }
+.bmodal-prs > .subs-rail { min-height: 0; margin-top: 6px; overflow-y: auto; overscroll-behavior: contain; }
 .bmodal .wb-reply { padding-bottom: 20px; }
 body.has-bmodal { overflow: hidden; }
 @media (max-width: 860px) {
   .bmodal { width: 100vw; height: 100dvh; border-radius: 0; }
   .bmodal-h { padding: 10px 6px 10px 16px; }
+  .bmodal-prs { padding: 8px 16px; }
   .bmodal .wb-chat { padding: 4px 14px 12px; }
   .bmodal .wb-reply { padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px)); }
 }

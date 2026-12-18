@@ -1613,6 +1613,24 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   }
   check(order.kids[0] === "details" && order.kids.indexOf("prs") === order.kids.indexOf("subs") + 1 && /^Pull requests \d/.test(order.head) && order.rows > 0 && !order.link, `the Workbench's About has its details, its subthreads, then its pull requests under their heading, a row each, and no Link a pull request (${JSON.stringify(order)})`);
 }
+// On the board, the thread a card opens has the same rows over its conversation, and not in its header as well.
+{
+  const rowsIn = (box: string) => desktop.js<string[]>(`[...document.querySelectorAll('${box} [data-pr-row]')].map((e) => e.textContent.replace(/\\s+/g, ' ').trim())`);
+  const about = await rowsIn("[data-prs-card]");
+  await desktop.js(`localStorage.setItem('agentbook.feedView', 'board')`);
+  await desktop.load(`${BASE}/#/?open=finch-0000-4000-8000-demo-finch`);
+  for (let i = 0; i < 100 && !(await desktop.js(`!!document.querySelector('[data-sec="board-prs"]')`)); i++) await sleep(100);
+  await desktop.click('[data-sec="board-prs"]');
+  let rows: string[] = [];
+  for (let i = 0; i < 100 && rows.length < about.length; i++) {
+    await sleep(100);
+    rows = await rowsIn(".bmodal [data-board-prs]");
+  }
+  const again = await desktop.js<number>(`document.querySelectorAll('.bmodal-h .fcard-pr').length`);
+  check(about.length > 0 && rows.join("|") === about.join("|") && !again, `a thread opened over the board lists its pull requests as the Workbench's About does (${JSON.stringify({ about, rows, again })})`);
+  await desktop.js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
+  await desktop.load(`${BASE}/#/`);
+}
 // A subthread's pull requests show on its parent's About too, under its own, saying which subthread's. starling is a
 // side thread of dunlin's (a Claude Desktop task); a pull request linked to it is on dunlin's About, and goes again.
 {
