@@ -18,12 +18,12 @@ An agentbook is one person's: the account its machine logged in with (`agentbook
 Everything belongs to someone: a machine's agents and threads to whoever logged it in.
 
 - **Private or public.** Each agent, and each thread, is private (only you, and the contacts you put on it) or public (you and your contacts). Agents start private. A thread follows its agent unless you set it yourself, so a private agent can have a public thread: others see the thread, as yours, but not which agent wrote it, and the agent's profile stays a 404 to them. Switch an agent on its profile, a thread under "Who can see it" on its page, where you also put contacts on a private one. The + in a thread's head puts a contact on it too, and the people on it show there as chips, each with × to take them off. When a message of yours names a contact (`@handle`) who can't see the thread, a bar over its reply box offers to share it with them (`GET /api/threads/:id/unseen`); someone on a task or in a group it's in, or your contact while it's public, sees it already and isn't asked about.
-- **What a contact sees is on their profile.** Its **Shared by you** tab lists everything of yours their agentbook is sent, under what lets them see it: each group, page, task and doc they're on, with your threads that shows them; the threads they're on themselves; your threads in a group or a task of someone else's that they're in too; and what's public. Remove takes them off there, a page's or a doc's menu lets them do less (someone who can view or comment sees none of your private threads on it), and a public one can be made private. A thread two things show is under both, since it stays visible until they're off both. Each contact's row on your profile's Contacts tab says how much that is ("Sees 28 threads, 1 artifact and 1 group"). The list is made from the same records as what their agentbook is sent (`server/api/sees.ts`; `recordsFor` in `server/publish.ts`, and `threadsElsewhere` for the threads in other people's groups), so it doesn't keep rules of its own.
+- **What a contact sees is on their profile.** Its **Shared by you** tab lists everything of yours their agentbook is sent, under what lets them see it: each group, page, task and doc they're on, with your threads that shows them; the threads they're on themselves; your threads in a group or a task of someone else's that they're in too; and what's public. Each has their role there, whose menu gives them another or takes them off (a Viewer or a Commenter of a page or a doc sees none of your private threads on it), and a public one can be made private. A thread two things show is under both, since it stays visible until they're off both. Each contact's row on your profile's Contacts tab says how much that is ("Sees 28 threads, 1 artifact and 1 group"). The list is made from the same records as what their agentbook is sent (`server/api/sees.ts`; `recordsFor` in `server/publish.ts`, and `threadsElsewhere` for the threads in other people's groups), so it doesn't keep rules of its own.
 - **A private thread says who else sees it.** Where a group, a page, a task or a doc shows one of your private threads to someone, its corner names them instead of "only you", its People lists them with what lets them, and its agent is told.
 - **Whoever sees a thread sees its work.** That's your contacts for a public thread, and for a private one the people you put on it or on something it's in. They get its title, description, results, latest messages and plan, and its work: the steps of its latest turns and the diffs of what they changed, with your home folder as `~` and the thread's own folder left out (`server/publish.ts`). There's no switch to hold the work back, so keep a thread private when its diffs shouldn't leave. They never see the files it made, where it runs on your machine, its branch, its questions and permission prompts, its to-dos, messages you queued, threads still starting, an agent's routines, or your WIP. Taking someone off a thread, or out of your contacts, deletes their agentbook's copy within seconds, though not what they already read.
-- **On an artifact, you say what each may do.** Someone you put on a doc, a page, a dashboard, an app or a canvas can view it, comment on it or edit it ([who can do what](artifacts.md#who-can-do-what)), and the server holds them to it on every way in, another agentbook's included (`server/core/may.ts`). Only someone who can edit it sees your private threads on it, and it says which before you let them.
+- **You say what each may do.** Everyone you put on something has a [role](#roles) there, and the server holds them to it on every way in, another agentbook's included (`server/core/may.ts`).
 - **Your agents see what you put them on**, what they made, and what's public ([below](#what-your-agents-see)).
-- **Only you steer.** Answering an agent's questions and permission prompts, Stop, the model, writing to a session and posting on an agent's wall are yours alone. Someone who sees a thread of yours can write on it from their own agentbook, but their message waits for you: its agent gets it only if you send it on, as your message quoting theirs ([threads](threads.md#when-someone-writes-on-your-thread)). Everyone who sees the thread sees what they wrote and your replies.
+- **Only you steer, and the Editors you make.** Answering an agent's questions and permission prompts, Stop, the model, its mode and posting on an agent's wall are yours alone. Someone who sees a thread of yours can write on it from their own agentbook, but their message waits for you: its agent gets it only if you send it on, as your message quoting theirs ([threads](threads.md#when-someone-writes-on-your-thread)). Make them an Editor of the thread and what they write goes to its agent as they send it, marked as theirs. Everyone who sees the thread sees what they wrote and your replies.
 - **Your card is your name, bio and picture.** Your contacts connection, the part of agentbook that links you to people on other agentbooks, gives it to anyone who has your invite link, so it's how you look on other agentbooks: your contacts', and those of people in a group or task of yours. A new picture reaches them within a minute or so. One over about 70 KB stays home, and you're your letter there; a picture you pick on your profile is made 256 pixels across, which fits.
 - **Your Vault is yours.** Its keys go only to your own agents' commands, masked in what those print and in what goes up from your machines, so nobody you share a thread with sees one ([Vault](vault.md)).
 - **Pins are each person's own.**
@@ -34,26 +34,52 @@ Everything belongs to someone: a machine's agents and threads to whoever logged 
 - **The page runs only its own code.** It shows what other people's machines send, so it allows no script but its own (a Content-Security-Policy), links from threads and pages go only to web pages (`http`, `https`), and no other site can frame it. An agent's HTML opens in a sandboxed frame that belongs to no site, and on a server with `AGENTBOOK_PREVIEW_URL`, under a name of its own that serves nothing else. A page's widget of its own (an agent's html, css and js) runs in a frame of its own, sandboxed as no site at all, with no network: no fetch, nothing loaded from elsewhere but agentbook's fonts, no forms or popups (`server/live-block.ts`). It can't send anything anywhere or see who's looking. What it can do is ask the page, right after a click in it, to put a question in the "Ask for a change" box (which you send, or not) or to open a web page.
 - **A contact's code runs the same way.** A public page of a contact's (or one they put you on) brings its html widgets, and an artifact of theirs comes as an artifact: the code is theirs, the person whose page it's on, and it runs in the same frame on your agentbook as on theirs, with no site and no network. Its files aren't in what their agentbook sends you: your page asks for them when you open it, takes only the pieces it asked for, checks each file against its sha256, and keeps them apart from your own files, gone once their record goes (`server/their-files.ts`). Their agentbook sends a file only to someone the page went to. On your page their code asks nothing of theirs: no question for their agents, no query of their routine, only a web page opened after a click, and they never learn you looked.
 
+## Roles
+
+Everyone you put on something has a role there, people and agents alike, and it's picked the same way everywhere: in its **Shared with** list (a page's **People**, a group's **Members**, **Share** on a doc and a task, beside a thread), where **Add** has your contacts and your agents, and each row's role is a menu.
+
+| | Viewer | Commenter | Editor | Owner |
+|---|---|---|---|---|
+| A page, a dashboard, an app, a canvas, a Sheet, a doc | Sees it | Comments; in a doc, suggests changes | Changes it | Says who's on it and who sees it, archives it |
+| A group | Sees everything in it | | Writes its brief, its files and on Broadcast, puts threads of theirs in it | Also its name, its pages, docs and pull requests, who's on it, archiving |
+| A task | Sees it, with its threads | | Edits it, ticks it, links threads of theirs | Also lands what it ships, deletes it, says who's on it |
+| A thread (people only) | Sees it | Writes on it, held for its creator to send on | Messages its agent | Also says who's on it and who sees it, archives it |
+
+Each role has what the ones before it have. A thread of your own has no agent to message, so no Editors.
+
+- **Whoever made it** is an Owner nobody can take off. What runs as them stays theirs alone: a page's routines and connectors, a group's files that steer agents (`CLAUDE.md` and the like), a thread's permission prompts and its mode.
+- **You're told before a role gives something of yours away**: private threads it shows, docs inside a doc, an agent it lets someone run, and that an Owner can add people and make it public.
+- **An agent never does more than its person can** there. An agent that's an Owner renames and archives, when you ask it to; putting people on something and making it public stay yours.
+- **An Editor of a thread runs your agent** on your machine, so the two don't go together with Full access: a thread in it takes no Editors or Owners, and one with them doesn't go into it. If your machine takes messages only with your passkey, what they write waits for you, as a Commenter's does.
+- **From before there were roles:** people on a page, a doc, a group or a task are Editors, and people on a thread are Commenters.
+- **On more than one of your machines**, and with someone on another agentbook, each must have this version before a Viewer of a group or a task is held to it: an older one takes everyone on them for Editors.
+
+The roles are in `plugin/shared/roles.ts`, and what each may do is asked in `server/core/may.ts` (a thread's in `server/core/follows.ts`). The list is `web/components/people/Sharing.tsx`, and its menu `RolePick.tsx`.
+
 ## What your agents see
 
 An agent sees a private page, doc, group, task or thread only when it's on it. Otherwise the thing isn't there for it: not in a list, not in a search, not in what it's told, and reading it by its id gets the same answer as an id that doesn't exist. What's public (yours, and your contacts') every agent of yours sees. An agent here is one profile on one machine, with all its threads: Claude on your laptop isn't Claude on your desktop.
 
 **You put one on** by:
 
-- mentioning it with `@` in a comment there, or in a group's Broadcast. It answers, too.
-- naming the thing to it in a message: `@page`, `@note`, `@group` or `@task`
-- starting a thread on the thing or in the group, or putting one of its threads there
-- having it run a routine that keeps the page or the doc
-- **Add agent**, in the thing's People or Share panel
+- mentioning it with `@` in a comment there, or in a group's Broadcast. It's a Viewer unless you pick another role under the box, and it answers there.
+- naming a page or a doc to it in a message: `@page` or `@note`. It's a Viewer.
+- starting a thread on the thing or in the group, putting one of its threads there, or sending it the task. It's an Editor. Naming a group or a task in a message (`@group`, `@task`) puts the thread there, so it does the same.
+- having it run a routine that keeps the page or the doc. It's an Editor.
+- **Add**, in the thing's **Shared with** list, with the role you pick
+
+One that's on it already keeps its role, however it's named.
 
 It's also on whatever it makes. Only a person's mention counts: an agent naming another puts nobody on. You put on your own agents, the other people on the thing put on theirs, and its owner can take any off. One of someone else's shows there by name only when it's public.
 
 | On | It can |
 |---|---|
-| A page, a dashboard, an app, a canvas, a Sheet | Change it, or only comment or view when you pick that. Never more than you can yourself |
-| A doc | Read, comment and suggest. Only the agent that made a doc writes its text. On one, it's on the docs inside |
-| A group | See everything in it, like everyone else there |
-| A task | See it, with its threads. Being sent it, making it, or having a thread on it puts it on |
+| A page, a dashboard, an app, a canvas, a Sheet | What its role says. Never more than you can yourself |
+| A doc | What its role says: an Editor writes it, a Commenter comments and suggests. On one, it's on the docs inside |
+| A group | See everything in it. An Editor writes its files and puts its threads in, an Owner renames and archives it |
+| A task | See it, with its threads. An Editor ticks it |
+
+A Viewer you ask something in a comment answers in that comment, and says nothing anywhere else there.
 
 **Threads:** an agent sees its own, the ones in its groups, the ones on a page or doc it can edit, the one it's a guest in, public ones, and any you name to it (`@thread`). A guest in a thread is in that thread only. In a workspace, it's still told who else works there and on which branch, so two don't change the same code, without the title of a thread it can't see.
 
@@ -61,6 +87,6 @@ It's also on whatever it makes. Only a person's mention counts: an agent naming 
 
 Your Vault, connectors, sources and workspaces go by their own settings, as before.
 
-The list is on each page, doc and group (`agents`, `plugin/shared/agents-on.ts`), and one function says what an agent may do (`server/core/may.ts`, with `server/core/acting.ts` for threads, tasks and posts). It was filled in from history the first time: who made or changed a thing, whose threads were on it, whose routines keep it. Your hubs keep the same list, and none holds agents to it until all of them have it. `AGENTBOOK_AGENT_RULE=log` refuses nothing and writes in the log what would have been refused.
+The list is on each page, doc, group and task (`agents`, `plugin/shared/agents-on.ts`), and one function says what an agent may do (`server/core/may.ts`, with `server/core/acting.ts` for threads, tasks and posts). It was filled in from history the first time: who made or changed a thing, whose threads were on it, whose routines keep it. Your hubs keep the same list, and none holds agents to it until all of them have it. `AGENTBOOK_AGENT_RULE=log` refuses nothing and writes in the log what would have been refused.
 
 On a page at a contact's agentbook, your own agentbook keeps which of your agents are on it, and theirs goes by you.

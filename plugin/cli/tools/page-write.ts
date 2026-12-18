@@ -1,4 +1,4 @@
-import { tool, text, clip, notesText } from "./tool.ts";
+import { tool, text, err, clip, notesText } from "./tool.ts";
 import { embedImages } from "./disk.ts";
 import { WIDTHS, widgetDocs } from "../../shared/widgets.ts";
 import { AGENT_MAX } from "../../shared/page-shape.ts";
@@ -43,10 +43,16 @@ ${widgetDocs()}`,
       states: { type: "object", description: "What's set in its html widgets (agentbook.state), by widget id: { plan: { seats: 12 } }. Only to set one for the person; null clears it. Readers change it by using the widget." },
       order: { type: "array", items: { type: "string" }, description: "Widget ids in the order they should be." },
       summary: { type: "string", description: "What this version changed, past tense: 'Refreshed latency and the daily note'." },
+      archive: { type: "boolean", description: "With page, on its own: true archives the page (a dashboard, an app or a canvas too). Only when the person asks, and you're an Owner of it." },
     },
   },
   brief: "ab_page_write: a page of widgets you keep up to date for the person, outside any one thread (an exploration, a plan, a draft). Only when they ask for one, or for a page you keep; ab_page_list lists them, ab_page_read reads one. Change the widgets that are there before you add one, and say each thing once. Numbers a source can be asked for go on a dashboard instead.",
   async run(args, { call, disk, where }) {
+    if (args.archive === true) {
+      const r = await call("POST", "/pages", { page: args.page, archive: true }, { timeout: 15000 });
+      // A server from before this does nothing with it.
+      return r.archived ? text(`Archived the page "${r.id}": ${r.url}`) : err("Not archived: this agentbook is an older version, so the person archives it on its page.");
+    }
     const widgets = Array.isArray(args.widgets) ? args.widgets.map((w) => copied(w as Sent)) : undefined;
     const missing = [];
     for (const w of widgets || []) {

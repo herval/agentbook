@@ -317,7 +317,7 @@ try {
   };
   let read = "";
   await sleep(1600);
-  const asked1 = await post(`/api/notes/${plan.id}/comments`, { text: "@Acme Cofounder is Friday right?", quote: "We ship on Friday.", to: { agent: id } });
+  const asked1 = await post(`/api/notes/${plan.id}/comments`, { text: "@Acme Cofounder is Friday right?", quote: "We ship on Friday.", to: { agent: id }, roles: { [id]: "comment" } });
   check(asked1.status === 200 && asked1.added_agents?.some((x: string) => /added to Launch plan\. xAI gets this doc/.test(x)), "asked in a comment, it's put on the doc, and the page says who gets what it reads", asked1);
   const note = async () => (await get(`/api/notes/${plan.id}`)) as Json;
   check(await until(async () => (await note()).comments?.[0]?.msgs.some((m: Json) => m.text === "Monday is quieter." && m.by.agent === id), 15e3), "it's woken, and answers under the comment", [heard, read]);
@@ -326,6 +326,19 @@ try {
   const now1 = await until(async () => ((await note()).suggestions?.length ? note() : null));
   check(now1?.suggestions[0].replace === "We ship on Monday." && now1.text.includes("We ship on Friday."), "and suggests an edit, which changes nothing until you take it", now1?.suggestions);
   check(now1?.agents?.length === 1 && now1.agents[0].id === id && now1.agents[0].role === "comment", "it can comment there, and no more", now1?.agents);
+  // With no role picked, it's a Viewer: it answers where it was asked, and that's all.
+  const small = await post("/api/notes", { title: "Small plan", text: "Ship on Friday.", visibility: "private" });
+  await sleep(1600);
+  heard = "";
+  grok.routine = async () => void (heard = (await grok.call("check_in")).text);
+  const asked2 = await post(`/api/notes/${small.id}/comments`, { text: "@Acme Cofounder and this?", to: { agent: id } });
+  await until(() => /and this\?/.test(heard), 15e3);
+  const askedAt = /\(doc "([^"]+)", comment "([^"]+)"\)/.exec(heard);
+  const answered2 = await grok.call("comment", { doc: small.id, comment: askedAt?.[2], text: "Yes." });
+  const elsewhere2 = await grok.call("comment", { doc: small.id, text: "One more thing" });
+  const suggested2 = await grok.call("comment", { doc: small.id, comment: askedAt?.[2], text: "Monday", find: "Friday", replace: "Monday" });
+  check(asked2.status === 200 && !answered2.error && elsewhere2.error && suggested2.error && (await get(`/api/notes/${small.id}`)).agents?.[0]?.role === "view", "asked with no role picked, it's a Viewer: it answers in that comment, and nowhere else", [heard, answered2, elsewhere2, suggested2]);
+  await post(`/api/notes/${small.id}/agents`, { agent: id, remove: true });
   // A reply goes to it, with nobody named.
   heard = "";
   await sleep(1600);

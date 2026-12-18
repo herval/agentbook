@@ -550,6 +550,8 @@ export function saidBy(by, me: Asker, o: User, may: (u: User) => May | null = ()
   return `${p ? wholeName(p.s.label, name) : name}${whose ? `, an agent of @${ownerOf(p.D)!.username}${whose}` : ""}`;
 }
 // The doc one is inside of, to an agent that sees that one.
+// Whether the agent that asks writes a doc: one it made, or is an Editor or an Owner of, when its person may too.
+export const agentWrites = (o: User, me: Asker, n: Note): boolean => !!me.agent && atLeast(noteMay(o, n), "edit") && (n.made === me.agent || atLeast(agentNoteRole(me.agent, n), "edit"));
 export const parentSeen = (o: User, n: Note): string | null => (n.parent && noteMay(o, state.notes[n.parent]) ? n.parent : null);
 export function noteReadForAgent(o: User, me: Asker, id: string) {
   const n = agentNote(o, id, "view");
@@ -563,6 +565,7 @@ export function noteReadForAgent(o: User, me: Asker, id: string) {
     id: n.id, title: n.title, emoji: n.emoji, parent: parentSeen(o, n), version: n.version, updated: n.updated, url: noteLink(n.id), yours: !!me.agent && n.made === me.agent, person: owner?.display_name || owner?.username || "",
     ...(n.owner !== o.id ? { owner: `@${owner?.username || "?"}`, ...(role ? { role } : {}) } : {}),
     ...(n.owner !== o.id || !atLeast(may, "comment") ? { can_comment: atLeast(may, "comment") } : {}),
+    ...(agentWrites(o, me, n) ? { can_write: true } : {}),
     ...(n.guide && atLeast(may, "comment") ? { instructions: n.guide } : {}),
     text: critic(n.text, openSuggestions(n)).md,
     // What readers set in its figures that can be used (live-state.ts).
@@ -584,6 +587,15 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
   const id = b.note ? str(b.note, 120) : null;
   const n = id ? agentNote(o, id, "edit") : null;
   if (id && !n && agentNote(o, id, "view")) return notOnNote(o, id, "edit");
+  // Archived, with its routines, as an Owner does from its page: on its own, nothing written.
+  if (b.archive === true) {
+    if (!n) return { error: "Say which doc to archive: note, its id.", status: 400 };
+    if (!atLeast(noteMay(o, n), "own")) return { error: `Not archived: an Owner of "${n.title}" archives it, and you aren't one.`, status: 403 };
+    const who = { agent: me.agent, post: me.post };
+    commit({ t: "note.archive", nid: n.id, archived: true, by: who });
+    routinesArchivedWith("note", n.id, true, who);
+    return { id: n.id, archived: true, url: noteLink(n.id) };
+  }
   const text = b.text == null ? undefined : noteText(b.text);
   if (text != null && text.length > NOTE_MAX) return { error: TOO_LONG, status: 413 };
   const parent = b.parent !== undefined && b.parent !== null ? str(b.parent, 120) || null : undefined;
@@ -611,7 +623,7 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
   }
   const whose = n.owner === o.id ? o.display_name || o.username : `@${accounts.byId(n.owner)?.username || "someone"}`;
   // The one that made it, and one that was made an Editor of it.
-  if (!me.agent || (n.made !== me.agent && !atLeast(agentNoteRole(me.agent, n), "edit"))) return { error: `"${n.title}" is ${whose}'s note, so you can't write it: suggest edits with ab_note_suggest, or say something with ab_note_comment.`, status: 403 };
+  if (!agentWrites(o, me, n)) return { error: `"${n.title}" is ${whose}'s note, so you can't write it: suggest edits with ab_note_suggest, or say something with ab_note_comment.`, status: 403 };
   if (parent !== undefined && (parent || null) !== (n.parent || null) && n.owner !== o.id) return { error: `Only ${whose} moves "${n.title}".`, status: 403 };
   if (parent && parent !== n.parent && !agentNote(o, parent, "edit")) return notOnNote(o, parent, "edit");
   if (parent !== undefined && !parentOk(n, parent, o.id)) return { error: "It can't go inside that note.", status: 400 };

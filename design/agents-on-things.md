@@ -70,12 +70,16 @@ left out when it can't see that thread.
 
 | You | It gets |
 | --- | --- |
-| @mention it in a comment on the thing, or in a group's Broadcast | edit, and a thread that answers, as a comment does now |
+| @mention it in a comment on the thing, or in a group's Broadcast | view, or what you pick under the box, and a thread that answers, as a comment does now |
 | start a thread on the thing, or in the group, with it | edit |
 | put one of its threads in the group, or on the page | edit |
-| name the thing to it in a message (`@page`, `@note`, `@group`, `@task`) | edit. Today this hands it the contents once |
+| name a page or a doc to it in a message (`@page`, `@note`) | view |
+| name a group or a task to it in a message (`@group`, `@task`), which puts the thread there | edit |
 | set it to run a routine that keeps the thing | edit |
-| pick it under Agents, on the thing's People or Share panel | what you pick |
+| pick it under Add, on the thing's People or Share panel | what you pick |
+
+(Since 2026-12-18 a mention starts at Viewer, and people and agents are one list with the same four roles on every thing:
+[roles](../docs/people-and-privacy.md#roles). What follows on one **Agents** list and groups with no roles is how it began.)
 
 It's also on whatever it makes. Edit is never more than you have: if you can only comment, so can it.
 
@@ -145,7 +149,7 @@ only the bot server, and for agents on a machine that isn't a hub, for whatever 
 
 ## The work
 
-**Where it's kept.** A new list, `agents: [{ agent, role, at, by }]`, on pages, docs and groups (no role on a group).
+**Where it's kept.** A new list, `agents: [{ agent, role, at, by }]`, on pages, docs and groups (no role on a group until 2026-12-18, when groups and tasks got Viewer, Editor and Owner).
 Not the old `contributors` and `members`: a hub with today's code strips agents from those (`take`, `server/records.ts`).
 A removed agent stays as `off: <time>`, and when two hubs differ the later entry for each agent wins, so an edit made
 elsewhere at the same moment can't bring it back. Agent ids differ between hubs, so the list goes into `IDS` there, which

@@ -15,7 +15,7 @@ const SENT_MAX = 56 * 1024 * 1024;
 
 export default tool({
   name: "ab_note_write",
-  description: `Make a doc for the person, or write a new text for one you made. A doc the person wrote is theirs: you can't write it, so suggest edits with ab_note_suggest. Every write is a version they can see. Send its whole text: what people changed in it since you last read or wrote it is kept, put together with yours. Its markdown, beyond the usual (# headings, - lists, - [ ] to-dos, > quotes, \`\`\` code, | tables |):
+  description: `Make a doc for the person, or write a new text for one you made or are an Editor of (ab_note_read says so). On any other you can't: suggest edits with ab_note_suggest. Every write is a version they can see. Send its whole text: what people changed in it since you last read or wrote it is kept, put together with yours. Its markdown, beyond the usual (# headings, - lists, - [ ] to-dos, > quotes, \`\`\` code, | tables |):
 - A picture where you work: ![What it shows](shots/flow.png) goes up with the doc (PNG, JPEG, GIF, WebP, SVG, up to ${mb(NOTE_FILE_MAX)}); {width=480 align=center} right after it sets it. An .html file there is a live figure (a chart, a calculator, a map): a whole page, or only the inside of one, which then has agentbook's colors (--ink, --ink-2, --line, --well, --card, --c1..--c8, light and dark), type, buttons and fields. It's in a frame with no network: no scripts or pictures from elsewhere. What a reader sets in it is agentbook.state (any JSON up to 16 KB, null at first): draw from it, agentbook.setState(value) on each change, agentbook.onState(fn) for someone else's. It stays with the doc, and ab_note_read shows it to you. agentbook.ask(text), from a click, puts a question in a comment for the person to send.
 - A video or a sound goes up the same way and plays there: ![Demo](demo.mp4). Any other file does on a line of its own, to save: [The report](out/report.pdf).
 - $e = mc^2$ is a formula in a line, and $$ lines (or a \`\`\`math block) hold one of its own, in TeX. A \`\`\`mermaid block is drawn.
@@ -28,7 +28,7 @@ export default tool({
   inputSchema: {
     type: "object",
     properties: {
-      note: { type: "string", description: "The doc's id, to write one you made. Leave it out to make one." },
+      note: { type: "string", description: "The doc's id, to write one that's there. Leave it out to make one." },
       title: { type: "string", description: "Its title. Required to make one." },
       text: { type: "string", description: "Its whole markdown." },
       emoji: { type: "string", description: "One emoji for it." },
@@ -37,10 +37,16 @@ export default tool({
       font: { type: "string", enum: ["sans", "serif", "mono"], description: "Its font. Only when the person wants it set; sans is how docs are." },
       width: { type: "string", enum: ["normal", "wide", "full"], description: "How wide its page is: wide or full for one that's mostly tables or figures." },
       instructions: { type: "string", description: "How agents are to keep it, for any agent that works on it and the routine that does: where its facts come from, what to leave alone. Set it when the person says how; it shows at its foot, for them to change." },
+      archive: { type: "boolean", description: "With note, on its own: true archives the doc. Only when the person asks, and you're an Owner of it." },
       states: { type: "object", description: "What's set in its live figures (agentbook.state), by file: { 'plan.html': { seats: 12 } }. Only to set one for the person; null clears it." },
     },
   },
   async run(args, { call, disk, where }) {
+    if (args.archive === true) {
+      const r = await call("POST", "/notes", { note: args.note, archive: true });
+      // A server from before this does nothing with it.
+      return r.archived ? text(`Archived the doc "${r.id}": ${r.url}`) : err("Not archived: this agentbook is an older version, so the person archives it on its page.");
+    }
     let words = args.text == null ? undefined : String(args.text);
     const files: Record<string, string> = {};
     let bytes = 0;

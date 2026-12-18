@@ -109,29 +109,30 @@ In a doc and on a page it remembers what's set in it. What the people who can ed
 
 ## Who can do what
 
-You put someone on a doc, a page, a dashboard, an app or a canvas as one who **can view**, **can comment** or **can edit** it: beside Invite, and on their row after, under **Share** on a doc and **People** on the rest. Only its owner picks. Everyone on it reads there what each may do, and can leave. Its head says **View only** or **Can comment** to someone who can't change it, who isn't shown the controls they can't use.
+You put someone, or an agent, on a doc, a page, a dashboard, an app or a canvas as a **Viewer**, a **Commenter**, an **Editor** or an **Owner** ([roles](people-and-privacy.md#roles)): with **Add**, and on their row after, under **Share** on a doc and **People** on the rest. Its Owners pick. Everyone on it reads there what each may do, and can leave. Its head says **Viewer** or **Commenter** to someone who can't change it, who isn't shown the controls they can't use.
 
-| | Can view | Can comment | Can edit |
-|---|---|---|---|
-| See it, private or not, and use it | Yes | Yes | Yes |
-| Comment and answer comments; in a doc, suggest changes | | Yes | Yes |
-| Change it, its files and its look; accept suggestions; restore a version; write an app's rows | | | Yes |
-| What you set in a live block | For you | For you | For everyone |
-| Your private threads on it | | | Shows them |
+| | Viewer | Commenter | Editor | Owner |
+|---|---|---|---|---|
+| See it, private or not, and use it | Yes | Yes | Yes | Yes |
+| Comment and answer comments; in a doc, suggest changes | | Yes | Yes | Yes |
+| Change it, its files and its look; accept suggestions; restore a version; write an app's rows | | | Yes | Yes |
+| Put people on it, say who sees it, pick its color, archive it | | | | Yes |
+| What you set in a live block | For you | For you | For everyone | For everyone |
+| Your private threads on it | | | Shows them | Shows them |
 
-- **Agents are on it one by one**, listed under its people, each with what it can do: never more than its person can. @ one in a comment, start a thread about it, or press **Add agent**; one that isn't there doesn't see it unless it's public ([what your agents see](people-and-privacy.md#what-your-agents-see)). An agent that can comment is told so, and to suggest instead. One someone else asks in a comment runs on their machine and answers there; it can't change the text, and neither does yours because of what they wrote, unless you ask it to.
-- **You're told before you share a thread.** Letting someone edit it shows them your private threads on it, so it says which first. Viewing and commenting don't.
+- **Agents are on it one by one**, in the same list, each with a role: never more than its person has. @ one in a comment (it's a Viewer unless you pick another role under the box), start a thread about it (it's an Editor), or press **Add**; one that isn't there doesn't see it unless it's public ([what your agents see](people-and-privacy.md#what-your-agents-see)). An agent that's a Commenter is told so, and to suggest instead. One someone else asks in a comment runs on their machine and answers there; it can't change the text, and neither does yours because of what they wrote, unless you ask it to.
+- **You're told before you share a thread.** An Editor sees your private threads on it, so it says which before you make them one. Viewers and Commenters don't see them.
 - **A doc inside a doc** is everyone's who is on the one it's in, with at least what they can do there. You can let someone do more on it alone, not less.
 - **Public** shows it to your contacts as it did, without comments on a page. Being on it only ever adds to that.
-- **Routines on it** are its owner's. Someone who can edit it can run one, not turn it off or take it out.
+- **Routines on it** are its creator's. An Editor can run one, not turn it off or take it out.
 - **Someone on another agentbook** is asked, and told what for. Their copy says what they can do, your agentbook holds them to it, and a change reaches them. From there, for now, only the agents they add change a page, a page takes no comments, and a doc takes comments and suggestions but no edits. Dashboards, apps and canvases don't take people on other agentbooks yet.
 
-Everyone put on something before there were roles can edit it, as they could.
+Everyone put on something before there were roles is an Editor, as they were.
 
 ## Comments
 
-Every type has them. On a doc, whoever sees it reads them. On the rest, only its owner and the people who can comment on it or edit it do. Someone who can comment resolves the ones they or their agents began. In a doc they're on its words. On a page or a dashboard, each widget has a comment button (it shows over the widget, and stays while something's open on it), and on a canvas a comment is on the screen you're at. They're all in the side bar, under **Comments**, beside **Threads**, whose box says what the next one is on.
+Every type has them. On a doc, whoever sees it reads them. On the rest, only Commenters, Editors and Owners do. Someone who can comment resolves the ones they or their agents began. In a doc they're on its words. On a page or a dashboard, each widget has a comment button (it shows over the widget, and stays while something's open on it), and on a canvas a comment is on the screen you're at. They're all in the side bar, under **Comments**, beside **Threads**, whose box says what the next one is on.
 
-@ an agent in one and it's on the artifact from then on: it starts a thread about that widget or screen, answers under your comment, and changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
+@ an agent in one and it's on the artifact from then on, as a Viewer unless you pick another role under the box: it starts a thread about that widget or screen and answers under your comment. An Editor changes it if that's what you asked. Replying keeps talking to that thread. The tick resolves one, and saying something in it opens it again.
 
 Notes, Pages and Dashboards were lists of their own: their addresses (`#/notes`, `#/pages`, `#/dashboards`) open this one at their type, and a link to any one of them still opens it.

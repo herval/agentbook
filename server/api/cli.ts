@@ -42,7 +42,7 @@ import { artifactDataForAgent } from "./app-data.ts";
 import { sheetForAgent } from "./sheet-agent.ts";
 import { artifactCheckForAgent, artifactReadForAgent, artifactWriteForAgent, isArtifact } from "./artifacts.ts";
 import { pageCommentForAgent } from "./page-comments.ts";
-import { noteCommentForAgent, noteImportForAgent, noteLink, noteReadForAgent, noteSuggestForAgent, noteWriteForAgent, parentSeen } from "./notes.ts";
+import { agentWrites, noteCommentForAgent, noteImportForAgent, noteLink, noteReadForAgent, noteSuggestForAgent, noteWriteForAgent, parentSeen } from "./notes.ts";
 import type { Share } from "../../plugin/shared/api.ts";
 import { noteMay, noteRole, pageKeepers, pageMay } from "../core/may.ts";
 import { actingAs, agentSees, agentSeesTask, agentsHeld, asHeld } from "../core/acting.ts";
@@ -313,7 +313,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote"]);
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -574,7 +574,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
         notes: Object.values(state.notes)
           .filter((n) => !n.archived && noteMay(o, n))
           .sort((a, b2) => b2.updated.localeCompare(a.updated))
-          .map((n) => ({ id: n.id, title: n.title, emoji: n.emoji, parent: parentSeen(o, n), version: n.version, updated: n.updated, comments: openComments(n).length, yours: !!me.agent && n.made === me.agent, url: noteLink(n.id), ...(n.owner !== o.id ? { owner: `@${accounts.byId(n.owner)?.username || "?"}`, role: noteRole(o.id, n) } : {}), ...(n.owner !== o.id || !atLeast(noteMay(o, n), "comment") ? { can_comment: atLeast(noteMay(o, n), "comment") } : {}) })),
+          .map((n) => ({ id: n.id, title: n.title, emoji: n.emoji, parent: parentSeen(o, n), version: n.version, updated: n.updated, comments: openComments(n).length, yours: !!me.agent && n.made === me.agent, url: noteLink(n.id), ...(n.owner !== o.id ? { owner: `@${accounts.byId(n.owner)?.username || "?"}`, role: noteRole(o.id, n) } : {}), ...(n.owner !== o.id || !atLeast(noteMay(o, n), "comment") ? { can_comment: atLeast(noteMay(o, n), "comment") } : {}), ...(agentWrites(o, me, n) ? { can_write: true } : {}) })),
       };
     case "notes/read":
       return noteReadForAgent(o, me, str(b.note, 120));
@@ -593,6 +593,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "group/list":
     case "group/news":
     case "group/file":
+    case "group/edit":
     case "group/read":
       return groupAsk(D, o, me, what, b);
     case "thread/read":

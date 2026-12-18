@@ -564,6 +564,19 @@ export async function groupAsk(D: Device, o: User, me: Asker, what, b) {
     syncGroup(g.id, { except: D }).catch(() => {});
     return { v: v?.v || 0, url: groupLink(g.id) };
   }
+  // group/edit: its name, or archived, as an Owner does from its page (ab_group_write).
+  if (what === "group/edit") {
+    const g = state.groups[str(b.gid, 80)];
+    if (!g || !seesGroup(o, g)) return { error: "No such group", status: 404 };
+    const name = str(b.name, 80).trim();
+    const archive = b.archive === true;
+    if (!name && !archive) return { error: "Say what to change: name, or archive.", status: 400 };
+    if (!atLeast(groupMay(o, g), "own")) return { error: `Nothing changed: an Owner of "${g.name}" ${name ? "renames" : "archives"} it, and you aren't one.`, status: 403 };
+    if (name && name !== g.name) commit({ t: "group.edit", gid: g.id, name, by: { agent: me.agent, post: me.post } });
+    if (archive) commit({ t: "group.archive", gid: g.id, archived: true });
+    syncGroup(g.id).catch(() => {});
+    return { id: g.id, name: g.name, ...(archive ? { archived: true } : {}), url: groupLink(g.id) };
+  }
   // group/read: the group (nothing asked), one thread in it, or a file in it: its thread's, or one its agent is in
   // (`gid`, its id or its name).
   const own = me.post ? state.groups[state.group_posts[me.post]?.group] : undefined;

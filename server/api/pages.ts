@@ -618,6 +618,14 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
   // One it can't see is as one that isn't there, title or not: an id is for changing one, and agentbook gives a new one its own.
   const p = at && pageReachable(at, o) ? at : null;
   if (b.page && !p) return notThereYet(o, "page", str(b.page, 60), "page");
+  // Archived, with its routines, as an Owner does from the page: on its own, nothing written.
+  if (b.archive === true) {
+    if (!p) return { error: "Say which page to archive: page, its id.", status: 400 };
+    if (!atLeast(pageMay(o, p), "own")) return { error: `Not archived: an Owner of "${p.title}" archives it, and you aren't one.`, status: 403 };
+    commit({ t: "page.archive", pid: p.id, archived: true });
+    routinesArchivedWith("page", p.id, true, by);
+    return { id: p.id, archived: true, url: pageLink(p.id) };
+  }
   if (!p) {
     const title = str(b.title, 120).trim();
     if (!title) return { error: "A new page needs a title.", status: 400 };

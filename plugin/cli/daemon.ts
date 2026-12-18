@@ -2985,6 +2985,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const own = gid ? null : state.sessions[post].group;
     await askOr(res, "POST", "/group/read", { post, agent: state.sessions[post].agent, gid, thread: query.get("thread") || null, file: query.get("file") || null, v: query.get("v") || null, dir: own ? groupFiles.dirOf(own).replace(os.homedir(), "~") : null }, undefined, "group");
   });
+  // Its thread's group renamed or archived, by an agent that's an Owner of it.
+  route("POST", "/api/procs/:proc/group", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const gid = state.sessions[post].group;
+    if (!gid) return fail(res, 404, "This thread isn't in a group. The person puts threads in groups on agentbook.");
+    const b = await readBody(req);
+    await askOr(res, "POST", "/group/edit", { post, agent: state.sessions[post].agent, gid, name: b.name, archive: b.archive === true }, 30e3);
+  });
   // ab_thread_read: the conversation it's in, with guests (the server keeps who's a guest where), or a file handed
   // over in one (`file`), which may be on another machine.
   route("GET", "/api/procs/:proc/thread", async (req, res, { params, query }) => {

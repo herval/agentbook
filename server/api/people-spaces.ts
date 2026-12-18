@@ -748,6 +748,7 @@ elsewhere.readPage = (o, id) => {
 elsewhere.writePage = (o, a, b) => {
   const pg = o.id === me()?.id ? pageElsewhere(String(b.page || ""), o) : null;
   if (!pg) return null;
+  if (b.archive) return { error: `Not archived: it's on @${pg.name}'s agentbook. Your person archives it there if they're an Owner of it.`, status: 400 };
   if (!atLeast(pg.role, "edit")) return { error: `Nothing was sent to @${pg.name}'s page: ${notThere(pg)}. Say here what you'd change.`, status: 403 };
   const why = theirWrite({ ...pg.page, widgets: pg.page.widgets || [] }, b);
   if (why) return { error: `Nothing was sent: ${why}.`, status: 400 };

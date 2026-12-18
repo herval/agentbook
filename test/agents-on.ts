@@ -204,6 +204,7 @@ try {
     ],
     "group/read": (x) => [{}, { gid: x.group }, { gid: x.group, file: "notes/secret.md" }, { gid: x.group, thread: x.thread }],
     "group/file": (x) => [{ gid: x.group, path: "notes/mine.md", deleted: true }],
+    "group/edit": (x) => [{ gid: x.group, name: "Mine" }, { gid: x.group, archive: true }],
     "group/add": (x) => [{ gid: x.group }, { gid: x.group, thread: x.thread }],
     "group/list": () => [{ named: true }],
     "group/news": () => [{}],
@@ -313,6 +314,20 @@ try {
   const taskIn = (await post("olga", "/api/tasks", { text: "SECRET in the group", group: made.group })).json.id;
   await post("olga", `/api/groups/${made.group}/items`, { kind: "page", id: grouped });
   check((await reads(grouped)) && !!(await mac.codex("pages/write", { write: { page: grouped, title: "Mine" } })).error && JSON.stringify(await mac.codex("tasks")).includes(taskIn), "and its pages, to read, and its tasks");
+
+  // An Owner renames and archives, as its person does; an Editor writes, and does neither.
+  const [ownPage, ownDoc, ownGroup] = [await newPage("SECRET to archive"), await newDoc("SECRET to archive"), await newGroup("SECRET to rename")];
+  const as = async (role: string) => {
+    for (const [kind, id] of [["pages", ownPage], ["notes", ownDoc], ["groups", ownGroup]]) await post("olga", `/api/${kind}/${id}/agents`, { agent: codex, role });
+  };
+  const endings = async () => [await mac.codex("pages/write", { write: { page: ownPage, archive: true } }), await mac.codex("notes/write", { note: ownDoc, archive: true }), await mac.codex("group/edit", { gid: ownGroup, name: "SECRET renamed" }), await mac.codex("group/edit", { gid: ownGroup, archive: true })];
+  await as("edit");
+  const ofEditor = await endings();
+  check(ofEditor.every((x) => /an Owner of/.test(x.error || "")) && (await mac.codex("notes/read", { note: ownDoc })).can_write === true && (await mac.codex("notes/write", { note: ownDoc, text: "By Codex" })).changed === true, "an Editor of a doc is told it can write it, and does, and renames and archives nothing", ofEditor);
+  await as("own");
+  const ofOwner = await endings();
+  const [endPage, endDoc, endGroup] = (await Promise.all([get("olga", `/api/pages/${ownPage}`), get("olga", `/api/notes/${ownDoc}`), get("olga", `/api/groups/${ownGroup}`)])).map((x) => x.json);
+  check(ofOwner.every((x) => !x.error) && !!endPage.archived && !!endDoc.archived && !!endGroup.archived && endGroup.name === "SECRET renamed", "an Owner renames a group, and archives a group, a page and a doc", [ofOwner, endPage.archived, endDoc.archived, endGroup.archived, endGroup.name]);
 
   const started = await newPage("SECRET started on");
   r = await post("olga", "/api/launch", { agent: codex, page: started, prompt: "look at it" });
