@@ -1,7 +1,7 @@
 // A canvas's viewer (canvas.ts): its index.html, the same for every canvas, which reads its canvas.json and frames each
 // screen where that says. It's kept as one of the artifact's files, so a canvas downloaded, versioned or opened on a
-// contact's agentbook is whole. Its first line marks it as ours, so a write puts the newest one in its place, and one
-// an agent wrote of its own stays.
+// contact's agentbook is whole. Its first line marks it as ours, so the server can use the current viewer even for a
+// canvas saved before a fix. An index an agent wrote stays as written.
 //
 // In it: drag to pan, pinch or ⌘-scroll to zoom, Fit. A click opens a screen alone, at its own #name, where it works
 // (its links go to the other screens); ← and → go to the ones beside it, Esc back to all. What a screen asks of
@@ -23,8 +23,18 @@ html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--
 button{font:inherit;color:inherit}
 #view{position:fixed;inset:0;overflow:hidden;touch-action:none;cursor:grab;background-image:radial-gradient(var(--dot) 1px,transparent 1px);background-size:24px 24px}
 #view.drag{cursor:grabbing}
+#list{position:fixed;inset:12px 12px 72px;overflow:auto}
+#list.paged{top:66px}
+#list button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:12px 16px;background:var(--card);border:0;border-bottom:1px solid var(--line);text-align:left;overflow-wrap:anywhere;font-size:16px;cursor:pointer}
+#list button:first-child{border-radius:12px 12px 0 0}
+#list button:last-child{border:0;border-radius:0 0 12px 12px}
+#list button::after{content:"";flex:none;width:7px;height:7px;border:solid var(--soft);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-left:auto}
+#list button:active{background:var(--line)}
+#list:not([hidden])~#tools button:not(#mode){display:none}
 #stage{position:absolute;top:0;left:0;transform-origin:0 0}
 .b{position:absolute}
+.b.empty{background:var(--card);outline:calc(1px/var(--z)) solid var(--line)}
+.b.empty .n{top:50%;bottom:auto;transform:translateY(-50%);max-height:100%;padding:0 6%;text-align:center}
 .b iframe{display:block;width:100%;height:100%;border:0;border-radius:inherit;background:#fff;box-shadow:0 0 0 1px var(--line),0 6px 24px #0000001a;pointer-events:none}
 .b.bare iframe{box-shadow:none;background:none}
 .b button{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;border-radius:inherit;background:none;cursor:pointer}
@@ -36,7 +46,7 @@ button{font:inherit;color:inherit}
 #tools{position:fixed;right:12px;bottom:12px;display:flex;gap:2px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 #tools button,#top button{min-width:44px;height:40px;padding:0 10px;border:0;border-radius:8px;background:none;font-weight:550;cursor:pointer}
 #tools button:hover,#top button:hover{background:var(--bg)}
-:is(#tools,#top,#pages) button:focus-visible{outline:2px solid #2f6feb;outline-offset:-2px}
+:is(#tools,#top,#pages,#list) button:focus-visible{outline:2px solid #2f6feb;outline-offset:-2px}
 #pages{position:fixed;top:12px;left:12px;display:flex;gap:2px;max-width:calc(100% - 24px);padding:4px;overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--card)}
 #pages:empty{display:none}
 #pages button{flex:none;height:32px;padding:0 12px;border:0;border-radius:8px;background:none;font-weight:550;cursor:pointer}
@@ -53,17 +63,24 @@ button{font:inherit;color:inherit}
 #wrong{position:fixed;inset:0;display:grid;place-items:center;padding:24px;color:var(--soft);text-align:center}
 #wrong:empty{display:none}
 </style></head><body>
+<div id="overview">
 <div id="view"><div id="stage"></div></div>
+<div id="list" hidden></div>
 <div id="pages" role="group" aria-label="Pages"></div>
-<div id="tools"><button id="out" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="in" aria-label="Zoom in">+</button></div>
+<div id="tools"><button id="mode" hidden></button><button id="out" aria-label="Zoom out">−</button><button id="fit">Fit</button><button id="in" aria-label="Zoom in">+</button></div>
+</div>
 <div id="one"><div id="top"><button id="back">← All</button><b id="name"></b><button id="prev" aria-label="The screen before">‹</button><button id="next" aria-label="The next screen">›</button></div><div id="hold"></div></div>
 <p id="wrong"></p>
 <script>{
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, into) => { const e = document.createElement(tag); e.className = cls; into.appendChild(e); return e; };
 const num = (v, or) => (typeof v === "number" && isFinite(v) ? v : or);
-const view = $("view"), stage = $("stage");
+const view = $("view"), stage = $("stage"), list = $("list"), title = document.title;
+// A landscape phone can have a wide viewport and report a fine pointer inside a frame.
+const phone = matchMedia("(max-width: 720px), (max-width: 960px) and (max-height: 480px), (pointer: coarse)");
+const previewLimit = 2;
 let z = 1, x = 0, y = 0, all = [], boards = [], notes = [], allNotes = [], pages = [], page = "", at = -1, open = null, moved = false;
+let compact = null, cards = [], pending = 0;
 
 // canvas.json, either shape: boards, order and notes by name, or artboards and annotations as lists.
 const read = (c) => {
@@ -76,10 +93,41 @@ const read = (c) => {
 };
 const nameOf = (b) => b.file.replace(/(\\.dc)?\\.html?$/i, "");
 const titleOf = (b) => { const s = b.title || nameOf(b).split("/").pop().replace(/[-_]+/g, " ").trim() || b.file; return b.title ? s : s[0].toUpperCase() + s.slice(1); };
-const src = (b) => b.file.split("/").map(encodeURIComponent).join("/") + location.search;
+const src = (b) => {
+  const query = new URLSearchParams(location.search);
+  const theme = document.documentElement.dataset.theme;
+  if (theme) query.set("theme", theme);
+  return b.file.split("/").map(encodeURIComponent).join("/") + (query.size ? "?" + query : "");
+};
 const frame = (b, into, small) => { const f = el("iframe", "", into); f.title = titleOf(b); f.setAttribute("sandbox", "allow-scripts"); if (small) { f.loading = "lazy"; f.setAttribute("scrolling", "no"); } f.src = src(b); return f; };
 
-const place = () => { stage.style.transform = "translate(" + x + "px," + y + "px) scale(" + z + ")"; stage.style.setProperty("--z", z); };
+// Fit puts every board in view, so even "lazy" frames start all their scripts at once. On a phone, only preview
+// boards big enough to see, at most two, and wait for the pan or pinch to settle before starting another.
+const visibleArea = (b) => {
+  const l = x + b.x * z, t = y + b.y * z;
+  const w = Math.min(innerWidth, l + b.w * z) - Math.max(0, l);
+  const h = Math.min(innerHeight, t + b.h * z) - Math.max(0, t);
+  return Math.max(0, w) * Math.max(0, h);
+};
+const previews = () => {
+  clearTimeout(pending);
+  let wanted = cards;
+  if (at >= 0) wanted = [];
+  else if (compact) {
+    for (const card of cards) card.area = visibleArea(card.board);
+    wanted = cards.filter((c) => c.area >= 120 * 80).sort((a, b) => b.area - a.area).slice(0, previewLimit);
+  }
+  for (const c of cards) if (c.frame && !wanted.includes(c)) {
+    c.frame.remove(); c.frame = null; c.node.classList.add("empty");
+  }
+  for (const c of wanted) if (!c.frame) {
+    c.frame = frame(c.board, c.node, true); c.frame.tabIndex = -1; c.node.classList.remove("empty");
+  }
+};
+const place = () => {
+  stage.style.transform = "translate(" + x + "px," + y + "px) scale(" + z + ")"; stage.style.setProperty("--z", z);
+  if (compact) { clearTimeout(pending); pending = setTimeout(previews, 150); }
+};
 const fit = () => {
   const r = [...boards.map((b) => [b.x, b.y - 30, b.x + b.w, b.y + b.h]), ...[...stage.querySelectorAll("[data-note]")].map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight])];
   if (!r.length) return;
@@ -113,40 +161,83 @@ const note = (n) => {
 };
 const put = (d, n) => { d.dataset.note = ""; d.style.left = num(n.x, 0) + "px"; d.style.top = num(n.y, 0) + "px"; if (n.kind !== "title1") { if (n.w) d.style.width = n.w + "px"; else d.style.maxWidth = "420px"; if (n.h && n.kind) d.style.height = n.h + "px"; } };
 
-const draw = () => {
-  stage.textContent = "";
+const select = () => {
   const here = (o) => pages.length < 2 || (o.page || pages[0].id) === page;
   boards = all.filter(here); notes = allNotes.filter(here);
+};
+const compactPage = () => phone.matches && boards.length > previewLimit;
+const draw = (asList = true) => {
+  clearTimeout(pending);
+  stage.textContent = ""; list.textContent = ""; cards = [];
+  compact = compactPage();
+  view.hidden = compact && asList;
+  list.hidden = !view.hidden;
+  $("mode").hidden = !compact; $("mode").textContent = list.hidden ? "List" : "Canvas";
+  $("pages").textContent = "";
+  if (pages.length > 1) for (const p of pages) {
+    const b = el("button", "", $("pages")); b.textContent = p.name || p.id;
+    b.setAttribute("aria-pressed", String(p.id === page));
+    b.onclick = () => { page = p.id; select(); draw(); };
+  }
+  if (!list.hidden) {
+    list.classList.toggle("paged", pages.length > 1);
+    for (const b of boards) {
+      const k = el("button", "", list); k.textContent = titleOf(b);
+      k.setAttribute("aria-label", "Open " + titleOf(b)); k.onclick = () => (location.hash = nameOf(b));
+    }
+    list.scrollTop = 0;
+    return;
+  }
   for (const n of notes.filter((n) => n.kind === "section")) note(n);
   for (const b of boards) {
-    const d = el("div", "b" + (b.frameless ? " bare" : ""), stage);
+    const d = el("div", "b empty" + (b.frameless ? " bare" : ""), stage);
     Object.assign(d.style, { left: b.x + "px", top: b.y + "px", width: b.w + "px", height: b.h + "px", borderRadius: num(b.radius, 2) + "px" });
     el("div", "n", d).textContent = titleOf(b);
-    const f = frame(b, d, true); f.tabIndex = -1;
+    cards.push({ board: b, node: d });
     const k = el("button", "", d); k.setAttribute("aria-label", "Open " + titleOf(b)); k.onclick = () => moved || (location.hash = nameOf(b));
   }
   for (const n of notes.filter((n) => n.kind !== "section")) note(n);
-  $("pages").textContent = "";
-  if (pages.length > 1) for (const p of pages) { const b = el("button", "", $("pages")); b.textContent = p.name || p.id; b.setAttribute("aria-pressed", String(p.id === page)); b.onclick = () => { page = p.id; draw(); fit(); }; }
+  fit(); previews();
 };
 
 // The screen the address names, alone.
-const size = () => { if (!open || at < 0) return; const b = all[at]; if (b.expand === "fill") return; const k = Math.min(1, (innerWidth - 32) / b.w); open.parentNode.style.cssText = "width:" + b.w * k + "px;height:" + b.h * k + "px"; open.style.cssText = "width:" + b.w + "px;height:" + b.h + "px;transform:scale(" + k + ")"; };
+const size = () => {
+  if (!open) return;
+  const b = all[at];
+  $("hold").classList.toggle("fill", b.expand === "fill");
+  if (b.expand === "fill") { open.parentNode.style.cssText = open.style.cssText = ""; return; }
+  const k = Math.min(1, (innerWidth - 32) / b.w);
+  open.parentNode.style.cssText = "width:" + b.w * k + "px;height:" + b.h * k + "px";
+  open.style.cssText = "width:" + b.w + "px;height:" + b.h + "px;transform:scale(" + k + ")";
+};
+const current = () => {
+  $("name").textContent = document.title = open.title = titleOf(all[at]);
+  size();
+};
 const show = () => {
+  if (!all.length) return;
   const name = decodeURIComponent(location.hash.slice(1)), i = all.findIndex((b) => nameOf(b) === name);
-  if (i === at) return;
-  at = i; $("one").classList.toggle("on", at >= 0);
-  if (at < 0) { open = null; $("hold").textContent = ""; return; }
-  $("name").textContent = titleOf(all[at]); document.title = titleOf(all[at]);
-  $("hold").className = all[at].expand === "fill" ? "fill" : "";
-  $("hold").textContent = ""; open = frame(all[at], el("div", "", $("hold"))); size(); open.focus();
+  if (i === at && i >= 0) return;
+  at = i; $("one").classList.toggle("on", at >= 0); $("overview").hidden = at >= 0;
+  open = null; $("hold").textContent = "";
+  if (at < 0) {
+    document.title = title;
+    if (compact !== compactPage()) draw();
+    else previews();
+    return;
+  }
+  // Release the overview frames before starting the selected screen. A direct link skips draw altogether.
+  previews();
+  open = frame(all[at], el("div", "", $("hold"))); current(); open.focus();
 };
 const go = (d) => { const list = boards.includes(all[at]) ? boards : all; location.hash = nameOf(list[(list.indexOf(all[at]) + d + list.length) % list.length]); };
 $("in").onclick = () => zoom(1.25); $("out").onclick = () => zoom(0.8); $("fit").onclick = fit;
+$("mode").onclick = () => draw(list.hidden);
 $("back").onclick = () => (location.hash = ""); $("prev").onclick = () => go(-1); $("next").onclick = () => go(1);
 addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (at >= 0) { if (e.key === "Escape") location.hash = ""; else if (e.key === "ArrowLeft") go(-1); else if (e.key === "ArrowRight") go(1); return; }
+  if (!list.hidden) return;
   if (e.key === "+" || e.key === "=") zoom(1.25); else if (e.key === "-") zoom(0.8); else if (e.key === "0") fit();
 });
 
@@ -164,7 +255,14 @@ addEventListener("pointermove", (e) => {
 for (const t of ["pointerup", "pointercancel"]) addEventListener(t, (e) => { down.delete(e.pointerId); if (!down.size) view.classList.remove("drag"); });
 view.addEventListener("wheel", (e) => { e.preventDefault(); if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY / 200), e.clientX, e.clientY); else { x -= e.deltaX; y -= e.deltaY; place(); } }, { passive: false });
 addEventListener("hashchange", show);
-addEventListener("resize", () => (at >= 0 ? size() : fit()));
+const resize = () => {
+  if (!all.length) return;
+  if (at >= 0) size();
+  else if (compact !== compactPage()) draw();
+  else if (list.hidden) fit();
+};
+addEventListener("resize", resize);
+phone.addEventListener("change", resize);
 
 // What its screens say comes here: a link or a question goes on to agentbook, and the open one going to another
 // screen is the address going there. agentbook's theme goes to them as it changes.
@@ -178,12 +276,12 @@ addEventListener("message", (e) => {
   if (m.type === "ready" && from === open && typeof m.at === "string") {
     const i = all.findIndex((b) => b.file === m.at);
     if (i < 0 || i === at) return;
-    at = i; $("name").textContent = titleOf(all[i]); document.title = titleOf(all[i]); size();
+    at = i; current();
     history.replaceState(null, "", "#" + encodeURIComponent(nameOf(all[i]))); dispatchEvent(new HashChangeEvent("hashchange"));
   }
 });
 fetch("canvas.json").then((r) => r.json()).then((c) => {
-  read(c); draw(); fit();
+  read(c); select();
   if (!location.hash && c.launch && c.launch.view === "focused" && c.launch.file) history.replaceState(null, "", "#" + encodeURIComponent(nameOf({ file: c.launch.file })));
   show();
 }).catch(() => ($("wrong").textContent = "canvas.json didn't load."));

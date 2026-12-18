@@ -362,8 +362,15 @@ try {
   check(broke.status === 400 && /canvas\.json isn't JSON/.test(broke.error), "an edit that breaks its canvas.json is refused", JSON.stringify(broke));
   const ownIndex = await claude.post("/artifacts", { title: "Own viewer", files: { "index.html": b64("<p>mine</p>"), "canvas.json": b64(JSON.stringify({ boards: { "a.html": {} } })), "a.html": b64("<p>a") } });
   check(ownIndex.status === 200 && (await viewer("own-viewer")) === "<p>mine</p>", "an index.html of its own stays");
-  const oldViewer = await claude.post("/artifacts", { title: "Old viewer", files: { "index.html": b64("<!-- agentbook's canvas viewer -->\n<p>from before"), "canvas.json": b64(JSON.stringify({ title: "Old", boards: { "a.html": {} } })), "a.html": b64("<p>a") } });
+  const oldIndex = "<!-- agentbook's canvas viewer -->\n<p>from before";
+  const oldViewer = await claude.post("/artifacts", { title: "Old viewer", files: { "index.html": b64(oldIndex), "canvas.json": b64(JSON.stringify({ title: "Old", boards: { "a.html": {} } })), "a.html": b64("<p>a") } });
   check(oldViewer.status === 200 && /<title>Old<\/title>/.test(await viewer("old-viewer")), "and an older viewer of ours is replaced by the newest, titled as the canvas is");
+  // Simulate a canvas saved before the viewer changed. Opening one must be enough, even without another write.
+  fs.writeFileSync(path.join(HOME, "server", "blobs", (await page("old-viewer")).files["index.html"].sha), oldIndex);
+  const shownIndex = async (id: string) => (await req("GET", (await oscar.get(`/api/pages/${id}/artifact`)).url)).body;
+  const shownCanvas = await shownIndex("old-viewer");
+  check(shownCanvas.includes('fetch("canvas.json")') && !shownCanvas.includes("from before") && (await viewer("old-viewer")) === oldIndex && (await page("old-viewer")).version === 1, "a saved canvas runs the current viewer without changing its source or version");
+  check((await shownIndex("own-viewer")).includes("<p>mine</p>"), "a custom canvas viewer runs as written");
   const screenCsp = await fetch(`${URL}${new globalThis.URL((await oscar.get("/api/pages/checkout-flow/artifact")).url, URL).pathname.replace("index.html", "pay/card.html")}`);
   const rules = screenCsp.headers.get("content-security-policy") || "";
   check(/frame-src http:\/\/[^ ]+\/api\/artifact\/[0-9a-f]{32}\/ /.test(rules) && rules.startsWith("sandbox allow-scripts;") && /default-src 'none'/.test(rules), "an artifact may frame its own files, and each has the same rules: sandboxed, no network", rules);

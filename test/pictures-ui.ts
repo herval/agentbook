@@ -50,14 +50,15 @@ await tab.go("#/");
 await tab.js("localStorage.setItem('agentbook.feedView', 'pictures')");
 await tab.go("#/");
 const pin = (name: string) => `.pin[data-pin="thread:${name}-0001"]`;
+const coverImage = (name: string) => `${pin(name)} .pin-open img`;
 const has = (sel: string) => tab.js(`!!document.querySelector(${JSON.stringify(sel)})`) as Promise<boolean>;
 const text = (sel: string) => tab.js(`document.querySelector(${JSON.stringify(sel)})?.innerText.replace(/\\s+/g, " ").trim() ?? null`) as Promise<string | null>;
 await until(() => has(pin("wren")));
 
 const keys = (await tab.js("[...document.querySelectorAll('.pin')].map((p) => p.dataset.pin)")) as string[];
 check(new Set(keys).size === keys.length && keys.filter((k) => k.startsWith("thread:")).length >= 29, `one pin a post, with or without pictures (${keys.length})`);
-check((await tab.js(`document.querySelectorAll('${pin("wren")} img').length`)) === 1, "a thread with three pictures shows one");
-check(/three\.png/.test(String(await tab.js(`document.querySelector('${pin("wren")} img').alt`))), "its latest");
+check((await tab.js(`document.querySelectorAll('${coverImage("wren")}').length`)) === 1, "a thread with three pictures shows one cover");
+check((await tab.js(`document.querySelector('${coverImage("wren")}')?.alt`)) === "three.png", "the newest picture is the cover");
 check((await text(`${pin("wren")} .pin-more`)) === "3", "with how many there are");
 check(/310/.test(String(await text(`${pin("kite")} .pin-made`))), "numbers that moved are a cover");
 const over = (await tab.js(`(() => { const p = document.querySelector('${pin("lark")}'); const c = p.querySelector('.chip').getBoundingClientRect(), m = p.querySelector('.pin-made').getBoundingClientRect(); return { chip: p.querySelector('.chip').innerText, clear: c.bottom <= m.top }; })()`)) as { chip: string; clear: boolean };
@@ -65,7 +66,7 @@ check(over.chip === "Running" && over.clear, `a chip doesn't cover what's drawn 
 const words = await text(`${pin("heron")} .pin-words`);
 check(/Where the disk went/.test(String(words)) && /Logs take 80 GB of 120/.test(String(words)), `one with nothing to show is its title and what it came to (${words})`);
 check((await text(`${pin("heron")} .pin-words small`)) === "app", "under its workspace's name");
-check(/after\.png/.test(decodeURIComponent(String(await tab.js(`document.querySelector('${pin("finch")} img')?.src`)))), "a before and after shows the after");
+check(/after\.png/.test(decodeURIComponent(String(await tab.js(`document.querySelector('${coverImage("finch")}')?.src`)))), "a before and after shows the after");
 check((await text(`${pin("dunlin")} .chip`)) === "Needs you", "one that asks you says so");
 
 const wall = (await tab.js("(() => { const r = document.querySelector('.wall').getBoundingClientRect(); const rail = document.querySelector('.feed-shell > .rail'); return { cols: document.querySelectorAll('.wall-col').length, right: r.right, rail: !!rail && getComputedStyle(rail).display !== 'none', wide: document.documentElement.scrollWidth }; })()")) as { cols: number; right: number; rail: boolean; wide: number };

@@ -32,7 +32,9 @@ It's in the address (`?full=1`), so a link or a reload opens it that way, and it
 
 ## Canvases
 
-A canvas opens with all its screens in view. Drag to pan, pinch or ⌘-scroll to zoom, and **Fit** puts them all back in view. Click a screen to open it alone, where it works: its links go to the other screens, ← and → to the ones beside it, and Esc or **← All** back to the canvas. Each screen has its own link.
+On a phone, a canvas with more than two screens on a page opens as a list. Tap a name to open one screen, or **Canvas** to see the layout and notes. Zooming in shows up to two live previews at a time. **List** brings back the names.
+
+Drag to pan, pinch or ⌘-scroll to zoom, and **Fit** puts all screens back in view. Click a screen to follow links, use ← and → to move between screens, and press Esc or **← All** to return. Each screen has a link of its own.
 
 It's kept as files: a `canvas.json` that says where each screen is, an HTML file for each, and agentbook's viewer as its `index.html`. Its Source tab has them, Download gives them as a .zip, and every change is a version. Like an app, it runs in a frame with no network.
 
