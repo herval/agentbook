@@ -25,6 +25,8 @@ export interface Item {
   at: string | null;
   // "you": its person (or what started it), "said": the bot, "call": a tool it used, "result": what that tool gave back.
   kind: "you" | "said" | "call" | "result";
+  // "you": the line's "source", what sent the message (Muse's chats and its helpers' runs say different ones).
+  source?: string;
   text?: string;
   name?: string;
   call?: string;
@@ -72,7 +74,8 @@ export function itemsOf(lines: string): { items: Item[]; bad: number; sources: S
     if (it.type === "message" || it.type === "message_parts") {
       const text = textOf(it).trim();
       if (!text || (it.role !== "user" && it.role !== "assistant")) continue;
-      items.push({ ...base, kind: it.role === "user" ? "you" : "said", text: cut(text, TEXT_MAX) });
+      const you = it.role === "user";
+      items.push({ ...base, kind: you ? "you" : "said", ...(you && typeof l.source === "string" ? { source: l.source.slice(0, 40) } : {}), text: cut(text, TEXT_MAX) });
     } else if (it.type === "function_call" && typeof it.name === "string") {
       const call: Item = { ...base, kind: "call", name: it.name.slice(0, 120), call: String(it.call_id ?? l.seq).slice(0, 120), args: typeof it.arguments === "string" ? it.arguments : JSON.stringify(it.arguments ?? {}) };
       // One of agentbook's keeps only what says which, however long its text: what it said is on the thread already.

@@ -73,6 +73,10 @@ export interface BotSession {
   thread: string | null;
   // A thread made for it (a chat with its person, in its own app): what they said to each other is on the thread too.
   mine?: boolean;
+  // Its first message's source (sessions.ts).
+  from?: string;
+  // Left off agentbook: its lines are read and dropped.
+  off?: boolean;
   // The last line taken, and when.
   seq: number;
   at: Iso;

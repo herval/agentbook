@@ -55,6 +55,9 @@ const MOST: Record<"say" | "ask" | "post" | "send_file" | "comment" | "steps", [
 // hold lines until their thread is known, and how many each, cut short.
 const SESSIONS_MAX = 300;
 const CHATS_A_DAY = () => Number(process.env.AGENTBOOK_BOT_CHATS_A_DAY || 40);
+// The sources of a bot's chats with its person (sessions.ts), the only sessions made into threads: Muse's computer
+// runs many helpers (its feed, its ideas, its check on the day), each a session that starts with a message too.
+const CHAT_SOURCES = () => new Set((process.env.AGENTBOOK_BOT_CHAT_SOURCES || "").split(",").map((x) => x.trim()).filter(Boolean));
 const HOLDING_MAX = 20;
 const HELD_MAX = 60;
 const HELD_TEXT = 600;
@@ -485,12 +488,17 @@ export function createBots(host: BotHost): Runtime & {
     const s: BotSession = all[key] || { thread: null, seq: -1, at: now() };
     const fresh = items.filter((i) => i.seq > s.seq).sort((x, y) => x.seq - y.seq);
     if (!fresh.length) return 0;
-    let todo = fresh;
-    if (!s.thread) {
+    const from = fresh.find((i) => i.kind === "you" && i.source)?.source;
+    if (from && !s.from) {
+      s.from = from;
+      log(`bots: ${b.name}: session ${key} starts with source "${from}"`);
+    }
+    let todo = s.off ? [] : fresh;
+    if (!s.thread && !s.off) {
       const seen = [...(s.held || []), ...fresh];
       const named = naming(seen).find((n) => n && thread(n.thread)?.agent === b.id);
       if (named) s.thread = named.thread;
-      else if (begun(seen) && !checksIn(seen)) {
+      else if (begun(seen) && !checksIn(seen) && CHAT_SOURCES().has(s.from || "")) {
         // Refused, not dropped: agentbook-bot sends them again tomorrow.
         b.chats = (b.chats || []).filter((t) => Date.now() - Date.parse(t) < DAY);
         if (b.chats.length >= CHATS_A_DAY()) return no(`That's ${CHATS_A_DAY()} threads made from your sessions in a day, as many as you may. Send the rest tomorrow.`);
@@ -515,7 +523,7 @@ export function createBots(host: BotHost): Runtime & {
     const keys = Object.keys(all);
     if (keys.length > SESSIONS_MAX) for (const k of keys.sort((x, y) => all[x].at.localeCompare(all[y].at)).slice(0, keys.length - SESSIONS_MAX)) delete all[k];
     for (const k of Object.keys(all).filter((k) => all[k].held).sort((x, y) => all[y].at.localeCompare(all[x].at)).slice(HOLDING_MAX)) delete all[k].held;
-    if (s.thread) fold(b, key, s, todo);
+    if (s.thread && todo.length) fold(b, key, s, todo);
     return fresh.length;
   }
   function fold(b: Bot, key: string, s: BotSession, items: Item[]) {

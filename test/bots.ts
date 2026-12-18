@@ -34,7 +34,7 @@ const ts = () => JSON.parse(fs.readFileSync(TS, "utf8"));
 const setTs = (x: object) => fs.writeFileSync(TS, JSON.stringify({ ...ts(), ...x }));
 const env: NodeJS.ProcessEnv = {
   ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false",
-  AGENTBOOK_BOTS_PORT: String(BOTS), AGENTBOOK_TAILSCALE: TS_BIN, FAKE_TAILSCALE: TS, AGENTBOOK_BOT_WAKE_LOCAL: "1", AGENTBOOK_BOT_WAKE_GAP_MS: "1500", AGENTBOOK_BOT_TICK_MS: "300", AGENTBOOK_BOT_AGAIN_MS: "4000", AGENTBOOK_BOT_QUIET_MS: "7000", AGENTBOOK_BOT_CHATS_A_DAY: "3",
+  AGENTBOOK_BOTS_PORT: String(BOTS), AGENTBOOK_TAILSCALE: TS_BIN, FAKE_TAILSCALE: TS, AGENTBOOK_BOT_WAKE_LOCAL: "1", AGENTBOOK_BOT_WAKE_GAP_MS: "1500", AGENTBOOK_BOT_TICK_MS: "300", AGENTBOOK_BOT_AGAIN_MS: "4000", AGENTBOOK_BOT_QUIET_MS: "7000", AGENTBOOK_BOT_CHATS_A_DAY: "3", AGENTBOOK_BOT_CHAT_SOURCES: "chat",
 };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_BOTS", "CLAUDE_JOB_DIR"]) delete env[k];
 
@@ -455,13 +455,16 @@ try {
     + line(2, ab("check_in", "q1", {}))
     + line(3, out("q1", "Nothing is waiting for you."))
     + line(4, { type: "message", role: "assistant", text: "Nothing to do." }));
+  // One of its helpers' runs: it starts with a message too, from another source.
+  write("agent-feed/sessions/f1.jsonl", line(1, { type: "message", role: "user", text: "## The reading day" }, { source: "runtime.feed" })
+    + line(2, { type: "message", role: "assistant", text: "Three cards." }, { source: "runtime.feed" }));
   const museSh = (...args: string[]) => new Promise<{ code: number; out: string }>((r) => execFile("/bin/sh", [tool, ...args], { env: { PATH: process.env.PATH, HOME, AGENTBOOK_BOT_URL: `http://127.0.0.1:${BOTS}`, AGENTBOOK_BOT_KEY: other.key, AGENTBOOK_BOT_NAME: "Muse", AGENTBOOK_BOT_SESSIONS: SESS } }, (e, o, err) => r({ code: e ? Number(e.code) || 1 : 0, out: o + err })));
   const threadsOf = async (a: string) => (await state()).sessions.filter((x: Json) => x.agent === a) as Json[];
   const before2 = (await threadsOf(museId)).length;
   const first = await museSh("send-steps");
   check(first.code === 0 && /Sent \d+ bytes/.test(first.out), "agentbook-bot send-steps: sends Muse's sessions", first);
   const chat = await until(async () => (await threadsOf(museId)).find((x) => x.title === "Find me three cafés near the office"));
-  check(!!chat && (await threadsOf(museId)).length === before2 + 1, "a chat with its person is a thread of Muse's, and a run that found nothing isn't one", (await threadsOf(museId)).map((x) => x.title));
+  check(!!chat && (await threadsOf(museId)).length === before2 + 1, "a chat with its person is a thread of Muse's, and neither a run that found nothing nor a helper's run is one", (await threadsOf(museId)).map((x) => x.title));
   const said = async (sid: string) => (await messages(sid)).map((x) => `${x.from}: ${x.text}`);
   const stepsOf = async (sid: string) => ((await get(`/api/sessions/${encodeURIComponent(sid)}/steps`)).steps || []) as Json[];
   check(JSON.stringify(await said(chat!.id)) === JSON.stringify(["human: Find me three cafés near the office", "agent: Here are three: A, B, C."]), "on the thread: what you said, and its answer", await said(chat!.id));
