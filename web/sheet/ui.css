@@ -1,0 +1,18 @@
+/* What's put over a frame: menus, panels and a word said (ui.ts). A Sheet has it, and a whiteboard (web/board/). */
+.pop{position:fixed;z-index:20;overflow-y:auto;border-radius:12px;background:var(--pop);box-shadow:var(--shade)}
+.menu{display:flex;flex-direction:column;min-width:210px;padding:5px}
+.menu hr{align-self:stretch;margin:5px 8px;border:0;border-top:1px solid var(--line)}
+.mi{display:flex;align-items:center;gap:10px;min-height:34px;padding:5px 10px;border:0;border-radius:8px;background:none;text-align:left;white-space:nowrap;cursor:pointer;outline:0}
+.mi:is(:hover,:focus-visible){background:var(--tint)}
+.mi>span{flex:1}
+.mi small{color:var(--soft);font-size:13px}
+.mi svg{flex:none;color:var(--soft)}
+.mi i{width:16px;height:16px;flex:none}
+.mi i svg{display:block;color:var(--blue)}
+.mi.is-bad{color:var(--red)}
+.mi.is-up{gap:4px;padding-left:4px;color:var(--soft);font-weight:550}
+#say{position:fixed;bottom:52px;left:50%;z-index:30;display:flex;align-items:center;gap:14px;max-width:calc(100vw - 24px);padding:10px 16px;border-radius:10px;background:var(--ink);color:var(--bg);translate:-50%;box-shadow:var(--shade)}
+#say button{padding:0;border:0;background:none;color:inherit;font-weight:650;text-decoration:underline;cursor:pointer}
+@media (pointer:coarse){
+  .mi{min-height:42px}
+}

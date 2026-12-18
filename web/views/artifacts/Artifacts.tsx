@@ -13,7 +13,7 @@ import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Menu } from "../../components/Menu.tsx";
 import { noteMake } from "../../components/notes/store.ts";
-import { dropArtifact, makeSheet, uploadArtifact } from "../../components/pages/artifact.tsx";
+import { dropArtifact, makeBoard, makeSheet, uploadArtifact } from "../../components/pages/artifact.tsx";
 import { dashFace, loadDash } from "../../components/pages/dash.tsx";
 import { pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
@@ -56,7 +56,7 @@ export function Artifacts() {
   const open: ArtType | "take" | "" = making || (type && (!here.length || (key && draft)) ? type : "");
   const start = (t: ArtType | "take") => {
     setPageUi({ making: t });
-    setTimeout(() => document.querySelector<HTMLElement>(t === "doc" || t === "sheet" ? ".at-doc-new input" : ".ls-page .compose ab-box")?.focus(), 30);
+    setTimeout(() => document.querySelector<HTMLElement>(isTitled(t) ? ".at-doc-new input" : ".ls-page .compose ab-box")?.focus(), 30);
   };
   const cancel = () => {
     setPageUi({ making: "" });
@@ -155,7 +155,7 @@ export function Artifacts() {
           start("take");
         }}
       />
-      {open === "doc" || open === "sheet" ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
+      {isTitled(open) ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
       <section className="card ls">
         {all.length ? (
           <div className="at-bar">
@@ -226,12 +226,14 @@ export function Artifacts() {
   );
 }
 
-// A title and Enter: the new doc opens, or the new Sheet.
-function Titled({ type }: { type: "doc" | "sheet" }) {
+// The ones you make yourself, by a title and Enter: the new one opens.
+const TITLED = { doc: noteMake, sheet: makeSheet, whiteboard: makeBoard };
+const isTitled = (t: string): t is keyof typeof TITLED => Object.hasOwn(TITLED, t);
+function Titled({ type }: { type: keyof typeof TITLED }) {
   const [title, setTitle] = useState("");
   const make = (e: FormEvent) => {
     e.preventDefault();
-    void (type === "doc" ? noteMake(title.trim()) : makeSheet(title.trim()));
+    void TITLED[type](title.trim());
   };
   return (
     <form className="card at-doc-new" onSubmit={make}>

@@ -1,6 +1,6 @@
 // Artifacts: everything kept here that's made to be read, used or looked at, under one name with a type
 // (design/unified-artifacts.md): a doc (a note), a page of widgets, a dashboard, an app (HTML of its own), a canvas
-// (an app laid out as screens), slides (a deck) or a sheet (a workbook). What each type is called, its icon, and the rows Artifacts lists, from the notes and
+// (an app laid out as screens), slides (a deck), a sheet (a workbook) or a whiteboard. What each type is called, its icon, and the rows Artifacts lists, from the notes and
 // pages the chrome has. A note and a page are still two records, so a row says which (`rec`).
 import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import type { PageType } from "../../plugin/shared/artifact-type.ts";
@@ -19,6 +19,7 @@ export const ART_TYPES: { key: ArtType; one: string; many: string; ico: IconName
   { key: "canvas", one: "Canvas", many: "Canvases", ico: "board" },
   { key: "slides", one: "Slides", many: "Slides", ico: "slides" },
   { key: "sheet", one: "Sheet", many: "Sheets", ico: "sheet" },
+  { key: "whiteboard", one: "Whiteboard", many: "Whiteboards", ico: "whiteboard" },
 ];
 export const artType = (key: string | null | undefined) => ART_TYPES.find((t) => t.key === key) || null;
 

@@ -4,7 +4,7 @@
 // theirs, whoever may see or restore a version.
 //
 // Restoring a version:
-// - of a Sheet, whose rows are what it says: its rows are as they were then.
+// - of a Sheet or a whiteboard, which are their rows: they are as they were then.
 // - of an app: its files are, and its rows stay. People's votes and tasks aren't undone with a change to its page. When
 //   its files are the same already, its rows are what came back.
 // Rows not kept yet are first, so a restore can be undone.
@@ -13,6 +13,7 @@ import zlib from "node:zlib";
 import { promisify } from "node:util";
 import { levelsAt, mayWrite, parentOf } from "../../plugin/shared/app-rows.ts";
 import type { RowRule, RowsWho } from "../../plugin/shared/app-rows.ts";
+import { META } from "../../plugin/shared/board.ts";
 import { SHAPE } from "../../plugin/shared/sheet.ts";
 import type { ArtifactFiles, By, Page, PageRows } from "../../plugin/shared/types.ts";
 import { blobs, commit, log, state, storage } from "../core/state.ts";
@@ -33,9 +34,11 @@ const due = new Map<string, { since: number; timer: NodeJS.Timeout; paths: Set<s
 let rulesOf: (p: Page) => RowRule[] = () => [];
 // What the app's rules are: ./app-data.ts, which imports this, says.
 export const rulesBy = (f: typeof rulesOf) => void (rulesOf = f);
-// Its files with what its rows say in them (a Sheet's sheet.json), or null when they're right: ./sheets.ts says.
-let filesNow: (p: Page) => ArtifactFiles | null = () => null;
-export const filesBy = (f: typeof filesNow) => void (filesNow = f);
+// Its files with what its rows say in them (a Sheet's sheet.json, a whiteboard's board.json), or null when they're right:
+// ./sheets.ts and ./boards.ts say, each of its own.
+const filesSay: ((p: Page) => ArtifactFiles | null)[] = [];
+export const filesBy = (f: (typeof filesSay)[number]) => void filesSay.push(f);
+const filesNow = (p: Page): ArtifactFiles | null => filesSay.reduce<ArtifactFiles | null>((files, f) => files || f(p), null);
 
 // Rows changed (`paths`), by someone: kept once it's been quiet, or busy long enough.
 export function rowsTouched(app: string, paths: string[], by: By): void {
@@ -70,7 +73,7 @@ async function keep(app: string): Promise<boolean> {
   const kept = await rowsNow(p);
   if (!state.pages[app] || kept.sha === p.rows?.sha) return false;
   const rules = rulesOf(p);
-  const n = d ? [...d.paths].filter((x) => x !== SHAPE && levelsAt(rules, x, "")).length : 0;
+  const n = d ? [...d.paths].filter((x) => x !== SHAPE && x !== META && levelsAt(rules, x, "")).length : 0;
   const files = filesNow(p);
   const was = new Set(state.page_versions.filter((v) => v.page === app && v.snapshot.rows).map((v) => v.snapshot.rows!.sha));
   commit({ t: "page.rows", pid: app, rows: kept, by: d?.by || p.last?.by || p.by, changed: n, ...(files ? { files } : {}) });
@@ -91,7 +94,7 @@ export async function rowsNow(p: Page): Promise<PageRows> {
 // Rows, each its path and its body, as a blob of `owner`'s.
 export async function keptOf(rows: [path: string, body: string][], owner: string): Promise<PageRows> {
   const buf = await gzip(`{"rows":[${rows.map(([path, body]) => `[${JSON.stringify(path)},${body}]`).join(",")}]}`);
-  return { sha: blobs.put(buf, owner), size: buf.length, n: rows.filter(([path]) => path !== SHAPE).length };
+  return { sha: blobs.put(buf, owner), size: buf.length, n: rows.filter(([path]) => path !== SHAPE && path !== META).length };
 }
 // Changed, and stopped before they were kept: now, once it's started.
 setTimeout(() => {

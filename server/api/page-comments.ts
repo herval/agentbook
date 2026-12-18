@@ -71,7 +71,7 @@ function brief(p: Page, c: NoteComment, o: User, { reply = false, agent = null }
   // Its person can only comment on it, and so can it.
   if (!atLeast(may, "edit"))
     return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read. ${atLeast(pageMay(o, p), "edit") ? `You're a Commenter there: you can comment on it, not change it. If what they ask is a change, say in the comment what it would be, and that ${who} can make you an Editor under Share there. ${answer}]` : `It's @${accounts.byId(pageOwner(p))?.username || "someone"}'s: ${who} can comment on it, not change it, and neither can you. If what they ask is a change, say in the comment what it would be, for the people who keep it to make. ${answer}]`}`;
-  const change = p.kind === "dashboard" ? "ab_dashboard_write" : type === "page" ? "ab_page_write" : "ab_artifact_write";
+  const change = p.kind === "dashboard" ? "ab_dashboard_write" : type === "page" ? "ab_page_write" : type === "sheet" ? "ab_sheet" : type === "whiteboard" ? "ab_artifact_data (ab_artifact_guide, topic whiteboard)" : "ab_artifact_write";
   return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read, and change it with ${change} if that's what they ask. ${answer}]`;
 }
 const talkOn = (p: Page, o: User): Talk => ({

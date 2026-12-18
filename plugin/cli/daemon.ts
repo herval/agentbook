@@ -73,6 +73,7 @@ import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
 import { artifactLinks } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
+import { claudeBoard, readsBoard } from "./claude-board.ts";
 import { dataOf, dataRead, readsData } from "./claude-data.ts";
 import { bookIn, docOf, docRead } from "./claude-doc.ts";
 import { bookRead, sheetOf } from "./claude-sheet.ts";
@@ -2506,6 +2507,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
       return ok(res, { id: made.id, version: made.version, url: made.url, kind: "sheet", title, tabs: sheet.tabs, rows: sheet.rows, notes: sheet.notes });
     }
+    // A whiteboard (claude-board.ts): its database again, with a board in it.
+    if (readsBoard(data) && !got.doc) {
+      const w = claudeBoard(data, url, read, Array.isArray(b.skip) ? b.skip.map(String) : []);
+      if ("need" in w) return ok(res, { need: w.need, kind: "whiteboard" });
+      const files = await noteFilesUp(res, Object.fromEntries(Object.entries(w.files).map(([p, x]) => [p, Buffer.from(x)])));
+      if (!files) return;
+      const title = str(b.title) || w.title || "Claude whiteboard";
+      const made = await ask("POST", "/artifacts/write", { post, agent: state.sessions[post].agent, write: b.into ? { artifact: str(b.into), summary: "Brought again from claude.ai", files } : { title, from: url, files } }, 60e3);
+      if (made.error) return fail(res, made.status && made.status < 500 ? made.status : 502, made.error);
+      return ok(res, { id: made.id, version: made.version, url: made.url, kind: "whiteboard", title, elements: w.elements, notes: w.notes });
+    }
     // A dashboard (claude-data.ts): its database was read, where a doc has none.
     if (readsData(data) && !got.doc) {
       const d = dataOf(data, url, read, Array.isArray(b.skip) ? b.skip.map(String) : []);
@@ -2646,8 +2658,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   route("POST", "/api/procs/:proc/artifacts/data", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
-    const { artifact, ...b } = await readBody(req);
-    await askOr(res, "POST", "/artifacts/data", { ...b, page: artifact, post, agent: state.sessions[post].agent }, 60e3);
+    const { artifact, pictures, ...b } = await readBody(req);
+    // A whiteboard's, which go up first as an artifact's files do.
+    const named: Record<string, { sha: string }> = {};
+    for (const [p, b64] of Object.entries(pictures || {})) {
+      const sha = await blobPut(Buffer.from(String(b64), "base64"));
+      if (!sha) return fail(res, 502, `Couldn't send ${p} to agentbook's server: try again in a moment.`);
+      named[p] = { sha };
+    }
+    await askOr(res, "POST", "/artifacts/data", { ...b, ...(pictures ? { pictures: named } : {}), page: artifact, post, agent: state.sessions[post].agent }, 60e3);
   });
   // A Sheet's cells (ab_sheet).
   route("POST", "/api/procs/:proc/artifacts/sheet", async (req, res, { params }) => {
@@ -2668,13 +2687,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const url = !r.preview && serverUrl && !serverElsewhere ? `${String(serverUrl).replace(/\/$/, "")}${r.path}` : String(r.url);
     let seen: Seen[];
     try {
-      // A deck is the same light or dark, and on a phone, and a Sheet's grid is agentbook's own: once is enough.
-      seen = await lookAt(url, r.deck || r.sheet ? VIEWS.slice(0, 1) : VIEWS);
+      // A deck is the same light or dark, and on a phone, and a Sheet's grid and a whiteboard are agentbook's own: once is enough.
+      seen = await lookAt(url, r.deck || r.sheet || r.board ? VIEWS.slice(0, 1) : VIEWS);
     } catch (e) {
       return fail(res, 503, `Couldn't look at it: ${e.message}`);
     }
     const shown = b.all ? seen : seen.filter((s) => (s.view.name === "wide" && s.view.theme === "light") || (s.view.name === "phone" && s.view.theme === "dark"));
-    ok(res, { text: [lookReport(String(r.title), Number(r.version), seen, shown), ...(r.sheet ? [r.sheet.length ? `In its cells:\n${r.sheet.map((x: string) => `- ${x}`).join("\n")}` : "Its cells: nothing wrong found."] : [])].join("\n\n"), pictures: seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
+    ok(res, { text: [lookReport(String(r.title), Number(r.version), seen, shown), ...(r.sheet ? [r.sheet.length ? `In its cells:\n${r.sheet.map((x: string) => `- ${x}`).join("\n")}` : "Its cells: nothing wrong found."] : [])].join("\n\n"), pictures: seen[0]?.board ? seen[0].board.pictures.map((p) => ({ view: p.name, jpeg: p.jpeg })) : seen[0]?.sheets ? seen[0].sheets.map((jpeg, i) => ({ view: `Slides ${i * 9 + 1} to ${Math.min(i * 9 + 9, seen[0].slides.length)}`, jpeg })) : shown.filter((s) => s.picture).map((s) => ({ view: `${s.view.name} (${s.view.width} px), ${s.view.theme}`, jpeg: s.picture })) });
   });
   route("GET", "/api/procs/:proc/sources", async (req, res, { params }) => {
     const post = postOf(res, params.proc);

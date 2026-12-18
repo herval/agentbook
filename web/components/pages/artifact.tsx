@@ -18,8 +18,9 @@ import { Icon } from "../Icon.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
 import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
+import { BOARD_JSON, blankBoard, boardFiles, boardText } from "../../../plugin/shared/board.ts";
 import { typeOfFiles, typeOfPage } from "../../../plugin/shared/artifact-type.ts";
-import { bringIn } from "../../../plugin/shared/canvas.ts";
+import { READ_FILES, bringIn } from "../../../plugin/shared/canvas.ts";
 import { SHEET_FILE, SHEET_JSON, blankShape, shapeText } from "../../../plugin/shared/sheet.ts";
 import { unzip } from "../../../plugin/shared/unzip.ts";
 import type { PageRow } from "../../lib/types.ts";
@@ -35,8 +36,8 @@ export const isArtifact = (p: { kind?: string } | null | undefined) => p?.kind =
 export const isDashPage = (p: PageRec) => isArtifact(p) && typeOfPage(p) === "dashboard";
 // Slides: its frame runs agentbook's viewer (web/deck/), which prints and takes the whole screen.
 const isDeck = (p: PageRec) => typeOfPage(p) === "slides";
-// A Sheet: its frame hears of every change to its rows, so it loads once (web/sheet/).
-const isSheet = (p: PageRec) => typeOfPage(p) === "sheet";
+// A Sheet or a whiteboard: its frame hears of every change to its rows, so it loads once (web/sheet/, web/board/).
+const hearsAll = (p: PageRec) => ["sheet", "whiteboard"].includes(typeOfPage(p));
 export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce((n, f) => n + f.size, 0);
 
 // Its link for a version (0: as it is now), asked for again when it gets a new one, so a frame open on it shows what an
@@ -70,7 +71,7 @@ export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }
   const o = own.current;
   const [, again] = useState(0);
   if (!v && !o.saving && !o.held && at > Math.max(o.loaded, o.saved)) Object.assign(o, { loaded: at, saved: 0 });
-  const { url, error, retry } = useArtifactLink(p, v ?? (isSheet(p) ? 0 : o.loaded));
+  const { url, error, retry } = useArtifactLink(p, v ?? (hearsAll(p) ? 0 : o.loaded));
   const ref = useRef<HTMLIFrameElement>(null);
   const end = useChrome((s) => s.fullEnd);
   const dash = useDash(ref, p);
@@ -456,20 +457,22 @@ export async function readArtifact(list: File[]): Promise<{ files: Record<string
     given = deck.files;
     notes = deck.notes;
   } else if (zip) {
-    const r = await unzip(new Uint8Array(await zip.arrayBuffer()), inflate, { max: ARTIFACT_BYTES, files: ARTIFACT_FILES });
+    const r = await unzip(new Uint8Array(await zip.arrayBuffer()), inflate, { max: ARTIFACT_BYTES, files: READ_FILES });
     if ("error" in r) return void toast(r.error);
     Object.assign(given, r.files);
   } else {
     // A folder's files are named from the folder itself; its hidden files and node_modules are left out.
     const rel = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
     const files = list.filter((f) => !rel(f).split("/").some((x) => x.startsWith(".") || x === "node_modules"));
-    if (files.length > ARTIFACT_FILES) return void toast(`${files.length} files, over the limit of ${ARTIFACT_FILES}.`);
+    const most = boardFiles(files.map(rel)) ? READ_FILES : ARTIFACT_FILES;
+    if (files.length > most) return void toast(`${files.length} files, over the limit of ${most}.`);
     const bytes = files.reduce((n, f) => n + f.size, 0);
     if (bytes > ARTIFACT_BYTES) return void toast(`${fileSize(bytes)}, over the limit of ${fileSize(ARTIFACT_BYTES)}.`);
     for (const f of files) given[rel(f)] = new Uint8Array(await f.arrayBuffer());
   }
   const r = bringIn(given);
   if ("error" in r) return void toast(r.error);
+  if (Object.keys(r.files).length > ARTIFACT_FILES) return void toast(`${Object.keys(r.files).length} files, over the limit of ${ARTIFACT_FILES}.`);
   if (r.missing.length) return void toast(`${plural(r.missing.length, "file")} missing: ${r.missing.slice(0, 3).join(", ")}${r.missing.length > 3 ? "…" : ""}.`);
   const out: Record<string, string> = {};
   for (const [p, b] of Object.entries(r.files)) out[p] = await base64(b);
@@ -512,6 +515,15 @@ export async function makeSheet(title: string) {
   heardMade("page", res.data.page);
   location.hash = pageHref({ id: res.data.id });
 }
+// A new whiteboard with nothing on it; agentbook opens on it.
+export async function makeBoard(title: string) {
+  const name = title || "Untitled whiteboard";
+  const files = { [BOARD_JSON]: await base64(new TextEncoder().encode(boardText(blankBoard(name).meta))) };
+  const res = await post<{ id: string; page?: PageRow }>("/api/pages/artifact", { files, title: name });
+  if (!res.ok) return;
+  heardMade("page", res.data.page);
+  location.hash = pageHref({ id: res.data.id });
+}
 // Upload one as a new artifact of yours, and open it.
 export const uploadArtifact = (folder = false) => pickArtifact(takeIn, folder);
 async function takeIn({ files, title, notes }: { files: Record<string, string>; title: string; notes: string[] }) {
@@ -519,7 +531,7 @@ async function takeIn({ files, title, notes }: { files: Record<string, string>; 
   if (!res.ok) return;
   const type = typeOfFiles(files);
   const slides = type === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
-  toast([type === "sheet" ? `Imported ${title || "the Sheet"}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
+  toast([type === "sheet" || type === "whiteboard" ? `Imported ${title || `the ${type === "sheet" ? "Sheet" : "whiteboard"}`}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
   heardMade("page", res.data.page);
   location.hash = pageHref({ id: res.data.id });
 }

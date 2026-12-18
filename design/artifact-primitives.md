@@ -55,7 +55,7 @@ The roles are in the one sharing component every type has (web/components/people
 
 | Type | Claude | ChatGPT | What ours could start from |
 |---|---|---|---|
-| **Whiteboard** | Yes | Named in its tools, not offered in this account | The Canvas viewer, which pans and zooms |
+| **Whiteboard** (built) | Yes | Named in its tools, not offered in this account | A type of its own: design/whiteboard.md |
 | **Sheet** | Yes | "Coming soon" | A type of its own: design/sheets.md |
 | **Slides** (built) | Yes | Yes | Canvas screens in order, plus a way to present |
 
@@ -71,7 +71,7 @@ Claude's docs save as Word and PDF, and both products' slides as PowerPoint and 
 2. The live block.
 3. The doc's blocks: formulas, Mermaid, files and media, rich cells, ask button, then instructions with a schedule.
 4. Roles, with the sharing thread.
-5. Slides (built), then whiteboard, then sheets.
+5. Slides, sheets and whiteboards (built).
 6. Ask a model, then connectors, once MCP connectors are built.
 7. Typing together: merging is built (section 4). Who has a doc open, and letters as they're typed, are left.
 8. Word and PDF.

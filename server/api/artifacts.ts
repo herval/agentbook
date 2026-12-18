@@ -18,7 +18,7 @@ import zlib from "node:zlib";
 import { ARTIFACT_URL } from "../../plugin/shared/mentions.ts";
 import { diffTexts } from "../../plugin/shared/diff.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, applyEdits, artifactBytes, artifactPath, fileType, filesFrom, isText, linesChanged, mb } from "../../plugin/shared/artifacts.ts";
-import { typeOfFiles } from "../../plugin/shared/artifact-type.ts";
+import { isItsRows, typeOfFiles } from "../../plugin/shared/artifact-type.ts";
 import type { FilesType } from "../../plugin/shared/artifact-type.ts";
 import { unrooted } from "../../plugin/shared/artifact-roots.ts";
 import { gptLink } from "../../plugin/shared/chatgpt.ts";
@@ -27,6 +27,7 @@ import { DASH_JSON, dashPageProblem } from "../../plugin/shared/dash-page.ts";
 import { canvasViewer, isViewer } from "../../plugin/shared/canvas-viewer.ts";
 import { DECK_JSON, deckProblem, deckSays, deckShell, slideFile, slideWords } from "../../plugin/shared/deck.ts";
 import { APP_JSON, appProblem } from "../../plugin/shared/app-rows.ts";
+import { BOARD_JSON, boardProblem, boardSays, boardShell } from "../../plugin/shared/board.ts";
 import { SHEET_JSON, SHEET_ROWS, shapeSays, sheetProblem, sheetShell } from "../../plugin/shared/sheet.ts";
 import { readSheets } from "../../plugin/shared/sheet-book.ts";
 import { sheetSays } from "../../plugin/shared/sheet-check.ts";
@@ -43,6 +44,7 @@ import { takeInWeb } from "../artifact-web.ts";
 import { withArtifactBridge } from "../page-frame.ts";
 import { dashAsset, dashDocument } from "../dash-frame.ts";
 import { deckAlone, deckAsset, deckDocument } from "../deck-frame.ts";
+import { BOARD_DATA, boardAsset, boardDocument } from "../board-frame.ts";
 import { SHEET_DATA, sheetAsset, sheetDocument } from "../sheet-frame.ts";
 import { theirFiles } from "../their-files.ts";
 import { bring } from "../page-bytes.ts";
@@ -53,6 +55,7 @@ import type { Asker, Reply } from "../core/types.ts";
 import { blobOk } from "./groups.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
 import { xlsxOf } from "../sheet-xlsx.ts";
+import { boardBytes, boardHome, boardRead, boardSaid, boardWrite, isBoard, keptOfTheirs as boardOfTheirs, pictureAt, wordsOnBoard } from "./boards.ts";
 import { bookRead, homeOf, isSheet, keptOfTheirs, sheetAt, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
 import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
 import { notThere, notThereYet } from "../core/may.ts";
@@ -93,14 +96,15 @@ const MADE: Record<FilesType, { emoji: string; said: string; name: string }> = {
   canvas: { emoji: "🎨", said: "Made the canvas", name: "Untitled canvas" },
   slides: { emoji: "📽️", said: "Made the slides", name: "Untitled slides" },
   sheet: { emoji: "📗", said: "Made the sheet", name: "Untitled sheet" },
+  whiteboard: { emoji: "🧭", said: "Made the whiteboard", name: "Untitled whiteboard" },
   dashboard: { emoji: "📊", said: "Made the dashboard", name: "Untitled dashboard" },
   app: { emoji: "🧩", said: "Made the app", name: "Untitled app" },
 };
 const madeOf = (files: ArtifactFiles) => MADE[typeOfFiles(files)];
 // A canvas's files (plugin/shared/canvas.ts) with its viewer as their index.html: put there when a write has a
 // canvas.json and no index.html, and the newest one in place of an older one of ours. One of its own stays. A deck's
-// (plugin/shared/deck.ts) is always ours, and so is a Sheet's (plugin/shared/sheet.ts). `given`: the files as a write names them ({ [path]: { sha } }); `put` keeps
-// the viewer's bytes. Or what's wrong with its canvas.json or its slides, with its agentbook.json (what an app is
+// (plugin/shared/deck.ts) is always ours, and so are a Sheet's (plugin/shared/sheet.ts) and a whiteboard's
+// (plugin/shared/board.ts). `given`: the files as a write names them ({ [path]: { sha } }); `put` keeps the viewer's bytes. Or what's wrong with its canvas.json or its slides, with its agentbook.json (what an app is
 // allowed: plugin/shared/app-rows.ts), or with its dashboard.json (where a dashboard's numbers come from:
 // plugin/shared/dash-page.ts).
 function withViewer(given: unknown, put: (buf: Buffer) => string): { error: string } | null {
@@ -129,6 +133,11 @@ function withViewer(given: unknown, put: (buf: Buffer) => string): { error: stri
     const wrong = sheetProblem(sheet, Object.keys(files!));
     return wrong ? { error: wrong } : view(sheetShell());
   }
+  const board = !at && files && typeof files === "object" && !Array.isArray(files) && files[BOARD_JSON] ? textOf(String(files[BOARD_JSON].sha || "")) : null;
+  if (board != null) {
+    const wrong = boardProblem(board, Object.keys(files!));
+    return wrong ? { error: wrong } : view(boardShell());
+  }
   if (!at) return null;
   const text = textOf(String(at.sha || ""));
   if (text == null) return null; // its bytes aren't here: filesFrom says so
@@ -136,6 +145,9 @@ function withViewer(given: unknown, put: (buf: Buffer) => string): { error: stri
   if (wrong) return { error: wrong };
   return index && !isViewer(index) ? null : view(canvasViewer(canvasTitle(text)));
 }
+// What a write makes of the rows of a Sheet or a whiteboard, which are in its files (./sheets.ts, ./boards.ts); any other
+// app's files come back as they are. `agent`: an agent wrote them.
+const rowsWrite = (files: ArtifactFiles, p: Page | null, owner: string, agent = false): Promise<SheetWrite | { error: string }> => (typeOfFiles(files) === "whiteboard" ? boardWrite(files, p, owner, agent) : sheetWrite(files, p, owner));
 // What a write says of its web pieces: how many it took in, and each it couldn't, with why.
 const webSaid = (w: WebPieces | null) => (w && (w.taken.length || w.missed.length) ? { web: { taken: w.taken.length, missed: w.missed } } : {});
 // A claude.ai artifact's link, as one an artifact was copied from, or null.
@@ -155,7 +167,7 @@ export async function appMade(u: User, named: Record<string, { sha: string }>, {
   if ("error" in r) return r;
   const w = await withWeb(r.files, null, u.id);
   if ("error" in w) return w;
-  const s = await sheetWrite(w.files, null, u.id);
+  const s = await rowsWrite(w.files, null, u.id);
   if ("error" in s) return s;
   for (const f of Object.values(s.files)) blobs.claim(f.sha, u.id);
   const link = cameFrom(from);
@@ -224,9 +236,9 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
     const moved = () => p && (!state.pages[p.id] || filesV(state.pages[p.id]) !== v0 || state.pages[p.id].archived);
     const late = { error: `Nothing was saved: "${p?.title}" changed while its web pieces were fetched. Write it again.`, status: 409 };
     if (moved()) return late;
-    const s = await sheetWrite(files, p, o.id);
+    const s = await rowsWrite(files, p, o.id, true);
     if ("error" in s) return { error: `Nothing was saved: ${s.error}`, status: 400 };
-    if (!isSheet(p) && moved()) return late;
+    if (!isItsRows(p) && moved()) return late;
     sheet = s;
     files = s.files;
   }
@@ -268,8 +280,9 @@ export async function artifactReadForAgent(o: User, me: Asker, id: string, { fil
   const list = Object.entries(files).map(([name, x]) => ({ path: name, size: x.size, type: x.type }));
   const comments = pageCommentsForAgent(p, o, me);
   const sheet = isSheet(p) ? await bookRead(p) : null;
-  const keeps = sheet ? null : rowsSaid(p, o);
-  const base = { ...pageForAgent(p, o), versions, files: list, ...(comments.length ? { comments } : {}), ...(keeps ? { keeps } : {}), ...(sheet && "book" in sheet ? { ...readSheets(sheet.book), cells: "ab_sheet reads and changes them" } : {}) };
+  const board = isBoard(p) ? await boardRead(p) : null;
+  const keeps = sheet || board ? null : rowsSaid(p, o);
+  const base = { ...pageForAgent(p, o), versions, files: list, ...(comments.length ? { comments } : {}), ...(keeps ? { keeps } : {}), ...(sheet && "book" in sheet ? { ...readSheets(sheet.book), cells: "ab_sheet reads and changes them" } : {}), ...(board && !("error" in board) ? { board: boardSaid(board), elements: "ab_artifact_data reads them (path elements) and changes them: ab_artifact_guide, topic whiteboard" } : {}) };
   if (!f) return { ...base, error_file: `It has no file "${file}".` };
   if (!isText(f.type)) return { ...base, file: path, text: null, note: `${path} isn't text (${f.type}, ${mb(f.size)}).` };
   const why = await bring(p, [f]);
@@ -353,7 +366,7 @@ function wrapper(title: string, src: string, base: string, deck = false): { html
 // is one. Whoever may see the page gets one.
 // Written on another page of yours, its files may not have come here yet: what it opens with is waited for, and the
 // rest are on their way as its frame asks for them.
-const OPENS_WITH = [ARTIFACT_INDEX, APP_JSON, DASH_JSON, DECK_JSON, SHEET_JSON, CANVAS_JSON];
+const OPENS_WITH = [ARTIFACT_INDEX, APP_JSON, DASH_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON, CANVAS_JSON];
 route("GET", "/api/pages/:id/artifact", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
@@ -382,7 +395,11 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store", "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin" });
     return res.end(JSON.stringify(await lookCall(p!, l.viewer.user as User, params.token, query.get("q") || "", l.v)));
   }
-  const asset = !l.theirs && String(params.rest).match(/^_blob\/([0-9a-f]{32})$/)?.[1];
+  // A whiteboard's picture is a file of the version's, whatever its extension, or one given since.
+  const type = typeOfFiles(files);
+  const named = String(params.rest).match(/^_blob\/([\w-]{1,64})$/)?.[1];
+  const picture = named && type === "whiteboard" ? pictureAt(files, named) : null;
+  const asset = !l.theirs && !picture && named && (type === "whiteboard" || /^[0-9a-f]{32}$/.test(named)) ? named : null;
   if (asset) {
     const a = assetOf(p!.id, asset);
     if (!a) return fail(res, 404, "No such file.");
@@ -390,21 +407,21 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     return res.end(a.bytes);
   }
   // What a dashboard draws with, beside its files (../dash-frame.ts), a deck's viewer (../deck-frame.ts), and a Sheet's
-  // grid (../sheet-frame.ts) and rows.
-  const type = typeOfFiles(files);
-  if (type === "sheet" && params.rest === SHEET_DATA) {
-    const theirs = keptOfTheirs(files);
-    const rows = l.theirs ? theirs && theirFiles.read(theirs) : await sheetRows(p!, l.v, l.live);
+  // grid (../sheet-frame.ts) and rows, or a whiteboard's (../board-frame.ts).
+  const board = type === "whiteboard";
+  if ((type === "sheet" && params.rest === SHEET_DATA) || (board && params.rest === BOARD_DATA)) {
+    const theirs = (board ? boardOfTheirs : keptOfTheirs)(files);
+    const rows = l.theirs ? theirs && theirFiles.read(theirs) : await (board ? boardBytes : sheetRows)(p!, l.v, l.live);
     if (!rows) return fail(res, 404, "The rows aren't here.");
     res.writeHead(200, { "content-type": "application/json", "content-encoding": "gzip", "content-length": rows.length, "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" });
     return res.end(rows);
   }
-  const runs = type === "slides" ? await deckAsset(String(params.rest)) : type === "sheet" ? await sheetAsset(String(params.rest)) : type === "dashboard" ? await dashAsset(String(params.rest)) : null;
+  const runs = type === "slides" ? await deckAsset(String(params.rest)) : type === "sheet" ? await sheetAsset(String(params.rest)) : board ? await boardAsset(String(params.rest)) : type === "dashboard" ? await dashAsset(String(params.rest)) : null;
   if (runs) {
     res.writeHead(200, { "content-type": runs.type, "content-length": runs.body.length, "cache-control": "private, max-age=600", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" });
     return res.end(runs.body);
   }
-  const path = artifactPath(params.rest || ARTIFACT_INDEX);
+  const path = picture || artifactPath(params.rest || ARTIFACT_INDEX);
   const f = path ? files[path] : null;
   if (!f) return fail(res, 404, `It has no file "${String(params.rest).slice(0, 200)}".`);
   // Named with their scheme: a sandboxed document has no origin, so a source without one matches nothing there. Both,
@@ -434,6 +451,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     if (path === ARTIFACT_INDEX && type === "canvas" && isViewer(html)) return canvasViewer(title);
     if (deck) return deckDocument(html, files, (x) => read(files[x].sha));
     if (path === ARTIFACT_INDEX && type === "sheet") return sheetDocument(title);
+    if (path === ARTIFACT_INDEX && board) return boardDocument(title);
     const json = dash ? read(dash.sha) : null;
     return json ? dashDocument(html, json.toString("utf8"), title) : html;
   };
@@ -457,7 +475,7 @@ export async function artifactCheckForAgent(o: User, b: { page?: unknown; versio
   const at = `${artifactBase(linkFor(p.id, v, { user: o }, true))}${ARTIFACT_INDEX}`;
   const files = filesAt(p, v)!;
   const book = typeOfFiles(files) === "sheet" && v === p.version ? await bookRead(p) : null;
-  return { title: p.title, version: v, deck: typeOfFiles(files) === "slides", ...(book ? { sheet: "error" in book ? [book.error] : sheetSays(book.book) } : {}), path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
+  return { title: p.title, version: v, deck: typeOfFiles(files) === "slides", board: typeOfFiles(files) === "whiteboard", ...(book ? { sheet: "error" in book ? [book.error] : sheetSays(book.book) } : {}), path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
 }
 
 // What search finds an artifact by, besides its title and about: its <title>, and the words its index.html gives
@@ -487,6 +505,7 @@ searchArtifactsBy((p) => {
   if (!f) return "";
   if (typeOfFiles(p.files) === "slides") return deckSearchText(p.files!);
   if (isSheet(p)) return sheetWords(p);
+  if (isBoard(p)) return wordsOnBoard(p);
   let w = searchWords.get(f.sha);
   if (w == null) {
     const html = textOf(f.sha);
@@ -556,8 +575,8 @@ route("GET", "/api/pages/:id/diff", async (req, res, { params, query }) => {
 
 // Its files to keep: one .html when it's only that, else a .zip of them all (stored, not compressed: most of what's
 // in one is small, and pictures are compressed already). A deck is one .html too, which presents from a disk
-// (../deck-frame.ts), and a Sheet an Excel file (../sheet-xlsx.ts), or their files with ?files=1: a Sheet's have its rows,
-// so it can be brought back whole. As an attachment, never shown here.
+// (../deck-frame.ts), and a Sheet an Excel file (../sheet-xlsx.ts), or their files with ?files=1. A Sheet's files and a
+// whiteboard's have its rows, so it can be brought back whole. As an attachment, never shown here.
 route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
@@ -580,10 +599,16 @@ route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
     if (!book) return fail(res, 503, `Couldn't download ${p.title}: ${machineName(recordMachine(p)) || "the machine"} has the rows.`);
     entries.splice(0, entries.length, ...(query.get("files") ? homeOf(book) : xlsxOf(book)));
   }
+  const board = typeOfFiles(files) === "whiteboard";
+  if (board) {
+    const rows = await boardBytes(p, v, v === p.version);
+    if (!rows) return fail(res, 503, `Couldn't download ${p.title}: ${machineName(recordMachine(p)) || "the machine"} has the elements.`);
+    entries.splice(0, entries.length, ...(await boardHome(p, (JSON.parse(zlib.gunzipSync(rows).toString("utf8")) as { rows: [string, Record<string, unknown>][] }).rows, files)));
+  }
   const deck = typeOfFiles(files) === "slides" && !query.get("files");
-  const one = deck || (!sheet && entries.length === 1);
+  const one = deck || (!sheet && !board && entries.length === 1);
   const has = new Map(entries);
-  const body = deck ? Buffer.from(await deckAlone(has.get(ARTIFACT_INDEX)!.toString("utf8"), files, (x) => has.get(x) || null), "utf8") : one ? entries[0][1] : zipOf(entries, sheet);
+  const body = deck ? Buffer.from(await deckAlone(has.get(ARTIFACT_INDEX)!.toString("utf8"), files, (x) => has.get(x) || null), "utf8") : one ? entries[0][1] : zipOf(entries, sheet || board);
   res.writeHead(200, {
     "content-type": "application/octet-stream",
     "content-disposition": `attachment; filename="${name}.${one ? "html" : sheet && !query.get("files") ? "xlsx" : "zip"}"`,
@@ -671,16 +696,21 @@ const sheetName = (files: ArtifactFiles): string => {
   const s = shapeSays(textOf(files[SHEET_JSON]?.sha) || "");
   return "error" in s || /^sheet ?\d*$/i.test(s.tabs[0].name) ? "" : s.tabs[0].name;
 };
+// A whiteboard's, as it was called where it's from.
+const boardName = (files: ArtifactFiles): string => {
+  const s = files[BOARD_JSON] ? boardSays(textOf(files[BOARD_JSON].sha) || "") : null;
+  return s && !("error" in s) ? str(s.meta.title, 120).trim() : "";
+};
 route("POST", "/api/pages/artifact", async (req, res) => {
   const w = await filesUploaded(req, res);
   if (!w) return;
-  const s = await sheetWrite(w.files, null, req.user.id);
+  const s = await rowsWrite(w.files, null, req.user.id);
   if ("error" in s) return fail(res, 400, s.error);
   const files = s.files;
   const b = (req as { body?: { title?: unknown; emoji?: unknown; about?: unknown; from?: unknown } }).body || {};
   const index = textOf(files[ARTIFACT_INDEX].sha) || "";
   const from = cameFrom(b.from);
-  const title = str(b.title, 120).trim() || canvasTitle(textOf((files[CANVAS_JSON] || files[DECK_JSON])?.sha) || "") || sheetName(files) || (files[DECK_JSON] || files[SHEET_JSON] ? "" : (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim()) || madeOf(files).name;
+  const title = str(b.title, 120).trim() || canvasTitle(textOf((files[CANVAS_JSON] || files[DECK_JSON])?.sha) || "") || sheetName(files) || boardName(files) || (files[DECK_JSON] || files[SHEET_JSON] || files[BOARD_JSON] ? "" : (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim()) || madeOf(files).name;
   const pid = pageId(title, (x) => !!state.pages[x]);
   commit({ t: "page.create", pid, kind: "artifact", files, ...(s.rows ? { rows: s.rows } : {}), title, emoji: b.emoji ? str(b.emoji, 16).trim() : madeOf(files).emoji, about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded", hand: true, ...(from ? { from } : {}) });
   s.put(pid, { user: viewerName(req) });
@@ -694,7 +724,7 @@ route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
   if (p.archived) return fail(res, 400, "It's archived.");
   const w = await filesUploaded(req, res, p.files || null);
   if (!w) return;
-  const s = await sheetWrite(w.files, p, req.user.id);
+  const s = await rowsWrite(w.files, p, req.user.id);
   if ("error" in s) return fail(res, 400, s.error);
   const files = s.files;
   for (const f of Object.values(files)) blobs.claim(f.sha, pageOwner(p));
@@ -749,7 +779,7 @@ export async function saveFiles(p: Page, files: ArtifactFiles, u: User, { summar
   if ("error" in w) return { error: w.error, status: 400 };
   const now = state.pages[p.id];
   if (!now || filesV(now) !== v0 || now.archived) return { error: !now || now.archived ? `Couldn't save: ${now ? "archived" : "deleted"} meanwhile.` : `Couldn't save: someone else saved v${now.version} at the same moment. Reload to see v${now.version}.`, status: 409 };
-  const s = await sheetWrite(w.files, p, u.id);
+  const s = await rowsWrite(w.files, p, u.id);
   if ("error" in s) return { error: s.error, status: 400 };
   for (const f of Object.values(s.files)) blobs.claim(f.sha, pageOwner(p)!);
   const was = now.version;

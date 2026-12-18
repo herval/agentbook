@@ -14,7 +14,7 @@
 // (./app-history.ts). They're kept on one agentbook, its machine's (here): another of yours shows the app without them.
 
 import crypto from "node:crypto";
-import { typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
+import { isItsRows, typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactBytes, artifactPath, fileType, mb } from "../../plugin/shared/artifacts.ts";
 import { APP_JSON, ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, levelsAt, mayRead, mayWrite, merged, parentOf, pathProblem, queryFrom, rowText, rowsMark, runQuery } from "../../plugin/shared/app-rows.ts";
 import type { AppSays, RowsWho } from "../../plugin/shared/app-rows.ts";
@@ -37,6 +37,8 @@ import { bring } from "../page-bytes.ts";
 import { AppTables } from "../storage/app-rows.ts";
 import { keepRows, putBack, rowsIn, rowsNow, rowsTouched, rulesBy } from "./app-history.ts";
 import { filesAt, filesV, isArtifact, saveFiles } from "./artifacts.ts";
+import { boardCall, boardFull, boardOf, boardReady, boardRow, boardSaid, boardTells, isBoard, pictureGiven, picturesNamed } from "./boards.ts";
+import { blobOk } from "./groups.ts";
 import { isSheet, openBy, rowsReady, sheetCall, tellBy } from "./sheets.ts";
 import { pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees } from "./pages.ts";
 import { notThere } from "../core/may.ts";
@@ -107,6 +109,9 @@ rulesBy((p) => saysOf(p).rules);
 // take its own.
 const here = (p: Page) => !!p.files?.[ARTIFACT_INDEX] && blobs.has(p.files[ARTIFACT_INDEX].sha) && (firesHere(p) || tables.rev(p.id).rev > 0);
 
+// A Sheet's rows and a whiteboard's are put here when this is where they go and it has none yet.
+const readied = async (p: Page): Promise<unknown> => (isSheet(p) ? rowsReady(p) : isBoard(p) ? boardReady(p) : null);
+
 /* ---------- its rows ---------- */
 
 // An app's rows, by the rules, for one person. `key` is whose rows: the app's, or a look's own copy of them.
@@ -154,16 +159,19 @@ type Write = { path: string; data?: unknown; how: "set" | "update" | "delete" };
 // Its writes, all of them or none. A row someone may not write is refused as claude.ai refuses it.
 function writeRows(R: Rows, writes: Write[]): void {
   if (isSheet(R.page)) throw bad(`"${R.page.title}" is a Sheet: ab_sheet changes its cells.`);
+  const board = isBoard(R.page);
   const { rules } = saysOf(R.page);
   const now = new Date().toISOString();
   const touched = tables.together(() => {
     const paths: string[] = [];
-    let { rows, bytes } = tables.size(R.key);
+    const before = tables.size(R.key);
+    let { rows, bytes } = before;
     for (const w of writes) {
       const path = need(w.path, true);
       if (!mayWrite(rules, path, R.who)) throw bad(`You can't write "${path}" in this app.`);
       const was = tables.row(R.key, path);
       if (w.how === "delete") {
+        if (board && was) boardRow(R.page, path, null, JSON.parse(was.body) as Data);
         if (was && tables.remove(R.key, path)) {
           rows--;
           bytes -= Buffer.byteLength(was.body);
@@ -173,7 +181,8 @@ function writeRows(R: Rows, writes: Write[]): void {
       }
       if (w.how === "update" && !was) throw bad(`There's no "${path}" to update.`);
       // Merged before it's checked, so what comes out fits too.
-      const body = rowText(w.how === "update" ? merged(JSON.parse(was!.body) as Data, JSON.parse(rowText(w.data)) as Data) : w.data);
+      const next = w.how === "update" ? merged(JSON.parse(was!.body) as Data, JSON.parse(rowText(w.data)) as Data) : w.data;
+      const body = rowText(board ? boardRow(R.page, path, JSON.parse(rowText(next)) as Data, was && (JSON.parse(was.body) as Data)) : next);
       if (was?.body === body) continue;
       if (!was && ++rows > ROWS_MAX) throw new RowsError("quota_exceeded", `This app has its ${ROWS_MAX} rows: delete some, or keep several things in one.`);
       bytes += Buffer.byteLength(body) - (was ? Buffer.byteLength(was.body) : 0);
@@ -181,6 +190,8 @@ function writeRows(R: Rows, writes: Write[]): void {
       tables.put(R.key, path, body, now, R.by);
       paths.push(path);
     }
+    const full = board && paths.length && boardFull(rows, bytes);
+    if (full && bytes > before.bytes) throw new RowsError("quota_exceeded", full);
     return paths;
   });
   if (!touched.length) return;
@@ -192,10 +203,10 @@ function writeRows(R: Rows, writes: Write[]): void {
 export async function rowsBack(p: Page, v: number, u: User): Promise<{ rows: PageRows } | { error: string } | null> {
   const then = state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot;
   if (!then?.rows) return null;
-  // A Sheet is its rows: they come back with any version of it.
+  // A Sheet and a whiteboard are their rows: they come back with any version of it.
   const same = (a: ArtifactFiles = {}, b: ArtifactFiles = {}) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every((f) => a[f]?.sha === b[f]?.sha);
-  if (!isSheet(p) && !same(then.files, p.files)) return null;
-  if (isSheet(p)) await rowsReady(p);
+  if (!isItsRows(p) && !same(then.files, p.files)) return null;
+  await readied(p);
   if (!here(p)) return { error: `Couldn't restore v${v}: the rows are on ${machineName(recordMachine(p)) || "another machine"}.` };
   const why = await bring(p, [then.rows]);
   const rows = why ? null : rowsIn(then.rows);
@@ -235,6 +246,7 @@ function acquire(R: Rows, b: Data): unknown {
 const watching = new Map<string, Map<string, Viewer>>();
 export const rowsChanged = (page: string, paths: string[]): void => changed(page, paths);
 tellBy(changed);
+boardTells(changed);
 openBy((page) => !!watching.get(page)?.size);
 function changed(key: string, paths: string[]): void {
   const on = watching.get(key);
@@ -434,7 +446,7 @@ route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   if (!isArtifact(p)) return fail(res, 404, "It isn't an app.");
-  if (isSheet(p)) await rowsReady(p);
+  await readied(p);
   if (!here(p)) return ok(res, { value: null });
   const b = await readBody<{ op?: unknown; args?: unknown; live?: unknown; v?: unknown }>(req);
   const op = str(b.op, 40);
@@ -452,6 +464,10 @@ route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
     }
     if (op === "dash.query") return ok(res, { value: await datasetCall(p, a, Number(b.v) || null) });
     if (isSheet(p) && op.startsWith("sheet.")) return ok(res, { value: (await sheetCall(p, op, a, mayWrite(saysOf(p).rules, "t/r", whoOf(p, u)), { user: viewerName(req) })) ?? null });
+    if (isBoard(p) && (op.startsWith("board.") || op === "assets.upload")) {
+      const [edits, by] = [mayWrite(saysOf(p).rules, "elements/e1", whoOf(p, u)), { user: viewerName(req) }];
+      return ok(res, { value: (op === "assets.upload" ? await pictureGiven(p, a, edits, by, u.id) : await boardCall(p, op, a, edits, by)) ?? null });
+    }
     const value = op.startsWith("db.") ? rowsCall(rowsOf(p, u, { user: viewerName(req) }), op, a) : op === "user.profiles" || op === "user.search" ? peopleCall(p, u, op, a) : op === "artifact.metadata" ? titlesCall(req, a) : op === "artifact.publish" ? await publish(p, u, a) : op === "assets.upload" || op === "assets.list" || op === "assets.delete" ? await assetsCall(p, u, op, a) : rowsCall(rowsOf(p, u, {}), op, a);
     ok(res, { value: value ?? null });
   } catch (e) {
@@ -504,13 +520,15 @@ export function rowsSaid(p: Page, o: User): { rows: number; collections: string[
 }
 const WRITES_MAX = 2000;
 const READ_CHARS = 60_000;
-// `b`: { page, path?, where?, order?, limit?, writes? }. Nothing but the app: what it keeps and by which rules. A
-// row's path: that row. A collection's: its rows. `writes`: [{ path, data, merge? } | { path, delete: true }].
-export function artifactDataForAgent(_D: Device, o: User, me: Asker, b: Data): Reply {
+// `b`: { page, path?, where?, order?, limit?, offset?, writes?, pictures? }. Nothing but the app: what it keeps and by which rules. A
+// row's path: that row. A collection's: its rows. `writes`: [{ path, data, merge? } | { path, delete: true }]. `pictures`:
+// { "<path where it works>": { sha } }, those a whiteboard's elements name.
+export async function artifactDataForAgent(D: Device, o: User, me: Asker, b: Data): Promise<Reply> {
   const id = str(b.page, 60).trim();
   const p = id ? state.pages[id] : null;
   if (!p || !pageReachable(p, o)) return notThere(o, "artifact", id, "ab_page_list");
   if (!isArtifact(p)) return { error: `"${p.title}" isn't an app: only an app keeps rows.`, status: 400 };
+  await readied(p);
   if (!here(p)) return { error: `"${p.title}" is kept on another of your person's agentbooks: its rows are there.`, status: 409 };
   const R = rowsOf(p, o, { agent: me.agent, post: me.post });
   const says = saysOf(p);
@@ -524,7 +542,9 @@ export function artifactDataForAgent(_D: Device, o: User, me: Asker, b: Data): R
         const w = obj(x);
         return { path: String(w.path ?? ""), data: w.data, how: w.delete === true ? "delete" : w.merge === true ? "update" : "set" };
       });
-      writeRows(R, writes);
+      const pictures = new Map(Object.entries(obj(b.pictures)).map(([path, x]): [string, string] => [path, str(obj(x).sha, 64)]));
+      if ([...pictures.values()].some((sha) => !blobOk(D, sha))) return { error: `agentbook doesn't have a picture's bytes from ${D.name}: send them again.`, status: 400 };
+      writeRows(R, isBoard(p) ? picturesNamed(p, writes, pictures, { agent: me.agent, post: me.post }) : writes);
       return { ...base, wrote: writes.filter((w) => w.how !== "delete").length, deleted: writes.filter((w) => w.how === "delete").length, rows: tables.size(p.id).rows };
     }
     const path = b.path ? str(b.path, 1000).trim().replace(/^\/|\/$/g, "") : "";
@@ -532,21 +552,25 @@ export function artifactDataForAgent(_D: Device, o: User, me: Asker, b: Data): R
       const readable = tables.paths(p.id).filter((r) => mayRead(says.rules, r.path, R.who));
       const by = new Map<string, number>();
       for (const r of readable) by.set(parentOf(r.path), (by.get(parentOf(r.path)) || 0) + 1);
-      return { ...base, rules: says.rules, publish: says.publish, rows: readable.length, collections: [...by].slice(0, 200).map(([path, rows]) => ({ path, rows })) };
+      return { ...base, rules: says.rules, publish: says.publish, rows: readable.length, collections: [...by].slice(0, 200).map(([path, rows]) => ({ path, rows })), ...(isBoard(p) ? { board: boardSaid(boardOf(p)) } : {}) };
     }
     const wrong = pathProblem(path);
     if (wrong) return { error: wrong, status: 400 };
     if (isRowPath(path)) return { ...base, path, row: getRow(R, path)?.data ?? null };
-    const rows = getRows(R, path, { where: b.where, order: b.order, limit: b.limit ?? undefined });
-    // As many as fit in an answer, and how many there are.
+    const rows = getRows(R, path, { where: b.where, order: b.order });
+    const { limit } = queryFrom({ limit: b.limit });
+    const from = Math.max(0, Math.floor(Number(b.offset) || 0));
+    const most = limit ? rows.slice(from, from + limit) : rows.slice(from);
+    // As many as fit in an answer, how many there are, and where the ones after them start.
     const out: { path: string; data: Data }[] = [];
     let n = 0;
-    for (const r of rows) {
+    for (const r of most) {
       n += JSON.stringify(r.data).length + path.length + r.id.length;
       if (out.length && n > READ_CHARS) break;
       out.push({ path: `${path}/${r.id}`, data: r.data });
     }
-    return { ...base, path, total: rows.length, rows: out };
+    const next = from + out.length;
+    return { ...base, path, total: rows.length, offset: from, ...(next < rows.length ? { next_offset: next } : {}), rows: out };
   } catch (e) {
     if (!(e instanceof RowsError)) throw e;
     return { error: e.message, status: 400 };

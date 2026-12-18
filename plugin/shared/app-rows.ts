@@ -163,10 +163,17 @@ export function rowText(data: unknown): string {
   if (new TextEncoder().encode(text).length > ROW_BYTES) throw bad(`A row is ${ROW_BYTES / 1024} KB at most.`);
   return text;
 }
-// `data` merged into a row's body: objects into objects, anything else (a list too) in place of what was there.
+// What takes a field out of a row it's merged into, at any depth, as claude.ai and Open Artifacts have it.
+export const GONE = { __delete__: true } as const;
+const isGone = (v: unknown): boolean => isObj(v) && v.__delete__ === true && Object.keys(v).length === 1;
+// `data` merged into a row's body: objects into objects, GONE takes a field out, and anything else (a list too) goes in
+// place of what was there.
 export function merged(was: Record<string, unknown>, data: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = { ...was };
-  for (const [k, v] of Object.entries(data)) Object.defineProperty(out, k, { value: isObj(v) && isObj(out[k]) ? merged(out[k], v) : v, enumerable: true, configurable: true, writable: true });
+  for (const [k, v] of Object.entries(data)) {
+    if (isGone(v)) delete out[k];
+    else Object.defineProperty(out, k, { value: isObj(v) ? merged(isObj(out[k]) ? out[k] : {}, v) : v, enumerable: true, configurable: true, writable: true });
+  }
   return out;
 }
 

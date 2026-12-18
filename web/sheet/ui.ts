@@ -1,4 +1,4 @@
-// What's put over a Sheet: menus, a panel beside what it's about, and a word when something couldn't be done. One at a
+// What's put over a Sheet, or a whiteboard (web/board/): menus, a panel beside what it's about, and a word when something couldn't be done. One at a
 // time is open, and it goes with Escape, a press anywhere else, or the window losing the keyboard.
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => {
@@ -18,6 +18,8 @@ const DRAWN: Record<string, string> = {
   x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
 };
+// More of them, a frame's own.
+export const draws = (more: Record<string, string>): void => void Object.assign(DRAWN, more);
 export const icon = (name: string, size = 18): string => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${DRAWN[name]}</svg>`;
 export function iconButton(name: string, label: string, run: () => void): HTMLButtonElement {
   const b = el("button", "ib");
@@ -151,6 +153,7 @@ export function menu(at: At, items: (Item | null)[]): void {
 /* ---------- a word ---------- */
 
 let gone = 0;
+export const unsaid = (): void => void document.getElementById("say")?.setAttribute("hidden", "");
 export function say(text: string, does?: { label: string; run: () => void }): void {
   let t = document.getElementById("say");
   if (!t) {
