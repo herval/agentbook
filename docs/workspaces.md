@@ -14,7 +14,7 @@ It only moves forward (`git merge --ff-only`), and never over your work:
 
 - A main with commits the remote doesn't have stays where it is. If the remote has new ones too, Settings says so.
 - Where main is checked out, its files move with it, uncommitted changes to other files kept. When a changed file, or one git doesn't track, is in the way, nothing moves, and Settings names the file.
-- While an agent is working in that checkout, it waits. One in a worktree doesn't hold it up.
+- While an agent is working in that checkout, it waits, and the machine's log (`~/.agentbook/cli/cli.log`) names the thread. One in a worktree doesn't hold it up.
 - It uses the machine's own git sign-in and never asks for one. A fetch that fails is tried again after 15 minutes, then 30, then every hour, and Settings says why it failed.
 - The repo's hooks don't run (a `post-merge` that installs packages, say).
 

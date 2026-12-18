@@ -50,7 +50,7 @@ import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
-import { PrLines, prsOf, subPrsOf } from "../../components/thread/Results.tsx";
+import { prsOf, useThreadPrs } from "../../components/thread/Results.tsx";
 import { ThreadSide, WhereRows } from "../../components/thread/Side.tsx";
 import { BgTasks } from "../../components/thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
@@ -833,23 +833,15 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
   const [kept, setTab] = usePref<string>("wbTab", "");
   const [, setSide] = useWbSide();
   const t = { ...detail, files: detail.files || [] } as unknown as ThreadX;
-  const prs = prsOf(t);
-  // Its subthreads' (a side thread, one it started, a guest) under its own, each once.
-  const subPrs = subPrsOf(t, useSubs(t));
-  const nPrs = new Set([...prs, ...subPrs.flatMap((o) => prsOf(o.thread))].map((p) => p.url.toLowerCase())).size;
   // Its own and its subthreads', under its subthreads, a row each as they have.
+  const prs = useThreadPrs(t);
   const prCard =
-    nPrs > 0 ? (
+    prs.n > 0 ? (
       <section className="card rail-card" data-prs-card>
         <h3 className="rail-h">
-          Pull requests <span className="n">{nPrs}</span>
+          Pull requests <span className="n">{prs.n}</span>
         </h3>
-        <ul className="subs-rail">
-          <PrLines thread={t} />
-          {subPrs.map(({ x, thread, skip }) => (
-            <PrLines key={x.id} thread={thread} skip={skip} via={x.name} />
-          ))}
-        </ul>
+        {prs.rows}
       </section>
     ) : null;
   const changed = !!chg && (chg.files.length > 0 || chg.commits.length > 0 || chg.totals.files > 0);
@@ -866,7 +858,7 @@ function WbSide({ detail, grip }: { detail: ThreadDetail; grip: ReactNode }) {
       : []),
   ];
   // The tab you were on, when this thread has it; else About when it has a pull request, what it changed, or About.
-  const first: Tab = prs.length || subPrs.length ? "about" : changed || !local ? "changes" : "about";
+  const first: Tab = prs.n ? "about" : changed || !local ? "changes" : "about";
   const want = MOVED[kept] || kept;
   const tab = (tabs.some(([k]) => k === want) ? want : first) as Tab;
   // A terminal opened from another tab (About's Open terminal, a block run with ▶) shows in its own.

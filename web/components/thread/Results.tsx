@@ -34,6 +34,7 @@ import { prWhy, usePrWip, wipHref } from "../worktrees/wips.ts";
 import { LinkCards, peekOf } from "./Bubble.tsx";
 import { ChangeLine } from "./Changes.tsx";
 import { SubFrom } from "./SubFrom.tsx";
+import { useSubs } from "./Subs.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
 import { PR_ASK } from "../worktrees/wips.ts";
@@ -352,10 +353,25 @@ export function PrCards({ thread: s, feed = false, except = "" }: { thread: Thre
   );
 }
 
-// Its pull requests as rows, the way a side column lists its subthreads (the Workbench's About): where it stands a
-// dot, its title, its repo and number and where it stands on one line under it, and the one thing it needs of its
-// agent a small button. Those in `skip` (lowercased) are listed already. `via`: a subthread's, saying which.
-export function PrLines({ thread: s, skip, via }: { thread: Thread; skip?: Set<string>; via?: string }) {
+// A thread's pull requests and its subthreads' (a side thread, one it started, a guest), each once, as rows under its
+// own (the Workbench's About, the thread a board's card opens), and how many there are.
+export function useThreadPrs(s: Thread): { n: number; rows: ReactNode } {
+  const subs = subPrsOf(s, useSubs(s));
+  const n = new Set([s, ...subs.map((o) => o.thread)].flatMap((t) => prsOf(t).map((p) => p.url.toLowerCase()))).size;
+  const rows = n ? (
+    <ul className="subs-rail">
+      <PrLines thread={s} />
+      {subs.map(({ x, thread, skip }) => (
+        <PrLines key={x.id} thread={thread} skip={skip} via={x.name} />
+      ))}
+    </ul>
+  ) : null;
+  return { n, rows };
+}
+// Its pull requests as rows, the way a side column lists its subthreads: where it stands a dot, its title, its repo and
+// number and where it stands on one line under it, and the one thing it needs of its agent a small button. Those in
+// `skip` (lowercased) are listed already. `via`: a subthread's, saying which.
+function PrLines({ thread: s, skip, via }: { thread: Thread; skip?: Set<string>; via?: string }) {
   return (
     <>
       {prsOf(s)

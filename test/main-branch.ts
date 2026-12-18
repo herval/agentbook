@@ -102,8 +102,8 @@ try {
     const was = at(here);
     const sha = push("a.txt", "two\n");
     const asked: string[] = [];
-    const r = await syncMain(here, (dir) => (asked.push(dir), true));
-    check(r.state === "busy" && at(here) === was && asked[0] === here && at(here, "origin/main") === sha, "with an agent working there, it's fetched and waits");
+    const r = await syncMain(here, (dir) => (asked.push(dir), "Claude wren"));
+    check(r.state === "busy" && r.who === "Claude wren" && at(here) === was && asked[0] === here && at(here, "origin/main") === sha, "with an agent working there, it's fetched and waits");
     check((await syncMain(here)).state === "moved", "and moves once the agent is done");
   }
 
@@ -124,7 +124,7 @@ try {
     git(here, "switch", "-qc", "feature");
     write(here, "a.txt", "mine\n");
     const sha = push("a.txt", "two\n");
-    const r = await syncMain(here, () => true);
+    const r = await syncMain(here, () => "Claude wren");
     check(r.state === "moved" && at(here) === sha && git(here, "branch", "--show-current") === "feature" && read(here, "a.txt") === "mine\n", "checked out nowhere, only the branch moves, whoever works in the folder");
     const wt = path.join(here, ".claude", "worktrees", "on-main");
     git(here, "worktree", "add", "-q", wt, "main");
@@ -204,7 +204,10 @@ try {
     git(r.here, "remote", "set-url", "origin", `https://github.com/acme/${name}.git`);
     git(r.here, "config", `url.${r.remote}.insteadOf`, `https://github.com/acme/${name}.git`);
   }
-  const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
+  const LOG = path.join(HOME, "server.log");
+  const out = fs.openSync(LOG, "a");
+  const logged = (re: RegExp) => fs.readFileSync(LOG, "utf8").split("\n").filter((l) => re.test(l));
+  const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : ["ignore", out, out] });
   try {
     await until(async () => (await fetch(`${URL}/api/health`).catch(() => null))?.ok);
     const setup = await fetch(`${URL}/api/auth/test-person`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
@@ -233,6 +236,31 @@ try {
     check((await until(() => at(kept.here, "origin/main") === second)) && at(kept.here) === first, "while an agent works there, main waits");
     hook("SessionEnd", "t-busy", kept.here, { reason: "other" });
     check(await until(() => at(kept.here) === second), "and moves once the turn is over");
+    const waits = () => logged(/main waits to move/);
+    if (!process.env.DEBUG) check(waits().length === 1 && waits()[0].includes(`main waits to move to ${second.slice(0, 7)} for `) && waits()[0].includes("(t-busy)"), `the log says once that it waited, and for which thread (${waits().join(" / ") || "nothing"})`);
+
+    // A background session between turns with a shell still going works there too. Stopped, it doesn't, though Claude
+    // Code's saved state still counts the shell.
+    const bg = { id: "t-shell", sessionId: "t-shell", kind: "background", state: "working", status: "idle", cwd: kept.here, pid: 5300, name: "t-shell" };
+    const agents = (a: Json) => {
+      fs.writeFileSync(path.join(FAKE, "agents.json.new"), JSON.stringify([a]));
+      fs.renameSync(path.join(FAKE, "agents.json.new"), path.join(FAKE, "agents.json"));
+    };
+    const job = path.join(HOME, "claude", "jobs", bg.id);
+    fs.mkdirSync(job, { recursive: true });
+    write(job, "state.json", JSON.stringify({ state: "working", tempo: "idle", respawnFlags: [], sessionId: bg.id, inFlight: { tasks: 1, queued: 0, kinds: ["local_bash"] }, fan: [{ id: "bwatch", kind: "shell", label: "gh run watch", startedAt: Date.now() }] }));
+    agents(bg);
+    hook("SessionStart", bg.id, kept.here, { source: "startup" });
+    hook("UserPromptSubmit", bg.id, kept.here, { prompt: "Watch CI" });
+    hook("Stop", bg.id, kept.here, { stop_hook_active: false, last_assistant_message: "Watching CI." });
+    const shell = async () => (await stateOf(get)).sessions.find((s) => s.id === bg.id);
+    check(await until(async () => (await shell())?.going?.length && !(await shell()).busy), "a thread between turns, with a shell still going");
+    const afterShell = kept.push("a.txt", "three and a half\n");
+    check((await until(() => at(kept.here, "origin/main") === afterShell)) && at(kept.here) === second, "main waits for that shell");
+    if (!process.env.DEBUG) check(await until(() => waits().some((l) => l.includes("(t-shell)"))), "and the log names the thread");
+    const { pid: _pid, status: _status, ...stopped } = bg;
+    agents({ ...stopped, state: "done" });
+    check(await until(() => at(kept.here) === afterShell), "once the session is stopped, the shell still on its record doesn't hold main back");
 
     // A change in the way is on its folder's row, for Settings, and goes once the way is clear.
     write(kept.here, "a.txt", "mine\n");
