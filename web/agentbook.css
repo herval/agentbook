@@ -1349,7 +1349,7 @@ body.compose-sheet-open { overflow: hidden; }
 .stab-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .stab-dot.is-needs { background: var(--sun); box-shadow: 0 0 0 1.5px var(--sun-edge); }
 .stab-dot.is-new { background: var(--unread); }
-/* An archived one's, which is there while it's open: greyed, with the archive icon where the others have their dot. */
+/* An archived one's: greyed, after the others, with the archive icon where they have their dot. */
 .stab.is-archived:not(:hover) { color: var(--ink-3); }
 .stab.is-archived .av { filter: grayscale(1); opacity: 0.6; }
 .stab-off { flex: none; display: inline-flex; color: var(--ink-3); }
@@ -2215,6 +2215,8 @@ svg.rs-price .low { fill: var(--green); }
 .side-sec .steps li:not(.has-thumb)::before { top: 9px; }
 .side-sec .sp-dir, .side-sec .chg-n { display: none; }
 .side-sec .files-row { margin-top: 0; }
+.side-sec > .updates, .side-sec > .att { margin-top: 10px; }
+.side-sec > .sec-h + :is(.updates, .att) { margin-top: 0; }
 .steps .more button { padding: 0; border: 0; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; }
 .steps .more button:hover { color: var(--ink); }
 .steps li > span { min-width: 0; overflow-wrap: anywhere; }
@@ -5002,6 +5004,11 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .prl-top { display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 0.75rem; }
 .prl-top .how { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prl-top .chip { flex: none; margin-left: auto; }
+/* On a phone a whole card's repo and number wrap rather than end in …: the number is the link to GitHub. */
+@media (max-width: 860px) {
+  .prl:not(.prl--sm) .prl-top { align-items: flex-start; }
+  .prl:not(.prl--sm) .prl-top .how { white-space: normal; overflow-wrap: anywhere; }
+}
 .pr-gh { position: relative; z-index: 1; color: var(--ink-2); white-space: nowrap; }
 .pr-gh:hover { color: var(--ink); }
 .pr-gh svg.i { width: 12px; height: 12px; margin-left: 3px; transform: translateY(1.5px); }

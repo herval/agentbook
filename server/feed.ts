@@ -54,7 +54,7 @@ export interface FeedThread {
   text?: string | null;
   prompt?: string | null;
   updates?: { text?: string | null }[];
-  last_messages?: { text?: string | null }[];
+  last_messages?: { text?: string | null; at?: Iso }[];
   effective?: string;
   finished?: boolean;
   archived?: boolean;

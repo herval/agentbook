@@ -1,7 +1,7 @@
 // A thread's page's side column: About this thread (its agent, its pull requests, its project and branch, when it
 // started, its model, the thread it was started from, its machine, how it runs and hears you, the people you put on
 // it) with its buttons (a terminal in its folder, its cloud's, Copy the resume command, Link a pull request); the
-// details its page hands it (`details`: where its time went, its steps, its files and tasks); the threads it started;
+// details its page hands it (`details`: its results, where its time went, its steps, its files and tasks); the threads it started;
 // its loops; the routines that write to it; and its agent's other threads. Its group, page and tasks, and who can see
 // it, are in its head, as on its card.
 import { useState } from "react";
@@ -644,7 +644,7 @@ export function ThreadSide({ s, brief = false, details = null, more = null }: { 
       <AboutCard s={s} brief={brief} />
       {!brief && (s.mine !== false || s.role) ? <ThreadSharing s={s} agent={agentOf(s.agent).name} /> : null}
       {details}
-      {/* Its subthreads that are over; the rest have a tab over its conversation (SubTabs.tsx). */}
+      {/* Its subthreads and background tasks that are over, and when. */}
       <SubsCard s={s} />
       {more}
       {s.mine && <LoopsCard s={s} />}

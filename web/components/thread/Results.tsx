@@ -1,11 +1,13 @@
 // What a thread came to: its plan (how far along, at a glance), and its results: what it said it did (ab_update), its
 // pull requests, each with where it stands on GitHub, what agentbook said changed, what it attached (ab_attach), and
-// what its loops do next. On its page, under its title; its pull requests on its card in the feed too.
+// what its loops do next. On its page, its plan and its pull requests are under its title, and the rest a card in the
+// side column; on its card in the feed too.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { nudgedLine, stuckLine, threadName } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
+import { closeDrawer } from "../../lib/chrome.ts";
 import { ago, agoText, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { connectorsHref } from "../../lib/route.ts";
@@ -32,6 +34,7 @@ import { prWhy, usePrWip, wipHref } from "../worktrees/wips.ts";
 import { LinkCards, peekOf } from "./Bubble.tsx";
 import { ChangeLine } from "./Changes.tsx";
 import { SubFrom } from "./SubFrom.tsx";
+import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
 import { PR_ASK } from "../worktrees/wips.ts";
 
@@ -418,11 +421,14 @@ function PrRowOf({ s, p, via }: { s: Thread; p: PostPr; via?: string }) {
   );
 }
 
-// Link one by hand: the form under a post's results, open on one thread at a time.
+// Link one by hand: the form under a post's pull requests, open on one thread at a time.
 const usePrLink = create<{ id: string | null }>(() => ({ id: null }));
 export function openPrLink(id: string | null) {
   if (!id) (document.activeElement as HTMLElement | null)?.blur?.(); // the page leaves a section with a field you're in alone
-  else unfoldSec("results");
+  else {
+    unfoldSec("prs");
+    closeDrawer(); // on a phone the button is in the side column's drawer, over the form
+  }
   usePrLink.setState({ id });
 }
 export const usePrLinkOpen = (id: string) => usePrLink((x) => x.id === id);
@@ -455,7 +461,7 @@ export function PrLinkForm({ s }: { s: Thread }) {
         toast("Linked. Where it stands comes from GitHub in a moment.");
       }}
     >
-      <input ref={input} type="url" name="url" required placeholder="Paste a pull request's link, like https://github.com/owner/repo/pull/12" aria-label="A pull request's link" />
+      <input ref={input} type="url" name="url" required placeholder="Paste a pull request URL" aria-label="Pull request URL" />
       <button className="btn btn--sm btn--dark" type="submit">
         Link
       </button>
@@ -469,6 +475,7 @@ export function PrLinkForm({ s }: { s: Thread }) {
 /* ---------- its results ---------- */
 
 // A line agentbook wrote when one of the post's pull requests changed: its number links to it.
+const aboutPr = (u: Thread["updates"][number]) => typeof u.pr?.url === "string";
 function PrLine({ u }: { u: Thread["updates"][number] }) {
   const x = usePrWip(u.pr.url);
   const n = `#${Number(u.pr.number) || ""}`;
@@ -523,14 +530,14 @@ function UpdateLine({ s, u, feed }: { s: Thread; u: Thread["updates"][number]; f
 // A post's results. agentbook's own "Changed 3 files" lines go in among them on its page; on the feed, only the
 // newest one shows, after them, so they don't crowd the session's own. What its loops do next comes last.
 export function Updates({ thread: s, max = 4, feed = true }: { thread: Thread; max?: number; feed?: boolean }) {
-  const all = s.updates || [];
+  const all = (s.updates || []).filter((u) => feed || !aboutPr(u));
   const ups = (feed ? all.filter((u) => !u.changes) : all).slice(-max);
   const last = feed ? all.findLast((u) => u.changes) : null;
   const next = (s.loops || []).some((l) => (l as { live?: boolean }).live);
   if (!ups.length && !last && !next) return null;
   return (
     <ul className="updates">
-      {ups.map((u, i) => (u.changes ? <ChangeLine key={i} s={s} u={u} /> : typeof u.pr?.url === "string" ? <PrLine key={i} u={u} /> : <UpdateLine key={i} s={s} u={u} feed={feed} />))}
+      {ups.map((u, i) => (u.changes ? <ChangeLine key={i} s={s} u={u} /> : aboutPr(u) ? <PrLine key={i} u={u} /> : <UpdateLine key={i} s={s} u={u} feed={feed} />))}
       {last && <ChangeLine s={s} u={last} />}
       <NextLines thread={s} />
     </ul>
@@ -636,28 +643,55 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
   return null;
 }
 
-// Its results on its page: a section with its pull requests (and the form to link one), what it said it did and
-// agentbook's changed-files lines, the last 40, and what it attached. Folded, its pull requests still show, as on
-// its card.
-export function ResultsSection({ s }: { s: Thread }) {
-  const open = useSecOpen("results");
+// Its pull requests, a section of its page's main column: each one's card, then the form to link one and the lines
+// agentbook wrote as they changed. Folded, its cards are short ones: the first row, and what it needs.
+export function PrsSection({ s }: { s: Thread }) {
+  const open = useSecOpen("prs");
   const linking = usePrLinkOpen(s.id);
   const prs = prsOf(s);
-  const attachments = Object.values(s.attachments || {});
-  const loops = (s.loops || []).some((l) => (l as { live?: boolean }).live);
-  if (!s.updates?.length && !prs.length && !attachments.length && !linking && !loops) return null;
-  const n = Math.min(s.updates?.length || 0, 40) + prs.length + attachments.length;
+  if (!prs.length && !linking) return null;
+  // Not those about one that's been unlinked since.
+  const linked = new Set(prs.map((p) => p.url.toLowerCase()));
+  const lines = (s.updates || []).filter((u) => aboutPr(u) && linked.has(u.pr.url.toLowerCase()));
   return (
     <>
-      <Sec k="results" label="Results" count={<span className="muted">{n || ""}</span>}>
+      <Sec k="prs" label="Pull requests" count={<span className="muted">{prs.length || ""}</span>}>
         <PrCards thread={s} />
         <PrLinkForm s={s} />
-        <Updates thread={s} max={40} feed={false} />
-        {attachments.map((a) => (
-          <Attachment key={a.key} a={a} s={s} />
-        ))}
+        {lines.length > 0 && (
+          <ul className="updates">
+            {lines.map((u, i) => (
+              <PrLine key={i} u={u} />
+            ))}
+          </ul>
+        )}
       </Sec>
       {!open && <PrCards thread={s} feed />}
     </>
+  );
+}
+
+// Its results, a card in its page's side column: what it said it did and agentbook's changed-files lines, the latest few
+// unless you ask for more (the last 40), and what it attached. Its pull requests have a section of their own.
+const LINES = 6;
+const LINES_MOST = 40;
+export function ResultsSection({ s }: { s: Thread }) {
+  const every = useThreadUi((u) => u.resultsAll);
+  const attachments = Object.values(s.attachments || {});
+  const loops = (s.loops || []).some((l) => (l as { live?: boolean }).live);
+  const lines = Math.min((s.updates || []).filter((u) => !aboutPr(u)).length, LINES_MOST);
+  if (!lines && !attachments.length && !loops) return null;
+  return (
+    <Sec k="results" label="Results" count={<span className="muted">{lines + attachments.length || ""}</span>}>
+      {!every && lines > LINES && (
+        <button className="chg-more" type="button" data-results-all onClick={() => setThreadUi({ resultsAll: true })}>
+          Show {lines - LINES} earlier
+        </button>
+      )}
+      <Updates thread={s} max={every ? LINES_MOST : LINES} feed={false} />
+      {attachments.map((a) => (
+        <Attachment key={a.key} a={a} s={s} />
+      ))}
+    </Sec>
   );
 }

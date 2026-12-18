@@ -31,6 +31,7 @@ export interface SideThread extends FeedThread {
   routine?: Thread["routine"];
   started_from?: string | null;
   side_at?: Iso;
+  archived_at?: Iso | null;
 }
 // What the chrome reads of a person's view (main.ts's viewForReq), besides what the feed does. Each record goes out
 // with its other fields as the view has them.
@@ -242,6 +243,13 @@ export function sideOf(v: SideView): Side {
       nameRefs(t.text);
       for (const m of t.last_messages || []) nameRefs(m.text);
     }
+  }
+  // The subthreads you archived since the oldest message their parent's card shows: the card keeps a greyed tab for each
+  // (web/lib/subs.ts's onCard).
+  const open = new Map(v.sessions.filter((s) => !s.archived).map((s) => [s.id, s]));
+  for (const s of v.sessions) {
+    const parent = s.archived ? open.get(s.started_from || (typeof s.guest_of === "string" ? s.guest_of : "")) : null;
+    if (parent && (s.archived_at || "") >= (parent.last_messages?.[0]?.at || "")) name(s.id);
   }
   // Rows: every thread not archived, and the archived ones something here names.
   for (const s of [...v.sessions].sort(feedOrder)) if (!s.archived || named.has(s.id)) put("thread", s.id, rowOf(s, ws));

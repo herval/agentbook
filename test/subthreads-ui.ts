@@ -6,8 +6,8 @@
 // printed; one that ended is a line where it ended, which opens the same way. quail's side thread ibis and
 // egret's guest piper are threads of their own: what you sent on the side, what you wrote to the guest and its replies
 // are in their tabs, not among the thread's own, with the reply box their own pages have. An unread reply or a question
-// marks a tab, and one that asks you something is open when you get to the page. Archived, one is a line where that was,
-// which opens it in a greyed tab, until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
+// marks a tab, and one that asks you something is open when you get to the page. Archived, one keeps its
+// tab, greyed, and is a line where that was, which opens the tab, until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
 // in a page's threads column. One you send on the side while the page is open has a line that says how its start goes,
 // then its tab, with nothing reloaded.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
@@ -441,14 +441,17 @@ check((await tasks()).split(",").sort().join() === "g:bdev1,g:bwait2", "not amon
 
 /* ---------- one you archive while you're on its parent ---------- */
 
-// quail's side thread ibis, archived: a line where that was, and what quail says after goes below it. Brought back, it
-// has its tab again. The same in a page's threads column.
+// quail's side thread ibis, the only one it has, archived: its tab stays, greyed, and a line says where that was, with what
+// quail says after below it. Brought back, its tab is as it was. The same in a page's threads column and on the feed's card.
 const flag = (id: string, archived: boolean) => js<boolean>(`fetch('/api/sessions/${id}/flag', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ archived: ${archived} }) }).then((r) => r.ok)`);
 check(await load(`/threads/${QUAIL}`, `!!document.querySelector('[data-sub-tab="${IBIS}"]')`), "quail's page, with ibis's tab");
 await pick(IBIS);
-check((await click(`[data-sub-acts="${IBIS}"] [data-flag="archived"]`)) && (await until(`!!document.querySelector('[data-sub-tab=""][aria-selected="true"]') || !document.querySelector('[data-sub-tab]')`)), "Archive in ibis's tab goes back to quail's own");
+check((await click(`[data-sub-acts="${IBIS}"] [data-flag="archived"]`)) && (await until(`!!document.querySelector('[data-sub-tab=""][aria-selected="true"]')`)), "Archive in ibis's tab goes back to quail's own");
 check(await until(`fetch('/api/q/thread/${IBIS}?n=1').then((r) => r.json()).then((q) => !!q.records[q.thread].archived)`), "ibis is archived");
-check(await until(`!document.querySelector('[data-sub-tab="${IBIS}"]') && !!document.querySelector('#convo [data-sub-line="${IBIS}"]')`), "its tab goes, and it's a line in the conversation");
+check((await until(`!!document.querySelector('[data-sub-tab="${IBIS}"].is-archived') && !!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await tabs()) === `own,${IBIS}`, `its tab stays, greyed, with no other subthread there, and it's a line in the conversation (${await tabs()})`);
+await pick(IBIS);
+check((await on()) === IBIS && (await until(`!!document.querySelector('${pane(IBIS)} [data-msg]')`)) && (await acts(".post--full")) === "Watch,Unarchive", `a click on it opens ibis, with Unarchive (${await acts(".post--full")})`);
+await pick("");
 check((await text(`#convo [data-sub-line="${IBIS}"]`)).startsWith("Side thread archived: ") && (await text(`[data-subs-card] [data-sub="${IBIS}"] .sr-m`)).startsWith("Archived ·"), `which says so, as its row in the side column does (${await text(`#convo [data-sub-line="${IBIS}"]`)})`);
 await sleep(1100);
 await api("/api/procs/demo-quail/messages", { from: "agent", text: "DOMPurify is in now." });
@@ -457,7 +460,18 @@ const under = `${IBIS} | DOMPurify is in now`;
 check((await rows()).includes(under), `under its line, which stays where it was archived (${await rows()})`);
 check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await rows()).includes(under), "opened again too");
 check(await load(`/pages/reliability-platform/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-line="${IBIS}"]')`), "in a page's threads column, it's a line too");
+check((await tabs(BAR)) === `own,${IBIS}` && (await js(`!!document.querySelector('${BAR} [data-sub-tab="${IBIS}"].is-archived')`)), `with its greyed tab (${await tabs(BAR)})`);
 check(await js(`(() => { const line = document.querySelector('${BAR} [data-sub-line="${IBIS}"]'); const said = [...document.querySelectorAll('${BAR} [data-msg]')].find((m) => m.innerText.includes('DOMPurify is in now')); return !!said && !!(line.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), "where it was archived there too");
+// The feed, read anew: the server sends the row of one archived since the card's oldest message.
+const qcard = `[data-thread="${QUAIL}"]`;
+await load("/", `!!document.querySelector('[data-thread]')`);
+for (let i = 0; i < 20 && !(await js(`!!document.querySelector('${qcard}')`)); i++) {
+  await js(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+  await sleep(400);
+}
+check(await until(`!!document.querySelector('${qcard} [data-sub-tab="${IBIS}"].is-archived')`), `and on the feed's card (${await tabs(qcard)})`);
+await pick(IBIS, qcard);
+check((await on(qcard)) === IBIS && (await until(`!!document.querySelector('${qcard} ${pane(IBIS)} [data-msg]')`)), "where it opens too");
 check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await click(`#convo [data-sub-line="${IBIS}"]`)) && (await until(`!!document.querySelector('[data-sub-tab="${IBIS}"][aria-selected="true"]')`)), "a click on its line opens it in a tab");
 const look = (id: string) => js<string>(`(() => { const t = document.querySelector('[data-sub-tab="${id}"]'); return getComputedStyle(t).color + " " + getComputedStyle(t.querySelector('.av')).opacity; })()`);
 await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });

@@ -798,7 +798,7 @@ check(head && head.meta >= head.who - 1 && head.paired, `a thread's chips on a p
 
 /* ---------- what a turn attached, on its reply ---------- */
 // A reply that says "attached to the thread" has a chip for each thing its turn attached (ab_attach), and the chip
-// opens it under the reply. Before, it was only at the end of the thread's Results, which start folded.
+// opens it under the reply. Before, it was only at the end of the thread's Results.
 await desktop.load(`${BASE}/#/threads/plover-0000-4000-8000-demo-plover`);
 await sleep(500);
 const attChips = await desktop.js<string[]>(`[...document.querySelectorAll('.cmt-bub .rc-thing[data-att]')].map((b) => b.dataset.att).sort()`);
@@ -810,6 +810,45 @@ const attAfter = await desktop.js<boolean>(`document.querySelector('.cmt-bub > .
 await desktop.click('.cmt-bub .rc-thing[data-att="requests"]');
 await sleep(250);
 check(attChips.join() === "p95-vs-traffic,requests" && attBefore === 0 && attAfter && (await attOpen()) === 0, `a reply has a chip for each thing its turn attached, which opens it under the reply and closes it again (chips: ${attChips.join(", ") || "none"}; open before: ${attBefore}; opened: ${attAfter})`);
+// Its Results are a card in the side column, open, with its latest six lines until you ask for the rest.
+for (let i = 1; i <= 8; i++) await fetch(`${BASE}/api/procs/demo-plover/updates`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: `Checked service ${i}` }) });
+const resLines = () => desktop.js<number>(`document.querySelectorAll('.sess-side .updates > li').length`);
+// All eight, not just the seventh, which brings the button: they reach the page one by one.
+for (let i = 0; i < 50 && !(await desktop.js(`document.querySelector('.sess-side [data-results-all]')?.textContent === 'Show 2 earlier'`)); i++) await sleep(200);
+const resAt = await desktop.js<string>(`[...document.querySelectorAll('[data-sec="results"]')].map((b) => (b.closest('.sess-side') ? 'side' : 'main') + ':' + b.getAttribute('aria-expanded')).join()`);
+const resCut = await resLines();
+const resMore = await desktop.js<string>(`document.querySelector('.sess-side [data-results-all]')?.textContent || ''`);
+await desktop.click(".sess-side [data-results-all]");
+await sleep(250);
+check(resAt === "side:true" && resCut === 6 && resMore === "Show 2 earlier" && (await resLines()) === 8, `a thread's Results are a card in its side column, with its latest six lines, then all of them (${resAt}; ${resCut}; ${resMore}; ${await resLines()})`);
+// Its pull requests aren't among them: they're a section of the main column, open, a short card each once you fold it, and
+// the side column's button opens the form to link one there, unfolding it.
+await desktop.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
+for (let i = 0; i < 50 && !(await desktop.js(`!!document.querySelector('[data-sec="prs"]') && !!document.querySelector('[data-sec="results"]')`)); i++) await sleep(200);
+const prsAt = () =>
+  desktop.js<string>(`(() => {
+    const cards = [...document.querySelectorAll('.prl, a.pr:not(.pr--link), .pr--two')].filter((c) => !c.closest('.comments'));
+    const sec = document.querySelector('[data-sec="prs"]');
+    return [cards.length + (cards.some((c) => c.matches('.prl--sm')) ? ' short' : ' whole') + (cards.some((c) => c.closest('.sess-side')) ? ' beside' : ' main'), sec?.closest('.sess-side') ? 'heading beside' : sec?.textContent.trim(), sec?.getAttribute('aria-expanded'), document.querySelectorAll('.sess-side .pr-line').length].join(', ');
+  })()`);
+const prsFirst = await prsAt();
+await desktop.click('[data-sec="prs"]');
+await sleep(250);
+const prsFolded = await prsAt();
+await desktop.click("[data-pr-link]");
+await sleep(250);
+const prsLink = await desktop.js<boolean>(`(() => { const f = document.querySelector('[data-pr-link-form]'); return !!f && !f.closest('.sess-side') && f.contains(document.activeElement); })()`);
+const prsOpen = await prsAt();
+check(prsFirst === "1 whole main, Pull requests1, true, 0" && prsFolded === "1 short main, Pull requests1, false, 0" && prsOpen === prsFirst && prsLink, `its pull requests are a section of the main column, not among its Results, and linking one opens its form there (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
+// On a phone the button is in the side column's drawer, which gives way to the form.
+await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
+await iphone.click('[aria-label="Side column"]');
+await sleep(300);
+const linkDrawer = await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`);
+await iphone.click("[data-pr-link]");
+await sleep(400);
+const linkSeen = await iphone.js<boolean>(`(() => { const i = document.querySelector('[data-pr-link-form] input'); const r = i?.getBoundingClientRect(); return !!r && document.elementFromPoint(r.left + 20, r.top + r.height / 2) === i; })()`);
+check(linkDrawer && linkSeen && !(await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`)), `on a phone, Link a pull request closes the side column and shows its form (open: ${linkDrawer}; form in view: ${linkSeen})`);
 
 // Questions from a turn show in the conversation, not as dead-link ID chips inside the reply bubble.
 await desktop.load(`${BASE}/#/threads/sandpiper-0000-4000-8000-demo-sandpiper`);
