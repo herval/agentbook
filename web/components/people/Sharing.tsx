@@ -95,8 +95,8 @@ export interface SharingProps extends Shared {
   may: May | null;
   owner: string | null | undefined;
   people: OnIt[];
-  // The agents on it, the most one of yours may do there (null: none of yours goes on it), and where they're sent to,
-  // for one that's on another agentbook.
+  // The agents on it (none said: not loaded yet, when yours may go on it), the most one of yours may do there (null: none
+  // of yours goes on it), and where they're sent to, for one that's on another agentbook.
   agents?: AgentOnRow[];
   most?: Role | null;
   agentsAt?: string;
@@ -135,6 +135,9 @@ function SharingOf({ kind, id, home, may, owner, people, agents, most = null, ag
   const roles = rolesFor(kind, id);
   const size = small ? "av--sm" : "";
   const bots = (now && now.of === agents ? now.rows : agents) || [];
+  // Until the agents on it have come, nobody can be added: Add would offer the ones that are on it already, and adding one
+  // would look like it brought the rest.
+  const loading = !!most && !agents && !now;
   // Your private threads show to whoever can change a page or a doc; on anything else, to anyone on it.
   const sure = (call: string, was: Role | null) => (role: Role) => (opens ? roleOpens(call, role, was, { shows: kind === "page" || kind === "note" ? "edit" : "view", ...opens() }) : "");
   const give = (user: string, role: Role, was: Role | null, acct?: string) => void share(it, user, role, { was, done: onChange, acct });
@@ -243,7 +246,7 @@ function SharingOf({ kind, id, home, may, owner, people, agents, most = null, ag
   return (
     <section className={`sharing${small ? " sharing--sm" : ""}`} aria-label="Shared with">
       <h3 className="sharing-h">
-        Shared with {n ? <span className="muted">{n}</span> : null}
+        Shared with {n && !loading ? <span className="muted">{n}</span> : null}
       </h3>
       {owner ? row(owner, owner === me ? <YouAvatar size={size} /> : <PersonAvatar who={owner} size={size} letter={owner[0]?.toUpperCase()} />, owner === me ? <b>You</b> : <a href={personHref(owner)}><b>{personOf(owner)?.display_name || `@${owner}`}</b></a>, owner === me || !personOf(owner)?.display_name ? null : `@${owner}`, badge("own", true)) : null}
       {people.map(personRow)}
@@ -254,7 +257,11 @@ function SharingOf({ kind, id, home, may, owner, people, agents, most = null, ag
       })}
       {bots.map(agentRow)}
       {through.filter((t) => !people.some((p) => p.user === t.user)).map((t) => row(t.user, whoIs(t.user).face(size), <a href={personHref(t.user)}><b>{personOf(t.user)?.display_name || `@${t.user}`}</b></a>, <ThroughWords by={t.by} more={t.more} />, null))}
-      {owns || freeAgents.length ? (
+      {loading ? (
+        <p className="muted" role="status">
+          Loading…
+        </p>
+      ) : owns || freeAgents.length ? (
         <AddTo size={size} roles={roles} people={freePeople} agents={freeAgents} lonely={owns && !!everyone && !contacts.length ? me || "" : ""} most={most} sure={(call) => sure(call, null)} onPerson={(u, r) => give(u, r, null)} onAgent={(a, r) => void giveAgent(a, r, null)} />
       ) : null}
     </section>

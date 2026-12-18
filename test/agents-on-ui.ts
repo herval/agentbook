@@ -68,6 +68,35 @@ try {
     await tab.shot(`${kind}-one`);
   }
 
+  // ---------- before the page has heard who's on it ----------
+  // What says who's on each thing waits here until it's let go, as on a machine that's slow to answer.
+  const slow = await t.openTab();
+  await slow.cdp("Page.enable");
+  await slow.cdp("Page.addScriptToEvaluateOnNewDocument", {
+    source: `(() => {
+      const real = window.fetch;
+      const go = new Promise((r) => (window.letGo = r));
+      window.fetch = async (u, o) => {
+        if (/^\\/api\\/(pages|groups|tasks)\\/[^/?]+$/.test(String(u)) && (o?.method || "GET") === "GET") await go;
+        return real(u, o);
+      };
+    })()`,
+  });
+  for (const kind of ["page", "group", "task"]) {
+    check(await open(slow, kind), `${kind}: the list is there before who's on it is`);
+    const offers = async () => {
+      await slow.js(`document.querySelector('${LIST} .ctb-add')?.click()`);
+      await sleep(200);
+      return slow.js(`!!${MENU}?.querySelector('[data-add="${ids!.codex}"]')`);
+    };
+    check(!(await offers()), `${kind}: and doesn't offer to add an agent that's on it already`, String(await slow.js(rows)));
+    check(/Loading/.test(String(await slow.js(`document.querySelector('${LIST}').innerText`))), `${kind}: but says it's loading`, String(await slow.js(`document.querySelector('${LIST}').innerText`)));
+    await slow.shot(`${kind}-loading`);
+    await slow.js("window.letGo()");
+    check((await until(async () => /Codex Viewer/.test(String(await slow.js(rows))) && (await slow.js(`!!document.querySelector('${LIST} .ctb-add')`)), 8000)) && !(await offers()), `${kind}: once it's come, the agent is listed, and Add is there without it`, String(await slow.js(rows)));
+  }
+  await tab.cdp("Page.bringToFront");
+
   // ---------- by its name in a comment ----------
   await tab.go(`#/pages/${page}`);
   await click(tab, `[...document.querySelectorAll('button, a')].find((b) => /^Comments/.test(b.textContent.trim()) && b.checkVisibility())`);
