@@ -36,24 +36,55 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     if (r.post) notice(r, `Pipeline failed · ${r.stage}`);
   }
 
+  const sending = new Set<string>();
+  function delivery(r: Run) {
+    return r.message ? state.outbox.find((o) => o.post === r.post && o.mid === r.message) : undefined;
+  }
+
+  // An approval can arrive while the previous turn (or another queued
+  // message) is still running. Only the turn after *our* message was
+  // released and acknowledged belongs to this attempt.
+  function received(r: Run, s: State["sessions"][string]) {
+    const message = delivery(r);
+    if (r.message && !message?.delivered) return false;
+    return Date.parse(s.turn_started) >= Date.parse(message?.at || r.turnRequested);
+  }
+
+  async function interrupt(r: Run) {
+    const result = await stop(r.post).catch((e) => ({ error: e.message }));
+    if (result?.error) {
+      const warning = `Thread still active · ${result.error}`;
+      notice(r, warning);
+      return warning;
+    }
+  }
+
   // A lost launch or an agent that simply went idle is never evidence of a pass.
-  // Reconcile here and on the CLI's deadline sweep, including after restart.
-  function current(root: string, workspace: string, id: string) {
+  // On restart an unacknowledged message already released to the driver might
+  // have reached Codex. Withdraw that message before the outbox replays.
+  function current(root: string, workspace: string, id: string, restarting = false) {
     const r = db().get(id);
     if (!r || r.root !== root || r.workspace !== workspace) throw Error("No matching run.");
     const s = assigned(r);
-    if (r.status === "running") {
-      const since = Date.parse(r.turnRequested);
-      // An approval or retry can arrive during the previous turn's final reply.
-      // Its end (and any transient API failure while busy) isn't a new turn.
-      const ended = s && !s.busy && Date.parse(s.turn_started) >= since && Date.parse(s.turn_ended || s.ended) >= Date.parse(s.turn_started);
-      const l = state.launches[r.lid];
-      if (l?.error) saveFailure(r, l.error);
-      else if (!s && Date.now() - since > 180000) saveFailure(r, "No thread registered within three minutes.");
-      else if (s?.off || s?.archived) saveFailure(r, "The thread left Agentbook or was archived.");
-      else if (r.message && state.outbox.some((o) => o.post === r.post && o.mid === r.message && o.failed)) saveFailure(r, "The next step couldn't reach the agent.");
-      else if (ended) saveFailure(r, s.failed?.error || "The turn ended without a step result.");
-      else if (Date.now() - Date.parse(lastVisit(r).started) > 3600e3) saveFailure(r, "No result within one hour.");
+    if (r.status !== "running") return r;
+    const since = Date.parse(r.turnRequested);
+    const l = state.launches[r.lid];
+    const message = delivery(r);
+    if (l?.error) saveFailure(r, l.error);
+    else if (!s && r.post) saveFailure(r, "The assigned thread disappeared.");
+    else if (!s && Date.now() - since > 180000) saveFailure(r, "No thread registered within three minutes.");
+    else if (s?.off || s?.archived) saveFailure(r, "The thread left Agentbook or was archived.");
+    else if (s?.state === "done" && (!s.ended || Date.parse(s.ended) >= since)) saveFailure(r, "The thread ended before reporting a result.");
+    else if (r.message && !message && !sending.has(r.message)) saveFailure(r, "The next step was never queued. Retry the step.");
+    else if (message?.failed) saveFailure(r, "The next step couldn't reach the agent.");
+    else if (restarting && message && !message.delivered && !message.held)
+      saveFailure(r, "Delivery was interrupted. Check the thread before retrying.");
+    else if (s && !s.busy && received(r, s) && Date.parse(s.turn_ended || s.ended) >= Date.parse(s.turn_started))
+      saveFailure(r, s.failed?.error || "The turn ended without a step result.");
+    else if (Date.now() - Date.parse(lastVisit(r).started) > 3600e3) {
+      const active = s?.busy && received(r, s);
+      saveFailure(r, "No result within one hour.");
+      if (active) void interrupt(r);
     }
     return r;
   }
@@ -118,8 +149,8 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
         if (r.post && r.message) withdraw(r.post, r.message);
         if (r.post) notice(r, `Pipeline stopped · ${r.name}`);
         if (wasRunning && r.post && state.sessions[r.post]?.busy) {
-          const outcome = await stop(r.post);
-          if (outcome?.error) return { id: r.id, warning: `Run stopped. Thread still active · ${outcome.error}` };
+          const warning = await interrupt(r);
+          if (warning) return { id: r.id, warning };
         }
         return { id: r.id };
       }
@@ -151,12 +182,21 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
         if (prompt.length > 12000 || note.length > 16000) throw Error("The prompt exceeds the Agentbook message limit.");
         outcome = await start({ agent: r.agent, root: r.root, lid: r.lid, worktree: false, mode: "plan", visibility: "private", prompt, note, model: def.model || undefined });
       } else {
-        const decisions = r.visits.at(-2)?.decisions || [];
-        const text = a.action === "retry" ? `Retry ${r.stage}` : `Approved · ${decisions.map((d) => `${d.gate} — ${d.answer}`).join("\n")}`;
+        // A retry after lost delivery still needs the owner's answers.
+        const decisions = r.visits.findLast((v) => v.edge != null)?.decisions || [];
+        const text = [
+          a.action === "retry" && `Retry ${r.stage}`,
+          decisions.length && `Approved · ${decisions.map((d) => `${d.gate} — ${d.answer}`).join("\n")}`,
+        ].filter(Boolean).join("\n");
         if (text.length > 12000) throw Error("The answers exceed the Agentbook message limit.");
-        outcome = await deliver({ post: r.post, text, note: instruction(r), queue: true }, {
-          mid: r.message, valid: () => db().get(r.id)?.version === version,
-        });
+        sending.add(r.message);
+        try {
+          outcome = await deliver({ post: r.post, text, note: instruction(r), queue: true }, {
+            mid: r.message, valid: () => db().get(r.id)?.version === version,
+          });
+        } finally {
+          sending.delete(r.message);
+        }
       }
       if (outcome?.error) throw Error(outcome.error);
       const latest = db().get(r.id);
@@ -170,22 +210,22 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
   }
 
   function step(post: string, b: Step) {
-    const r = typeof b.run === "string" && db().get(b.run);
-    if (!r || assigned(r)?.id !== post) throw Error("No matching step for the current thread.");
+    const saved = typeof b.run === "string" && db().get(b.run);
+    if (!saved || assigned(saved)?.id !== post) throw Error("No matching step for the current thread.");
+    const r = current(saved.root, saved.workspace, saved.id);
     const s = requirePlan(r);
-    // Even if the prior turn guesses the next version it cannot report on
-    // an approved or retried step before receiving the new instruction.
-    if (r.message && (!(Date.parse(s.turn_started) >= Date.parse(r.turnRequested)) ||
-        state.outbox.some((o) => o.post === post && o.mid === r.message && !o.delivered)))
-      throw Error("The next step is still queued. End your turn.");
+    if (s.state === "done" || !received(r, s)) throw Error("No active turn for the assigned step.");
     report(r, b);
+    // Later stages can share the same turn. No need to retain the receipt
+    // once the first matching result has been accepted.
+    delete r.message;
     db().save(r);
     if (r.status !== "running") notice(r, r.status === "waiting" ? `Approval needed · ${pendingGate(r).name}` : `Pipeline ${r.status} · ${r.name}`);
     return { instruction: instruction(r) };
   }
 
-  function reconcile() {
-    for (const { root, workspace, id } of db().active()) current(root, workspace, id);
+  function reconcile(restarting = false) {
+    for (const { root, workspace, id } of db().active()) current(root, workspace, id, restarting);
   }
 
   return { read, command, step, reconcile };

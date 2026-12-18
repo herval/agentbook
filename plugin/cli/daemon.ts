@@ -5722,6 +5722,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   function start() {
     if (started) return;
     started = true;
+    // Settle interrupted pipeline deliveries before starting the drivers.
+    pipelines.reconcile(true);
     retire();
     // agentbook-cli where agents' commands can run it by its path (`vault run`), as the brief and ab_vault name it.
     vaultCli = writeVaultCli(log);

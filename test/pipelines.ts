@@ -3,6 +3,8 @@
 // Codex socket. Only step results are supplied by the test in the agent's place.
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
+import { reviewCheckout } from "./harness-pipelines.ts";
+import { makePasskey } from "./fake-passkey.ts";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -24,12 +26,14 @@ const env = {
   AGENTBOOK_CODEX_SYNC_MS: "500", AGENTBOOK_RUNTIME_MS: "300", AGENTBOOK_SNAPSHOT_MS: "300",
 };
 fs.mkdirSync(env.FAKE_CLAUDE_DIR);
-fs.cpSync(path.resolve(test, "../.agents/pipelines/review-change"), path.join(project, ".agents/pipelines/review-change"), { recursive: true });
-const git = (...args: string[]) => execFileSync("git", ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.email=test@example.test", "-c", "user.name=Test", ...args], { cwd: project });
-git("init", "-q");
-git("remote", "add", "origin", "https://github.com/herval/agentbook.git");
-git("add", ".");
-git("commit", "-qm", "Review fixture");
+const git = reviewCheckout(project);
+
+// A disposable passkey and a local machine that accepts only signed work.
+const phone = makePasskey(-7, "tester");
+const site = { origin: "https://agentbook.test", rpId: "agentbook.test" };
+execFileSync(process.execPath, [path.resolve(test, "../plugin/cli/main.mjs"), "keys", "import"], {
+  env, input: JSON.stringify({ v: 1, origin: site.origin, rp_id: site.rpId, keys: [phone.record] }),
+});
 
 let cookie = "";
 async function request(endpoint: string, body?: object, status = 200) {
@@ -57,8 +61,25 @@ try {
   await until(async () => (await fetch(url + "/api/health").catch(() => null))?.ok, "Server unavailable");
   const auth = await fetch(url + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
   cookie = auth.headers.get("set-cookie")?.split(";")[0];
-  const ws = await request("/api/workspaces", { name: "Agentbook", folder: { machine: "work", path: project } });
+  const { challenge } = await request("/api/passkeys/options", {});
+  const clientDataJSON = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge, origin: site.origin })).toString("base64url");
+  await request("/api/passkeys", { ...phone.record, name: "tester", clientDataJSON });
+  const workspace = { name: "Agentbook", folder: { machine: "work", path: project } };
+  const { sign } = await request("/api/workspaces", workspace, 428);
+  assert.equal(sign.kind, "folder.trust");
+  const ws = await request("/api/workspaces", { ...workspace, signed: { envelope: sign, sig: phone.sign(sign, site) } });
   const endpoint = `/api/workspaces/${ws.id}/pipelines`;
+  const signed = async (fields: Record<string, unknown>, expected = 200) => {
+    const { sign: envelope, keys } = await request(endpoint, fields, 428);
+    assert.ok(keys.includes(phone.record.id));
+    assert.equal(envelope.kind, "post.pipeline");
+    assert.equal(envelope.args.version, fields.version);
+    const signature = { envelope, sig: phone.sign(envelope, site) };
+    if (fields.action === "approve" && fields.answer) {
+      await request(endpoint, { ...fields, action: "reject", signed: signature }, 409);
+    }
+    return request(endpoint, { ...fields, signed: signature }, expected);
+  };
   await until(async () => (await request(endpoint)).checkouts.some((c) => c.online && c.agents.some((a) => a.id === "codex")), "No active Codex agent");
   const { machine, folder } = (await request(endpoint)).checkouts[0];
   const query = `${endpoint}?machine=${machine}&folder=${folder}&view=`;
@@ -75,10 +96,10 @@ try {
 
   const id = randomUUID();
   const base = { machine, folder, id, revision: pipeline.revision, path: pipeline.path, agent: "codex" };
-  const start = { ...base, action: "run", version: 0, input: "linger over the last commit" };
+  const start = { ...base, action: "run", version: 0, input: "start during poll, linger over the last commit" };
   const detail = async (key = id) => (await request(query + "run&id=" + key)).run;
-  await request(endpoint, { ...start, revision: "0".repeat(40) }, 409);
-  await request(endpoint, start);
+  await signed({ ...start, revision: "0".repeat(40) }, 409);
+  await signed(start);
   const first = await detail();
   assert.equal(first.status, "running", first.error);
   await until(async () => !!(await detail()).post, "No assigned thread");
@@ -106,12 +127,13 @@ try {
   const gate = await detail();
   assert.equal(gate.status, "waiting");
   assert.equal(gate.visits.length, 2);
+  assert.ok(gate.visits[1].reported && !gate.visits[1].finished);
   await step(3, "verify", "approve", {}, 409);
-  console.log("PASS  a pinned Plan thread, ordered routing, matching thread and version, human-only gate");
+  console.log("PASS  signed launch, pinned Plan thread, ordered routing, matching thread and version, human-only gate");
   const approval = { ...base, action: "approve", version: 3, answer: "Include the focus issue. Go slow." };
-  await request(endpoint, { ...approval, answer: "" }, 409);
-  await request(endpoint, approval);
-  await request(endpoint, approval, 409);
+  await signed({ ...approval, answer: "" }, 409);
+  await signed(approval);
+  await signed(approval, 409);
   // Read the run while the previous turn is finishing, as a phone following the run will do.
   await until(async () => {
     const r = await detail();
@@ -129,26 +151,26 @@ try {
   console.log("PASS  approving during the prior turn continues the thread once and keeps evidence");
 
   const lost = { ...start, id: randomUUID(), input: "End without reporting" };
-  await request(endpoint, lost);
+  await signed(lost);
   await until(async () => (await detail(lost.id)).status === "failed", "Idle without evidence must fail");
-  await request(endpoint, { ...lost, action: "retry", version: 2 });
+  await signed({ ...lost, action: "retry", version: 2 });
   await until(async () => (await detail(lost.id)).visits.length === 2, "Retry lost the original attempt");
-  await request(endpoint, { ...lost, action: "stop", version: (await detail(lost.id)).version });
+  await signed({ ...lost, action: "stop", version: (await detail(lost.id)).version });
   assert.equal((await detail(lost.id)).status, "stopped");
   console.log("PASS  idle is a failure, retry preserves attempts, stop closes the run");
 
   // Approve before the prior turn is done. Then stop while the next
   // instruction is still queued, ensuring the pending message goes away too.
   const queued = { ...start, id: randomUUID(), input: "slow review while a control is pending" };
-  await request(endpoint, queued);
+  await signed(queued);
   const active = await detail(queued.id);
   const procOf = "codex:" + active.post.split("~").at(-1);
   const stage = (version, name, extra = {}, expected = 200) => request(`/api/procs/${encodeURIComponent(procOf)}/pipeline-step`, { run: queued.id, version, stage: name, result: "Partial", status: "done", ...extra }, expected);
   await stage(1, "inspect", { edge: 1, reason: "Possible issue" });
   await stage(2, "verify");
-  await request(endpoint, { ...queued, action: "approve", answer: "Recheck the hidden panel", version: 3 });
+  await signed({ ...queued, action: "approve", answer: "Recheck the hidden panel", version: 3 });
   await stage(4, "report", {}, 409); // The old turn cannot claim the queued step.
-  await request(endpoint, { ...queued, action: "stop", version: 4 });
+  await signed({ ...queued, action: "stop", version: 4 });
   await stage(4, "report", {}, 409);
   assert.equal((await detail(queued.id)).status, "stopped");
   await until(() => calls("turn/interrupt").some((c) => c.params.threadId === procOf.slice(6)), "No interrupt for the stopped run");
@@ -158,7 +180,7 @@ try {
   console.log("PASS  stop revokes a queued continuation and fences late results");
 
   const paused = { ...start, id: randomUUID(), input: "linger on a new change" };
-  await request(endpoint, paused);
+  await signed(paused);
   const before = await detail(paused.id);
   const waitingProc = "codex:" + before.post.split("~").at(-1);
   const record = (version, stage, extra = {}) => request(`/api/procs/${encodeURIComponent(waitingProc)}/pipeline-step`, { run: paused.id, version, stage, result: "Saved evidence", status: "done", ...extra });
@@ -170,8 +192,8 @@ try {
   await until(async () => (await request(endpoint)).checkouts.find((c) => c.machine === machine)?.online, "No machine after restart");
   assert.deepEqual(await detail(paused.id), waiting);
   const answer = { ...paused, action: "reject", answer: "Do not proceed", version: waiting.version };
-  await request(endpoint, answer);
-  await request(endpoint, { ...answer, action: "approve" }, 409);
+  await signed(answer);
+  await signed({ ...answer, action: "approve" }, 409);
   const after = await detail(paused.id);
   assert.equal(after.status, "rejected");
   assert.equal(after.visits[1].decisions[0].answer, "Do not proceed");
@@ -182,9 +204,14 @@ try {
 
   fs.writeFileSync(path.join(project, ".agents/pipelines/review-change/factory.yaml"), "schemaVersion: old\n");
   git("commit", "-qam", "Change the factory");
-  await request(endpoint, { ...start, id: randomUUID(), input: "New request on a stale revision" }, 409);
+  await signed({ ...start, id: randomUUID(), input: "New request on a stale revision" }, 409);
   assert.equal((await detail()).definition.graph.stages.length, 3);
   assert.equal((await request(query + "runs")).runs.length, 4);
+  const other = await fetch(url + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) });
+  cookie = other.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie);
+  await request(query + "run&id=" + id, undefined, 404);
+  await request(endpoint, start, 404);
   cookie = "";
   await request(endpoint, undefined, 401);
   console.log("PASS  live revision check, historical graph and private history");

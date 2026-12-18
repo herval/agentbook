@@ -56,6 +56,7 @@ export type PipelineDecision = { gate: string; rejected?: boolean; answer: strin
 export type PipelineVisit = {
   stage: string;
   started: string;
+  reported?: string;
   finished?: string;
   result?: string;
   error?: string;

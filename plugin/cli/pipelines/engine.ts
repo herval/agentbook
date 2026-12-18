@@ -77,6 +77,7 @@ export function report(r: Run, b: Step) {
   if (stage.gates.length) {
     if (b.edge != null) throw Error("Only a person can choose a route after approval.");
     r.status = "waiting";
+    visit.reported = now();
     visit.result = result;
   } else {
     const index = route(stage, b.edge);

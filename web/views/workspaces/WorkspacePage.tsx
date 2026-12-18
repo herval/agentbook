@@ -1,6 +1,5 @@
-// #/workspaces/:id(/worktrees): a workspace's page, laid out as an agent's profile. A workspace of yours: its head and
-// tabs, on the side what it is, the agents in it, its tasks and its pages, and its threads (under a composer that
-// starts one in it) or its worktrees. Someone else's, by its link: to read, if you may.
+// A workspace you own has Threads, Worktrees and Pipelines. Its workflow
+// map spans both columns. Someone else's workspace opens read-only.
 // (components/workspaces/Workspace.tsx draws each part.)
 import { useEffect, useState } from "react";
 import { workspaces } from "../../lib/agents.ts";

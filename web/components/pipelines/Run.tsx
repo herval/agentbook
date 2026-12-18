@@ -8,7 +8,7 @@ import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { Loading } from "../Loading.tsx";
 import { address, endpoint, href, labels, request, useRead, type Location } from "./data.ts";
-import { stageTitle } from "./diagram.ts";
+import { stageTitle, title } from "./diagram.ts";
 import { WorkflowMap } from "./WorkflowMap.tsx";
 
 export function Issue({ error, refresh }: { error?: string; refresh: () => void }) {
@@ -118,7 +118,7 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
         </div>
         <div className="pipe-group">
           {r.post && <a href={threadHref(r.post)} className="btn btn--line btn--sm"><Icon name="comment" />Thread</a>}
-          {(r.status === "running" || r.status === "waiting") && <button type="button" disabled={busy} className="btn btn--sm" onClick={() => act("stop")}><Icon name="stop" />Stop</button>}
+          {r.status === "running" && <button type="button" disabled={busy} className="btn btn--sm" onClick={() => act("stop")}><Icon name="stop" />Stop</button>}
           {r.status === "failed" && r.visits.length < PIPELINE_LIMIT && <button type="button" disabled={busy} className="btn btn--dark btn--sm" onClick={() => act("retry")}><Icon name="repeat" />Retry step</button>}
         </div>
       </header>
@@ -145,7 +145,7 @@ function Decision({ run, busy, act }: {
     <section className="pipe-decision" aria-label="Approval">
       <h3><Icon name="hand" />{gate.prompt}</h3>
       <div className="pipe-text">{visit.result}</div>
-      {visit.decisions.map((decision) => <div key={decision.gate}>{decision.gate} · {decision.answer}</div>)}
+      {visit.decisions.map((decision) => <div key={decision.gate}>{title(decision.gate)} · {decision.answer}</div>)}
       <label className="field">{gate.outputs}
         <textarea rows={2} value={answer} maxLength={1600} placeholder="Your decision" onChange={(e) => setAnswer(e.target.value)} />
       </label>

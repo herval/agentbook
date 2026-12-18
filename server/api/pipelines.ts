@@ -52,7 +52,7 @@ route("POST", "/api/workspaces/:id/pipelines", async (req, res, { params }) => {
   if (!chosen) return fail(res, 404, "No matching checkout.");
   const { D, source } = chosen;
   if (!source.online) return fail(res, 409, `${D.name} is offline.`);
-  if (b.action !== "stop" && !source.agents.some((a) => a.id === b.agent)) return fail(res, 409, "Choose an active agent on the selected machine.");
+  if (b.action === "run" && !source.agents.some((a) => a.id === b.agent)) return fail(res, 409, "Choose an active agent on the selected machine.");
   const args = {
     root: source.root, workspace: params.id,
     action: b.action, id: b.id, version: b.version, agent: b.agent, path: b.path, revision: b.revision,

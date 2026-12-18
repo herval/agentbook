@@ -94,12 +94,14 @@ function Worker({ worker: w }: { worker: PipelineWorker }) {
 }
 
 function Visit({ visit: v, summarized }: { visit: PipelineVisit; summarized: boolean }) {
+  if (summarized && !v.reason && !v.decisions.length) return null;
+  const end = v.reported || v.finished;
   return <div className="pipe-evidence">
-    <div className="pipe-meta"><span>{clock(v.started)}</span>{v.finished && <span>{dur(Date.parse(v.finished) - Date.parse(v.started))}</span>}</div>
+    <div className="pipe-meta"><span>{clock(v.started)}</span>{end && <span>{dur(Date.parse(end) - Date.parse(v.started))}</span>}</div>
     {v.error && !summarized && <div className="pipe-error">{v.error}</div>}
     {v.result && !summarized && <div className="pipe-text">{v.result}</div>}
     {v.reason && <p>{v.reason}</p>}
-    {v.decisions.map((d) => <div key={d.gate}><strong>{d.rejected ? "Rejected" : "Approved"} · {d.by}</strong><div className="pipe-text">{d.answer}</div></div>)}
+    {v.decisions.map((d) => <div key={d.gate}><strong>{title(d.gate)} · {d.rejected ? "Rejected" : "Approved"} · {d.by} · {clock(d.at)}</strong><div className="pipe-text">{d.answer}</div></div>)}
   </div>;
 }
 
@@ -109,19 +111,23 @@ function Inspector({ pipeline: p, scope, selected, visit, summarized, pick, open
 }) {
   if (!selected) return <div className="pipe-info">No reachable step.</div>;
   const { worker, stage, gate } = selected;
+  const deciding = gate && selected.status === "waiting";
   const prompt = gate?.prompt || stage?.prompt || worker?.description;
   const nextGate = stage?.gates[gate ? stage.gates.indexOf(gate) + 1 : 0];
   const starts = gate ? [] : scope?.start.filter((e) => e.stage === stage?.id && e.when);
   return <div className="pipe-info">
     <div className="pipe-group"><h3>{selected.title}</h3>{selected.status && <span className="chip">{labels[selected.status]}</span>}</div>
-    {visit && <Visit visit={visit} summarized={summarized} />}
+    {deciding && <div className="pipe-routes"><h4>From</h4>
+      <button type="button" onClick={() => pick(stage.id)}><strong><Icon name="back" />{stageTitle(scope, stage.id)}</strong></button>
+    </div>}
+    {!deciding && visit && <Visit visit={visit} summarized={summarized} />}
     {starts?.length > 0 && <div><h4>Start when</h4>{starts.map((e, i) => <p key={i}>{e.when}</p>)}</div>}
     {stage?.description && !gate && <p>{stage.description}</p>}
     {stage?.inputs && !gate && <div><h4>Inputs</h4><p>{stage.inputs}</p></div>}
     {gate?.when && <div><h4>When</h4><p>{gate.when}</p></div>}
-    {prompt && <div><h4>{gate ? "Question" : stage ? "Instructions" : "Role"}</h4><div className="pipe-text">{prompt}</div></div>}
-    {stage?.file && <code>{stage.file}</code>}
-    {(gate?.outputs || stage?.outputs) && <div><h4>{gate ? "Decision" : "Output"}</h4><p>{gate?.outputs || stage.outputs}</p></div>}
+    {!deciding && prompt && <div><h4>{gate ? "Question" : stage ? "Instructions" : "Role"}</h4><div className="pipe-text">{prompt}</div></div>}
+    {stage?.file && !gate && <code>{stage.file}</code>}
+    {!deciding && (gate?.outputs || stage?.outputs) && <div><h4>{gate ? "Decision" : "Output"}</h4><p>{gate?.outputs || stage.outputs}</p></div>}
     {stage?.scope && <button className="btn" type="button" onClick={open}>Open workflow <Icon name="next" /></button>}
     {stage?.extends && <code>{stage.extends}</code>}
     {stage && <div className="pipe-routes"><h4>Next</h4>
