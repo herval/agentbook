@@ -643,8 +643,8 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
   return null;
 }
 
-// Its pull requests, a section of its page's main column: each one's card, short while folded (its first row, and what it
-// needs), then the form to link one and the lines agentbook wrote as they changed.
+// Its pull requests, a section of its page's main column: each one's card, then the form to link one and the lines
+// agentbook wrote as they changed. Folded, its cards are short ones: the first row, and what it needs.
 export function PrsSection({ s }: { s: Thread }) {
   const open = useSecOpen("prs");
   const linking = usePrLinkOpen(s.id);
