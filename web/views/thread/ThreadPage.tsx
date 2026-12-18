@@ -1,5 +1,5 @@
-// A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, images, what it
-// changed and its to-dos; its actions; its conversation, what it's doing now, what waits to go in, and the box
+// A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, pull requests,
+// images, what it changed and its to-dos; its actions; its conversation, what it's doing now, what waits to go in, and the box
 // to write to it, or one of its subthreads in place of all that, by the tabs under its title (SubTabs.tsx). Beside it, About this thread, then its results, where its time went, its steps, its files and its tasks, cards
 // there so they don't push its conversation down, and the rest of its side column. A thread of yours has a page of
 // its own kind (TalkPage).
@@ -39,7 +39,7 @@ import { SubTabs, leaveTabs, pickTab, useSubTabs } from "../../components/thread
 import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
-import { PlanSection, ResultsSection } from "../../components/thread/Results.tsx";
+import { PlanSection, PrsSection, ResultsSection } from "../../components/thread/Results.tsx";
 import { Sec, resetSecs } from "../../components/thread/Sec.tsx";
 import { ImagesSection, MachineOff, StepsSection, TimeSection } from "../../components/thread/Sections.tsx";
 import { ThreadSide } from "../../components/thread/Side.tsx";
@@ -286,6 +286,9 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               </Keyed>
               {/* Its bar shows folded too: how far along, at a glance. */}
               <Keyed k="plan">{plan?.length ? <PlanSection s={t} plan={plan} /> : null}</Keyed>
+              <Keyed k="prs">
+                <PrsSection s={t} />
+              </Keyed>
               <Keyed k="images">
                 <ImagesSection s={s} all={shownSteps} />
               </Keyed>
