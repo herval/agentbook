@@ -58,9 +58,13 @@ export function Pipelines({ workspace }: { workspace: string }) {
   );
 }
 
+// A phone can answer a gate while the catalog or run history is open.
+const refreshRuns = ({ runs }: { runs: PipelineSummary[] }) =>
+  runs.some((r) => r.status === "running" || r.status === "waiting") ? 4000 : 0;
+
 function Catalog({ loc }: { loc: Location }) {
   const list = useRead<PipelineCatalog>(request(loc, "catalog"));
-  const runs = useRead<{ runs: PipelineSummary[] }>(request(loc, "runs"), (d) => d.runs.some((r) => r.status === "running") ? 4000 : 0);
+  const runs = useRead<{ runs: PipelineSummary[] }>(request(loc, "runs"), refreshRuns);
   const [filter, setFilter] = useState("");
   const rows = list.data?.pipelines || [];
   const visible = rows.filter((p) => (p.name + " " + p.path).toLowerCase().includes(filter.trim().toLowerCase()));
@@ -151,7 +155,7 @@ function RunRow({ loc, run: r }: { loc: Location; run: PipelineSummary }) {
 function History({ loc }: { loc: Location }) {
   const [pages, setPages] = useState<string[]>([""]);
   const [filter, setFilter] = useState("");
-  const state = useRead<{ runs: PipelineSummary[]; next?: string }>(request(loc, "runs", { before: pages.at(-1), filter }), (d) => d.runs.some((r) => r.status === "running" || r.status === "waiting") ? 4000 : 0);
+  const state = useRead<{ runs: PipelineSummary[]; next?: string }>(request(loc, "runs", { before: pages.at(-1), filter }), refreshRuns);
   const rows = state.data?.runs;
   return <>
     <Issue {...state} />
