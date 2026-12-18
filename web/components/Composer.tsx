@@ -1162,7 +1162,6 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
         }}
       >
         <div className="compose-row">
-          <YouAvatar size="" />
           <div className="text-box">
             {msgBox}
             {cloudBtn}
