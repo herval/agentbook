@@ -534,6 +534,27 @@ for (let i = 0; i < 50 && !brought2; i++) {
 }
 check(brought2.includes("markdown-it is no faster") && !brought2.includes("marked 16"), `which Bring back sends quail, not the one before (${brought2.slice(-40)})`);
 
+/* ---------- a subthread from a subthread's tab ---------- */
+
+// ibis is neither the open thread nor on the feed, so the page has only its row: its box's New subthread still starts one.
+const FROM_TAB = "Is DOMPurify enough on its own?";
+fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), "wren-0000-4000-8000-demo-wren");
+check(await load(`/threads/${QUAIL}`, `!!document.querySelector('[data-sub-tab="${IBIS}"]')`), "quail's page once more");
+await pick(IBIS);
+check(await until(`!!document.querySelector(${JSON.stringify(box)})`), "ibis's tab has its box");
+await click(box);
+await cdp("Input.insertText", { text: FROM_TAB });
+await click(`form[data-comment="${IBIS}"] [data-send-menu]`);
+check(await click(`form[data-comment="${IBIS}"] .q-menu [data-how="side"]`), "whose menu has New subthread");
+check(await until(`document.querySelector(${JSON.stringify(box)})?.value === ""`), "which sends what you wrote");
+const onSide = () => js<boolean>(`fetch('/api/q/thread/${IBIS}?n=10').then((r) => r.json()).then((q) => q.messages.some((k) => q.records[k]?.text === ${JSON.stringify(FROM_TAB)} && q.records[k]?.via === 'side'))`);
+let fromTab = false;
+for (let i = 0; i < 50 && !fromTab; i++) {
+  await sleep(200);
+  fromTab = await onSide();
+}
+check(fromTab, "on the side, from ibis");
+
 check(!errors.length, `no error on the page${errors.length ? `: ${errors[0]}` : ""}`);
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);
