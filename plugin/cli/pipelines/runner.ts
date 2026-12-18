@@ -3,8 +3,11 @@ import type { State } from "../../shared/types.ts";
 import type { PipelineRecord as Run, PipelineRun } from "../../shared/pipelines.ts";
 import { lastVisit, pendingGate } from "../../shared/pipelines.ts";
 import { PipelineHistory } from "../../shared/storage/pipelines.ts";
+import { conversationOf } from "../../shared/store.ts";
 import type { Storage } from "../../shared/storage.ts";
 import { action, begin, failed, instruction, report, type Start, type Step } from "./engine.ts";
+
+const HOUR = 3600e3;
 
 type Reply = { error?: string; status?: number };
 type Services = {
@@ -50,6 +53,23 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     return Date.parse(s.turn_started) >= Date.parse(message?.at || r.turnRequested);
   }
 
+  // A newer turn can start before the next sweep. The preceding end
+  // still belongs to our instruction if it followed the release.
+  function ended(s: State["sessions"][string], released: string) {
+    const end = Date.parse(s.turn_ended || s.ended);
+    return end > Date.parse(released) || (!s.busy && end >= Date.parse(s.turn_started));
+  }
+
+  // outbox.ack prunes delivered entries after an hour. At the same
+  // deadline, the released message can identify the turn to interrupt.
+  // Never use this fallback to accept a step result.
+  function expiredReceipt(r: Run, s: State["sessions"][string]) {
+    const sent = conversationOf(state, r.post).findLast((m) => m.id === r.message);
+    if (!sent || sent.from !== "human" || sent.via !== "dash" || sent.queued || sent.failed) return false;
+    const at = Date.parse(sent.at);
+    return at >= Date.parse(r.turnRequested) && Date.now() - at >= HOUR && Date.parse(s.turn_started) >= at && !ended(s, sent.at);
+  }
+
   async function interrupt(r: Run) {
     const result = await stop(r.post).catch((e) => ({ error: e.message }));
     if (result?.error) {
@@ -75,17 +95,16 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     else if (!s && Date.now() - since > 180000) saveFailure(r, "No thread registered within three minutes.");
     else if (s?.off || s?.archived) saveFailure(r, "The thread left Agentbook or was archived.");
     else if (s?.state === "done" && (!s.ended || Date.parse(s.ended) >= since)) saveFailure(r, "The thread ended before reporting a result.");
-    else if (r.message && !message && !sending.has(r.message)) saveFailure(r, "The next step was never queued. Retry the step.");
     else if (message?.failed) saveFailure(r, "The next step couldn't reach the agent.");
     else if (restarting && message && !message.delivered && !message.held)
       saveFailure(r, "Delivery was interrupted. Check the thread before retrying.");
-    else if (s && !s.busy && received(r, s) && Date.parse(s.turn_ended || s.ended) >= Date.parse(s.turn_started))
+    else if (s && received(r, s) && ended(s, message?.at || r.turnRequested))
       saveFailure(r, s.failed?.error || "The turn ended without a step result.");
-    else if (Date.now() - Date.parse(lastVisit(r).started) > 3600e3) {
-      const active = s?.busy && received(r, s);
+    else if (Date.now() - Date.parse(lastVisit(r).started) >= HOUR) {
+      const active = s?.busy && (received(r, s) || (r.message && !message && expiredReceipt(r, s)));
       saveFailure(r, "No result within one hour.");
       if (active) void interrupt(r);
-    }
+    } else if (r.message && !message && !sending.has(r.message)) saveFailure(r, "The next step was never queued. Retry the step.");
     return r;
   }
 
@@ -216,8 +235,9 @@ export function createPipelines({ state, storage, start, deliver, withdraw, stop
     const s = requirePlan(r);
     if (s.state === "done" || !received(r, s)) throw Error("No active turn for the assigned step.");
     report(r, b);
-    // Later stages can share the same turn. No need to retain the receipt
-    // once the first matching result has been accepted.
+    // Later stages can share the same turn. Keep its start as the
+    // boundary, since the request may have waited through an earlier turn.
+    r.turnRequested = s.turn_started;
     delete r.message;
     db().save(r);
     if (r.status !== "running") notice(r, r.status === "waiting" ? `Approval needed · ${pendingGate(r).name}` : `Pipeline ${r.status} · ${r.name}`);
