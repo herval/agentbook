@@ -186,6 +186,11 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
   }
   // "linger": a turn that takes a couple of seconds, then ends by itself.
   if (/linger/.test(text)) await sleep(2500);
+  // Keep the same turn open across a CLI restart until the test approves.
+  if (/hold across reconnect/.test(text)) {
+    const deadline = Date.now() + 30000;
+    while (!fs.existsSync(LOG + ".release") && Date.now() < deadline) await sleep(20);
+  }
   if (/slow/.test(text)) {
     await new Promise<void>((resolve) => turns.set(t.id, { id: turnId, interrupt: resolve }));
     status = "interrupted";
@@ -208,8 +213,15 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
   }
   if (say) broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { type: "agentMessage", id: `a-${turnId}`, text: say, phase: null, delivery: null, memoryCitation: null, questions: null } });
   t.updatedAt = now();
+  // Codex can announce idle before finishing the turn. Widen the gap so
+  // the agentbook queue has time to try delivering the next message.
+  const idleFirst = /idle before completion/.test(text);
+  if (idleFirst) {
+    setStatus({ type: "idle" });
+    await sleep(Number(process.env.FAKE_CODEX_IDLE_FIRST_MS ?? 80));
+  }
   broadcast("turn/completed", { threadId: t.id, turn: { id: turnId, status, durationMs: Date.now() - started, items: [] } });
-  setStatus({ type: "idle" });
+  if (!idleFirst) setStatus({ type: "idle" });
 }
 
 const EFFORTS = (list: string[]) => list.map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} reasoning` }));

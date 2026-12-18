@@ -88,6 +88,7 @@ interface ThreadState {
   cwd: string;
   subscribed: boolean;
   turn: string | null;
+  endedByPoll?: string;
   turnsHeard: number;
   sent: Set<string>;
   lastSay: string | null;
@@ -384,6 +385,16 @@ export function createCodex(): Runtime {
       if (post(id).state !== st) ctx.emit({ e: "fact", op: { t: "session.status", post: id, state: st, text } });
     } else if (status.type === "idle") {
       revive(id);
+      // A poll or reconnect can recover a missed completion. Retire the
+      // old ID before releasing the queue, never a still-unannounced turn.
+      const th = thread(id);
+      if (s.busy) {
+        th.endedByPoll = th.turn;
+        th.turn = null;
+        th.turnsHeard++;
+        if (th.lastSay) say(id, th.lastSay);
+        th.lastSay = null;
+      }
       ctx.emit({ e: "turn.end", thread: id });
     } else if (status.type === "notLoaded" || status.type === "systemError") {
       ctx.emit({ e: "gone", thread: id, reason: status.type === "systemError" ? "Codex hit an error" : "Closed" });
@@ -533,6 +544,10 @@ export function createCodex(): Runtime {
     if (method === "thread/status/changed" || method === "thread/closed" || method === "turn/started" || method === "turn/completed") changedDuringPoll?.add(id);
     switch (method) {
       case "thread/status/changed":
+        // Codex can announce idle just before turn/completed. Releasing
+        // the queue here can steer a message into the finishing turn.
+        // After reconnect, an active turn may have no known ID yet.
+        if (p.status?.type === "idle" && post(id).busy) return;
         return setStatus(id, p.status);
       case "thread/name/updated":
         d.ai_title = p.threadName ? short(p.threadName, 120) : d.ai_title;
@@ -547,13 +562,16 @@ export function createCodex(): Runtime {
         ctx.emit({ e: "turn.start", thread: id });
         return changed(id);
       case "turn/completed": {
+        d.worked += Number(p.turn?.durationMs) || 0;
+        // A late completion must not end the next turn or take its reply.
+        const finished = p.turn?.id;
+        if (finished && (finished === th.endedByPoll || (th.turn && finished !== th.turn))) return snapshot(id);
         th.turn = null;
         th.turnsHeard++;
-        d.worked += Number(p.turn?.durationMs) || 0;
         if (p.turn?.error?.message) say(id, `Stopped: ${codexWhy(p.turn.error.message, ctx.machine)}`);
         else if (th.lastSay) say(id, th.lastSay);
         th.lastSay = null;
-        ctx.emit({ e: "turn.end", thread: id, text: p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message" });
+        if (post(id).busy) ctx.emit({ e: "turn.end", thread: id, text: p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message" });
         return snapshot(id);
       }
       case "turn/plan/updated":

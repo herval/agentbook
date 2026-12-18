@@ -96,7 +96,7 @@ try {
 
   const id = randomUUID();
   const base = { machine, folder, id, revision: pipeline.revision, path: pipeline.path, agent: "codex" };
-  const start = { ...base, action: "run", version: 0, input: "start during poll, linger over the last commit" };
+  const start = { ...base, action: "run", version: 0, input: "start during poll, linger over the last commit, idle before completion" };
   const detail = async (key = id) => (await request(query + "run&id=" + key)).run;
   await signed({ ...start, revision: "0".repeat(40) }, 409);
   await signed(start);
@@ -138,6 +138,7 @@ try {
   await until(async () => {
     const r = await detail();
     assert.equal(r.status, "running", r.error);
+    assert.ok(!calls("turn/steer").some((c) => c.params.threadId === turn.params.threadId), "approval steered the previous turn");
     return calls("turn/start").length >= 2;
   }, "The previous turn ended before the next step started");
   await until(() => calls("turn/start").some((c) => c.params.threadId === turn.params.threadId && JSON.stringify(c.params).includes("Include the focus issue")), "No continuation on the original thread");
@@ -148,6 +149,7 @@ try {
   assert.equal(done.visits[1].decisions[0].by, "tester");
   assert.equal(done.visits[2].result, "Focus on line 17");
   assert.equal(calls("thread/start").length, 1);
+  assert.equal(calls("turn/start").filter((c) => c.params.threadId === turn.params.threadId).length, 2);
   console.log("PASS  approving during the prior turn continues the thread once and keeps evidence");
 
   const lost = { ...start, id: randomUUID(), input: "End without reporting" };
@@ -186,15 +188,20 @@ try {
   assert.ok(!JSON.stringify(progress).includes("Recheck the hidden panel"), "the queued pipeline message was withdrawn");
   console.log("PASS  stop revokes a queued continuation and fences late results");
 
-  const paused = { ...start, id: randomUUID(), input: "linger on a new change" };
-  await signed(paused);
-  const before = await detail(paused.id);
-  const waitingProc = "codex:" + before.post.split("~").at(-1);
-  const record = (version, stage, extra = {}) => request(`/api/procs/${encodeURIComponent(waitingProc)}/pipeline-step`, { run: paused.id, version, stage, result: "Saved evidence", status: "done", ...extra });
-  await record(1, "inspect", { edge: 1, reason: "Confirm the evidence" });
-  await record(2, "verify");
-  const waiting = await detail(paused.id);
-  assert.equal(waiting.status, "waiting");
+  async function pauseAtGate(input: string) {
+    const spec = { ...start, id: randomUUID(), input };
+    await signed(spec);
+    const threadId = (await detail(spec.id)).post.split("~").at(-1);
+    const proc = encodeURIComponent("codex:" + threadId);
+    const record = (version, stage, extra = {}) => request(`/api/procs/${proc}/pipeline-step`, { run: spec.id, version, stage, result: "Saved evidence", status: "done", ...extra });
+    await record(1, "inspect", { edge: 1, reason: "Confirm the evidence" });
+    await record(2, "verify");
+    const waiting = await detail(spec.id);
+    assert.equal(waiting.status, "waiting");
+    return { spec, threadId, record, waiting };
+  }
+  const { spec: paused, waiting } = await pauseAtGate("linger on a new change");
+  const resumed = await pauseAtGate("hold across reconnect, idle before completion");
   await server.restart("agentbook-cli");
   await until(async () => (await request(endpoint)).checkouts.find((c) => c.machine === machine)?.online, "No machine after restart");
   assert.deepEqual(await detail(paused.id), waiting);
@@ -206,14 +213,25 @@ try {
   assert.equal(after.visits[1].decisions[0].answer, "Do not proceed");
   assert.equal(after.visits[1].decisions[0].by, "tester");
   assert.deepEqual((await request(query + "runs&filter=rejected")).runs.map((r) => r.id), [paused.id]);
-  assert.equal(calls("thread/start").length, 4);
+  assert.equal(calls("thread/start").length, 5);
   console.log("PASS  machine restart keeps a pending approval, rejection closes the run without a new launch");
+
+  // The new driver sees a busy thread, but missed its turn/started event.
+  const onResumed = (c) => c.params.threadId === resumed.threadId;
+  await until(() => calls("thread/resume").some(onResumed), "No Codex subscription after restart");
+  await signed({ ...resumed.spec, action: "approve", version: resumed.waiting.version, answer: "Review the evidence, go slow." });
+  fs.writeFileSync(log + ".release", "");
+  await until(() => calls("turn/start").filter(onResumed).length === 2, "Missing post-restart continuation");
+  await resumed.record(4, "report");
+  assert.equal((await detail(resumed.spec.id)).status, "succeeded");
+  assert.ok(!calls("turn/steer").some(onResumed));
+  console.log("PASS  approval after reconnect survives idle arriving before completion");
 
   fs.writeFileSync(path.join(project, ".agents/pipelines/review-change/factory.yaml"), "schemaVersion: old\n");
   git("commit", "-qam", "Change the factory");
   await signed({ ...start, id: randomUUID(), input: "New request on a stale revision" }, 409);
   assert.equal((await detail()).definition.graph.stages.length, 3);
-  assert.equal((await request(query + "runs")).runs.length, 4);
+  assert.equal((await request(query + "runs")).runs.length, 5);
   const other = await fetch(url + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) });
   cookie = other.headers.get("set-cookie")?.split(";")[0];
   assert.ok(cookie);
