@@ -420,6 +420,9 @@ export function createCodex(): Runtime {
 
   // Recent threads, and every thread the daemon has loaded. Runs at start and every 15 seconds.
   let syncing: Promise<void> | null = null;
+  // A live change between thread/list and thread/loaded/list supersedes
+  // the snapshot. Replaying an older idle status would end a new turn.
+  let changedDuringPoll: Set<string> | null = null;
   function sync() {
     syncing ||= (async () => {
       await connect();
@@ -428,10 +431,11 @@ export function createCodex(): Runtime {
       if (!a || (version && a.version !== version)) ctx.emit({ e: "agent", agent: AGENT, name: a?.name || NAME, kind: a?.kind || "codex", ...(version ? { version } : {}) });
       if (!modelReader.get().list.length) loadModels().catch(() => {});
       const since = (ctx.pastSince ? ctx.pastSince("codex", DAYS) : Math.max(Date.now() - DAYS * 86400e3, ctx.historyFrom?.() || 0)) / 1000;
+      changedDuringPoll = new Set();
       const list = await call<CodexList<CodexThread>>("thread/list", { limit: 50, sortKey: "updated_at", sourceKinds: [...SOURCES] });
       const loaded = new Set((await call<CodexList<string>>("thread/loaded/list", {}))?.data || []);
       for (const t of list?.data || []) {
-        if (!userFacing(t)) continue;
+        if (!userFacing(t) || changedDuringPoll.has(t.id)) continue;
         const isLoaded = loaded.has(t.id);
         if (!post(t.id) && !isLoaded && t.updatedAt < since) continue;
         const fresh = !post(t.id);
@@ -452,7 +456,10 @@ export function createCodex(): Runtime {
       }
       for (const id of loaded) if (!thread(id).subscribed) await follow(id).catch((e) => log(`codex follow ${id}: ${e.message}`));
       for (const s of Object.values(ctx.state.sessions)) if (s.agent === AGENT && ctx.pending(s.id).length) ctx.deliver(s.id);
-    })().finally(() => (syncing = null));
+    })().finally(() => {
+      changedDuringPoll = null;
+      syncing = null;
+    });
     return syncing;
   }
 
@@ -523,6 +530,7 @@ export function createCodex(): Runtime {
     if (!id || !threads.has(id) || !post(id)) return;
     const th = thread(id);
     const d = th.digest;
+    if (method === "thread/status/changed" || method === "thread/closed" || method === "turn/started" || method === "turn/completed") changedDuringPoll?.add(id);
     switch (method) {
       case "thread/status/changed":
         return setStatus(id, p.status);

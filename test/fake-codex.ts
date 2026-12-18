@@ -214,6 +214,7 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
 
 const EFFORTS = (list: string[]) => list.map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} reasoning` }));
 let modelFailures = Number(process.env.FAKE_CODEX_MODEL_FAILURES || 0);
+let startDuringPoll: (() => void) | undefined;
 
 async function handle(c: Client, m: RpcMessage) {
   if (m.id !== undefined && !m.method) {
@@ -235,7 +236,10 @@ async function handle(c: Client, m: RpcMessage) {
     case "initialized":
       return;
     case "thread/list":
-      return reply({ data: [...threads.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(plain), nextCursor: null });
+      reply({ data: [...threads.values()].sort((a, b) => b.updatedAt - a.updatedAt).map(plain), nextCursor: null });
+      startDuringPoll?.();
+      startDuringPoll = undefined;
+      return;
     case "thread/loaded/list":
       return reply({ data: [...threads.values()].filter((x) => x.status.type !== "notLoaded").map((x) => x.id), nextCursor: null });
     case "thread/read":
@@ -254,6 +258,9 @@ async function handle(c: Client, m: RpcMessage) {
       const turnId = `turn-${crypto.randomUUID().slice(0, 6)}`;
       const text = p.input?.filter((i) => i.type === "text").map((i) => i.text).join("\n") || "";
       const started = { turn: { id: turnId, items: [], status: "inProgress" } };
+      // Start between thread/list (idle) and thread/loaded/list. The poll
+      // should never overwrite the newer active notification.
+      if (/start during poll/.test(text)) await new Promise<void>((resolve) => { startDuringPoll = resolve; });
       // "instant": a turn that's over before the reply to the call that started it goes out.
       if (/instant/.test(text)) {
         await runTurn(t, turnId, text, p.clientUserMessageId || null);
