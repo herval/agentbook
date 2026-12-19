@@ -221,7 +221,7 @@ export function createThreads(host: CoreHost, runtimes: Runtime[]) {
         return void host.changed(e.thread, e.save);
       case "gone":
         if (!post(e.thread) || post(e.thread).state === "done") return;
-        return host.commit({ t: "session.gone", post: e.thread, ...(e.reason !== undefined ? { reason: e.reason } : {}), ...(e.ended ? { ended: e.ended } : {}) });
+        return host.commit({ t: "session.gone", post: e.thread, ...(e.reason !== undefined ? { reason: e.reason } : {}), ...(e.ended ? { ended: e.ended } : {}), ...(e.rests ? { rests: true } : {}) });
       case "fact":
         return fact(rt, e.op);
       case "mcps":

@@ -41,7 +41,8 @@ export type SessionOp =
   | ({ t: "session.hello"; proc: string; agent: string; agent_name?: string; kind?: string; label?: string; named?: boolean; session_id?: string | null; transcript?: string | null; host?: string | null; pid?: number; channel?: boolean; launch?: string | null; cloud?: string | null; app?: App | null; url?: string | null; prompt?: string | null; started?: Iso; updated?: Iso } & Where)
   // How its turn is going: `turn` marks where one starts and ends; `failed`, the API error that ended it (null: none).
   | { t: "session.status"; post: string; state?: SessionState; text?: string; turn?: "start" | "end"; transcript?: string; failed?: string | null; app?: App }
-  | { t: "session.gone"; post: string; reason?: string; ended?: Iso }
+  // `rests`: it ended only in that its runtime let go of it, and what you send picks it up by itself.
+  | { t: "session.gone"; post: string; reason?: string; ended?: Iso; rests?: boolean }
   | { t: "session.sleep"; post: string; reason?: string | null }
   // Its headline (ab_post). The machine records permission to replace an existing title in `rename`.
   | { t: "session.post"; post: string; title?: string; text?: string | null; rename?: boolean; pins?: Record<string, string> }

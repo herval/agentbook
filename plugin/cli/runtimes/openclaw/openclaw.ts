@@ -821,7 +821,7 @@ export function createOpenClaw(): Runtime {
       reply(key);
       ctx.emit({ e: "turn.end", thread: key });
     } else if (s.state !== "done" && updatedMs && Date.now() - updatedMs > QUIET_MS && !(workers.get(key) || []).some(workerGoing)) {
-      ctx.emit({ e: "gone", thread: key, reason: "Quiet", ended: iso(updatedMs) });
+      ctx.emit({ e: "gone", thread: key, reason: "Quiet", ended: iso(updatedMs), rests: true });
     }
     se.active = active;
   }

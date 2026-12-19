@@ -43,6 +43,9 @@ export interface Session {
   failed?: SessionFailure | null;
   ended: Iso | null;
   end_reason: string | null;
+  // Ended, but only let go of by its runtime (a Codex thread quiet for an hour, or one its daemon unloaded as it
+  // restarted): what you send picks it up by itself, so what it asked still needs you.
+  rests?: boolean;
   // A background session whose process stopped, which writing to wakes.
   asleep?: boolean;
   slept?: Iso | null;

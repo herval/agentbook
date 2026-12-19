@@ -495,7 +495,7 @@ const indent = (text: unknown, pad = "  "): string =>
 // A post in a word or two, for the others in its group: "working (Editing groups.ts)", "waiting for alice".
 function standing(state: Pick<State, "questions">, s: Thread, person: string): string {
   const open = state.questions.some((q) => q.post === s.id && !q.answered);
-  if (s.state === "done") return "done";
+  if (s.state === "done" && !(s.rests && open)) return "done";
   if (open || s.state === "waiting") return `waiting for ${person}`;
   if (s.busy || s.state === "working") return s.doing ? `working (${line(s.doing, 70)})` : "working";
   return s.asleep ? "asleep" : "idle";

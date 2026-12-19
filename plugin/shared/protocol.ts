@@ -212,7 +212,7 @@ const POST_FIELDS = {
 const SPECS = {
   "post.hello": { t: "session.hello", fields: POST_FIELDS, makes: (op) => [["post", op.session_id || op.proc], ["agent", op.agent]] },
   "post.status": { t: "session.status", fields: { post: ID, "state?": S(40), "text?": S(400), "turn?": S(10), "transcript?": S(2000), "failed?": { type: "string", max: 40, nullable: true }, "app?": { type: "string", enum: ["desktop", "vscode"] } } },
-  "post.gone": { t: "session.gone", fields: { post: ID, "reason?": S(200), "ended?": S(40) } },
+  "post.gone": { t: "session.gone", fields: { post: ID, "reason?": S(200), "ended?": S(40), "rests?": B } },
   "post.sleep": { t: "session.sleep", fields: { post: ID, "reason?": S(200) } },
   "post.post": { t: "session.post", fields: { post: ID, "title?": S(200), "text?": { type: "string", max: 8000, nullable: true }, "rename?": B, "pins?": PINS } },
   "post.update": { t: "session.update", fields: { post: ID, text: S(600), "link?": { type: "string", max: 2000, nullable: true }, "changes?": OBJ(16 * 1024), "pr?": OBJ(4096), "notify?": B, "sub?": OBJ(512), "pins?": PINS } },
@@ -365,7 +365,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
     ...Object.fromEntries(
       ["agent", "label", "proc", "session_id", "title", "text", "prompt", "ai_title", "doing", "state", "started", "ended", "end_reason", "turn_started", "turn_ended", "slept", "sleep_reason", "cwd", "root", "repo", "branch", "host", "transcript", "launch", "cloud", "app", "started_from", "url", "model", "model_pick", "effort_pick", "mode_pick", "mode", "effort", "archived_at", "hidden_at", "pinned_at", "landed", "queue_paused", "visibility"].map((k) => [`${k}?`, T]),
     ),
-    ...Object.fromEntries(["archived", "hidden", "pinned", "asleep", "busy", "channel", "show_work"].map((k) => [`${k}?`, TB])),
+    ...Object.fromEntries(["archived", "hidden", "pinned", "asleep", "rests", "busy", "channel", "show_work"].map((k) => [`${k}?`, TB])),
     "rev?": TN,
     // How its last turn ended, if it stopped on an error: { error, text, at } (post.status, reducers/sessions.ts).
     "failed?": TO,

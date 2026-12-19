@@ -814,7 +814,7 @@ function picturesOf(out: FeedSummary | null | undefined, files: FileRecord[]): {
 // expired, its account, a usage limit, a refused request) stops it until someone does something, so it needs you.
 export const PASSING_ERRORS = new Set(["server_error", "overloaded"]);
 // What of a thread says whether it stopped, and how far along it is: a whole one, or a view's row of one.
-type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "archived" | "failed" | "dismissed">>;
+type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed">>;
 // Whether you dismissed what it asked then, or the error that stopped it then (session.flag's `dismissed`).
 const dismissed = (s: Progress, at: Iso): boolean => !!s.dismissed && s.dismissed >= at;
 const stopped = (s: Progress): boolean => !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error) && !dismissed(s, s.failed.at);
@@ -863,20 +863,20 @@ export function endedDone(said: Message[] | null | undefined): boolean {
   return true;
 }
 
-// A session's state in a word: done, needs (you), working, or idle between turns. One that's asleep is done
-// too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
+// A session's state in a word: done, needs (you), working, or idle between turns. One that's asleep, or that ended and
+// rests, is done too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
 // endedAsking), until you write to it, dismiss it or archive it.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
 export function effective(s: Progress, open: number, going = 0, asking: unknown = null): "done" | "needs" | "working" | "idle" {
-  if (s.state === "done") return "done";
+  if (s.state === "done" && !s.rests) return "done";
   if (open || s.state === "waiting") return "needs";
   // It can't go on until you do.
   if (stopped(s)) return "needs";
   if (s.busy || s.state === "working" || (going && !s.asleep)) return "working";
   if (asking && !s.archived) return "needs";
-  return s.asleep ? "done" : "idle";
+  return s.asleep || s.state === "done" ? "done" : "idle";
 }
 // Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
 // bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work

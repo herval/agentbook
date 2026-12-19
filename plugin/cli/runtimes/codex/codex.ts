@@ -397,7 +397,7 @@ export function createCodex(): Runtime {
       }
       ctx.emit({ e: "turn.end", thread: id });
     } else if (status.type === "notLoaded" || status.type === "systemError") {
-      ctx.emit({ e: "gone", thread: id, reason: status.type === "systemError" ? "Codex hit an error" : "Closed" });
+      ctx.emit({ e: "gone", thread: id, reason: status.type === "systemError" ? "Codex hit an error" : "Closed", rests: true });
     }
   }
 
@@ -454,11 +454,11 @@ export function createCodex(): Runtime {
         if (!isLoaded) {
           // Not in the daemon. A thread updated in the last few minutes is probably open in a standalone codex.
           const recent = Date.now() / 1000 - t.updatedAt < 180;
-          if (!recent) ctx.emit({ e: "gone", thread: t.id, reason: "Closed", ended: iso(t.updatedAt) });
+          if (!recent) ctx.emit({ e: "gone", thread: t.id, reason: "Closed", ended: iso(t.updatedAt), rests: true });
           else if (fresh) ctx.emit({ e: "fact", op: { t: "session.status", post: t.id, state: "idle", text: "Open in another Codex window" } });
         } else if (t.status?.type === "idle" && Date.now() / 1000 - t.updatedAt > QUIET_S) {
           // Loaded in the daemon, but untouched for an hour: it's over until you write to it, or it's used again.
-          ctx.emit({ e: "gone", thread: t.id, reason: "Quiet", ended: iso(t.updatedAt) });
+          ctx.emit({ e: "gone", thread: t.id, reason: "Quiet", ended: iso(t.updatedAt), rests: true });
         } else setStatus(t.id, t.status);
         if (t.name && thread(t.id).digest.ai_title !== short(t.name, 120)) {
           thread(t.id).digest.ai_title = short(t.name, 120);
@@ -500,7 +500,7 @@ export function createCodex(): Runtime {
       const t = listed.get(id);
       if (!t || post(id)) continue;
       if (!ensurePost(t, { active: true })) continue;
-      if (!loaded.has(id)) ctx.emit({ e: "gone", thread: id, reason: "Closed", ended: iso(t.updatedAt) });
+      if (!loaded.has(id)) ctx.emit({ e: "gone", thread: id, reason: "Closed", ended: iso(t.updatedAt), rests: true });
       await new Promise((r) => setImmediate(r));
     }
   }

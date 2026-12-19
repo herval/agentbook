@@ -147,8 +147,9 @@ export type RuntimeEvent =
   | ({ e: "ask"; thread: string } & Omit<AskOp, "t" | "post">)
   // Its steps, plan or workers moved: the page hears, and with `save`, its snapshot is kept and its work sent.
   | { e: "changed"; thread?: string; save?: boolean }
-  // It's over: ended, deleted, or gone from where it ran.
-  | { e: "gone"; thread: string; reason?: string; ended?: string }
+  // It's over: ended, deleted, or gone from where it ran. `rests`: only let go of, and what you send picks it up by
+  // itself (Codex's, OpenClaw's), so what it asked you stays open.
+  | { e: "gone"; thread: string; reason?: string; ended?: string; rests?: boolean }
   // A fact, handed on as its op.
   | { e: "fact"; op: FactOp };
 

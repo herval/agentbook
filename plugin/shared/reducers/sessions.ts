@@ -164,6 +164,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
         busy: again ? !!prev.busy : false,
         ended: null,
         end_reason: null,
+        rests: undefined,
         asleep: false,
         slept: null,
         sleep_reason: null,
@@ -201,9 +202,12 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
         Object.assign(post, { state: "done", busy: false, ended: op.ended || now, end_reason: op.reason || "Ended" });
         touch(post, op.ended || now);
       }
+      if (op.rests) post.rests = true;
+      else delete post.rests;
       for (const [proc, key] of Object.entries(state.procs)) if (key === op.post) delete state.procs[proc];
-      // Nothing can answer its questions any more.
-      for (const q of state.questions) if (q.post === op.post && !q.answered) Object.assign(q, { answered: now, value: null, by: "gone" });
+      // Nothing can answer its questions any more. One that rests is picked up with your answer, so what it asked with
+      // ab_ask stays open: only what its process was holding a turn for goes.
+      for (const q of state.questions) if (q.post === op.post && !q.answered && (!op.rests || q.kind === "permission" || q.hook || q.blocks)) Object.assign(q, { answered: now, value: null, by: "gone" });
       if (untouched(state, post)) delete state.sessions[op.post];
       break;
     }
@@ -451,7 +455,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
         // Put away only if both were: one of them going on is the thread going on.
         for (const f of ["archived", "hidden"]) if (into[f] && !from[f]) Object.assign(into, { [f]: false, [`${f}_at`]: null });
         if (op.follow) {
-          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_ended", "failed", "ended", "end_reason", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "mcps", "mcp_uses", "loops", "shape"]) {
+          for (const k of ["session_id", "transcript", "proc", "pid", "host", "channel", "app", "cloud", "url", "state", "busy", "doing", "turn_started", "turn_ended", "failed", "ended", "end_reason", "rests", "asleep", "slept", "sleep_reason", "ai_title", "model", "plan", "stats", "context", "skill_uses", "mcps", "mcp_uses", "loops", "shape"]) {
             if (from[k] !== undefined && !(k === "ai_title" && into.ai_title)) into[k] = from[k];
           }
         }

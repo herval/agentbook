@@ -222,6 +222,11 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
   }
   broadcast("turn/completed", { threadId: t.id, turn: { id: turnId, status, durationMs: Date.now() - started, items: [] } });
   if (!idleFirst) setStatus({ type: "idle" });
+  // "unload": Codex lets go of the thread once its turn is over, as its daemon does when it starts again.
+  if (/unload/.test(text)) {
+    t.status = { type: "notLoaded" };
+    broadcast("thread/closed", { threadId: t.id });
+  }
 }
 
 const EFFORTS = (list: string[]) => list.map((reasoningEffort) => ({ reasoningEffort, description: `${reasoningEffort} reasoning` }));
