@@ -229,7 +229,7 @@ export function ArtifactActs({ p }: { p: PageRec }) {
       <button className="icon-btn pg-act" type="button" aria-label="Open in a new tab" title="Open in a new tab" onClick={open}>
         <Icon name="external" />
       </button>
-      <a className="icon-btn pg-act" href={`/api/pages/${enc(p.id)}/download`} aria-label="Download" title="Download">
+      <a className="icon-btn pg-act" href={`/api/pages/${enc(p.id)}/download`} download aria-label="Download" title="Download">
         <Icon name="download" />
       </a>
       {p.can_edit && !p.archived ? (

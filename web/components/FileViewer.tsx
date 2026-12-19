@@ -26,13 +26,21 @@ const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
 const joinPath = (dir: string, rel: string) => rel.split("/").reduce((at, p) => (p === ".." ? at.slice(0, -1) : p === "." || !p ? at : [...at, p]), dir.split("/")).join("/");
 const relink = (text: string, dir: string) => text.replace(/\]\((?![a-z]+:|[/~#])([^)\s]+)\)/gi, (m, u) => `](${joinPath(dir, u)})`);
 
+// The iPhone app chooses between preview and download before receiving Content-Disposition.
+// Keep the header and the fallback in sync. Outside pictures still open at their source.
+function downloadLink(f: ViewerFile, url: string) {
+  if (f.staged) return { href: url, download: f.name };
+  if (f.download) return { href: f.download, target: "_blank", rel: "noopener" };
+  return { href: `${url}${url.includes("?") ? "&" : "?"}download=1`, download: f.name || true };
+}
+
 // No preview: its kind, why, and Download.
-function NoPreview({ f, url, why }: { f: Pick<ViewerFile, "name">; url: string; why: string }) {
+function NoPreview({ f, url, why }: { f: ViewerFile; url: string; why: string }) {
   return (
     <div className="viewer-none">
       <span className="ext">{ext(f.name)}</span>
       <p>{why}</p>
-      <a className="btn btn--dark" href={`${url}?download=1`}>
+      <a className="btn btn--dark" {...downloadLink(f, url)}>
         <Icon name="download" />
         Download
       </a>
@@ -162,7 +170,7 @@ function FileView() {
         <a className="icon-btn" href={url} target="_blank" rel="noopener" aria-label="Open in a new tab" title="Open in a new tab">
           <Icon name="external" />
         </a>
-        <a className="icon-btn" href={f.download || `${url}${url.includes("?") ? "&" : "?"}download=1`} aria-label="Download" title="Download" {...(f.download ? { target: "_blank", rel: "noopener" } : {})}>
+        <a className="icon-btn" {...downloadLink(f, url)} aria-label="Download" title="Download">
           <Icon name="download" />
         </a>
         <button className="icon-btn" type="button" aria-label="Close" title="Close" autoFocus onClick={closeViewer}>

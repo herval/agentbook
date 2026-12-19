@@ -251,7 +251,7 @@ function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile
   ) : t.binary ? (
     <div className="gf-doc">
       <p className="muted">
-        It isn't text. <a href={fileUrl(g, f.path, v, true)}>Download it</a>.
+        <a href={fileUrl(g, f.path, v, true)} download>Download</a>
       </p>
     </div>
   ) : isMarkdown(f.path) ? (
@@ -286,7 +286,7 @@ function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile
             v{f.v}, {kb(f.size)}, changed {agoText(f.at)} by {groupBy(f.by)}
           </small>
         </div>
-        <a className="icon-btn" href={fileUrl(g, f.path, null, true)} aria-label="Download" title="Download">
+        <a className="icon-btn" href={fileUrl(g, f.path, null, true)} download aria-label="Download" title="Download">
           <Icon name="download" />
         </a>
         {isIn ? (
@@ -326,7 +326,7 @@ function GroupFileView({ g, d, f, v }: { g: GroupRow; d: GroupView; f: GroupFile
                       Restore
                     </button>
                   )}
-                  <a className="icon-btn" href={fileUrl(g, f.path, x.v, true)} aria-label={`Download v${x.v}`} title={`Download v${x.v}`}>
+                  <a className="icon-btn" href={fileUrl(g, f.path, x.v, true)} download aria-label={`Download v${x.v}`} title={`Download v${x.v}`}>
                     <Icon name="download" />
                   </a>
                 </span>

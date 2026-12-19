@@ -194,7 +194,7 @@ try {
   check(said?.title === "Hello" && said.color === "rgb(0, 128, 128)" && said.rows === 3, "its scripts run, and its stylesheet and data load by their relative paths", JSON.stringify(said));
   check(said?.net === "blocked", "a fetch anywhere else is blocked", JSON.stringify(said));
   check(said?.storage === "allowed" && said.cookie === "read: " && (await tab.js("document.cookie + JSON.stringify(localStorage)"))?.includes("from-art") === false, "its storage and cookies are its own, with nothing of agentbook's in them, and agentbook has none of its", JSON.stringify(said));
-  const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: document.querySelector('a[aria-label=\"Download\"]')?.getAttribute('href'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
+  const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: document.querySelector('a[aria-label=\"Download\"][download]')?.getAttribute('href'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
   check(/^An app by/.test(head?.by) && head.tabs.join() === "App,Source,Versions,People" && !head.edit && head.download === "/api/pages/demo/download" && /4 files, /.test(head.chip), "its head says it's an app: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
   await tab.shot("artifact-page");
 

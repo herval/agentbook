@@ -51,7 +51,7 @@ export const staysPut = (b: Block) => isFigure(b) || !!plays(b);
 export function fileHtml(b: Block, id: string, size: string): string {
   const name = b.href!.slice("files/".length);
   const kind = /\.([a-z0-9]{1,5})$/i.exec(name)?.[1] || "file";
-  return `<a class="nb-file" href="${esc(docSrc(id, b.href!))}?download=1" contenteditable="false" draggable="false" title="Save ${esc(b.label || name)}"><span class="nb-file-k">${esc(kind.toUpperCase())}</span><span class="nb-file-n">${esc(b.label || name)}</span>${size ? `<small>${esc(size)}</small>` : ""}${iconHtml("download")}</a>`;
+  return `<a class="nb-file" href="${esc(docSrc(id, b.href!))}?download=1" download contenteditable="false" draggable="false" title="Save ${esc(b.label || name)}"><span class="nb-file-k">${esc(kind.toUpperCase())}</span><span class="nb-file-n">${esc(b.label || name)}</span>${size ? `<small>${esc(size)}</small>` : ""}${iconHtml("download")}</a>`;
 }
 export const figureFile = (b: Block) => b.src.slice("files/".length);
 export const figureKey = (id: string, file: string) => `note:${id}/${file}`;
@@ -67,7 +67,7 @@ export function imgHtml(b: Block, i: number, { ro, id, pics }: { ro: boolean; id
   const img = src ? `<img src="${esc(src)}" alt="${esc(b.alt || "")}" loading="lazy" draggable="false">` : `<span class="nb-nopic">${iconHtml("image")}${esc(b.alt || "A picture that isn't here")}</span>`;
   return `<figure class="nb-img${b.at ? ` is-${b.at}` : ""}" contenteditable="false"${b.width ? ` style="width:${b.width}px"` : ""}>${src ? `<a href="${esc(src)}" target="_blank" rel="noopener" draggable="false">${img}</a>` : img}${ro || !src ? "" : `<span class="nb-size" data-nb-size="${i}" title="Drag to resize it"></span>`}${capHtml(b, i, ro, data)}</figure>`;
 }
-const capHtml = (b: Block, i: number, ro: boolean, data: string) => (ro && !b.alt && !data ? "" : `<figcaption><span class="ncap" contenteditable="${!ro}" data-ncap="${i}" data-ph="Say what it shows">${esc(b.alt || "")}</span>${data ? `<a href="${esc(data)}?download=1">Numbers</a>` : ""}</figcaption>`);
+const capHtml = (b: Block, i: number, ro: boolean, data: string) => (ro && !b.alt && !data ? "" : `<figcaption><span class="ncap" contenteditable="${!ro}" data-ncap="${i}" data-ph="Add a caption">${esc(b.alt || "")}</span>${data ? `<a href="${esc(data)}?download=1" download>Numbers</a>` : ""}</figcaption>`);
 // The doc's headings, each going to its own.
 export function tocHtml(blocks: Block[], words: (md: string) => string): string {
   const heads = blocks.map((b, i) => ({ b, i })).filter(({ b }) => /^h[123]$/.test(b.t) && b.md);
