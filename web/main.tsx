@@ -1,7 +1,11 @@
 // agentbook's page: React draws it into #root from the store (lib/store.ts), which the server's answers and the page's
 // stream fill. The address after the # says which screen (lib/route.ts).
+// First: store.ts and route.ts import each other, and the store reads the address as it loads, with what route.ts keeps.
+// Loaded from route.ts's side, that isn't there yet, and the feed's address throws.
+import "./lib/store.ts";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
+import { initLinks } from "./lib/links.ts";
 import { followHash } from "./lib/route.ts";
 import { initScroll } from "./lib/scroll.ts";
 import { boot } from "./lib/session.ts";
@@ -29,6 +33,8 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "Mac
 
 // Each screen keeps its own place in the window (lib/scroll.ts).
 initScroll();
+// A share link clicked anywhere opens on this page (lib/links.ts).
+initLinks();
 window.addEventListener("hashchange", () => {
   if (reloadIfStale()) return;
   followHash();

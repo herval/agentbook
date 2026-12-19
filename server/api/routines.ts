@@ -21,13 +21,14 @@ import { accounts, commit, firstAdmin, log, relay, state, store } from "../core/
 import { firesHere } from "../core/machines.ts";
 import { fail, ok, readBody, route, slug, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
+import { linkTo } from "../core/links.ts";
 import type { Answer, Asker } from "../core/types.ts";
 import { agentRef, deviceFor, isOwner, ownerOf, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
 import { keysOf, signingOf } from "../core/commands.ts";
 import { apis, connectors, pushLive } from "../core/services.ts";
 import { everyWords, watchText, WATCH_HOURLY } from "../../plugin/shared/watch.ts";
 import type { RoutineWatch, WatchEvent, WatchItem } from "../../plugin/shared/types.ts";
-import { SELF_URL, titleOf } from "./cli.ts";
+import { titleOf } from "./cli.ts";
 import { notKept, pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
 import { launchId, writesPages } from "./launch.ts";
 import { routineOn } from "./agents-on.ts";
@@ -43,7 +44,7 @@ interface RoutineOkBody {
 
 // A routine is its person's: whoever made it (`owner`), or its page's owner. One from before routines had one
 // (moved in from a machine's own agentbook) is the first admin's, as that machine's was.
-const routineOwner = (r: Partial<Pick<Routine, "owner" | "page">>) => r?.owner || (r?.page && state.pages[r.page] ? pageOwner(state.pages[r.page]) : null) || firstAdmin()?.id || null;
+export const routineOwner = (r: Partial<Pick<Routine, "owner" | "page">>) => r?.owner || (r?.page && state.pages[r.page] ? pageOwner(state.pages[r.page]) : null) || firstAdmin()?.id || null;
 const routineOwnerUser = (r: Partial<Pick<Routine, "owner" | "page">>) => accounts.byId(routineOwner(r)) || null;
 // A routine's detail as someone who isn't its owner gets it (a page's routines show to whoever sees the page, which
 // may be public): what it is, who changed it and how its runs went, never its owner's prompt, the path on their
@@ -121,7 +122,7 @@ function routineLine(r: Routine, x) {
   const p = r.thread && postRef(r.thread);
   if (p && text) relay.commitTo(p.D, { t: "session.update", post: p.local, text: `↻ ${r.name}: ${text}` });
 }
-const routineLink = (rid: string) => `${SELF_URL}/#/routines/${encodeURIComponent(rid)}`;
+const routineLink = (rid: string) => linkTo("routine", rid);
 // Where a code routine runs: on its thread's machine, or the machine of the thread that wrote it, while it's its
 // owner's; else on one of its owner's machines, the one seen last.
 function routineMachine(r: Routine) {
@@ -514,6 +515,8 @@ export async function answerRoutineQuestion(req: Viewer, res: Res, D: Device, q,
   ok(res);
 }
 
+// Whether a request may see a routine: a page's if it may see the page, the rest only if it's its owner's.
+export const routineSeen = (req: Viewer, r: Routine) => (r.page ? pageSeen(req, r.page) : !!req.user && routineOwner(r) === req.user.id);
 // A routine this request may see, run ("edit") or change ("manage"): a page's as its page allows, the rest only
 // for its owner. The routine, or a 404 or 403 sent.
 export function routineOr404(req: Viewer, res: Res, rid: string, need: May = "view", pid: string | null = null) {
@@ -817,10 +820,9 @@ function routineArchiveForAgent(o: User, me: Asker, p: Page, b) {
   if (!r || routineOwner(r) !== o.id || !agentSeesRoutine(o, r) || (p && r.page !== p.id)) return { error: `No routine "${rid}"${p ? ` on "${p.title}"` : ""}. ab_routine_read lists them.`, status: 404 };
   if (r.page && state.pages[r.page] && !pageReachable(state.pages[r.page], o)) return notThere(o, "page", r.page, "ab_page_list");
   if (r.page && state.pages[r.page] && !pageKeptBy(state.pages[r.page], o)) return noRoutines(state.pages[r.page], o);
-  const where = r.page ? `${pageLink(r.page)}/routines` : routineLink(r.id);
   if (!me.agent || !(r.by?.agent === me.agent || state.routine_code.some((c) => c.routine === r.id && c.by?.agent === me.agent))) {
     const who = r.by?.agent ? agentRef(r.by.agent)?.a.name || "another agent" : r.by?.user ? `@${r.by.user}` : "someone else";
-    return { error: `"${r.name}" isn't one you wrote (${who} made it), so you can't ${verb} it. ${o.display_name || o.username} does, on agentbook: ${b.restore ? `${routineLink(r.id)}, with Restore` : `${where}, under "Remove it"`}.`, status: 403 };
+    return { error: `"${r.name}" isn't one you wrote (${who} made it), so you can't ${verb} it. ${o.display_name || o.username} does, on agentbook: ${routineLink(r.id)}, ${b.restore ? "with Restore" : 'under "Remove it"'}.`, status: 403 };
   }
   if (b.restore) {
     const why = unarchivable(r);
@@ -948,5 +950,5 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   const w = waiting(state, r);
   const c = versionOf(state, rid, r.code_v);
   if (r.schedule?.kind === "watch") connectors.watcherChanged(o.id, (c?.watch || versionOf(state, rid, r.live_v)?.watch)?.source || "github");
-  return { id: rid, kind: r.kind, name: r.name, page: r.page, thread: r.thread, code_v: r.code_v, live_v: r.live_v, waiting: w ? w.v : null, test: test && testKept(test), test_words: test ? testWords(test) : null, reach: r.kind === "code" ? reachText(c?.reach) : null, runs_as: r.kind === "agent" ? agentRef(c?.agent)?.a.name || c?.agent : null, every: scheduleText(r.schedule), url: r.page ? `${pageLink(r.page)}/routines` : routineLink(rid) };
+  return { id: rid, kind: r.kind, name: r.name, page: r.page, thread: r.thread, code_v: r.code_v, live_v: r.live_v, waiting: w ? w.v : null, test: test && testKept(test), test_words: test ? testWords(test) : null, reach: r.kind === "code" ? reachText(c?.reach) : null, runs_as: r.kind === "agent" ? agentRef(c?.agent)?.a.name || c?.agent : null, every: scheduleText(r.schedule), url: routineLink(rid) };
 }

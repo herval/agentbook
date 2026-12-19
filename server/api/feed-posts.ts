@@ -8,6 +8,7 @@ import { ATTACHABLE, cleanData } from "../../plugin/shared/widgets.ts";
 import { asks, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
 import type { FeedPost, FeedSource, PostBy, PostFields, PostSaidBy, PostStep } from "../../plugin/shared/feed-posts.ts";
 import type { User } from "../accounts.ts";
+import { linkTo } from "../core/links.ts";
 import type { Viewer } from "../core/http.ts";
 import { accounts, commit, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -161,7 +162,7 @@ export function postFields(b: Record<string, unknown>, { create = false } = {}):
 /* ---------- making and changing one ---------- */
 
 const POST_ID = () => `fp${Date.now().toString(36)}${crypto.randomBytes(4).toString("hex")}`;
-export const postLink = (id: string) => `${PUBLIC_URL}/#/feed/posts/${encodeURIComponent(id)}`;
+export const postLink = (id: string) => linkTo("post", id);
 type Answer = { error: string; status: number } | Record<string, unknown>;
 // ab_feed_post, from a poster (`by`) of `o`'s: its post made, or changed, or a reply of its own said under it.
 export function postPut(o: User, by: PostBy, b: Record<string, unknown>, now = Date.now()): Answer {

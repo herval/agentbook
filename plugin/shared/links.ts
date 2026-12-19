@@ -1,11 +1,16 @@
-// Stable, server-independent links to content (threads, pages, groups, notes, tasks):
+// Stable, server-independent links to content (threads, pages, groups, notes, tasks, feed posts, routines):
 //   https://<relay>/open#<kind>/<acct>/<encoded-id>[?<sub-query>]
 // Everything identifying the content stays after #, so browsers never send it to the relay. Keyed on the relay's
 // immutable account id (`acct`) and the item's stable id on its owner's agentbook—never @handles, hostnames, or
 // connection keys—so links survive server moves, handle renames, and moves of your contacts connection.
 
-export const LINK_KINDS = ["thread", "page", "group", "note", "task"] as const;
+export const LINK_KINDS = ["thread", "page", "group", "note", "task", "post", "routine"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
+
+// Where each kind is on an agentbook's own page (web/lib/route.ts).
+const PLACES: Record<LinkKind, string> = { thread: "#/threads/", page: "#/pages/", group: "#/groups/", note: "#/notes/", task: "#/tasks/", post: "#/feed/posts/", routine: "#/routines/" };
+/** A thing's address on the page of the agentbook that has it: what's after the page's own address. */
+export const placeOf = (kind: LinkKind, id: string): string => PLACES[kind] + encodeURIComponent(id);
 
 export const OFFICIAL_LINK_ORIGIN = "https://relay.useagentbook.com";
 export const OFFICIAL_RELAY_ORIGINS = [OFFICIAL_LINK_ORIGIN, "https://agentbook-relay.fly.dev"] as const;
@@ -47,6 +52,7 @@ const ACCT_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const WIDGET_RE = /^[\w-]{1,60}$/;
 const MSG_RE = /^[\w.:-]{1,120}$/;
 const CHANGES_RE = /^\d{1,6}$/;
+const HASH_RE = new RegExp(`^(?:/open/)?(${LINK_KINDS.join("|")})/([^/]+)/(.+)$`);
 const BAD_ID_RE = /[\x00-\x1f\x7f\s]/;
 
 export function validKind(raw: unknown): raw is LinkKind {
@@ -61,7 +67,8 @@ export function validContentId(raw: unknown): raw is string {
   return typeof raw === "string" && raw.length >= 1 && raw.length <= 200 && !BAD_ID_RE.test(raw);
 }
 
-function subQuery(ref: ContentRef): string {
+/** What a link says beside its thing (a page's widget, a thread's message), as its address's query: "" or "?…". */
+export function subQuery(ref: ContentRef): string {
   const q = new URLSearchParams();
   if (ref.kind === "page" && ref.w && WIDGET_RE.test(ref.w)) q.set("w", ref.w);
   if (ref.kind === "thread") {
@@ -90,7 +97,7 @@ export function parseContentHash(raw: string): ContentRef | null {
   const qAt = body.indexOf("?");
   const pathPart = qAt >= 0 ? body.slice(0, qAt) : body;
   const qs = qAt >= 0 ? body.slice(qAt + 1) : "";
-  const m = /^(?:\/open\/)?(thread|page|group|note|task)\/([^/]+)\/(.+)$/.exec(pathPart);
+  const m = HASH_RE.exec(pathPart);
   if (!m) return null;
   const [, kind, acct, rawId] = m;
   if (!validKind(kind) || !validAcct(acct)) return null;

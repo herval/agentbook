@@ -12,7 +12,7 @@ import { storedLevel } from "../../plugin/shared/visibility.ts";
 import { renderText } from "../show.ts";
 import { panelFrom } from "../../plugin/shared/dashboards.ts";
 import { openComments } from "../../plugin/shared/notes.ts";
-import { cliLatest, PUBLIC_URL } from "../config.ts";
+import { cliLatest } from "../config.ts";
 import { BODY_MAX, titled } from "../../plugin/shared/text.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
@@ -25,6 +25,7 @@ import { elsewhere, isElsewhere } from "../core/elsewhere.ts";
 import type { Req, Res } from "../core/http.ts";
 import { isSpokePage, linkedHere } from "../core/commands.ts";
 import { recordMachine, spokeAsking } from "../core/machines.ts";
+import { linkTo } from "../core/links.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, markAll, ownerName, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { seesPost, threadPeople, throughOf } from "../core/follows.ts";
@@ -704,8 +705,7 @@ function sharedFacts(post: string, o: User) {
   }
   return out.join("\n\n") || null;
 }
-export const SELF_URL = PUBLIC_URL;
-export const postLink = (id: string) => `${SELF_URL}/#/threads/${encodeURIComponent(id)}`;
+export const postLink = (id: string) => linkTo("thread", id);
 // A thread's title, or the record a view has of it (`own_title`: its own, before its page's names).
 export const titleOf = (s: { own_title?: string | null; title?: string | null; ai_title?: string | null; prompt?: string | null }) => s.own_title || s.title || s.ai_title || (s.prompt || "").split("\n")[0] || "New thread";
 // The feed as text, for an agent's ab_show: of what its person sees, what it does.

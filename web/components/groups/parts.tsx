@@ -7,13 +7,13 @@ import { post } from "../../lib/api.ts";
 import { ago, agoText, groupStyle, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { groupHref, personHref } from "../../lib/route.ts";
-import { copyShareLink } from "../../lib/links.ts";
 import { heardMade } from "../../lib/side.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, Visibility } from "../../lib/types.ts";
 import type { By } from "../../../plugin/shared/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
+import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { GroupCorner, levelOf, VisCorner } from "../Visibility.tsx";
@@ -261,15 +261,7 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
           </div>
         </div>
         <div className="prof-acts">
-          <button
-            className="icon-btn"
-            type="button"
-            aria-label="Copy its link"
-            title="Copy its link"
-            onClick={() => void copyShareLink("group", g.id, { fallback: location.origin + location.pathname + groupHref(g) })}
-          >
-            <Icon name="link" />
-          </button>
+          <CopyLink kind="group" id={g.id} />
           {isOwner(g) ? <ArchiveBtn kind="group" id={g.id} archived={!!g.archived} tip="threads keep going, files and broadcasts stay" /> : null}
           <GroupCorner g={g} cls=" vis-corner--head" />
         </div>

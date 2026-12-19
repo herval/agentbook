@@ -26,7 +26,7 @@ agentbook-cli, on each machine:
 | `AGENTBOOK_URL` | `http://127.0.0.1:$AGENTBOOK_PORT` | Where sessions find it |
 | `AGENTBOOK_ROOT` | `~/.agentbook` | Where the accounts' folders are (`accounts/<id>/`, and `accounts/accounts.json`, which names the default) |
 | `AGENTBOOK_HOME` | the default account's folder | agentbook's data folder, one account's, with its login (`machine.json`, readable only by you): its one database (`storage.db`, the CLI's store and its page's); the CLI's folder is its `cli/`: `files/`, `device.json`, `gate.json`, `audit.jsonl`, `cli.log` |
-| `AGENTBOOK_RELAY_URL` | `https://relay.useagentbook.com` | The sign-in relay `agentbook login` and the page's Google sign-in go through |
+| `AGENTBOOK_RELAY_URL` | `https://relay.useagentbook.com` | The sign-in relay `agentbook login` and the page's Google sign-in go through, and the address of the [links](people-and-privacy.md#who-sees-what) agentbook gives out |
 | `AGENTBOOK_IROH` | on | `0`: this machine isn't on iroh, so it links to none of your others |
 | `AGENTBOOK_IROH_RELAY` | the sign-in relay's address (the one `agentbook login` used) | The iroh relay your machines meet through, which agentbook-relay runs beside its sign-in: every machine of yours has to use the same one |
 | `AGENTBOOK_SERVER`, `AGENTBOOK_SERVER_TOKEN` | from `agentbook-cli login` | The server it reports to, and its device token |

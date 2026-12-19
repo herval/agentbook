@@ -22,6 +22,8 @@ import { DASH_JSON, dashSays, datasetAsk, rowsFrom } from "../../plugin/shared/d
 import type { DashSays } from "../../plugin/shared/dash-page.ts";
 import { slideId } from "../../plugin/shared/deck.ts";
 import type { ArtifactFiles, By, Page, PageRows } from "../../plugin/shared/types.ts";
+import { parseContentLink } from "../../plugin/shared/links.ts";
+import { ACCOUNT, SIGNIN_RELAY } from "../config.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import { pictureBytes } from "../avatars.ts";
@@ -303,13 +305,20 @@ function peopleCall(p: Page, u: User, op: string, a: Data): unknown {
   const q = str(a.q, 100).trim().toLowerCase().replace(/^@/, "");
   return peopleFor(p, u.id).filter((x) => !q || x.username.toLowerCase().includes(q) || (x.display_name || "").toLowerCase().includes(q)).slice(0, 8).map((x) => profileOf(x, u.id));
 }
+// The page a link of ours is to: this page's own address, or the relay's (core/links.ts), which is whose account it says.
+function pageIn(ref: string): string | null {
+  const shared = parseContentLink(ref, SIGNIN_RELAY);
+  if (shared && !("error" in shared)) return shared.kind === "page" && shared.acct === ACCOUNT?.account ? shared.id : null;
+  const id = ref.match(/#\/pages\/([^/?#]+)/)?.[1];
+  return id ? decodeURIComponent(id) : null;
+}
 // Other things of agentbook's a page names, by a link or an id: their titles now, for whoever's looking.
 function titlesCall(viewer: Viewer, a: Data): unknown {
   const refs = Array.isArray(a.refs) ? a.refs.slice(0, 200).map((x) => str(x, 400)) : [];
   return Object.fromEntries(
     refs.map((ref) => {
-      const id = ref.match(/#\/pages\/([^/?#]+)/)?.[1];
-      const q = state.pages[id ? decodeURIComponent(id) : ref] || Object.values(state.pages).find((x) => x.from && x.from === ref.split(/[?#]/)[0]);
+      const id = pageIn(ref);
+      const q = state.pages[id || ref] || Object.values(state.pages).find((x) => x.from && x.from === ref.split(/[?#]/)[0]);
       return [ref, q && pageSees(viewer, q) ? { id: q.id, title: q.title, type: typeOfPage(q) } : { id: "", title: "", type: null }];
     }),
   );

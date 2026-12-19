@@ -11,6 +11,7 @@ import { toast } from "../../lib/toast.ts";
 import { agentName, threadCalled, threadLabelled } from "../../lib/agents.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { FullBtn } from "../Full.tsx";
+import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { LEVEL_SHOWN, levelOf, NoteCorner } from "../Visibility.tsx";
@@ -114,6 +115,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
           <span>People</span>
         </button>
       ) : null}
+      <CopyLink kind="note" id={n.id} className="btn btn--sm" />
       {n.can_edit !== false ? (
         <button className={`btn btn--sm nh-aa${look ? " is-on" : ""}`} type="button" aria-expanded={look} aria-label="How it looks" title="Font and page width" onClick={() => setNote({ look: !look })}>
           Aa

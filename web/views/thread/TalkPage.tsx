@@ -11,10 +11,10 @@ import { threadName, workspaces } from "../../lib/agents.ts";
 import { isOwner } from "../../lib/may.ts";
 import { personHref, threadHref } from "../../lib/route.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
-import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
 import type { Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
+import { CopyLink } from "../../components/CopyLink.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { SendBox, SendButton } from "../../components/SendBox.tsx";
 import { useSided } from "../../components/Shell.tsx";
@@ -113,17 +113,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
               )}
             </button>
           )}
-          {full && (
-            <button
-              className="icon-btn"
-              type="button"
-              aria-label="Copy its link"
-              title="Copy its link"
-              onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
-            >
-              <Icon name="link" />
-            </button>
-          )}
+          {full && <CopyLink kind="thread" id={s.id} />}
           <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} edit={isOwner(s)} {...privateWords(s)} />
         </div>
         {others ? (

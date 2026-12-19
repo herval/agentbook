@@ -14,12 +14,13 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
+import { linkTo } from "../core/links.ts";
 import type { Asker, PostRef, ReadAnswer, StepsAnswer, WipBody } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { agentHere, machineOfDevice, tellsHere } from "../core/machines.ts";
 import { isContact, notContact, seesPost } from "../core/follows.ts";
 import { rowsFor } from "./views.ts";
-import { SELF_URL, titleOf } from "./cli.ts";
+import { titleOf } from "./cli.ts";
 import { fileHeaders } from "./files.ts";
 import { pageNewsFor } from "./pages.ts";
 import { bring } from "../page-bytes.ts";
@@ -68,7 +69,7 @@ const groupShownFor = (req: Viewer) => ({ agentShown: (id) => agentKnown(req, id
 // A group (`full`: it in brief, or more) as a request's person sees it, or null.
 export const groupSeen = (req: Viewer, g: Group, full = g) => (req.user ? groupFor({ ...full, agents: undefined }, { owner: myGroup(req, g), person: inGroup(req, g), role: groupRole(g, viewerName(req)), contact: isContact(req, groupOwner(g)) || (!!req.user?.as && groupOwner(g) === req.user.id), ownerName: accounts.byId(groupOwner(g))?.username || null, ...groupShownFor(req) }) : null);
 const groupFileSeen = (req: Viewer, g: Group, v) => (myGroup(req, g) ? v : groupFileFor(v, groupShownFor(req).agentShown, groupShownFor(req).postShown));
-const groupLink = (id: string) => `${SELF_URL}/#/groups/${encodeURIComponent(id)}`;
+const groupLink = (id: string) => linkTo("group", id);
 const GROUP_DIR = (dir, gid: string) => `${dir || "~/.agentbook/groups"}/${gid}`;
 const REPLACED_MS = 30 * 60e3;
 // A thread's name in a group's lines: "heron (Codex)".

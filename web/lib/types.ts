@@ -11,6 +11,7 @@ export type { Added, FPostRow, PollFace, PollRow, AgentFollowState, AgentModels,
 export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
 import type { ApiInfo } from "../../plugin/shared/apis.ts";
+import type { LinkKind } from "../../plugin/shared/links.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 
 // What a request still on its way, or one that failed, leaves where its answer goes.
@@ -141,7 +142,7 @@ export interface Route {
   name: string;
   pipeline?: { folder?: string; path?: string; run?: string; history?: boolean };
   id?: string;
-  kind?: "thread" | "page" | "group" | "note" | "task";
+  kind?: LinkKind;
   acct?: string;
   tab?: string;
   sub?: string | null;

@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FormEvent, KeyboardEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
-import { fileSize, plural, webUrl } from "../../lib/format.ts";
+import { fileSize, plural } from "../../lib/format.ts";
+import { openWeb } from "../../lib/links.ts";
 import { pageHref } from "../../lib/route.ts";
 import { heardMade } from "../../lib/side.ts";
 import { useApp } from "../../lib/store.ts";
@@ -185,8 +186,7 @@ function useBridge(ref: { current: HTMLIFrameElement | null }, p: PageRec, v: nu
         setFull(true);
       }
       if (m.type === "open") {
-        const url = webUrl(String(m.url || ""));
-        if (url) window.open(url, "_blank", "noopener,noreferrer");
+        openWeb(m.url);
       }
       if (m.type === "ask" && !v) askPage(p.id, String(m.text || "").trim().slice(0, 4000));
     };

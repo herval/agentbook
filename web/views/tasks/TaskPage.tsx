@@ -11,6 +11,7 @@ import { takeRows, useApp } from "../../lib/store.ts";
 import type { TaskRow, TaskSeen, Thread } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
+import { CopyLink } from "../../components/CopyLink.tsx";
 import { Icon, type IconName } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
 import { MenuPick } from "../../components/MenuPick.tsx";
@@ -120,6 +121,7 @@ function TaskHead({ t }: { t: TaskRow }) {
             {isOwner(t) ? "Share" : "People"}
           </button>
         )}
+        {t.scope ? null : <CopyLink kind="task" id={t.id} className="wf-btn wf-btn--plain" words />}
         {isOwner(t) ? (
           <button className="wf-btn" type="button" onClick={() => void deleteTask(t)}>
             <Icon name="x" />

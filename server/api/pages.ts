@@ -18,6 +18,7 @@ import { fail, isColor, ok, readBody, route, str } from "../core/http.ts";
 import { connection } from "./contacts-connection.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
+import { linkTo } from "../core/links.ts";
 import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, agentsById, allPosts, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
@@ -25,7 +26,7 @@ import { contactOf, isContact, notContact, seesPost } from "../core/follows.ts";
 import { mayNot, noRole, pageMay, pageOwner } from "../core/may.ts";
 import { dashboards, live } from "../core/services.ts";
 import { TASKS_DONE_MS, rowsFor } from "./views.ts";
-import { SELF_URL, titleOf } from "./cli.ts";
+import { titleOf } from "./cli.ts";
 import { sendWebPicture, webPictures } from "./queries.ts";
 import { alike, inWorkspace, onTaskPage, pagesOfTask, postLabel, taskId, tickForAgent } from "./tasks.ts";
 import { routines, routinesArchivedWith } from "./routines.ts";
@@ -70,7 +71,7 @@ export function notKept(p: Page, o: User) {
   if (role) return { error: `${who} is a Viewer there: they can see "${p.title}", not change it or comment on it, and so can you: tell ${who} what you'd change. ${owner === "its owner" ? "Its owner" : owner} says who does what, under Share there.`, status: 403 };
   return { error: `Only the people who keep "${p.title}" change it (${owner} and whoever can edit it), and your person isn't one of them: its owner adds people under Share there.`, status: 403 };
 }
-export const pageLink = (id: string) => `${SELF_URL}/#/pages/${encodeURIComponent(id)}`;
+export const pageLink = (id: string) => linkTo("page", id);
 // A page this request may see, without answering for it.
 export const pageSeen = (req: Viewer, id: string) => !!pageMay(req.user, state.pages[id]);
 // Pages from when agents were contributors (the one that made it, and the ones people added or started threads with
