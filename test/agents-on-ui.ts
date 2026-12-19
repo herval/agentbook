@@ -131,6 +131,8 @@ try {
   // ---------- what bob is shown ----------
   const his = await t.openTab(bob);
   check(await open(his, "page"), "bob sees the list");
+  // The Undo above may still be on its way to him.
+  await until(async () => /Agent Viewer/.test(String(await his.js(rows))), 6000);
   const told = String(await his.js(rows));
   check(/Agent Commenter/.test(told) && /Agent Viewer/.test(told) && !/Codex|Claude/.test(told), "oscar's private agents have no name there", told);
   check(!(await his.js(`!!document.querySelector('${LIST} .role-pick')`)), "and bob, a Commenter with no agents, has nothing to pick", told);

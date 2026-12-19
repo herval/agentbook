@@ -217,7 +217,7 @@ try {
   const f2 = (await t.frame(/api\/artifact/, [f.id]))!;
   const text2 = (sel: string) => f2.js(`(document.querySelector(${JSON.stringify(sel)})||{}).textContent`);
   check(await until(async () => (await text2("#total")) === "120" && Number(await f2.js(`document.querySelectorAll("#slow path").length`)) === 1, 12000), "a link with filters opens it at them, for someone else too", `${await text2("#total")} ${f2.url}`);
-  check((await text2("#notes")) === "n1: Deploy on Friday", "with the rows everyone reads");
+  check(await until(async () => (await text2("#notes")) === "n1: Deploy on Friday", 6000), "with the rows everyone reads", String(await text2("#notes")));
   await tab2.shot("dash-page-phone");
   await tab2.js(`[...document.querySelectorAll(".ds-strip button")].find((b) => /Clear filters/.test(b.textContent)).click()`);
   check((await until(async () => (await text2("#total")) === "200", 4000)) && !String(await tab2.js("location.hash")).includes("region"), "Clear filters puts them back");
