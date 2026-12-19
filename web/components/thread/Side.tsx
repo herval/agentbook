@@ -211,10 +211,10 @@ export function FromRow({ s, brief = false }: { s: Thread; brief?: boolean }) {
   );
 }
 
-// Its pull requests, then its subthreads', each saying whose.
+// Its subthreads' pull requests, each saying whose. Its own have a section of the page (PrsSection).
 function PrsRow({ s }: { s: Thread }) {
   const subs = subPrsOf(s, useSubs(s));
-  const prs = [...prsOf(s).map((p) => ({ p, via: "" })), ...subs.flatMap(({ x, thread, skip }) => prsOf(thread).filter((p) => !skip.has(p.url.toLowerCase())).map((p) => ({ p, via: x.name })))];
+  const prs = subs.flatMap(({ x, thread, skip }) => prsOf(thread).filter((p) => !skip.has(p.url.toLowerCase())).map((p) => ({ p, via: x.name })));
   if (!prs.length) return null;
   return (
     <>
@@ -234,7 +234,7 @@ function PrsRow({ s }: { s: Thread }) {
                   <span className={`chip ${chip[1]}`}>{prReady(p.gh) ? "Ready" : chip[0]}</span>
                 </>
               )}
-              {via && <span className="muted"> from {via}</span>}
+              <span className="muted"> from {via}</span>
             </span>
           );
         })}

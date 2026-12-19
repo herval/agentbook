@@ -662,9 +662,8 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
 }
 
 // Its pull requests, a section of its page's main column: each one's card, then the form to link one and the lines
-// agentbook wrote as they changed. Folded, its cards are short ones: the first row, and what it needs.
+// agentbook wrote as they changed. Folded, only its heading, with how many.
 export function PrsSection({ s }: { s: Thread }) {
-  const open = useSecOpen("prs");
   const linking = usePrLinkOpen(s.id);
   const prs = prsOf(s);
   if (!prs.length && !linking) return null;
@@ -672,20 +671,17 @@ export function PrsSection({ s }: { s: Thread }) {
   const linked = new Set(prs.map((p) => p.url.toLowerCase()));
   const lines = (s.updates || []).filter((u) => aboutPr(u) && linked.has(u.pr.url.toLowerCase()));
   return (
-    <>
-      <Sec k="prs" label="Pull requests" count={<span className="muted">{prs.length || ""}</span>}>
-        <PrCards thread={s} />
-        <PrLinkForm s={s} />
-        {lines.length > 0 && (
-          <ul className="updates">
-            {lines.map((u, i) => (
-              <PrLine key={i} u={u} />
-            ))}
-          </ul>
-        )}
-      </Sec>
-      {!open && <PrCards thread={s} feed />}
-    </>
+    <Sec k="prs" label="Pull requests" count={<span className="muted">{prs.length || ""}</span>}>
+      <PrCards thread={s} />
+      <PrLinkForm s={s} />
+      {lines.length > 0 && (
+        <ul className="updates">
+          {lines.map((u, i) => (
+            <PrLine key={i} u={u} />
+          ))}
+        </ul>
+      )}
+    </Sec>
   );
 }
 

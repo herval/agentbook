@@ -832,15 +832,15 @@ const resMore = await desktop.js<string>(`document.querySelector('.sess-side [da
 await desktop.click(".sess-side [data-results-all]");
 await sleep(250);
 check(resAt === "side:true" && resCut === 6 && resMore === "Show 2 earlier" && (await resLines()) === 8, `a thread's Results are a card in its side column, with its latest six lines, then all of them (${resAt}; ${resCut}; ${resMore}; ${await resLines()})`);
-// Its pull requests aren't among them: they're a section of the main column, open, a short card each once you fold it, and
-// the side column's button opens the form to link one there, unfolding it.
+// Its pull requests aren't among them, nor in About: they're a section of the main column, open, with no cards once you
+// fold it, and the side column's button opens the form to link one there, unfolding it.
 await desktop.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 for (let i = 0; i < 50 && !(await desktop.js(`!!document.querySelector('[data-sec="prs"]') && !!document.querySelector('[data-sec="results"]')`)); i++) await sleep(200);
 const prsAt = () =>
   desktop.js<string>(`(() => {
     const cards = [...document.querySelectorAll('.prl, a.pr:not(.pr--link), .pr--two')].filter((c) => !c.closest('.comments'));
     const sec = document.querySelector('[data-sec="prs"]');
-    return [cards.length + (cards.some((c) => c.matches('.prl--sm')) ? ' short' : ' whole') + (cards.some((c) => c.closest('.sess-side')) ? ' beside' : ' main'), sec?.closest('.sess-side') ? 'heading beside' : sec?.textContent.trim(), sec?.getAttribute('aria-expanded'), document.querySelectorAll('.sess-side .pr-line').length].join(', ');
+    return [cards.length ? cards.length + (cards.some((c) => c.matches('.prl--sm')) ? ' short' : ' whole') + (cards.some((c) => c.closest('.sess-side')) ? ' beside' : ' main') : 'no cards', sec?.closest('.sess-side') ? 'heading beside' : sec?.textContent.trim(), sec?.getAttribute('aria-expanded'), document.querySelectorAll('.sess-side .pr-line, .sess-side .kv-prs').length].join(', ');
   })()`);
 const prsFirst = await prsAt();
 await desktop.click('[data-sec="prs"]');
@@ -850,7 +850,7 @@ await desktop.click("[data-pr-link]");
 await sleep(250);
 const prsLink = await desktop.js<boolean>(`(() => { const f = document.querySelector('[data-pr-link-form]'); return !!f && !f.closest('.sess-side') && f.contains(document.activeElement); })()`);
 const prsOpen = await prsAt();
-check(prsFirst === "1 whole main, Pull requests1, true, 0" && prsFolded === "1 short main, Pull requests1, false, 0" && prsOpen === prsFirst && prsLink, `its pull requests are a section of the main column, not among its Results, and linking one opens its form there (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
+check(prsFirst === "1 whole main, Pull requests1, true, 0" && prsFolded === "no cards, Pull requests1, false, 0" && prsOpen === prsFirst && prsLink, `its pull requests are a section of the main column, not among its Results or in About, folded to its heading, and linking one opens its form there (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
 // On a phone the button is in the side column's drawer, which gives way to the form.
 await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 await iphone.click('[aria-label="Side column"]');
