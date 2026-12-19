@@ -41,7 +41,7 @@ export function pipelineLink(username: string | null, { workspace, machine, fold
   if (path) q.set("path", path);
   if (run) q.set("run", run);
   if (history) q.set("view", "runs");
-  const base = username ? `#/people/${encodeURIComponent(username)}/settings/pipelines` : `#/workspaces/${encodeURIComponent(workspace)}/pipelines`;
+  const base = username ? `#/people/${encodeURIComponent(username)}/pipelines` : `#/workspaces/${encodeURIComponent(workspace)}/pipelines`;
   return base + (q.size ? "?" + q : "");
 }
 

@@ -1,4 +1,4 @@
-/* Settings → Pipelines. The map shares the page with the Settings menu. */
+/* Workflows and runs on the Pipelines profile tab. */
 .pipes, .pipe-body, .pipe-map, .pipe-inspect { min-width: 0; }
 .pipes { container: pipelines / inline-size; }
 .pipes, .pipe-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }

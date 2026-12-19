@@ -7,7 +7,7 @@ import { post } from "../../lib/api.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { ago, agoText, pageStyle, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { agentHref, pageHref, personHref, setupHref, threadHref, useRoute, workspaceHref } from "../../lib/route.ts";
+import { agentHref, pageHref, personHref, pipelinesHref, replaceHash, setupHref, threadHref, useRoute, workspaceHref } from "../../lib/route.ts";
 import { found, haystack } from "../../lib/search.ts";
 import { allRows, getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -47,13 +47,14 @@ const PERSON_TABS: [string, string][] = [
 ];
 // On a contact's: what they see of yours (Sees.tsx).
 const SEES_TAB: [string, string] = ["sees", "Shared by you"];
-// Only on your own profile: workspaces, agents, routines, machines, and contacts. Your pages are on Pages, not here.
+// Only on your own profile: workspaces, agents, routines, pipelines, machines and contacts.
 const MY_TABS: [string, string][] = [
   ["about", "About"],
   ["threads", "Threads"],
   ["workspaces", "Workspaces"],
   ["agents", "Agents"],
   ["routines", "Routines"],
+  ["pipelines", "Pipelines"],
   ["machines", "Machines"],
   ["contacts", "Contacts"],
 ];
@@ -108,6 +109,9 @@ export function PersonPage() {
   useEffect(() => {
     if (me && route.tab === "agents" && (route.old || route.open === "machine")) location.replace(setupHref(id, route.open, route.machine));
   }, [me, id, route.old, route.tab, route.open, route.machine]);
+  useEffect(() => {
+    if (me && route.tab === "pipelines" && route.old) replaceHash(pipelinesHref({ workspace: route.workspace, machine: route.machine, ...route.pipeline }));
+  }, [me, route]);
   const yours = s.me?.role === "admin";
   const q = useChrome((c) => c.q);
   const [editing, setEditing] = useState(false);
@@ -142,7 +146,7 @@ export function PersonPage() {
       <Loading />
     );
 
-  const tab = me ? (["pages", "sees"].includes(route.tab) ? "threads" : route.tab) : route.tab === "sees" && person.data && !contact ? "threads" : ["settings", "contacts", "workspaces", "routines", "machines"].includes(route.tab) ? "threads" : route.tab;
+  const tab = me ? (["pages", "sees"].includes(route.tab) ? "threads" : route.tab) : route.tab === "sees" && person.data && !contact ? "threads" : ["settings", "contacts", "workspaces", "routines", "pipelines", "machines"].includes(route.tab) ? "threads" : route.tab;
   const agents = sortAgents(agentsOf(id, s)) as AgentRow[];
   // A person's threads: yours, or the ones someone else made public.
   const threads = allRows(s).filter((x) => (me ? x.mine !== false : x.mine === false && postOwner(x) === id) && !shelf(x));
@@ -210,7 +214,7 @@ export function PersonPage() {
   // A routine waiting for your OK says so on its tab, as it did on the sidebar's Routines, and so does an ask to be
   // your contact.
   const n = (k: string) =>
-    k === "about" || (k === "sees" && !sees.data) ? null : k === "sees" ? (
+    k === "about" || k === "pipelines" || (k === "sees" && !sees.data) ? null : k === "sees" ? (
       <span className="n">{seesCount(sees.data!.counts)}</span>
     ) : k === "routines" && waiting ? (
       <span className="n badge" title={`${plural(waiting, "routine")} waiting for your OK`}>
@@ -284,7 +288,7 @@ export function PersonPage() {
 
   // Each tab is one column of what it shows (agentbook.css), but Settings, its menu beside it.
   if (tab === "settings") {
-    const panel = route.sub === "pipelines" ? <Pipelines /> : route.sub === "connectors" ? <ConnectorsPanel /> : route.sub === "vault" ? <VaultPanel /> : null;
+    const panel = route.sub === "connectors" ? <ConnectorsPanel /> : route.sub === "vault" ? <VaultPanel /> : null;
     const ready = !!panel || (!!person.data && (!me || keys.data || keys.error));
     return (
       <>
@@ -429,6 +433,8 @@ export function PersonPage() {
     main = <MachineWorkspaces agents={sorted} person={p && !p.missing ? p : null} />;
   } else if (tab === "routines" && me) {
     main = <RoutinesTab />;
+  } else if (tab === "pipelines" && me) {
+    main = <Pipelines />;
   } else if (tab === "machines" && me) {
     const sorted = [...agents].sort(busyFirst);
     main = <MachineDetails agents={sorted} person={p && !p.missing ? p : null} reload={reload} />;

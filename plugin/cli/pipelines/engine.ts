@@ -115,7 +115,7 @@ export function action(r: Run, a: Start, by: string) {
 }
 
 export function instruction(r: Run): string {
-  if (r.status === "waiting") return "Pause here. Approval is pending in Settings → Pipelines → Runs. Summarize the evidence and end your turn. Do not proceed or ask for approval in chat.";
+  if (r.status === "waiting") return "Pause here. Approval is pending on your profile under Pipelines → Runs. Summarize the evidence and end your turn. Do not proceed or ask for approval in chat.";
   if (r.status !== "running") return `Pipeline ${r.status}. End your turn. Give the user your result.`;
   const s = runStage(r);
   const choices = s.to[0].when && !s.gates.length;

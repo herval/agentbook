@@ -1,8 +1,8 @@
 # Pipelines
 
-Open **Settings → Pipelines** on your profile. **Workflows** lists committed workflows across your workspaces. **Runs** shows recent executions across those workspaces, newest updates first. Choose a workspace to narrow either list, then a machine and folder if the workspace has multiple checkouts. Opening the catalog reads local Git objects and starts no agents.
+Open **Pipelines** next to **Routines** on your profile or in the phone menu. **Workflows** lists committed workflows across your workspaces. **Runs** shows recent executions across those workspaces, newest updates first. Choose a workspace to narrow either list, then a machine and folder if the workspace has multiple checkouts. Opening the catalog reads local Git objects and starts no agents.
 
-You can also press **⌘K** or **Ctrl+K** and search for **Pipelines**. Existing workspace links and run notifications open the same checkout in Settings.
+You can also press **⌘K** or **Ctrl+K** and search for **Pipelines**. Older workspace and Settings links open the same workflow or run on the new tab.
 
 ## Review a change
 

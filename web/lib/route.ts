@@ -78,11 +78,13 @@ export function parseRoute(hash: string = location.hash): Route {
   if ((m = h.match(/^\/agents\/([^/?]+)(?:\/([^/?]+))?/))) return { name: "agent", id: m[1], tab: AGENT_TABS.includes(m[2]) ? m[2] : "threads", workspace: new URLSearchParams(qs).get("workspace") || null };
   // One thing of someone's elsewhere, as their agentbook sent it (#/people/<them>/things/<its id>).
   if ((m = h.match(/^\/people\/([^/?]+)\/things\/([^?]+)/))) return { name: "person", id: m[1], tab: "threads", thing: decodeURIComponent(m[2]) };
-  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connectors|vault|pipelines))?/))) {
+  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|pipelines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connectors|vault|pipelines))?/))) {
     const q = new URLSearchParams(qs);
     const open = q.get("open");
     const sub = m[2] === "settings" ? m[3] || null : null;
-    if (sub === "pipelines") return { name: "person", id: m[1], tab: "settings", sub, workspace: q.get("workspace"), ...pipelineParams(q) };
+    if (m[2] === "pipelines" || sub === "pipelines") {
+      return { name: "person", id: m[1], tab: "pipelines", old: sub === "pipelines", workspace: q.get("workspace"), ...pipelineParams(q) };
+    }
     const machine = q.get("machine");
     if (sub === "agents" || sub === "cloud-agents") {
       return { name: "person", id: m[1], tab: "agents", open: open || (sub === "cloud-agents" ? "cloud" : "add"), machine, old: true };

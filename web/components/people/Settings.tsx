@@ -1,6 +1,6 @@
 // Your settings, on your profile (#/people/<you>/settings): a menu on the left that jumps to each, and each in its own
 // card of plain rows (SetRows.tsx): Threads, App, Appearance (the theme), Phones, Passkeys, Post keys, Updates (agentbook
-// on your machines), Signing out and Delete account. Pipelines, Vault and Connectors have their own pages. Agents
+// on your machines), Signing out and Delete account. Vault and Connectors have their own pages. Agents
 // are managed on the profile’s Agents tab.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -435,7 +435,6 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
   }, [at]);
   const sections: [string, IconName, string, number?][] = [
     ["threads", "archive", "Threads"],
-    ["pipelines", "branch", "Pipelines"],
     ["app", "download", "App"],
     ["appearance", "status", "Appearance"],
     ["phones", "phone", "Phones"],
@@ -448,7 +447,7 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
     ["delete", "x", "Delete account"],
   ];
   const base = personHref(username, "settings");
-  const panel = (k: string) => ["pipelines", "connectors", "vault"].includes(k);
+  const panel = (k: string) => k === "connectors" || k === "vault";
   const jump = (e: React.MouseEvent, k: string) => {
     e.preventDefault();
     if (panel(k)) {

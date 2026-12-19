@@ -111,12 +111,11 @@ const NAV_TABS: { key: string; href: string; ico: IconName; label: string; place
 ];
 
 // The sidebar: Feed; Machines, which folds your machines, each folding its threads going; and Agents, which folds your
-// agents, each folding its open threads, idle ones too (up to 5, with a link to the rest). Routines and Workspaces are
+// agents, each folding its open threads, idle ones too (up to 5, with a link to the rest). Routines, Pipelines and Workspaces are
 // tabs on your profile; Tasks and WIP, cards on top of the feed's right column; People, Groups and Artifacts, rows between
 // Feed and Machines (NAV_TABS), the last two folding the ones your agents are working on (usePlacesNav). Machines has a "!" while this page's machine isn't syncing your others (the relay doesn't answer
 // it, or a link stopped trying).
-// `phone`: in a phone's menu, which also has Tasks and Routines: the feed's right column and the number on your picture
-// have them on a wider screen.
+// `phone`: the phone menu also has Tasks, Routines and Pipelines.
 export function LeftNav({ phone = false }: { phone?: boolean }) {
   const route = useRoute();
   const me = useApp((s) => s.me?.username || "");
@@ -168,6 +167,9 @@ export function LeftNav({ phone = false }: { phone?: boolean }) {
           folded={folded}
           onFold={fold}
         />
+      )}
+      {phone && me && (
+        <NavRow k="pipelines" href={personHref(me, "pipelines")} ico="branch" label="Pipelines" on={r === "person" && route.tab === "pipelines" && route.id === me} folded={folded} onFold={fold} />
       )}
       <InstallSidebarLink />
     </ul>

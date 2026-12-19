@@ -67,6 +67,7 @@ const myTab = (tab: string) => personHref(getApp().me?.username || "", tab);
 export const GO_SCREENS: [string, string, IconName, () => string, string, string?][] = [
   ["feed", "Feed", "home", () => scopeHref("feed"), "home threads"],
   ["routines", "Routines", "repeat", () => myTab("routines"), "schedules cron loops", "Your profile"],
+  ["pipelines", "Pipelines", "branch", () => myTab("pipelines"), "workflows runs approvals open factory spec", "Your profile"],
   ["artifacts", "Artifacts", "page", () => "#/artifacts", "pages dashboards docs notes documents apps canvases html explainers uploads import"],
   ["groups", "Groups", "group", () => "#/groups", ""],
   ["people", "People", "agents", () => "#/people", "everyone following contacts friends feed"],
@@ -79,7 +80,6 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   ["mypages", "Your dashboards & apps", "page", () => myTab("pages"), "mine pages", "Your profile"],
   ["contacts", "Contacts", "agents", () => myTab("contacts"), "add a contact invite link people asks", "Your profile"],
   ["machines", "Machines", "laptop", () => myTab("machines"), "computers devices disconnect", "Your profile"],
-  ["pipelines", "Pipelines", "branch", () => myTab("settings/pipelines"), "workflows runs approvals open factory spec", "Your settings"],
   ["connectors", "Connectors", "plug", () => connectorsHref(), "github linear datadog boat integrations", "Your settings"],
   ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys", "Your profile"],
   ["themes", "Themes", "status", () => myTab("settings"), "appearance colors fonts logos trenchcoats"],
