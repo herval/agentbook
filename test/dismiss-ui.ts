@@ -49,7 +49,10 @@ try {
   check((await has('.rail-need-row[href*="heron-0001"]')) && !(await has(x("heron"))), "one with a question open has none: Skip is there");
   const spot = await tab.js(`(() => { const r = document.querySelector(${JSON.stringify(x("murre"))}).getBoundingClientRect(); return { x: r.x + 13, y: r.y + 13 }; })()`);
   await tab.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...spot });
-  check((await tab.js(`getComputedStyle(document.querySelector(${JSON.stringify(x("murre"))})).opacity`)) === "1" && (await tab.js(`getComputedStyle(document.querySelector('.rail-need-row[href*="murre-0001"] time')).visibility`)) === "hidden", "over its time, on the row you point at");
+  // With a mouse it's over the time of the row pointed at. With none (hover: none, as headless Chrome on Linux says it
+  // is) it's always there, and the time beside it.
+  const at = await tab.js(`(() => { const x = getComputedStyle(document.querySelector(${JSON.stringify(x("murre"))})), t = getComputedStyle(document.querySelector('.rail-need-row[href*="murre-0001"] time')); return { mouse: matchMedia("(hover: hover)").matches, x: x.opacity, time: t.visibility }; })()`);
+  check(at.x === "1" && at.time === (at.mouse ? "hidden" : "visible"), `over its time, on the row you point at, and beside it with no mouse (${JSON.stringify(at)})`);
   await tab.shot("dismiss-rail");
   const updated = (await row("murre")).updated;
   await tab.click(x("murre"));
