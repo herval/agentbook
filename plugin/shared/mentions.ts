@@ -13,6 +13,7 @@
 // A thread is "@thread:<id>" and an agent "@agent:<id>": context mentions, telling the receiving agent about that
 // thread (its summary, latest messages, and how ab_thread_read reads it) or agent (who it is, where it runs, and its
 // active threads) without joining or waking it.
+// A preset is its name, "@abastra" (shared/presets.ts): its sender's, told to the agent as an agent is.
 // A person is their handle, "@alice", as in what you publish (server/publish.ts): one of the sender's contacts, here or
 // on another agentbook, and never a page's id, which "@page" names first. Its agent is told who they are; naming them
 // shares nothing with them.
@@ -83,6 +84,17 @@ export interface NamedAgent {
   // It's the agent the note is for: a ping would only start another of it, beside it.
   self?: boolean;
 }
+// One of the sender's presets (shared/presets.ts), named by its name ("@abastra"): whose agent it starts, where, and on
+// what. `at`: where in the message.
+export interface NamedPreset {
+  name: string;
+  at: number;
+  agent: string;
+  machine?: string | null;
+  model?: string | null;
+  effort?: string | null;
+  workspace?: string | null;
+}
 export interface NamedPerson {
   username: string;
   name?: string | null;
@@ -91,7 +103,7 @@ export interface NamedPerson {
   elsewhere?: boolean;
 }
 // Something a message names (`ref`, as written), and where in it (`at`): a page (with one of its widgets, or null), a
-// workspace, a task, a group, a note, a thread, an agent or a person.
+// workspace, a task, a group, a note, a thread, an agent, a preset or a person.
 export interface Named {
   ref: string;
   at: number;
@@ -103,6 +115,7 @@ export interface Named {
   note?: NamedNote;
   thread?: NamedThread;
   agent?: NamedAgent;
+  preset?: NamedPreset;
   person?: NamedPerson;
 }
 
@@ -177,11 +190,12 @@ export function addressedIn(text: string | null | undefined, names: string[]): {
   }
 }
 
-// Each @name a message mentions after the ones it's addressed to (addressedIn): the name, and where its @ is.
-function mentionsAfter(text: string, names: string[]): { name: string; at: number; len: number }[] {
+// Each @name a message mentions after the ones it's addressed to (addressedIn): the name, and where its @ is. With
+// `addressed`, those too.
+export function mentionsAfter(text: string, names: string[], addressed = false): { name: string; at: number; len: number }[] {
   const known = [...new Set(names.map((n) => n.toLowerCase()).filter(Boolean))].sort((a, b) => b.length - a.length);
   const said = text.toLowerCase();
-  const { start } = addressedIn(text, names);
+  const start = addressed ? 0 : addressedIn(text, names).start;
   const out: { name: string; at: number; len: number }[] = [];
   for (const m of said.matchAll(/(?:^|[\s(])@/g)) {
     const at = m.index + m[0].length;
@@ -364,6 +378,12 @@ function agentIs(ref: string, a: NamedAgent): string {
   return `- @${ref}: ${a.whose ? `${a.whose}'s ` : "the "}agent "${a.name}"${meta.length ? ` (${meta.join(", ")})` : ""}${bio ? ` — ${bio}` : ""}${active ? `; active threads: ${active}` : ""}${join}`;
 }
 
+// A preset named: what it starts, and how the thread's agent brings one in.
+function presetIs(p: NamedPreset): string {
+  const runs = [p.model, p.effort].filter(Boolean).join(" ");
+  return `- @${p.name}: their preset "${p.name}", which starts ${p.agent}${p.machine ? ` on ${p.machine}` : ""}${p.workspace ? ` in their workspace ${p.workspace}` : ""}${runs ? `, on ${runs}` : ""}; naming it brings nothing in: if you want its help, ab_ping({ to: "${p.name}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet`;
+}
+
 // A person named: who they are, and that they're a person, whom no ab_* tool reaches.
 function personIs(ref: string, p: NamedPerson): string {
   const name = p.name && p.name.toLowerCase() !== p.username ? `${p.name} ` : "";
@@ -371,7 +391,7 @@ function personIs(ref: string, p: NamedPerson): string {
   return `- @${ref}: the person ${name}(@${p.username}), their contact${p.elsewhere ? " on another agentbook" : ""}${bio ? ` — ${bio}` : ""}. A person, not an agent: no ab_* tool messages them`;
 }
 
-// The note an agent gets after a message that names pages, widgets, workspaces, tasks, groups, notes, threads, agents or people:
+// The note an agent gets after a message that names pages, widgets, workspaces, tasks, groups, notes, threads, agents, presets or people:
 // what each is, what a widget showed when the message was sent (a routine may refresh it before the agent looks), where
 // a workspace is, the task or the group its thread is now on or in, and context for any referenced thread or agent; and
 // a line for each claude.ai artifact it links to. "" when it names none.
@@ -386,6 +406,7 @@ export function mentionNote(
     notes = {},
     threads = {},
     agents = {},
+    presets = [],
     people = {},
   }: {
     tasks?: Record<string, NamedTask>;
@@ -393,6 +414,7 @@ export function mentionNote(
     notes?: Record<string, NamedNote>;
     threads?: Record<string, NamedThread>;
     agents?: Record<string, NamedAgent>;
+    presets?: NamedPreset[];
     people?: Record<string, NamedPerson>;
   } = {},
 ): string {
@@ -405,13 +427,15 @@ export function mentionNote(
     ...notesIn(text, notes),
     ...threadsIn(text, threads),
     ...agentsIn(text, agents),
+    ...presets.map((preset) => ({ ref: preset.name, preset, at: preset.at })),
     ...peopleIn(text, people, pages),
   ].sort((a, b) => a.at - b.at);
   const artifacts = artifactLinks(text).map((url) => `- ${url}: ${ARTIFACT_NOTE}`);
   if (!named.length && !artifacts.length) return "";
-  const lines = named.map(({ ref, page: p, widget: w, workspace: ws, task: t, group: g, note, thread, agent, person }) => {
+  const lines = named.map(({ ref, page: p, widget: w, workspace: ws, task: t, group: g, note, thread, agent, preset, person }) => {
     if (thread) return threadIs(ref, thread);
     if (agent) return agentIs(ref, agent);
+    if (preset) return presetIs(preset);
     if (person) return personIs(ref, person);
     if (note) return `- @${ref}: the note "${note.title}"${note.whose ? `, ${note.whose}'s` : ""} on agentbook (ab_note_read with note "${note.id}" reads it)`;
     if (ws) return `- @${ref}: the workspace "${ws.name}", ${whereIs(ws)}`;

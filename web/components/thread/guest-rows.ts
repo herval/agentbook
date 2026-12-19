@@ -11,7 +11,8 @@ import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.ts
 import { reEsc } from "../../lib/format.ts";
 import { addressedIn, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
 import { getPresets, presetAsPicked, presetItems, repoWords, settingsWords } from "../bar/presets.tsx";
-import { branchRequest } from "../bar/compose-state.ts";
+import type { PresetItem } from "../bar/presets.tsx";
+import { placeRequest, presetHomeIn } from "../../../plugin/shared/presets.ts";
 import { useSides } from "./side-read.ts";
 
 // Who's in a thread, and how each is doing: the core area's (post/PostHead.tsx), as the thread's head shows them.
@@ -117,26 +118,18 @@ const placeWords = (s: Thread, a: AgentSeen, hostName?: string | null) => {
   const how = guestPlace(s, a);
   return how === "none" ? "" : how === "same" ? `in ${hostName ? `${hostName}'s` : "this thread's"} folder` : "in a checkout there";
 };
-// Where one of your presets brought into a thread works: in its workspace, as the feed's composer starts it there (that
-// workspace's checkout on the agent's machine, on the branch the preset keeps, else a clone of its repo), not in the
-// thread's folder. Null when it keeps none, its agent has no folders, or the workspace can't be had on that machine (not
-// checked out there, no repo to clone): it works where any agent brought in does (guestPlace).
+// Where one of your presets brought into a thread works: in its workspace (presetHomeIn), not in the thread's folder.
+// Null when it keeps none, its agent has no folders, or the workspace can't be had on its machine: it works where any
+// agent brought in does (guestPlace).
 export function presetHome(p: Preset) {
   const a = agentOf(p.agent);
-  if (!p.ws || a.folders === false) return null;
-  const ws = workspaces().find((w) => w.id === p.ws);
-  const machine = a.machine || dataOf()?.machine;
-  const here = ws?.checkouts.find((c) => c.machine === machine);
-  const clone = here ? null : ws?.url || ws?.repo || null;
-  if (!ws || (!here && !clone)) return null;
-  return { ws, root: here?.root || null, clone, branch: here ? p.branch || "" : "" };
+  return a.folders === false ? null : presetHomeIn(p, workspaces(), a.machine || dataOf()?.machine);
 }
-// What bringing preset `p` in asks /api/sessions/:id/guests for, as /api/launch takes it: its model, effort and mode,
-// its bird, and the folder of its workspace (presetHome) with the branch it keeps.
-export function presetGuestBody(p: Preset) {
-  const home = presetHome(p);
-  const place = !home ? {} : home.root ? { root: home.root, ...branchRequest(home.branch) } : { clone: home.clone };
-  return { agent: p.agent, bird: p.bird, ...(p.model ? { model: p.model } : {}), ...(p.effort ? { effort: p.effort } : {}), ...(p.mode ? { mode: p.mode } : {}), ...place };
+// What bringing preset `p` in asks /api/sessions/:id/guests for, as /api/launch takes it: its model, effort and mode
+// (or those picked for it, `how`, "" for its agent's default), its bird, and the folder of its workspace (presetHome)
+// with the branch it keeps.
+export function presetGuestBody(p: Preset, how: { model?: string; effort?: string; mode?: string } = p) {
+  return { agent: p.agent, bird: p.bird, ...(how.model ? { model: how.model } : {}), ...(how.effort ? { effort: how.effort } : {}), ...(how.mode ? { mode: how.mode } : {}), ...placeRequest(presetHome(p)) };
 }
 const hitter = (words: string[]) => (hay: string) => words.every((x) => new RegExp(`(^|[\\s_,(:/.-])${reEsc(x)}`).test(hay.toLowerCase()));
 
@@ -172,6 +165,21 @@ export function guestRows(id: string, words: string[], menu = false): GuestRow[]
   const joins = joinRows(host, words, menu).map((r) => (where ? { ...r, parent: where } : r));
   return [...inIt, ...(menu ? presetRows(host, yours, bring, where) : [...presetRows(host, yours, [], where), ...bring]), ...joins].filter((r) => hit(r.hay));
 }
+// A preset you saved, as a row to bring in: its agent and machine, where it works (its workspace, as the composer's
+// bookmark says it, else the place `host` has for it; null for a thread of yours), then how it runs.
+function savedRow(x: PresetItem, host: Thread | null, where: string | null): GuestRow {
+  const a = agentOf(x.agent);
+  const p = presetAsPicked(x.preset);
+  const [who, ...how] = settingsWords(p);
+  const home = presetHome(x.preset);
+  const place = home ? repoWords(x.preset) : host ? placeWords(host, a, where) : "";
+  return { kind: "bring", to: `preset:${x.key}`, agent: a.id, name: x.name, sub: [who, place, ...how].filter(Boolean).join(" · "), hay: `${x.name} ${a.name} ${machineOf(a) || ""} ${home?.ws.name || ""} preset`, machine: null, preset: true, used: x.used, full: p.mode === "full", ...(where ? { parent: where } : {}) };
+}
+// The presets a thread's agent menu can start a subthread from, last used first: in its conversation, as @ brings them in.
+export function presetPicks(s: Thread): GuestRow[] {
+  const host = guestParent(s) || s;
+  return presetItems(getPresets(), talkAgents(), false).filter((x) => x.preset).map((x) => savedRow(x, host.talk ? null : host, host === s ? null : parentTitle(host)));
+}
 // What the @ list can bring in, with presets (bar/presets.tsx): your presets, last used first, each a thread of its own
 // with its settings (an agent that starts the same way every time by its own name), then the agents (`bring`) none of
 // them uses. Typed by hand, an agent's name still brings it in as it is (`bring`, which boxTargets reads).
@@ -182,13 +190,7 @@ function presetRows(host: Thread, yours: AgentSeen[], bring: GuestRow[], where: 
   const rows: GuestRow[] = items.map((x) => {
     const a = agentOf(x.agent);
     if (x.kind === "agent") return { ...(bring.find((r) => r.agent === a.id) || { kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.name, hay: `${a.name} ${machineOf(a) || ""}`, ...(where ? { parent: where } : {}) }), sub: settingsWords({ agent: a.id }).join(" · "), machine: null, preset: true, used: x.used };
-    const p = presetAsPicked(x.preset);
-    // Its agent and machine, where it works (its workspace, as the Agent menu says it, else the thread's place), then
-    // how it runs.
-    const [who, ...how] = settingsWords(p);
-    const home = presetHome(x.preset);
-    const place = home ? repoWords(x.preset) : placeWords(host, a, where);
-    return { kind: "bring", to: `preset:${x.key}`, agent: a.id, name: x.name, sub: [who, place, ...how].filter(Boolean).join(" · "), hay: `${x.name} ${a.name} ${machineOf(a) || ""} ${home?.ws.name || ""} preset`, machine: null, preset: true, used: x.used, full: p.mode === "full", ...(where ? { parent: where } : {}) };
+    return savedRow(x, host, where);
   });
   const taken = new Set([...presets.list.map((p) => p.agent), ...items.map((x) => x.agent)]);
   return [...rows, ...bring.filter((r) => !taken.has(r.agent)).map((r) => ({ ...r, bare: true }))];
@@ -217,6 +219,8 @@ export function joinRows(s: Thread | null, words: string[], menu = false): Guest
   return menu ? matched.slice(0, words.length ? 6 : 5) : matched;
 }
 export const targetName = (t: string) => (t.startsWith("join:") ? threadRow(t.slice(5))?.label || "a thread" : t.startsWith("preset:") ? t.slice(7) : agentOf(t.slice(t.indexOf(":") + 1)).name);
+// Whether an @ starts a thread for an agent: one of yours, or a preset's.
+export const startsOne = (t: string) => t.startsWith("agent:") || t.startsWith("preset:");
 // The agent an @ brings in: "agent:<id>" its own, "preset:<bird>" the preset's. Null for one that brings none in.
 export const targetAgent = (t: string): string | null => (t.startsWith("agent:") ? t.slice(6) : t.startsWith("preset:") ? getPresets().list.find((p) => p.bird === t.slice(7))?.agent || null : null);
 // The rows of a thread's box (`id`) a name (lower-cased) is: who's in its conversation by that name, else the one agent
@@ -260,13 +264,13 @@ export function boxMentions(id: string, text: string): GuestRow[] {
 }
 // What a thread's box sends: each agent it mentions (boxMentions) as @agent:<id>, and each running thread as
 // @thread:<id>, which tell the agent that gets it who and what they are, and how ab_ping reaches them. Who's in its
-// conversation stays by the name it has there, which ab_ping takes.
+// conversation stays by the name it has there, which ab_ping takes, and a preset by its own: the server says what it is.
 export function asMentions(id: string, text: string): string {
   if (!text?.includes("@") || text.startsWith("/")) return text;
   const rows = guestRows(id, []);
   return mentionsAsTokens(text, rows.map((r) => r.name), (name) => {
     const r = rowsNamed(id, rows, name)[0];
-    return !r || r.kind === "in" ? null : r.kind === "join" ? `@thread:${r.to.slice(5)}` : r.agent ? `@agent:${r.agent}` : null;
+    return !r || r.kind === "in" || r.to.startsWith("preset:") ? null : r.kind === "join" ? `@thread:${r.to.slice(5)}` : r.agent ? `@agent:${r.agent}` : null;
   });
 }
 
@@ -284,16 +288,25 @@ function without<T>(all: Record<string, T>, id: string): Record<string, T> {
   return rest;
 }
 // A subthread to start from a thread's box. `from`: the thread whose conversation it goes on from (a side thread), on
-// the same agent; null for another agent, which joins the conversation in a thread of its own (a guest). `model`,
-// `effort`, `mode`: what it runs on; "" for what `from` runs on, or the agent's default. `by`: the menu it was picked
-// in; one picked as another model is dropped once the thread's own model is picked again.
+// the same agent; null for another agent, which joins the conversation in a thread of its own (a guest). `preset`: the
+// name of your preset it's from, whose workspace it works in. `model`, `effort`, `mode`: what it runs on; "" for what
+// `from` runs on, or the agent's default. `by`: the menu it was picked in; one picked as another model is dropped once
+// the thread's own model is picked again.
 export interface NewSub {
   agent: string;
+  preset?: string;
   from: string | null;
   by: "agent" | "model";
   model: string;
   effort: string;
   mode: string;
+}
+// A subthread from one of your presets, as it has it: null for one that's gone.
+export function presetSub(name: string): NewSub | null {
+  const p = getPresets().list.find((x) => x.bird === name);
+  if (!p) return null;
+  const { model = "", effort = "", mode = "" } = presetAsPicked(p);
+  return { agent: p.agent, preset: p.bird, from: null, by: "agent", model, effort, mode };
 }
 export const replyPeople = (s: Thread) => together(s).filter((x) => x.id === s.id || s.mine !== false);
 // Who's in a thread's conversation, for its box's agent menu: who a reply can go to (replyPeople), for a guest's the
@@ -324,7 +337,7 @@ function startedOf(s: Thread, st: AppState): Thread[] {
 }
 // What the agent menu reads of the page (callPeople, and the agents a subthread can start with), item by item, so it
 // draws again only when one of them changes.
-export const callReads = (s: Thread, st: AppState = getApp()): unknown[] => [...replyReads(s, "", st), ...startedOf(s, st).map((r) => threadRow(r.id, st)), st.data?.agents];
+export const callReads = (s: Thread, st: AppState = getApp()): unknown[] => [...replyReads(s, "", st), ...startedOf(s, st).map((r) => threadRow(r.id, st)), st.data?.agents, st.auth.presets];
 export const replyPerson = (s: Thread, picked = useReplyTo.getState().to) => {
   const id = picked[s.id] || s.id;
   return replyPeople(s).find((x) => x.id === id) || (id === s.id ? null : callPeople(s).find((x) => x.id === id)) || null;
@@ -349,7 +362,7 @@ export function replyTargets(s: Thread, text: string): { to: string[]; host: boo
 // update of the rows as every box on the feed did. With an @ in it, all the rows: a name is matched against every
 // thread you have running.
 export function replyReads(s: Thread, text: string, st: AppState = getApp()): unknown[] {
-  if (text?.includes("@") && !text.startsWith("/")) return [st.rows, st.more, st.feed, st.open, st.data?.agents, st.data?.launches];
+  if (text?.includes("@") && !text.startsWith("/")) return [st.rows, st.more, st.feed, st.open, st.data?.agents, st.data?.launches, st.auth.presets];
   const on = guestsOn(s);
   const out: unknown[] = [threadForReply(s.id, st), ...on.map((g) => threadForReply(g.id, st))];
   const agents = new Set([s.agent, ...on.map((g) => g.agent)]);
@@ -390,7 +403,8 @@ export function replyThreads(s: Thread, text: string): Thread[] {
 
 // The agents a thread of yours can bring in: yours that can be a guest, on any machine of yours.
 export const talkAgents = () => sortAgents((dataOf()?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && guestKind(a.kind)));
-// What @ lists in a box of yours (`s`, the thread; null in the composer): who's in it, then who it can bring in.
+// What @ lists in a box of yours (`s`, the thread; null in the composer): who's in it, then who it can bring in, your
+// presets first.
 export function talkRows(s: Thread | null, words: string[], menu = false): GuestRow[] {
   const hit = hitter(words);
   const on = s ? guestsOn(s) : [];
@@ -401,7 +415,8 @@ export function talkRows(s: Thread | null, words: string[], menu = false): Guest
   const bring: GuestRow[] = talkAgents()
     .filter((a) => !on.some((g) => g.agent === a.id))
     .map((a) => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.name, sub: a.folders === false ? "A thread of its own, with no folder: it goes by what's said here" : "A thread of its own", hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a) }));
-  return [...inIt, ...bring, ...joinRows(s, words, menu)].filter((r) => hit(r.hay));
+  const presets = presetItems(getPresets(), talkAgents(), false).filter((x) => x.preset).map((x) => savedRow(x, null, null));
+  return [...inIt, ...presets, ...bring, ...joinRows(s, words, menu)].filter((r) => hit(r.hay));
 }
 export function talkNamed(text: string, s: Thread | null): string[] {
   // No @, nobody named (and no rows to build: boxTargets says why).

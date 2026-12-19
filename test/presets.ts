@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // The composer's presets (plugin/shared/presets.ts): kept with your account (/api/me/presets, and /api/auth/me says
 // them), one the same as another kept once, each under a bird, or the name you give it; and a thread started from one
-// named its name and the next number ("gannet 1", "gannet 2"), while one started without keeps a bird of its own. Claude is a stand-in.
+// named its name and the next number ("gannet 1", "gannet 2"), while one started without keeps a bird of its own. And
+// named with an @: what the agent that reads it is told, which can bring one in (ab_ping), and in a thread of your own.
+// Claude is a stand-in.
 // Run: node test/presets.ts
 
 import { spawnSync } from "node:child_process";
@@ -10,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { BIRDS } from "../plugin/shared/ids.ts";
-import { presetBird, presetName, presetNameFrom, samePreset } from "../plugin/shared/presets.ts";
+import { placeRequest, presetBird, presetHomeIn, presetName, presetNameFrom, samePreset } from "../plugin/shared/presets.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -31,6 +33,12 @@ check(!badNames.length, `and nothing an @ or a sentence couldn't hold (${JSON.st
 const bird = presetBird([{ bird: "gannet" }], ["falcon 2", "heron"], BIRDS.indexOf("gannet"));
 check(!["gannet", "falcon", "heron"].includes(bird) && BIRDS.includes(bird), "a new preset's bird is one no preset and no open thread has");
 check(samePreset({ agent: "claude", model: "", ws: "w1" }, { agent: "claude", ws: "w1" }) && !samePreset({ agent: "claude", mode: "full" }, { agent: "claude" }), "two presets with the same settings are the same, whatever their birds");
+
+// ---------- where one works ----------
+const places = [{ id: "w1", repo: "acme/app", checkouts: [{ machine: "brick", root: "/dev/app" }] }, { id: "w2", repo: null, checkouts: [{ machine: "brick", root: "/dev/notes" }] }];
+const placed = (p: { ws?: string; branch?: string }, machine = "brick") => JSON.stringify(placeRequest(presetHomeIn(p, places, machine)));
+check(placed({ ws: "w1", branch: "tree" }) === '{"root":"/dev/app","worktree":true}' && placed({ ws: "w1", branch: "in:main" }) === '{"root":"/dev/app","worktree":true,"branch":"main"}', `a preset works in its workspace's checkout on its agent's machine, on the branch it keeps (${placed({ ws: "w1", branch: "tree" })} ${placed({ ws: "w1", branch: "in:main" })})`);
+check(placed({ ws: "w1", branch: "tree" }, "kiln") === '{"clone":"acme/app"}' && placed({ ws: "w2" }, "kiln") === "{}" && placed({}) === "{}" && placed({ ws: "gone" }) === "{}", "in a clone where that machine has none, and nowhere of its own with no repo, no workspace or one that's gone");
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TEST, "..", "plugin");
@@ -165,6 +173,56 @@ try {
   const homed = await post("/api/sessions/sess-p/guests", { agent: "claude", text: "Look at the lib", bird: "gannet", mode: "auto", root: lib });
   const hl = (await until(async () => (await state()).launches?.find((l) => l.id === homed.lid && l.session))) as Json | undefined;
   check(homed.status === 200 && hl?.root === lib, `a preset with a workspace brought into a thread works in its workspace's folder, not the thread's (${homed.status} ${hl?.root})`);
+
+  // ---------- named further on in a message ----------
+  // It brings nothing in: the thread's agent is told what it is, and its ab_ping brings it in, as the preset has it.
+  const ws = (await post("/api/workspaces", { folder: { path: lib } })).id;
+  await post("/api/me/presets", { save: { bird: "Lib reader", agent: "claude", model: "sonnet", effort: "low", mode: "plan", ws, branch: "", where: "", vis: "private" } });
+  await post("/api/me/presets", { save: { bird: "skua", agent: "claude", model: "opus", effort: "high", mode: "full", ws: "", branch: "", where: "", vis: "private" } });
+  await post("/api/hello", { proc: "p-host", label: "swallow", agent: "Claude", session_id: "sess-host", cwd: project });
+  const host = (p: string, body?: unknown) => (body ? post(`/api/procs/p-host${p}`, body) : get(`/api/procs/p-host${p}`));
+  const guests = async () => (await get("/api/sessions/sess-host")).guests || [];
+  const told = async (text: string) => {
+    await post("/api/sessions/sess-host/messages", { text });
+    return ((await host("/events?ack=1")).events || []).map((e: Json) => e.event.text || "").join("\n") as string;
+  };
+  const early = await host("/thread/ping", { to: "Lib reader", text: "hi" });
+  check(early.status === 404 && !(await guests()).length, `a preset nobody named here can't be pinged in (${early.status} ${early.error})`);
+  const note = await told("Ask @lib reader what the parser does, then fix the callers");
+  check(/their preset "Lib reader", which starts Claude on /.test(note) && /in their workspace lib, on sonnet low/.test(note) && /ab_ping\(\{ to: "Lib reader"/.test(note), `the agent is told what the preset it names starts, and how to bring it in (${note.slice(0, 500)})`);
+  check(!(await guests()).length, "and nothing joins");
+  check(!/their preset/.test(await told("gannet 1 is done, and so is @gannet 1")), "the name of one of its threads isn't the preset's");
+  const pinged = async (sid: string, to: string, text: string) => {
+    fs.writeFileSync(path.join(FAKE, "next.txt"), sid);
+    const r = await host("/thread/ping", { to, text });
+    const l = (await until(async () => (await state()).launches?.find((x) => r.guest && String(r.guest).endsWith(x.id) && x.session))) as Json | undefined;
+    return { r, l };
+  };
+  const reader = await pinged("sess-lib", "@Lib reader", "what does the parser do?");
+  check(reader.r.status === 200 && reader.l?.model === "sonnet" && reader.l?.effort === "low" && reader.l?.mode === "plan" && reader.l?.root === lib, `its ping brings the preset in, with its model, effort and mode, in its workspace (${JSON.stringify(reader.r)} ${reader.l?.model} ${reader.l?.effort} ${reader.l?.mode} ${reader.l?.root})`);
+  const start1 = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).findLast((c: Json) => c.args.some((a: string) => a.includes("what does the parser do?")));
+  const first1 = String(start1?.args.find((a: string) => a.includes("what does the parser do?")) || "");
+  check(first1.startsWith("Ask @lib reader what the parser does") && /the workspace of the preset oscar brought you in with/.test(first1), `it starts with the words that named it, and hears where it works (${first1.slice(0, 900)})`);
+  hook("SessionStart", { session_id: "sess-lib", source: "startup" }, 930010, { AGENTBOOK_LAUNCH_ID: String(reader.l?.id) });
+  check((await until(async () => (await state()).sessions.find((s) => s.id === "sess-lib")))?.label === "Lib reader 1", "under its name and a number");
+  const second1 = await host("/thread/ping", { to: "Lib reader", text: "and the lexer?" });
+  check(second1.status === 200 && !second1.guest && (await guests()).length === 1, `pinged again by the preset's name, it's the thread it started (${JSON.stringify(second1)})`);
+  await told("Get a review from @skua too");
+  const full = await pinged("sess-skua", "skua", "please review");
+  check(full.r.status === 200 && full.l?.model === "opus" && full.l?.mode !== "full" && /only oscar starts one in that/.test(full.r.text), `a ping doesn't start one in Full access, and says so (${full.l?.mode} ${full.r.text || full.r.error})`);
+
+  // ---------- in a thread of your own ----------
+  const talk = await post("/api/talks", { text: "Compare the two parsers" });
+  const send = async (sid: string, body: Json) => {
+    fs.writeFileSync(path.join(FAKE, "next.txt"), sid);
+    const r = await post(`/api/talks/${talk.id}/send`, { mid: talk.mid, ...body });
+    return { r, l: (await until(async () => (await state()).launches?.find((x) => x.id === r.lid && x.session))) as Json | undefined };
+  };
+  const t1 = await send("sess-t1", { agent: "claude", bird: "Lib reader", model: "sonnet", effort: "low", mode: "plan", root: lib });
+  const t2 = await send("sess-t2", { agent: "claude", bird: "gannet", model: "opus", effort: "high", mode: "auto" });
+  check(t1.r.status === 200 && t1.l?.model === "sonnet" && t1.l?.effort === "low" && t1.l?.mode === "plan" && t1.l?.root === lib, `a preset named in a thread of yours starts as it's kept, in its workspace (${JSON.stringify(t1.r)} ${t1.l?.root})`);
+  check(t2.r.status === 200 && !!t2.r.lid && t2.r.lid !== t1.r.lid && t2.l?.model === "opus", `another preset with the same agent starts a thread of its own (${JSON.stringify(t2.r)})`);
+  check((await send("sess-t3", { agent: "claude", bird: "gannet", model: "not a model!" })).r.status === 400, "a model that isn't one is refused there too");
 } finally {
   server.kill("SIGTERM");
   await sleep(300);

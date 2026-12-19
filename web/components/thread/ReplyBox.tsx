@@ -601,7 +601,7 @@ export async function sendAbout(to: Thread, key: string, wrap: (said: string) =>
   }
 }
 // The subthread picked in its agent or model menu, started: on the same agent, a side thread that goes on from the
-// conversation it was picked in; another agent joins the conversation, in a thread of its own. Then the box is back to
+// conversation it was picked in; another agent, or a preset, joins the conversation, in a thread of its own. Then the box is back to
 // who it wrote to before.
 async function startFresh(s: Thread, sub: NewSub, key: string, text: string, staged: File[]) {
   if (sub.from) {
@@ -618,7 +618,7 @@ async function startFresh(s: Thread, sub: NewSub, key: string, text: string, sta
   let r: Reply = { ok: false };
   try {
     const files = await sendStaged(staged, guestParent(s)?.id || s.id);
-    r = await sendToGuests(s.id, { to: [`agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, text), staged), files, how: sub });
+    r = await sendToGuests(s.id, { to: [sub.preset ? `preset:${sub.preset}` : `agent:${sub.agent}`], host: false }, { text: saidWith(asMentions(s.id, text), staged), files, how: sub });
     if (r.ok) {
       setFresh(s.id, null);
       if (getApp().route.name === "session") reloadThread();
@@ -755,7 +755,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
   const q = !fresh && receivers.some(queues);
   const gone = (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
-  const placeholder = fresh ? `What should ${agentOf(fresh.agent).name} do?` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
+  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
@@ -799,7 +799,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
         }}
       >
         {unavailable}
-        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
+        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
           {q || sideTo || canPickRecipient ? (
             <SendSplit
               off={off}

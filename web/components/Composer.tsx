@@ -1050,6 +1050,12 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
       boxRef={boxRef}
       links={!you}
       agentRows={you ? (w) => talkRows(null, w, true) : undefined}
+      presets={!you}
+      onPreset={(name) => {
+        const p = choices.find((x) => x.bird === name);
+        if (p) applyPreset(p, m);
+        return !!p;
+      }}
       stageKey="launch"
     />
   );

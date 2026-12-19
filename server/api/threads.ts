@@ -25,7 +25,7 @@ import { prLooked, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
 import { archiveOff, archiveThread, unarchiveThread } from "./archive.ts";
 import { mentionLinks, workspacesNamed } from "./workspaces.ts";
-import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentsByMachine, agentsNamed, peopleNamed, presetsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy, postPage } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { answerRoutineQuestion } from "./routines.ts";
@@ -146,7 +146,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
     if (mode === false) return fail(res, 400, `${p.s.label} can't start a side thread in that mode.`);
     const shared = mode === "full" ? noFullAccess({ post: p.id }) : null;
     if (shared) return fail(res, 403, shared);
-    const note = mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), people: peopleNamed(req.user, said) });
+    const note = mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) });
     return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
@@ -158,6 +158,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
     links.notes = notesNamed(req.user, said);
     links.threads = threadsNamed(req, said);
     links.agents = agentsNamed(req, said, p.id, { ping: true });
+    links.presets = presetsNamed(req.user, said);
     links.people = peopleNamed(req.user, said);
   }
   noteRefs(links.notes, { post: p.id });

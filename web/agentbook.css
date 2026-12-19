@@ -1177,8 +1177,9 @@ body.compose-sheet-open { overflow: hidden; }
 /* the sheet's top row doesn't scroll: a long preset name gives way to the agent's */
 .compose--sheet .compose-sheet-picks :is(.ps-save, .ps-pk) { flex: none; }
 .compose--sheet .compose-sheet-picks .ps-pk:has(> .is-on) { flex: 0 99999 auto; min-width: 2.375rem; }
-/* its menu: a name, what it sets under it, a pencil to rename it and × to take it out. As wide as the longest line needs;
-   where there's no room (a phone), the line wraps rather than being cut */
+/* its menu, and the reply box's Agent menu, which lists them too: a name, what it sets under it, in the first a pencil to
+   rename it and × to take it out. As wide as the longest line needs; where there's no room (a phone), the line wraps
+   rather than being cut */
 .fb-menu.ps-menu { max-width: min(680px, calc(100vw - 32px)); }
 .ps-menu .fb-sub { overflow: visible; overflow-wrap: anywhere; white-space: normal; }
 /* Save as a preset stays at its foot while the presets scroll */

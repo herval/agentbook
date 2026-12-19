@@ -3,16 +3,17 @@
 // Writing in it wakes only who a message is to: the To row over its box, which starts as the agent you're answering,
 // and whoever the box names. Here: starting one, replying in one, and sending what you wrote to who it's to.
 import { create } from "zustand";
-import { agentOf, getApp } from "../../lib/store.ts";
+import { getApp } from "../../lib/store.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
-import { msgsOf, setTalkTo, talkNamed, talkToNow, targetName, threadForReply } from "../../components/thread/guest-rows.ts";
+import { msgsOf, presetGuestBody, setTalkTo, startsOne, talkNamed, talkToNow, targetName, threadForReply } from "../../components/thread/guest-rows.ts";
 import { putBackStaged, saidWith, takeStaged } from "../../components/thread/staged.tsx";
 import { getCompose } from "../../components/bar/compose.ts";
 import { launchMode } from "../../components/bar/compose-state.ts";
+import { getPresets, presetUsed } from "../../components/bar/presets.tsx";
 import { askToShare } from "../../components/Visibility.tsx";
 
 export { talkAgents, talkNamed, talkRows, talkTarget, talkToNow, setTalkTo, useTalkTo } from "../../components/thread/guest-rows.ts";
@@ -29,14 +30,21 @@ const sending = (key: string, on: boolean) =>
 // What didn't go goes back in its box, before anything typed since.
 const putBack = (key: string, text: string) => setDraft(key, [text, getDraft(key).trim()].filter(Boolean).join("\n\n"));
 
-// What you wrote, to each it goes to: an agent in it gets it in its thread; one that isn't joins with it. -> the last
-// answer, as post() gives it.
-export async function sendTalk(id: string, mid: string, to: string[]): Promise<Reply> {
+// What you wrote, to each it goes to: an agent in it gets it in its thread; one that isn't, or a preset, joins with it.
+// `how`: the model, effort and mode picked for a preset, else its own. -> the last answer, as post() gives it.
+export async function sendTalk(id: string, mid: string, to: string[], how?: { model: string; effort: string; mode: string }): Promise<Reply> {
   let r: Reply = { ok: true, data: {} };
   for (const t of to) {
     const x = t.slice(t.indexOf(":") + 1);
-    r = await post(`/api/talks/${encodeURIComponent(id)}/send`, { mid, ...(t.startsWith("agent:") ? { agent: x, mode: launchMode(x, getCompose().modePick)?.pick } : t.startsWith("join:") ? { join: x } : { thread: x }) });
+    const preset = t.startsWith("preset:") ? getPresets().list.find((p) => p.bird === x) : null;
+    if (t.startsWith("preset:") && !preset) {
+      const error = `${x} isn't one of your presets any more.`;
+      toast(error);
+      return { ok: false, data: { error } };
+    }
+    r = await post(`/api/talks/${encodeURIComponent(id)}/send`, { mid, ...(preset ? presetGuestBody(preset, how) : t.startsWith("agent:") ? { agent: x, mode: launchMode(x, getCompose().modePick)?.pick } : t.startsWith("join:") ? { join: x } : { thread: x }) });
     if (!r.ok) break;
+    if (preset) void presetUsed(preset.bird);
   }
   return r;
 }
@@ -54,7 +62,7 @@ export async function startTalk(text: string, files: File[] = [], { workspace, v
     const r = await post("/api/talks", { text: saidWith(text, files), workspace: workspace || undefined, visibility: level, files: ids });
     if (!r.ok) return false;
     const names = to.map(targetName);
-    const fresh = to.some((t) => t.startsWith("agent:"));
+    const fresh = to.some(startsOne);
     const went = await sendTalk(r.data.id, r.data.mid, to);
     if (went.ok) toast(names.length ? `Started. ${names.join(" and ")} ${names.length > 1 ? `join it${fresh ? ", each in a thread of its own" : " as they are"}` : `joins it${fresh ? ", in a thread of its own" : " as it is"}`}.` : "Started. Just you: @ an agent in it to bring one in.");
     return true;
@@ -87,7 +95,7 @@ export async function replyTalk(id: string, text: string): Promise<boolean> {
     r = await post(`/api/talks/${encodeURIComponent(id)}/messages`, { text: saidWith(text, staged), files });
     if (r.ok) {
       setTalkTo(id, null);
-      const joins = to.filter((t) => t.startsWith("agent:")).map((t) => agentOf(t.slice(6)).name);
+      const joins = to.filter(startsOne).map(targetName);
       const asIs = to.filter((t) => t.startsWith("join:")).map(targetName);
       const went = await sendTalk(id, r.data.mid, to);
       if (went.ok && (joins.length || asIs.length)) toast([joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} this thread, in a thread of ${joins.length > 1 ? "their" : "its"} own.` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} this thread, as ${asIs.length > 1 ? "they are" : "it is"}.` : ""].filter(Boolean).join(" "));

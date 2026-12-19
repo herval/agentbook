@@ -228,7 +228,8 @@ export function chipHtml(x: NamedPick): string {
   const face = n.gone ? `@${esc(n.gone)}` : `${faceHtml("page", n.p, "mchip-em")}<span class="mchip-t">${esc(n.w ? n.w.title || n.w.id : n.p.title)}</span>`;
   return `<span class="mchip${n.gone ? " mchip--gone" : ""}" data-ref="${esc(mentionRef(n))}" style="${pageCss(n.p)}" title="${escAttr(tip)}" contenteditable="false">${face}</span>`;
 }
-// An agent named in a box: a chip that sends what you write to it (`to`: "thread:<id>", "agent:<id>" or "join:<id>").
+// An agent named in a box: a chip that sends what you write to it (`to`: "thread:<id>", "agent:<id>", "preset:<name>" or
+// "join:<id>"), or, past where a message says who it's to, only names it.
 export const guestChipHtml = (r: AgentPick) => `<span class="mchip" contenteditable="false" data-to="${esc(r.to)}" style="${hueCss(r.agent)}">@${esc(r.name)}</span>`;
 // Workspaces, tasks, groups, notes, threads and agents, named by their ids, as box chips, in escaped text.
 export const wsMentionsHtml = (html: string) =>
@@ -292,10 +293,11 @@ export interface NamedPick {
   person?: Person;
 }
 // A row that names an agent (a thread's guests): who's in the thread ("in"), who it can
-// bring in ("bring"), or a thread of yours that's running, which joins as it is ("join"). `to` is who what you write
+// bring in ("bring"), or a thread of yours that's running, which joins as it is ("join"), or a preset of yours named for
+// context ("mention"), which brings nothing in. `to` is who what you write
 // goes to; `sub` what it is there; `hay` the words typing finds it by.
 export interface AgentPick {
-  kind: "in" | "bring" | "join";
+  kind: "in" | "bring" | "join" | "mention";
   preset?: boolean;
   used?: string;
   full?: boolean;
@@ -313,11 +315,12 @@ export const isAgentPick = (x: MentionRow | null | undefined): x is AgentPick =>
 export const WIDGET_ICON: Record<string, IconName> = { metric: "bars", chart: "trend", table: "grid", list: "lines", tasks: "tasks", note: "lines", doc: "lines", link: "link", options: "lines" };
 // What else the list holds: `links`, a box that can put its thread in a group or on a task by naming them (canLink:
 // the composer, or a thread's reply box, not a thread of yours); `agents`, the agents it can address/bring in;
-// `thread`, the current thread id to omit from context-thread suggestions; `extraThreads`, archived/remote matches
+// `presets`, yours to name for context, where none of `agents` is one; `thread`, the current thread id to omit from context-thread suggestions; `extraThreads`, archived/remote matches
 // fetched from /api/q/search.
 export interface MentionOpts {
   links?: boolean;
   agents?: ((words: string[]) => AgentPick[]) | null;
+  presets?: ((words: string[]) => AgentPick[]) | null;
   thread?: string | null;
   extraThreads?: Thread[];
 }
@@ -357,6 +360,7 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
         ]
       : [];
   const agents = (opts.agents ? opts.agents(words) : []).filter((r) => !r.hay || hit(r.hay));
+  const presets = opts.presets && !agents.some((r) => r.preset) ? opts.presets(words) : [];
   // Context agents: shown right at the top when no guest-addressing agents are offered (post box, or a thread without
   // guest rows), and when searching in reply boxes too so an agent can be mentioned as context without bringing it in.
   const ctxAgents: NamedPick[] =
@@ -391,7 +395,7 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
     .slice(0, words.length ? 12 : 6)
     .map((person) => ({ person }));
   const rest = [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...links, ...spaces.slice(0, 20).map((ws) => ({ ws }))];
-  return agents.length ? [...agents, ...ctxAgents, ...people, ...ctxThreads, ...rest] : [...ctxAgents, ...people, ...ctxThreads, ...rest];
+  return [...agents, ...presets, ...ctxAgents, ...people, ...ctxThreads, ...rest];
 }
 export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.ws || x.task || x.note || x.person ?({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
 // `s`, with the typed words of `q` bold where they start a word of it.

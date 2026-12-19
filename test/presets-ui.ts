@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Save presets in the group and page composers, then use each in the other. Chrome posts to a real test server
-// with a stand-in for Claude. Run: node test/presets-ui.ts
+// Save presets in the group and page composers, then use each in the other; then by their names: @ in the composer, @ in
+// a thread's box, and the box's Agent menu. Chrome posts to a real test server with a stand-in for Claude.
+// Run: node test/presets-ui.ts
 import fs from "node:fs";
 import path from "node:path";
 import { check, start, until } from "./harness-chrome.ts";
@@ -89,6 +90,56 @@ try {
   check(await tab.js(`document.querySelector('.pg-bar ${chip("preset")}.is-on')?.textContent === '${fromPage?.bird}'`), "the page switched presets");
   await tab.js('location.hash = "#/"');
   check(await until(inCheckout, 4000), "a choice on the page leaves the feed's destination alone");
+
+  // ---------- by name: @ in the composer ----------
+  const [g, p] = [fromGroup?.bird as string, fromPage?.bird as string];
+  const list = () => tab.js(`(() => { const x = document.querySelector('#mention-pop'); return x ? [...x.querySelectorAll('.mp-rows > *')].map((e) => e.classList.contains('mp-h') ? '# ' + e.textContent : e.querySelector('.mp-name')?.textContent) : []; })()`) as Promise<string[]>;
+  const named = async (q: string) => (await until(async () => ((await list()).length ? await list() : null), 3000)) || [q];
+  const under = (rows: string[], head: string) => rows.slice(rows.indexOf(head) + 1).slice(0, 2);
+  const empty = () => tab.js("document.execCommand('selectAll'); document.execCommand('delete')");
+  await tab.click("[data-launch] ab-box");
+  await tab.type("@");
+  let rows = await named("@");
+  check(rows[0] === "# Presets" && under(rows, "# Presets").sort().join() === [g, p].sort().join(), "@ in the composer lists your presets first", rows.join(" | "));
+  await tab.type(p.slice(0, 4));
+  await named(p);
+  await tab.key("Enter");
+  check(await until(() => tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${p}' && !document.querySelector('[data-launch] ab-box').textContent.trim()`), 3000), "one picked at the start sets the composer to the preset, and leaves nothing in the words", await tab.js("document.querySelector('[data-launch]').innerText"));
+  await tab.type(`Ask @${g}`);
+  rows = await named(g);
+  check(rows[0] === "# Presets" && rows[1] === g, "further on it names one", rows.join(" | "));
+  await tab.key("Enter");
+  check(await until(() => tab.js(`document.querySelector('${chip("preset")}.is-on')?.textContent === '${p}' && document.querySelector('[data-launch] ab-box').textContent.includes('@${g}')`), 3000), "which stays in the words, and leaves the composer as set", await tab.js("document.querySelector('[data-launch]').innerText"));
+  await empty();
+
+  // ---------- and in a thread's box ----------
+  await t.hello({ proc: "box-host", label: "swallow", agent: "Claude", session_id: "sess-host", cwd: t.project });
+  await tab.go("#/threads/sess-host");
+  const box = ".cmt-form ab-box";
+  await until(() => tab.js(`!!document.querySelector('${box}')`), 5000);
+  await tab.click(box);
+  await tab.type("ask @");
+  rows = await named("@");
+  check(rows[0] === "# Presets" && under(rows, "# Presets").sort().join() === [g, p].sort().join() && rows.includes("# Agents (as context)"), "@ further on in a reply lists your presets, then the agents", rows.join(" | "));
+  await tab.key("Escape");
+  await empty();
+  const agentChip = '.launch-opts [data-pk="thread:sess-host:agent"] > button';
+  const menu = () => tab.js(`[...document.querySelectorAll('.pk-menu .fb-list > *')].map((e) => e.classList.contains('pk-div') ? '# ' + e.textContent : (e.querySelector('.fb-nm-t') || e.querySelector('.fb-nm'))?.textContent)`) as Promise<string[]>;
+  await tab.click(agentChip);
+  const choices = await menu();
+  check(choices[0] === "# In this thread" && choices[choices.indexOf("# Presets") - 1] !== "# In this thread" && under(choices, "# Presets").sort().join() === [g, p].sort().join() && choices.includes("# New subthread"), "the reply box's Agent menu lists your presets", choices.join(" | "));
+  await tab.click(`.pk-menu [data-pk-value="preset:${p}"]`);
+  const picked = await tab.js(`[document.querySelector('${agentChip}').textContent, document.querySelector('${box}').dataset.ph || document.querySelector('${box}').getAttribute('aria-placeholder'), document.querySelector('.cmt-form button[type=submit]').innerText.trim()]`) as string[];
+  check(picked[0].includes(p) && picked[1] === `What should ${p} do?` && picked[2] === "New subthread", "one picked there starts a subthread with your next message", picked.join(" | "));
+  await tab.click(box);
+  await tab.type("Plan the parser");
+  await tab.click(".cmt-form button[type=submit]");
+  const sub = await until(async () => (await stateOf(get)).launches.find((l: Json) => l.prompt === "Plan the parser" && (l.session || l.error)), 8000);
+  check(sub?.session && sub.mode === "plan" && sub.root === t.project, "which starts as the preset has it, in its workspace", JSON.stringify(sub));
+  if (sub?.session) {
+    const guest = await t.hello({ proc: "box-sub", named: false, session_id: sub.session, launch: sub.id, cwd: sub.root });
+    check(guest.label.startsWith(`${p} `) && (await get("/api/sessions/sess-host")).guests?.length === 1, `a guest of the thread, under the preset's name (${guest.label})`);
+  }
   check(!t.errors.length, "no browser errors", t.errors.join("\n"));
 } catch (e) {
   check(false, "presets in Chrome", String(e.stack || e));
