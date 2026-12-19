@@ -1,7 +1,7 @@
 name: CI
 
-# Every test in test/ on every push to main, unless it changed only docs (about 7% of commits). This repo is private,
-# so it pays for its minutes, and a run takes about 7.
+# Every test in test/ on every push to main and every pull request, unless it changed only docs (about 7% of commits).
+# This repo is public, so GitHub's standard runners cost nothing. A run takes about 25 minutes.
 on:
   push:
     branches: [main]
@@ -22,9 +22,10 @@ concurrency:
 
 jobs:
   test:
-    # Linux, as the hub is. A Mac runner costs ten times the minutes, and what the tests fake doesn't need a Mac.
+    # Linux, as the hub is: what the tests fake doesn't need a Mac.
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # Room for the tests that fail at first, which run again alone (test/all.ts), and for the seats after them.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -33,7 +34,7 @@ jobs:
           cache: npm
       # The page's packages (React and the rest) and esbuild, which the tests build the page with (build.ts --web).
       - run: npm ci --no-audit --no-fund
-      # Four at a time takes it from 16 minutes to 7. test/page.ts drives the page in the runner's Chrome.
+      # Four at a time, as the runner has four cores: about 20 minutes. test/page.ts drives the page in its Chrome.
       - run: make test
         env:
           AGENTBOOK_TEST_JOBS: 4
