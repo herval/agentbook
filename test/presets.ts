@@ -209,7 +209,7 @@ try {
   check(second1.status === 200 && !second1.guest && (await guests()).length === 1, `pinged again by the preset's name, it's the thread it started (${JSON.stringify(second1)})`);
   await told("Get a review from @skua too");
   const full = await pinged("sess-skua", "skua", "please review");
-  check(full.r.status === 200 && full.l?.model === "opus" && full.l?.mode !== "full" && /only oscar starts one in that/.test(full.r.text), `a ping doesn't start one in Full access, and says so (${full.l?.mode} ${full.r.text || full.r.error})`);
+  check(full.r.status === 200 && full.l?.model === "opus" && full.l?.mode === "full", `one kept in Full access starts in Full access (${full.l?.mode} ${full.r.text || full.r.error})`);
 
   // ---------- in a thread of your own ----------
   const talk = await post("/api/talks", { text: "Compare the two parsers" });

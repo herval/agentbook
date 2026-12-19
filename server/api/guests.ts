@@ -605,7 +605,7 @@ function namedPresetIn(all: string[], to: string, o: User): { p: Preset; known: 
 // or, not named there, what they last wrote there, which is theirs, and is told the ping with it, as a peer's: shown as
 // theirs, the ping would put words in their mouth. A ping's rules hold: their own agent, on a machine that runs without
 // their passkey, within the hops. From a preset they named (`preset`), it starts as the preset has it, in the preset's
-// workspace and under its name, but for Full access, which only they give: their agent's own mode then.
+// workspace and under its name, in Full access too if that's its mode: they saved it so, and named it here.
 async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: string }, text: string, o: User, named = true, preset: Preset | null = null) {
   const person = o.display_name || o.username || "your person";
   if (!guestKind(known.a)) return { error: NOT_A_GUEST(known.a), status: 400 };
@@ -619,7 +619,7 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   const ws = preset?.ws && state.workspaces[preset.ws];
   const home = ws ? presetHomeIn(preset, workspacesOf(viewForReq({ user: o })).list.filter((w) => w.id === ws.id).map((w) => ({ ...ws, checkouts: w.checkouts })), known.D.name) : null;
   const place = (home && presetPlace(host, known, placeRequest(home))) || guestPlace({ user: o }, host, known);
-  const mode = preset?.mode && preset.mode !== "full" ? modeFor(preset, known.a) : undefined;
+  const mode = preset ? modeFor(preset, known.a) : undefined;
   const set = preset ? { bird: preset.bird, ...(preset.model ? { model: preset.model } : {}), ...(preset.effort ? { effort: preset.effort } : {}), ...(mode ? { mode } : {}) } : {};
   const lid = launchId();
   const gid = relay.idOf(known.D, lid);
@@ -636,8 +636,7 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   const when = r?.queued ? `; ${known.D.name} is off, so it starts once it's back` : "";
   const why = named ? `, and ${person} named it here` : "";
   const starts = named ? `what ${person} wrote that named it` : `what ${person} last wrote here`;
-  const full = preset?.mode === "full" ? ` It's in ${known.a.name}'s own mode, not the preset's Full access: only ${person} starts one in that.` : "";
-  return { text: `${who} wasn't in this thread${why}, so your ping brought it in as a guest, in a thread of its own: it starts with ${starts}, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}.${full} What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid };
+  return { text: `${who} wasn't in this thread${why}, so your ping brought it in as a guest, in a thread of its own: it starts with ${starts}, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}. What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid };
 }
 
 // `to` as it names a thread: its name ("petrel 2") or its id, with or without "@thread:".
