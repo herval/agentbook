@@ -124,11 +124,11 @@ try {
     assert.equal(continuation.status, 200);
     assert.equal((await json(`/api/routines/${continuation.id}/run`, {})).status, 200);
     await until(async () => (await json("/api/sessions/existing")).messages?.some((m) => m.text?.includes("Routine continues existing work")));
-    assert.equal((await json("/api/agents/claude/visibility", { visibility: "public" })).status, 200);
     const viewer = await request("/api/auth/test-person", { username: "viewer" });
-    // A public agent is for its owner's contacts.
+    // Only a contact goes on an agent.
     await json("/api/people/owner/contact", { act: "ask" }, viewer.headers.get("set-cookie").split(";")[0]);
     await json("/api/people/viewer/contact", { act: "yes" });
+    assert.equal((await json("/api/agents/claude/people", { user: "viewer" })).status, 200);
     const theirs = await json("/api/q/side", undefined, viewer.headers.get("set-cookie").split(";")[0]);
     assert.equal(theirs.records["agent:claude"].inactive, true);
     assert.equal(theirs.records["agent:claude"].hidden, undefined);

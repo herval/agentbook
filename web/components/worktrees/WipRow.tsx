@@ -4,7 +4,6 @@ import { listVerb, many, threadName } from "../../lib/agents.ts";
 import { ago, plural } from "../../lib/format.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon, type IconName } from "../Icon.tsx";
-import { TreeCorner } from "../Visibility.tsx";
 import { tasksOfPart } from "./ship.ts";
 import { cleanBranch, dropLabel, dropTitle, tilde, wipCleanable, wipHref, wipStatus, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "./wips.ts";
 import { create } from "zustand";
@@ -25,9 +24,6 @@ export const WipWord = ({ st }: { st: WipSt }) => (
     {st.word}
   </span>
 );
-// A worktree of yours in a workspace of yours: its corner, as its workspace unless it has its own (never one of
-// someone else's you read).
-export const WipCorner = ({ x, cls = "" }: { x: Wip; cls?: string }) => (x.shared || !wipWs(x) || !x.branch ? null : <TreeCorner ws={wipWs(x)} branch={x.branch} cls={cls} />);
 // Who's on it: its threads that aren't done, one that's working breathing, one that needs you in yellow.
 export function WipWho({ x }: { x: Wip }) {
   const on = x.posts.filter((s) => s.effective !== "done").slice(0, 3);
@@ -99,7 +95,6 @@ export function WipListRow({ x, ws = true, task = false, chip = null }: { x: Wip
         <WipWord st={st} />
         <span className="wl-t">{x.title}</span>
         <span className="wl-r">
-          <WipCorner x={x} cls=" vis-corner--sm" />
           <WipWho x={x} />
           {at}
         </span>

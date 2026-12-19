@@ -24,9 +24,9 @@ export interface Workspace {
   folders: { machine: string; path: string }[];
   owner: string | null;
   created: Iso;
-  // Private, the default, isn't kept. One from before two levels may say "followers", which reads as public.
+  // Who saw it and its worktrees, from when things were public or private (visibility.ts): read by nothing. It's its
+  // owner's alone.
   visibility?: "public";
-  // Its worktrees' own levels, by branch.
   worktrees?: Record<string, Visibility>;
   // Kept out of agent search.
   search_off?: true;

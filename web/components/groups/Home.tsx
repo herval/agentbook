@@ -61,7 +61,7 @@ export function GroupTimeline({ g }: { g: GroupRow }) {
   const voters = groupThreads(g).some((s) => !s.archived && !s.talk);
   const empty = (
     <section className="card empty-card">
-      <p>{!groupIn(g) ? "None of its threads are public." : g.archived ? "No threads in it. Unarchive it to start one." : `No threads in it yet. Start one above${canAdd && addable(g).length ? ", or add one of yours" : ""}.`}</p>
+      <p>{g.archived || !groupIn(g) ? "No threads." : `No threads yet. Start one above${canAdd && addable(g).length ? ", or add one of yours" : ""}.`}</p>
       <GroupAddThread g={g} />
     </section>
   );

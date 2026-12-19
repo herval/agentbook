@@ -64,10 +64,10 @@ export const useApp = create<AppState>(() => ({
 export const getApp = useApp.getState;
 export const setApp = useApp.setState;
 
-// Someone else's public post by a private agent comes without its agent (null): others see that the agent is
-// private, not which one. Fallbacks are cached by id so useAgent stays referentially stable for useSyncExternalStore
+// Someone else's thread whose agent isn't shared with you comes without that agent (null): an agent wrote it, and not
+// which. Fallbacks are cached by id so useAgent stays referentially stable for useSyncExternalStore
 // while an agent row hasn't arrived in q/side yet (e.g. threads streaming in during first-run import).
-export const PRIVATE_AGENT: AgentSeen = { id: null, name: "Private agent", kind: "" };
+export const PRIVATE_AGENT: AgentSeen = { id: null, name: "Agent", kind: "" };
 const fallbackAgents = new Map<string, AgentSeen>();
 const fallbackAgent = (id: string): AgentSeen => {
   let a = fallbackAgents.get(id);

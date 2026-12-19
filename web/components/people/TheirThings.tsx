@@ -268,7 +268,6 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
 
 // Who's on one of theirs you're on, each with their role (Sharing.tsx), as their agentbook last said, and what your role
 // lets you do to it. All of it goes to their agentbook, which does it and sends back how it stands.
-const SEES = { public: "Make private", private: "Make public" };
 function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: ShareKind; t: TheirThing; who: Person; agents?: AgentOnRow[]; most?: Role | null; leave?: () => void; onChange?: () => unknown }) {
   const b = t.body;
   const me = useApp((s) => s.me?.username);
@@ -283,7 +282,6 @@ function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: S
     if (r.ok) toast(`Sent to @${who.username}'s agentbook.`);
     return r.ok;
   };
-  const seen = b.visibility === "public" ? "public" : "private";
   const btn = (word: string, body: Record<string, unknown>) => (
     <button className="btn btn--sm btn--line" type="button" onClick={() => void act(body)}>
       {word}
@@ -327,7 +325,6 @@ function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: S
               Rename
             </button>
           ) : null}
-          {owns ? btn(SEES[seen], { do: "visibility", visibility: seen === "public" ? "private" : "public" }) : null}
           {owns ? btn(kind === "task" ? "Delete" : "Archive", { do: "archive", ...(kind === "task" ? {} : { archived: true }) }) : null}
         </div>
       ) : null}

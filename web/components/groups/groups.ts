@@ -9,22 +9,20 @@ import { getJSON, loader, post } from "../../lib/api.ts";
 import { ago } from "../../lib/format.ts";
 import { allRows, getApp, takeRows, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { GroupRow, GroupView, NoteRow, PageRow, Thread, Visibility } from "../../lib/types.ts";
+import type { GroupRow, GroupView, NoteRow, PageRow, Thread } from "../../lib/types.ts";
 import { go, noteHref, pageHref } from "../../lib/route.ts";
 import { wipItemOf } from "../worktrees/ship.ts";
 import { allWips, wipById, wipPutIn, wipWsName } from "../worktrees/wips.ts";
-import { levelOf } from "../../../plugin/shared/visibility.ts";
 import type { Wip } from "../worktrees/wips.ts";
 
 export const groupById = (id: string | null | undefined): GroupRow | undefined => (getApp().data?.groups || []).find((g) => g.id === id);
 export const groupMine = (g: GroupRow | null | undefined) => g?.mine !== false;
 // You're in it: yours, or someone else's that you were put in. Then you see all of it, every thread in it; as an Editor you
-// add your own threads and agents, broadcasts, files and its brief, and as an Owner change who's in it, who sees it and its
+// add your own threads and agents, broadcasts, files and its brief, and as an Owner change who's in it and its
 // name, and archive it (lib/may.ts).
 export const groupIn = (g: (GroupRow & { in?: boolean }) | null | undefined) => groupMine(g) || !!g?.in;
 // The people in it besides its owner, by username.
 export const groupPeople = (g: GroupRow | null | undefined) => (g?.members || []).filter((m) => m.user).map((m) => m.user);
-export const groupPublic = (g: GroupRow | null | undefined) => levelOf(g?.visibility) === "public";
 // A group's threads: its open ones (the chrome's rows) and, once its own answer is in, the archived ones too.
 export const groupThreads = (g: { id: string }, rows: Thread[] = allRows()) => rows.filter((s) => s.group === g.id);
 // Who did something in a group, in words: a thread (by its name), a person, or this machine.
@@ -47,21 +45,19 @@ export const when = (iso: string | null | undefined) => {
   const time = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   return d.toDateString() === new Date().toDateString() ? `Today, ${time}` : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
-export const GROUP_FILTERS: [string, string][] = [["all", "All"], ["mine", "Yours"], ["shared", "Shared with you"], ["public", "Public"], ["archived", "Archived"]];
-// Shared with you: someone else's that you're in; a contact's public one you only see
-// is under Public.
-export const inGroupFilter = (g: GroupRow & { in?: boolean }, f: string) => (f === "archived") === !!g.archived && (f === "all" || f === "archived" || (f === "mine" ? groupMine(g) : f === "shared" ? !groupMine(g) && !!g.in : levelOf(g.visibility) === f));
+export const GROUP_FILTERS: [string, string][] = [["all", "All"], ["mine", "Yours"], ["shared", "Shared with you"], ["archived", "Archived"]];
+// Shared with you: someone else's that you're in.
+export const inGroupFilter = (g: GroupRow & { in?: boolean }, f: string) => (f === "archived") === !!g.archived && (f === "all" || f === "archived" || (f === "mine" ? groupMine(g) : !groupMine(g) && !!g.in));
 // When anything last happened in it: it changed, a file did, or one of its threads.
 export const groupAt = (g: GroupRow, rows?: Thread[]) => [g.updated, g.last_file?.at, ...groupThreads(g, rows).map((s) => s.updated)].filter(Boolean).sort().at(-1) || "";
 
-// What the group screens keep while you go between them: the new-group form (open, the thread it starts with, who
-// sees it), which groups Groups shows, a group's files by folder or newest first, which groups show their tasks and
+// What the group screens keep while you go between them: the new-group form (open, the thread it starts
+// with), which groups Groups shows, a group's files by folder or newest first, which groups show their tasks and
 // WIP done, the person its owner is about to put in it (with what they'd see), and the open group as
 // /api/groups/:id has it, or the id of one it says isn't there (`missing`).
 export interface GroupUi {
   groupNew: boolean;
   groupNewPost: string | null;
-  groupNewVis: Visibility | null;
   groupsFilter: string;
   groupNewest: boolean;
   tasksDone: Record<string, boolean>;
@@ -71,7 +67,7 @@ export interface GroupUi {
   // One of yours going in a group others are in: who'll see it is said first (groupAsk).
   ask: { gid: string; kind: "page" | "note" | "task"; title: string; readers: string[]; run: () => void } | null;
 }
-export const useGroupUi = create<GroupUi>(() => ({ groupNew: false, groupNewPost: null, groupNewVis: null, groupsFilter: "all", groupNewest: false, tasksDone: {}, wipsDone: {}, group: null, missing: null, ask: null }));
+export const useGroupUi = create<GroupUi>(() => ({ groupNew: false, groupNewPost: null, groupsFilter: "all", groupNewest: false, tasksDone: {}, wipsDone: {}, group: null, missing: null, ask: null }));
 export const useGroupData = (id: string) => useGroupUi((s) => (s.group?.id === id ? s.group : null));
 
 // The open group: it, its folder, files, notes and threads (whose rows join the page's).
@@ -182,9 +178,9 @@ export const groupReaders = (g: GroupRow) => {
 };
 // One of yours with other people in the group it's going in: who'll see it is said first, in the group's card, and it
 // goes once you say so (Home.tsx's SeeFirst).
-export function groupAsk(g: GroupRow, kind: "page" | "note" | "task", title: string, run: () => void, already = false) {
+export function groupAsk(g: GroupRow, kind: "page" | "note" | "task", title: string, run: () => void) {
   const readers = groupReaders(g);
-  if (already || !readers.length) return run();
+  if (!readers.length) return run();
   useGroupUi.setState({ ask: { gid: g.id, kind, title, readers, run } });
 }
 // Putting one of yours in it (moving it out of any other), or taking it out.

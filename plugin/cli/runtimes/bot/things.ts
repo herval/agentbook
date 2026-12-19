@@ -35,7 +35,7 @@ export async function listed(ask: Ask): Promise<string> {
     block("Pages", rows(pages.pages).map((p) => `"${p.title}" (page "${p.id}"), ${may(p)}, changed ${day(p.updated)}`)),
     block("Docs", rows(docs.notes).map((n) => `"${n.title}" (doc "${n.id}"), ${may(n)}, changed ${day(n.updated)}`)),
   ].filter(Boolean);
-  return all.length ? all.join("\n\n") : "You're on no group, page or doc yet, and none is public. Your person puts you on one by naming you with @ in a comment there, or in a message to you.";
+  return all.length ? all.join("\n\n") : "You're on no group, page or doc yet. Your person puts you on one by naming you with @ in a comment there, or in a message to you.";
 }
 
 export interface Wants {

@@ -162,7 +162,7 @@ export type TodoOp =
 export type WorkspaceOp =
   // `machine`: the one it belongs to (core/machines.ts stamps it): its folder's, else the page's it was added on.
   | { t: "workspace.add"; wid: string; machine?: string | null; name: string; repo?: string | null; url?: string | null; folders?: Workspace["folders"]; owner?: string | null; visibility?: Visibility; sync_issues?: Workspace["sync_issues"] }
-  // Its level (null: private), or with `branch`, one of its worktrees' (null: as the workspace).
+  // From when things were public or private: who saw it, which nothing reads any more.
   | { t: "workspace.visibility"; wid: string; visibility: Visibility | null; branch?: string }
   | { t: "workspace.update"; wid: string; name?: string; folders?: Workspace["folders"]; search_off?: boolean; main_off?: boolean; sync_issues?: Workspace["sync_issues"] | null }
   // `machine`: the one it belonged to (core/machines.ts stamps it), so its removal reaches the pages that had it.
@@ -218,7 +218,14 @@ export type FollowOp =
   | { t: "person.follow"; person: string; user: string; remove?: boolean }
   | { t: "contact"; user: string; person: string; act: ContactAct; note?: string | null }
   // A person (account id) on a thread (the page's id), what they may do there, put there by `by` (a username), or off it.
-  | { t: "thread.people"; post: string; user: string; role?: Role; by?: string | null; remove?: boolean };
+  | { t: "thread.people"; post: string; user: string; role?: Role; by?: string | null; remove?: boolean }
+  // The people a thread starts with (its agent's, or the ones picked when it was started: `launch`): once, whoever is put
+  // on it or taken off after.
+  | { t: "thread.start"; post: string; people: { user: string; role: Role }[]; by?: string | null; launch?: string | null }
+  // The same on an agent (the page's id): its new threads start with them.
+  | { t: "agent.people"; agent: string; user: string; role?: Role; by?: string | null; remove?: boolean }
+  // Picked for a thread that's about to start, by its launch (the page's id), or not going to (`people` null).
+  | { t: "launch.people"; lid: string; people: { user: string; role: Role }[] | null; by?: string | null };
 
 /* ---------- the server's own ---------- */
 

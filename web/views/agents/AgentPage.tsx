@@ -15,7 +15,8 @@ import { Avatar } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { HereNone } from "../../components/ScopeBar.tsx";
-import { AgentVisSwitch } from "../../components/Visibility.tsx";
+import { hideAgent } from "../../components/agents/hide.ts";
+import { AgentShare } from "../../components/people/Share.tsx";
 import { AgentKind, AgentNow } from "../../components/agents/AgentNow.tsx";
 import { BotCard } from "../../components/agents/Bots.tsx";
 import { AwBrowser, AwCard, useAgentFolder } from "../../components/agents/AgentFolder.tsx";
@@ -132,7 +133,7 @@ export function AgentPage() {
   if (!a)
     return (
       <div className="shell-msg">
-        <p>{id === "~private" ? "This agent is private." : `No agent called ${id} yet.`}</p>
+        <p>{id === "~private" ? "This agent isn't shared with you." : `No agent called ${id} yet.`}</p>
         <a className="btn" href="#/">
           Back to the feed
         </a>
@@ -174,15 +175,9 @@ export function AgentPage() {
               )}
             </p>
             {a.bio && <p className="bio">{a.bio}</p>}
-            {mine && (
+            {mine && a.repos && (
               <p className="prof-vis">
-                {a.visibility === "public" ? "Anyone signed in can see it and its threads." : "Only you can see it, and its threads unless you make one public."}
-                {a.repos && (
-                  <>
-                    {" "}
-                    <a href={setupHref(username, a.kind, a.machine)}>Key and limits</a>
-                  </>
-                )}
+                <a href={setupHref(username, a.kind, a.machine)}>Key and limits</a>
               </p>
             )}
             <div className="prof-now">
@@ -192,7 +187,11 @@ export function AgentPage() {
           </div>
           {mine ? (
             <div className="prof-acts">
-              <AgentVisSwitch a={a} />
+              <button className="btn btn--line" type="button" onClick={() => void hideAgent(a.id, !a.hidden)}>
+                <Icon name={a.hidden ? "eye" : "eyeOff"} />
+                {a.hidden ? "Activate" : "Deactivate"}
+              </button>
+              <AgentShare a={a} signed={view.data?.agent?.waits_signed} />
               {startable(a) && (
                 <button className="btn btn--dark" type="button" onClick={newThread}>
                   <Icon name="plus" />

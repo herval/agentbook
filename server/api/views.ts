@@ -2,7 +2,7 @@
 // changes (pushLive).
 
 import path from "node:path";
-import { agentPublic, detailFor, pageFor, viewFor } from "../policy.ts";
+import { detailFor, pageFor, viewFor } from "../policy.ts";
 import { feedOf, feedParams } from "../feed.ts";
 import { rowOf, sideOf, type Side } from "../side.ts";
 import { namesIn, namesNear } from "../names.ts";
@@ -31,8 +31,8 @@ import type { PageSeen } from "../policy.ts";
 import type { CodeRun, Iso, NewsItem, Page, Question, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
-import { agentsById, firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { agentOnFeed, followsPerson, isContact, liveAccount, rolesOn, seesPost, seesWork, sharedOf, threadPeopleRows, throughOf } from "../core/follows.ts";
+import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, viewerName, agentOfPost } from "../core/refs.ts";
+import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
 import { signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
 import { cloud, connectors, dashboards, images, imagesOf, live } from "../core/services.ts";
@@ -47,7 +47,7 @@ import { messagesSeen, searchMessages } from "./queries.ts";
 import { feedMessageHits } from "./search.ts";
 import { namesFor, titleNamed } from "./workspaces.ts";
 import { onTask, peopleOn } from "./tasks.ts";
-import { named, pageMine, pageOwner, pageOwnerName, pageSeen, threadPages } from "./pages.ts";
+import { named, pageMine, pageOwner, pageOwnerName, pageSeen, threadPages, pageWho } from "./pages.ts";
 import { noteFor, noteKnown, noteSeen } from "./notes.ts";
 import { routineState, routines, routinesOf } from "./routines.ts";
 import { agentSees, agentSeesPosted, agentSeesRoutine, agentSeesTask, heldAgent } from "../core/acting.ts";
@@ -88,7 +88,7 @@ interface BellLine {
   quote?: string;
 }
 // One machine's part of the page as a person sees it (machineSeen's): policy.ts's viewFor, all of it for its owner
-// and the public part for others, with the page's ids. The page's view gathers its rows from each machine's.
+// and what's shared with them for others, with the page's ids. The page's view gathers its rows from each machine's.
 type MachineQ = ReturnType<typeof machineSeen>["q"];
 type AgentRow = MachineQ["agents"][number] & { machine: string; offline: boolean; machine_gone?: boolean; machine_off?: boolean };
 // A thread's row: with its machine's name, what waits for it, your pin, its group and whose guest it is.
@@ -207,7 +207,7 @@ export function cloudView(D: Device) {
   const b = boxOf(D);
   return { kind: v.kind, sandbox: v.sandbox, connector: null, waking: v.waking, error: v.error, ...(v.sleep ? { sleep: v.sleep } : {}), shared: { machine: b?.host.name || null, owner: accounts.byId(b?.box.owner)?.username || null } };
 }
-// A machine's view as one person sees it, with the page's ids: all of it for its owner, the public part for others.
+// A machine's view as one person sees it, with the page's ids: all of it for its owner, what's shared with them for others.
 // Its owner's, the one every push and request of theirs asks for, is made again only when the machine's view is
 // (relay.view) or what they keep off it may have changed: it's all of the view, with nothing of who asks but them.
 const ownSeen = new WeakMap<Device, { view: object; key: string; seen: ReturnType<typeof viewFor>; q: ReturnType<typeof viewFor> }>();
@@ -218,7 +218,7 @@ export function machineSeen(D: Device, req: Viewer) {
   const key = mine ? `${o.id} ${o.username} ${state.private_off && state.prefs?.[o.id]?.private_terminals ? state.seq : ""}` : null;
   const had = mine && ownSeen.get(D);
   if (had && had.view === view && had.key === key) return { mine, seen: had.seen, q: had.q };
-  const seen = viewFor(withoutKeptOff(D, view, o), mine, o?.username || D.name, viewerName(req), (local) => sharedOf(req, relay.idOf(D, local)), isContact(req, o?.id));
+  const seen = viewFor(withoutKeptOff(D, view, o), mine, o?.username || D.name, viewerName(req), (local) => sharedOf(req, relay.idOf(D, local)), (local) => knowsAgent(req, relay.idOf(D, local)));
   const q = relay.qualify(D, seen);
   if (mine) ownSeen.set(D, { view, key, seen, q });
   return { mine, seen, q };
@@ -400,27 +400,27 @@ export function viewForReq(req: Viewer): View {
   }
   v.machines_gone = [...goneNames].filter((n) => !v.machines.some((m) => m.mine && m.name === n) && !accounts.deviceNamed(n));
   // Pages: every page they may see.
-  const agents = agentsById();
   v.pages = Object.values(state.pages)
-    .map((p) => pageRowFor(req, p, agents))
+    .map((p) => pageRowFor(req, p))
     .filter(Boolean)
     .sort((a, b) => b.updated.localeCompare(a.updated));
   // A dashboard's card and tile draw its own view's last answers, small, without asking its sources (dashboards.ts).
   for (const p of v.pages) if (p.kind === "dashboard") p.face = dashboards.face(state.pages[p.id]);
   const pins = req.user ? accounts.pins(req.user.id) : new Map();
   for (const s of v.sessions) Object.assign(s, { pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
-  // The people you put on a thread of yours, on its row too: its card's + menu ticks them, and its corner says so.
+  // The people you put on a thread of yours, on its row too: its card's + menu ticks them. And on an agent of yours.
   for (const s of v.sessions) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));
-  // And who sees one of yours through a group, a page, a task or a doc it's in, which its corner says too.
+  for (const a of v.agents) if (a.mine && state.agent_people?.[a.id]) a.people = agentPeopleRows(a.id);
+  // And who sees one of yours through a group, a page, a task or a doc it's in, which its row says too.
   const through = req.user ? throughOf(req.user.id, v.sessions.filter((s) => s.mine !== false).map((s) => s.id)) : null;
   if (through?.size) for (const s of v.sessions) if (s.mine !== false && through.has(s.id)) s.through = through.get(s.id);
-  // The groups they see (theirs, and others' public ones), and the group each thread they see is in. Others' count
+  // The groups they see (theirs, and the ones they're in), and the group each thread they see is in. Others' count
   // only the threads in them they see.
   v.groups = groupsOf(req);
   const seenGroups = new Set(v.groups.map((g) => g.id));
   for (const s of v.sessions) if (seenGroups.has(state.group_posts[s.id]?.group)) s.group = state.group_posts[s.id].group;
   for (const g of v.groups) if (!g.mine) g.posts = v.sessions.filter((s) => s.group === g.id).length;
-  // Threads people started themselves: theirs, and others' public ones, shaped as threads.
+  // Threads people started themselves: theirs, and the ones shared with them, shaped as threads.
   v.talks = req.user ? Object.values(state.talks || {}).filter((t) => talkSeen(req, t)).map((t) => ({ ...talkRecord(req, t), pinned: pins.has(t.id), pinned_at: pins.get(t.id) || null, ...(t.owner === req.user.id && through?.has(t.id) ? { through: through.get(t.id) } : {}) })) : [];
   for (const fn of viewSources) fn(req, v);
   // A thread that's a guest in another (guests.ts): link its card back to its host when the viewer may see that host.
@@ -443,10 +443,10 @@ export function viewForReq(req: Viewer): View {
   // Archived on your feed until it changes again: `feed_archived`, yours alone. The page itself goes on as it was.
   const put = (req.user && state.feed_archived?.[req.user.id]) || {};
   v.pages = v.pages.map((p) => ({ ...p, followed: follows.get(p.id) ?? (!!p.mine || !!p.can_edit || !!p.role || byFollowed(p)), ...(put[p.id] != null && put[p.id] >= (p.moved || p.updated || "") ? { feed_archived: true } : {}) }));
-  // Your feed: your own threads, and of anyone else's only what reaches you: a thread of a contact you follow, unless
-  // you turned its agent off, or of an agent of theirs you follow on its own; one you're on, or in a group, task or
-  // page you're in; a page you follow. The rest stays on its agent's and its person's profile, by its link and in
-  // search (feed.ts, under `feed`).
+  // Your feed: your own threads, and of those shared with you what reaches you: a contact's you follow, unless you turned
+  // its agent off, or an agent's of theirs you follow on its own (people-things.ts's theirFeed says the same of those on
+  // other agentbooks); one in a group, task or page you're in; a page you follow. The rest stays on its person's profile,
+  // by its link and in search (feed.ts, under `feed`).
   const followedPages = new Set(v.pages.filter((p) => p.followed).map((p) => p.id));
   const uid = req.user ? req.user.id : null;
   const onFeed = new Map<string, boolean>();
@@ -457,8 +457,10 @@ export function viewForReq(req: Viewer): View {
   };
   // The ones that don't, by id (`offFeed`): not enumerable, so it never goes out with the view; only feed.ts reads it.
   const offFeed = new Set();
-  for (const s of v.sessions) if (!(s.mine !== false || agentOn(s.agent, s.owner) || followedPages.has(s.page) || sharedOf(req, s.id) !== undefined)) offFeed.add(s.id);
-  for (const t of v.talks) if (!(t.mine || (!!uid && followsPerson(uid, accounts.byUsername(t.owner)?.id)) || sharedOf(req, t.id) !== undefined)) offFeed.add(t.id);
+  const followed = (owner: string) => !!uid && followsPerson(uid, accounts.byUsername(owner)?.id);
+  const inMine = (id: string) => !!uid && sharesOf(uid, id).some((x) => x.kind !== "thread");
+  for (const s of v.sessions) if (!(s.mine !== false || (s.agent ? agentOn(s.agent, s.owner) : followed(s.owner)) || followedPages.has(s.page) || inMine(s.id))) offFeed.add(s.id);
+  for (const t of v.talks) if (!(t.mine || followed(t.owner) || inMine(t.id))) offFeed.add(t.id);
   Object.defineProperty(v, "offFeed", { value: offFeed });
   // The bell's notifications (addedFor), and the lines they took off it.
   v.added = agent === undefined ? addedFor(req) : [];
@@ -520,8 +522,8 @@ export function viewForReq(req: Viewer): View {
 const pageSummaryOf = (p: Page) => ({ ...p, agents: undefined as Page["agents"], comments: undefined as Page["comments"], talk: pageTalk(p), versions: state.page_versions.reduce((n, v) => n + (v.page === p.id ? 1 : 0), 0), routines: routinesOfPage(routineState(), p.id, routines?.running) });
 // A page's row as a request's person sees it, or null when they may not. (Whether it's on their feed, and a dashboard's
 // card, the view adds.)
-export const pageRowFor = (req: Viewer, p: Page, agents = agentsById()) =>
-  pageSeen(req, p.id) ? named(pageFor(pageSummaryOf(p), agents, pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)), true)) : null;
+export const pageRowFor = (req: Viewer, p: Page) =>
+  pageSeen(req, p.id) ? named(pageFor(pageSummaryOf(p), pageMine(req, p), pageOwnerName(p), viewerName(req), { ...pageWho(req, p), grouped: true })) : null;
 
 // Your tasks, and the ones shared with you: the open ones, and the ones done in the last two
 // weeks. A task sent to an agent on another machine learns its session here, from the view of every machine that only
@@ -537,7 +539,7 @@ function tasksFor(uid: string, v) {
 // workspace or agent (theirs alone), nor a page or group of theirs they may not see.
 // What a task ships, for someone who isn't its owner: their page can't find it as its owner's does, from their
 // workspaces and checkouts. Each pull request with how GitHub last had it, each branch,
-// and the threads on each. For someone not on it (a public one), only the threads they see (`shown`), and a branch
+// and the threads on each. For someone not on it (they're in its group), only the threads they see (`shown`), and a branch
 // only when put in by hand or one of those is on it: its name is a private thread's title.
 // `work`: someone on it, who opens each one's worktree (its branch on the machine of whoever
 // is on it that has it, read through the task's routes): `where` says how it stands there, never in which folder.
@@ -703,10 +705,10 @@ export function threadDetail(req: Viewer, id: string) {
   // `pickup`: when its machine next tries to pick up a turn an API error cut off, or "login" (relay.view's).
   const pickup = s.failed && relay.online(p.D) ? info.pickup || null : null;
   // Its loops as its machine says they stand (relay.view's), never the transcript's records the store keeps.
-  const follow = mine ? {} : { named: agentPublic(p.agent) && isContact(req, ownerOf(p.D)?.id) };
+  const follow = mine ? {} : { named: seesAgent(req, agentOfPost(p)) };
   // What its agent set running on its own: what runs on its machine, with its command line, so its owner's only.
   const left = mine && relay.online(p.D) && info.left?.length ? { left: info.left } : {};
-  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, p.agent, mine, ownerName(p.D), seesWork(req, p), follow);
+  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, mine, ownerName(p.D), seesWork(req, p), follow);
   const onPage = threadPages()[p.id];
   // Whether its person pinned it (pins are each person's own), as its row in the feed has it, so its Pin button says so.
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;

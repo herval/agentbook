@@ -1,9 +1,10 @@
-// A page's head (app.ts pageHead): its emoji and title, who made it and who's on it, what it keeps track of, who can
-// see it, how it stays up to date, and its buttons (Follow, who sees it, its link, Tidy, Edit or Save); then its tabs.
+// A page's head (app.ts pageHead): its emoji and title, who made it, what it keeps track of, how it stays up to date,
+// and its buttons (Follow, its link, Tidy, Edit or Save, Share); then its tabs.
 // Folded, it's its emoji, title and buttons on one line; the rest is a click away.
 import { useState } from "react";
 import { agentName } from "../../lib/agents.ts";
-import { ago, agoText, clock, fileSize, plural } from "../../lib/format.ts";
+import { ago, agoText, clock, fileSize, PAGE_COLORS, pageStyle, plural } from "../../lib/format.ts";
+import { post } from "../../lib/api.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { artType, CAME_WORDS, cameFrom, typeOfPage } from "../../lib/artifacts.ts";
 import { NO_SCOPE, pageHref, personHref, scopeHref } from "../../lib/route.ts";
@@ -17,14 +18,14 @@ import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { FollowBtn } from "../post/PageFeedCard.tsx";
 import { taskPageIds } from "../tasks/tasks.ts";
-import { levelOf, PageCorner } from "../Visibility.tsx";
+import { PageShare } from "./Share.tsx";
 import { RoleWord } from "../people/Sharing.tsx";
 import { isOwner } from "../../lib/may.ts";
 import { DashChips } from "./dash.tsx";
 import { ArtifactActs, artifactSize, isArtifact } from "./artifact.tsx";
 import { ByAvatar, saveEdit, startEdit } from "./grid.tsx";
 import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
-import { byName, contributorCount, hasQueries, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
+import { byName, hasQueries, launchForPage, pageWriters, routineEvery, routineFailing, tidyPrompt, todayCount } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { reloadPage, setPageUi, useEdit } from "./state.ts";
 
@@ -117,11 +118,16 @@ function TidyBtn({ p }: { p: PageRec }) {
   );
 }
 
-// Who sees it, when it's yours: who's on it, and as what, is on People. Someone else's says what you may do by its title.
-function whoSees(p: PageRec): string {
-  if (p.archived) return "Archived: off the feed and the sidebar.";
-  if (p.mine === false) return "";
-  return levelOf(p.visibility) === "public" ? "Visible to you, your contacts and contributors." : "Visible to you and contributors.";
+// Its color, in its picture's menu.
+function PageColor({ p }: { p: PageRec }) {
+  return (
+    <div className="pg-colors" role="group" aria-label="Color">
+      {["", ...Object.keys(PAGE_COLORS)].map((c) => {
+        const name = c ? c[0].toUpperCase() + c.slice(1) : "Maker's color";
+        return <button key={c} type="button" style={c ? pageStyle({ ...p, color: c } as PageRec) : undefined} aria-label={name} title={name} aria-pressed={(p.color || "") === c} onClick={() => void post(`/api/pages/${encodeURIComponent(p.id)}/color`, { color: c || null })} />;
+      })}
+    </div>
+  );
 }
 
 export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
@@ -152,7 +158,6 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   ) : (
     <>
       {p.archived ? null : <FollowBtn p={p as unknown as PageRow} cls="btn pg-follow" />}
-      <PageCorner page={p} cls=" vis-corner--head" />
       <CopyLink kind="page" id={p.id} className="icon-btn pg-act" />
       {art ? <ArtifactActs p={p} /> : null}
       {isOwner(p) ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="moves to Archived in Artifacts, and routines stop" className="icon-btn pg-act" /> : null}
@@ -175,7 +180,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
   return (
     <>
       <div className={`prof-head pg-head${fold ? " is-folded" : ""}`}>
-        {p.can_edit && !p.archived ? <ThingFacePicker kind="page" of={p} className="pg-hero" btn="av-btn face-btn" done={reloadPage} /> : <ThingFace kind="page" of={p} className="pg-hero" />}
+        {p.can_edit && !p.archived ? <ThingFacePicker kind="page" of={p} className="pg-hero" btn="av-btn face-btn" done={reloadPage} more={isOwner(p) ? () => <PageColor p={p} /> : undefined} /> : <ThingFace kind="page" of={p} className="pg-hero" />}
         <div className="prof-name">
           <div className="pg-title">
             <h1>{p.title}</h1>
@@ -194,9 +199,6 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                     , <a href={personHref(p.owner)}>@{p.owner}</a>'s
                   </span>
                 ) : null}
-                <span className="sep">·</span>
-                <PageAvatars p={p} />
-                <a href={pageHref(p, "contributors")}>{contributorCount(p) === 1 ? "1 person" : `${contributorCount(p)} people`}</a>
                 {p.machine && (machines?.length || 0) > 1 ? (
                   <>
                     <span className="sep">·</span>
@@ -205,7 +207,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
                 ) : null}
               </p>
               {p.about ? <p className="pg-about">{p.about}</p> : null}
-              {whoSees(p) ? <p className="prof-vis">{whoSees(p)}</p> : null}
+              {p.archived ? <p className="prof-vis">Archived: off the feed and the sidebar.</p> : null}
               <div className="prof-now">
                 {dash ? <DashChips p={p} /> : null}
                 {art ? (
@@ -235,14 +237,16 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
             </>
           )}
         </div>
-        <div className="prof-acts">{acts}</div>
+        <div className="prof-acts">
+          {acts}
+          {e ? null : <PageShare p={p} />}
+        </div>
       </div>
       <nav className="tabs" aria-label={artType(type).one}>
         {tabLink("page", artType(type).one)}
         {art ? tabLink("source", "Source", nFiles) : null}
         {(p.routines || []).length || (p.mine && !p.archived && !art) ? tabLink("routines", "Routines", (p.routines || []).length || null) : null}
         {tabLink("versions", "Versions", p.version)}
-        {tabLink("contributors", "People", contributorCount(p))}
         {tab === "page" && !e ? <FullBtn className="btn btn--sm tab-end pg-full" /> : null}
       </nav>
     </>

@@ -89,6 +89,8 @@ try {
   const alone = await t.frame(/alone=1/);
   check((await until(() => alone?.js("localStorage.visits"))) === "1", "opened alone in a tab, it works for as long as it's open");
   check(!t.errors.length, "no error in any frame", t.errors.join("\n"));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

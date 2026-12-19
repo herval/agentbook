@@ -1,22 +1,19 @@
-// Who sees what of whose: contacts, who see each other's public things; the people someone
-// put on a thing of theirs, who see it while it's private too; and following, which is only what's in your feed.
+// Who sees what of whose: contacts, who can put each other on things of theirs; the people someone put on a thread or an
+// agent of theirs, who see it; and following, which is only what's in your feed.
 
-import { postPublic, workShown } from "../policy.ts";
 import { contactKey } from "../../plugin/shared/reducers/follows.ts";
-import type { AgentFollow, Contact, FollowsSeeded, PersonFollow } from "../../plugin/shared/types.ts";
+import type { AgentFollow, Contact, FollowsSeeded, OnThread, PersonFollow } from "../../plugin/shared/types.ts";
 import type { Share, Through } from "../../plugin/shared/api.ts";
-import { accounts, commit, log, state, store } from "./state.ts";
+import { accounts, commit, log, relay, state, store } from "./state.ts";
 import { fail } from "./http.ts";
 import type { Res, Viewer } from "./http.ts";
 import { agentSees } from "./acting.ts";
-import type { PostRef } from "./types.ts";
+import type { AgentRef, PostRef } from "./types.ts";
 import { agentRef, isOwner, ownerOf, postRef } from "./refs.ts";
 import { boxShare } from "../api/machines.ts";
 import { groupShares, noteShares, pageShares, taskShares, threadOwnerId } from "../api/tasks.ts";
 import { atLeast, threadRoleOf } from "../../plugin/shared/roles.ts";
 import type { May, Role } from "../../plugin/shared/roles.ts";
-import { isTalkId } from "../../plugin/shared/talks.ts";
-import { storedLevel } from "../../plugin/shared/visibility.ts";
 import { groupMay, mayNot, taskMay } from "./may.ts";
 
 /* ---------- contacts ---------- */
@@ -28,7 +25,7 @@ export const liveAccount = (uid: string) => {
 };
 // What two people (account ids) are to each other: contacts (`at`), one asking the other (`ask`), or null.
 export const contactRecord = (x: string, y: string): Contact | null => (x && y && x !== y ? state.contacts?.[contactKey(x, y)] || null : null);
-// Whether two people are each other's contact, so each sees what the other made public.
+// Whether two people are each other's contact, so each can put the other on things of theirs.
 export const contactOf = (x: string, y: string): boolean => !!contactRecord(x, y)?.at && liveAccount(x) && liveAccount(y);
 // The same for a request's person and a thing's owner (an account id).
 export const isContact = (req: Viewer, ownerId: string | null | undefined): boolean => !!req?.user && !!ownerId && contactOf(req.user.id, ownerId);
@@ -51,11 +48,12 @@ export function contactsOf(uid: string): string[] {
 // The people a thread's owner put on it (the page's id), by account id.
 export const threadPeople = (id: string): string[] => (state.thread_people?.[id]?.people || []).map((p) => p.user).filter(liveAccount);
 // The same for its owner's page: each by username, their role, and when.
-export const threadPeopleRows = (id: string) =>
-  (state.thread_people?.[id]?.people || []).flatMap((p) => {
+const peopleRows = (people: OnThread[] | undefined) =>
+  (people || []).flatMap((p) => {
     const u = liveAccount(p.user) ? accounts.byId(p.user) : null;
     return u ? [{ user: u.username, display_name: u.display_name || u.username, role: threadRoleOf(p), at: p.at }] : [];
   });
+export const threadPeopleRows = (id: string) => peopleRows(state.thread_people?.[id]?.people);
 // What a row of a thread says of it to someone put on it: their role; and to an Owner, who else is.
 export function rolesOn(req: Viewer, id: string): { role?: Role; people?: ReturnType<typeof threadPeopleRows> } {
   const role = threadRole(req?.user?.id, id);
@@ -67,7 +65,7 @@ export const threadRole = (uid: string | null | undefined, id: string): Role | n
   return p && liveAccount(p.user) ? threadRoleOf(p) : null;
 };
 // What a request's person may do on a thread (the page's id): their own, everything (`manage`); one they were put on, what
-// their role there says. One they only see writes to its owner (`comment`): public, or through what it's in, unless
+// their role there says. One they only see through what it's in writes to its owner (`comment`), unless
 // they're a Viewer of that. Null when they don't see it.
 export function threadMay(req: Viewer, id: string): May | null {
   const u = req?.user;
@@ -76,9 +74,6 @@ export function threadMay(req: Viewer, id: string): May | null {
   if (owner === u.id) return "manage";
   const role = threadRole(u.id, id);
   if (role) return role;
-  const p = postRef(id);
-  const talk = isTalkId(id) ? state.talks[id] : null;
-  if ((p ? postPublic(p.s, p.agent) : !!talk && storedLevel(talk.visibility) === "public") && isContact(req, owner)) return "comment";
   const shares = sharesOf(u.id, id);
   if (!shares.length) return null;
   const views = (s: Share) => (s.kind === "group" ? groupMay(u, state.groups[s.id]) : s.kind === "task" ? taskMay(u, state.tasks[s.id]) : "edit") === "view";
@@ -96,6 +91,19 @@ function threadShares(uid: string) {
   return out;
 }
 
+/* ---------- people on an agent ---------- */
+
+// The people an agent's owner shares it with (the page's id of the agent), for its owner's page. Its new threads start
+// with them on them (../api/thread-people.ts).
+export const agentPeopleRows = (id: string) => peopleRows(state.agent_people?.[id]?.people);
+// Whether a request's person sees an agent that isn't theirs: its name, its picture, and its profile.
+export const knowsAgent = (req: Viewer, id: string | null | undefined): boolean => {
+  const uid = req?.user?.id;
+  return !!uid && !!id && (state.agent_people?.[id]?.people || []).some((p) => p.user === uid) && liveAccount(uid);
+};
+// An agent a request's person may see: theirs, or one shared with them.
+export const seesAgent = (req: Viewer, a: AgentRef | null | undefined): boolean => !!a && (isOwner(req, a.D) || knowsAgent(req, a.id || relay.idOf(a.D, a.local)));
+
 // What a thread may be in with someone else on it, who sees it by that.
 const inWhat = () => [["task", taskShares], ["group", groupShares], ["page", pageShares], ["note", noteShares]] as const;
 // Whether a request's person sees a thread (the page's id) because they're on it, or on something it's in, and its
@@ -108,8 +116,7 @@ export const sharedOf = (req: Viewer, id: string): true | undefined => {
   const uid = req.user.id;
   return threadShares(uid).has(id) || boxShare(uid, id) || inWhat().some(([, f]) => f(uid).has(id)) || undefined;
 };
-// Everything that lets someone see a thread that way, by the same rules: what to take them off for it to stop. Its being
-// public isn't among them.
+// Everything that lets someone see a thread that way, by the same rules: what to take them off for it to stop.
 export function sharesOf(uid: string, id: string): Share[] {
   const out: Share[] = threadShares(uid).has(id) ? [{ kind: "thread", id, name: "" }] : [];
   for (const [kind, f] of inWhat()) for (const x of f(uid).get(id) || []) out.push({ kind, id: x, name: nameOfShare(kind, x) });
@@ -155,11 +162,11 @@ export interface Elsewhere {
 let elsewhere: (ownerId: string) => Elsewhere[] = () => [];
 export const setElsewhere = (fn: typeof elsewhere) => void (elsewhere = fn);
 export const threadsElsewhere = (ownerId: string): Elsewhere[] => elsewhere(ownerId);
-// Whether a request's person sees a thread (`p`, its ref), and its work, which whoever sees a thread sees too: theirs;
-// public, to its owner's contacts; or shared with them.
+// Whether a request's person sees a thread (`p`, its ref), and its work, which whoever sees a thread sees too: theirs, or
+// shared with them.
 // Asked by an agent of theirs, only what it sees itself too (core/acting.ts).
-export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (postPublic(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) !== undefined) && agentSees(req.user, p.id, p);
-export const seesWork = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || (workShown(p.s, p.agent) && isContact(req, ownerOf(p.D)?.id)) || sharedOf(req, p.id) === true) && agentSees(req.user, p.id, p);
+export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || sharedOf(req, p.id) !== undefined) && agentSees(req.user, p.id, p);
+export const seesWork = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || sharedOf(req, p.id) === true) && agentSees(req.user, p.id, p);
 // A post this request may see ("see"), see the work of ("work"), share and archive ("share": its Owners), or act on as its
 // owner ("own": what runs on their machine is theirs to steer; an Editor messages its agent through them,
 // ../api/thread-roles.ts): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.

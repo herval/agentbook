@@ -15,7 +15,6 @@ import type { TableData } from "../../lib/visual.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
-import { PageCorner } from "../Visibility.tsx";
 import { byName, hasQueries, onPageMachine, pageLive, pageLiveText, pagePost, routineName, todayCount } from "../pages/pages.ts";
 import type { PageRec } from "../pages/pages.ts";
 import { Spark } from "../pages/widgets.tsx";
@@ -321,7 +320,6 @@ export function PageFeedCard({ page }: { page: PageRow }) {
             <span>{ago(p.updated)}</span>
           </div>
         </div>
-        <PageCorner page={p} />
       </header>
       <h2 className="post-title">
         <a href={pageHref(p)}>

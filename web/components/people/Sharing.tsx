@@ -5,36 +5,38 @@
 // yours to someone says what first (RolePick.tsx).
 //
 // Its Owners change who's on it: whoever made it, and those made one. Anyone on it puts agents of their own on it, with
-// no more than they may do themselves. Everyone else reads the list. Who else sees it is its corner's to say
-// (Visibility.tsx's VisCorner).
+// no more than they may do themselves. Everyone else reads the list. Nobody else sees it: its Share button opens this
+// (Share.tsx). An agent's list is who its new threads start with.
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
-import { ROLES_ON, ROLE_WORDS, aRole, atLeast, threadRoleOf } from "../../../plugin/shared/roles.ts";
+import { ROLES_ON, ROLE_WORDS, aRole, atLeast } from "../../../plugin/shared/roles.ts";
 import type { May, Role } from "../../../plugin/shared/roles.ts";
-import { briefly, inactiveAgent, many, sortAgents } from "../../lib/agents.ts";
+import { inactiveAgent, many, sortAgents } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, isTalkId, listText, plural } from "../../lib/format.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
-import { personOf, useApp } from "../../lib/store.ts";
+import { personOf, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { AgentRow, Person, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { noteById } from "../notes/store.ts";
-import { contactsOf, patchPeople, usePickMenu } from "../Visibility.tsx";
 import { FROM_THERE, saidAsked, useAsked } from "./AskedElsewhere.tsx";
+import { usePickMenu } from "./pick-menu.ts";
 import { Pop, RoleMenu, RolePick, roleOpens } from "./RolePick.tsx";
 import type { Opens, Who } from "./RolePick.tsx";
 import { ThroughWords } from "./Sees.tsx";
 
-export type ShareKind = "group" | "page" | "task" | "note" | "thread";
+export type ShareKind = "group" | "page" | "task" | "note" | "thread" | "agent";
 // What's shared: its kind and its id. `home`: whose agentbook it's on, when that isn't this one, by their username here.
+// `pick`: nothing to save yet (a thread you're about to start), so who's picked, as what (null: taken off), goes there.
 export interface Shared {
   kind: ShareKind;
   id: string;
   home?: string;
+  pick?: (user: string, role: Role | null) => void;
 }
 // Someone on it. `least`: what they may do by the doc it's in, whatever is picked here; `fixed`: they're on it by that
 // alone; `says`: how, in place of their @name. On something of another agentbook: `acct`, their account; `you`, whether
@@ -49,12 +51,6 @@ export interface OnIt {
   you?: boolean;
   stranger?: boolean;
 }
-// What of yours is on it, which a role there shows someone: your private threads, and the docs inside a doc, by name.
-export interface WillSee {
-  threads?: string[];
-  docs?: string[];
-}
-
 const enc = encodeURIComponent;
 const ROUTES: Record<ShareKind, (id: string) => string> = {
   group: (id) => `/api/groups/${id}/members`,
@@ -62,15 +58,30 @@ const ROUTES: Record<ShareKind, (id: string) => string> = {
   task: (id) => `/api/tasks/${id}/people`,
   note: (id) => `/api/notes/${id}/people`,
   thread: (id) => `/api/threads/${id}/people`,
+  agent: (id) => `/api/agents/${id}/people`,
 };
 // The roles there are on one. A thread of a person's own has no agent to message, so no Editors.
-export const rolesFor = (kind: ShareKind, id: string): Role[] => (kind === "thread" && isTalkId(id) ? ROLES_ON.thread.filter((r) => r !== "edit") : ROLES_ON[kind]);
+export const rolesFor = (kind: ShareKind, id: string): Role[] => (kind === "thread" && isTalkId(id) ? ROLES_ON.thread.filter((r) => r !== "edit") : ROLES_ON[kind === "agent" ? "thread" : kind]);
+
+// The copies of a thread the page holds take its people at once.
+export function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
+  setApp((s) => ({
+    ...(s.rows[id] ? { rows: { ...s.rows, [id]: { ...s.rows[id], people } } } : {}),
+    ...(s.more[id] ? { more: { ...s.more, [id]: { ...s.more[id], people } } } : {}),
+    ...(s.open?.id === id && s.open.detail ? { open: { ...s.open, detail: { ...s.open.detail, people } } } : {}),
+  }));
+}
+// Your contacts, as a thread can have them put on it: none deleted or turned off.
+export const contactsOf = (people: Person[] | null | undefined): Person[] => (people || []).filter((p) => p.contact && !p.deleted && !p.disabled);
+// An agent's, the same.
+const patchAgent = (id: string, people: NonNullable<AgentRow["people"]>) => setApp((s) => (s.data?.agents ? { data: { ...s.data, agents: s.data.agents.map((a) => (a.id === id ? { ...a, people } : a)) } } : {}));
 
 // Someone put on it with a role, given another (`was`), or taken off it (no `role`), said with Undo, unless something of
 // theirs left with them (`left`). Someone on another agentbook is asked, not on it yet. Whether it went (post says why
 // not).
 export async function share(t: Shared, user: string, role: Role | null, { was = null, left = false, done, acct }: { was?: Role | null; left?: boolean; done?: () => unknown; acct?: string } = {}): Promise<boolean> {
   const body = role ? { role } : { remove: true };
+  if (t.pick) return t.pick(user, role), true;
   if (t.home) {
     const r = await post<{ waiting?: boolean }>(`/api/people/${enc(t.home)}/acts/${t.kind}/${enc(t.id)}`, { do: "people", ...(acct ? { acct } : { user }), ...body });
     if (r.ok) toast(`Sent to @${t.home}'s agentbook: @${user} ${role ? `as ${ROLE_WORDS[role]}` : "removed"}.`);
@@ -78,7 +89,8 @@ export async function share(t: Shared, user: string, role: Role | null, { was = 
   }
   const r = await post<{ user?: string; asked?: boolean; people?: NonNullable<Thread["people"]> }>(ROUTES[t.kind](enc(t.id)), { user, ...body });
   if (!r.ok) return false;
-  if (t.kind === "thread" && r.data.people) patchPeople(t.id, r.data.people);
+  if (r.data.people && t.kind === "thread") patchPeople(t.id, r.data.people);
+  if (r.data.people && t.kind === "agent") patchAgent(t.id, r.data.people);
   done?.();
   if (role && !was && saidAsked(r.data, ROLE_WORDS[role])) return true;
   const undo = left ? undefined : { label: "Undo", run: () => void share(t, user, was, { was: role, done }) };
@@ -106,39 +118,45 @@ export interface SharingProps extends Shared {
   closed?: boolean;
   // What a role there opens of yours, as it stands when one is picked.
   opens?: () => Omit<Opens, "shows">;
+  // The roles there are, when not all of its kind's; and for someone on another agentbook, when they can have fewer.
+  roles?: Role[];
+  rolesAway?: Role[];
   // Threads that leave with someone, or with an agent, by name: a group's.
   leaving?: (x: { user?: string; agent?: string }) => string[];
   // Taking yourself off it.
   leave?: () => void;
   // Told once someone is on it or off it, for a screen that keeps its own copy.
   onChange?: () => unknown;
-  // In a panel or a rail rather than a card of its own.
+  // In a panel rather than a card of its own; and the panel's name and its X.
   small?: boolean;
+  head?: string;
+  onClose?: () => void;
 }
 
 // Another thing's starts afresh.
 export const Sharing = (p: SharingProps) => <SharingOf key={`${p.home || ""}${p.kind}:${p.id}`} {...p} />;
 
-function SharingOf({ kind, id, home, may, owner, people, agents, most = null, agentsAt, through = [], closed = false, opens, leaving, leave, onChange, small = false }: SharingProps) {
+function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, rolesAway, onClose, may, owner, people, agents, most = null, agentsAt, through = [], closed = false, opens, leaving, leave, onChange, small = false }: SharingProps) {
   const me = useApp((s) => s.me?.username);
   const everyone = useApp((s) => s.people);
   const yours = useApp((s) => s.data?.agents);
   const owns = atLeast(may, "own") && !closed;
-  const { waiting, away, cancel } = useAsked(owns && kind !== "thread" && !home ? kind : null, id);
+  const { waiting, away, cancel } = useAsked(owns && kind !== "thread" && kind !== "agent" && !home ? kind : null, id);
   // What the server last answered here, until the thing's own copy comes again.
   const [now, setNow] = useState<{ of: AgentOnRow[] | undefined; rows: AgentOnRow[] } | null>(null);
   useEffect(() => {
     if (!everyone) loadPeople();
   }, [everyone]);
 
-  const it: Shared = { kind, id, home };
-  const roles = rolesFor(kind, id);
+  const it: Shared = { kind, id, home, pick };
+  const roles = some || rolesFor(kind, id);
+  const rolesOf = (user: string | undefined) => (rolesAway && personOf(user)?.elsewhere ? rolesAway : roles);
   const size = small ? "av--sm" : "";
   const bots = (now && now.of === agents ? now.rows : agents) || [];
   // Until the agents on it have come, nobody can be added: Add would offer the ones that are on it already, and adding one
   // would look like it brought the rest.
   const loading = !!most && !agents && !now;
-  // Your private threads show to whoever can change a page or a doc; on anything else, to anyone on it.
+  // Your threads on it show to whoever can change a page or a doc; on anything else, to anyone on it.
   const sure = (call: string, was: Role | null) => (role: Role) => (opens ? roleOpens(call, role, was, { shows: kind === "page" || kind === "note" ? "edit" : "view", ...opens() }) : "");
   const give = (user: string, role: Role, was: Role | null, acct?: string) => void share(it, user, role, { was, done: onChange, acct });
 
@@ -204,7 +222,7 @@ function SharingOf({ kind, id, home, may, owner, people, agents, most = null, ag
       ),
       p.says || [who.sub, from].filter(Boolean).join(" · "),
       owns && !(p.fixed && p.least === roles.at(-1)) ? (
-        <RolePick who={who} roles={roles} on={p.role} least={p.least} sure={sure(who.call, p.role)} onGive={(r) => give(p.user, r, p.fixed ? null : p.role, p.acct)} off={p.fixed ? undefined : { loses: gone, run: () => void share(it, p.user, null, { was: p.role, left: !!gone, done: onChange, acct: p.acct }) }} />
+        <RolePick who={who} roles={rolesOf(p.user)} on={p.role} least={p.least} sure={sure(who.call, p.role)} onGive={(r) => give(p.user, r, p.fixed ? null : p.role, p.acct)} off={p.fixed ? undefined : { loses: gone, run: () => void share(it, p.user, null, { was: p.role, left: !!gone, done: onChange, acct: p.acct }) }} />
       ) : (
         badge(p.role)
       ),
@@ -241,19 +259,24 @@ function SharingOf({ kind, id, home, may, owner, people, agents, most = null, ag
   const on = new Set([me, owner, ...people.filter((p) => !p.fixed && !p.stranger).map((p) => p.user), ...waiting.map((p) => p.username)]);
   const contacts = owns ? contactsOf(everyone) : [];
   const freePeople = contacts.filter((u) => !on.has(u.username));
-  const freeAgents = most && !closed && kind !== "thread" ? sortAgents((yours || []).filter((a) => a.mine !== false && !inactiveAgent(a) && !bots.some((x) => x.id === a.id && !x.from))) : [];
+  const freeAgents = most && !closed && kind !== "thread" && kind !== "agent" ? sortAgents((yours || []).filter((a) => a.mine !== false && !inactiveAgent(a) && !bots.some((x) => x.id === a.id && !x.from))) : [];
   const n = people.length + bots.length + waiting.length;
   return (
-    <section className={`sharing${small ? " sharing--sm" : ""}`} aria-label="Shared with">
+    <section className={`sharing${small ? " sharing--sm" : ""}`} aria-label={head}>
       <h3 className="sharing-h">
-        Shared with {n && !loading ? <span className="muted">{n}</span> : null}
+        {head} {n && !loading ? <span className="muted">{n}</span> : null}
+        {onClose ? (
+          <button className="icon-btn" type="button" aria-label="Close" onClick={onClose}>
+            <Icon name="x" />
+          </button>
+        ) : null}
       </h3>
       {owner ? row(owner, owner === me ? <YouAvatar size={size} /> : <PersonAvatar who={owner} size={size} letter={owner[0]?.toUpperCase()} />, owner === me ? <b>You</b> : <a href={personHref(owner)}><b>{personOf(owner)?.display_name || `@${owner}`}</b></a>, owner === me || !personOf(owner)?.display_name ? null : `@${owner}`, badge("own", true)) : null}
       {people.map(personRow)}
       {waiting.map((p) => {
         const who = whoIs(p.username!, personOf(p.username!));
         const role = p.role || "edit";
-        return row(p.username!, who.face(size), <a href={personHref(p.username!)}><b>{who.name}</b></a>, `Invited ${agoText(p.at)}`, <RolePick who={who} roles={roles} on={role} sure={sure(who.call, role)} onGive={(r) => give(p.username!, r, role)} off={{ word: "Cancel invite", run: () => void cancel(p) }} />);
+        return row(p.username!, who.face(size), <a href={personHref(p.username!)}><b>{who.name}</b></a>, `Invited ${agoText(p.at)}`, <RolePick who={who} roles={rolesAway || roles} on={role} sure={sure(who.call, role)} onGive={(r) => give(p.username!, r, role)} off={{ word: "Cancel invite", run: () => void cancel(p) }} />);
       })}
       {bots.map(agentRow)}
       {through.filter((t) => !people.some((p) => p.user === t.user)).map((t) => row(t.user, whoIs(t.user).face(size), <a href={personHref(t.user)}><b>{personOf(t.user)?.display_name || `@${t.user}`}</b></a>, <ThroughWords by={t.by} more={t.more} />, null))}
@@ -262,7 +285,7 @@ function SharingOf({ kind, id, home, may, owner, people, agents, most = null, ag
           Loading…
         </p>
       ) : owns || freeAgents.length ? (
-        <AddTo size={size} roles={roles} people={freePeople} agents={freeAgents} lonely={owns && !!everyone && !contacts.length ? me || "" : ""} most={most} sure={(call) => sure(call, null)} onPerson={(u, r) => give(u, r, null)} onAgent={(a, r) => void giveAgent(a, r, null)} />
+        <AddTo size={size} roles={roles} rolesOf={rolesOf} people={freePeople} agents={freeAgents} lonely={owns && !!everyone && !contacts.length ? me || "" : ""} most={most} sure={(call) => sure(call, null)} onPerson={(u, r) => give(u, r, null)} onAgent={(a, r) => void giveAgent(a, r, null)} />
       ) : null}
     </section>
   );
@@ -270,7 +293,7 @@ function SharingOf({ kind, id, home, may, owner, people, agents, most = null, ag
 
 // Add: your contacts and your agents who aren't on it, in one menu; then, in the same one, the role of whoever you pick.
 // With no contacts yet (`lonely`: your username), the way to your Contacts, where you add one.
-function AddTo({ size, roles, people, agents, lonely, most, sure, onPerson, onAgent }: { size: string; roles: Role[]; people: Person[]; agents: AgentRow[]; lonely: string; most: Role | null; sure: (call: string) => (role: Role) => string; onPerson: (user: string, role: Role) => void; onAgent: (a: AgentRow, role: Role) => void }) {
+function AddTo({ size, roles, rolesOf, people, agents, lonely, most, sure, onPerson, onAgent }: { size: string; roles: Role[]; rolesOf: (user: string) => Role[]; people: Person[]; agents: AgentRow[]; lonely: string; most: Role | null; sure: (call: string) => (role: Role) => string; onPerson: (user: string, role: Role) => void; onAgent: (a: AgentRow, role: Role) => void }) {
   const { open, setOpen, close, btn, pop } = usePickMenu<HTMLButtonElement>({ keepFocus: true, start: true });
   const [pick, setPick] = useState<{ user: Person } | { agent: AgentRow } | null>(null);
   const [find, setFind] = useState("");
@@ -311,7 +334,7 @@ function AddTo({ size, roles, people, agents, lonely, most, sure, onPerson, onAg
         <Pop popRef={pop} label="Add" onClose={done}>
           {pick ? (
             "user" in pick ? (
-              <RoleMenu who={whoIs(pick.user.username, pick.user)} roles={roles} on={null} sure={sure(`@${pick.user.username}`)} onBack={() => setPick(null)} onGive={(r) => (done(), onPerson(pick.user.username, r))} />
+              <RoleMenu who={whoIs(pick.user.username, pick.user)} roles={rolesOf(pick.user.username)} on={null} sure={sure(`@${pick.user.username}`)} onBack={() => setPick(null)} onGive={(r) => (done(), onPerson(pick.user.username, r))} />
             ) : (
               <RoleMenu who={agentIs(pick.agent)} roles={roles} on={null} most={most || "view"} onBack={() => setPick(null)} onGive={(r) => (done(), onAgent(pick.agent, r))} />
             )
@@ -348,20 +371,4 @@ function AddTo({ size, roles, people, agents, lonely, most, sure, onPerson, onAg
 export function RoleWord({ of }: { of: { mine?: boolean; can_edit?: boolean; can_comment?: boolean } }) {
   if (of.mine !== false || of.can_edit !== false) return null;
   return <span className="role">{ROLE_WORDS[of.can_comment ? "comment" : "view"]}</span>;
-}
-
-// A thread's: yours, or one you're an Owner of. What an Editor runs by messaging its agent is said before they're one.
-export function threadOpens(s: Pick<Thread, "title" | "label" | "public" | "agent" | "machine" | "waits_signed">, agent: string | null): Opens {
-  return { name: briefly(s.title || s.label || "the thread"), open: !!s.public, runs: agent ? `${agent}${s.machine ? ` on ${s.machine}` : ""}` : null, signed: s.waits_signed };
-}
-export function ThreadSharing({ s, agent }: { s: Pick<Thread, "id" | "mine" | "owner" | "role" | "people" | "through" | "title" | "label" | "public" | "agent" | "machine" | "waits_signed">; agent: string | null }) {
-  const me = useApp((x) => x.me?.username);
-  const on = (s.people || []).map((p) => ({ user: p.user, role: threadRoleOf(p) }));
-  // Only its Owners hear who else is on it: anyone else has their own row.
-  const people = s.mine === false && s.role && me && !on.some((p) => p.user === me) ? [...on, { user: me, role: s.role }] : on;
-  return (
-    <section className="card rail-card">
-      <Sharing kind="thread" id={s.id} may={s.mine === false ? s.role || null : "manage"} owner={s.mine === false ? s.owner : me} people={people} through={s.through} opens={() => threadOpens(s, agent)} small />
-    </section>
-  );
 }

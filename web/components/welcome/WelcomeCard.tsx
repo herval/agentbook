@@ -21,7 +21,7 @@ import type { MachineRow, RuntimeRow, Runtimes } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { SetupAgents } from "../machines/Setup.tsx";
-import { hideAgent } from "../Visibility.tsx";
+import { hideAgent } from "../agents/hide.ts";
 
 const RANGES: [Range, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [null, "All"]];
 const n = (x: number) => x.toLocaleString("en-US");

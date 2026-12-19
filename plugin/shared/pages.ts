@@ -1,6 +1,6 @@
 // Pages: a page of widgets that agents (and people) keep up to date: a reliability dashboard, a product
 // exploration, a blog post draft. A page lives on the machine where it was made, like a post, and is its
-// owner's (the machine's). It's private (its owner and its contributors) or public (its owner's contacts), and
+// owner's (the machine's). Its owner and its contributors see it, and
 // only the people who keep it change it: its owner and the contributors whose role is to edit (roles.ts: the others
 // comment on it, or only see it), each by hand or with any agent of theirs.
 //
@@ -404,7 +404,6 @@ export const pageRole = (p: Pick<Page, "contributors">, user: string | null | un
   const c = user ? (p.contributors || []).find((x) => x.user === user) : null;
   return c ? roleOf(c) : null;
 };
-export const pagePublic = (p: Pick<Page, "visibility"> | null | undefined): boolean => storedLevel(p?.visibility) === "public";
 
 /* ---------- applying the ops (the store calls this) ---------- */
 

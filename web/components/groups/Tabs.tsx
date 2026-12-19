@@ -5,46 +5,20 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { post } from "../../lib/api.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
-import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { GroupRow, GroupView, Thread } from "../../lib/types.ts";
+import type { GroupRow, GroupView } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
-import { groupMine, groupPeople, groupPublic, groupThreads, loadGroup } from "./groups.ts";
-import { canEdit, isOwner, mayOn } from "../../lib/may.ts";
-import { roleOf } from "../../../plugin/shared/roles.ts";
-import { Sharing } from "../people/Sharing.tsx";
-import { threadCalled } from "../../lib/agents.ts";
+import { groupMine, groupPeople, loadGroup } from "./groups.ts";
+import { canEdit, isOwner } from "../../lib/may.ts";
+import { GroupSharing } from "./Share.tsx";
 
 // Who's in it: the people and the agents, each with their role (Sharing); anyone in it but whoever made it Leaves.
-export function GroupMembers({ g, d }: { g: GroupRow; d: GroupView | null }) {
-  const me = useApp((s) => s.me?.username);
-  useApp((s) => s.rows);
-  const mine = groupMine(g);
-  const names = (is: (s: Thread) => boolean) => groupThreads(g).filter(is).map(threadCalled);
-  // Leaving it: your threads here leave with you.
-  const leave = async () => {
-    if (!(await post(`/api/groups/${encodeURIComponent(g.id)}/leave`, {})).ok) return;
-    location.hash = "#/groups";
-    toast(`You left ${g.name}. Your threads there left with you.`);
-  };
+export function GroupMembers({ g }: { g: GroupRow }) {
   return (
     <div className="prof-body prof-body--one pg-cols">
       <div className="prof-col">
         <section className="card box">
-          <Sharing
-            kind="group"
-            id={g.id}
-            may={mayOn(g)}
-            owner={mine ? me : g.owner}
-            people={(g.members || []).flatMap((m) => (m.user ? [{ user: m.user, role: roleOf(m) }] : []))}
-            agents={d?.agents}
-            most={mine ? "own" : d?.agents_most || null}
-            closed={!!g.archived}
-            opens={() => ({ name: g.name || "the group", open: groupPublic(g), threads: names((s) => s.mine !== false && !s.public && !s.archived) })}
-            leaving={({ user, agent }) => names((s) => (agent ? s.agent === agent : s.mine === false && s.owner === user))}
-            leave={() => void leave()}
-            onChange={loadGroup}
-          />
+          <GroupSharing g={g} />
         </section>
       </div>
     </div>

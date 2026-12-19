@@ -83,7 +83,7 @@ try {
   const bad = (await req("POST", "/api/procs/box-1/pages", { body: { page: page.id, states: { words: 1 } } })) as { error?: string };
   check(/no html widget "words"/.test(bad.error || ""), "only an html widget keeps anything", bad.error);
   await req("POST", `/api/pages/${page.id}/contributors`, { cookie, body: { user: "alice" } });
-  await req("POST", `/api/pages/${page.id}/visibility`, { cookie, body: { visibility: "public" } });
+  await req("POST", `/api/pages/${page.id}/contributors`, { cookie, body: { user: "bob", role: "view" } });
   const tab = await t.openTab();
   await tab.go(`#/pages/${page.id}`);
   const f = (await t.frame(/\/frame\/seats/))!;

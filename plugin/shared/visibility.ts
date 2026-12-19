@@ -1,8 +1,9 @@
-// Who sees a thing. A thread, an agent, a page, a group, a task, a note, a workspace and a
-// worktree are public (their owner's contacts see it) or private (only their owner); either way, the people their
-// owner put on it see it too (a task's, a group's, a page's, a note's, a thread's people).
-// Before two levels there was "followers" (the people who follow the agents in it), each of them someone its owner
-// had said yes to: it reads as public. Nothing stored is rewritten, as a thread's level lives on its machine too.
+// Who saw a thing when things were public or private: public to its owner's contacts, or only its owner's and the people
+// on it. Nothing is either any more: whoever sees a thing is on it, or on something it's in (server/policy.ts). The levels
+// are still read where an older record or machine says one, and none of them shows a thing to anybody; the one that counts
+// is a thread made Private on a shared machine (server/api/machines.ts), which stays its owner's.
+// Before there were two there was "followers", each of them someone its owner had said yes to: it reads as public.
+// Nothing stored is rewritten, as a thread's level lives on its machine too.
 
 import type { Visibility } from "./types.ts";
 

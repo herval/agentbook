@@ -150,6 +150,8 @@ try {
     await p.shot("phone-dark");
   }
   check(!t.errors.length, "no error on the page", t.errors.join(" | "));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

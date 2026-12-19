@@ -1,15 +1,13 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { post } from "../../lib/api.ts";
-import { agoText, PAGE_COLORS, plural } from "../../lib/format.ts";
-import { artifactsHref, typeOfPage } from "../../lib/artifacts.ts";
+import { agoText, plural } from "../../lib/format.ts";
+import { typeOfPage } from "../../lib/artifacts.ts";
 import { pageHref, threadHref } from "../../lib/route.ts";
-import { allRows, threadRow, useApp } from "../../lib/store.ts";
+import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageVersionRow } from "../../lib/types.ts";
 import type { PageChange } from "../../../plugin/shared/types.ts";
-import { roleOf } from "../../../plugin/shared/roles.ts";
-import { levelOf } from "../../../plugin/shared/visibility.ts";
 import { Composer } from "../Composer.tsx";
 import { RowChanges } from "../post/PageFeedCard.tsx";
 import { Icon } from "../Icon.tsx";
@@ -19,12 +17,10 @@ import { byRowRank, openRoutineForm, routinesHref, rowOfRoutine, useRoutineUi } 
 import { DashCard, OldPanelCard, QueryControls } from "./dash.tsx";
 import { ArtifactFrame, FileDiff, isArtifact } from "./artifact.tsx";
 import { ByAvatar, NarrowBar, useLivePoll, WidgetGrid } from "./grid.tsx";
-import { byName, hasQueries, widgetFilters, onPageMachine, pagePost, pageThreadIds, routineName, when } from "./pages.ts";
+import { byName, hasQueries, widgetFilters, onPageMachine, pagePost, routineName, when } from "./pages.ts";
 import type { PageRec } from "./pages.ts";
 import { changeEdit, getPageUi, setPageUi, useEdit, usePageDetail, usePageUi } from "./state.ts";
-import { isOwner, mayOn } from "../../lib/may.ts";
-import { Sharing } from "../people/Sharing.tsx";
-import { threadCalled, threadName } from "../../lib/agents.ts";
+import { threadName } from "../../lib/agents.ts";
 
 // Restoring a version saves the page as it was then, as a new version. Undo in a thread beside the page (`stay`)
 // stays there; anywhere else, Versions opens.
@@ -444,60 +440,3 @@ export function RoutinesTab({ p }: { p: PageRec }) {
   );
 }
 
-// Who's on it: the people and the agents, each with their role (Sharing), and its color, an Owner's to pick.
-export function ContributorsTab({ p }: { p: PageRec }) {
-  const me = useApp((s) => s.me);
-  const detail = usePageDetail(p);
-  // Your private threads on it, which an Editor sees: the ones put on it by hand too.
-  const threads = () =>
-    [...new Set([...pageThreadIds(p, getPageUi().detail), ...allRows().filter((s) => s.page === p.id).map((s) => s.id)])]
-      .map((id) => threadRow(id))
-      .filter((s) => s && s.mine !== false && !s.public && !s.archived)
-      .map(threadCalled);
-  const leave = async () => {
-    if (!(await post(`/api/pages/${encodeURIComponent(p.id)}/leave`, {})).ok) return;
-    toast(`You left "${p.title}".`);
-    location.hash = artifactsHref();
-  };
-  // Its color (archiving it is in its head, as a note's).
-  const colors = Object.keys(PAGE_COLORS);
-  return (
-    <div className="prof-body prof-body--one pg-cols">
-      <div className="prof-col">
-        <section className="card box">
-          <Sharing
-            kind="page"
-            id={p.id}
-            may={mayOn(p)}
-            owner={p.mine ? me?.username : p.owner}
-            people={(p.contributors || []).map((c) => ({ user: c.user, role: roleOf(c) }))}
-            agents={detail?.agents}
-            most={p.mine ? "own" : detail?.agents_most || null}
-            opens={() => ({ name: p.title, open: levelOf(p.visibility) === "public", threads: threads() })}
-            leave={() => void leave()}
-          />
-        </section>
-        {isOwner(p) ? (
-          <section className="card box">
-            <h3>This page</h3>
-            <div className="pg-settings">
-              <label className="opt is-set" title="Color">
-                <Icon name="spark" />
-                <span className="opt-v">{p.color ? p.color[0].toUpperCase() + p.color.slice(1) : "Maker's color"}</span>
-                <Icon name="down" className="caret" />
-                <select aria-label="Color" value={p.color || ""} onChange={(e) => void post(`/api/pages/${encodeURIComponent(p.id)}/color`, { color: e.target.value || null })}>
-                  <option value="">Maker's color</option>
-                  {colors.map((c) => (
-                    <option key={c} value={c}>
-                      {c[0].toUpperCase() + c.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          </section>
-        ) : null}
-      </div>
-    </div>
-  );
-}

@@ -75,22 +75,21 @@ const leaks = (text: unknown, who: string) => [...new Set((String(text).match(CA
     last_files: [{ id: "f1", name: "SECRETX-name.txt", stored: "SECRETX-stored" }], files: 1,
     messages: 1,
   };
-  const agent = { id: "claude", visibility: "private" };
-  const seen = postForOthers(post, agent, "oscar");
+  const seen = postForOthers(post, "oscar");
   check(!leaks(JSON.stringify(seen), "-").length && seen.title === "PUBLIC-title" && seen.updates[1].text === "PUBLIC-result" && seen.last_messages[0].text === "PUBLIC-message", "a post as others see it has its title, results and conversation, and none of its owner-only fields, a field added later included");
-  check(seen.agent === null && seen.effective === "waiting" && seen.open_questions === 0 && !("cwd" in seen) && !("transcript" in seen), "nor its private agent, that it needs its owner, its questions, or where it runs");
+  check(seen.agent === null && seen.effective === "waiting" && seen.open_questions === 0 && !("cwd" in seen) && !("transcript" in seen), "nor its agent, that it needs its owner, its questions, or where it runs");
   check(seen.plan?.[0]?.text === "SECRETX-plan" && seen.last_files[0].name === "SECRETX-name.txt" && !seen.last_files[0].stored && seen.updates[0].text.includes("SECRETX-file.js"), "whoever sees it sees its work: its plan, files and which files a turn changed, still not where files are kept");
-  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live: { doing: "SECRETX-live" } }, agent, false, "oscar");
+  const detail = detailFor({ ...post, messages: post.last_messages, files: [{ id: "f1", name: "a.txt", stored: "SECRETX-stored", remote: "SECRETX-remote" }], questions: [{ title: "SECRETX-question" }], live: { doing: "SECRETX-live" } }, false, "oscar");
   check(!leaks(JSON.stringify(detail), "-").length && detail.messages[0].text === "PUBLIC-message", "a post's page as others see it: the same");
   const sent: Json = { seq: 1, machine: "m", home: "/Users/SECRETX-home", clone_dir: "/SECRETX-clones", drivers: { codex: { error: "SECRETX-driver" } }, folders: [{ root: "/SECRETX-folder" }], questions: [{ title: "SECRETX-q" }], launches: [{ prompt: "SECRETX-launch" }], cloning: [{ dir: "/SECRETX-clone" }], live: { p1: { doing: "SECRETX-live" } }, extra_added_later: "SECRETX-later", agents: [{ id: "claude", name: "Claude", visibility: "public", routines: [{ name: "SECRETX-routine" }], models: ["SECRETX-model"], link: { state: "failed", error: "SECRETX-gateway wss://tower", since: "2026-10-09" }, folders: false, driver: "openclaw" }], sessions: [post, { ...post, id: "p2", visibility: "private", title: "SECRETX-private" }], pages: [] };
-  // As a contact of its owner sees it: public is for them.
-  const view = viewFor(sent, false, "oscar", "alice", () => undefined, true);
+  // As someone on one of its threads and on its agent sees it.
+  const view = viewFor(sent, false, "oscar", "alice", (id) => (id === "p1" ? true : undefined), (id) => id === "claude");
   check(!leaks(JSON.stringify(view), "-").length && view.sessions.length === 1 && view.agents[0].link.state === "failed" && view.agents[0].owner === "oscar", "a machine's view as others see it: only what's listed, not its folders, drivers, questions, starts, routines or why its agents are offline");
   const stranger = viewFor(sent, false, "oscar", "mallory");
-  check(!stranger.sessions.length && !stranger.agents.length, "and someone who isn't its owner's contact sees none of its public things");
-  const paged: Json = { seq: 1, agents: [{ id: "claude", visibility: "public" }], sessions: [{ ...post, page: "pg-open" }, { ...post, id: "p3", page: "SECRETX-page" }], pages: [{ id: "pg-open", title: "Open", visibility: "public", contributors: [], widgets: [] }, { id: "SECRETX-page", title: "SECRETX-title", visibility: "private", contributors: [], widgets: [] }] };
-  const onPages = viewFor(paged, false, "oscar", "alice", () => undefined, true);
-  check(onPages.sessions[0].page === "pg-open" && onPages.sessions[1].page === null && !leaks(JSON.stringify(onPages), "-").length, "a public thread says which page it was started from to others only when they may see that page");
+  check(!stranger.sessions.length && !stranger.agents.length, "and someone on none of it sees nothing, what was public neither");
+  const paged: Json = { seq: 1, agents: [{ id: "claude" }], sessions: [{ ...post, page: "pg-open" }, { ...post, id: "p3", page: "SECRETX-page" }], pages: [{ id: "pg-open", title: "Open", contributors: [{ user: "alice" }], widgets: [] }, { id: "SECRETX-page", title: "SECRETX-title", contributors: [], widgets: [] }] };
+  const onPages = viewFor(paged, false, "oscar", "alice", () => true);
+  check(onPages.sessions[0].page === "pg-open" && onPages.sessions[1].page === null && !leaks(JSON.stringify(onPages), "-").length, "a thread says which page it was started from to others only when they may see that page");
 }
 
 // ---------- a machine's ops and ids are its own ----------
@@ -228,7 +227,7 @@ try {
   await alice.post("/api/me/prefs", { theme: "longhand" });
   check((await alice.get("/api/q/side")).data?.prefs?.theme === "longhand" && (await bob.get("/api/q/side")).data?.prefs?.theme === "cutout", "each live view carries only the signed-in person's theme");
   check((await bob.get("/api/auth/me")).prefs?.theme === "cutout", "alice's theme leaves bob's settings alone");
-  // alice and bob are each other's contacts, so each sees what the other makes public; oscar is neither's.
+  // alice and bob are each other's contacts, so each can share with the other; oscar is neither's.
   await bob.post("/api/people/alice/contact", { act: "ask" });
   await alice.post("/api/people/bob/contact", { act: "yes" });
 
@@ -301,8 +300,8 @@ try {
   await local(A, "POST", "/api/procs/alice-box-1/status", { state: "working", text: "SECRETA-doing1" });
   const atodo = await local(A, "POST", "/api/procs/alice-box-1/todos", { text: "SECRETA-todo for the release" });
   const apage = await local(A, "POST", "/api/procs/alice-box-1/pages", { title: "SECRETA-page", widgets: [{ id: "n", type: "note", data: { text: "SECRETA-widget" } }] });
-  const apublicPage = await local(A, "POST", "/api/procs/alice-box-1/pages", { title: "PUBLICA-page", widgets: [{ id: "n", type: "note", data: { text: "PUBLICA-widget" } }] });
-  // A post of hers she'll make public: whoever sees it sees its work too (its plan, steps and files), never where it runs.
+  const asharedPage = await local(A, "POST", "/api/procs/alice-box-1/pages", { title: "PUBLICA-page", widgets: [{ id: "n", type: "note", data: { text: "PUBLICA-widget" } }] });
+  // A post of hers she'll share with bob: whoever sees it sees its work too (its plan, steps and files), never where it runs.
   await local(A, "POST", "/api/hello", { proc: "alice-box-2", label: "lark", agent: "Claude", session_id: "a2", cwd: aliceProject, host: "SECRETA-host2", transcript: transcript(path.join(BASE, "alice", "SECRETA-t2.jsonl"), "PUBLICA-plan2", "cat PUBLICA-step2") });
   await local(A, "POST", "/api/procs/alice-box-2/post", { title: "PUBLICA-title2", text: "PUBLICA-text2" });
   await local(A, "POST", "/api/procs/alice-box-2/messages", { from: "agent", text: "the zebra crossing" });
@@ -318,18 +317,18 @@ try {
   // What the hub calls her file and question: the laptop's own ids, unless the hub's machine has them already.
   const afId = (await alice.get("/api/sessions/a1")).files?.find((f) => f.name === "SECRETA-file.txt")?.id;
   const af2Id = (await alice.get("/api/sessions/a2")).files?.find((f) => f.name === "PUBLICA-file2.txt")?.id;
-  const a2public = await alice.post("/api/sessions/a2/visibility", { visibility: "public" });
-  const pagePublic = await alice.post(`/api/pages/${encodeURIComponent(apublicPage.id)}/visibility`, { visibility: "public" });
-  // A routine on her public page: whoever sees the page sees that it's there and how it went, never its prompt or
+  const a2shared = await alice.post("/api/threads/a2/people", { user: "bob", role: "view" });
+  const pageShared = await alice.post(`/api/pages/${encodeURIComponent(asharedPage.id)}/contributors`, { user: "bob", role: "view" });
+  // A routine on the page she shares: whoever sees the page sees that it's there and how it went, never its prompt or
   // the folder it runs in.
-  const aroutine = await local(A, "POST", `/api/procs/alice-box-1/pages/${encodeURIComponent(apublicPage.id)}/routines`, { name: "PUBLICA-routine", kind: "agent", prompt: "SECRETA-prompt", root: "/Users/alice/SECRETA-root", schedule: "manual" });
+  const aroutine = await local(A, "POST", `/api/procs/alice-box-1/pages/${encodeURIComponent(asharedPage.id)}/routines`, { name: "PUBLICA-routine", kind: "agent", prompt: "SECRETA-prompt", root: "/Users/alice/SECRETA-root", schedule: "manual" });
   const atask = await alice.post("/api/tasks", { text: "SECRETA-task" });
   const aws = await alice.post("/api/workspaces", { repo: "alice/SECRETA-repo", name: "SECRETA-ws" });
   const aconn = await alice.post("/api/connectors", { kind: "linear", name: "SECRETA-conn", api_key: ALICE_KEY });
   await alice.post("/api/pins", { post: "a2", pinned: true });
   // A message for her session, waiting in her laptop for its turn to end.
   const waitingMsg = await alice.post("/api/sessions/a1/messages", { text: "SECRETA-instruction" });
-  check(a2public.status === 200 && pagePublic.status === 200 && atask.status === 200 && aws.status === 200 && aconn.status === 200 && waitingMsg.status === 200, "alice makes one post and one page public, and keeps a task, a workspace, a connector and a message for her session");
+  check(a2shared.status === 200 && pageShared.status === 200 && atask.status === 200 && aws.status === 200 && aconn.status === 200 && waitingMsg.status === 200, "alice shares one post and one page with bob, and keeps a task, a workspace, a connector and a message for her session");
   // Her agent's question, asked after that message: one asked before it, her message would have set aside, as a reply.
   await local(A, "POST", "/api/procs/alice-box-1/questions", { title: "SECRETA-question", detail: "SECRETA-detail", options: ["Yes", "No"] });
   const aqId = (await until(async () => (await stateOf(alice.get)).questions?.find((q) => q.title === "SECRETA-question" && !q.answered)))?.id;
@@ -403,14 +402,14 @@ try {
     agents: ["claude", "laptop~claude", "laptop-bob~claude"],
     files: [hf.id, afId, af2Id],
     questions: [hq.id, aqId],
-    pages: [hpage.id, apage.id, apublicPage.id],
+    pages: [hpage.id, apage.id, asharedPage.id],
     tasks: [htask.id, atask.id, atodo.id],
     workspaces: [hws.id, aws.id],
     connectors: [...new Set([...(await oscar.get("/api/connectors")).connectors.map((c) => c.id), ...(await alice.get("/api/connectors")).connectors.map((c) => c.id)])],
     devices: [aliceDevice.device.id],
     routines: [aroutine.id || aroutine.routine?.id].filter(Boolean),
   };
-  check(ids.routines.length === 1, `alice's agent put a routine on her public page (${JSON.stringify(aroutine).slice(0, 160)})`);
+  check(ids.routines.length === 1, `alice's agent put a routine on the page she shares (${JSON.stringify(aroutine).slice(0, 160)})`);
   const e = encodeURIComponent;
   const reads = [
     ...ids.routines.flatMap((r) => [`/api/routines/${e(r)}`, ...ids.pages.flatMap((p) => [`/api/pages/${e(p)}/routines`, `/api/pages/${e(p)}/routines/${e(r)}`])]),
@@ -457,11 +456,11 @@ try {
   }
   const bobRead = await readAll("bob", bob, "B");
   check(!bobRead.found.length, `bob reads every route, and what the hub asks of the laptops for him, and finds nothing of alice's or oscar's${bobRead.found.length ? `: ${bobRead.found.slice(0, 8).join("; ")}` : ""}`);
-  check(bobRead.streamed.includes("PUBLICA-live-bob"), "while the live stream does bring him alice's public post");
-  const bobRoutines = await bob.get(`/api/pages/${e(apublicPage.id)}/routines`);
+  check(bobRead.streamed.includes("PUBLICA-live-bob"), "while the live stream does bring him the post alice shares");
+  const bobRoutines = await bob.get(`/api/pages/${e(asharedPage.id)}/routines`);
   const shownR = bobRoutines.routines?.find((r) => r.name === "PUBLICA-routine");
-  check(shownR && shownR.versions?.length === 1 && shownR.prompt === undefined && shownR.root === undefined && shownR.versions[0].prompt === undefined && shownR.versions[0].root === undefined && shownR.change === null, `bob sees that alice's public page has a routine, with its versions and runs, never its prompt or the folder it runs in (${JSON.stringify(shownR || bobRoutines).slice(0, 200)})`);
-  const aliceRoutine = await alice.get(`/api/pages/${e(apublicPage.id)}/routines/${e(ids.routines[0])}`);
+  check(shownR && shownR.versions?.length === 1 && shownR.prompt === undefined && shownR.root === undefined && shownR.versions[0].prompt === undefined && shownR.versions[0].root === undefined && shownR.change === null, `bob sees that the page alice shares has a routine, with its versions and runs, never its prompt or the folder it runs in (${JSON.stringify(shownR || bobRoutines).slice(0, 200)})`);
+  const aliceRoutine = await alice.get(`/api/pages/${e(asharedPage.id)}/routines/${e(ids.routines[0])}`);
   check(aliceRoutine.prompt === "SECRETA-prompt" && aliceRoutine.versions?.[0]?.root === "/Users/alice/SECRETA-root", "alice, its owner, sees all of it");
   const aliceRead = await readAll("alice", alice, "A");
   check(!aliceRead.found.length, `alice finds nothing of oscar's or bob's${aliceRead.found.length ? `: ${aliceRead.found.slice(0, 8).join("; ")}` : ""}`);
@@ -470,11 +469,11 @@ try {
 
   // All three have agentbook on their screens: alice is bob's contact, and oscar neither's.
   for (const p of [alice, bob, oscar]) await p.post("/api/live/here");
-  // What he does see of alice's public post: the post, field by field.
+  // What he does see of the post alice shares: the post, field by field.
   const bobState = await stateOf(bob.get);
   const hers = bobState.sessions.find((s) => s.id === "a2");
-  const SHOWN = new Set(["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "visibility", "show_work", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "mine", "owner", "public", "open_questions", "files", "last_files", "page", "questions", "names", "workspaces", "plan", "pictures", "last_pictures", "runs", "life", "unread", "unread_reason", "notable_at"]);
-  check(hers?.title === "PUBLICA-title2" && hers.owner === "alice" && hers.agent === null && Object.keys(hers).every((k) => SHOWN.has(k)) && hers.plan?.some((x) => /PUBLICA-plan2/.test(JSON.stringify(x))), "bob sees alice's public post as hers, with only the fields others see: its plan too, never where it runs");
+  const SHOWN = new Set(["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "mine", "owner", "role", "open_questions", "files", "last_files", "page", "questions", "names", "workspaces", "plan", "pictures", "last_pictures", "runs", "life", "unread", "unread_reason", "notable_at"]);
+  check(hers?.title === "PUBLICA-title2" && hers.owner === "alice" && hers.agent === null && Object.keys(hers).every((k) => SHOWN.has(k)) && hers.plan?.some((x) => /PUBLICA-plan2/.test(JSON.stringify(x))), "bob sees the post alice shares as hers, with only the fields others see: its plan too, never where it runs");
   check(JSON.stringify(hers.questions) === "[]" && JSON.stringify(hers.workspaces) === "[]" && Object.values<Json>(hers.names || {}).every((n) => bobState.sessions.some((s) => s.id === n.id)), "its card's questions, workspaces and the threads its words name are only what he may see");
   // (His own groups, routines, notes and images for cloud machines are his, like his workspaces and tasks; `added`, what someone put him in, and
   // `dismissed`, what was taken off Needs you, `ui`, which code the page should be running, for
@@ -485,29 +484,30 @@ try {
   check(JSON.stringify(bobState.online) === '["alice"]' && JSON.stringify((await stateOf(oscar.get)).online) === "[]", `and he sees that alice, his contact, is online, not that oscar is; nor does oscar see anyone (${JSON.stringify(bobState.online)})`);
   check(!extra.length && bobState.questions.every((q) => q.post === "b1"), `and the page's state has nothing else: no drivers, no home folder, no questions but his own${extra.length ? ` (has ${extra.join(", ")})` : ""}`);
   check(!hers.pinned && herState.sessions.find((s) => s.id === "a2")?.pinned, "alice's pins are hers");
-  check(bobState.machines.some((m) => m.name === "laptop") && !bobState.machines.find((m) => m.name === "laptop")?.home, "now alice has a public post, her laptop is in bob's list, without its home folder");
-  check(bobState.pages.some((p) => p.id === apublicPage.id && p.by?.post === null && p.by?.agent === null && p.owner === "alice") && !bobState.pages.some((p) => p.id === apage.id), "alice's public page shows as hers, not which private post wrote it; her private page doesn't");
-  const followedOn = (st: Json) => st.pages.find((p) => p.id === apublicPage.id)?.followed;
-  check(followedOn(herState) === true && followedOn(bobState) === true, "on the hub, alice follows her laptop's pages from the start; bob, her contact, who follows her as a new contact does, her public one too");
-  check((await bob.post("/api/follows", { page: apublicPage.id })).status === 200 && followedOn(await stateOf(bob.get)) === true && followedOn(await stateOf(alice.get)) === true && (await bob.post("/api/follows", { page: apage.id })).status === 404, "bob follows her public page for himself, on the hub, and can't follow her private one");
+  check(bobState.machines.some((m) => m.name === "laptop") && !bobState.machines.find((m) => m.name === "laptop")?.home, "now alice shares a post with him, her laptop is in bob's list, without its home folder");
+  check(bobState.pages.some((p) => p.id === asharedPage.id && p.by?.post === null && p.by?.agent === null && p.owner === "alice") && !bobState.pages.some((p) => p.id === apage.id), "the page alice shares shows as hers, not which post wrote it; her other page doesn't");
+  const followedOn = (st: Json) => st.pages.find((p) => p.id === asharedPage.id)?.followed;
+  check(followedOn(herState) === true && followedOn(bobState) === true, "on the hub, alice follows her laptop's pages from the start; bob, her contact, who follows her as a new contact does, the one she shares too");
+  check((await bob.post("/api/follows", { page: asharedPage.id })).status === 200 && followedOn(await stateOf(bob.get)) === true && followedOn(await stateOf(alice.get)) === true && (await bob.post("/api/follows", { page: apage.id })).status === 404, "bob follows the page she shares for himself, on the hub, and can't follow her other one");
 
   // ---------- search words stay with the searcher ----------
   const herSearch = await alice.get("/api/q/feed?q=zebra");
   const hisSearch = await bob.get("/api/q/feed?q=zebra");
   const quokka = await bob.get("/api/q/feed?q=quokka");
   const herPrivate = await bob.get("/api/q/feed?q=SECRETA-message1");
-  check(herSearch.list?.includes("thread:a2") && hisSearch.list?.includes("thread:a2") && quokka.list?.includes("thread:a2") && !herPrivate.list?.length, "searching looks through what the hub keeps, never a machine: alice and bob both find her public post's messages, and bob nothing of her private ones");
+  check(herSearch.list?.includes("thread:a2") && hisSearch.list?.includes("thread:a2") && quokka.list?.includes("thread:a2") && !herPrivate.list?.length, "searching looks through what the hub keeps, never a machine: alice and bob both find the messages of the post she shares, and bob nothing of her others");
 
   // ---------- what bob tries to change ----------
   const raw = (p: string, text: string) => remote("POST", p, { cookie: bob.cookie, raw: text, headers: { "content-type": "text/plain" } });
   const tries: Record<string, Json> = {};
   for (const p of ids.posts.filter((x) => x !== "b1")) {
-    for (const [what, body] of [["messages", { text: "SECRETB-hi" }], ["stop", {}], ["model", { model: "opus" }], ["visibility", { visibility: "public", show_work: true }], ["flag", { archived: true }], ["apply", {}]]) tries[`${what} ${p}`] = await bob.post(`/api/sessions/${e(p)}/${what}`, body);
+    for (const [what, body] of [["messages", { text: "SECRETB-hi" }], ["stop", {}], ["model", { model: "opus" }], ["flag", { archived: true }], ["apply", {}]]) tries[`${what} ${p}`] = await bob.post(`/api/sessions/${e(p)}/${what}`, body);
     tries[`upload ${p}`] = await raw(`/api/upload?post=${e(p)}&name=x.txt`, "x");
+    tries[`share ${p}`] = await bob.post(`/api/threads/${e(p)}/people`, { user: "bob", role: "own" });
     tries[`pin ${p}`] = p === "a2" ? { status: 404 } : await bob.post("/api/pins", { post: p, pinned: true });
   }
   for (const a of ["claude", "laptop~claude"]) {
-    tries[`agent visibility ${a}`] = await bob.post(`/api/agents/${e(a)}/visibility`, { visibility: "public" });
+    tries[`share agent ${a}`] = await bob.post(`/api/agents/${e(a)}/people`, { user: "bob" });
     tries[`agent hidden ${a}`] = await bob.post(`/api/agents/${e(a)}/hidden`, { hidden: true });
     tries[`agent avatar ${a}`] = await bob.post(`/api/agents/${e(a)}/avatar`, { emoji: "🦉" });
     tries[`routine ${a}`] = await bob.post(`/api/agents/${e(a)}/routines/x`, { action: "run" });
@@ -520,7 +520,6 @@ try {
   for (const p of ids.pages) {
     tries[`page write ${p}`] = await bob.post(`/api/pages/${e(p)}/write`, { widgets: [{ id: "n", type: "note", data: { text: "SECRETB-defaced" } }] });
     tries[`page restore ${p}`] = await bob.post(`/api/pages/${e(p)}/restore`, { v: 1 });
-    tries[`page visibility ${p}`] = await bob.post(`/api/pages/${e(p)}/visibility`, { visibility: "public" });
     tries[`page contributors ${p}`] = await bob.post(`/api/pages/${e(p)}/contributors`, { user: "bob" });
     tries[`page archive ${p}`] = await bob.post(`/api/pages/${e(p)}/archive`, { archived: true });
   }
@@ -557,8 +556,8 @@ try {
   const theirs = await stateOf(oscar.get);
   const h1 = theirs.sessions.find((s) => s.id === "h1");
   const unchanged = [
-    a1?.title === "SECRETA-title1" && !a1.public && !a1.archived && !a1.model_pick,
-    after.agents.find((x) => x.id === "laptop~claude")?.visibility === "private" && !after.agents.find((x) => x.id === "laptop~claude")?.hidden,
+    a1?.title === "SECRETA-title1" && !a1.people?.length && !a1.archived && !a1.model_pick,
+    !after.agents.find((x) => x.id === "laptop~claude")?.people?.length && !after.agents.find((x) => x.id === "laptop~claude")?.hidden,
     after.questions.some((q) => q.id === aqId && !q.answered),
     (await alice.get(`/api/files/${e(afId)}`)).text === "SECRETA-content",
     after.tasks.find((t) => t.id === atask.id)?.text === "SECRETA-task" && !after.tasks.find((t) => t.id === atask.id).done && after.tasks.some((t) => t.id === atodo.id),
@@ -566,7 +565,7 @@ try {
     after.pages.find((p) => p.id === apage.id)?.version === 1 && !after.pages.find((p) => p.id === apage.id).archived,
     (await alice.get("/api/connectors")).connectors.some((c) => c.name === "SECRETA-conn"),
     (await alice.get("/api/devices")).devices.some((d) => d.id === aliceDevice.device.id),
-    h1?.title === "SECRETH-title" && !h1.public && theirs.questions.some((q) => q.id === hq.id && !q.answered) && theirs.tasks.some((t) => t.id === htask.id && !t.done) && theirs.workspaces.some((w) => w.id === hws.id) && theirs.pages.some((p) => p.id === hpage.id && p.version === 1),
+    h1?.title === "SECRETH-title" && !h1.people?.length && theirs.questions.some((q) => q.id === hq.id && !q.answered) && theirs.tasks.some((t) => t.id === htask.id && !t.done) && theirs.workspaces.some((w) => w.id === hws.id) && theirs.pages.some((p) => p.id === hpage.id && p.version === 1),
     !after.launches.some((l) => /SECRETB/.test(l.prompt)) && !theirs.launches.some((l) => /SECRETB/.test(l.prompt)) && !(fs.existsSync(path.join(common.FAKE_CLAUDE_DIR, "calls.jsonl")) && /SECRETB/.test(fs.readFileSync(path.join(common.FAKE_CLAUDE_DIR, "calls.jsonl"), "utf8"))),
   ];
   check(unchanged.every(Boolean), `and nothing of theirs changed (${unchanged.map((x, i) => (x ? null : i)).filter((x) => x !== null).join(", ") || "all as they were"})`);

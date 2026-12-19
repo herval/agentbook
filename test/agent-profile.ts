@@ -75,15 +75,16 @@ try {
   const signup = await request("/api/auth/test-person", { username: "viewer" });
   const viewer = signup.headers.get("set-cookie").split(";")[0];
   assert.equal((await json("/api/agents/claude", undefined, viewer)).status, 404);
-  await json("/api/agents/claude/visibility", { visibility: "public" });
-  assert.equal((await json("/api/agents/claude", undefined, viewer)).status, 404);
-  // A public agent is for its owner's contacts.
+  // Only a contact goes on an agent.
+  assert.equal((await json("/api/agents/claude/people", { user: "viewer" })).status, 409);
   await json("/api/people/owner/contact", { act: "ask" }, viewer);
   await json("/api/people/viewer/contact", { act: "yes" });
+  assert.equal((await json("/api/agents/claude", undefined, viewer)).status, 404);
+  await json("/api/agents/claude/people", { user: "viewer" });
   assert.equal((await json("/api/agents/claude", undefined, viewer)).agent.bio, p.bio);
   assert.equal((await json("/api/q/side", undefined, viewer)).records["agent:claude"].bio, p.bio);
   assert.equal((await json("/api/cli/ask/profile", { post: "thread-1", bio: "Not yours" }, viewer)).status, 403);
-  pass("the bio follows profile visibility, to the owner's contacts, and a viewer cannot use the machine endpoint");
+  pass("the bio shows to a contact the agent is shared with, and a viewer cannot use the machine endpoint");
 
   const named = await json("/api/agents/claude/name", { name: "  Nightjar " });
   assert.equal(named.status, 200);

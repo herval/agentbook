@@ -1302,7 +1302,7 @@ try {
   check(pulledUnlisted.status === 200 && unlisted?.title === "Tune the retry backoff" && /3 files changed, \+12 −4/.test(unlisted.attachments.task?.data.text), "even one Codex Cloud no longer lists, with its title and change");
   check((await post("/api/cloud/pull", { ref: "https://example.com/nope", root: project })).status === 400, "a link that isn't a cloud session says so");
   check((await post("/api/cloud/pull", { ref: "https://claude.ai/code/session_01ABC" })).status === 400, "a Claude Code cloud session needs a project to teleport into");
-  const pulled = await post("/api/cloud/pull", { ref: "https://claude.ai/code/session_01ABC?from=cli&m=0", root: project, visibility: "public" });
+  const pulled = await post("/api/cloud/pull", { ref: "https://claude.ai/code/session_01ABC?from=cli&m=0", root: project });
   const tl = (await state()).launches.find((l) => l.id === pulled.lid);
   check(pulled.status === 200 && pulled.kind === "claude" && !pulled.opened && pulled.cmd.startsWith(`cd ${project} && AGENTBOOK_LAUNCH_ID=${pulled.lid} `) && pulled.cmd.endsWith(" --teleport session_01ABC"), "pulling a claude.ai/code session teleports it into the project, as a launch of its own");
   check(tl?.teleport === "session_01ABC" && tl.agent === "claude" && !tl.post, "its post waits for it, saying it's teleporting");
@@ -1311,7 +1311,7 @@ try {
   const teleported = await until(async () => (await state()).sessions.find((x) => x.id === "local-session_01ABC"), 6000);
   const tlAfter = (await state()).launches.find((l) => l.id === pulled.lid);
   check(ran.status === 0 && teleported?.cwd === realProject && tlAfter?.post === "local-session_01ABC", "once it starts here, the session takes the launch's place");
-  check(teleported?.attachments.cloud?.data.url === "https://claude.ai/code/session_01ABC" && teleported.attachments.cloud.title === "Teleported from claude.ai" && !teleported.cloud && teleported.visibility === "public", "a local post, linked to where it came from, as private or public as picked");
+  check(teleported?.attachments.cloud?.data.url === "https://claude.ai/code/session_01ABC" && teleported.attachments.cloud.title === "Teleported from claude.ai" && !teleported.cloud && !teleported.people?.length, "a local post, linked to where it came from, its owner's alone");
 
   // ---------- branches and worktrees ----------
   const shop = path.join(HOME, "dev", "shop");

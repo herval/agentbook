@@ -151,12 +151,12 @@ try {
   const before = dd.calls.length;
   check(/isn't allowed for env/.test((await use({ id: "slow", params: { env: "x} by {host" } })).error) && /no query called/.test((await use({ id: "regions" })).error) && /no query called/.test((await use({ id: "constructor" })).error) && dd.calls.length === before, "a filter outside its rule, and anything that isn't one of its queries, never reaches Datadog");
   check((await req("POST", `/api/pages/${id}/use`, { cookie: alice, body: { op: "dash.query", args: { id: "slow" } } })).status === 404, "someone who can't see it asks nothing");
-  await req("POST", `/api/pages/${id}/visibility`, { cookie, body: { visibility: "public" } });
+  await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", role: "view" } });
   const denied = await use({ id: "stars" }, alice);
   check(!denied.data && /unavailable/.test(denied.error), "sharing a layout grants no access to a private source");
-  await req("POST", "/api/pages/tracker/visibility", { cookie, body: { visibility: "public" } });
+  await req("POST", "/api/pages/tracker/contributors", { cookie, body: { user: "alice", role: "view" } });
   check((await use({ id: "stars" }, alice)).data?.value === 52, "a viewer who can read both dashboards can see the saved value");
-  await req("POST", "/api/pages/tracker/visibility", { cookie, body: { visibility: "private" } });
+  await req("POST", "/api/pages/tracker/contributors", { cookie, body: { user: "alice", remove: true } });
   check(!(await use({ id: "stars" }, alice)).data, "revoking source access takes effect on the next request");
   const theirs = await use({ id: "slow", params: { service: ["core-api"] } }, alice);
   check(theirs.at === one.at && dd.calls.length === before, "someone who can gets the same answer, without asking again");
@@ -178,7 +178,7 @@ try {
   const editor = await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", role: "edit" } });
   await f.js('dash.refresh("stars")');
   check(editor.status === 200 && (await until(async () => (await text("#stars")) === "error" && await f.js('dash.data("stars").data.value === undefined'), 5000)), "adding a layout editor without source access clears the previous value even for the owner", editor.text);
-  await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", remove: true } });
+  await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", role: "view" } });
   await f.js('dash.refresh("stars")');
   check(await until(async () => (await text("#stars")) === "55 / 50,52,55", 5000), "the layout can draw the widget again once all editors can read the source");
   check((await text("#total")) === "200" && (await text("#regions tbody")) === "EU120US80", "a table from its CSV, and a number worked out from it", `${await text("#total")} ${await text("#regions")}`);
@@ -298,6 +298,8 @@ try {
   check(await until(async () => (await height()) === folded, 2500), "Show less folds the note again");
   check(await phone.js(`!document.querySelector('.db-bar') && !performance.getEntriesByType('resource').some(e => e.name.endsWith('/panels'))`), "a dashboard with saved widgets alone needs no connector controls or requests");
   check(!t.errors.length, "and nothing broke on agentbook's page", t.errors.join("\n"));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await dd.close();
   await sleep(100);

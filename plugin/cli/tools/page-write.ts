@@ -40,7 +40,7 @@ ${widgetDocs()}`,
     const tasks = pageTaskLines(r);
     const trimmed = notesText(r.notes);
     const shape = adviceText(r.advice);
-    if (r.created) return text(`Made the page "${r.id}" (v1): ${r.url}\nIt's private until the person makes it public. Update it with page: "${r.id}".${tasks}${trimmed}${shape}${unseen}`);
+    if (r.created) return text(`Made the page "${r.id}" (v1): ${r.url}\nOnly the person sees it until they share it. Update it with page: "${r.id}".${tasks}${trimmed}${shape}${unseen}`);
     return text(`${r.changed ? `Saved v${r.version} of "${r.id}"` : `Nothing changed on "${r.id}"${r.tasks?.length ? " but its tasks" : ""}, so no new version (it's still v${r.version})`}: ${r.url}${tasks}${trimmed}${shape}${unseen}`);
   },
 });

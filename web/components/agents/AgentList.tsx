@@ -7,7 +7,7 @@ import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { hideAgent } from "../Visibility.tsx";
+import { hideAgent } from "./hide.ts";
 import { AddAgentButton } from "./AddAgentDialog.tsx";
 import { AgentNow } from "./AgentNow.tsx";
 import type { AgentRow } from "./types.ts";

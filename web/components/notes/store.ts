@@ -92,7 +92,6 @@ export interface NoteState {
   // The note as its markdown (Markdown).
   md: boolean;
   // Its Share panel open (the note's id); the resolved comments shown; all its threads shown.
-  share: string | null;
   look: boolean; // how it looks, open under its head
   versions: string | null; // its versions, open there too: the one that's open, or "" for none
   res: boolean;
@@ -100,7 +99,7 @@ export interface NoteState {
   pop: Pop | null;
   tb: Tb | null;
 }
-const FRESH = { note: null, title: "", emoji: "", active: null, draft: null, pos: {}, md: false, share: null, look: false, versions: null, res: false, threadsAll: false, pop: null, tb: null };
+const FRESH = { note: null, title: "", emoji: "", active: null, draft: null, pos: {}, md: false, look: false, versions: null, res: false, threadsAll: false, pop: null, tb: null };
 export const useNote = create<NoteState>(() => ({ ...FRESH }));
 export const getNote = useNote.getState;
 export const setNote = useNote.setState;

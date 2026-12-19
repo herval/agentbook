@@ -3,7 +3,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { detailFor, postPublic } from "../policy.ts";
+import { detailFor } from "../policy.ts";
 import type { MessageHits } from "../feed.ts";
 import { feedKey, feedParams, pageOf as feedPage } from "../feed.ts";
 import { sideOf } from "../side.ts";
@@ -152,7 +152,7 @@ export const messagesSeen = (req: Viewer) => {
     const st = D.store.state;
     for (const m of [...st.messages, ...outOfMemory(st, "messages")]) {
       const s = st.sessions[m.post];
-      if (s && !relay.shadowed(D, m.post) && (mine || postPublic(s, st.agents[s.agent]) || sharedOf(req, relay.idOf(D, m.post)) !== undefined)) out.push({ m, D });
+      if (s && !relay.shadowed(D, m.post) && (mine || sharedOf(req, relay.idOf(D, m.post)) !== undefined)) out.push({ m, D });
     }
   }
   return out;
@@ -315,7 +315,7 @@ route("GET", "/api/sessions/:id/picture", async (req, res, { params, query }) =>
     for (const f of p.D.store.state.files) if (f.post === p.local && !f.pending && /\.(md|markdown)$/i.test(f.name) && names([await textOf(p.D, f)], url)) return true;
     return false;
   };
-  if (!names(postWords(detailFor(s, p.agent, p.mine, ownerName(p.D), seesWork(req, p))), url) && !(await inFile())) return fail(res, 404, "This thread has no such picture.");
+  if (!names(postWords(detailFor(s, p.mine, ownerName(p.D), seesWork(req, p))), url) && !(await inFile())) return fail(res, 404, "This thread has no such picture.");
   const { owner, most } = picturesOf(p);
   await sendWebPicture(res, owner, url, query, localPicture(url) ? () => keptPicture(p.D, p.local, url) : null, most);
 });
@@ -337,7 +337,7 @@ async function linkOf(req: Viewer, res: Res, params, query: URLSearchParams) {
   if (!p) return null;
   const s = sessionDetail(p.D.store.state, p.local);
   const url = String(query.get("url") || "");
-  if (!/^https?:\/\//i.test(url) || url.length > 2000 || !(names(postWords(detailFor(s, p.agent, p.mine, ownerName(p.D))), url) || (await stepWent(req, p, url)))) return void fail(res, 404, "This thread has no such link.");
+  if (!/^https?:\/\//i.test(url) || url.length > 2000 || !(names(postWords(detailFor(s, p.mine, ownerName(p.D))), url) || (await stepWent(req, p, url)))) return void fail(res, 404, "This thread has no such link.");
   try {
     return { p, card: await unfurl.card(url) };
   } catch (e) {

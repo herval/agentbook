@@ -196,6 +196,8 @@ try {
   await p.shot("versions-phone");
   const errors = t.errors.filter((x: Json) => !/Failed to fetch/.test(String(x)));
   check(!errors.length, "no error on the page", errors.join(" | "));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

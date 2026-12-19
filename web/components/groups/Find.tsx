@@ -11,7 +11,6 @@ import { post } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.ts";
 import type { NoteRow, PageRow, TaskRow } from "../../lib/types.ts";
 import { openTasks, taskMovedText } from "../tasks/tasks.ts";
-import { levelOf } from "../../../plugin/shared/visibility.ts";
 import { wipWhy, wipWsName } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
 import { groupAsk, groupById, groupThingPut, groupWipPut, thingIn, thingsToAdd, wipsToAdd, wipWhere } from "./groups.ts";
@@ -84,7 +83,7 @@ const findThing = (kind: "page" | "note"): FindKind<PageRow | NoteRow> => ({
   ),
   head: () => (kind === "page" ? "Dashboards & apps" : "Your docs"),
   none: `Press Enter to create a ${kind === "page" ? "dashboard" : "doc"}.`,
-  pick: (gid, r) => groupAsk(groupById(gid), kind, r.title || "Untitled", () => void groupThingPut(groupById(gid), kind, r.id, r.title || "Untitled"), levelOf(r.visibility) === "public"),
+  pick: (gid, r) => groupAsk(groupById(gid), kind, r.title || "Untitled", () => void groupThingPut(groupById(gid), kind, r.id, r.title || "Untitled")),
 });
 export const FINDS = { task: FIND_TASK, wip: FIND_WIP, page: findThing("page"), note: findThing("note") };
 

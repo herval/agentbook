@@ -99,7 +99,7 @@ try {
 
   // ---------- kept with the account ----------
   check(JSON.stringify((await get("/api/auth/me")).presets) === JSON.stringify({ list: [], used: {} }), "you start with no presets");
-  const gannet = { bird: "gannet", agent: "claude", model: "opus", effort: "high", mode: "auto", ws: "w-platform", branch: "tree", where: "", vis: "private" };
+  const gannet = { bird: "gannet", agent: "claude", model: "opus", effort: "high", mode: "auto", ws: "w-platform", branch: "tree", where: "" };
   const saved = await post("/api/me/presets", { save: gannet });
   check(saved.status === 200 && saved.saved === "gannet" && saved.presets.list.length === 1 && saved.presets.list[0].mode === "auto" && !!saved.presets.used.gannet, "a preset saved is kept, under its bird, used now");
   const again = await post("/api/me/presets", { save: { ...gannet, bird: "skua" } });

@@ -10,17 +10,17 @@ import { groupHref, personHref } from "../../lib/route.ts";
 import { heardMade } from "../../lib/side.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { GroupRow, Visibility } from "../../lib/types.ts";
+import type { GroupRow } from "../../lib/types.ts";
 import type { By } from "../../../plugin/shared/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
-import { GroupCorner, levelOf, VisCorner } from "../Visibility.tsx";
+import { RoleWord } from "../people/Sharing.tsx";
+import { GroupShare } from "./Share.tsx";
 import type { Wip } from "../worktrees/wips.ts";
-import { fileBase, groupAt, groupIn, groupMine, groupPeople, groupPublic, groupThreads, loadGroup, useGroupUi, when } from "./groups.ts";
+import { fileBase, groupAt, groupIn, groupMine, groupPeople, groupThreads, loadGroup, useGroupUi, when } from "./groups.ts";
 import { isOwner } from "../../lib/may.ts";
-import { ROLE_WORDS } from "../../../plugin/shared/roles.ts";
 import { ThingFacePicker } from "../agents/AvatarPicker.tsx";
 import { threadLabelled, threadName } from "../../lib/agents.ts";
 
@@ -91,7 +91,7 @@ function GroupNow({ g }: { g: GroupRow }) {
   );
 }
 
-// A group in Groups: its icon, name, who sees it and what's going on; whose it is and its brief's first line; its
+// A group in Groups: its icon, name and what's going on; whose it is and its brief's first line; its
 // threads and files counted; who's in it; and when anything last happened in it.
 export function GroupListRow({ g }: { g: GroupRow }) {
   useApp((s) => s.rows);
@@ -104,7 +104,6 @@ export function GroupListRow({ g }: { g: GroupRow }) {
       <ThingFace kind="group" of={g} className="gr-ico ls-face" />
       <span className="ls-t">
         <b>{g.name}</b>
-        <GroupCorner g={g} cls=" vis-corner--sm" />
         <GroupNow g={g} />
       </span>
       <span className="ls-sub">
@@ -129,10 +128,9 @@ export function GroupListRow({ g }: { g: GroupRow }) {
   );
 }
 
-// Every group, and making one. It starts private, unless you pick public. A thread it starts with (`post`) goes in
+// Every group, and making one, with nobody in it but you. A thread it starts with (`post`) goes in
 // it; its name and brief are drafts while you write them.
 export function NewGroupForm({ post: postId = null }: { post?: string | null }) {
-  const vis = useGroupUi((s) => s.groupNewVis);
   const [name, setName] = useDraft("group-name");
   const [brief, setBrief] = useDraft("group-brief");
   const [busy, setBusy] = useState(false);
@@ -147,15 +145,15 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     setBusy(true);
-    const res = await post<{ id: string; group?: GroupRow }>("/api/groups", { name: f.get("name"), emoji: f.get("emoji"), brief: f.get("brief"), visibility: levelOf(vis) || "private", post: f.get("post") || undefined });
+    const res = await post<{ id: string; group?: GroupRow }>("/api/groups", { name: f.get("name"), emoji: f.get("emoji"), brief: f.get("brief"), post: f.get("post") || undefined });
     setBusy(false);
     if (!res.ok) return;
-    useGroupUi.setState({ groupNew: false, groupNewPost: null, groupNewVis: null });
+    useGroupUi.setState({ groupNew: false, groupNewPost: null });
     setDraft("group-name", "");
     setDraft("group-brief", "");
     heardMade("group", res.data.group);
     location.hash = `#/groups/${encodeURIComponent(res.data.id)}`;
-    toast(f.get("post") ? `${f.get("name")} is made, with ${threadLabelled(threadRow(String(f.get("post")))) || "the thread"} in it.` : `${f.get("name")} is made. Start a thread in it, or add one.`);
+    toast(f.get("post") ? `${f.get("name")} made, with ${threadLabelled(threadRow(String(f.get("post")))) || "the thread"}.` : `${f.get("name")} made.`);
   };
   return (
     <section className="card box gnf">
@@ -163,21 +161,17 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
         <h3>New group</h3>
         <div className="gnf-name">
           <input className="gnf-emoji" name="emoji" defaultValue="👥" maxLength={16} aria-label="Emoji" title="Emoji" />
-          <input ref={nameRef} name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="What's it for? e.g. agentbook 0.5" aria-label="Name" required />
+          <input ref={nameRef} name="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" aria-label="Name" required />
         </div>
-        <textarea name="brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="The goal, the ground rules, where things go. Every thread in the group is told this, and you can change it any time." aria-label="Brief" />
+        <textarea name="brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Goal, ground rules, where things go" aria-label="Brief" />
         {s ? <input type="hidden" name="post" value={s.id} /> : null}
         <div className="gnf-acts">
-          <p className="muted">{s ? `${threadName(s)} goes in it, and hears about it with its next message.` : "Files start empty, in a folder the group's threads can write."}</p>
-          <span className="gnf-vis">
-            <VisCorner kind="groupNew" id="" level={vis} label words={{ private: "you and the people you add", public: "you, the people in it and your contacts" }} onPick={(lv: Visibility) => useGroupUi.setState({ groupNewVis: lv })} />
-            <input type="hidden" name="visibility" value={levelOf(vis)} />
-          </span>
+          {s ? <p className="muted">With {threadName(s)}</p> : null}
           <button className="btn" type="button" onClick={() => useGroupUi.setState({ groupNew: false, groupNewPost: null })}>
             Cancel
           </button>
           <button className="btn btn--dark" type="submit" disabled={busy}>
-            Make it
+            Create
           </button>
         </div>
       </form>
@@ -185,18 +179,8 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
   );
 }
 
-// Who sees it, said in words under its name (its corner, GroupCorner, changes it).
-function groupVisText(g: GroupRow & { in?: boolean }) {
-  if (g.archived) return "It's archived: its threads don't hear from it.";
-  const people = groupPeople(g).length;
-  if (g.in && !groupMine(g)) return g.role ? ROLE_WORDS[g.role] : "";
-  if (!groupMine(g)) return `@${g.owner}'s group. You see its brief, its files, and the threads in it you'd see anyway.`;
-  const with_ = people ? `You and ${people} ${people === 1 ? "person" : "people"} in it see every thread in it` : "Only you see it";
-  return groupPublic(g) ? `${people ? `${with_}. ` : ""}Your contacts see its brief, its files, and the threads in it that are public. Only you change who's in it.` : `${with_}. Every thread in it sees the others, and its files.`;
-}
-
-// A group's head: its icon and name, who made it and who's in it, who sees it, what's going on in it (live, needs
-// you, its newest file), its link and corner; then its tabs (Group, Members, and Brief for the people in it).
+// A group's head: its icon and name, who made it and who's in it, what's going on in it (live, needs you, its newest
+// file), its link and Share; then its tabs (Group, Members, and Brief for the people in it).
 export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
   useApp((s) => s.rows);
   const ts = groupThreads(g);
@@ -216,7 +200,10 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
       <div className="prof-head gr-head">
         {isOwner(g) && !g.archived ? <ThingFacePicker kind="group" of={g as GroupRow & { id: string }} className="gr-hero" btn="av-btn face-btn face-btn--group" done={loadGroup} /> : <ThingFace kind="group" of={g} className="gr-hero" />}
         <div className="prof-name">
-          <h1>{g.name}</h1>
+          <div className="pg-title">
+            <h1>{g.name}</h1>
+            <RoleWord of={g} />
+          </div>
           <p className="pg-by">
             {groupMine(g) ? (
               <>
@@ -239,7 +226,7 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
             </span>
             <a href={groupHref(g, "members")}>{plural(people.length + 1, "member")}</a>
           </p>
-          <p className="prof-vis">{groupVisText(g)}</p>
+          {g.archived ? <p className="prof-vis">Archived. Threads get no messages from this group.</p> : null}
           <div className="prof-now">
             {live ? (
               <span className="chip chip--live">
@@ -263,7 +250,7 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
         <div className="prof-acts">
           <CopyLink kind="group" id={g.id} />
           {isOwner(g) ? <ArchiveBtn kind="group" id={g.id} archived={!!g.archived} tip="threads keep going, files and broadcasts stay" /> : null}
-          <GroupCorner g={g} cls=" vis-corner--head" />
+          <GroupShare g={g} />
         </div>
       </div>
       <nav className="tabs" aria-label="Group">

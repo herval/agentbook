@@ -1,9 +1,7 @@
-// Workspaces: where you keep sessions together, their pull requests and WIPs, and who sees them.
+// Workspaces: where you keep sessions together, their pull requests and WIPs.
 
 import crypto from "node:crypto";
 import path from "node:path";
-import { agentPublic, seenAt } from "../policy.ts";
-import { isLevel, levelOf, storedLevel } from "../../plugin/shared/visibility.ts";
 import { repos as githubRepos } from "../integrations/connectors/github.ts";
 import { NO_TOKEN as NO_GITHUB, commentOn, githubRepo, pullDetail, pullDiff, pullNode, replyThread, resolveThread } from "../integrations/pulls.ts";
 import { AGENT_MENTION, GROUP_MENTION, groupsIn, NOTE_MENTION, TASK_MENTION, tasksIn, THREAD_MENTION, WS_MENTION } from "../../plugin/shared/mentions.ts";
@@ -13,20 +11,19 @@ import { machineName } from "../../plugin/shared/ids.ts";
 import { cloneUrl, repoKey } from "../../plugin/shared/repos.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
-import type { Visibility, Workspace } from "../../plugin/shared/types.ts";
-import { accounts, commit, relay, state } from "../core/state.ts";
+import type { Workspace } from "../../plugin/shared/types.ts";
+import { commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
-import { allPosts, deviceFor, isOwner, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { isContact, seesPost } from "../core/follows.ts";
+import { allPosts, deviceFor, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { seesAgent, seesPost } from "../core/follows.ts";
 import { groupMay, taskMay } from "../core/may.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { readOf, signedOr428, steer } from "../core/commands.ts";
 import { connectors } from "../core/services.ts";
-import { rowsFor } from "./views.ts";
-import { ghFor, pullsCache, pullsKey, pullsOf, workspaceView } from "./prs.ts";
-import { flagsTask, onTask, wipForOthers } from "./tasks.ts";
+import { ghFor, pullsCache, pullsKey, pullsOf } from "./prs.ts";
+import { flagsTask, onTask } from "./tasks.ts";
 import { noteSeen } from "./notes.ts";
 import { byYou, groupPost, groupSeen, inGroup } from "./groups.ts";
 import { talkOf, talkSeen } from "./talks.ts";
@@ -160,7 +157,7 @@ export function namesFor(req: Viewer, threads: { title?: string | null }[]): [Ma
         if (namedAgents.has(ref)) continue;
         // Named by its machine (mentions.ts, agentsByMachine), as every page of theirs reads it.
         const a = namedAgentRef(ref, req.user?.id);
-        if (a && (isOwner(req, a.D) || (agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id)))) namedAgents.set(ref, a.a.name);
+        if (a && seesAgent(req, a)) namedAgents.set(ref, a.a.name);
       }
     }
   }
@@ -376,23 +373,8 @@ route("POST", "/api/workspaces/:id/delete", (req, res, { params }) => {
   ok(res);
 });
 
-// --- who sees a workspace and its worktrees ---
-// A workspace is private (its owner's, the default) or public (its owner's contacts see it too); each of its worktrees (a branch, with its pull request) is as its workspace
-// unless its owner set its own (`worktrees`, by branch), so one can be public in a private workspace, as a thread can
-// of a private agent. Others see its name and repo, the worktrees of it they may see, to read only, and the threads in
-// it they'd see anyway; never its folders, nor where on its owner's machines anything is.
-export const wsLevel = (w: Workspace) => levelOf(w?.visibility);
-const treeLevel = (w: Workspace, branch) => storedLevel(w?.worktrees?.[branch]) ?? wsLevel(w);
-const signedPerson = (req: Viewer) => !!req.user;
-export const wsShownTo = (req: Viewer, w: Workspace) => !!w && signedPerson(req) && (w.owner === req.user.id || seenAt(wsLevel(w), isContact(req, w.owner)));
-// A worktree (`part`, one of wsParts') with a level of its own shows by it; one without, to whoever sees its workspace.
-function treeShownTo(req: Viewer, w: Workspace, part) {
-  if (!w || !signedPerson(req)) return false;
-  if (w.owner === req.user.id) return true;
-  const own = storedLevel(w.worktrees?.[part.branch]);
-  if (!own) return wsShownTo(req, w);
-  return seenAt(own, isContact(req, w.owner));
-}
+// --- what's in a workspace ---
+// Only its owner: nothing of one goes to anyone else's agentbook.
 // Its owner's checkouts of it, on their machines: { D, f } each (a folder that's a clone of its repo, or one given).
 export function wsFolders(w: Workspace) {
   const out = [];
@@ -412,109 +394,3 @@ export function wsThreadIds(w: Workspace, folders = wsFolders(w)) {
   for (const t of Object.values(state.talks || {})) if (t.workspace === w.id && t.owner === w.owner) ids.add(t.id);
   return ids;
 }
-// Its worktrees as others read them, in the shape a shared task's parts have (taskParts): each pull request GitHub has
-// of its owner's in it (workspaceView's), and each branch with work on it in a checkout that has none, by `id`
-// ("pr<number>", "b:<branch>"), with where it stands (`where`) and its threads; `at`, where its branch is, stays here.
-function wsParts(w: Workspace) {
-  const folders = wsFolders(w);
-  const o = accounts.byId(w.owner);
-  const branches = new Map(); // branch -> { D, f, w }
-  for (const { D, f } of folders) for (const y of f.wip || []) if (y.branch && !branches.has(y.branch)) branches.set(y.branch, { D, f, w: y });
-  const where = (at) => at && { machine: at.D.name, owner: o?.username || null, base: at.w.base || "main", ahead: at.w.ahead || 0, behind: at.w.behind || 0, dirty: at.w.dirty || 0, commits: at.w.commits || 0, worked: !!at.w.worked, checked_out: !!at.w.worktree, sha: at.w.sha || null, subject: at.w.subject || "", at: at.w.at || null };
-  const threads = [...wsThreadIds(w, folders)].map((id) => (isTalkId(id) ? null : postRef(id))).filter(Boolean);
-  const on = (branch) => threads.filter((p) => p.s.branch === branch).map((p) => p.id);
-  const pulls = workspaceView(w, []).pulls?.pulls || [];
-  const newest = new Map();
-  for (const p of pulls) if (!newest.has(p.head) || p.created > newest.get(p.head).created) newest.set(p.head, p);
-  const out = [];
-  for (const p of pulls) {
-    const at = newest.get(p.head) === p ? branches.get(p.head) || null : null;
-    out.push({ id: `pr${p.number}`, kind: "pr", ref: `#${p.number}`, title: p.title, url: p.url, repo: w.repo, branch: p.head, gh: p, landed: p.state === "merged", posts: on(p.head), at, where: where(at) });
-  }
-  for (const [branch, at] of branches) if (!newest.has(branch)) out.push({ id: `b:${branch}`, kind: "branch", ref: branch, title: at.w.subject || branch, url: null, repo: w.repo, branch, gh: null, landed: false, posts: on(branch), at, where: where(at) });
-  return out;
-}
-// A workspace of someone else's as a request may reach it: the workspace, and its worktrees they may see (`parts`).
-// A 404 when they see neither it nor any of them, as for one that doesn't exist.
-function wsSeenOr404(req: Viewer, res: Res, id: string) {
-  const w = state.workspaces[id];
-  const whole = wsShownTo(req, w);
-  const parts = w && signedPerson(req) ? wsParts(w).filter((x) => (storedLevel(w.worktrees?.[x.branch]) ? treeShownTo(req, w, x) : whole)) : [];
-  if (!w || !(whole || parts.length)) return void fail(res, 404, "No such workspace.");
-  return { w, parts, whole };
-}
-// Someone else's workspace, by its link: what it is (its name only when they see it, not just a worktree of it), the
-// worktrees of it they see, each with the threads on it they see, and, when they see it, its threads they see.
-route("GET", "/api/workspaces/:id", (req, res, { params }) => {
-  const a = wsSeenOr404(req, res, params.id);
-  if (!a) return;
-  const { w, parts, whole } = a;
-  const shown = (id) => (isTalkId(id) ? talkSeen(req, talkOf(id)) : seesPost(req, postRef(id)));
-  const ids = whole ? new Set([...wsThreadIds(w)].filter(shown)) : new Set();
-  const owner = accounts.byId(w.owner)?.username || null;
-  ok(res, {
-    workspace: { id: w.id, name: whole ? w.name : null, repo: w.repo, owner, mine: w.owner === req.user.id, visibility: wsLevel(w), created: whole ? w.created : null },
-    parts: parts.map(({ at, posts, ...x }) => ({ ...x, visibility: treeLevel(w, x.branch), threads: posts.filter(shown) })),
-    threads: whole ? rowsFor(req, (s) => ids.has(s.id)) : [],
-  });
-});
-// Who sees it (`visibility`), or with `branch`, one of its worktrees: its own level, or null to be as its workspace.
-// Its owner's.
-route("POST", "/api/workspaces/:id/visibility", async (req, res, { params }) => {
-  const w = mineToEdit(req, res, params.id);
-  if (!w) return;
-  const b = await readBody<{ branch?: string; visibility?: string | null }>(req);
-  const branch = b.branch ? str(b.branch, 250) : null;
-  if (branch ? b.visibility !== null && !isLevel(b.visibility) : !isLevel(b.visibility)) return fail(res, 400, "Private or public?");
-  commit({ t: "workspace.visibility", wid: w.id, visibility: b.visibility as Visibility | null, ...(branch ? { branch } : {}) });
-  ok(res, { visibility: wsLevel(w), worktrees: w.worktrees || {} });
-});
-// One of its worktrees, to read: its branch, as the machine of its owner's that has it reads git (never saying in which
-// folder), and its pull request, as GitHub has it for its owner. Only one they may see (treeShownTo).
-function wsPartOr404(req: Viewer, res: Res, id: string, query: URLSearchParams) {
-  const w = state.workspaces[id];
-  const x = w && signedPerson(req) ? wsParts(w).find((y) => y.id === query.get("part")) : null;
-  if (!x || !treeShownTo(req, w, x)) return void fail(res, 404, "No such worktree.");
-  return { w, x };
-}
-function wsBranch(req: Viewer, res: Res, id: string, query: URLSearchParams) {
-  const a = wsPartOr404(req, res, id, query);
-  if (a && !a.x.at) return void fail(res, 404, "No machine of its owner's has that branch now.");
-  return a;
-}
-route("GET", "/api/workspaces/:id/worktree", async (req, res, { params, query }) => {
-  const a = wsBranch(req, res, params.id, query);
-  if (a) await readOf(res, a.x.at.D, "read.wip", { root: a.x.at.f.root, branch: a.x.branch }, { as: wipForOthers });
-});
-route("GET", "/api/workspaces/:id/worktree/diff", async (req, res, { params, query }) => {
-  const a = wsBranch(req, res, params.id, query);
-  if (a) await readOf(res, a.x.at.D, "read.wip_diff", { root: a.x.at.f.root, branch: a.x.branch, path: str(query.get("path"), 1000), scope: query.get("scope") === "uncommitted" ? "uncommitted" : "committed" });
-});
-function wsPull(req: Viewer, res: Res, id: string, query: URLSearchParams) {
-  const a = wsPartOr404(req, res, id, query);
-  if (!a) return null;
-  if (a.x.kind !== "pr") return void fail(res, 400, "That isn't a pull request.");
-  const gh = ghFor(a.w.owner);
-  if (!gh) return void fail(res, 403, "The owner doesn't have GitHub connected now.");
-  return { ...a, number: a.x.gh.number, gh };
-}
-route("GET", "/api/workspaces/:id/pull", async (req, res, { params, query }) => {
-  const a = wsPull(req, res, params.id, query);
-  if (!a) return;
-  try {
-    ok(res, await pullDetail(a.w.repo, a.number, { host: "agentbook-server", token: a.gh.token }));
-  } catch (e) {
-    fail(res, e.status || 502, e.message);
-  }
-});
-route("GET", "/api/workspaces/:id/pull/diff", async (req, res, { params, query }) => {
-  const a = wsPull(req, res, params.id, query);
-  if (!a) return;
-  const file = query.get("path") || "";
-  if (!file || file.length > 1000) return fail(res, 400, "Say which file.");
-  try {
-    ok(res, await pullDiff(a.w.repo, a.number, file, str(query.get("sha"), 64), { host: "agentbook-server", token: a.gh.token }));
-  } catch (e) {
-    fail(res, e.status || 502, e.message);
-  }
-});

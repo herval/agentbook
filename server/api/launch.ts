@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { isLevel } from "../../plugin/shared/visibility.ts";
 import { presetNameFrom } from "../../plugin/shared/presets.ts";
 import { expandMentions, groupsIn, mentionNote, tasksIn } from "../../plugin/shared/mentions.ts";
 import { routineDetail } from "../../plugin/shared/routines.ts";
@@ -11,7 +10,7 @@ import { commit, relay, state } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, slug, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import type { Answer, ReadAnswer } from "../core/types.ts";
-import { agentRef, deviceFor, isOwner, postRef } from "../core/refs.ts";
+import { agentRef, deviceFor, isOwner, postRef, viewerName } from "../core/refs.ts";
 import { seesPost } from "../core/follows.ts";
 import { canStart, readOf, steer } from "../core/commands.ts";
 import { uploadsOf } from "./threads.ts";
@@ -26,6 +25,7 @@ import { groupMay, taskMay } from "../core/may.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { putOn, routineOn } from "./agents-on.ts";
+import { peoplePicked } from "./thread-people.ts";
 
 // A thread to start (/api/launch): what to say, to which agent on which machine, and where. `task`: the task it's for,
 // by its words.
@@ -44,7 +44,8 @@ interface LaunchBody {
   files?: unknown[];
   worktree?: boolean;
   fresh?: boolean;
-  visibility?: string;
+  // Who the thread starts shared with ([{ user, role }]), when that isn't its agent's people (./thread-people.ts).
+  people?: unknown;
   root?: string;
   branch?: string;
   base?: string;
@@ -123,7 +124,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   const page = b.page === "new" ? "new" : b.page && state.pages[b.page] ? b.page : myRoutine?.page && state.pages[myRoutine.page] ? myRoutine.page : undefined;
   if (page && !writesPages(D.store.state.agents[agent]?.kind)) return fail(res, 400, `${D.store.state.agents[agent]?.name || agent} can't write pages: it doesn't have agentbook's tools.`);
   // Only the people who keep it (its owner, and whoever is on it to edit) point an agent of theirs at it, which then
-  // changes it. Someone who only sees it, being public, or who's on it to view or comment, can't.
+  // changes it. Someone who only sees it can't.
   if (page && page !== "new") {
     const pg = state.pages[page];
     if (!pageKeptBy(pg, req.user)) return fail(res, 403, `Only the people who keep "${pg.title}" (${pageOwnerName(pg) ? `@${pageOwnerName(pg)}` : "its owner"} and whoever can edit it) can set an agent to work on it.`);
@@ -149,6 +150,9 @@ route("POST", "/api/launch", async (req, res, { query }) => {
     const d = r.error || r.data?.error ? null : r.data;
     onRoutine = { key: threadKey(relay.idOf(D, agent), job), note: agentRoutineNote({ kind: D.store.state.agents[agent]?.kind, job, routine: d?.routine, runs: d?.runs || [] }) };
   } else if (myRoutine) onRoutine = { key: threadKey(null, myRoutine.id), note: myRoutineNote(routineDetail(routineState(), myRoutine.id, routines.running, { runs: 5 })) };
+  const picked = b.people === undefined ? null : peoplePicked(req.user!.id, b.people, { full: mode === "full" });
+  if (picked?.error) return fail(res, picked.status!, picked.error);
+  const shareWith = picked?.people || null;
   const lid = launchId();
   const args: Record<string, unknown> = { lid, agent, prompt, files: uploadsOf(req, b.files) };
   for (const k of ["root", "branch", "base", "clone", "repo"]) if (b[k]) args[k] = str(b[k], 1000);
@@ -163,7 +167,6 @@ route("POST", "/api/launch", async (req, res, { query }) => {
     const root = pageRoot(page, D);
     if (root) args.page_root = root;
   }
-  if (isLevel(b.visibility)) args.visibility = b.visibility;
   if (group) args.group = group.id;
   const bird = presetNameFrom(b.bird);
   if (bird) args.bird = bird;
@@ -184,7 +187,8 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // On the page it's for, and what its routine keeps, to change them (the rest of what it's started for: steer).
   if (page && page !== "new") putOn(req, "page", page, relay.idOf(D, agent), { needs: "edit" });
   if (myRoutine) routineOn(req, myRoutine, relay.idOf(D, agent), { needs: "edit" });
-  await steer(req, res, D, "post.start", args, { wait: 60e3, done: (r) => ({ ...r, lid: relay.idOf(D, r.lid || lid) }), after });
+  const sending = shareWith ? (a: Record<string, unknown>) => commit({ t: "launch.people", lid: relay.idOf(D, String(a.lid || lid)), people: shareWith, by: viewerName(req) }) : null;
+  await steer(req, res, D, "post.start", args, { wait: 60e3, done: (r) => ({ ...r, lid: relay.idOf(D, r.lid || lid) }), after, sending });
 });
 
 // The mode a thread starts in (runtimes.ts's Mode): undefined for none picked (its agent's own default), false for one

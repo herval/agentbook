@@ -24,7 +24,6 @@ export type SearchAsk = {
   words?: string[];
   since?: Iso | null;
   n?: number;
-  everyone?: boolean;
   error?: string;
   status?: number;
 };
@@ -55,8 +54,8 @@ export interface Match {
   result: string | null;
 }
 
-// What's asked, from what ab_search sent: { q, words, since, n, everyone }, or { error, status }.
-export function parseSearch(b: { q?: unknown; since?: unknown; n?: unknown; everyone?: unknown } = {}): SearchAsk {
+// What's asked, from what ab_search sent: { q, words, since, n }, or { error, status }.
+export function parseSearch(b: { q?: unknown; since?: unknown; n?: unknown } = {}): SearchAsk {
   const q = String(b.q ?? "").trim().slice(0, 300);
   const words: string[] = searchWords(q).slice(0, WORDS);
   if (!words.length) return { error: "Say what to look for: q, the words to find.", status: 400 };
@@ -67,7 +66,7 @@ export function parseSearch(b: { q?: unknown; since?: unknown; n?: unknown; ever
     since = new Date(at).toISOString();
   }
   const n = Math.min(SHOWN_MOST, Math.max(1, Number(b.n) || SHOWN));
-  return { q, words, since, n, everyone: !!b.everyone };
+  return { q, words, since, n };
 }
 
 const hasAll = (f: string, words: string[]) => words.every((w) => f.includes(w));
@@ -151,12 +150,11 @@ function quote(text: string, words: string[]): string {
   return first ? excerpt(text, first, QUOTE_BEFORE, QUOTE_AFTER) : clip(text, QUOTE_BEFORE + QUOTE_AFTER);
 }
 
-// What the agent reads. A thread's `person` is who wrote its people's messages, `level` whether it's private.
-export function searchAnswer(ask: SearchAsk, found: (Partial<Match> & { t: SearchThread })[], { everyone = false }: { everyone?: boolean } = {}): string {
+// What the agent reads. A thread's `person` is who wrote its people's messages.
+export function searchAnswer(ask: SearchAsk, found: (Partial<Match> & { t: SearchThread })[]): string {
   const asked = `"${ask.q}"`;
   if (!found.length) {
-    const wider = everyone ? "" : " Public threads of people you share nothing with aren't searched: everyone: true adds them.";
-    return `Nothing found for ${asked}. All the words must be found in a thread: try fewer words, or other words.${wider}`;
+    return `Nothing found for ${asked}. All the words must be found in a thread: try fewer words, or other words.`;
   }
   const shown = found.slice(0, ask.n);
   const many = found.length > shown.length ? `showing ${shown.length}` : "";
@@ -166,7 +164,7 @@ export function searchAnswer(ask: SearchAsk, found: (Partial<Match> & { t: Searc
     "",
   ];
   shown.forEach(({ t, result, hit }, i) => {
-    const at = [wholeName(t.label, t.agent), day(t.updated), t.status, t.level && t.level !== "public" ? t.level : null, t.repo, t.person && !t.mine ? `${t.person}'s` : null].filter(Boolean);
+    const at = [wholeName(t.label, t.agent), day(t.updated), t.status, t.repo, t.person && !t.mine ? `${t.person}'s` : null].filter(Boolean);
     out.push(`${i + 1}. ${at.join(" · ")} · thread ${t.id}`);
     out.push(`   ${clip(t.title, TITLE_CHARS)}`);
     if (result) out.push(`   Result: ${clip(result, RESULT_CHARS)}`);

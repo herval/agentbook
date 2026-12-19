@@ -1,6 +1,6 @@
 // #/pages/:id (app.ts renderPage): a page, or a dashboard, with its head and tabs. On its Page tab its threads bar is
-// beside it (folded to an anchor at the bottom, or on a phone a sheet over it); its other tabs are its versions, its
-// routines and who changes it.
+// beside it (folded to an anchor at the bottom, or on a phone a sheet over it); its other tabs are its versions and its
+// routines. Who's on it is behind Share, in its head.
 import { useEffect, useRef } from "react";
 import { BAR_SHEET, useMedia } from "../../lib/chrome.ts";
 import { usePref } from "../../lib/hooks.ts";
@@ -12,7 +12,7 @@ import { BarDock, barLinks, flashWidgets, PageBar, useBarShown } from "../../com
 import { PageHead } from "../../components/pages/head.tsx";
 import { pageById } from "../../components/pages/pages.ts";
 import { leavePage, loadPage, usePageUi } from "../../components/pages/state.ts";
-import { ContributorsTab, PageTab, RoutinesTab, VersionsTab } from "../../components/pages/tabs.tsx";
+import { PageTab, RoutinesTab, VersionsTab } from "../../components/pages/tabs.tsx";
 import { SourceTab } from "../../components/pages/artifact.tsx";
 import { pageStyle } from "../../lib/format.ts";
 
@@ -104,12 +104,12 @@ export function PageView() {
         <PageBar p={p} />
       </div>
     );
-  else body = r.tab === "versions" ? <VersionsTab p={p} /> : r.tab === "source" && p.kind === "artifact" ? <SourceTab p={p} /> : r.tab === "routines" ? <RoutinesTab p={p} /> : r.tab === "contributors" ? <ContributorsTab p={p} /> : <PageTab p={p} />;
+  else body = r.tab === "versions" ? <VersionsTab p={p} /> : r.tab === "source" && p.kind === "artifact" ? <SourceTab p={p} /> : r.tab === "routines" ? <RoutinesTab p={p} /> : <PageTab p={p} />;
   return (
     <>
       <section className="profile-top" style={style}>
         <div className={`profile-in${shown && !fold ? " is-wide" : ""}`}>
-          <PageHead p={p} tab={r.tab === "at" ? "page" : r.tab} />
+          <PageHead p={p} tab={r.tab === "at" || r.tab === "contributors" ? "page" : r.tab} />
         </div>
       </section>
       <div style={style}>{body}</div>

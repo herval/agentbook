@@ -2,12 +2,12 @@
 // shared agents.
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, postOwner, presence, repoName, sortAgents, workspaces } from "../../lib/agents.ts";
+import { agentName, postOwner, presence, sortAgents, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { ago, agoText, pageStyle, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { agentHref, pageHref, personHref, pipelinesHref, replaceHash, setupHref, threadHref, useRoute, workspaceHref } from "../../lib/route.ts";
+import { agentHref, pageHref, personHref, pipelinesHref, replaceHash, setupHref, threadHref, useRoute } from "../../lib/route.ts";
 import { found, haystack } from "../../lib/search.ts";
 import { allRows, getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -16,7 +16,6 @@ import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
-import { LevelChip, levelOf } from "../../components/Visibility.tsx";
 import { PersonNow } from "../../components/agents/AgentNow.tsx";
 import { AgentGroups } from "../../components/agents/AgentList.tsx";
 import { YourAvatarPicker } from "../../components/agents/AvatarPicker.tsx";
@@ -126,7 +125,7 @@ export function PersonPage() {
   const things = useLoad<TheirThingsView>(remote ? `/api/people/${enc(id)}/things` : null, heard);
   // What they see of yours; asked again as one of your threads starts or stops showing to them.
   const contact = !me && !!person.data?.contact?.contact;
-  const showing = contact ? allRows(s).filter((x) => x.mine !== false && (x.public || x.people?.some((y) => y.user === id) || x.through?.some((y) => y.user === id))).length : 0;
+  const showing = contact ? allRows(s).filter((x) => x.mine !== false && (x.people?.some((y) => y.user === id) || x.through?.some((y) => y.user === id))).length : 0;
   const sees = useLoad<Sees>(contact ? `/api/people/${enc(id)}/sees` : null, showing);
   const keys = useLoad<Passkeys>(me ? "/api/passkeys" : null, heard);
   const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard);
@@ -398,30 +397,6 @@ export function PersonPage() {
             </section>
           )}
         </div>
-        <div>
-          {/* Their workspaces you may see, each opening its page, to read. */}
-          {!me && Array.isArray(p?.workspaces) && p.workspaces.length > 0 && (
-            <section className="card box">
-              <h3>Workspaces</h3>
-              <ul className="act-list">
-                {p.workspaces.map((w) => (
-                  <li key={w.id}>
-                    <a className="act-row" href={workspaceHref(w.id)}>
-                      <span className="pg-ico">
-                        <Icon name={w.repo ? "repo" : "folder"} />
-                      </span>
-                      <span>
-                        <b>{w.name}</b>
-                        <small>{w.repo ? repoName(w.repo) : "A folder"}</small>
-                      </span>
-                      <LevelChip level={levelOf(w.visibility)} />
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </div>
         <div>{!me && yours && p?.user ? <AccountBox p={p} reload={reload} /> : null}</div>
       </>
     );
@@ -445,7 +420,7 @@ export function PersonPage() {
         <h3>Agents</h3>
         {me || agents.length ? (
           <AgentGroups key={id} agents={sorted} manage={me} profile />
-        ) : <p className="list-empty">{first}'s agents are private. One shows up here once they make it public.</p>}
+        ) : <p className="list-empty">No agents shared with you yet.</p>}
       </section>
     );
   } else if (tab === "pages")
@@ -464,7 +439,6 @@ export function PersonPage() {
                       v{pg.version}, changed {agoText(pg.updated)} by {byName(pg, pg.last?.by)}
                     </small>
                   </span>
-                  <LevelChip level={levelOf(pg.visibility)} />
                 </a>
               </li>
             ))}

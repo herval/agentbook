@@ -8,7 +8,7 @@ import { Fragment } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { agentName, connecting, hiddenAgent, offlineWhy, presence, sortAgents, threadName } from "../lib/agents.ts";
-import { hideAgent } from "./Visibility.tsx";
+import { hideAgent } from "./agents/hide.ts";
 import { ago, hueVars, plural } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
 import { openInbox, useUnreadCounts } from "../lib/read.ts";

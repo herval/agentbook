@@ -3,8 +3,8 @@
 // and a folder of files every agent in it reads and writes, each change kept as a version.
 //
 // A group lives on agentbook-server, like a page, and is its owner's. Its members are the people its owner put in it
-// ({ user }: a username), who see all of it and every post in it; agents aren't members. Like a page, it's private (its
-// owner and its people) or public (its owner's contacts see it: policy.ts says what). A post is in a group when it
+// ({ user }: a username), who see all of it and every post in it, and nobody else does; agents aren't members. A post is in
+// a group when it
 // was started there or added to it, by its person, and it's in one group at most. Posts are their machines', so the server keeps which group each is in itself
 // (`group_posts`: post -> { group, seen, agent, who }), and an op about a post carries what its machine says of it
 // (`who`: "heron (Codex)", `title`). Its folder is on each of its owner's machines (plugin/cli/group-files.ts).
@@ -27,7 +27,7 @@
 // group.file, group.wip, group.item, group.archive, group.visibility, group.seen, group.news) with applyGroup(), and
 // tells a group about its tasks with taskNews(); routes check what goes into them.
 
-import { levelOf, storedLevel } from "./visibility.ts";
+import { levelOf } from "./visibility.ts";
 import { pictureField } from "./picture-field.ts";
 import type { Thread } from "./api.ts";
 import type { By, Group, GroupFile, GroupItem, GroupNote, GroupPost, GroupWip, Iso, Message, Session, State, Task } from "./types.ts";
@@ -119,7 +119,6 @@ export function cleanPath(p: unknown): string | null {
   return parts.join("/");
 }
 
-export const groupPublic = (g: Pick<Group, "visibility"> | null | undefined): boolean => storedLevel(g?.visibility) === "public";
 // What someone in it (a username) may do, or null for someone who isn't. Its owner isn't listed.
 export const groupRole = (g: Pick<Group, "members"> | null | undefined, user: string | null | undefined): Role | null => {
   const m = user ? (g?.members || []).find((x) => x.user === user) : null;
@@ -540,7 +539,6 @@ export function groupBlock(state: GroupRead, post: string, f: GroupReader): stri
   const out = [`This thread is in the group "${g.name}"${f.link ? ` (${f.link})` : ""}, with ${memberNames(g, person, f).join(", ")}.`];
   const people = peopleLine(g, f);
   if (people) out.push(people);
-  if (groupPublic(g)) out.push(`The group is public: its owner's contacts see its brief and its files, and the threads in it that are public themselves. Keep secrets out of its files.`);
   const brief = String(g.brief || "").trim();
   if (brief) out.push(`The group's brief${g.brief_by?.user ? `, from ${g.brief_by.user}` : ""}:`, indent(brief.length > 2000 ? `${brief.slice(0, 1999)}…` : brief));
   out.push(shown.length ? `The other threads in it:\n${shown.map((x) => `  ${postLine(state, x, person, f)}`).join("\n")}${others.length > shown.length ? `\n  and ${plural(others.length - shown.length, "more")}: ab_group_read lists them` : ""}` : "No other threads in it yet.");

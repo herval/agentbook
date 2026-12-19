@@ -279,8 +279,8 @@ export function personOfAcct(acct: string | null | undefined): User | null {
   return u && !u.deleted ? u : null;
 }
 const isContact = (uid: string) => relOf(uid).includes("contact");
-// Theirs, once they're not your contact and you aren't in anything of theirs.
-function dropGone(uid: string) {
+// Theirs, once they're not your contact and you aren't in anything of theirs: asked as either ends, whichever is last.
+export function dropGone(uid: string) {
   if (!isContact(uid) && !homeOfAny(uid)) {
     people().dropRecordsOf(uid);
     sweepFiles();

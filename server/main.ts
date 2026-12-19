@@ -36,6 +36,7 @@ import { onPreviewName } from "./api/files.ts";
 import { noteSharesMemo, pageSharesMemo } from "./api/tasks.ts";
 import { archivePagesRoutines, routines, unremoveRoutines, watchHooks } from "./api/routines.ts";
 import { agentsOutOfGroups, blobOk, groupsHear } from "./api/groups.ts";
+import { startHear } from "./api/thread-people.ts";
 import { shipHear } from "./api/task-ship.ts";
 import { serveStatic } from "./api/static.ts";
 import { learnRelayApp } from "./integrations/github-app.ts";
@@ -126,6 +127,7 @@ whenRelay({
     if (info?.includes("machine")) hubsHeard(D);
     search.hearDevice(D, op);
     pushLive({ steps, all: false });
+    startHear(D, op);
     groupsHear(D, op);
     shipHear(D, op);
     archiveHear(D, op, info);

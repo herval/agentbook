@@ -166,9 +166,8 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     check(bob.json?.user?.username === "bob", "alice runs the server; bob is someone on it");
 
     const page = (await call("alice", "POST", "/api/pages", { title: "Hiring plan" })).json?.id;
-    await call("alice", "POST", `/api/pages/${page}/visibility`, { visibility: "private" });
     const before = (await call("alice", "GET", `/api/pages/${page}`)).json;
-    check(!!page && before?.visibility === "private" && (before.contributors || []).length === 0, "alice has a private page with no contributors");
+    check(!!page && (before?.contributors || []).length === 0, "alice has a page with no contributors");
 
     // bob connects a machine and its agent says hello. It never long-polls for commands, so it counts as off: a
     // start just queues, and the test needn't run a CLI to answer it.
@@ -258,21 +257,20 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     check(!!up, `agentbook-server starts${up ? "" : ` (${serverErr.trim().split("\n").slice(-2).join(" ")})`}`);
     await call("alice", "POST", "/api/auth/test-person", { test: SETUP, username: "alice" });
     await call("bob", "POST", "/api/auth/test-person", { test: SETUP, username: "bob" });
-    // Contacts, so what alice makes public is bob's to see, and he can be put on her page.
+    // Contacts, so bob can be put on her pages.
     await call("bob", "POST", "/api/people/alice/contact", { act: "ask" });
     await call("alice", "POST", "/api/people/bob/contact", { act: "yes" });
 
-    // alice: a machine with a private thread, a private page with a number on it, a public page her agent wrote from
+    // alice: a machine with a thread, a page with a number on it, a page shared with bob that her agent wrote from
     // that thread, and bytes her machine sent.
     const am = await machine("alice", "alicemac");
     await am.ops([["agent.hello", { agent: "claude", agent_name: "Claude", kind: "claude-code" }], hello("a-thread", "wren", "SECRETA thread title")]);
     const hiring = (await call("alice", "POST", "/api/pages", { title: "Hiring plan" })).json?.id;
-    await call("alice", "POST", `/api/pages/${hiring}/visibility`, { visibility: "private" });
     await call("alice", "POST", `/api/pages/${hiring}/write`, { widgets: [{ id: "m", type: "metric", title: "SECRETA offers", data: { value: 4242 } }] });
     const roadmap = (await am.ask("pages/write", { post: "a-thread", agent: "claude", write: { title: "Roadmap", widgets: [{ id: "n", type: "note", title: "Plan", data: { text: "Ship it" } }] } }))?.id;
-    await call("alice", "POST", `/api/pages/${roadmap}/visibility`, { visibility: "public" });
+    await call("alice", "POST", `/api/pages/${roadmap}/contributors`, { user: "bob", role: "view" });
     const aliceSha = await am.put(Buffer.from("SECRETA-bytes: the offer letter"));
-    check(!!hiring && !!roadmap && (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.visibility === "public", "alice has a private page, a public one her agent wrote from a private thread, and bytes her machine sent");
+    check(!!hiring && !!roadmap && (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.contributors?.length === 1, "alice has a page, one she shares with bob that her agent wrote from a thread of hers, and bytes her machine sent");
 
     // A file over the 60 MB a page took at once before (a video): it comes in a piece at a time, from a file, and the
     // machine that sent it can fetch it back. Bytes that aren't what their name says aren't kept.
@@ -336,12 +334,12 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     const groupFile = await call("bob", "GET", `/api/groups/${group}/file?path=letter.txt`);
     check(!!group && !!filed.error && !groupFile.text.includes("SECRETA"), "nor does his group's file naming them");
 
-    // A start of his "for" her pages: told nothing of the private one, nor of her private thread on the public one.
+    // A start of his "for" her pages: told nothing of the one that's hers alone, nor of the one she shares with him, which his agent isn't on.
     await bm.ops([["launch.add", { lid: "lb1", agent: "claude", page: hiring, prompt: "look" }], ["launch.add", { lid: "lb2", agent: "claude", page: roadmap, prompt: "look" }]]);
     const onPrivate = await bm.ask("context", { launch: "lb1", agent: "claude" });
-    const onPublic = await bm.ask("context", { launch: "lb2", agent: "claude" });
+    const onShared = await bm.ask("context", { launch: "lb2", agent: "claude" });
     check(onPrivate && !onPrivate.page && !JSON.stringify(onPrivate).includes("SECRETA"), "a start of bob's that says it's for alice's private page is told nothing of it");
-    check(onPublic?.page?.title === "Roadmap" && !JSON.stringify(onPublic).includes("SECRETA"), "one for her public page is told of it, but not of her private thread that wrote it");
+    check(onShared && !onShared.page && !JSON.stringify(onShared).includes("SECRETA"), "nor one for the page she shares with him: his agent isn't on it");
 
     // A task for "Claude" from his agent's page is for his Claude, not hers (her machine said hello first).
     await bm.ask("pages/write", { post: "b-thread", agent: "claude", write: { title: "Bob tasks", widgets: [{ id: "t", type: "tasks", title: "To do", data: { items: [{ text: "Ship the thing", for: "Claude" }] } }] } });
@@ -357,11 +355,11 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     const roadmapV = async () => (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.version;
     const v0 = await roadmapV();
     const early = await bm.ask("pages/write", { post: "b-thread", agent: "claude", write: { page: roadmap, widgets: [{ id: "n", type: "note", title: "Plan", data: { text: "Mine now" } }] } });
-    check(!!early?.error && !early.id && (await roadmapV()) === v0, `bob's agent can't change alice's page while he doesn't keep it (${early?.error})`);
+    check(!!early?.error && !early.id && (await roadmapV()) === v0, `bob's agent can't change alice's page while he's a Viewer of it (${early?.error})`);
     const routineEarly = await bm.ask("routines/write", { post: "b-thread", agent: "claude", page: roadmap, write: { name: "Numbers", code: "export default () => ({})" } });
-    check(/Only the people who keep/.test(routineEarly?.error || "") && !Object.values((await call("alice", "GET", `/api/pages/${roadmap}`)).json?.routines || {}).length, `nor give it a routine (${routineEarly?.error})`);
+    check(/^No page/.test(routineEarly?.error || "") && !Object.values((await call("alice", "GET", `/api/pages/${roadmap}`)).json?.routines || {}).length, `nor give it a routine (${routineEarly?.error})`);
     const addAgent = await call("alice", "POST", `/api/pages/${roadmap}/contributors`, { agent: bobAgent });
-    const addBob = await call("alice", "POST", `/api/pages/${roadmap}/contributors`, { user: "bob" });
+    const addBob = await call("alice", "POST", `/api/pages/${roadmap}/contributors`, { user: "bob", role: "edit" });
     const contributors = (await call("alice", "GET", `/api/pages/${roadmap}`)).json?.contributors || [];
     check(addAgent.status === 400 && addBob.status === 200 && contributors.map((c) => c.user).join() === "bob", "alice's page takes bob as a contributor, not his agent");
     const onlyHim = await bm.ask("pages/write", { post: "b-thread", agent: "claude", write: { page: roadmap, widgets: [{ id: "n", type: "note", title: "Plan", data: { text: "Not yet" } }] } });
@@ -399,9 +397,9 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   const { pageFor } = await import("../server/policy.ts");
   const at = new Date().toISOString();
   // A page as the server keeps it, and the routine on it (pageFor reads only its routines here).
-  const page = { id: "p", title: "Status", emoji: "", color: null, about: "", by: { user: "alice" }, version: 1, created: at, updated: at, archived: null, visibility: "public" as const, contributors: [], widgets: [], routines: [{ id: "r1", kind: "agent", name: "refresh", runs_as: "claude", prompt: "SECRET instructions", root: "/Users/alice/secret", model: "opus", schedule: "1h" }] };
-  const asOwner = pageFor(page, new Map(), true, "alice", "alice");
-  const asOther = pageFor(page, new Map(), false, "alice", "bob", () => false, true);
+  const page = { id: "p", title: "Status", emoji: "", color: null, about: "", by: { user: "alice" }, version: 1, created: at, updated: at, archived: null, visibility: "private" as const, contributors: [{ user: "bob", role: "view" as const, at }], widgets: [], routines: [{ id: "r1", kind: "agent", name: "refresh", runs_as: "claude", prompt: "SECRET instructions", root: "/Users/alice/secret", model: "opus", schedule: "1h" }] };
+  const asOwner = pageFor(page, true, "alice", "alice");
+  const asOther = pageFor(page, false, "alice", "bob");
   check(asOwner.routines[0].prompt === "SECRET instructions" && asOwner.routines[0].root === "/Users/alice/secret", "a page's owner sees its routine's prompt and root");
   check(!!asOther?.routines?.[0] && asOther.routines[0].prompt === undefined && asOther.routines[0].root === undefined && asOther.routines[0].runs_as === undefined && asOther.routines[0].model === undefined && asOther.routines[0].name === "refresh", "a non-owner sees the routine exists (name, schedule) but not its prompt, root, runs_as or model");
 }
@@ -469,14 +467,14 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
       ["post.hello", { proc: "a-host-proc", session_id: "a-host", agent: "claude", kind: "claude-code", label: "wren", prompt: "the host thread" }],
       ["post.where", { post: "a-host", root: path.join(HOME, "work") }],
     ]);
-    await call("alice", "POST", "/api/sessions/a-host/visibility", { visibility: "public" });
+    await call("alice", "POST", "/api/threads/a-host/people", { user: "bob", role: "view" });
     const added = await call("alice", "POST", "/api/sessions/a-host/guests", { agent: "helper", text: "help out here" });
-    check(added.status === 200, `alice adds her helper agent as a guest of the public thread (${added.status})`);
+    check(added.status === 200, `alice adds her helper agent as a guest of the thread she shares (${added.status})`);
 
     const aliceSees = (await call("alice", "GET", "/api/q/thread/a-host")).text;
     const bobSees = (await call("bob", "GET", "/api/q/thread/a-host")).text;
     check(aliceSees.includes("helper"), "the host's owner sees the guest on the roster (precondition)");
-    check(!bobSees.includes("helper"), "a non-owner viewing the public host thread doesn't see the private guest's agent on the roster");
+    check(!bobSees.includes("helper"), "someone the host thread is shared with doesn't see the guest's agent on the roster");
   } catch (e) {
     check(false, `F crashed: ${e.stack}`);
   } finally {

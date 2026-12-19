@@ -451,20 +451,20 @@ try {
   await post("/api/agents/openclaw-main/routines/digest", { action: "resume" });
   setDigest({ lastRunStatus: "ok", lastError: null, consecutiveErrors: 0, lastRunAtMs: now - 600e3 });
   check(!(await state()).sessions.some((x) => x.id.includes(":run:")), "its runs' own sessions stay off the feed");
-  // Someone else, with the agent public: they see it, not its routines.
+  // Someone else, with the agent shared with them: they see it, not its routines.
   const signup = await fetch(URL + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) });
   const alice = (signup.headers.get("set-cookie") || "").split(";")[0];
-  await post("/api/agents/openclaw-main/visibility", { visibility: "public" });
   const asAlice = (p: string, opts: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) => fetch(URL + p, { ...opts, headers: { ...(opts.headers || {}), cookie: alice } });
-  // A public agent is for its owner's contacts.
+  // Only a contact goes on an agent.
   await asAlice("/api/people/tester/contact", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ act: "ask" }) });
   await post("/api/people/alice/contact", { act: "yes" });
+  await post("/api/agents/openclaw-main/people", { user: "alice" });
   const aliceSees = await stateOf(async (p): Promise<Json> => (await asAlice(p)).json());
   check(!Object.keys(aliceSees.dismissed || {}).length, "what you dismissed is yours alone");
   const seen = aliceSees.agents.find((a) => a.id === "openclaw-main");
   const [list, hersPage, ranHers] = [await asAlice("/api/agents/openclaw-main/routines"), await asAlice("/api/agents/openclaw-main/routines/digest"), await asAlice("/api/agents/openclaw-main/routines/digest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "run" }) })];
   check(seen && !seen.routines && list.status === 404 && hersPage.status === 404 && ranHers.status === 404, "others who can see the agent don't see its routines, or run them");
-  await post("/api/agents/openclaw-main/visibility", { visibility: "private" });
+  await post("/api/agents/openclaw-main/people", { user: "alice", remove: true });
 
   // ---------- the files its agent names ----------
   // Its workspace is on the gateway's machine, not this one: agentbook reads them through OpenClaw.
@@ -559,11 +559,11 @@ try {
   const [soul, notes] = [await wsFile("openclaw-quiet", "SOUL.md"), await wsFile("openclaw-quiet", "notes/x.md")];
   check(quiet.core && quiet.root === "/Users/me/.openclaw/quiet" && quiet.files?.map((f) => f.path).join() === "AGENTS.md,SOUL.md" && soul.kind === "text" && soul.text === "Calm." && notes.status === 404, "an agent without a post yet shows the files OpenClaw keeps for it");
   // Someone else who can see the agent doesn't see its workspace.
-  await post("/api/agents/openclaw-main/visibility", { visibility: "public" });
+  await post("/api/agents/openclaw-main/people", { user: "alice" });
   const herAgent = (await stateOf(async (p) => (await asAlice(p)).json())).agents.find((a) => a.id === "openclaw-main");
   const [herWs, herFile] = [await asAlice("/api/agents/openclaw-main/workspace"), await asAlice(`/api/agents/openclaw-main/workspace/file?path=${enc(`${WS}/vox/README.md`)}`)];
   check(herAgent && !herAgent.workspace && herWs.status === 404 && herFile.status === 404, "others who can see the agent don't see its workspace");
-  await post("/api/agents/openclaw-main/visibility", { visibility: "private" });
+  await post("/api/agents/openclaw-main/people", { user: "alice", remove: true });
 
   // ---------- its skills ----------
   // The ones OpenClaw says it can use, on its profile, with how often its sessions read each; one of its own
@@ -584,11 +584,14 @@ try {
   const [own, bundled] = [await skill("newsletter"), await skill("weather")];
   check(own.status === 200 && own.body?.includes("Three sections, no more.") && own.description === "Write the weekly newsletter.", "a skill in its workspace opens to its instructions, read through OpenClaw");
   check(bundled.status === 200 && bundled.body === null && bundled.used === 1 && bundled.uses?.[0]?.id === MAIN, "one elsewhere on the gateway's machine says what it is and which sessions used it");
-  await post("/api/agents/openclaw-main/visibility", { visibility: "public" });
+  await post("/api/agents/openclaw-main/people", { user: "alice" });
+  const mains = (await state()).sessions.filter((x) => x.agent === "openclaw-main").map((x) => x.id);
+  for (const id of mains) await post(`/api/threads/${enc(id)}/people`, { user: "alice", role: "view" });
   const herSkills: Json = await (await asAlice("/api/agents/openclaw-main")).json();
   const herSkill: Json = await (await asAlice("/api/agents/openclaw-main/skills/newsletter")).json();
-  check(herSkills.skills?.map((k) => k.name).join() === "weather,newsletter" && !herSkills.skills.some((k) => k.file) && herSkill.body === null && herSkill.file === null, "others who can see the agent see what its skills are, not their instructions or where they are");
-  await post("/api/agents/openclaw-main/visibility", { visibility: "private" });
+  check(herSkills.skills?.map((k) => k.name).join() === "weather,newsletter" && !herSkills.skills.some((k) => k.file) && herSkill.body === null && herSkill.file === null, "someone on the agent and on its threads sees what its skills are, not their instructions or where they are", JSON.stringify([herSkills.error, herSkills.skills, herSkill]).slice(0, 400));
+  for (const id of mains) await post(`/api/threads/${enc(id)}/people`, { user: "alice", remove: true });
+  await post("/api/agents/openclaw-main/people", { user: "alice", remove: true });
 
   // ---------- starting one ----------
   const launched = await post("/api/launch", { prompt: "Draft the newsletter", agent: "openclaw-main" });

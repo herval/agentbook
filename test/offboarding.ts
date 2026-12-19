@@ -225,11 +225,11 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     open.push(s6);
     await s6.ready();
     const token5 = await connect(b6, "bobmini");
-    // What he has here before he goes: a machine with a public thread, a file sent from the page (bytes alice sent
+    // What he has here before he goes: a machine with a thread, a file sent from the page (bytes alice sent
     // too), a page, a group, a task and a thread of his own.
     const at = new Date().toISOString();
     await call("POST", "/api/cli/hello", { token: token5, body: {} });
-    const took = await call("POST", "/api/cli/ops", { token: token5, body: { epoch: "e1", ops: [], state: { seq: 2, sessions: { z: { id: "z", agent: "claude", title: "Bob's Q4 thread", updated: at, updates: [], state: "idle", visibility: "public" } }, agents: { claude: { id: "claude", name: "Claude", kind: "claude-code", visibility: "public" } } } } });
+    const took = await call("POST", "/api/cli/ops", { token: token5, body: { epoch: "e1", ops: [], state: { seq: 2, sessions: { z: { id: "z", agent: "claude", title: "Bob's Q4 thread", updated: at, updates: [], state: "idle" } }, agents: { claude: { id: "claude", name: "Claude", kind: "claude-code" } } } } });
     const mini = (await call("GET", "/api/people/bob", { cookie: b6 })).devices?.find((d) => d.name === "bobmini");
     const bytes = Buffer.from("bob's and alice's file\n");
     const sha = crypto.createHash("sha256").update(bytes).digest("hex");
@@ -254,8 +254,10 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     await call("POST", "/api/people/bob/contact", { cookie: alice, body: { act: "yes" } });
     const herBox = await call("GET", "/api/contacts", { cookie: alice });
     check(herBox.contacts?.some((c) => c.user === "bob" && c.following), "alice and bob are contacts, and she follows him");
+    const shares = await call("POST", "/api/threads/z/people", { cookie: b6, body: { user: "alice" } });
+    check(shares.status === 200, `he shares the machine's thread with her (${shares.status} ${shares.error || ""})`);
     const feedHas = async (cookie, text) => JSON.stringify(await call("GET", "/api/q/feed", { cookie })).includes(text);
-    check(await feedHas(alice, "Bob's Q4 thread"), "alice sees his public thread on her feed");
+    check(await feedHas(alice, "Bob's Q4 thread"), "alice sees the thread he shares with her on her feed");
     // His machine takes what's waiting for it (its group), then waits for more.
     await call("GET", "/api/cli/commands", { token: token5 });
     let polled = null;

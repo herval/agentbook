@@ -220,18 +220,20 @@ try {
   await until(() => hers.id);
   const hw = await alice.get(`/api/q/side?live=${hers.id}`);
   const hh = holder(hw);
-  // Public is for its owner's contacts.
+  // Only a contact goes on an agent or a thread.
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
-  await owner.post("/api/agents/claude/visibility", { visibility: "public" });
+  await owner.post("/api/agents/claude/people", { user: "alice" });
+  await owner.post("/api/threads/sess-4/people", { user: "alice" });
   await settled();
   for (const e of hers.events) hh.apply(e);
-  check(hh.records["agent:claude"]?.mine === false && hh.records["thread:sess-4"]?.mine === false && !keysOf({ records: hh.records }, "task").length, "once the agent is public, they get it and its open threads as others see them, not your tasks");
+  check(hh.records["agent:claude"]?.mine === false && hh.records["thread:sess-4"]?.mine === false && !keysOf({ records: hh.records }, "task").length, "once the agent and a thread of its are shared with them, they get both as others see them, not your tasks");
   check(same(hh.records, (await alice.get("/api/q/side")).records), "and theirs is what they'd ask for now");
-  await owner.post("/api/agents/claude/visibility", { visibility: "private" });
+  await owner.post("/api/agents/claude/people", { user: "alice", remove: true });
+  await owner.post("/api/threads/sess-4/people", { user: "alice", remove: true });
   await settled();
   for (const e of hers.events) hh.apply(e);
-  check(!hh.records["agent:claude"] && !hh.records["thread:sess-4"], "and when it goes private again, they're gone");
+  check(!hh.records["agent:claude"] && !hh.records["thread:sess-4"], "and once they're off both, they're gone");
 
   // ---------- your composer's presets ----------
   // One saved on another page of yours (or another hub, which comes the same way) reaches the pages open, and is yours

@@ -1,17 +1,15 @@
-// A workspace you own has Threads and Worktrees. Someone else's workspace opens read-only.
+// A workspace's page: its Threads and Worktrees. Only its owner's: there's no one else's to open.
 // (components/workspaces/Workspace.tsx draws each part.)
 import { useEffect, useState } from "react";
 import { workspaces } from "../../lib/agents.ts";
-import { useLoad } from "../../lib/hooks.ts";
 import { go, pipelinesHref, replaceHash, useRoute, workspaceHref } from "../../lib/route.ts";
-import { takeRows, useApp } from "../../lib/store.ts";
-import type { WorkspaceSeen } from "../../lib/types.ts";
+import { useApp } from "../../lib/store.ts";
 import { Composer } from "../../components/Composer.tsx";
 import { Loading } from "../../components/Loading.tsx";
 import { HereNone } from "../../components/ScopeBar.tsx";
-import { Shell, ShellMsg } from "../../components/Shell.tsx";
+import { ShellMsg } from "../../components/Shell.tsx";
 import { TasksCard } from "../../components/TasksCard.tsx";
-import { WsAbout, WsAgents, WsHead, WsPages, WsSeen, WsSettings, WsWip } from "../../components/workspaces/Workspace.tsx";
+import { WsAbout, WsAgents, WsHead, WsPages, WsSettings, WsWip } from "../../components/workspaces/Workspace.tsx";
 import type { WsFull } from "../../components/workspaces/Workspace.tsx";
 import { setCompose } from "../../components/bar/compose.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
@@ -30,7 +28,12 @@ export function WorkspacePage() {
     if (route.old) history.replaceState(history.state, "", workspaceHref(id, tab));
     if (route.tab === "pipelines" && w) replaceHash(pipelinesHref({ workspace: id, machine: route.machine, ...route.pipeline }));
   }, [route, id, tab, w]);
-  if (!w && data?.workspaces) return <Seen id={id} />;
+  if (!w && data?.workspaces)
+    return (
+      <ShellMsg>
+        <p>This workspace isn't on your list.</p>
+      </ShellMsg>
+    );
   if (!w || route.tab === "pipelines") return <ShellMsg><Loading /></ShellMsg>;
   return <Mine w={w} tab={tab} />;
 }
@@ -84,24 +87,5 @@ function Mine({ w, tab }: { w: WsFull; tab: string }) {
       </div>
       <WsSettings w={w} open={settings} onClose={() => setSettings(false)} onRemoved={() => (setSettings(false), go("#/"))} />
     </>
-  );
-}
-
-// Someone else's workspace, by its link: read once as it opens (its threads join the page's), or a word that it
-// isn't one you can see.
-function Seen({ id }: { id: string }) {
-  const L = useLoad<WorkspaceSeen>(`/api/workspaces/${encodeURIComponent(id)}`, id);
-  useEffect(() => void takeRows(L.data?.threads), [L.data]);
-  if (L.loading && !L.data) return <Loading />;
-  if (!L.data?.workspace)
-    return (
-      <ShellMsg>
-        <p>This workspace isn't on your list, and isn't one you can see.</p>
-      </ShellMsg>
-    );
-  return (
-    <Shell>
-      <WsSeen id={id} seen={L.data} />
-    </Shell>
   );
 }

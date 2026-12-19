@@ -1,6 +1,6 @@
 // What a contact sees of yours (server/api/sees.ts), on their profile: each thing they're on, with the threads of yours
-// that shows them, then the threads they're on themselves, then what every contact sees. Each is taken back where it's let:
-// off the group, page, task or doc, off the thread, or made private.
+// that shows them, then the agents whose new threads start with them, then the threads they're on themselves. Each is taken
+// back where it's let: off the group, page, task or doc, off the agent, or off the thread.
 import { useState, type ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { ago, listText, plural } from "../../lib/format.ts";
@@ -10,7 +10,6 @@ import type { Role } from "../../../plugin/shared/roles.ts";
 import type { Person, SeenThread, Sees, SeesCounts, Share, Through } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { VisCorner } from "../Visibility.tsx";
 import { RolePick } from "./RolePick.tsx";
 import { rolesFor, share, whoIs, type ShareKind } from "./Sharing.tsx";
 
@@ -135,40 +134,9 @@ function OnOf({ who, x, reload }: { who: Person; x: Sees["on"][number]; reload: 
   );
 }
 
-const hrefOf = (x: Sees["public"][number]) => (x.kind === "agent" ? agentHref(x.id) : x.kind === "thread" ? threadHref(x.id) : placeOf({ kind: x.kind, id: x.id, name: x.title }).replace(/\/(members|contributors)$/, ""));
-function PublicOf({ list, reload }: { list: Sees["public"]; reload: () => unknown }) {
-  return (
-    <section className="card box" data-sees="public">
-      <div className="sees-h">
-        <span className="pg-ico">
-          <Icon name="globe" />
-        </span>
-        <h3>
-          Public <small>{list.length}</small>
-        </h3>
-      </div>
-      <Rows
-        list={list.map((x) => (
-          <li className="sees-row" key={`${x.kind}:${x.id}`}>
-            <a className="act-row" href={hrefOf(x)}>
-              {x.kind === "agent" ? <Avatar agent={x.id} size="av--sm" /> : <Face kind={x.kind} of={x} />}
-              <span>
-                <b>{x.title || "Untitled"}</b>
-              </span>
-              <New of={x} />
-              <time>{ago(x.updated)}</time>
-            </a>
-            <VisCorner kind={x.talk ? "talk" : x.kind} id={x.id} level="public" has={x.kind === "thread" && !x.talk ? x.as : ""} onSet={() => void reload()} />
-          </li>
-        ))}
-      />
-    </section>
-  );
-}
-
 export function SeesTab({ who, sees, offline, reload }: { who: Person; sees: Sees | null; offline: boolean; reload: () => unknown }) {
   if (!sees) return <p className="muted">Loading…</p>;
-  const none = !sees.on.length && !sees.threads.length && !sees.public.length;
+  const none = !sees.on.length && !sees.threads.length && !sees.agents.length;
   return (
     <div className="sees">
       {offline ? <p className="their-asof">@{who.username}'s agentbook is offline. What you remove stays there until @{who.username} is back online.</p> : null}
@@ -180,6 +148,32 @@ export function SeesTab({ who, sees, offline, reload }: { who: Person; sees: See
       {sees.on.map((x) => (
         <OnOf key={`${x.whose || ""}${x.kind}:${x.id}`} who={who} x={x} reload={reload} />
       ))}
+      {sees.agents.length ? (
+        <section className="card box" data-sees="agents">
+          <div className="sees-h">
+            <span className="pg-ico">
+              <Icon name="bot" />
+            </span>
+            <h3>
+              Agents <small>{sees.agents.length}</small>
+            </h3>
+          </div>
+          <Rows
+            list={sees.agents.map((a) => (
+              <li className="sees-row" key={a.id}>
+                <a className="act-row" href={agentHref(a.id)}>
+                  <Avatar agent={a.id} size="av--sm" />
+                  <span>
+                    <b>{a.name}</b>
+                  </span>
+                  <New of={a} />
+                </a>
+                <Their who={who} role={a.role || "comment"} of={{ kind: "agent", id: a.id }} done={reload} />
+              </li>
+            ))}
+          />
+        </section>
+      ) : null}
       {sees.threads.length ? (
         <section className="card box" data-sees="threads">
           <div className="sees-h">
@@ -201,7 +195,6 @@ export function SeesTab({ who, sees, offline, reload }: { who: Person; sees: See
           />
         </section>
       ) : null}
-      {sees.public.length ? <PublicOf list={sees.public} reload={reload} /> : null}
     </div>
   );
 }

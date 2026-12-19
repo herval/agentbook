@@ -11,7 +11,7 @@
 //     removed by either. Following stays on each one's page. An ask sent while the other's page is off arrives once
 //     it's on.
 //   - A stranger's connection gets nothing past the card; nothing anyone sends runs anything.
-//   - What alice publishes to bob (server/publish.ts): her public things, and a private one she puts him on, field by
+//   - What alice publishes to bob (server/publish.ts): the things she puts him on, and nothing else of hers, field by
 //     field as the lists say, never a folder, a branch or steps; taken back when she takes him off one or removes him;
 //     kept from bob's agents.
 //   - carol, whom alice names in a thread and bob doesn't know: the thread names her by her account, so bob's page
@@ -324,30 +324,26 @@ try {
   check(await until(async () => (await get(alice, "/api/q/side")).status === 200), "and her page goes on as before");
 
   // ---------- what alice publishes ----------
-  // Her own threads, pages and tasks, public and private; a page with an html widget; her agent's thread, in a folder
-  // on a branch, with a step, its agent public.
+  // Her own threads, pages and tasks, one of each for bob and one hers alone; a page with an html widget; her agent's
+  // thread, in a folder on a branch, with a step.
   const T: Record<string, string> = {};
   const P: Record<string, string> = {};
   const K: Record<string, string> = {};
-  for (const level of ["public", "private"]) {
-    T[level] = (await post(alice, "/api/talks", { text: `TALK-${level} what alice asks`, visibility: level })).id;
+  for (const level of ["shared", "alone"]) {
+    T[level] = (await post(alice, "/api/talks", { text: `TALK-${level} what alice asks` })).id;
     P[level] = (await post(alice, "/api/pages", { title: `PAGE-${level}` })).id;
-    await post(alice, `/api/pages/${P[level]}/visibility`, { visibility: level });
     K[level] = (await post(alice, "/api/tasks", { text: `TASK-${level}` })).id;
-    await post(alice, `/api/tasks/${K[level]}/visibility`, { visibility: level });
   }
-  const wrote = await post(alice, `/api/pages/${P.public}/write`, { widgets: [
+  const wrote = await post(alice, `/api/pages/${P.shared}/write`, { widgets: [
     { id: "w_note", type: "note", title: "NOTE-widget", data: { text: "What the page says ![a picture](https://example.com/x.png)" } },
     { id: "w_html", type: "html", title: "HTML-widget", data: { html: "<b>SECRET-HTML</b>" } },
     ...Array.from({ length: 58 }, (_, i) => ({ id: `metric_${i + 3}`, type: "metric", data: { value: i + 3 } })),
   ] });
-  check(!!T.private && !!P.private && !!K.private && wrote.status === 200, `alice has a thread of her own, a page and a task, public and private (${wrote.status} ${wrote.error || ""})`);
+  check(!!T.alone && !!P.alone && !!K.alone && wrote.status === 200, `alice has a thread of her own, a page and a task, two of each (${wrote.status} ${wrote.error || ""})`);
   turn(alice, "alice-1", "970001", "run the tests on alice", "AGENT-SAID the tests pass.");
   const thread = await until(async () => ((await stateOf((p) => get(alice, p))).sessions || []).find((s: Json) => s.id === "alice-1" || s.session_id === "alice-1"));
   check(thread?.agent, `and a thread of her agent's, on her machine (${JSON.stringify(thread && { id: thread.id, agent: thread.agent })})`);
   await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/avatar`, { bird: "Frill" });
-  const madePublic = await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "public" });
-  check(madePublic.status === 200, `her agent is public (${madePublic.status} ${madePublic.error || ""})`);
 
   // bob says yes to alice's ask, which waited for his connection.
   await post(bob, "/api/people/alice/contact", { act: "yes" });
@@ -361,7 +357,21 @@ try {
     const got = await ids();
     return want.every((x) => got.has(x)) && not.every((x) => !got.has(x));
   }, 30e3);
-  check(await has([T.public, P.public, K.public, thread?.id, thread?.agent], [T.private, P.private, K.private]), "bob, her contact: alice's public threads, pages and tasks, her public agent and its thread, never her private ones");
+  await sleep(1500);
+  check(await has([], [T.shared, P.shared, K.shared, thread?.id, thread?.agent, T.alone, P.alone, K.alone]), "bob, her contact, on nothing of hers, has nothing of hers");
+  // She puts him on a thread, a page and a task, and on her agent and its thread. A page and a task wait for his yes.
+  const onAgent = (who: string, more: Json = {}) => post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/people`, { user: who, ...more });
+  const onThread = (id: string, who: string, more: Json = {}) => post(alice, `/api/threads/${encodeURIComponent(id)}/people`, { user: who, ...more });
+  const letIn = async (w: Who, kind: string, id: string) => {
+    const state = async () => ((await get(w, "/api/people/alice/spaces")).spaces || []).find((x: Json) => x.space === `${kind}:${id}`)?.state;
+    await until(state, 30e3);
+    if ((await state()) === "asked") await post(w, `/api/people/alice/spaces/${kind}/${encodeURIComponent(id)}`, { yes: true });
+  };
+  const shared = [await onThread(T.shared, "bob"), await post(alice, `/api/pages/${P.shared}/contributors`, { user: "bob", role: "view" }), await post(alice, `/api/tasks/${K.shared}/people`, { user: "bob", role: "view" }), await onAgent("bob"), await onThread(thread?.id, "bob")];
+  check(shared.every((r) => r.status === 200), `alice shares one of each with him, and her agent and its thread (${shared.map((r) => `${r.status} ${r.error || ""}`).join(", ")})`);
+  await letIn(bob, "page", P.shared);
+  await letIn(bob, "task", K.shared);
+  check(await has([T.shared, P.shared, K.shared, thread?.id, thread?.agent], [T.alone, P.alone, K.alone]), "and they come to his page, never the others");
   const hers = await things();
   check(hers.person?.body?.name === "Alice Liddell" && hers.person?.body?.handle === "alice", "and her card");
 
@@ -369,10 +379,10 @@ try {
   const FIELDS: Record<string, string> = {
     person: "bio,handle,name,presence",
     agent: "bio,bird,emoji,glyph,kind,machine,name,working",
-    thread: "agent,busy,earlier,headline,messages,plan,prs,started,state,talk,title,updated,updates",
+    thread: "agent,busy,earlier,headline,messages,plan,prs,role,started,state,talk,title,updated,updates",
     work: "commits,cut,files,steps,thread,totals,turn,updated",
-    page: "about,emoji,title,updated,version,widgets",
-    task: "done,done_at,threads,title,updated",
+    page: "about,emoji,people,role,title,updated,version,widgets",
+    task: "done,done_at,note,people,prs,role,threads,title,updated",
   };
   // Her agent's thread's work comes as the machine sends it to her page: a record of its own for its turn.
   const workOf = () => recordsCame(bob, alice).filter((r) => r.type === "work" && r.body?.thread === thread?.id);
@@ -391,14 +401,14 @@ try {
   check(!all.includes(BASE) && !all.includes("secret-branch") && !all.includes("SECRET-HTML"), "and nothing of its folder, the machine's folders or its branch, nor the page's html widget's code (it's fetched when it's opened: test/artifact-contacts.ts)");
   const agentRec = sent.filter((r) => r.type === "agent").at(-1);
   check(agentRec?.body?.machine === "alice-mbp" && agentRec.author?.sig, "her agent, with its machine's name and nothing else of it, signed by her connection");
-  const opened = await get(bob, `/api/people/alice/things/${encodeURIComponent(T.public)}`);
-  check(/TALK-public/.test(`${opened.thing?.body?.title} ${opened.thing?.body?.headline}`), `bob opens her public thread, from his own page (${JSON.stringify(opened.thing?.body)?.slice(0, 200)})`);
+  const opened = await get(bob, `/api/people/alice/things/${encodeURIComponent(T.shared)}`);
+  check(/TALK-shared/.test(`${opened.thing?.body?.title} ${opened.thing?.body?.headline}`), `bob opens the thread she shares, from his own page (${JSON.stringify(opened.thing?.body)?.slice(0, 200)})`);
   const agentOpened = await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`);
   check((agentOpened.work || []).some((w: Json) => w.body.turn >= 1 && (w.body.files || []).some((f: Json) => f.path === "notes.md")), `bob opens her agent's thread with its work, turn by turn (${JSON.stringify(agentOpened.work)?.slice(0, 200)})`);
-  const pageRec = await get(bob, `/api/people/alice/things/${encodeURIComponent(P.public)}`);
+  const pageRec = await get(bob, `/api/people/alice/things/${encodeURIComponent(P.shared)}`);
   const htmlW = pageRec.thing?.body?.widgets?.find((w: Json) => w.type === "html");
   check(pageRec.thing?.body?.widgets?.length === 60 && pageRec.thing.body.widgets.at(-1)?.data?.value === 60, "a shared page reaches the other agentbook with all 60 widgets in order");
-  check(pageRec.thing?.body?.widgets?.[0]?.title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `her public page, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
+  check(pageRec.thing?.body?.widgets?.[0]?.title === "NOTE-widget" && /^[0-9a-f]{64}$/.test(htmlW?.code?.sha || "") && !htmlW?.data?.html, `the page she shares, its html widget by its code's sha256 only (${JSON.stringify(pageRec.thing?.body?.widgets)?.slice(0, 300)})`);
 
   // Her picture: her connection's card carries it, and her person record says which it is, so bob's page, which has her
   // card already, asks for it again.
@@ -417,13 +427,13 @@ try {
   const unsigned = await fetch(bob.base + "/api/people/alice/things").then((r) => r.status);
   check(unsigned === 401 || unsigned === 403, `not without bob's sign-in (${unsigned})`);
   const bobsView = JSON.stringify(await stateOf((p) => get(bob, p)));
-  check(!bobsView.includes("TALK-public") && !bobsView.includes("AGENT-SAID"), "nor in bob's page's own view, which his agents' ab_search and ab_thread_read draw from");
-  check((await get(bob, `/api/q/thread/${encodeURIComponent(T.public)}?n=5`)).status === 404, "nor as a thread of his page's");
+  check(!bobsView.includes("TALK-shared") && !bobsView.includes("AGENT-SAID"), "nor in bob's page's own view, which his agents' ab_search and ab_thread_read draw from");
+  check((await get(bob, `/api/q/thread/${encodeURIComponent(T.shared)}?n=5`)).status === 404, "nor as a thread of his page's");
 
   // What her page says someone sees of hers (server/api/sees.ts) is what their page has of hers: the same threads, each
   // with why.
   const sees = (user: string) => get(alice, `/api/people/${user}/sees`);
-  const seen = (x: Json): string[] => [...new Set<string>([...x.threads, ...x.on.flatMap((o: Json) => o.threads), ...x.public.filter((o: Json) => o.kind === "thread")].map((o: Json) => o.id))].sort();
+  const seen = (x: Json): string[] => [...new Set<string>([...x.threads, ...x.on.flatMap((o: Json) => o.threads)].map((o: Json) => o.id))].sort();
   const came = async (w: Who): Promise<string[]> => ((await get(w, "/api/people/alice/things")).threads || []).map((x: Json) => x.id).sort();
   const agree = async (w: Who, user: string) => {
     const same = await until(async () => JSON.stringify(seen(await sees(user))) === JSON.stringify(await came(w)), 30e3);
@@ -431,21 +441,23 @@ try {
   };
   const said1 = await sees("bob");
   const agree1 = await agree(bob, "bob");
-  check(agree1.same && said1.public.some((x: Json) => x.id === T.public) && said1.public.some((x: Json) => x.kind === "page" && x.id === P.public) && said1.public.some((x: Json) => x.kind === "agent") && !said1.on.length && !said1.threads.length, `alice's page lists what bob sees: the threads his has, all public (${agree1.why})`);
+  check(agree1.same && said1.threads.map((x: Json) => x.id).sort().join() === [T.shared, thread?.id].sort().join() && said1.on.some((x: Json) => x.kind === "page" && x.id === P.shared) && said1.on.some((x: Json) => x.kind === "task" && x.id === K.shared) && said1.agents.length === 1, `alice's page lists what bob sees: the threads his has, the page, the task and her agent (${agree1.why})`);
 
-  // A private one she puts him on comes; taken off it, it goes.
-  check((await post(alice, `/api/threads/${T.private}/people`, { user: "bob" })).status === 200 && (await has([T.private], [P.private, K.private])), "alice puts bob on her private thread: it comes to his page, nothing else private does");
+  // Another she puts him on comes; taken off it, it goes.
+  check((await post(alice, `/api/threads/${T.alone}/people`, { user: "bob" })).status === 200 && (await has([T.alone], [P.alone, K.alone])), "alice puts bob on another thread: it comes to his page, and nothing else does");
   const agree2 = await agree(bob, "bob");
-  check(agree2.same && (await sees("bob")).threads.map((x: Json) => x.id).join() === T.private, `and is on her list of what he sees, as one he's on (${agree2.why})`);
-  await post(alice, `/api/threads/${T.private}/people`, { user: "bob", remove: true });
-  check(await has([T.public], [T.private]), "she takes him off it: it's taken back from his page");
-  await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "private" });
-  check(await has([T.public], [thread?.id, thread?.agent]), "her agent private: it and its thread go from bob's page");
+  check(agree2.same && (await sees("bob")).threads.some((x: Json) => x.id === T.alone), `and is on her list of what he sees, as one he's on (${agree2.why})`);
+  await post(alice, `/api/threads/${T.alone}/people`, { user: "bob", remove: true });
+  check(await has([T.shared], [T.alone]), "she takes him off it: it's taken back from his page");
+  await onAgent("bob", { remove: true });
+  await onThread(thread?.id, "bob", { remove: true });
+  check(await has([T.shared], [thread?.id, thread?.agent]), "and off her agent and its thread: both go from bob's page");
 
   // Following her agent is bob's page's alone: in his feed or not, nothing asked of anyone.
-  await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "public" });
+  await onAgent("bob");
+  await onThread(thread?.id, "bob");
   const agentThere = await until(async () => (await things()).agents?.find((a: Json) => a.id === thread?.agent));
-  check(agentThere?.follow?.on === true && agentThere.follow.contact, `her agent public again: on his page, in his feed as he follows her (${JSON.stringify(agentThere?.follow)})`);
+  check(agentThere?.follow?.on === true && agentThere.follow.contact, `put on both again: on his page, in his feed as he follows her (${JSON.stringify(agentThere?.follow)})`);
   // What reaches bob's feed of hers: cards of their own (their:), read only, from what her connection sent.
   const feedKeys = async (q = ""): Promise<{ keys: string[]; f: Json }> => {
     const f = await get(bob, `/api/q/feed?feed=1&n=100${q ? `&q=${encodeURIComponent(q)}` : ""}`);
@@ -455,28 +467,28 @@ try {
   const onFeed = await until(async () => {
     const { keys, f } = await feedKeys();
     const k = theirKey(keys, thread?.id);
-    return k && theirKey(keys, T.public) ? { k, rec: f.records[k], keys } : null;
+    return k && theirKey(keys, T.shared) ? { k, rec: f.records[k], keys } : null;
   }, 30e3);
   check(agentThere?.body?.bird === "Frill" && onFeed?.rec?.agent?.bird === "Frill", "Alice's chosen bird reaches Bob's copy of her agent and the feed");
   check(onFeed?.rec?.username === "alice" && onFeed.rec.agent?.name && onFeed.rec.last?.text === "AGENT-SAID the tests pass.", `her agent's thread is in bob's feed, read only, as her connection sent it (${JSON.stringify(onFeed?.rec)?.slice(0, 300)})`);
-  check(!!theirKey(onFeed?.keys || [], T.public) && !!theirKey(onFeed?.keys || [], P.public) && !theirKey(onFeed?.keys || [], T.private) && !theirKey(onFeed?.keys || [], P.private), "and her public thread and page, never her private ones");
-  check(!!theirKey((await feedKeys("TALK-public")).keys, T.public) && !theirKey((await feedKeys("TALK-public")).keys, thread?.id), "searching his feed finds hers too");
+  check(!!theirKey(onFeed?.keys || [], T.shared) && !!theirKey(onFeed?.keys || [], P.shared) && !theirKey(onFeed?.keys || [], T.alone) && !theirKey(onFeed?.keys || [], P.alone), "and the thread and the page she shares, never the others");
+  check(!!theirKey((await feedKeys("TALK-shared")).keys, T.shared) && !theirKey((await feedKeys("TALK-shared")).keys, thread?.id), "searching his feed finds hers too");
   // People (#/people): what the people bob follows share, and nothing of his own (a talk of his is on his feed).
   const bobsOwn = (await post(bob, "/api/talks", { text: "BOB-OWN a talk of bob's" })).id;
   const peopleKeys = async (qs = ""): Promise<string[]> => (await get(bob, `/api/q/feed?people=1&sort=activity&n=100${qs}`)).list || [];
   const onPeople = await peopleKeys();
-  check(!!bobsOwn && (await feedKeys()).keys.includes(`thread:${bobsOwn}`) && !!theirKey(onPeople, T.public) && !!theirKey(onPeople, P.public) && !!theirKey(onPeople, thread?.id) && onPeople.every((k) => k.startsWith("their:")), `People has her public thread, page and her agent's thread, and nothing of bob's own (${onPeople.join(", ")})`);
+  check(!!bobsOwn && (await feedKeys()).keys.includes(`thread:${bobsOwn}`) && !!theirKey(onPeople, T.shared) && !!theirKey(onPeople, P.shared) && !!theirKey(onPeople, thread?.id) && onPeople.every((k) => k.startsWith("their:")), `People has her thread, page and her agent's thread, and nothing of bob's own (${onPeople.join(", ")})`);
   const peoplePages = await peopleKeys("&filter=pages");
-  check(!!theirKey(peoplePages, P.public) && !theirKey(peoplePages, T.public), "People's Pages filter has her page alone");
-  check(!!theirKey(await peopleKeys("&q=TALK-public"), T.public) && !theirKey(await peopleKeys("&q=TALK-public"), P.public), "searching People finds hers");
-  // Every kind she shares, each its own card: her public task on People alone, never on his Feed.
+  check(!!theirKey(peoplePages, P.shared) && !theirKey(peoplePages, T.shared), "People's Pages filter has her page alone");
+  check(!!theirKey(await peopleKeys("&q=TALK-shared"), T.shared) && !theirKey(await peopleKeys("&q=TALK-shared"), P.shared), "searching People finds hers");
+  // Every kind she shares, each its own card: her task on People alone, never on his Feed.
   const peopleFeed = await get(bob, "/api/q/feed?people=1&sort=activity&n=100");
-  const taskKey = theirKey(peopleFeed.list || [], K.public);
-  check(!!taskKey && peopleFeed.records[taskKey]?.type === "task" && peopleFeed.records[taskKey].title === "TASK-public" && !theirKey(peopleFeed.list || [], K.private) && !theirKey((await feedKeys()).keys, K.public), `People has her public task, a card of its own, never her private one, and his Feed doesn't (${taskKey})`);
+  const taskKey = theirKey(peopleFeed.list || [], K.shared);
+  check(!!taskKey && peopleFeed.records[taskKey]?.type === "task" && peopleFeed.records[taskKey].title === "TASK-shared" && !theirKey(peopleFeed.list || [], K.alone) && !theirKey((await feedKeys()).keys, K.shared), `People has the task she shares, a card of its own, never the other, and his Feed doesn't (${taskKey})`);
   check(["all", "working", "needs", "idle", "done", "threads", "pages", "tasks", "groups", "notes"].every((k) => k in (peopleFeed.counts?.states || {})) && !("archived" in peopleFeed.counts.states) && peopleFeed.counts.states.all === (peopleFeed.list || []).length, `People's counts are what the Feed's Status menu reads: its statuses and each kind, none hidden or archived (${JSON.stringify(peopleFeed.counts?.states)})`);
   const tasksOnly = await peopleKeys("&filter=tasks");
   check(tasksOnly.length > 0 && tasksOnly.every((k) => peopleFeed.records[k]?.type === "task") && (peopleFeed.counts?.states?.tasks || 0) === tasksOnly.length, `People's Tasks filter has her tasks alone, as many as it counts (${tasksOnly.join(", ")})`);
-  const pageCard = peopleFeed.records[theirKey(peopleFeed.list || [], P.public) || ""];
+  const pageCard = peopleFeed.records[theirKey(peopleFeed.list || [], P.shared) || ""];
   check(pageCard?.widgets?.find((w: Json) => w.id === "w_html")?.code?.sha === htmlW.code.sha, "a feed card carries the same code hash as the shared dashboard");
   // Her agent's thread, as its card shows it: its agent, and who said each of its latest messages.
   const agentCard = peopleFeed.records[theirKey(peopleFeed.list || [], thread?.id) || ""];
@@ -486,21 +498,22 @@ try {
   check(offFeed.status === 200 && offFeed.follow?.on === false, `bob takes it out of his feed (${offFeed.status} ${offFeed.error || ""})`);
   check((await has([thread?.id, thread?.agent])) && (await things()).agents?.find((a: Json) => a.id === thread?.agent)?.follow?.on === false, "it and its thread stay on his page, out of his feed");
   const keysOff = (await feedKeys()).keys;
-  check(!theirKey(keysOff, thread?.id) && !!theirKey(keysOff, T.public), "its thread leaves his feed; hers of her own stay");
+  check(!theirKey(keysOff, thread?.id) && !!theirKey(keysOff, T.shared), "its thread leaves his feed; hers of her own stay");
   await post(bob, `/api/agents/${encodeURIComponent(agentThere?.ref)}/follow`, { follow: null });
   const unfollowed = await post(bob, "/api/people/alice/follow", { follow: false });
   const keysUnfollowed = (await feedKeys()).keys;
-  check(unfollowed.status === 200 && !keysUnfollowed.some((k) => k.startsWith("their:")) && (await has([T.public, thread?.id])), `bob unfollows alice: nothing of hers in his feed, all of it on her profile still (${unfollowed.status} ${unfollowed.error || ""})`);
+  check(unfollowed.status === 200 && !keysUnfollowed.some((k) => k.startsWith("their:")) && (await has([T.shared, thread?.id])), `bob unfollows alice: nothing of hers in his feed, all of it on her profile still (${unfollowed.status} ${unfollowed.error || ""})`);
   check(!(await peopleKeys()).length, "nor on People");
   await post(bob, "/api/people/alice/follow", { follow: true });
   const keysBack = (await feedKeys()).keys;
-  check(!!theirKey(keysBack, T.public) && !!theirKey(keysBack, thread?.id), "follows her again: it's all back");
+  check(!!theirKey(keysBack, T.shared) && !!theirKey(keysBack, thread?.id), "follows her again: it's all back");
 
   // ---------- someone alice names ----------
-  // carol, whose link alice has: alice names her in a public thread; bob, alice's contact, doesn't know carol.
+  // carol, whose link alice has: alice names her in a thread bob is on; bob, doesn't know carol.
   const cConnection = await until(async () => ((await connectionOf(carol)).state === "up" ? connectionOf(carol) : null), 30e3);
   await post(alice, "/api/people/find", { link: cConnection?.invite });
-  const named = (await post(alice, "/api/talks", { text: "MENTION @carol and @zed, can you look at this?", visibility: "public" })).id;
+  const named = (await post(alice, "/api/talks", { text: "MENTION @carol and @zed, can you look at this?" })).id;
+  await onThread(named, "bob");
   const mention = await until(() => {
     const r = recordsCame(bob, alice).filter((x) => x.id === named).at(-1);
     return r?.mentions?.length ? r : null;
@@ -514,7 +527,9 @@ try {
   await post(carol, "/api/people/alice/contact", { act: "ask" });
   await until(() => askOf(alice, "carol"));
   await post(alice, "/api/people/carol/contact", { act: "yes" });
-  check(await until(async () => (await bell(carol)).find((x) => x.kind === "mention" && x.by === "alice"), 30e3), "once she's alice's contact and sees it, her bell says alice named her");
+  await until(() => contactOf(alice, "carol"));
+  await onThread(named, "carol");
+  check(await until(async () => (await bell(carol)).find((x) => x.kind === "mention" && x.by === "alice"), 30e3), "once she's alice's contact and on it, her bell says alice named her");
   const named1 = (await bell(carol)).find((x) => x.kind === "mention" && x.by === "alice");
   const carolNeeds = async () => ((await side(carol)).data?.unread_counts?.needs || 0) as number;
   const needsNamed = await carolNeeds();
@@ -527,8 +542,7 @@ try {
   check((await carolNeeds()) === needsNamed - 1, "she dismisses it: off her Needs you");
 
   // ---------- comments ----------
-  await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "public" });
-  check(await has([thread?.id]), "alice's agent public again: bob sees its thread");
+  check(await has([thread?.id]), "bob still has her agent's thread");
   const commented = await post(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}/comments`, { text: "COMMENT-bob did you try the other branch?" });
   check(commented.status === 200, `bob comments on her agent's thread, from his own page (${commented.status} ${commented.error || ""})`);
   const saidOn = async () => ((await get(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`)).said || []) as Json[];
@@ -573,6 +587,7 @@ try {
   await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${two?.id}/reply`, { text: "REPLY2-alice later today" });
   check((await saidOn()).filter((c: Json) => c.from === "you").length === 2, "she can reply again: replies are many");
   const rid = replied.reply?.id;
+  await onThread(thread?.id, "carol");
   const onCarol = await until(async () => {
     const t = await get(carol, `/api/people/alice/things/${encodeURIComponent(lane?.id)}`);
     const a = await get(carol, `/api/people/alice/things/${encodeURIComponent(rid)}`);
@@ -604,7 +619,7 @@ try {
   const bg = await theirGroup(bob);
   check(bg?.body?.name === "Ledger import" && bg.body.members.some((m: Json) => m.handle === "carol" && !m.username) && bg.body.members.some((m: Json) => m.you) && bg.body.threads.some((t: Json) => t.id === thread?.id && t.by === "alice" && t.username === "alice"), `bob's page has the group, who's in it (carol by her handle: he doesn't know her; and him) and alice's thread in it (${JSON.stringify(bg?.body)?.slice(0, 400)})`);
   const inGroup = (await sees("bob")).on.find((x: Json) => x.kind === "group" && x.id === gid);
-  check(inGroup?.threads.some((x: Json) => x.id === thread?.id && x.files >= 1), `alice's list of what bob sees has her private thread under the group, and the files he reads the diffs of (${JSON.stringify(inGroup)})`);
+  check(inGroup?.threads.some((x: Json) => x.id === thread?.id && x.files >= 1), `alice's list of what bob sees has her thread under the group, and the files he reads the diffs of (${JSON.stringify(inGroup)})`);
   const herThread = await get(alice, `/api/sessions/${encodeURIComponent(thread?.id)}`);
   check(JSON.stringify(herThread.through || []).includes(`"user":"bob"`) && JSON.stringify(herThread.through || []).includes("Ledger import"), `and the thread says who sees it through the group (${JSON.stringify(herThread.through)})`);
   const groupCard = await until(async () => {
@@ -723,7 +738,7 @@ try {
   const noteFull = await post(alice, `/api/sessions/${encodeURIComponent(alice2?.id)}/mode`, { mode: "full" });
   check(!tied?.isError && noteFull.status === 403 && /the note "NOTE-shared"/.test(noteFull.error || ""), `a thread that comments in her note can't go to Full access while carol's on it (${noteFull.status} ${noteFull.error || ""}; ${JSON.stringify(tied)?.slice(0, 160)})`);
   const task = await until(async () => (await get(carol, "/api/people/alice/things")).tasks?.find((t: Json) => t.id === tid && t.body.people?.some((p: Json) => p.you)));
-  check(task?.body?.people?.some((p: Json) => p.username === "alice"), `carol's page has the task, with who's on it, though it isn't public (${JSON.stringify(task?.body)})`);
+  check(task?.body?.people?.some((p: Json) => p.username === "alice"), `carol's page has the task, with who's on it (${JSON.stringify(task?.body)})`);
   await post(carol, `/api/people/alice/spaces/note/${nid}/propose`, { what: "comment", body: { text: "COMMENT-carol and TSV?" } });
   await post(carol, `/api/people/alice/spaces/note/${nid}/propose`, { what: "suggestion", body: { find: "reads CSV", replace: "reads CSV and TSV", why: "both come in" } });
   const note = await until(async () => {
@@ -873,12 +888,13 @@ try {
   // The saved text by itself is larger than a contacts message. Both normal delivery and pull-to-refresh
   // must keep the new version, the 60 widgets in order and a usable default connector answer.
   const report = await post(alice, "/api/procs/alice-box/dashboards", { title: "Quarterly report", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [PANELS[3], { id: "intro", type: "note", data: { text: "Highlights" } }] });
-  await post(alice, `/api/pages/${report.id}/visibility`, { visibility: "public" });
+  await post(alice, `/api/pages/${report.id}/contributors`, { user: "bob", role: "view" });
+  await letIn(bob, "page", report.id);
   const reportCopy = async (q = "") => (await get(bob, `/api/people/alice/things/${report.id}${q}`)).thing?.body;
-  check(await until(async () => (await reportCopy())?.widgets?.length === 2), "the public report reaches a contact before the large update");
+  check(await until(async () => (await reportCopy())?.widgets?.length === 2), "the report she shares reaches bob before the large update");
   const sections = Array.from({ length: 57 }, (_, i) => ({ id: `section${i}`, type: "doc", title: `Part ${i}`, data: { text: `Report ${i}: `.padEnd(3208, "x") } }));
   const expanded = await post(alice, "/api/procs/alice-box/dashboards", { dashboard: report.id, panels: [LATENCY, ...sections] });
-  check(expanded.changed && expanded.notes?.some((n: string) => /contacts/i.test(n)), "the agent hears that a public grid shares the first connector result without any named invitations");
+  check(expanded.changed && expanded.notes?.some((n: string) => /@bob on another agentbook/.test(n)), "the agent hears that the first connector result goes to bob");
   const complete = (b: Json) => b?.version === expanded.version && b?.widgets?.length === 60 && w(b, "latency")?.at && sections.every((s, i) => b.widgets[i + 3]?.data?.text === s.data.text);
   const delivered = await until(async () => {
     const b = await reportCopy();
@@ -895,7 +911,7 @@ try {
     const b = await reportCopy();
     return b?.version === savedOnly.version && !w(b, "latency")?.panel && translated.every((s) => w(b, s.id)?.data?.text === s.data.text);
   }, 15e3), "a 60-widget grid with only saved data keeps every multibyte section");
-  await post(alice, `/api/pages/${report.id}/visibility`, { visibility: "private" });
+  await post(alice, `/api/pages/${report.id}/contributors`, { user: "bob", remove: true });
 
   // Someone invited to one that has a connector already; its source failing leaves the last numbers, with their time.
   const onDash = await post(alice, "/api/procs/alice-box/dashboards", { title: "DASH-roles", vars: [{ id: "env", values: ["prod", "staging"], default: "prod" }], panels: [...PANELS, { id: "n", type: "note", title: "What", data: { text: "DASH-note" } }] });
@@ -941,12 +957,12 @@ try {
   const why = async () => JSON.stringify((await seesLines()).map((x) => [x.title, x.text, x.by, x.count]));
   const before = await seesLines();
   check(before.length > 0 && before.every((x) => x.needs === true && /^Now visible to /.test(x.text) && x.link), `all the above told her as it went: a line each, on her Needs you (${await why()})`);
-  check(!JSON.stringify(before).includes("TALK-private") && !(await get(bob, "/api/q/side")).text?.includes("Now visible"), "nothing she kept private among them");
+  check(!JSON.stringify(before).includes("TALK-alone") && !(await get(bob, "/api/q/side")).text?.includes("Now visible"), "nothing she kept to herself among them");
   for (const x of before) await dismiss(x);
   check(await until(async () => !(await seesLines()).length), `dismissed, they're gone (${await why()})`);
 
-  // Her agent private, so its threads are hers alone until something shows them.
-  await post(alice, `/api/agents/${encodeURIComponent(thread?.agent)}/visibility`, { visibility: "private" });
+  // Her agent shared with nobody, so its new threads are hers alone until something shows them.
+  await onAgent("bob", { remove: true });
   const TITLES = ["Sitemap fixes", "Pricing notes", "Launch list", "Interview notes"];
   for (const [i, title] of TITLES.entries()) turn(alice, `new-${i}`, `98010${i}`, title, "Done.");
   const made = await until(async () => {
@@ -960,11 +976,6 @@ try {
   await post(alice, `/api/groups/${beta}/threads`, { post: n1 });
   const put2 = await post(alice, `/api/groups/${beta}/threads`, { post: n2 });
   check(put2.status === 200, `two of them in a group (${put2.status} ${put2.error || ""})`);
-  // His connection takes five asks a day from one person (wire.ts, LIMITS), counted while it runs, and alice's above were
-  // that many.
-  await stopIt(bob);
-  run(bob);
-  await healthy(bob);
   const joins = async (w: Who) => {
     await post(alice, `/api/groups/${beta}/members`, { user: w.name });
     await until(async () => (await get(w, "/api/people/alice/spaces")).spaces?.some((x: Json) => x.space === `group:${beta}`), 30e3);
@@ -1075,7 +1086,7 @@ try {
 
   // Removed: bob's page drops all of hers.
   await post(alice, "/api/people/bob/contact", { act: "remove" });
-  check(await until(async () => (await ids()).size === 0, 30e3), "alice removes bob: her things go from his page");
+  check(await until(async () => (await ids()).size === 0, 30e3), `alice removes bob: her things go from his page (${[...(await ids())]})`);
   const newId = await until(() => (idAt(carol, alice) !== aliceId ? idAt(carol, alice) : undefined), 30e3);
   check(!!newId && relay.online(newId) && !relay.online(aliceId!) && idAt(bob, alice) === aliceId, "and what bob asked about her with is nobody's now: carol got the new one, which is online");
 } catch (e) {

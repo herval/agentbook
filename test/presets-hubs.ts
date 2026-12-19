@@ -75,13 +75,13 @@ const byBird = (h: Hub, bird: string) => h.list().find((p) => p.bird === bird) |
 // ---------- saved on alpha ----------
 const alpha = makeHub("alpha", ["m-beta"]);
 const beta = makeHub("beta", ["m-alpha"], { "g-crew": "g-crew-m-alph" });
-alpha.save({ bird: "jay", agent: "claude", model: "opus", effort: "xhigh", mode: "plan", ws: "w1", branch: "tree", where: "group:g-crew", vis: "private" });
+alpha.save({ bird: "jay", agent: "claude", model: "opus", effort: "xhigh", mode: "plan", ws: "w1", branch: "tree", where: "group:g-crew", ...{ vis: "private" } });
 alpha.save({ bird: "manakin", agent: "beta~claude", ws: "w2", where: "plans" });
 const took = send(alpha, beta);
 check(took?.took && took.missed === 0 && beta.list().map((p) => p.bird).join() === "jay,manakin", `presets saved on alpha are on beta, in the order they were saved (${beta.list().map((p) => p.bird)})`);
 const jay = byBird(beta, "jay");
 check(jay?.agent === "alpha~claude" && byBird(beta, "manakin")?.agent === "claude", `each with its agent as beta names it: alpha's is another machine's there, beta's its own (${beta.list().map((p) => p.agent)})`);
-check(jay?.model === "opus" && jay.effort === "xhigh" && jay.mode === "plan" && jay.branch === "tree" && jay.vis === "private" && jay.ws === "w1", "with its model, effort, mode, workspace, branch and who sees it");
+check(jay?.model === "opus" && jay.effort === "xhigh" && jay.mode === "plan" && jay.branch === "tree" && jay.ws === "w1" && !("vis" in jay), "with its model, effort, mode, workspace and branch, and not the public or private it was saved with before");
 check(jay?.where === "group:g-crew-m-alph" && byBird(beta, "manakin")?.where === "plans", `going where it goes, a group by its id on beta (${jay?.where})`);
 check(agree(alpha, beta), "both would tell a third hub the same");
 check(send(beta, alpha)?.took === false && send(alpha, beta)?.took === false, "told again, neither changes anything");

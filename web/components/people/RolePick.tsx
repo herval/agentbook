@@ -10,7 +10,7 @@ import type { Role } from "../../../plugin/shared/roles.ts";
 import { listText } from "../../lib/format.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
-import { usePickMenu, usePop } from "../Visibility.tsx";
+import { usePickMenu, usePop } from "./pick-menu.ts";
 
 export const ROLE_ICON: Record<Role, IconName> = { view: "eye", comment: "comment", edit: "pencil", own: "key" };
 
@@ -170,10 +170,7 @@ export function RoleAsk({ at, onClose, ...p }: RoleMenuProps & { at: RefObject<H
 
 const some = (names: string[]) => `${names.slice(0, 4).join(", ")}${names.length > 4 ? `, and ${names.length - 4} more` : ""}`;
 export interface Opens {
-  // What's being shared, by name, and whether everyone sees it already.
-  name: string;
-  open?: boolean;
-  // Your private threads there, and the docs inside a doc, by name; and the role that shows the threads.
+  // Your threads there, and the docs inside a doc, by name; and the role that shows the threads.
   threads?: string[];
   docs?: string[];
   shows?: Role;
@@ -181,12 +178,12 @@ export interface Opens {
   runs?: string | null;
   signed?: string | null;
 }
-export function roleOpens(call: string, role: Role, was: Role | null, { name, open = false, threads = [], docs = [], shows = "view", runs = null, signed = null }: Opens): string {
+export function roleOpens(call: string, role: Role, was: Role | null, { threads = [], docs = [], shows = "view", runs = null, signed = null }: Opens): string {
   const gets = (need: Role) => atLeast(role, need) && !(was && atLeast(was, need));
   const can = [
-    ...(gets("own") ? ["add people", ...(open ? [] : [`make ${name} public`])] : []),
+    ...(gets("own") ? ["add people"] : []),
     ...(runs && !signed && gets("edit") ? [`run ${runs}`] : []),
-    ...(threads.length && gets(shows) ? [`see ${threads.length === 1 ? "your private thread" : `${threads.length} private threads`}: ${some(threads)}`] : []),
+    ...(threads.length && gets(shows) ? [`see ${threads.length === 1 ? "your thread" : `${threads.length} of your threads`}: ${some(threads)}`] : []),
     ...(docs.length && gets("view") ? [`read ${docs.length === 1 ? "the doc inside" : `${docs.length} docs inside`}: ${some(docs)}`] : []),
   ];
   return [can.length ? `${call} can ${listText(can)}.` : "", signed && gets("edit") ? `${signed} takes messages only with your passkey, so ${call}'s wait for you.` : ""].filter(Boolean).join(" ");

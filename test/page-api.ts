@@ -278,14 +278,14 @@ try {
   check((await alice.post("/api/live/watch", { live: page.id, drop: "open" })).status === 404, "nor can someone else drop what a page of yours watches");
 
   // ---------- someone else ----------
-  check((await alice.get(`/api/q/thread/sess-a?live=${hers.id}`)).status === 404, "someone else asking for a private thread gets a 404");
-  // Public is for its owner's contacts.
+  check((await alice.get(`/api/q/thread/sess-a?live=${hers.id}`)).status === 404, "someone else asking for a thread they aren't on gets a 404");
+  // Only a contact goes on a thread.
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
-  await owner.post("/api/agents/claude/visibility", { visibility: "public" });
+  await owner.post("/api/threads/sess-a/people", { user: "alice" });
   const hq = await alice.get(`/api/q/thread/sess-a?live=${hers.id}`);
   // Whoever sees a thread sees its work: what it's doing too.
-  check(hq.status === 200 && hq.watching && hq.records["thread:sess-a"].mine === false, "once it's public they see it");
+  check(hq.status === 200 && hq.watching && hq.records["thread:sess-a"].mine === false, "once it's shared with them they see it");
   check(hq.records["thread:sess-a"].pinned === false, "nor that its owner pinned it: pins are each person's own");
   const hseen = hers.events.length;
   fs.appendFileSync(transcript, line("t3", "npm run build"));
@@ -294,9 +294,9 @@ try {
   await settled();
   const hnow = hers.events.slice(hseen);
   check(hnow.some((e) => e.event === "messages" && e.data.put.some((m) => m.text === "PUBLIC-five")), "their page gets its messages");
-  await owner.post("/api/agents/claude/visibility", { visibility: "private" });
+  await owner.post("/api/threads/sess-a/people", { user: "alice", remove: true });
   await settled();
-  check(hers.events.slice(hseen).some((e) => e.event === "del" && e.data.keys.includes("thread:sess-a")), "and when it goes private again, it's gone from their page");
+  check(hers.events.slice(hseen).some((e) => e.event === "del" && e.data.keys.includes("thread:sess-a")), "and once they're off it, it's gone from their page");
 
   for (const s of [back, stranger, hers]) s.close();
 } finally {

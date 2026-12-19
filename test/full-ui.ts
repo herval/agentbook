@@ -154,6 +154,8 @@ try {
   check(s && !s.chrome && s.wide <= 0, "a doc too", JSON.stringify(s));
   await p.shot("phone-doc");
   check(!t.errors.length, "no error on the page", t.errors.join(" | "));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

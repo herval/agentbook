@@ -15,7 +15,6 @@ import { PageAvatars } from "../pages/head.tsx";
 import { byName, pageLive, pageLiveText, pageWaits, routineFailing, when } from "../pages/pages.ts";
 import type { PageRec } from "../pages/pages.ts";
 import { PageThumb } from "../visual/PageThumb.tsx";
-import { NoteCorner, PageCorner } from "../Visibility.tsx";
 
 function PageNow({ p }: { p: PageRec }) {
   useApp((s) => s.rows);
@@ -85,7 +84,6 @@ export function PageTile({ p, type }: { p: PageRec; type: ArtRow["type"] }) {
   return (
     <a className={`pg-tile${p.archived ? " is-off" : ""}`} href={pageHref(p)} style={pageStyle(p)} title={tip}>
       {p.kind === "artifact" ? <ArtifactThumb p={p} /> : <PageThumb p={p} changed={changed} />}
-      <PageCorner page={p} cls=" vis-corner--float" />
       <span className="pg-tile-b">
         <span className="ls-t">
           <ThingFace kind="page" of={p} className="pg-ico" />
@@ -130,7 +128,6 @@ export function DocTile({ n }: { n: NoteRow }) {
           <span>{n.start || "Empty"}</span>
         </span>
       </span>
-      <NoteCorner n={n} cls=" vis-corner--float" />
       <span className="pg-tile-b">
         <span className="ls-t">
           <ThingFace kind="note" of={n} className="pg-ico" />

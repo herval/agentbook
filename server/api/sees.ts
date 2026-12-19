@@ -21,17 +21,16 @@ import { plural } from "../../plugin/shared/text.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
 import { pageRole } from "../../plugin/shared/pages.ts";
+import { threadRoleOf } from "../../plugin/shared/roles.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
-import { levelOf } from "../../plugin/shared/visibility.ts";
 import { accounts, log, state, store } from "../core/state.ts";
 import { bellSources, type BellExtra } from "../core/bell.ts";
 import { phonePush, pushLive } from "../core/services.ts";
 import { fail, ok, route } from "../core/http.ts";
-import { contactOf, contactsOf, sharesOf, threadRole, threadsElsewhere } from "../core/follows.ts";
+import { contactsOf, sharesOf, threadRole, threadsElsewhere } from "../core/follows.ts";
 import { noteChain, noteRole, taskRole } from "../core/may.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
 import { agentOfPost, postRef, threadNameOf } from "../core/refs.ts";
-import { agentPublic, postPublic } from "../policy.ts";
 import { recordsFor, type Rec } from "../publish.ts";
 import type { ContactSeesRow } from "../storage/people.ts";
 import { titleOf } from "./cli.ts";
@@ -50,10 +49,9 @@ const unsaid = new Set<string>();
 // `work`: how many changed files of each thread they read too, which reads its diffs. `recs`: what they get, when it's
 // been worked out already.
 export function seesOf(viewer: User, me: User, { work = true, recs = recordsFor(viewer, me, connection.status().handle || me.username, named, { work }) }: { work?: boolean; recs?: Rec[] } = {}): Sees {
-  const contact = contactOf(viewer.id, me.id);
   const on = new Map<string, On>();
   const threads: SeenThread[] = [];
-  const shown: Sees["public"] = [];
+  const agents: Sees["agents"] = [];
 
   // What they're on, with threads in it or not. An archived one shows nothing of itself, but the threads in it still do.
   const add = (kind: On["kind"], id: string, theirs?: Share): On => {
@@ -89,20 +87,18 @@ export function seesOf(viewer: User, me: User, { work = true, recs = recordsFor(
     if (r.type === "thread") {
       const p = isTalkId(r.id) ? null : postRef(r.id);
       const t: SeenThread = { id: r.id, title: text(r.body.title) || "", agent: agentOfPost(p)?.id || null, label: p ? threadNameOf(p) : null, updated: text(r.body.updated), files: files.get(r.id)?.size || 0 };
-      const open = contact && (p ? postPublic(p.s, p.agent) : levelOf(talkOf(r.id)?.visibility) === "public");
       const ways = sharesOf(viewer.id, r.id);
       for (const w of ways) w.kind === "thread" ? threads.push({ ...t, role: threadRole(viewer.id, r.id) }) : add(w.kind, w.id).threads.push(t);
-      if (open) shown.push({ kind: "thread", id: r.id, title: t.title, updated: t.updated, talk: !p, as: agentPublic(p?.agent) ? "public" : "private" });
       // Sent, and nothing above says why: the rules have a way this doesn't know. It's listed all the same.
-      if (!open && !ways.length) {
+      if (!ways.length) {
         if (!unsaid.has(`${viewer.id} ${r.id}`)) log(`sees: nothing says why @${viewer.username} gets thread ${r.id}`);
         unsaid.add(`${viewer.id} ${r.id}`);
         threads.push(t);
       }
-    } else if (r.type === "agent") shown.push({ kind: "agent", id: r.id, title: text(r.body.name) || "", updated: null });
-    else if (r.type === "page" && levelOf(state.pages[r.id]?.visibility) === "public") shown.push({ kind: "page", id: r.id, title: text(r.body.title) || "", emoji: text(r.body.emoji), page_kind: state.pages[r.id]?.kind || null, updated: text(r.body.updated) });
-    else if (r.type === "group" && levelOf(state.groups[r.id]?.visibility) === "public") shown.push({ kind: "group", id: r.id, title: text(r.body.name) || "", emoji: text(r.body.emoji), updated: text(r.body.updated) });
-    else if (r.type === "task" && levelOf(state.tasks[r.id]?.visibility) === "public") shown.push({ kind: "task", id: r.id, title: text(r.body.title) || "", updated: text(r.body.updated) });
+    } else if (r.type === "agent") {
+      const on = (state.agent_people?.[r.id]?.people || []).find((p) => p.user === viewer.id);
+      agents.push({ id: r.id, name: text(r.body.name) || "", role: on ? threadRoleOf(on) : null });
+    }
   }
 
   // Threads of yours in a group or a task of someone else's, on another agentbook: theirs to see there, its conversation
@@ -119,10 +115,10 @@ export function seesOf(viewer: User, me: User, { work = true, recs = recordsFor(
   const newest = (a: { updated?: string | null }, b: { updated?: string | null }) => String(b.updated || "").localeCompare(String(a.updated || ""));
   for (const x of on.values()) x.threads.sort(newest);
   const list = [...on.values()].sort((a, b) => b.threads.length - a.threads.length || a.name.localeCompare(b.name));
-  const distinct = (kind: string) => new Set([...list.filter((x) => x.kind === kind && !x.archived && !x.whose).map((x) => x.id), ...shown.filter((x) => x.kind === kind).map((x) => x.id)]).size;
+  const distinct = (kind: string) => list.filter((x) => x.kind === kind && !x.archived && !x.whose).length;
   const docs = list.reduce((n, x) => n + (x.docs?.length || 0), 0);
-  const all: SeesCounts = { threads: new Set([...recs.filter((r) => r.type === "thread" && !r.space).map((r) => r.id), ...away]).size, artifacts: distinct("page") + distinct("note") + docs, groups: distinct("group"), tasks: distinct("task"), agents: distinct("agent") };
-  return { counts: Object.fromEntries(Object.entries(all).filter(([, n]) => n)), on: list, threads: threads.sort(newest), public: shown.sort(newest) };
+  const all: SeesCounts = { threads: new Set([...recs.filter((r) => r.type === "thread" && !r.space).map((r) => r.id), ...away]).size, artifacts: distinct("page") + distinct("note") + docs, groups: distinct("group"), tasks: distinct("task"), agents: agents.length };
+  return { counts: Object.fromEntries(Object.entries(all).filter(([, n]) => n)), on: list, threads: threads.sort(newest), agents: agents.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
 // One of the things they're on, as it stands.
@@ -145,9 +141,9 @@ function describe(kind: Exclude<Share["kind"], "thread">, id: string, me: User, 
 }
 
 // ---------- what's new to them ----------
-// What shows something to someone: what they're on (`whose`: someone else's, on another agentbook), the thread itself,
-// the public agent whose thread it is, or its being public.
-type Way = Omit<Share, "kind"> & { kind: Share["kind"] | "agent" | "public" };
+// What shows something to someone: what they're on (`whose`: someone else's, on another agentbook), the thread itself, or
+// the agent whose thread it is.
+type Way = Omit<Share, "kind"> & { kind: Share["kind"] | "agent" };
 type Seen = { kind: string; id: string; ways: Way[] };
 const wayKey = (w: Pick<Way, "kind" | "id" | "whose">) => `${w.whose || ""}/${w.kind}:${w.id}`;
 
@@ -166,11 +162,12 @@ function thingsOf(s: Sees): Map<string, Seen> {
     for (const d of x.docs || []) add("note", d.id, way);
     for (const t of x.threads) add("thread", t.id, way);
   }
-  for (const t of s.threads) add("thread", t.id, { kind: "thread", id: t.id, name: t.title });
-  for (const x of s.public) {
-    const p = x.kind === "thread" && !x.talk ? postRef(x.id) : null;
-    const a = p && agentPublic(p.agent) ? agentOfPost(p) : null;
-    add(x.kind, x.id, x.kind === "agent" ? { kind: "agent", id: x.id, name: x.title } : a ? { kind: "agent", id: a.id, name: a.a?.name || "An agent" } : { kind: "public", id: `${x.kind}:${x.id}`, name: x.title });
+  const agents = new Map(s.agents.map((a) => [a.id, a]));
+  for (const a of s.agents) add("agent", a.id, { kind: "agent", id: a.id, name: a.name });
+  // One that started with its agent's people on it is there through its agent.
+  for (const t of s.threads) {
+    const a = t.agent && state.thread_people?.[t.id]?.started ? agents.get(t.agent) : null;
+    add("thread", t.id, a ? { kind: "agent", id: a.id, name: a.name } : { kind: "thread", id: t.id, name: t.title });
   }
   return out;
 }
@@ -239,8 +236,7 @@ const enc = encodeURIComponent;
 const PLACE: Record<string, (id: string) => string> = { group: (id) => `#/groups/${enc(id)}/members`, page: (id) => `#/pages/${enc(id)}/contributors`, task: (id) => `#/tasks/${enc(id)}`, note: (id) => `#/notes/${enc(id)}`, agent: (id) => `#/agents/${enc(id)}`, thread: (id) => `#/threads/${enc(id)}` };
 function placeOf(w: Way): string {
   if (w.whose) return `#/people/${enc(w.whose)}/things/${enc(w.id)}`;
-  const [kind, id] = w.kind === "public" ? [w.id.slice(0, w.id.indexOf(":")), w.id.slice(w.id.indexOf(":") + 1)] : [w.kind, w.id];
-  return PLACE[kind]?.(id) || "#/people";
+  return PLACE[w.kind]?.(w.id) || "#/people";
 }
 const listed = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 function whoWords(who: User[], contacts: number): string {
@@ -278,7 +274,7 @@ function linesOf(me: User): (BellExtra & { rows: ContactSeesRow[] })[] {
   return [...lines].map(([id, xs]) => {
     xs.sort((a, b) => b.at.localeCompare(a.at));
     const { way, who } = xs[0];
-    const self = xs.find((x) => wayKey({ kind: x.kind as Way["kind"], id: x.id }) === wayKey(way) || way.kind === "public");
+    const self = xs.find((x) => wayKey({ kind: x.kind as Way["kind"], id: x.id }) === wayKey(way));
     const rest = xs.filter((x) => x !== self);
     const n = (kind: string) => rest.filter((x) => x.kind === kind).length;
     const some = [n("thread") ? plural(n("thread"), "thread") : "", n("note") ? plural(n("note"), "doc") : ""].filter(Boolean);
@@ -324,7 +320,7 @@ function markNew(viewer: User, s: Sees): Sees {
     mark(() => "note", x.docs || []);
   }
   mark(() => "thread", s.threads);
-  mark((x) => x.kind, s.public);
+  mark(() => "agent", s.agents);
   return s;
 }
 

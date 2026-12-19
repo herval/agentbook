@@ -20,8 +20,8 @@ import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../l
 import { Avatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
-import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, launchVis, onItsMachine, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, useComposeUi, visToSend, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
-import type { LaunchItem, Project } from "./bar/compose-state.ts";
+import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, startWithOf, useComposeUi, useStartWith, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
+import type { LaunchItem, Project, StartWith } from "./bar/compose-state.ts";
 import { setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
 import { groupById, groupMine, groupThreads } from "./groups/groups.ts";
@@ -41,7 +41,7 @@ import { oneOf, taskById, taskPrompt, useSendTask } from "./tasks/tasks.ts";
 import { talkRows } from "./thread/guest-rows.ts";
 import { toHintText } from "./thread/Guests.tsx";
 import { putBackStaged, saidWith, stage, StagedChips, takeStaged, useStaged } from "./thread/staged.tsx";
-import { VisCorner } from "./Visibility.tsx";
+import { ComposeShare } from "./bar/ComposeShare.tsx";
 import { openAddWs } from "./workspaces/addws.ts";
 import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch, wipWs } from "./worktrees/wips.ts";
 import type { Wip } from "./worktrees/wips.ts";
@@ -412,7 +412,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
   const asSheet = sheet && phone;
   const stagedFiles = useStaged("launch");
   const hasDraft = !!text.trim() || stagedFiles.length > 0;
-  const visPick = useCompose((s) => s.visPick);
+  const sharePicked = useStartWith((s) => s[pick]);
   const presets = usePresets();
   const boxRef = useRef<HTMLElement>(null);
   const fabRef = useRef<HTMLButtonElement>(null);
@@ -500,9 +500,11 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     if (want) wantBranches(want);
   }, [want?.machine, want?.root]);
 
-  const vis = launchVis(pick, visPick);
+  // Who it starts shared with; `people` goes with it only when you've changed that here.
+  const startWith = startWithOf(pick, sharePicked, { full: !you && !!mode?.full });
+  const people = sharePicked ? startWith : undefined;
   const groupPicked = group?.id || pickedGroup(pageValue)?.id || null;
-  const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick, visibility: visToSend(pick, vis) };
+  const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick };
 
   // Offer exactly the agents in this box's Agent menu. Two presets can differ only in where they start. Keep the
   // one picked here while its settings match, otherwise only light up a preset saved for this destination.
@@ -510,7 +512,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
   const choices = available.map((p) => presetHere(p, m.place));
   const current: PresetPicks = {
     agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "",
-    ws: m.wsValue || "", branch: m.branchValue, where: pageValue, vis: visToSend(pick, vis) || "", ...m.place,
+    ws: m.wsValue || "", branch: m.branchValue, where: pageValue, ...m.place,
   };
   const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
   const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
@@ -571,8 +573,9 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     sheetSent();
     let ok = false;
     try {
-      ok = await startTalk(typed, staged, { workspace, visibility: vis });
+      ok = await startTalk(typed, staged, { workspace, people });
       if (ok) {
+        useStartWith.setState({ [pick]: undefined });
         blurIfEmpty();
         setCompose(workspace != null ? { wsPick: workspace } : {});
       }
@@ -596,7 +599,6 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     const prompt = typed || (onTask ? taskPrompt(onTask) : "");
     if (!prompt) return refocus();
     const agentIdNow = pick;
-    const visibility = visToSend(agentIdNow, vis);
     const modelV = model ? model.pick || undefined : undefined;
     const effortV = effort ? effort.pick || undefined : undefined;
     const modeV = mode?.pick;
@@ -606,7 +608,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     if (wip) {
       const w = wipById(wip.id);
       if (!w) return;
-      const extra: { agent: string; model?: string; effort?: string; mode?: string; visibility?: string; bird?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, visibility, bird };
+      const extra: { agent: string; model?: string; effort?: string; mode?: string; people?: StartWith; bird?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, people, bird };
       const staged = takeStaged("launch");
       sending(draft, true);
       setDraft(draft, "");
@@ -616,6 +618,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
         const r = await (w.kind === "pr" ? prLaunch : wipLaunch)(w, saidWith(prompt, staged), extra);
         ok = r.ok;
         if (r.ok) {
+          useStartWith.setState({ [pick]: undefined });
           if (bird) void presetUsed(bird);
           setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`wip:${w.id}`]: { agent: agentIdNow } } }));
           blurIfEmpty();
@@ -682,9 +685,10 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
             : taking
               ? `Import this claude.ai artifact into agentbook with ab_artifact (its description says which files to read first), with keep: true, so it's mine here. If it's of a kind ab_artifact can't bring in, say which it is and stop. ${prompt}`
               : prompt;
-      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, visibility, task: taskText, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir ? {} : branchRequest(pickedBranch)) });
+      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, people, task: taskText, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir ? {} : branchRequest(pickedBranch)) });
       ok = r.ok;
       if (r.ok) {
+        useStartWith.setState({ [pick]: undefined });
         if (r.data.queued) toast(waits(r.data, "it starts"));
         if (bird) void presetUsed(bird);
         // A post for a task: the task follows the session it starts.
@@ -954,14 +958,6 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     </div>
   ) : null;
 
-  // Who can see the new post, as the corner of its box (visButton): kept per agent like its other picks. A thread of
-  // yours is no agent's: there's no private agent to keep out of it.
-  const a = agentOf(pick);
-  const hides = !you && a.visibility !== "public";
-  const words = {
-    private: "only you will see it",
-    public: `your contacts will see it${hides ? `, though not that ${a.name} wrote it, since ${a.name} is private` : ""}`,
-  };
   const placeholder =
     box ||
     (task
@@ -1113,7 +1109,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
             <div className="compose-sheet-foot">
               {cloudBtn}
               {attachBtn}
-              <VisCorner kind="launch" id={pick} level={vis} words={words} label keepFocus cls=" vis-corner--sheet" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
+              <ComposeShare at={pick} people={startWith} full={!!mode?.full && !you} cls="share-btn--sheet" />
               <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
                 <span>{on ? "Starting…" : "Start"}</span>
                 <Icon name="arrowUp" />
@@ -1167,7 +1163,7 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
             {cloudBtn}
             {onPoll ? <PollButton onClick={onPoll} /> : null}
             {attachBtn}
-            <VisCorner kind="launch" id={pick} level={vis} words={words} cls=" vis-corner--box" onPick={(lv) => setCompose((s) => ({ visPick: { ...s.visPick, [pick]: lv } }))} />
+            <ComposeShare at={pick} people={startWith} full={!!mode?.full && !you} cls="share-btn--box" />
             <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
               <Icon name="arrowUp" />
               <span className="q-lbl">{on ? "Starting…" : "Start"}</span>

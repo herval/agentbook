@@ -7,7 +7,7 @@
 //     strips nested Named: blocks; works for running, archived, and talk threads; allows ab_thread_read on an
 //     explicitly owner-mentioned thread even in a search_off workspace while keeping unmentioned threads blocked.
 //   - @agent:<id> injects agent metadata + active threads (excluding search_off threads) without launching the agent.
-//   - Visibility isolation: private threads and private agents of another user leak nothing; public ones of a contact
+//   - Isolation: threads and agents of another user leak nothing; ones a contact shares
 //     resolve without leaking local machine paths.
 //   - Titles expand @thread:<id> and @agent:<id> for viewers who may see them, else "a thread" / "an agent".
 //   - /api/q/thread, /api/q/feed, /api/q/side return referenced archived thread rows, and /api/q/search returns label.
@@ -258,7 +258,7 @@ await (async () => {
     );
     check(starts().filter((s) => s.includes("Follow up on @thread:sess-ctx")).length === 1, "@agent:<id> in post box goes in as context only and does not spawn Codex");
 
-    // Title expansion on the launched thread: owner sees names; non-owner (if public) sees fallback when private.
+    // Title expansion on the launched thread: owner sees names; someone it's shared with sees a fallback for what isn't.
     await req("POST", "/api/hello", { body: { proc: "box-new", label: "lark", agent: "Claude", session_id: "sess-launched", cwd: project, launch: launched.lid } });
     await owner.post("/api/sessions/sess-launched/messages", { text: `Follow up on @thread:sess-ctx and ping @agent:codex when done` });
     const ownerTitle = (await stateOf(owner.get)).sessions.find((s) => s.id === "sess-launched")?.title || "";
@@ -266,14 +266,14 @@ await (async () => {
       ownerTitle.includes("Follow up on kite and ping Codex") && !/@thread:|@agent:/.test(ownerTitle),
       `owner sees expanded thread title ("${ownerTitle}")`,
     );
-    // Make sess-launched public to contact Alice while sess-ctx and codex remain private.
+    // sess-launched shared with Alice, sess-ctx and codex not.
     await alice.post("/api/people/oscar/contact", { act: "ask" });
     await owner.post("/api/people/alice/contact", { act: "yes" });
-    await owner.post("/api/sessions/sess-launched/visibility", { visibility: "public" });
+    await owner.post("/api/threads/sess-launched/people", { user: "alice" });
     const aliceDetail = await alice.get("/api/sessions/sess-launched");
     check(
       aliceDetail.status === 200 && /Follow up on a thread and ping an agent/.test(aliceDetail.title || "") && !/kite|Codex|Envelope/.test(aliceDetail.title || ""),
-      `contact sees "a thread" / "an agent" for private refs in title ("${aliceDetail.title}")`,
+      `contact sees "a thread" / "an agent" for what isn't shared with them in title ("${aliceDetail.title}")`,
     );
 
     // ---------- Reply box (/api/sessions/:id/messages) with @thread (archived, talk, search_off) and @agent ----------

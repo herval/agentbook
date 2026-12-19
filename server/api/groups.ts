@@ -1,6 +1,5 @@
 import path from "node:path";
-import { agentPublic, groupFileFor, groupFor, knownBy } from "../policy.ts";
-import { isLevel, levelOf } from "../../plugin/shared/visibility.ts";
+import { groupFileFor, groupFor, knownBy } from "../policy.ts";
 import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupRole, groupSummary, STEERS, newsFor, notesOf, postForGroup, postNews, postsIn, tasksOf } from "../../plugin/shared/groups.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
@@ -18,7 +17,7 @@ import { linkTo } from "../core/links.ts";
 import type { Asker, PostRef, ReadAnswer, StepsAnswer, WipBody } from "../core/types.ts";
 import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { agentHere, machineOfDevice, tellsHere } from "../core/machines.ts";
-import { isContact, notContact, seesPost } from "../core/follows.ts";
+import { notContact, seesPost, seesAgent } from "../core/follows.ts";
 import { rowsFor } from "./views.ts";
 import { titleOf } from "./cli.ts";
 import { fileHeaders } from "./files.ts";
@@ -38,10 +37,9 @@ import { agentsByMachine, agentsNamed } from "./mentions.ts";
 import { agentsIn } from "../../plugin/shared/mentions.ts";
 
 
-// A group is its owner's, like a page: private (they and the people in it see it) or public (their contacts see what
-// policy.ts says of it). The people put in it by @username (`members` with a `user`) see all of it and every thread in
+// A group is its owner's, like a page: they and the people in it see it. The people put in it by @username (`members` with a `user`) see all of it and every thread in
 // it; an Editor edits its brief, leaves notes, changes its files and adds their own threads; an Owner also says who's in
-// it and who sees it, renames it and archives it (core/may.ts's groupMay). Its threads are on their machines, and each of them keeps its folder
+// it, renames it and archives it (core/may.ts's groupMay). Its threads are on their machines, and each of them keeps its folder
 // (plugin/cli/group-files.ts); every version of each file is kept here, by its sha256 (blobs.ts).
 export const groupOwner = (g: Group) => g?.owner || firstAdmin()?.id || null;
 export const myGroup = (req: Viewer, g: Group) => !!req.user && !!g && groupOwner(g) === req.user.id && agentMayIn(req.user, g);
@@ -59,15 +57,11 @@ export const inGroup = (req: Viewer, g: Group) => seesGroup(req.user, g);
 export const seesGroup = (u: User | null | undefined, g: Group | null | undefined) => !!u && !!g && uidInGroup(g, u.id) && agentMayIn(u, g);
 // Whether an agent of a machine is in it: then that machine keeps its folder.
 const machineIn = (D: Device, g: Group) => !agentsHeld() || agentsOn(g).some((a) => agentRef(agentHere(a.agent))?.D === D);
-// What a viewer may know of who did something in a group: an agent of theirs, or a public one of a contact's; a thread
+// What a viewer may know of who did something in a group: an agent of theirs, or one shared with them; a thread
 // they see.
-const agentKnown = (req: Viewer, id: string) => {
-  const r = agentRef(id);
-  return !!r && (isOwner(req, r.D) || (agentPublic(r.a) && isContact(req, ownerOf(r.D)?.id)));
-};
-const groupShownFor = (req: Viewer) => ({ agentShown: (id) => agentKnown(req, id), postShown: (id) => seesPost(req, postRef(id)) });
+const groupShownFor = (req: Viewer) => ({ agentShown: (id) => seesAgent(req, agentRef(id)), postShown: (id) => seesPost(req, postRef(id)) });
 // A group (`full`: it in brief, or more) as a request's person sees it, or null.
-export const groupSeen = (req: Viewer, g: Group, full = g) => (req.user ? groupFor({ ...full, agents: undefined }, { owner: myGroup(req, g), person: inGroup(req, g), role: groupRole(g, viewerName(req)), contact: isContact(req, groupOwner(g)) || (!!req.user?.as && groupOwner(g) === req.user.id), ownerName: accounts.byId(groupOwner(g))?.username || null, ...groupShownFor(req) }) : null);
+export const groupSeen = (req: Viewer, g: Group, full = g) => (req.user ? groupFor({ ...full, agents: undefined }, { owner: myGroup(req, g), person: inGroup(req, g), role: groupRole(g, viewerName(req)), ownerName: accounts.byId(groupOwner(g))?.username || null, ...groupShownFor(req) }) : null);
 const groupFileSeen = (req: Viewer, g: Group, v) => (myGroup(req, g) ? v : groupFileFor(v, groupShownFor(req).agentShown, groupShownFor(req).postShown));
 const groupLink = (id: string) => linkTo("group", id);
 const GROUP_DIR = (dir, gid: string) => `${dir || "~/.agentbook/groups"}/${gid}`;
@@ -244,13 +238,12 @@ export function groupsHear(D: Device, op) {
   if (n) setImmediate(() => commit({ t: "group.news", gid: m.group, post, kind: n.kind, text: n.text }));
 }
 
-// A group as a request may reach it: "see" (a public one too), or what a role lets them (core/may.ts's groupMay): "view"
-// (in it), "edit" (its brief, notes, files, their own threads and agents), "own" (who's in it, who sees it, its name, WIP,
-// Archive) or "manage" (its creator alone). A 404 for one they aren't in and may not see, as for one that doesn't exist
-// (someone who only sees a public one too, for anything but looking); a 403 for a person in it whose role is less.
+// A group as a request may reach it: "see", or what a role lets them (core/may.ts's groupMay): "view"
+// (in it), "edit" (its brief, notes, files, their own threads and agents), "own" (who's in it, its name, WIP,
+// Archive) or "manage" (its creator alone). A 404 for one they aren't in, as for one that doesn't exist; a 403 for a person in it whose role is less.
 export function groupOr404(req: Viewer, res: Res, id: string, need: "see" | May) {
   const g = state.groups[id];
-  if (!(inGroup(req, g) || (need === "see" && g && groupSeen(req, g)))) return void fail(res, 404, "No such group");
+  if (!inGroup(req, g)) return void fail(res, 404, "No such group");
   if (need !== "see" && !atLeast(groupMay(req.user, g), need)) return void fail(res, 403, mayNot(groupRole(g, viewerName(req)), need));
   return g;
 }
@@ -272,26 +265,20 @@ function groupDetail(g: Group) {
   };
 }
 // A group in full as this request sees it: all of it for its owner; for a person in it, all of it but what its
-// threads are told (its owner's Brief tab), and who did what as they may know it; for anyone else, what it is, its
-// files, and the threads in it they may see; no notes, what happened in it, or what its threads are told.
+// threads are told (its owner's Brief tab), and who did what as they may know it. Nobody else has a page of it (groupOr404).
 function groupDetailFor(req: Viewer, g: Group) {
   const agents = agentRows(req, "group", g);
   const role = groupRole(g, viewerName(req));
   const yours = { agents, agents_most: mostFor(req.user, "group", g), ...(role ? { role } : {}) };
   if (myGroup(req, g)) return { ...groupSeen(req, g, groupDetail(g)), ...yours };
-  if (inGroup(req, g)) {
-    const d = groupDetail(g);
-    const { agentShown, postShown: shown } = groupShownFor(req);
-    const ids = d.thread_ids.filter((id) => shown(id));
-    // Its owner's tasks in it, in brief: they're on the owner's own list.
-    const task_list = tasksOf(state, g.id).map((t) => ({ id: t.id, text: t.text }));
-    return { ...groupSeen(req, g, d), ...yours, task_list, posts: ids.length, thread_ids: ids, notes: d.notes.map((n) => ({ ...n, by: knownBy(n.by, agentShown, shown), for: n.for && shown(n.for) ? n.for : null })), file_list: d.file_list.map((v) => groupFileSeen(req, g, v)), events: d.events.map(({ post, ...e }) => (post && shown(post) ? { ...e, post } : e)), told: null };
-  }
-  const gs = groupState();
-  const shown = postsIn(gs, g.id).filter((s) => seesPost(req, postRef(s.id)));
-  return { ...groupSeen(req, g, groupSummary(gs, g)), posts: shown.length, link: groupLink(g.id), dir: null, thread_ids: shown.map((s) => s.id), notes: [], file_list: groupFilesOf(gs, g.id).map((v) => groupFileSeen(req, g, v)), events: [], told: null };
+  const d = groupDetail(g);
+  const { agentShown, postShown: shown } = groupShownFor(req);
+  const ids = d.thread_ids.filter((id) => shown(id));
+  // Its owner's tasks in it, in brief: they're on the owner's own list.
+  const task_list = tasksOf(state, g.id).map((t) => ({ id: t.id, text: t.text }));
+  return { ...groupSeen(req, g, d), ...yours, task_list, posts: ids.length, thread_ids: ids, notes: d.notes.map((n) => ({ ...n, by: knownBy(n.by, agentShown, shown), for: n.for && shown(n.for) ? n.for : null })), file_list: d.file_list.map((v) => groupFileSeen(req, g, v)), events: d.events.map(({ post, ...e }) => (post && shown(post) ? { ...e, post } : e)), told: null };
 }
-// The groups a person sees on their page, in brief: theirs, and others' public ones.
+// The groups a person sees on their page, in brief: theirs, and the ones they're in.
 export const groupsOf = (req: Viewer) => {
   if (!req.user) return [];
   const gs = groupState();
@@ -311,13 +298,13 @@ route("POST", "/api/groups", async (req, res) => {
   if (!req.user) return fail(res, 401, "Sign in first.");
   // Its folder is on its owner's machines, so there's one to keep it.
   if (![...relay.devices.values()].some((D) => isOwner(req, D))) return fail(res, 403, "A group's files are a folder on your machines: log one in to this agentbook first (agentbook-cli login).");
-  const b = await readBody<{ name?: string; post?: string; emoji?: string; brief?: string; visibility?: string }>(req);
+  const b = await readBody<{ name?: string; post?: string; emoji?: string; brief?: string }>(req);
   const name = str(b.name, 80).trim();
   if (!name) return fail(res, 400, "A group needs a name.");
   const gid = groupId(name, (id) => !!state.groups[id]);
   const p = b.post ? postRef(str(b.post, 300)) : null;
   const post = p && isOwner(req, p.D) ? p : null;
-  commit({ t: "group.create", gid, owner: req.user.id, name, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: str(b.brief, 8000), visibility: levelOf(b.visibility), by: byYou(req) });
+  commit({ t: "group.create", gid, owner: req.user.id, name, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: str(b.brief, 8000), by: byYou(req) });
   if (post) await groupPost(gid, post, byYou(req));
   await syncGroup(gid, { wait: 15e3 });
   // With the group as the page's chrome lists it: its page opens on it before the stream tells of it.
@@ -330,16 +317,6 @@ route("POST", "/api/groups/:id", async (req, res, { params }) => {
   // Its Editors change its brief; its name and emoji are its Owners'.
   if ((b.name || b.emoji) && !groupOr404(req, res, g.id, "own")) return;
   commit({ t: "group.edit", gid: g.id, name: b.name ? str(b.name, 80).trim() : undefined, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: b.brief != null ? str(b.brief, 8000) : undefined, by: byYou(req) });
-  ok(res);
-});
-// Who sees it besides the people in it (`visibility`: private or public). Its Owners'. The people in it
-// always see its threads' work.
-route("POST", "/api/groups/:id/visibility", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "own");
-  if (!g) return;
-  const { visibility } = await readBody<{ visibility?: string }>(req);
-  if (!isLevel(visibility)) return fail(res, 400, "Private or public?");
-  commit({ t: "group.visibility", gid: g.id, visibility });
   ok(res);
 });
 // Who's in it: people (`user`, by username), each with every agent of theirs and a role. An Owner puts them in, says what

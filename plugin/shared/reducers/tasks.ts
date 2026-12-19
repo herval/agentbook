@@ -35,8 +35,8 @@ export function applyWorkspace(state: State, op: WorkspaceOp, now: Iso): void {
       break;
     }
     case "workspace.visibility": {
-      // Who sees a workspace besides its owner (visibility.ts; private, the default, isn't kept), or with `branch`,
-      // one of its worktrees (a branch, with its pull request): its own level, or null to go back to the workspace's.
+      // Who saw a workspace, or with `branch`, one of its worktrees, from when things were public or private: kept as it
+      // was said, and read by nothing.
       const w = state.workspaces[op.wid];
       if (!w) break;
       const level = storedLevel(op.visibility);
@@ -185,8 +185,7 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       for (const s of op.set || []) setAgentOn(t, s, now);
       break;
     }
-    // Who sees a task besides its people: nobody (private, the default) or its owner's contacts (public); and whether
-    // its people see its threads' steps and changes (`show_work`, on unless turned off).
+    // From when a task was public or private, and whether its people saw its threads' steps and changes: read by nothing.
     case "task.visibility": {
       const t = state.tasks[op.tid];
       if (!t) break;

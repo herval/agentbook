@@ -15,7 +15,6 @@
 import { agentPresetKey, mergePresets, presetId, presetNameFrom, YOU_PRESET } from "../plugin/shared/presets.ts";
 import type { PresetBook } from "../plugin/shared/presets.ts";
 import { canonical } from "../plugin/shared/signed.ts";
-import { isLevel } from "../plugin/shared/visibility.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
 import type { Iso, Preset } from "../plugin/shared/types.ts";
 import type { RecordRef, Ref } from "./core/machines.ts";
@@ -70,7 +69,8 @@ export function createHubPresets(d: Deps) {
     const b = d.book();
     if (!b) return null;
     const presets: Going[] = [];
-    for (const { agent, ws, where, ...p } of b.list) {
+    // `vis`: who sees it, on one saved while threads were public or private. It says nothing now, and no hub takes it.
+    for (const { agent, ws, where, vis: _, ...p } of b.list as (Preset & { vis?: unknown })[]) {
       // An agent on a machine that isn't one of yours (or any more): only this page knows it.
       const ref = refOf(agent);
       if (!ref) continue;
@@ -110,7 +110,6 @@ export function createHubPresets(d: Deps) {
       if (Number.isInteger(x.rebirds) && x.rebirds > 0) p.rebirds = x.rebirds;
       for (const k of ["model", "effort", "mode"] as const) if (isText(x[k], 200)) p[k] = x[k];
       if (isText(x.branch, 300)) p.branch = x.branch;
-      if (isLevel(x.vis)) p.vis = x.vis;
       const [ws, page, group] = [recordFrom(x.ws), recordFrom(x.page), recordFrom(x.group)];
       if (ws) p.ws = recordHere("workspaces", ws);
       if (group) p.where = `group:${recordHere("groups", group)}`;

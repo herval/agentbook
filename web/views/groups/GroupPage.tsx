@@ -60,7 +60,7 @@ export function GroupPage() {
   const home = tab === "group" || tab === "files";
   const style = groupStyle(g);
   let body;
-  if (!home) body = tab === "members" ? <GroupMembers g={g} d={d} /> : <GroupBrief key={g.id} g={g} d={d} />;
+  if (!home) body = tab === "members" ? <GroupMembers g={g} /> : <GroupBrief key={g.id} g={g} d={d} />;
   else {
     // Narrower, the right column's cards go under the left one's; on a phone, both are in the drawer.
     const left = groupLeft(g, d);

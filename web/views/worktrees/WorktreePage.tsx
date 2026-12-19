@@ -6,7 +6,6 @@ import { replaceHash, useRoute } from "../../lib/route.ts";
 import { ShellMsg } from "../../components/Shell.tsx";
 import { BranchPage } from "../../components/worktrees/Branch.tsx";
 import { PullPage } from "../../components/worktrees/Pull.tsx";
-import { wsSeenOf } from "../../components/worktrees/ship.ts";
 import { useWorld, wipById, wipHref } from "../../components/worktrees/wips.ts";
 
 // The worktree the address names, once the page knows it; until then, that git or GitHub is still being read, or
@@ -25,8 +24,7 @@ export function WorktreePage() {
   }, [want]);
   // Each project's WIP comes a moment after the rest, the first time: git (or GitHub) is read in the background.
   const pr = /-pr\d+$/.test(id);
-  const seen = id.includes("~") ? wsSeenOf(id.split("~")[0]) : null;
-  const reading = !!seen?.loading || (pr ? workspaces().some((x) => x.pulls === null) : (data?.folders || []).some((f) => f.sessions && !("wip" in f)));
+  const reading = pr ? workspaces().some((x) => x.pulls === null) : (data?.folders || []).some((f) => f.sessions && !("wip" in f));
   if (!w) {
     const gone = pr ? "This pull request isn't here anymore: it was merged or closed over a week ago, and none of your machines has its branch." : "This worktree isn't here anymore: its branch was cleaned up, or deleted.";
     return (

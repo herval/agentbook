@@ -462,19 +462,20 @@ try {
 
   // ---------- who sees it (plugin/shared/visibility.ts) ----------
   const alice = as((await req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie);
-  check((await alice.get("/api/pages/demo/artifact")).status === 404 && !(await stateOf(alice.get)).pages?.some((x) => x.id === "demo"), "a private artifact isn't someone else's to see");
-  await oscar.post("/api/pages/demo/visibility", { visibility: "public" });
-  check((await alice.get("/api/pages/demo/artifact")).status === 404, "public, it's for its owner's contacts, and she isn't one yet");
+  check((await alice.get("/api/pages/demo/artifact")).status === 404 && !(await stateOf(alice.get)).pages?.some((x) => x.id === "demo"), "an artifact isn't someone else's to see");
+  check((await oscar.post("/api/pages/demo/contributors", { user: "alice", role: "view" })).status === 409, "only a contact goes on it, and she isn't one yet");
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await oscar.post("/api/people/alice/contact", { act: "yes" });
+  check((await alice.get("/api/pages/demo/artifact")).status === 404, "being contacts shows her none of it");
+  await oscar.post("/api/pages/demo/contributors", { user: "alice", role: "view" });
   const hers = await alice.get("/api/pages/demo/artifact");
-  check(hers.status === 200 && hers.url !== link.url && (await req("GET", hers.url)).status === 200 && (await stateOf(alice.get)).pages?.some((x) => x.id === "demo"), "once they're contacts, she sees it, under a link of her own");
+  check(hers.status === 200 && hers.url !== link.url && (await req("GET", hers.url)).status === 200 && (await stateOf(alice.get)).pages?.some((x) => x.id === "demo"), "shared with her, she sees it, under a link of her own");
   check((await alice.post("/api/pages/demo/write", { title: "Mine now" })).status === 403 && (await alice.post("/api/pages/demo/restore", { v: 1 })).status === 403, "seeing it isn't changing it");
-  await oscar.post("/api/pages/demo/visibility", { visibility: "private" });
-  check((await req("GET", hers.url)).status === 404 && (await req("GET", link.url)).status === 200, "made private again, her link stops at once, and his still works");
-  await oscar.post("/api/pages/demo/contributors", { user: "alice" });
+  await oscar.post("/api/pages/demo/contributors", { user: "alice", remove: true });
+  check((await req("GET", hers.url)).status === 404 && (await req("GET", link.url)).status === 200, "taken off it, her link stops at once, and his still works");
+  await oscar.post("/api/pages/demo/contributors", { user: "alice", role: "edit" });
   const asContributor = await alice.get("/api/pages/demo/artifact");
-  check(asContributor.status === 200 && (await req("GET", asContributor.url)).status === 200 && (await alice.post("/api/pages/demo/write", { title: "Demo, by Alice" })).status === 200, "a contributor sees it private, and changes it");
+  check(asContributor.status === 200 && (await req("GET", asContributor.url)).status === 200 && (await alice.post("/api/pages/demo/write", { title: "Demo, by Alice" })).status === 200, "an Editor sees it, and changes it");
   await oscar.post("/api/pages/demo/archive", { archived: true });
   check((await req("GET", link.url)).status === 200 && (await claude.post("/artifacts", { artifact: "demo", html: "<p>" })).status === 400, "archived, its owner still opens it, and agents can't write it");
 

@@ -9,7 +9,7 @@
 //   talk.sent { tid, mid, to }: it went to guest `to` (its record's id, guests.ts). One sent to nobody stays here.
 //   talk.title { tid, title }: its title, when you give one; else it's the first line of its first message.
 //   talk.flag { tid, archived }
-//   talk.visibility { tid, visibility }: "private" (the default) or "public" (its owner's contacts read it).
+//   talk.visibility { tid, visibility }: from when a thread was public or private; read by nothing.
 
 // Its id: "t-" and 12 hex digits, so it's never a session's (a uuid) or a machine's (machine~id).
 import { levelOf } from "./visibility.ts";

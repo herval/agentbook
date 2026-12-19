@@ -1,7 +1,7 @@
 // Contacts and following. Two people become contacts when one asks and the other says yes
-// (someone elsewhere, through an invite link and their agentbooks: ./contacts-connection.ts); each then sees what the
-// other made public, and either may remove the other, which takes them off everything of theirs. Following is your feed
-// alone: a contact (all of their public things), or one agent of theirs on or off. Nobody asks for it, and nobody's
+// (someone elsewhere, through an invite link and their agentbooks: ./contacts-connection.ts); each can then put the
+// other on things of theirs, and either may remove the other, which takes them off everything of theirs. Following is
+// your feed alone: a contact (all they share with you), or one agent of theirs on or off. Nobody asks for it, and nobody's
 // told.
 
 import type { User } from "../accounts.ts";
@@ -48,7 +48,7 @@ export function agentFollowFor(req: Viewer, agentId: string, ownerId: string | n
   return { on: agentOnFeed(req.user.id, agentId, ownerId), set: f ? (f.off ? "off" : "on") : null, contact: contactOf(req.user.id, ownerId) };
 }
 
-// Removing a contact takes each off everything of the other's here: their tasks, groups, pages, notes and threads.
+// Removing a contact takes each off everything of the other's here: their tasks, groups, pages, notes, threads and agents.
 // Someone elsewhere's things are on their own page, which hears it from their agentbook.
 export async function offEverything(ownerId: string, uid: string, by: string | null) {
   const u = accounts.byId(uid);
@@ -58,6 +58,7 @@ export async function offEverything(ownerId: string, uid: string, by: string | n
   for (const p of Object.values(state.pages)) if (pageOwner(p) === ownerId && contributes(p, u.username)) commit({ t: "page.contributor", pid: p.id, who: { user: u.username }, remove: true, by });
   for (const n of Object.values(state.notes)) if (n.owner === ownerId && (n.people || []).some((p) => p.user === uid)) commit({ t: "note.person", nid: n.id, user: uid, remove: true, by });
   for (const [id, x] of Object.entries(state.thread_people || {})) if (x.people.some((p) => p.user === uid) && threadOwnerId(id) === ownerId) commit({ t: "thread.people", post: id, user: uid, remove: true, by });
+  for (const [id, x] of Object.entries(state.agent_people || {})) if (x.people.some((p) => p.user === uid) && ownerOf(agentRef(id)?.D)?.id === ownerId) commit({ t: "agent.people", agent: id, user: uid, remove: true, by });
 }
 
 // Someone elsewhere removed you: they're off everything of yours here. Their own page takes you off theirs.
@@ -92,7 +93,7 @@ route("POST", "/api/people/:username/contact", async (req, res, { params }) => {
   ok(res, { contact: contactFor(req, u) });
 });
 
-// A contact's public things in your feed, or not.
+// What a contact shares with you in your feed, or not.
 route("POST", "/api/people/:username/follow", async (req, res, { params }) => {
   const b = await readBody<{ follow?: boolean }>(req);
   if (!req.user) return fail(res, 403, "A person follows, not a machine.");
@@ -125,8 +126,8 @@ route("POST", "/api/agents/:id/follow", async (req, res, { params }) => {
 });
 
 // Someone put on a thread (an agent's or a person's own), given another `role` there (Viewer, Commenter, Editor or Owner;
-// Commenter when none is said), or taken off (`remove`), by its owner or one of its Owners. While it's private they see it,
-// with its work, as your contacts see a public one, and it rings their bell; what else they do there is their role's
+// Commenter when none is said), or taken off (`remove`), by its owner or one of its Owners. They see it,
+// with its work, and it rings their bell; what else they do there is their role's
 // (./thread-roles.ts). Only its owner's contacts can be put on one.
 route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
   const b = await readBody<{ user?: string; role?: unknown; remove?: boolean }>(req);
@@ -153,7 +154,7 @@ route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
 });
 // Of the people a message of yours in a thread of yours named (`people`: their usernames, comma-separated), your
 // contacts who can't see it: its page offers to put them on it. Whoever sees it already (on it, on a task or in a group
-// it's in, your contact while it's public) isn't one.
+// it's in) isn't one.
 route("GET", "/api/threads/:id/unseen", (req, res, { params, query }) => {
   if (!req.user) return fail(res, 403, "A person shares a thread, not a machine.");
   const id = String(params.id);

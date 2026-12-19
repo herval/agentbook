@@ -14,7 +14,6 @@ import { agentOf, allRows, getApp, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { By, Widget, WidgetData } from "../../../plugin/shared/types.ts";
 import { agentById } from "../../../plugin/shared/mentions.ts";
-import { levelOf } from "../../../plugin/shared/visibility.ts";
 import type { PageData, PageRow, PageView, RoutineRow, Route, Thread } from "../../lib/types.ts";
 
 // A page as the chrome has it (pages.ts's pageSummary): its record, its routines, the last answers a dashboard's
@@ -90,7 +89,6 @@ export const when = (iso: string) => {
   return d.toDateString() === new Date().toDateString() ? `Today, ${time}` : `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}`;
 };
 export const todayCount = (p: PageRec) => (p.recent || []).filter((r) => new Date(r.at).toDateString() === new Date().toDateString()).length;
-export const contributorCount = (p: PageRec) => (p.contributors || []).length + 1; // and its owner
 
 /* ---------- a page's routines: code an agent wrote that keeps some of its widgets up to date ---------- */
 
@@ -197,8 +195,8 @@ export function dateLabel(v: unknown) {
 
 /* ---------- every page ---------- */
 
-export const PAGE_FILTERS = [["all", "All"], ["following", "Following"], ["mine", "Yours"], ["shared", "Shared with you"], ["public", "Public"], ["archived", "Archived"]];
-export const inPageFilter = (p: PageRec, f: string) => (f === "archived") === !!p.archived && (f === "all" || f === "archived" || (f === "following" ? p.followed : f === "mine" ? p.mine : f === "shared" ? !p.mine : levelOf(p.visibility) === f));
+export const PAGE_FILTERS = [["all", "All"], ["following", "Following"], ["mine", "Yours"], ["shared", "Shared with you"], ["archived", "Archived"]];
+export const inPageFilter = (p: PageRec, f: string) => (f === "archived") === !!p.archived && (f === "all" || f === "archived" || (f === "following" ? p.followed : f === "mine" ? p.mine : !p.mine));
 // What on a page waits for you: an item on it asking for your OK (on one you can change), and a new version of one
 // of its routines (on yours).
 export function pageWaits(p: PageRec) {

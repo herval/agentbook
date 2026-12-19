@@ -323,7 +323,7 @@ try {
 
   // ---------- others who see it see them: they're its work ----------
   const r1 = (await detail()).runs;
-  const shown = postForOthers({ id: S, runs: r1, messages: [], visibility: "public", show_work: false }, { visibility: "public" }, "tester");
+  const shown = postForOthers({ id: S, runs: r1, messages: [], show_work: false }, "tester");
   check(Array.isArray(shown.runs), "someone else who sees it sees what its runs printed: whoever sees a thread sees its work");
 } finally {
   server.kill();

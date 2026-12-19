@@ -11,7 +11,7 @@ import { Loading } from "../../components/Loading.tsx";
 import { post } from "../../lib/api.ts";
 import { useSided } from "../../components/Shell.tsx";
 import { NE, noteDocDraw, noteEmojiPick, noteFocus, noteFresh, noteListen, noteReanchor, noteSave, noteTitleTyped } from "../../components/notes/editor.tsx";
-import { NoteCrumbs, NoteSharePanel, NoteTools, NoteWhoSees } from "../../components/notes/Head.tsx";
+import { NoteCrumbs, NoteTools } from "../../components/notes/Head.tsx";
 import { NotePop, NoteToolbar } from "../../components/notes/Pop.tsx";
 import { NoteKeep, NoteLookPanel } from "../../components/notes/Keep.tsx";
 import { NoteVersions } from "../../components/notes/Versions.tsx";
@@ -31,7 +31,6 @@ import type { PageData } from "../../lib/types.ts";
 export function NotePage() {
   const id = useRoute().id;
   const n = useNote((s) => s.note);
-  const share = useNote((s) => s.share);
   const look = useNote((s) => s.look);
   const versions = useNote((s) => s.versions);
   const emoji = useNote((s) => s.emoji);
@@ -78,7 +77,7 @@ export function NotePage() {
         </a>
       </div>
     );
-  // Someone who can't change it (on it to comment or to view, or a contact, as it's public) reads it: no typing, nothing to
+  // Someone who can't change it (on it to comment or to view) reads it: no typing, nothing to
   // accept. Who can comment does it on the words they select, and in the comments (Pop.tsx, Rail.tsx).
   const ro = noteRo(n);
   return (
@@ -89,7 +88,6 @@ export function NotePage() {
         <NoteTabs n={n} ro={ro} />
         <article className="card note-card" data-font={n.look?.font}>
           <NoteTools n={n} />
-          <div data-note-sharing>{share === n.id ? <NoteSharePanel n={n} /> : null}</div>
           {look && !ro ? <NoteLookPanel n={n} /> : null}
           {versions !== null && !ro ? <NoteVersions n={n} at={versions} /> : null}
           {ro ? (
@@ -127,10 +125,6 @@ export function NotePage() {
           <NoteDoc n={n} ro={ro} />
           <div className="note-foot">
             <span>{plural(n.words || 0, "word")}</span>
-            <span className="sp"></span>
-            <span>
-              Kept as markdown · <NoteWhoSees n={n} />
-            </span>
           </div>
         </article>
         {ro ? null : <NoteKeep n={n} />}

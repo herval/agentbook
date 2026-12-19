@@ -32,13 +32,11 @@ import { fitAnswer } from "./dashboards.ts";
 import { dashboards } from "./core/services.ts";
 import type { Role } from "../plugin/shared/roles.ts";
 import type { Page, PageDash, Task } from "../plugin/shared/types.ts";
-import { levelOf } from "../plugin/shared/visibility.ts";
 import { taskRole } from "./core/may.ts";
 import { presence } from "./api/presence.ts";
 import { threadOwnerId } from "./api/tasks.ts";
 import { contactOf } from "./core/follows.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
-import { seenAt } from "./policy.ts";
 import { pictureTravels } from "./avatars.ts";
 import { threadSeen, viewForReq } from "./api/views.ts";
 import { widgetCode } from "./live-block.ts";
@@ -254,10 +252,10 @@ export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy
   const title = row.title || row.ai_title || row.label || "A thread";
   const plan = Array.isArray(row.plan) ? row.plan.map((x: Row) => ({ text: x.text, status: x.status })) : undefined;
   const heard = threadHeard.of(String(row.id));
-  // To someone put on it: their role, and to an Owner who else is and who sees it (core/follows.ts's rolesOn).
+  // To someone put on it: their role, and to an Owner who else is (core/follows.ts's rolesOn).
   const owns = row.role === "own";
   const people = owns ? threadWho(String(row.id), (row.people || []) as Row[]) : null;
-  const body = tidy({ ...(row.role ? { role: row.role } : {}), ...(owns ? { visibility: row.public ? "public" : "private", people } : {}), title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan, ...(heard.length ? { heard } : {}) });
+  const body = tidy({ ...(row.role ? { role: row.role } : {}), ...(owns ? { people } : {}), title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan, ...(heard.length ? { heard } : {}) });
   return rec("thread", row.id, body, mentioned(named, title, row.text, ...shown.map((m) => m.text)));
 }
 
@@ -349,8 +347,8 @@ const threadWho = (id: string, rows: Row[]): Someone[] => [
   }),
 ];
 export function pageRecord(p: Row, named: Named, role: Role | null = null, people: Someone[] = []): Rec {
-  // What someone on it may do, and who else is; to an Owner, who sees it.
-  const on = role ? { role, people, ...(role === "own" ? { visibility: levelOf(p.visibility) } : {}) } : {};
+  // What someone on it may do, and who else is.
+  const on = role ? { role, people } : {};
   if (p.kind === "artifact") {
     const files = Object.entries((p.files || {}) as Record<string, Row>).map(([path, f]) => ({ path, sha: f.sha, size: f.size, type: f.type }));
     // A Sheet's cells and a whiteboard's elements are its rows, so they go with it, as they were last kept (api/its-rows.ts).
@@ -414,7 +412,7 @@ export function fileOfPage(p: Row, sha: string, record: Rec): Buffer | null | "b
 }
 // `on`: for someone on it, its note, who's on it, what they may do there, and its pull requests.
 export function taskRecord(t: Row, threads: string[], on: { people: Someone[]; prs: Row[]; role: Role | null } | null = null): Rec {
-  return rec("task", t.id, { title: t.text, done: !!t.done, done_at: t.done_at, updated: t.updated || t.done_at || t.created, threads, ...(on ? { note: t.note, people: on.people, prs: on.prs, role: on.role, ...(on.role === "own" ? { visibility: levelOf(t.visibility) } : {}) } : {}) });
+  return rec("task", t.id, { title: t.text, done: !!t.done, done_at: t.done_at, updated: t.updated || t.done_at || t.created, threads, ...(on ? { note: t.note, people: on.people, prs: on.prs, role: on.role } : {}) });
 }
 // A record's key for someone it goes to: its id, or for one in something of yours with people elsewhere in it (a
 // thread of someone else's in a group of yours), that and the space, as the same thread may be in two.
@@ -426,8 +424,7 @@ type Source = (viewer: User, me: User, threads: Set<string>, named: Named) => Re
 export const recordSources: Source[] = [];
 
 // Everything `viewer` (someone elsewhere, their row here) may see of `me`'s, as records: your card; your agents and
-// threads they may see (an agent they follow, a public one); your own threads (talks), pages and tasks by their
-// visibility and their level. `named`: whom each @handle names (people your page knows: nobody else can be named).
+// threads shared with them; your own threads (talks), pages and tasks they're on. `named`: whom each @handle names (people your page knows: nobody else can be named).
 // `work`: false leaves out the threads' work, for what only counts them (./api/sees.ts).
 export function recordsFor(viewer: User, me: User, handle: string, named: Named, { work = true } = {}): Rec[] {
   const req = { user: viewer };
@@ -452,33 +449,13 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
     const role = pageRole(state.pages[p.id] || (p as Page), viewer.username);
     out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : []));
   }
-  // Your tasks: a public one to a contact, as your threads go; one they're on (people-spaces.ts put them on it) whatever
-  // its level, with every thread on it.
-  const contact = contactOf(viewer.id, me.id);
+  // Your tasks: one they're on (people-spaces.ts put them on it), with every thread on it.
   for (const t of Object.values(state.tasks || {}) as Row[]) {
     if (t.owner !== me.id || t.removed || t.scope) continue;
-    const on = (t.people || []).some((x: Row) => x.user === viewer.id);
-    if (!on && !seenAt(t.visibility, contact)) continue;
-    const ids = (t.posts || []).map((e: Row) => e.post);
-    out.push(on ? taskRecord(t, ids, { ...taskOn(t), role: taskRole(viewer.id, t as unknown as Task) }) : taskRecord(t, ids.filter((id: string) => threads.has(id))));
+    if (!(t.people || []).some((x: Row) => x.user === viewer.id)) continue;
+    out.push(taskRecord(t, (t.posts || []).map((e: Row) => e.post), { ...taskOn(t), role: taskRole(viewer.id, t as unknown as Task) }));
   }
   for (const fn of recordSources) out.push(...fn(viewer, me, threads, named));
-  // Public groups for contacts (without member-only notes or private threads): emitted after recordSources so
-  // explicit members keep their full group record from people-spaces.ts when deduplicated below.
-  if (contact) {
-    const byId = new Map<string, Row>([...v.sessions, ...(v.talks || [])].map((s: Row) => [s.id, s]));
-    const meWho = whoOf(me.id);
-    for (const g of Object.values(state.groups || {}) as Row[]) {
-      if (g.archived || (g.owner && g.owner !== me.id) || !seenAt(g.visibility, contact)) continue;
-      const gThreads = Object.entries(state.group_posts || {})
-        .filter(([pid, gp]: [string, Row]) => gp?.group === g.id && threads.has(pid))
-        .map(([pid]) => {
-          const s = byId.get(pid);
-          return { id: pid, ...(meWho ? { acct: meWho.acct, by: meWho.handle } : { by: handle }), title: String(s?.title || s?.ai_title || s?.label || "") };
-        });
-      out.push(rec("group", g.id, { name: g.name, emoji: g.emoji || "", brief: g.brief || "", members: [], threads: gThreads, notes: [], updated: g.updated || g.created }));
-    }
-  }
   // One record a key: yours first, then what others' parts pass on (whose ids they picked).
   const seen = new Set<string>();
   return out.filter((r) => !seen.has(keyOf(r)) && !!seen.add(keyOf(r)));

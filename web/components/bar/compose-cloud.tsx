@@ -10,12 +10,11 @@ import { toast } from "../../lib/toast.ts";
 import { cloudKind, setComposeUi } from "./compose-state.ts";
 
 // What pulling needs of the composer under it: whether its workspace is one the machine has no checkout of (a
-// clone), its folder there, the agent picked (whose machine runs it), and who sees it (when that's not the agent's).
+// clone), its folder there, the agent picked (whose machine runs it), and who's on it (when that's not the agent's list).
 export interface PullFrom {
   clone: boolean;
   root: string;
   agentId: string;
-  visibility?: string;
 }
 
 function CloudHint({ link, project }: { link: string; project: string }) {
@@ -26,14 +25,14 @@ function CloudHint({ link, project }: { link: string; project: string }) {
   return <>From claude.ai it moves to {into}. A Codex Cloud task comes with its changes.</>;
 }
 
-// A Claude session teleports into the workspace picked below, on its agent's machine, as private or public as picked.
+// A Claude session teleports into the workspace picked below, on its agent's machine, with the people picked.
 // A Codex Cloud task comes here, as a thread, with its changes to apply.
-export async function pullFromCloud(input: HTMLInputElement | null, { clone, root, agentId, visibility }: PullFrom) {
+export async function pullFromCloud(input: HTMLInputElement | null, { clone, root, agentId }: PullFrom) {
   const ref = (input?.value ?? getDraft("cloud")).trim();
   if (!ref) return input?.focus();
   if (clone) return toast("That machine has no checkout of this workspace yet. Pick one it has, or a folder, to teleport into.");
   const owner = agentOf(agentId).machine;
-  const r = await post<{ kind?: string; opened?: boolean; cmd?: string }>("/api/cloud/pull", { ref, root, machine: owner || undefined, visibility });
+  const r = await post<{ kind?: string; opened?: boolean; cmd?: string }>("/api/cloud/pull", { ref, root, machine: owner || undefined });
   if (!r.ok) return input?.focus();
   setDraft("cloud", "");
   setComposeUi({ cloudOpen: false });

@@ -1,8 +1,6 @@
 // Agents searching past threads.
 
 import { namesThread } from "../../plugin/shared/ids.ts";
-import { postLevel } from "../policy.ts";
-import { levelOf } from "../../plugin/shared/visibility.ts";
 import { workspacesOf } from "../feed.ts";
 import { findThreads, parseSearch, SEARCH_PER_MINUTE, searchAnswer, searchLimit } from "../thread-search.ts";
 import { newsQuote, READ_FILES, saidWith } from "../../plugin/shared/guests.ts";
@@ -12,7 +10,7 @@ import { fileOf, outOfMemory } from "../../plugin/shared/store.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Workspace } from "../../plugin/shared/types.ts";
-import { accounts, blobs, log, relay, state, work } from "../core/state.ts";
+import { blobs, log, relay, state, work } from "../core/state.ts";
 import { str } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
@@ -64,10 +62,9 @@ export function keptOutFrom(post: string | null | undefined): Set<string> {
 }
 // What a thread may reach: what its person sees and it does too (core/acting.ts), less what's kept out, but a thread they
 // named to it with @thread:<id>.
-// `found(id)`, for a search, also leaves out their contacts' public threads unless `everyone` asks for them, since
-// someone else's words are the likeliest to be written to steer an agent. `read(id)` doesn't: they see it anyway.
-// `quick(id)` is what's cheap to know, to leave out before matching.
-function searchReach(D: Device, o: User, me: Asker, local: string, { everyone = false } = {}) {
+// `found(id)` is for a search, `read(id)` for one thread, and `quick(id)` is what's cheap to know, to leave out before
+// matching.
+function searchReach(D: Device, o: User, me: Asker, local: string) {
   const req = { user: o };
   const near = new Set(me.post ? together(me.post) : []);
   const kept = keptOutFrom(me.post);
@@ -75,7 +72,7 @@ function searchReach(D: Device, o: User, me: Asker, local: string, { everyone = 
   const theirs = (id) => threadOwner(id) === o.id || sharedOf(req, id) !== undefined;
   return {
     quick: (id) => !near.has(id) && !kept.has(id),
-    found: (id) => allowed(id) && (everyone || theirs(id)),
+    found: (id) => allowed(id) && theirs(id),
     read: (id) => threadShownTo(req, id) && allowed(id),
   };
 }
@@ -122,7 +119,6 @@ function searchThread(s, v, o: User) {
     updated: s.updated,
     agent: v.agents.find((a) => a.id === s.agent)?.name || null,
     status: s.archived ? "archived" : s.state === "done" ? "ended" : tk ? null : "running",
-    level: tk ? levelOf(tk.visibility) : p ? postLevel(p.s, p.agent) : null,
     mine: threadOwner(s.id) === o.id,
     person,
   };
@@ -141,7 +137,7 @@ export function searchThreadsFor(D: Device, o: User, me: Asker, b) {
   if (b.by && !by) return { error: `No agent called "${str(b.by, 60)}". Leave out by to search them all.`, status: 404 };
   const place = b.workspace ? named(v.workspaces || [], str(b.workspace, 200)) : null;
   if (b.workspace && !place) return { error: `No workspace of yours called "${str(b.workspace, 60)}". Leave out workspace to search them all.`, status: 404 };
-  const reach = searchReach(D, o, me, b.post, ask);
+  const reach = searchReach(D, o, me, b.post);
   const candidates = candidateThreadsFor(ask.words);
   // A spoke's agents find only its own threads (design/hubs-and-spokes.md).
   const only = spokeAsking(D) ? D : null;
@@ -149,7 +145,7 @@ export function searchThreadsFor(D: Device, o: User, me: Asker, b) {
   const messages = messagesOfThreads(threads.map((s) => s.id));
   const found = findThreads(threads.map((s) => searchThread(s, v, o)), (id) => messages.get(id), ask.words).filter((x) => reach.found(x.t.id));
   log("search:", me.post, `${ask.words.length} words, ${found.length} found of ${threads.length}, ${Math.round(performance.now() - t0)} ms`);
-  return { text: searchAnswer(ask, found, ask) };
+  return { text: searchAnswer(ask, found) };
 }
 const SEARCH_LINES = 30;
 const SEARCH_MESSAGE_CHARS = 4000;

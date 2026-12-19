@@ -133,10 +133,10 @@ try {
   check((await alice.post(`/api/pages/${hers}/threads`, { post: "sess-c" })).status === 404, "nobody else puts someone's thread on a page");
   check((await alice.post(`/api/pages/${rel}/threads`, { post: "sess-c" })).status === 404, "or on a page they can't see");
   check((await owner.post(`/api/pages/${hers}/threads`, { post: "sess-c" })).status === 404, "a thread goes on no page its person can't see");
-  await alice.post(`/api/pages/${hers}/visibility`, { visibility: "public" });
-  // Public is for her contacts: oscar, now.
+  // Only a contact goes on a page of hers: oscar, now.
   await owner.post("/api/people/alice/contact", { act: "ask" });
   await alice.post("/api/people/oscar/contact", { act: "yes" });
+  await alice.post(`/api/pages/${hers}/contributors`, { user: "oscar", role: "view" });
   check((await owner.post(`/api/pages/${hers}/threads`, { post: "sess-c" })).status === 403 && (await pageOf("sess-c")) === null, "or one they see but can't change");
   check((await owner.post(`/api/pages/${list}/threads`, { post: "sess-nope" })).status === 404 && (await owner.post(`/api/pages/${list}/threads`, {})).status === 404, "a thread that isn't there is a 404");
   check((await req("POST", `/api/pages/${list}/threads`, { body: { post: "sess-c" } })).status === 401, "signed out, nothing");

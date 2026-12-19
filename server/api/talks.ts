@@ -1,7 +1,6 @@
 // Threads you start yourself.
 
 import crypto from "node:crypto";
-import { levelOf } from "../../plugin/shared/visibility.ts";
 import { workspacesOf } from "../feed.ts";
 import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
 import { guestsOf, newsQuote } from "../../plugin/shared/guests.ts";
@@ -15,7 +14,7 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import { agentRef, isOwner, postRef, takesFolders, viewerName } from "../core/refs.ts";
-import { isContact, rolesOn, sharedOf, threadMay, threadPeople, threadPeopleRows, threadRole, throughOf } from "../core/follows.ts";
+import { rolesOn, sharedOf, threadMay, threadPeople, threadPeopleRows, threadRole, throughOf } from "../core/follows.ts";
 import { mayNot } from "../core/may.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { canStart, steer } from "../core/commands.ts";
@@ -30,15 +29,17 @@ import { noteRefs, notesNamed } from "./notes.ts";
 import { whoOf } from "./groups.ts";
 import { NOT_A_GUEST, byTime, guestFiles, guestKind, guestPost, guestSaid, guestsSeen, guestsShown, joinAs, joinable, resetPingHops, sinceJoined, threadNewsFor } from "./guests.ts";
 import { launchId, modeFor } from "./launch.ts";
+import { syncRel } from "./contacts-connection.ts";
+import { peoplePicked } from "./thread-people.ts";
 
 // A thread of a person's, kept here with no machine behind it (talks.ts). Each agent @-ed in it joins it as a guest:
 // a thread of its own on its machine, whose messages show in it (the guests above, with the talk as their host).
 
 export const talkOf = (id: string) => (isTalkId(id) && state.talks?.[id]) || null;
 export const talkMine = (req: Viewer, t: Talk) => !!req.user && !!t && t.owner === req.user.id;
-// Who reads it: its owner, its owner's contacts once it's public (and not archived), and the people it's shared with
-// (sharedOf: the people on it, and on a task, group, page or note it's in).
-export const talkSeen = (req: Viewer, t: Talk) => !!t && (talkMine(req, t) || (levelOf(t.visibility) === "public" && !t.archived && isContact(req, t.owner)) || sharedOf(req, t.id) !== undefined) && agentSees(req.user, t.id, null, levelOf(t.visibility) === "public");
+// Who reads it: its owner, and the people it's shared with (sharedOf: the people on it, and on a task, group, page or note
+// it's in).
+export const talkSeen = (req: Viewer, t: Talk) => !!t && (talkMine(req, t) || sharedOf(req, t.id) !== undefined) && agentSees(req.user, t.id, null);
 function talkOr404(req: Viewer, res: Res, id: string, need: "see" | "share" | "own" = "see") {
   const t = talkOf(id);
   if (!talkSeen(req, t)) return void fail(res, 404, "No such thread");
@@ -106,8 +107,6 @@ export function talkRecord(req: Viewer, t: Talk) {
     state: effective === "done" ? "done" as const : "running" as const,
     archived: !!t.archived,
     workspace: t.workspace,
-    visibility: levelOf(t.visibility),
-    public: levelOf(t.visibility) === "public",
     messages: said.length,
     last_messages: said.slice(-3),
     last_files: guestFiles(req, said.slice(-3)),
@@ -154,13 +153,12 @@ function talkBrief(t: Talk, m, root, w, folders = true) {
     .filter(Boolean)
     .join("\n");
 }
-// Who reads it besides its owner, for an agent it's sent to: their contacts once it's public, the people on it, and
-// whoever sees it through a group, a page, a task or a doc it's in.
+// Who reads it besides its owner, for an agent it's sent to: the people on it, and whoever sees it
+// through a group, a page, a task or a doc it's in.
 function whoReads(t: Talk, person: string) {
   const people = threadPeople(t.id).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`);
   const through = (throughOf(t.owner, [t.id]).get(t.id) || []).map((x) => `@${x.user}`).filter((n) => !people.includes(n));
   const on = [people.length ? `${people.join(", ")}, whom ${person} put on it` : "", through.length ? `${through.join(", ")}, who ${through.length === 1 ? "is" : "are"} on something it's in` : ""].filter(Boolean).join(", and ");
-  if (levelOf(t.visibility) === "public") return `It's public: ${person}'s contacts on agentbook${on ? `, and ${on},` : ""} read it, so keep secrets out of what you say.`;
   return on ? `${on}${through.length ? "," : ""} ${people.length + through.length === 1 ? "reads" : "read"} it too, so keep secrets out of what you say.` : "";
 }
 // What a thread that's running is told when it's brought in as it is, after what you wrote.
@@ -190,16 +188,20 @@ export function talkReadText(t: Talk) {
 const talkId = () => `t-${crypto.randomBytes(6).toString("hex")}`;
 const talkMid = () => `m-${crypto.randomBytes(6).toString("hex")}`;
 // A thread of yours: what you wrote (`text`, and `files`), in a workspace of yours (`workspace`, where the agents you
-// name work), private or public (`visibility`). Who it goes to is a send each (/send).
+// name work), and shared with the people picked (`people`: [{ user, role }]). Who it goes to is a send each (/send).
 route("POST", "/api/talks", async (req, res) => {
-  const b = await readBody<{ text?: string; workspace?: string; files?: unknown[]; visibility?: string }>(req);
+  const b = await readBody<{ text?: string; workspace?: string; files?: unknown[]; people?: unknown }>(req);
   const text = agentsByMachine(req.user, expandMentions(str(b.text, TALK_TEXT_MAX), null).trim());
   if (!text) return fail(res, 400, "Write something.");
   const w = b.workspace ? state.workspaces[str(b.workspace, 200)] : null;
   if (b.workspace && w?.owner !== req.user.id) return fail(res, 404, "No such workspace of yours.");
+  const shared = b.people === undefined ? {} : peoplePicked(req.user.id, b.people, { talk: true });
+  if (shared.error) return fail(res, shared.status!, shared.error);
   const tid = talkId();
   const mid = talkMid();
-  commit({ t: "talk.create", tid, mid, owner: req.user.id, by: viewerName(req), text, files: uploadsOf(req, b.files), workspace: w?.id || null, visibility: levelOf(b.visibility) });
+  commit({ t: "talk.create", tid, mid, owner: req.user.id, by: viewerName(req), text, files: uploadsOf(req, b.files), workspace: w?.id || null });
+  for (const p of shared.people || []) commit({ t: "thread.people", post: tid, user: p.user, role: p.role, by: viewerName(req) });
+  if (shared.people?.length) syncRel();
   noteRefs(notesNamed(req.user, text), { post: tid });
   ok(res, { id: tid, mid, link: postLink(tid) });
 });
@@ -274,7 +276,7 @@ route("POST", "/api/talks/:id/send", async (req, res, { params }) => {
     commit({ t: "thread.guest", gid, host: t.id, agent: known.id, launch: gid, by: { user: viewerName(req) } });
     commit({ t: "talk.sent", tid: t.id, mid: m.id, to: gid });
   };
-  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: m.text, files: m.files || [], ...(root ? { root } : folders ? { for_talk: t.id } : {}), note, ...(mode ? { mode } : {}), ...(levelOf(t.visibility) === "public" ? { visibility: "public" } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
+  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: m.text, files: m.files || [], ...(root ? { root } : folders ? { for_talk: t.id } : {}), note, ...(mode ? { mode } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   // Its machine wouldn't start it: it isn't in it.
   if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
 });
@@ -289,14 +291,13 @@ route("POST", "/api/talks/:id/guests", async (req, res, { params }) => {
   commit({ t: "thread.guest", gid: g.id, remove: true, by: { user: viewerName(req) } });
   ok(res);
 });
-// Its title, archived or not, and who sees it: its Owners'.
+// Its title, and archived or not: its Owners'.
 route("POST", "/api/talks/:id", async (req, res, { params }) => {
   const t = talkOr404(req, res, params.id, "share");
   if (!t) return;
-  const b = await readBody<{ title?: string; archived?: boolean; visibility?: string }>(req);
+  const b = await readBody<{ title?: string; archived?: boolean }>(req);
   if ("title" in b) commit({ t: "talk.title", tid: t.id, title: str(b.title, 200) });
   if (b.archived) accounts.unpinAll(t.id);
   if ("archived" in b) commit({ t: "talk.flag", tid: t.id, archived: !!b.archived });
-  if ("visibility" in b) commit({ t: "talk.visibility", tid: t.id, visibility: levelOf(b.visibility) });
   ok(res);
 });

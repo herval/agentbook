@@ -72,7 +72,7 @@ const FILE_OPS = new Set(["file.remove", "file.blob", "file.size"]);
 const QUIET_MS = 3600e3;
 
 // A store's state before its first op: every part there, empty.
-export const emptyState = (): State => ({ seq: 0, agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {}, feed_posts: {}, feed_sources: {} });
+export const emptyState = (): State => ({ seq: 0, agents: {}, sessions: {}, procs: {}, launches: {}, questions: [], todos: [], files: [], messages: [], outbox: [], workspaces: {}, tasks: {}, pages: {}, page_versions: [], routines: {}, routine_code: [], routine_runs: [], groups: {}, group_notes: [], group_files: [], group_events: [], group_posts: {}, notes: {}, note_versions: [], thread_guests: {}, thread_seen: {}, thread_pings: {}, talks: {}, thread_marks: {}, wip_sets: {}, page_posts: {}, agent_follows: {}, person_follows: {}, contacts: {}, thread_people: {}, agent_people: {}, launch_people: {}, feed_archived: {}, machine_cloud: {}, images: {}, image_builds: {}, boxes: {}, bell_seen: {}, bell_cleared: {}, bell_dismissed: {}, routine_threads: {}, prefs: {}, auto_archived: {}, news: {}, private_off: {}, group_launched: {}, feed_posts: {}, feed_sources: {} });
 
 export type Store = ReturnType<typeof createStore>;
 // What createStore takes (below).
@@ -472,6 +472,9 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "person.follow":
       case "contact":
       case "thread.people":
+      case "thread.start":
+      case "agent.people":
+      case "launch.people":
         applyFollow(state, op, now);
         break;
       case "bell.seen":

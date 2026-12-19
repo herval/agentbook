@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { emojiOf, pictureFile, prunePictures, savePicture } from "../avatars.ts";
-import { agentPublic, fileForOthers, workShown } from "../policy.ts";
+import { fileForOthers } from "../policy.ts";
 import { outOfMemory } from "../../plugin/shared/store.ts";
 import { threadKey } from "../../plugin/shared/routine-threads.ts";
 import { blobs, relay } from "../core/state.ts";
@@ -9,8 +9,8 @@ import type { Req, Res, Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
 import type { McpServerSeen } from "../../plugin/shared/types.ts";
 import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
-import { sharedOf } from "../core/follows.ts";
-import { readOf, steer } from "../core/commands.ts";
+import { sharedOf, seesAgent, agentPeopleRows } from "../core/follows.ts";
+import { readOf, steer, takesUnsigned } from "../core/commands.ts";
 import { machineSeen } from "./views.ts";
 import { withPeek } from "./queries.ts";
 import { threadsOn } from "./routines.ts";
@@ -166,22 +166,11 @@ route("POST", "/api/acp/update", async (req, res, { query }) => {
   await steer(req, res, D, "acp.update", { agent }, { wait: 180e3 });
 });
 
-// Who can see an agent (and, by default, its posts), and a post: private or public. A post's own setting (null:
-// as its agent) and whether others see its work: its steps, its agent's files.
-route("POST", "/api/agents/:id/visibility", async (req, res, { params }) => {
-  const b = await readBody<{ visibility?: string }>(req);
-  const a = agentRef(params.id);
-  if (!a || !(isOwner(req, a.D) || agentPublic(a.a))) return fail(res, 404, "No such agent");
-  if (!isOwner(req, a.D)) return fail(res, 403, "Only its owner can do that.");
-  if (!["private", "public"].includes(b.visibility)) return fail(res, 400, "Private or public?");
-  markAll(a, "agent", { t: "agent.visibility", visibility: b.visibility });
-  ok(res);
-});
 // Deactivated: off its owner's sidebar and feed, and no new threads. Existing threads and requests continue.
 route("POST", "/api/agents/:id/hidden", async (req, res, { params }) => {
   const b = await readBody<{ hidden?: boolean }>(req);
   const a = agentRef(params.id);
-  if (!a || !(isOwner(req, a.D) || agentPublic(a.a))) return fail(res, 404, "No such agent");
+  if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
   if (!isOwner(req, a.D)) return fail(res, 403, "Only its owner can do that.");
   markAll(a, "agent", { t: "agent.hidden", hidden: !!b.hidden });
   ok(res);
@@ -190,7 +179,7 @@ route("POST", "/api/agents/:id/hidden", async (req, res, { params }) => {
 route("POST", "/api/agents/:id/name", async (req, res, { params }) => {
   const b = await readBody<{ name?: string }>(req);
   const a = agentRef(params.id);
-  if (!a || !(isOwner(req, a.D) || agentPublic(a.a))) return fail(res, 404, "No such agent");
+  if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
   if (!isOwner(req, a.D)) return fail(res, 403, "Only its owner can do that.");
   const name = typeof b.name === "string" ? b.name.trim() : "";
   if (!name || name.length > 80 || /[\x00-\x1f\x7f]/.test(name)) return fail(res, 400, "Give this agent a name of up to 80 characters.");
@@ -202,7 +191,7 @@ route("POST", "/api/agents/:id/name", async (req, res, { params }) => {
 // the browser keeps it; ?v= also picks its own one while you've set another (for the menu that goes back to it).
 route("GET", "/api/agents/:id/avatar", (req, res, { params, query }) => {
   const a = agentRef(params.id);
-  if (!a || !(isOwner(req, a.D) || agentPublic(a.a))) return fail(res, 404, "No such agent");
+  if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
   const pic = [a.a.avatar, a.a.avatar_default].find((p) => p?.image && p.image === query.get("v")) || a.a.avatar || a.a.avatar_default;
   sendPicture(res, pic, query.get("v"));
 });
@@ -241,7 +230,7 @@ export async function avatarFrom(req: Req, res: Res, { allowBird = false } = {})
 // The owner can choose a picture, emoji or bird. Reset restores the runtime avatar or the assigned bird.
 route("POST", "/api/agents/:id/avatar", async (req, res, { params }) => {
   const a = agentRef(params.id);
-  if (!a || !(isOwner(req, a.D) || agentPublic(a.a))) return fail(res, 404, "No such agent");
+  if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
   if (!isOwner(req, a.D)) return fail(res, 403, "Only the agent's owner can change the avatar.");
   const avatar = await avatarFrom(req, res, { allowBird: true });
   if (avatar === undefined) return;
@@ -288,13 +277,13 @@ function agentDetail(ref: AgentRef, req: Viewer) {
     for (const s of newest) for (const [key, n] of Object.entries(s.mcp_uses || {})) if (mcps[key]) mcps[key].used += n;
   }
   const mcpList = Object.values(mcps).sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
-  // Others see files only from posts whose work they see (whoever sees a thread does: its owner's contacts a public
-  // one, the people it's shared with any), and what a skill is, not where it's kept.
-  const withFiles = mine ? keys : new Set<string>(sessions.filter((s) => workShown(st.sessions[s.id], st.agents[local]) || sharedOf(req, relay.idOf(D, s.id)) === true).map((s) => s.id));
+  // Others see files only from posts whose work they see (whoever sees a thread does: the people it's shared with), and
+  // what a skill is, not where it's kept.
+  const withFiles = mine ? keys : new Set<string>(sessions.filter((s) => sharedOf(req, relay.idOf(D, s.id)) === true).map((s) => s.id));
   const files = [...st.files, ...outOfMemory(st, "files", withFiles)].filter((f) => withFiles.has(f.post) && !f.embedded && !f.pending).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 60);
   const out = mine ? { agent, files, models, hosts, skills: skillList, mcps: mcpList } : { agent, files: files.map(fileForOthers), models, hosts: [], skills: skillList.map(({ name, description, used, sessions: n }) => ({ name, description, used, sessions: n })) };
   const q = relay.qualify(D, out);
-  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
+  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline, ...(mine ? { people: agentPeopleRows(ref.id || relay.idOf(D, local)), waits_signed: takesUnsigned(D, "post.deliver", { text: "" }) ? null : D.name } : {}) }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
 }
 
 // An agent's routines and their runs, for its owner only: they're how it's set up, like its folders. A run is read

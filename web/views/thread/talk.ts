@@ -13,7 +13,7 @@ import { msgsOf, setTalkTo, talkNamed, talkToNow, targetName, threadForReply } f
 import { putBackStaged, saidWith, takeStaged } from "../../components/thread/staged.tsx";
 import { getCompose } from "../../components/bar/compose.ts";
 import { launchMode } from "../../components/bar/compose-state.ts";
-import { askToShare } from "../../components/Visibility.tsx";
+import { askToShare } from "../../components/people/ShareAsk.tsx";
 
 export { talkAgents, talkNamed, talkRows, talkTarget, talkToNow, setTalkTo, useTalkTo } from "../../components/thread/guest-rows.ts";
 
@@ -42,21 +42,19 @@ export async function sendTalk(id: string, mid: string, to: string[]): Promise<R
 }
 
 // The composer, with You picked: a thread of yours, and the agents its text names join it. `files`: what's attached
-// to the box (uploaded here); `workspace`, `visibility`: the composer's picks. The composer clears its box first, and
+// to the box (uploaded here); `workspace`, `people`: the composer's picks. The composer clears its box first, and
 // puts what was in it back when this says it didn't start (false).
-export async function startTalk(text: string, files: File[] = [], { workspace, visibility }: { workspace?: string; visibility?: string | null } = {}): Promise<boolean> {
+export async function startTalk(text: string, files: File[] = [], { workspace, people }: { workspace?: string; people?: { user: string; role: string }[] } = {}): Promise<boolean> {
   text = text.trim();
   if (!text) return false;
   const to = talkNamed(text, null);
-  const level = visibility === "public" ? visibility : undefined;
   try {
     const ids = await sendStaged(files, null);
-    const r = await post("/api/talks", { text: saidWith(text, files), workspace: workspace || undefined, visibility: level, files: ids });
+    const r = await post("/api/talks", { text: saidWith(text, files), workspace: workspace || undefined, people, files: ids });
     if (!r.ok) return false;
     const names = to.map(targetName);
-    const fresh = to.some((t) => t.startsWith("agent:"));
     const went = await sendTalk(r.data.id, r.data.mid, to);
-    if (went.ok) toast(names.length ? `Started. ${names.join(" and ")} ${names.length > 1 ? `join it${fresh ? ", each in a thread of its own" : " as they are"}` : `joins it${fresh ? ", in a thread of its own" : " as it is"}`}.` : "Started. Just you: @ an agent in it to bring one in.");
+    if (went.ok) toast(names.length ? `Started with ${names.join(" and ")}.` : "Started.");
     return true;
   } catch (err) {
     toast(err.message);

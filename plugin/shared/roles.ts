@@ -16,8 +16,8 @@
 // Whoever made a thing is on no list: `manage` is theirs alone. What runs as them stays with them (a page's routines and
 // connectors, a group's CLAUDE.md, a thread's permission prompts), and nobody takes them off.
 //
-// server/core/may.ts says what someone may do with one, all told: their role, or having made it, or only being someone
-// it's public to.
+// server/core/may.ts says what someone may do with one, all told: their role, or having made it, or only being in a
+// group it's in.
 
 export type Role = "view" | "comment" | "edit" | "own";
 export const ROLES: Role[] = ["view", "comment", "edit", "own"];

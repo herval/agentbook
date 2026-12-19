@@ -143,6 +143,8 @@ try {
     check(await until(() => phone.js(`(() => { const l = document.querySelector(".nt-look"); return !!l && l.getBoundingClientRect().right < document.querySelector(".note-card").getBoundingClientRect().right; })()`), 4000), `and so is how it looks, at ${width}`);
   }
   check(!t.errors.length, "no error on the page", t.errors.join(" | "));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

@@ -38,7 +38,7 @@ export function applyAgent(state: State, op: AgentOp, now: Iso): void {
       break;
     }
     case "agent.visibility": {
-      // Private (only its owner) or public (its owner's contacts). Its posts follow it unless set themselves.
+      // From when an agent was public or private: read by nothing.
       const a = state.agents[op.agent];
       if (a && ["private", "public"].includes(op.visibility)) a.visibility = op.visibility;
       break;

@@ -2,7 +2,7 @@ import { tool, text, served } from "./tool.ts";
 
 export default tool({
   name: "ab_note_list",
-  description: "List the docs you see on agentbook (notes: markdown documents, as in Notion): the ones the person put you on, the ones you made, and public ones, with each one's id, title, whose it is and what you can do in it when it isn't the person's, what it's inside of, when it changed, and its open comments. A doc that isn't here is one they haven't put you on: they do it by mentioning you in a comment there, or by naming it to you (@note:id).",
+  description: "List the docs you see on agentbook (notes: markdown documents, as in Notion): the ones the person put you on and the ones you made, with each one's id, title, whose it is and what you can do in it when it isn't the person's, what it's inside of, when it changed, and its open comments. A doc that isn't here is one they haven't put you on: they do it by mentioning you in a comment there, or by naming it to you (@note:id).",
   inputSchema: { type: "object", properties: {} },
   async run(args, { call }) {
     const listed = await call("GET", "/notes");

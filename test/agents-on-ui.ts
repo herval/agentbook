@@ -41,9 +41,9 @@ try {
   const open = async (o: typeof tab, kind: string) => {
     await o.go(kind === "page" ? `#/pages/${page}/contributors` : kind === "group" ? `#/groups/${group}/members` : kind === "task" ? `#/tasks/${task}` : `#/notes/${doc}`);
     if (kind === "doc" || kind === "task") {
-      const bar = kind === "doc" ? ".nh-tools" : ".tk-acts";
-      await until(() => o.js(`!!document.querySelector('${bar}')`));
-      await o.js(`[...document.querySelectorAll('${bar} button')].find((b) => /^(Share|People)/.test(b.textContent.trim())).click()`);
+      const share = `document.querySelector('${kind === "doc" ? ".nh-tools" : ".tk-page"} [data-share]')`;
+      await until(() => o.js(`!!${share}`));
+      await o.js(`${share}.click()`);
     }
     return until(() => o.js(`!!document.querySelector('${LIST}')`), 8000);
   };

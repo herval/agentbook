@@ -15,7 +15,6 @@ import { taskChanges, type TaskChange } from "../../../plugin/shared/task-change
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { LaunchRow, ThreadRow } from "../ThreadRow.tsx";
-import { TaskCorner } from "../Visibility.tsx";
 import { WsChip } from "../tasks/Chips.tsx";
 import { BrandIcon } from "../tasks/connectors.tsx";
 import { SetBar, ships } from "../tasks/Ship.tsx";
@@ -275,7 +274,6 @@ export function TaskFeedCard({ task: t }: { task: TaskRow }) {
             <span>{ago(at)}</span>
           </div>
         </div>
-        <TaskCorner task={t} />
       </header>
       <h2 className="post-title tkf-title">
         <TaskTick t={t} title doneSays={OFF_FEED} />

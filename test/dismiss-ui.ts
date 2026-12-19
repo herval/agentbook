@@ -129,6 +129,8 @@ try {
   check(line.above && line.right <= line.card + 8 && line.wide <= 390, `and on a reply it is up by the chip, the line whole under it (${JSON.stringify(line)})`);
   await phone.shot("dismiss-phone-thread");
   check(!t.errors.length, "no errors on the page", t.errors.join("\n"));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

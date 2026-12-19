@@ -3,7 +3,7 @@
 // A comment that names an agent starts a thread for it about the note; the agent answers in the comment and
 // suggests edits, which the person accepts or rejects. @ an agent in the text and it works at that line. A note lists
 // every thread tied to it, and threads name notes with @note:<id>. Agents write the notes they made, and those they're Editors of. Notes, comments and
-// suggestions survive a restart. Its owner shares one: who else reads it (private, followers, public), and the people
+// suggestions survive a restart. Its owner shares one: who else reads it, and the people
 // on it, who work in it as its owner does, with the notes inside it. Run: node test/notes.ts
 
 import fs from "node:fs";
@@ -297,25 +297,26 @@ try {
 
   // ---------- sharing it: who else sees it, and who's on it ----------
   const bob = as((await req("POST", "/api/auth/test-person", { body: { username: "bob" } })).cookie);
-  // Public is for oscar's contacts, and only a contact goes on something of his.
+  // Only a contact goes on something of his.
   const contacts = async (a: ReturnType<typeof as>, aName: string, b: ReturnType<typeof as>, bName: string) => {
     await a.post(`/api/people/${bName}/contact`, { act: "ask" });
     await b.post(`/api/people/${aName}/contact`, { act: "yes" });
   };
   check((await req("GET", `/api/notes/${id}`)).status === 401, "signed out, nobody sees a note");
-  check((await alice.post(`/api/notes/${id}/visibility`, { visibility: "public" })).status === 404, "someone it isn't shared with can't say who sees it");
-  check((await owner.post(`/api/notes/${id}/visibility`, { visibility: "everyone" })).status === 400 && (await owner.post(`/api/notes/${id}/visibility`, { visibility: "followers" })).status === 400, "who sees it is private or public");
-  check((await owner.post(`/api/notes/${id}/visibility`, { visibility: "public" })).status === 200, "its owner makes it public");
-  check((await bob.get(`/api/notes/${id}`)).status === 404, "someone who isn't his contact doesn't see it");
+  check((await alice.post(`/api/notes/${id}/people`, { user: "alice" })).status === 404, "someone it isn't shared with can't put themself on it");
+  check((await owner.post(`/api/notes/${id}/visibility`, { visibility: "public" })).status === 404, "and nothing makes it public");
+  check((await owner.post(`/api/notes/${id}/people`, { user: "bob", role: "view" })).status === 409, "someone who isn't his contact doesn't go on it");
   await contacts(bob, "bob", owner, "oscar");
+  check((await bob.get(`/api/notes/${id}`)).status === 404, "being his contact shows them none of it");
+  check((await owner.post(`/api/notes/${id}/people`, { user: "bob", role: "view" })).status === 200, "its owner shares it with them, as a Viewer");
   let theirs = await bob.get(`/api/notes/${id}`);
-  check(theirs.status === 200 && theirs.mine === false && theirs.can_edit === false && theirs.owner_name === "oscar" && theirs.visibility === "public" && theirs.text.includes("then four"), "then his contact reads it, as someone else's they can't change");
+  check(theirs.status === 200 && theirs.mine === false && theirs.can_edit === false && theirs.owner_name === "oscar" && theirs.text.includes("then four"), "then they read it, as someone else's they can't change");
   check((await stateOf(bob.get)).notes.some((n) => n.id === id && n.mine === false && n.owner_name === "oscar"), "it's in their Notes, saying whose");
   check(theirs.workspace === null && theirs.comments.every((c) => c.launch === null), "they don't see where its agents work");
   check((await bob.post(`/api/notes/${id}/write`, { text: "mine", base: theirs.version })).status === 403 && (await bob.post(`/api/notes/${id}/comments`, { text: "hi" })).status === 403, "a reader can't write in it or comment");
-  check((await bob.post(`/api/notes/${id}/visibility`, { visibility: "private" })).status === 403 && (await bob.post(`/api/notes/${id}/people`, { user: "bob" })).status === 403 && (await bob.post(`/api/notes/${id}/archive`, {})).status === 403, "nor say who sees it, who's on it, or archive it");
-  await owner.post(`/api/notes/${id}/visibility`, { visibility: "private" });
-  check((await bob.get(`/api/notes/${id}`)).status === 404 && !(await stateOf(bob.get)).notes.length, "private again, it's gone for them");
+  check((await bob.post(`/api/notes/${id}/people`, { user: "bob" })).status === 403 && (await bob.post(`/api/notes/${id}/archive`, {})).status === 403, "nor say who's on it, or archive it");
+  await owner.post(`/api/notes/${id}/people`, { user: "bob", remove: true });
+  check((await bob.get(`/api/notes/${id}`)).status === 404 && !(await stateOf(bob.get)).notes.length, "taken off, it's gone for them");
 
   check((await owner.post(`/api/notes/${id}/people`, { user: "nobody" })).status === 404 && (await owner.post(`/api/notes/${id}/people`, { user: "oscar" })).status === 400, "only someone with an account, not its owner, goes on it");
   check((await owner.post(`/api/notes/${id}/people`, { user: "@alice" })).status === 409, "someone who isn't his contact doesn't go on it");
@@ -323,7 +324,7 @@ try {
   check((await owner.post(`/api/notes/${id}/people`, { user: "@alice" })).status === 200, "its owner puts a contact on it");
   const hers = await alice.get(`/api/notes/${id}`);
   check(hers.status === 200 && hers.mine === false && hers.can_edit === true && hers.people.some((p) => p.user === "alice" && !p.from), "they see it and may work in it");
-  check(hers.ties.some((t) => t.id === "sess-note") && !hers.ties.some((t) => t.id === "sess-named" || t.id === "sess-read") && !hers.thread_rows.some((r) => r.id === "sess-named"), "its Threads shows them its comments' threads, not a private thread that only names it");
+  check(hers.ties.some((t) => t.id === "sess-note") && !hers.ties.some((t) => t.id === "sess-named" || t.id === "sess-read") && !hers.thread_rows.some((r) => r.id === "sess-named"), "its Threads shows them its comments' threads, not a thread that only names it");
   const sub = await alice.get(`/api/notes/${inside.id}`);
   check(sub.status === 200 && sub.can_edit && sub.people.find((p) => p.user === "alice")?.from === id, "and the notes inside it, through it");
   check((await owner.post(`/api/notes/${inside.id}/people`, { user: "alice", remove: true })).status === 400, "who's on it through a note it's inside of comes off there");
@@ -341,7 +342,7 @@ try {
   check(!((await kite.get("/events")).events || []).some((e) => /after six/.test(e.event?.text || "")), "but isn't sent to their agent: only its owner gives it work");
   check((await alice.post(`/api/notes/${id}/comments`, { text: "@Claude?", to: { agent: "claude" } })).status === 403, "nor does naming their agent");
   check((await alice.post(`/api/notes/${id}/write`, { parent: null })).status === 200 && (await alice.post(`/api/notes/${inside.id}/write`, { parent: null })).status === 403, "they can't move it");
-  check((await alice.post(`/api/notes/${id}/archive`, {})).status === 403 && (await alice.post(`/api/notes/${id}/visibility`, { visibility: "public" })).status === 403 && (await alice.post(`/api/notes/${id}/people`, { user: "bob" })).status === 403, "or archive it, say who sees it, or who's on it");
+  check((await alice.post(`/api/notes/${id}/archive`, {})).status === 403 && (await alice.post(`/api/notes/${id}/people`, { user: "bob" })).status === 403, "or archive it, or say who's on it");
   check((await bob.get(`/api/notes/${id}`)).status === 404, "someone not on it still doesn't see it");
   check((await alice.post(`/api/notes/${id}/leave`, {})).status === 200 && (await alice.get(`/api/notes/${id}`)).status === 404 && (await alice.get(`/api/notes/${inside.id}`)).status === 404, "leaving it, it's gone for them, and the notes inside it too");
   check(!(await stateOf(alice.get)).sessions.some((s) => s.id === "sess-note"), "and so are its comments' threads");
@@ -349,15 +350,8 @@ try {
   // ---------- an agent and someone else's note ----------
   const hersToo = await alice.post("/api/notes", { title: "Alice's plan", text: "We ship on Friday." });
   check(!(await claude.get("/notes")).notes.some((n) => n.id === hersToo.id) && (await claude.get(`/notes/${hersToo.id}`)).status === 404, "an agent doesn't see notes its person doesn't");
-  await alice.post(`/api/notes/${hersToo.id}/visibility`, { visibility: "public" });
-  const seen = (await claude.get("/notes")).notes.find((n) => n.id === hersToo.id);
-  check(seen?.owner === "@alice" && seen.can_comment === false, "a public one is in ab_note_list, saying whose and that it may only read it");
-  const rd = await claude.get(`/notes/${hersToo.id}`);
-  check(rd.text === "We ship on Friday." && rd.person === "alice" && rd.can_comment === false, "it reads it");
-  const no = await claude.post(`/notes/${hersToo.id}/comment`, { text: "Friday works." });
-  check(no.status === 403 && /isn't on "Alice's plan"/.test(no.error) && (await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 403, "but doesn't comment or suggest in it");
   await alice.post(`/api/notes/${hersToo.id}/people`, { user: "oscar" });
-  check((await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 403, "its person being on it isn't enough");
+  check(!(await claude.get("/notes")).notes.some((n) => n.id === hersToo.id) && (await claude.get(`/notes/${hersToo.id}`)).status === 404 && (await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday" })).status === 404, "nor one she shares with him: his agents aren't on it by that");
   await owner.post(`/api/notes/${hersToo.id}/agents`, { agent: "claude", role: "comment" });
   const sg = await claude.post(`/notes/${hersToo.id}/suggest`, { find: "Friday", replace: "Monday", why: "Fridays break." });
   check(sg.status === 200 && (await alice.get(`/api/notes/${hersToo.id}`)).suggestions.some((x) => x.id === sg.suggestion), "once its person puts it on, it suggests in it, for the people on it to accept");

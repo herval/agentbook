@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // What each contact sees of yours (server/api/sees.ts, web/components/people/Sees.tsx): the list on their profile has every
-// thread of yours they can open and no other, each under what lets them (a page, a group, a task, a doc, the thread
-// itself, or its being public), and takes each back there. And a private thread that something shows to someone says so:
-// in its corner, and to its agent.
+// thread of yours they can open and no other, each under what lets them (a page, a group, a task, a doc, or the
+// thread itself), and takes each back there. And a thread that something shows to someone says so: on its Share button,
+// and to its agent.
 // Run: node test/sees-ui.ts
 
 import fs from "node:fs";
@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
+import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
 const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
@@ -135,7 +136,7 @@ try {
   const on = (s: Json, kind: string, id: string): Json | undefined => s.on.find((x: Json) => x.kind === kind && x.id === id);
   const ids = (list: Json[] | undefined) => (list || []).map((t) => t.id).sort().join();
   // Every thread on the list, under whatever; and every one of oscar's that person's own page has: the same ones.
-  const listed = (s: Json) => [...new Set<string>([...s.threads, ...s.on.flatMap((x: Json) => x.threads), ...s.public.filter((x: Json) => x.kind === "thread")].map((t: Json) => t.id))].sort().join();
+  const listed = (s: Json) => [...new Set<string>([...s.threads, ...s.on.flatMap((x: Json) => x.threads)].map((t: Json) => t.id))].sort().join();
   const opens = async (user: string) => {
     const out: string[] = [];
     for (const id of THREADS) if ((await req("GET", `/api/q/thread/${id}?n=1`, { cookie: cookies[user] })).status === 200) out.push(id);
@@ -161,7 +162,7 @@ try {
 
   console.log("\n-- what a contact sees");
   let s = await sees("alice");
-  check(s.status === 200 && !s.on.length && !s.threads.length && !s.public.length && !Object.keys(s.counts).length, "a contact on nothing of his sees nothing of his");
+  check(s.status === 200 && !s.on.length && !s.threads.length && !s.agents.length && !Object.keys(s.counts).length, "a contact on nothing of his sees nothing of his");
   check((await req("GET", "/api/people/alice/sees")).status !== 200 || !(await req("GET", "/api/people/oscar/sees", { cookie: bo })).threads?.length, "and the list is each person's own");
   await mine(`/api/pages/${page}/contributors`, { user: "alice" });
   await mine(`/api/groups/${group}/members`, { user: "alice" });
@@ -171,19 +172,22 @@ try {
   check(s.counts.threads === 4 && s.counts.artifacts === 1 && s.counts.groups === 1, `a thread she sees two ways is counted once (${JSON.stringify(s.counts)})`);
   await mine("/api/threads/s5/people", { user: "alice" });
   await mine(`/api/threads/${talk}/people`, { user: "alice" });
-  await mine("/api/sessions/s6/visibility", { visibility: "public" });
+  await mine("/api/threads/s6/people", { user: "alice" });
+  await mine("/api/threads/s6/people", { user: "maya" });
+  const agent = (await stateOf((p) => req("GET", p, { cookie }))).agents[0].id as string;
+  await mine(`/api/agents/${agent}/people`, { user: "alice" });
   await mine(`/api/tasks/${task}/people`, { user: "alice" });
   await mine(`/api/tasks/${task}/link`, { post: "s2" });
   await mine(`/api/notes/${note}/people`, { user: "alice", role: "view" });
   s = await sees("alice");
-  check(ids(s.threads) === ["s5", talk].sort().join(), `put on two threads, those are under Threads (${ids(s.threads)})`);
-  check(s.public.length === 1 && s.public[0].id === "s6", `a public one is under Public (${ids(s.public)})`);
+  check(ids(s.threads) === ["s5", "s6", talk].sort().join(), `put on three threads, those are under Threads (${ids(s.threads)})`);
+  check(s.agents.length === 1 && s.agents[0].id === agent && s.agents[0].role === "comment", `and the agent shared with her is under Agents (${ids(s.agents)})`);
   check(ids(on(s, "task", task)?.threads) === "s2" && on(s, "note", note)?.role === "view" && on(s, "note", note)?.docs?.[0]?.title === "Pricing", "and a task with its thread, and a doc with the doc inside it");
   check(listed(s) === (await opens("alice")) && s.counts.threads === 7, `the list is every thread of his she can open, and no other (${listed(s)} | ${await opens("alice")})`);
   const m = await sees("maya");
-  check(listed(m) === "s6" && (await opens("maya")) === "s6", `maya, on nothing, sees the public one (${listed(m)})`);
+  check(listed(m) === "s6" && (await opens("maya")) === "s6", `maya, on one thread, sees that one (${listed(m)})`);
   const counts = (await req("GET", "/api/contacts/sees", { cookie })).people;
-  check(JSON.stringify(counts.alice) === JSON.stringify(s.counts) && counts.maya.threads === 1 && !counts.bo, `and every contact's counts come at once (${JSON.stringify(counts)})`);
+  check(JSON.stringify(counts.alice) === JSON.stringify(s.counts) && counts.maya.threads === 1 && counts.alice.agents === 1 && !counts.bo, `and every contact's counts come at once (${JSON.stringify(counts)})`);
 
   console.log("\n-- taken back");
   await mine(`/api/pages/${page}/contributors`, { user: "alice", role: "view" });
@@ -202,12 +206,12 @@ try {
   const tab = await browser.openTab(cookie, 1280, 1000);
   await tab.go("#/people/oscar/contacts");
   const ROW = "[...document.querySelectorAll('.fl-sees')].map((a) => a.textContent.trim()).join(' | ')";
-  check(await until(async () => /Sees 7 threads, 3 artifacts, 1 group and 1 task/.test(String(await tab.js(ROW)))), `each contact's row says what they see (${await tab.js(ROW)})`);
+  check(await until(async () => /Sees 7 threads, 3 artifacts, 1 group, 1 task and 1 agent/.test(String(await tab.js(ROW)))), `each contact's row says what they see (${await tab.js(ROW)})`);
   await tab.shot("contacts");
   await tab.js(`[...document.querySelectorAll('.fl-sees')].find((a) => a.href.includes('alice')).click()`);
-  check(await until(async () => await tab.js(`!!${CARD(`page:${page}`)} && !!${CARD(`group:${group}`)} && !!${CARD("threads")} && !!${CARD("public")}`)), "and opens the list, on their profile");
+  check(await until(async () => await tab.js(`!!${CARD(`page:${page}`)} && !!${CARD(`group:${group}`)} && !!${CARD("threads")} && !!${CARD("agents")}`)), "and opens the list, on their profile");
   check(/SEO plan: bookkeeping.example 3 threads Editor/.test(String(await tab.js(text(CARD(`page:${page}`))))), `a page: how many threads, and her role (${await tab.js(text(CARD(`page:${page}`)))})`);
-  check(/Shared by you ?12$/.test(String(await tab.js(text("document.querySelector('.tabs[aria-label=Profile]')")))), `its tab says how many things (${await tab.js(text("document.querySelector('.tabs[aria-label=Profile]')"))})`);
+  check(/Shared by you ?13$/.test(String(await tab.js(text("document.querySelector('.tabs[aria-label=Profile]')")))), `its tab says how many things (${await tab.js(text("document.querySelector('.tabs[aria-label=Profile]')"))})`);
   await tab.shot("sees");
   await tab.dark(true);
   await sleep(200);
@@ -235,25 +239,25 @@ try {
   await until(async () => await tab.js(`!!${MENU}`));
   await tab.js(`${MENU}.querySelector('[data-role=off]').click()`);
   check(await until(async () => !/Only mine/.test(String(await tab.js(text(VIEW))))), "and Remove there takes her off a thread");
-  // The public one, made private from here.
-  await tab.js(`${CARD("public")}.querySelector('[data-vis-corner]').click()`);
-  await until(async () => await tab.js(`!!document.querySelector('.vis-pop')`));
+  // Off the agent: its new threads don't start with her any more.
+  await tab.js(`${CARD("agents")}.querySelector('.role-pick').click()`);
+  await until(async () => await tab.js(`!!${MENU}`));
   await sleep(150);
-  await tab.shot("sees-public");
-  await tab.js(`[...document.querySelectorAll('.vis-pop [role=menuitemradio]')].find((b) => /^Private/.test(b.textContent.trim())).click()`);
-  check(await until(async () => await tab.js(`!${CARD("public")}`)), "Private takes one off Public");
+  await tab.shot("sees-agent");
+  await tab.js(`${MENU}.querySelector('[data-role=off]').click()`);
+  check(await until(async () => await tab.js(`!${CARD("agents")}`)), "and off the agent, which leaves the list");
   s = await sees("alice");
-  check(listed(s) === (await opens("alice")) && listed(s) === ["s1", "s2", "s3", talk].sort().join(), `and that's what she can open now (${listed(s)} | ${await opens("alice")})`);
+  check(listed(s) === (await opens("alice")) && listed(s) === ["s1", "s2", "s3", "s6", talk].sort().join(), `and that's what she can open now (${listed(s)} | ${await opens("alice")})`);
 
   console.log("\n-- on the thread itself");
   await tab.go("#/threads/s1");
-  const CORNER = "document.querySelector('[data-vis-corner]')";
-  check(await until(async () => await tab.js(`!!${CORNER}`)), "its corner is there");
-  const said = `[${CORNER}.title, ${CORNER}.getAttribute('aria-label')].join(' ')`;
-  check(/you and @alice/.test(String(await tab.js(said))) && !/only you/.test(String(await tab.js(said))), `a private thread a page shows to alice says so, not "only you" (${await tab.js(said)})`);
+  const SHARE = "document.querySelector('[data-share]')";
+  check(await until(async () => await tab.js(`!!${SHARE}`)), "its Share button is there");
+  const said = `[${SHARE}.title, ${SHARE}.getAttribute('aria-label')].join(' ')`;
+  check(/you, @alice/.test(String(await tab.js(said))) && !/only you/.test(String(await tab.js(said))), `a thread a page shows to alice says so, not "only you" (${await tab.js(said)})`);
   await tab.shot("thread");
   await tab.go("#/threads/s4");
-  await until(async () => await tab.js(`!!${CORNER}`));
+  await until(async () => await tab.js(`!!${SHARE}`));
   check(/only you/.test(String(await tab.js(said))), `one nobody else sees says only you (${await tab.js(said)})`);
   const told = String((await req("GET", "/api/procs/box-0/context")).text || "");
   check(told.includes('Who sees this thread: only Oscar; and @alice, through the page "SEO plan: bookkeeping.example", sees it too'), `its agent is told who, and through what (${told.match(/Who sees this thread:[^\n]*/)?.[0]})`);

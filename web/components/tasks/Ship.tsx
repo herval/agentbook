@@ -1,11 +1,11 @@
 import { post } from "../../lib/api.ts";
 import { getApp, useApp } from "../../lib/store.ts";
-import { taskHref, workspaceHref } from "../../lib/route.ts";
+import { taskHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { TaskRow } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
-import { landWord, partRef, partStatus, setParts, setTally, shipOfTask, tasksOfPart, wipItemOf, wsSeenOf, type TaskShip } from "../worktrees/ship.ts";
+import { landWord, partRef, partStatus, setParts, setTally, shipOfTask, tasksOfPart, wipItemOf, type TaskShip } from "../worktrees/ship.ts";
 import { useWorld, wipWs, type Wip } from "../worktrees/wips.ts";
 import { threadName } from "../../lib/agents.ts";
 
@@ -55,29 +55,9 @@ export function TaskTag({ w }: { w: Wip }) {
     </a>
   );
 }
-// A shared one's page's crumbs: the task it's on, or someone's workspace, not a workspace of yours.
+// A shared one's page's crumbs: the task it's on, not a workspace of yours.
 export function SharedCrumbs({ w, last }: { w: Wip; last: string }) {
   const data = useWorld();
-  if (w.via === "workspaces") {
-    const ws = wsSeenOf(w.task)?.workspace;
-    return (
-      <p className="crumbs">
-        {ws?.owner ? (
-          <>
-            <a href={`#/people/${encodeURIComponent(ws.owner)}`}>@{ws.owner}</a>
-            <span className="sep">/</span>
-          </>
-        ) : null}
-        {ws?.name ? (
-          <>
-            <a href={workspaceHref(w.task)}>{ws.name}</a>
-            <span className="sep">/</span>
-          </>
-        ) : null}
-        <span>{last}</span>
-      </p>
-    );
-  }
   const t = ((data?.tasks || []) as TaskRow[]).find((x) => x.id === w.task);
   return (
     <p className="crumbs">

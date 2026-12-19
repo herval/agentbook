@@ -7,14 +7,13 @@ import type { User } from "../accounts.ts";
 import { PING_HEAD } from "../../plugin/shared/guests.ts";
 import { isTalkId, talkText, talkTitle } from "../../plugin/shared/talks.ts";
 import { conversationOf, sessionDetail } from "../../plugin/shared/store.ts";
-import { agentPublic } from "../policy.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { accounts, relay } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef } from "../core/types.ts";
 import type { Device } from "../relay.ts";
-import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, pingName, postRef, threadNameOf } from "../core/refs.ts";
-import { contactOf, isContact, seesPost, seesWork } from "../core/follows.ts";
+import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, pingName, postRef, threadNameOf, agentOfPost } from "../core/refs.ts";
+import { contactOf, seesPost, seesWork, seesAgent } from "../core/follows.ts";
 import { connection } from "./contacts-connection.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { talkConversation, talkOf, talkPerson, talkRecord, talkSeen } from "./talks.ts";
@@ -73,7 +72,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
     const mine = isOwner(req, p.D);
     const workOk = seesWork(req, p);
     const d = sessionDetail(p.D.store.state, p.local);
-    const showAgent = mine || (agentPublic(p.agent) && isContact(req, ownerOf(p.D)?.id));
+    const showAgent = mine || seesAgent(req, agentOfPost(p));
     const person = ownerOf(p.D)?.display_name || ownerOf(p.D)?.username || "the person";
     const results = workOk ? (p.s.updates || []).filter((u) => !u.changes && u.text).slice(-3).map((u) => u.text) : [];
     const msgs = conversationOf(p.D.store.state, p.local).filter((msg) => !msg.queued && !msg.command && !msg.poll && msg.text);
@@ -141,7 +140,7 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
     const a = namedAgentRef(ref, req.user.id);
     if (!a) continue;
     const mine = isOwner(req, a.D);
-    if (!mine && !(agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id))) continue;
+    if (!seesAgent(req, a)) continue;
     const itself = !!me && me.D === a.D && me.local === a.local;
     if (!kept) kept = keptOutFrom(fromPost);
     const threads = [...allPosts()]

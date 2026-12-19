@@ -8,7 +8,6 @@ import { setChrome } from "../../lib/chrome.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { threadName, workspaces } from "../../lib/agents.ts";
-import { isOwner } from "../../lib/may.ts";
 import { personHref, threadHref } from "../../lib/route.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { agentOf, useApp } from "../../lib/store.ts";
@@ -18,8 +17,8 @@ import { CopyLink } from "../../components/CopyLink.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { SendBox, SendButton } from "../../components/SendBox.tsx";
 import { useSided } from "../../components/Shell.tsx";
-import { ShareAsk, VisCorner, levelOf, privateWords } from "../../components/Visibility.tsx";
-import { ThreadSharing } from "../../components/people/Sharing.tsx";
+import { ThreadShare } from "../../components/people/Share.tsx";
+import { ShareAsk } from "../../components/people/ShareAsk.tsx";
 import { WsChip } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { Bubble, SaidText } from "../../components/thread/Bubble.tsx";
@@ -40,9 +39,6 @@ import type { Guest } from "../../components/thread/guest-rows.ts";
 import { StagedChips } from "../../components/thread/staged.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
 import { replyTalk, talkOut, useTalkSending } from "./talk.ts";
-
-// Who sees a thread of yours, said of one that isn't.
-const SEES = { public: "The owner's contacts", private: "The owner and the people they put on it" };
 
 export function TalkSentTo({ m, s }: { m: Message; s: Thread }) {
   const to = (m as SaidMsg).to || [];
@@ -82,7 +78,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
       <div className="post-who">
         {/* At the right of its first line, as a thread's (PostHead): its chips go under them, not beside them. */}
         <div className="post-tools">
-          {gs.length ? (
+          {gs.length > 0 && (
             <span className="talk-with" title={`With ${gs.map((g) => (g.label ? `${g.label} (${agentOf(g.agent).name})` : agentOf(g.agent).name)).join(", ")}`}>
               With
               <span className="faces">
@@ -93,8 +89,6 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
                 ))}
               </span>
             </span>
-          ) : (
-            <span className="talk-with talk-alone">{others ? `Just @${s.owner}` : "Just you"}</span>
           )}
           {full && !s.archived && !s.hidden && (
             <button
@@ -114,7 +108,7 @@ function TalkHead({ s, full = false }: { s: Thread; full?: boolean }) {
             </button>
           )}
           {full && <CopyLink kind="thread" id={s.id} />}
-          <VisCorner kind="talk" id={s.id} level={s.visibility} mine={s.mine !== false} edit={isOwner(s)} {...privateWords(s)} />
+          <ThreadShare s={s} small={!full} />
         </div>
         {others ? (
           <a href={personHref(s.owner)}>
@@ -389,7 +383,6 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
     return () => setChrome({ panel: null });
   }, [n, needs]);
   const owner = s.mine === false ? `@${s.owner}` : "You";
-  const nobody = (s.guests || []).length || s.mine === false ? "No replies yet." : "Just you so far. @ an agent below to bring it in: it gets a thread of its own, and answers here.";
   const convo = talkConvo(s, s.messages, qs, { page: true });
   const ws = s.workspace ? workspaces().find((w) => w.id === s.workspace) : null;
   return (
@@ -420,7 +413,7 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
                 <Fragment key={c.key}>{c.node}</Fragment>
               ))
             ) : (
-              <p className="muted">{nobody}</p>
+              <p className="muted">No replies yet.</p>
             )}
           </div>
           {on.some((g) => g.effective === "working" || g.effective === "starting") && (
@@ -444,11 +437,8 @@ export function TalkPage({ detail }: { detail: ThreadDetail }) {
             <dd>{new Date(s.started).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</dd>
             <dt>Agents work</dt>
             <dd>{ws ? `in ${ws.name}` : "in a folder of its own"}</dd>
-            <dt>Who sees it</dt>
-            <dd>{s.mine === false ? SEES[levelOf(s.visibility)] : <VisCorner kind="talk" id={s.id} level={s.visibility} label {...privateWords(s)} />}</dd>
           </dl>
         </section>
-        {s.mine !== false || s.role ? <ThreadSharing s={s} agent={null} /> : null}
       </aside>
     </div>
   );

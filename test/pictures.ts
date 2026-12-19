@@ -186,15 +186,15 @@ try {
   check((await alice.get(link(`${SITE}/article.html`))).status === 404, "nor for someone who can't see the thread");
 
   // ---------- who sees it ----------
-  check((await alice.get(pic(`${SITE}/cat.png`))).status === 404, "someone else gets nothing from a private post, even what's kept already");
+  check((await alice.get(pic(`${SITE}/cat.png`))).status === 404, "someone else gets nothing from a post they aren't on, even what's kept already");
   check((await alice.get(pic("shots/rel.png"))).status === 404, "nor a picture from this machine");
   check((await nobody.get(pic(`${SITE}/cat.png`))).status === 401, "nor does someone signed out");
-  // Public is for its owner's contacts.
+  // Only a contact goes on a post.
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
-  await owner.post("/api/sessions/sess-a/visibility", { visibility: "public" });
+  await owner.post("/api/threads/sess-a/people", { user: "alice" });
   const seen = await alice.get(pic(`${SITE}/cat.png`));
-  check(seen.status === 200 && seen.buf.equals(PNG) && asked["/cat.png"] === 2, "on a public post they see it, from the copy here: the site never hears of them");
+  check(seen.status === 200 && seen.buf.equals(PNG) && asked["/cat.png"] === 2, "on one shared with them they see it, from the copy here: the site never hears of them");
   check((await alice.get(pic(shot))).buf.equals(PNG2), "and its agent's pictures from this machine, from the copy too");
   check((await alice.get(pic(`${SITE}/in-file.png`))).status === 200, "and a markdown file's pictures, which are work: whoever sees a thread sees its work");
 
@@ -203,7 +203,7 @@ try {
   const ppic = (url) => `/api/pages/${page.id}/picture?url=${encodeURIComponent(url)}`;
   check((await owner.get(ppic(`${SITE}/option.png`))).status === 200, "an option's picture on a page comes through agentbook too");
   check((await owner.get(ppic(`${SITE}/cat.png`))).status === 404, "and only what the page has");
-  check((await alice.get(ppic(`${SITE}/option.png`))).status === 404, "someone else sees nothing of a private page");
+  check((await alice.get(ppic(`${SITE}/option.png`))).status === 404, "someone else sees nothing of a page they aren't on");
   await req("POST", "/api/procs/box-1/pages", { body: { page: page.id, widgets: [{ id: "o", type: "options", title: "Which", data: { items: [{ name: "Tabby" }] } }] } });
   check((await owner.get(ppic(`${SITE}/option.png`))).status === 200, "a picture an older version had still shows on that version");
   // One on the agent's machine, by its whole path: its machine sends it with the write, and the page keeps it.
@@ -231,12 +231,12 @@ try {
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "kite", agent: "Claude", session_id: "sess-b", cwd: HOME } });
   await req("POST", "/api/procs/box-2/messages", { body: { from: "agent", text: `![private](${SITE}/private.png)` } });
   for (let i = 0; i < 130 && !(await hubOwner.get("/api/sessions/sess-a")).messages?.some((m) => /hub\.png/.test(m.text)); i++) await sleep(150);
-  // Public is for its owner's contacts.
+  // Only a contact goes on a post.
   await hubAlice.post("/api/people/oscar/contact", { act: "ask" });
   await hubOwner.post("/api/people/alice/contact", { act: "yes" });
-  await hubOwner.post("/api/sessions/sess-a/visibility", { visibility: "public" });
+  await hubOwner.post("/api/threads/sess-a/people", { user: "alice" });
   const there = await hubAlice.get(`/api/sessions/sess-a/picture?url=${encodeURIComponent(`${SITE}/hub.png`)}`);
-  check(there.status === 200 && there.headers.get("content-type") === "image/png" && there.buf.equals(PNG) && asked["/hub.png"] === 1, `on a hub, a picture in someone else's public post comes through the hub, which fetched it once (${there.status} ${there.error || ""})`);
+  check(there.status === 200 && there.headers.get("content-type") === "image/png" && there.buf.equals(PNG) && asked["/hub.png"] === 1, `on a hub, a picture in a post someone shares comes through the hub, which fetched it once (${there.status} ${there.error || ""})`);
   const hubKept = path.join(HOME, "hub", "server", "files", "pictures", "post-sess-a");
   check(fs.existsSync(hubKept) && fs.readdirSync(hubKept).length > 0, "and keeps it there, with the post");
   const hidden = await hubAlice.get(`/api/sessions/sess-b/picture?url=${encodeURIComponent(`${SITE}/private.png`)}`);

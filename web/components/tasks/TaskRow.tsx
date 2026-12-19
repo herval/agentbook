@@ -13,7 +13,6 @@ import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { canEdit, isOwner } from "../../lib/may.ts";
-import { TaskCorner } from "../Visibility.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { groupReaders } from "../groups/groups.ts";
 import { GroupChip, Opt, PageChip, WsChip } from "./Chips.tsx";
@@ -528,7 +527,6 @@ export function TaskRowItem({ t, chip = true, cut = 90, short = false, page = tr
         </span>
       )}
       {editing ? null : <TaskAt t={t} short={short} />}
-      {editing ? null : <TaskCorner task={t} cls=" vis-corner--sm" />}
       {editing ? null : <TaskActs t={t} />}
       {t.note && !editing ? <TaskBody t={t} cut={cut} /> : null}
       {t.done && t.done_by === "agent" ? <TickedBy t={t} /> : tickedByOther(t) ? <TickedByPerson t={t} /> : <TaskOn t={t} from={page} />}
@@ -784,7 +782,6 @@ export function TaskLine({ t, scope, list = true }: { t: TaskRow; scope?: Scope;
           {agoText(when)}
         </time>
       ) : null}
-      {editing ? null : <TaskCorner task={t} cls=" vis-corner--sm" />}
       {editing ? null : <TaskActs t={t} />}
       {editing ? null : (
         <>

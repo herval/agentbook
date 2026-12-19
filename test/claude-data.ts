@@ -138,6 +138,8 @@ try {
   await tab.shot("claude-data");
   await sleep(100);
   check(!t.errors.length, "and nothing broke on agentbook's page", t.errors.join("\n"));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

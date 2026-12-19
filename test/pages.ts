@@ -105,7 +105,7 @@ async function stop() {
   const big = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
   check(/It has 24 widgets, more than reads well \(about 12\): fold some together when you change it/.test(big), "and when it has more widgets than reads well, how many");
   check(/Other pages you're on: "Costs" \(costs, v1\)\./.test(told), "the pages it's on don't name that one again");
-  check(/you see what oscar put you on, what you made, and what's public/.test(told), "and how it comes to see more");
+  check(/you see what oscar put you on and what you made/.test(told), "and how it comes to see more");
   check(/You can read it with ab_page_read, but not change it/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, canEdit: false } })), "an agent that doesn't contribute to it is told it can only read it");
   check(/Pages you're on: "Reliability" \(reliability, v3\)/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", pages: [{ id: "reliability", title: "Reliability", version: 3 }] })), "an agent is told the pages it's on");
   check(!/ab_page_write/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that can't write pages isn't told about them");
@@ -212,8 +212,8 @@ try {
   check(made.status === 200 && made.created && made.id === "reliability-platform" && made.version === 1 && /#\/pages\/reliability-platform$/.test(made.url), "an agent makes a page: its id comes from its title, and it's v1");
   const id = made.id;
   let page = (await stateOf(owner.get)).pages.find((p) => p.id === id);
-  check(page && page.visibility === "private" && page.mine && page.can_edit && page.widgets.length === 2 && page.contributors.length === 0 && page.by.agent === "claude", "its owner sees it, private, made by the agent, with no contributors: it's its owner's");
-  check(!(await stateOf(alice.get)).pages.some((p) => p.id === id) && (await alice.get(`/api/pages/${id}`)).status === 404, "someone else doesn't see a private page");
+  check(page && page.mine && page.can_edit && page.widgets.length === 2 && page.contributors.length === 0 && page.by.agent === "claude", "its owner sees it, made by the agent, with no contributors: it's its owner's");
+  check(!(await stateOf(alice.get)).pages.some((p) => p.id === id) && (await alice.get(`/api/pages/${id}`)).status === 404, "someone else doesn't see it");
   check((await nobody.get(`/api/pages/${id}`)).status === 401, "signed out sees nothing");
   const again = await claude.post("/pages", { title: "Reliability: platform" });
   check(again.id === "reliability-platform-2", "a second page with the same title gets an id of its own");
@@ -267,21 +267,18 @@ try {
   check((await owner.post(`/api/pages/${id}/restore`, { v: 99 })).status === 404, "a version that isn't kept can't be restored");
 
   // ---------- who sees it, and people as contributors ----------
-  check((await owner.post(`/api/pages/${id}/visibility`, { visibility: "public" })).status === 200, "its owner makes it public");
-  check(!(await stateOf(alice.get)).pages.some((p) => p.id === id), "someone who isn't his contact doesn't see it");
-  // Public is for his contacts; alice becomes one, and takes him off her feed, so she only
-  // sees it.
+  check((await owner.post(`/api/pages/${id}/visibility`, { visibility: "public" })).status === 404, "nothing makes it public");
+  check((await owner.post(`/api/pages/${id}/contributors`, { user: "alice", role: "view" })).status === 409, "someone who isn't his contact doesn't go on it");
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
-  await alice.post("/api/people/oscar/follow", { follow: false });
+  check(!(await stateOf(alice.get)).pages.some((p) => p.id === id), "being his contact shows them nothing");
+  check((await owner.post(`/api/pages/${id}/contributors`, { user: "alice", role: "view" })).status === 200, "its owner shares it with a contact, as a Viewer");
   const seen = (await stateOf(alice.get)).pages.find((p) => p.id === id);
-  check(seen && !seen.mine && !seen.can_edit && seen.by.agent === null && seen.widgets.every((w) => !w.by?.agent), "his contact sees a public page, but not which private agent wrote what");
+  check(seen && !seen.mine && !seen.can_edit && seen.by.agent === null && seen.widgets.every((w) => !w.by?.agent), "they see it, but not which agent wrote what");
   check((await alice.post(`/api/pages/${id}/write`, { widgets: [{ id: "n", type: "note", data: { text: "hi" } }] })).status === 403, "they can't change it");
-  check((await alice.post(`/api/pages/${id}/visibility`, { visibility: "private" })).status === 403, "or say who sees it");
   const followedBy = async (who) => (await stateOf(who.get)).pages.find((p) => p.id === id)?.followed;
   const pageOnFeed = async (who) => !!(await who.get("/api/q/feed?n=100")).list?.includes(`page:${id}`);
-  check(seen.followed === false && !(await pageOnFeed(alice)) && (await pageOnFeed(owner)), "someone who only sees it, not following him, doesn't follow it: it's on its owner's feed, not theirs");
-  check((await owner.post(`/api/pages/${id}/contributors`, { user: "alice" })).status === 200, "its owner adds a person as a contributor");
+  check((await owner.post(`/api/pages/${id}/contributors`, { user: "alice", role: "edit" })).status === 200, "its owner makes them an Editor");
   check((await followedBy(alice)) === true && (await pageOnFeed(alice)), "a person on it follows it from then on: it's on their feed");
   const byHand = await alice.post(`/api/pages/${id}/write`, { widgets: [{ id: "n", type: "note", title: "Notes", data: { text: "Looks good." } }], order: ["n", "p95", "slo"] });
   check(byHand.status === 200 && byHand.version === 5, "a person who contributes changes it by hand");
@@ -296,9 +293,6 @@ try {
   check((await alice.post("/api/follows", { page: id, followed: true })).status === 200 && (await followedBy(alice)) === true && (await pageOnFeed(alice)) && (await followedBy(owner)) === true, "they follow it again, for themselves");
   check((await owner.post("/api/follows", { page: id, followed: false })).status === 200 && (await followedBy(owner)) === false && (await followedBy(alice)) === true, "its owner unfollows it, and it stays followed for them");
   check((await alice.post("/api/follows", { page: "no-such-page", followed: true })).status === 404 && (await nobody.post("/api/follows", { page: id })).status === 401, "a page you can't see can't be followed, and signed out can't follow anything");
-  await owner.post(`/api/pages/${id}/visibility`, { visibility: "private" });
-  check((await alice.post("/api/follows", { page: id, followed: false })).status === 200, "a contributor follows or unfollows it once it's private too");
-  check((await stateOf(alice.get)).pages.some((p) => p.id === id), "a contributor still sees it once it's private again");
   await owner.post(`/api/pages/${id}/contributors`, { user: "alice", remove: true });
   check(!(await stateOf(alice.get)).pages.some((p) => p.id === id), "taken off, they don't");
 
@@ -345,7 +339,7 @@ try {
   const blank = await owner.post("/api/pages", { title: "Reading list", emoji: "📚" });
   check(blank.status === 200 && blank.id === "reading-list" && (await stateOf(owner.get)).pages.find((p) => p.id === "reading-list")?.version === 1, "its owner starts a page by hand");
   const hers = await alice.post("/api/pages", { title: "Mine" });
-  check(hers.status === 200 && (await stateOf(alice.get)).pages.find((p) => p.id === hers.id)?.mine && !(await stateOf(owner.get)).pages.some((p) => p.id === hers.id), "someone else starts one of their own, private to them");
+  check(hers.status === 200 && (await stateOf(alice.get)).pages.find((p) => p.id === hers.id)?.mine && !(await stateOf(owner.get)).pages.some((p) => p.id === hers.id), "someone else starts one of their own, theirs alone");
 
   // ---------- a launch for a page ----------
   const launched = await owner.post("/api/launch", { prompt: "Add an error budget chart", agent: "codex", page: blank.id });

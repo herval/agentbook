@@ -186,13 +186,14 @@ export const WHO: Record<Kind, string[] | "anyone"> = {
 
 // How many of each a person may send, per window: past it, an ack says slow_down and nothing is kept. Files have
 // lines of their own, outside the `*` one (`except`), so a big artifact can't crowd out comments and records: an 8 MB
-// one is 47 pieces.
-export const LIMITS: { kind: Kind | "*"; n: number; ms: number; except?: Kind[] }[] = [
+// one is 47 pieces. `strangers`: it holds only someone who isn't your contact. A contact's ask is each page, doc, task or
+// group they share with you.
+export const LIMITS: { kind: Kind | "*"; n: number; ms: number; except?: Kind[]; strangers?: true }[] = [
   { kind: "*", n: 1200, ms: 3600e3, except: ["want_file", "file_piece"] },
   { kind: "want_file", n: 2000, ms: 3600e3 },
   { kind: "file_piece", n: 4000, ms: 3600e3 },
   { kind: "hello", n: 30, ms: 3600e3 },
-  { kind: "ask", n: 5, ms: 86400e3 },
+  { kind: "ask", n: 5, ms: 86400e3, strangers: true },
   { kind: "comment", n: 120, ms: 3600e3 },
   { kind: "propose", n: 300, ms: 3600e3 },
 ];

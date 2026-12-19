@@ -1,4 +1,3 @@
-import { isLevel } from "../../plugin/shared/visibility.ts";
 import type { ScopeChanges } from "../work.ts";
 import { prOfUrl, prUrl } from "../integrations/pulls.ts";
 import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
@@ -384,11 +383,11 @@ route("POST", "/api/sessions/:id/apply", async (req, res, { params }) => {
 });
 // Pull from the cloud, onto one of your machines.
 route("POST", "/api/cloud/pull", async (req, res, { query }) => {
-  const b = await readBody<{ machine?: string; ref?: string; root?: string; visibility?: string }>(req);
+  const b = await readBody<{ machine?: string; ref?: string; root?: string }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
   if (!D) return fail(res, 403, "Only a machine's owner can do that.");
   const lid = launchId();
-  await steer(req, res, D, "cloud.pull", { ref: str(b.ref, 1000), ...(b.root ? { root: str(b.root, 1000) } : {}), ...(isLevel(b.visibility) ? { visibility: b.visibility } : {}), lid }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r) });
+  await steer(req, res, D, "cloud.pull", { ref: str(b.ref, 1000), ...(b.root ? { root: str(b.root, 1000) } : {}), lid }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r) });
 });
 
 // Archive a post out of the feed, or bring it back. Archiving a background session puts it to sleep too. Its
@@ -541,16 +540,6 @@ route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
   const { ok: _ok, again: _again, ...args } = c.args;
   await steer(req, res, D, "post.start", { ...args, ...(l ? { again: true } : {}) }, { wait: 60e3, sending: () => !l && relay.archiveStart(D, lid), done: (x) => ({ ...x, lid: relay.idOf(D, String(x.lid || lid)) }) });
 });
-route("POST", "/api/sessions/:id/visibility", async (req, res, { params }) => {
-  const b = await readBody<{ visibility?: string | null }>(req);
-  const p = postOr404(req, res, params.id, "share");
-  if (!p) return;
-  if (b.visibility !== undefined && b.visibility !== null && !isLevel(b.visibility)) return fail(res, 400, "Private or public?");
-  // Who sees it; whoever does sees its work too (an old page's `show_work` is ignored).
-  markAll(p, "post", { t: "session.visibility", visibility: b.visibility });
-  ok(res);
-});
-
 // Your answer to a question on one of your posts: to its machine, which hands it to its agent. A question the
 // server asked itself (the OK for a routine's version) is answered here.
 route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {

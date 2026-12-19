@@ -1947,7 +1947,7 @@ const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.s
 check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.includes("Workbench"), `on a phone ▥ opens the Workbench's right pane as a drawer, a tap beside it shuts it, and Filter's Show as has Workbench (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
 await iphone.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
 
-/* ---------- "Just you" posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */
+/* ---------- Solo posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */
 await iphone.load(`${BASE}/#/`);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
@@ -1964,7 +1964,7 @@ check(youSheetHeader.text.includes("You") && !youSheetHeader.hasZero, `picking Y
 await iphone.click(".compose-sheet-close");
 await sleep(120);
 
-const talkInfo = await iphone.js<{ soloId: string | null; soloCardHasArchive: boolean; aliceAlone: string; withGuestId: string | null }>(`(() => {
+const talkInfo = await iphone.js<{ soloId: string | null; soloCardHasArchive: boolean; aliceHead: string; withGuestId: string | null }>(`(() => {
   const cards = [...document.querySelectorAll('.talk-card')];
   const solo = cards.find((c) => c.textContent?.includes('Renew tinyshop.dev'));
   const alice = cards.find((c) => c.textContent?.includes('Which buckets can go?'));
@@ -1972,30 +1972,30 @@ const talkInfo = await iphone.js<{ soloId: string | null; soloCardHasArchive: bo
   return {
     soloId: solo?.getAttribute('data-thread') || null,
     soloCardHasArchive: !!solo?.querySelector('.post-acts [data-flag="archived"]') && !!solo?.querySelector('.post-acts [data-flag="pinned"]'),
-    aliceAlone: alice?.querySelector('.talk-alone')?.textContent?.trim() || '',
+    aliceHead: alice?.querySelector('.post-head')?.textContent?.trim() || '',
     withGuestId: withGuest?.getAttribute('data-thread') || null,
   };
 })()`);
-check(talkInfo.soloId && talkInfo.soloCardHasArchive, "a 'Just you' card on the feed has Pin and Archive actions");
-check(talkInfo.aliceAlone === "Just @alice", `another person's solo post says "Just @alice", not "Just you" (${JSON.stringify(talkInfo.aliceAlone)})`);
+check(talkInfo.soloId && talkInfo.soloCardHasArchive, "a solo card on the feed has Pin and Archive actions");
+check(talkInfo.aliceHead.includes("@alice") && !/Just/.test(talkInfo.aliceHead), `another person's solo post says whose it is (${JSON.stringify(talkInfo.aliceHead)})`);
 if (talkInfo.soloId) {
   await iphone.load(`${BASE}/#/threads/${talkInfo.soloId}`);
   const hasPageArchive = await iphone.js<boolean>(`!!document.querySelector('main .talk-card .post-acts [data-flag="archived"]') && !!document.querySelector('main .talk-card .post-acts [data-flag="pinned"]')`);
-  check(hasPageArchive, "a 'Just you' thread page shows Pin and Archive right in the post on mobile");
+  check(hasPageArchive, "a solo thread page shows Pin and Archive right in the post on mobile");
   await iphone.click('main .talk-card .post-acts [data-flag="archived"]');
   let archivedLabel = "";
   for (let i = 0; i < 30 && archivedLabel !== "Unarchive"; i++) {
     archivedLabel = await iphone.js<string>(`document.querySelector('main .talk-card .post-acts [data-flag="archived"]')?.textContent?.trim() || ''`);
     if (archivedLabel !== "Unarchive") await sleep(100);
   }
-  check(archivedLabel === "Unarchive", "clicking Archive on a 'Just you' post archives it and flips the button to Unarchive");
+  check(archivedLabel === "Unarchive", "clicking Archive on a solo post archives it and flips the button to Unarchive");
   await iphone.click('main .talk-card .post-acts [data-flag="archived"]');
   let backLabel = "";
   for (let i = 0; i < 30 && backLabel !== "Archive"; i++) {
     backLabel = await iphone.js<string>(`document.querySelector('main .talk-card .post-acts [data-flag="archived"]')?.textContent?.trim() || ''`);
     if (backLabel !== "Archive") await sleep(100);
   }
-  check(backLabel === "Archive", "clicking Unarchive brings the 'Just you' post back");
+  check(backLabel === "Archive", "clicking Unarchive brings the solo post back");
 }
 if (talkInfo.withGuestId) {
   await desktop.load(`${BASE}/#/threads/${talkInfo.withGuestId}`);

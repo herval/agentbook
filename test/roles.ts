@@ -198,7 +198,6 @@ try {
     { name: "a comment on it", need: "comment", go: (who) => post(who, `/api/pages/${id}/comments`, { text: `${who} says` }), did: async () => (await pageOf(id)).comments.length },
     { name: "an agent's comment (ab_note_comment)", need: "comment", go: (who) => agents[who].ask("notes/comment", { page: id, text: "an agent says" }), did: async () => (await pageOf(id)).comments.length },
     { name: "a reply", need: "comment", go: async (who) => post(who, `/api/pages/${id}/comments/${(await pageOf(id)).comments[0].id}`, { text: "and" }), did: async () => (await pageOf(id)).comments[0].msgs.length },
-    { name: "who sees it", need: "manage", go: (who) => post(who, `/api/pages/${id}/visibility`, { visibility: "private" }) },
     { name: "its color", need: "manage", go: (who) => post(who, `/api/pages/${id}/color`, { color: "teal" }) },
     // Off again as it goes: kim is on none of them.
     { name: "someone put on it", need: "manage", go: async (who) => [await post(who, `/api/pages/${id}/contributors`, { user: "kim", role: "edit" }), await post("olga", `/api/pages/${id}/contributors`, { user: "kim", remove: true })][0] },
@@ -275,7 +274,6 @@ try {
       },
       did: async () => (await docOf()).suggestions.filter((s: Json) => s.state === "open").length,
     },
-    { name: "who sees it", need: "manage", go: (who) => post(who, `/api/notes/${doc}/visibility`, { visibility: "private" }) },
     { name: "someone put on it", need: "manage", go: async (who) => [await post(who, `/api/notes/${doc}/people`, { user: "kim" }), await post("olga", `/api/notes/${doc}/people`, { user: "kim", remove: true })][0] },
     { name: "what someone may do in it", need: "manage", go: async (who) => [await post(who, `/api/notes/${doc}/people`, { user: "vic", role: "edit" }), await post("olga", `/api/notes/${doc}/people`, { user: "vic", role: "view" })][0] },
     { name: "archiving it", need: "manage", go: (who) => post(who, `/api/notes/${doc}/archive`, { archived: false }) },
@@ -289,7 +287,7 @@ try {
     check((await resolve("cam", hers)) === 403 && (await resolve("vic", theirs)) === 403 && (await resolve("cam", theirs)) === 200 && (await resolve("ed", hers)) === 200, `${kind}: who can comment resolves what they began, and who can edit any`);
   }
 
-  console.log("\n-- a role changed, and public");
+  console.log("\n-- a role changed, and nobody on it");
   const roleIn = async (who: string) => (await get(who, `/api/pages/${page}`)).json.role;
   await put("pages", page, "cam");
   check((await roleIn("cam")) === "comment", "put on it again with no role said, they keep the one they have");
@@ -298,12 +296,10 @@ try {
   await put("pages", page, "cam", { role: "comment" });
   check((await post("cam", `/api/pages/${page}/write`, { title: "No" })).status === 403, "and back to commenting, they don't");
   for (const [kind, id] of [["pages", page], ["notes", doc]] as ["pages" | "notes", string][]) {
-    await post("olga", `/api/${kind}/${id}/visibility`, { visibility: "public" });
     const kim = await get("kim", `/api/${kind}/${id}`);
     const tries = [await post("kim", `/api/${kind}/${id}/comments`, { text: "hi" }), await post("kim", `/api/${kind}/${id}/write`, { title: "x" })];
-    check(kim.status === 200 && !kim.json.can_comment && !kim.json.role && tries.every((r) => r.status === 403) && !(await agents.kim.ask("notes/comment", { [kind === "pages" ? "page" : "note"]: id, text: "hi" })).comment, `${kind}: public, a contact who isn't on it sees it and does no more, as before`);
+    check(kim.status === 404 && tries.every((r) => r.status === 404) && !(await agents.kim.ask("notes/comment", { [kind === "pages" ? "page" : "note"]: id, text: "hi" })).comment, `${kind}: a contact who isn't on it doesn't see it, or do anything with it`);
     check((await get("cam", `/api/${kind}/${id}`)).json.can_comment === true && (await get("vic", `/api/${kind}/${id}`)).json.role === "view", "and whoever is on it keeps their role");
-    await post("olga", `/api/${kind}/${id}/visibility`, { visibility: "private" });
   }
 
   console.log("\n-- docs inside docs");

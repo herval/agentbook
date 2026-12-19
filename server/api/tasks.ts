@@ -2,8 +2,7 @@
 
 import crypto from "node:crypto";
 import path from "node:path";
-import { seenAt, taskForOthers } from "../policy.ts";
-import { isLevel } from "../../plugin/shared/visibility.ts";
+import { taskForOthers } from "../policy.ts";
 import { prOfUrl, pullDetail, pullDiff } from "../integrations/pulls.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { BODY_MAX, titled } from "../../plugin/shared/text.ts";
@@ -14,7 +13,7 @@ import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
 import { isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { isContact, notContact, seesPost } from "../core/follows.ts";
+import { notContact, seesPost } from "../core/follows.ts";
 import { readOf } from "../core/commands.ts";
 import { connectors } from "../core/services.ts";
 import { partPlace, rowsFor, shipView, taskParts, taskSeenBy, viewForReq } from "./views.ts";
@@ -37,17 +36,17 @@ import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
 // An agent's to-do for you (ab_todo) is a task like these, from its post (`from`).
 export const taskId = () => `k${Date.now().toString(36)}${crypto.randomBytes(2).toString("hex")}`;
 // Who's on a task: its owner, and the people put on it, who see all of it and every thread on it, and order it on their own
-// list. An Editor also ticks it off, changes it and adds their own threads; an Owner says who's on it and who sees it, and
-// deletes it (core/may.ts's taskMay). Public: its owner's contacts see it by its link, with only the threads on it they'd
-// see anyway.
+// list. An Editor also ticks it off, changes it and adds their own threads; an Owner says who's on it, and deletes it
+// (core/may.ts's taskMay). The people of the group it's in see it by its link, with only the threads on it they'd see
+// anyway.
 export const peopleOn = (t: Task) => [t.owner, ...(t.people || []).map((x) => x.user)];
 export const onTask = (t: Task, uid: string) => !!t && !!uid && (t.owner === uid || (t.people || []).some((x) => x.user === uid));
-// Whether someone not on a task sees it by its link: a public one, to its owner's contacts; never one that's gone, or a
-// to-do its thread keeps.
-const taskShownTo = (req: Viewer, t: Task) => !!t && !t.removed && !t.scope && (seenAt(t.visibility, isContact(req, t.owner)) || (!!t.group && inGroup(req, state.groups[t.group])));
+// Whether someone not on a task sees it by its link, being in its group: never one that's gone, or a to-do its thread
+// keeps.
+const taskShownTo = (req: Viewer, t: Task) => !!t && !t.removed && !t.scope && !!t.group && inGroup(req, state.groups[t.group]);
 export const taskSeen = (req: Viewer, t: Task) => !!t && !t.removed && (onTask(t, req.user?.id) || (!!req.user && taskShownTo(req, t)));
-// A task as a request may reach it: "see" (on it, or a public one), or what a role lets them: "view" (on it: their own
-// order, its parts, Leave), "edit" (tick it off, change it, their own threads), "own" (who's on it, who sees it, Delete) or
+// A task as a request may reach it: "see" (on it, or in its group), or what a role lets them: "view" (on it: their own
+// order, its parts, Leave), "edit" (tick it off, change it, their own threads), "own" (who's on it, Delete) or
 // "manage" (its creator's: what runs as them). 404 for one they may not see, 403 for one they see but may not do that to.
 export function taskOr404(req: Viewer, res: Res, id: string, need: "see" | May = "view") {
   const t = state.tasks[id];
@@ -439,19 +438,8 @@ route("POST", "/api/tasks/:id/leave", (req, res, { params }) => {
   flagsSoon(req.user.id);
   ok(res);
 });
-// Who sees it besides its people (`visibility`: private, or public to its owner's contacts). Its Owners'. Its people always see its
-// threads' work: there's no switching that off any more (an old page's `show_work` is ignored).
-route("POST", "/api/tasks/:id/visibility", async (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
-  if (!t) return;
-  const b = await readBody<{ visibility?: string }>(req);
-  if (!isLevel(b.visibility)) return fail(res, 400, "Private or public?");
-  if (t.scope && b.visibility !== "private") return fail(res, 400, "Move this to-do to your Tasks first.");
-  commit({ t: "task.visibility", tid: t.id, visibility: b.visibility });
-  ok(res);
-});
-// A task by its link: as someone on it sees it, or a public one as its owner's contacts do; with rows of the threads on
-// it they may see.
+// A task by its link: as someone on it sees it, or as someone in its group does; with rows of the threads on it they may
+// see.
 route("GET", "/api/tasks/:id", (req, res, { params }) => {
   const t = taskOr404(req, res, params.id, "see");
   if (!t) return;
@@ -469,7 +457,7 @@ route("GET", "/api/tasks/:id", (req, res, { params }) => {
         pageShown: (id) => pageSeen(o, id),
         groupShown: (id) => !!groupSeen(req, state.groups[id]),
       });
-  // One they're not on (a public one): what it ships too, with the threads on each they see.
+  // One they're not on: what it ships too, with the threads on each they see.
   if (!onTask(t, uid)) task.parts = taskParts(t, shown);
   ok(res, { task: { ...shipView(task), agents: agentRows(req, "task", t), agents_most: mostFor(req.user, "task", t) }, threads: rowsFor(req, (s) => ids.has(s.id)) });
 });

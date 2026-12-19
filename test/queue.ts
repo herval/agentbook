@@ -267,8 +267,8 @@ try {
   // A message of the thread's, its owner's: queued, or said.
   const msg = (id: string, text: string, queued?: true): Message => ({ id, post: "x", from: "human", via: "dash", text, file_id: null, files: [], at: "2026-10-30T10:00:00Z", ...(queued ? { queued } : {}) });
   const withQueue = { id: "x", messages: [msg("a", "said"), msg("b", "queued", true)], last_messages: [msg("b", "queued", true)], queue: [{ id: "b" }], queue_paused: "you" };
-  const others = postForOthers(withQueue, { visibility: "public" }, "tester");
-  check(others.messages.length === 1 && !others.last_messages.length && !("queue" in others) && !("queue_paused" in others), "someone else sees a public thread without its queue");
+  const others = postForOthers(withQueue, "tester");
+  check(others.messages.length === 1 && !others.last_messages.length && !("queue" in others) && !("queue_paused" in others), "someone else sees a thread without its queue");
 } finally {
   server.kill();
 }

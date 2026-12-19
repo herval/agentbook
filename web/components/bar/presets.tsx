@@ -20,7 +20,7 @@ import type { MenuRow } from "../MenuPick.tsx";
 import { pageById } from "../pages/pages.ts";
 import { setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
-import { effortName, launchEffort, launchMode, launchModel, modelName, visToSend } from "./compose-state.ts";
+import { effortName, launchEffort, launchMode, launchModel, modelName } from "./compose-state.ts";
 
 // What a preset sets, without its name and when it was made: the composer's picks as it keeps them.
 export type PresetPicks = Omit<Preset, "bird" | "made">;
@@ -72,7 +72,6 @@ export function applyPreset(p: Preset, { place, agentId, tpKey, draft }: { place
       presetPick: { ...s.presetPick, [draft]: presetId(p) },
       modelPick: { ...s.modelPick, [p.agent]: p.model || "" },
       effortPick: { ...s.effortPick, [p.agent]: p.effort || "" },
-      visPick: { ...s.visPick, [p.agent]: p.vis || "" },
     };
     if (tpKey) next.taskPicks = { ...s.taskPicks, [tpKey]: { agent: p.agent, ws } };
     else {
@@ -86,7 +85,7 @@ export function applyPreset(p: Preset, { place, agentId, tpKey, draft }: { place
   setComposeMode(p.agent, p.mode || "");
 }
 
-// A preset as the composer would have it once picked: a model, effort, mode or who sees it that is its agent's default
+// A preset as the composer would have it once picked: a model, effort or mode that is its agent's default
 // now reads "" (the composer keeps a default that way), so one saved naming Opus still is the one in use while Opus is
 // the default; and a branch only where there's one to pick (its workspace checked out on the agent's machine, not a
 // clone).
@@ -97,7 +96,7 @@ export function presetAsPicked(p: Preset): PresetPicks {
   const mode = launchMode(p.agent, { [p.agent]: p.mode || "" });
   const machine = a.machine || getApp().data?.machine;
   const checkout = p.ws && a.folders !== false ? workspaces().find((w) => w.id === p.ws)?.checkouts.find((c) => c.machine === machine) : null;
-  return { ...p, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "", branch: checkout ? p.branch || "" : "", vis: visToSend(p.agent, p.vis || "") || "" };
+  return { ...p, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "", branch: checkout ? p.branch || "" : "" };
 }
 
 // An agent that starts the same way every time: one with neither a folder nor a repo to pick (an OpenClaw agent).

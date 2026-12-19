@@ -135,7 +135,7 @@ try {
   // ---------- who's on the doc, and leaving it ----------
   await vic.go(hash("doc"));
   await until(() => vic.js(ready("doc")));
-  await vic.js(`[...document.querySelectorAll('.nh-tools button')].find((b) => b.textContent.trim() === 'People').click()`);
+  await vic.js(`document.querySelector('.nh-tools [data-share]').click()`);
   const rows = `[...document.querySelectorAll('section[aria-label="Shared with"] .ctb')].map((r) => (r.dataset.on || '') + ' ' + (r.querySelector('.role')?.textContent || '') + (r.querySelector('button')?.textContent || '')).join()`;
   check(await until(async () => (await vic.js(rows)) === "oscar Owner,ed Editor,cam Commenter,vic ViewerLeave", 5000), "People says what each may do, with Leave on your own row and nothing to pick", String(await vic.js(rows)));
   await vic.shot("doc-viewer-people");
@@ -160,7 +160,7 @@ try {
   const ed = tabs.ed;
   await ed.go(hash("doc"));
   await until(() => ed.js(`!!document.querySelector('.nh-tools')`));
-  await ed.js(`[...document.querySelectorAll('.nh-tools button')].find((b) => b.textContent.trim() === 'People').click()`);
+  await ed.js(`document.querySelector('.nh-tools [data-share]').click()`);
   await until(() => ed.js(`!!document.querySelector('section[aria-label="Shared with"] .ctb button')`));
   await ed.js(`[...document.querySelectorAll('section[aria-label="Shared with"] .ctb button')].find((b) => b.textContent.trim() === 'Leave').click()`);
   check(await until(async () => !(await doc()).people?.some((x: Json) => x.user === "ed") && /artifacts/.test(String(await ed.js("location.hash"))), 6000), "Leave takes them off it, and back to the docs", String(await ed.js("location.hash")));

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Unified full-text search: FTS5 query/snippet/ranking primitives, SearchStorage
-// corruption recovery, /api/q/search across messages/threads/notes/pages/tasks/groups, viewer visibility,
+// corruption recovery, /api/q/search across messages/threads/notes/pages/tasks/groups, what each person may see,
 // ?around= message deep-linking, FTS5-backed feed search, and backup exclusion of search.db.
 // Run: node test/search.ts
 
@@ -149,12 +149,12 @@ try {
   }
 
   const note = await oscar.post("/api/notes", { title: "Launch checklist", text: "Verify **platypus** webhook signatures before release." });
-  const aliceNote = await alice.post("/api/notes", { title: "Alice private diary", text: "Secret platypus recipe for alice only." });
-  const publicAliceNote = await alice.post("/api/notes", { title: "Alice public guide", text: "Public narwhal handbook." });
-  await alice.post(`/api/notes/${publicAliceNote.id}/visibility`, { visibility: "public" });
-  // Public is for her contacts.
+  const aliceNote = await alice.post("/api/notes", { title: "Alice's diary", text: "Secret platypus recipe for alice only." });
+  const sharedAliceNote = await alice.post("/api/notes", { title: "Alice's guide", text: "Shared narwhal handbook." });
+  // Only a contact goes on it.
   await oscar.post("/api/people/alice/contact", { act: "ask" });
   await alice.post("/api/people/oscar/contact", { act: "yes" });
+  await alice.post(`/api/notes/${sharedAliceNote.id}/people`, { user: "oscar", role: "view" });
 
   const page = await oscar.post("/api/pages", { title: "Ops Overview", about: "Production telemetry" });
   await oscar.post(`/api/pages/${page.id}/write`, {
@@ -178,10 +178,10 @@ try {
   // Notes, pages, tasks, groups, talks all searchable + visibility enforced.
   const qNote = await oscar.get("/api/q/search?q=platypus");
   check((qNote.hits || []).some((h: Json) => h.kind === "note" && h.id === note.id), "finds note body content");
-  check(!(qNote.hits || []).some((h: Json) => h.id === aliceNote.id), "never leaks another user's private note");
+  check(!(qNote.hits || []).some((h: Json) => h.id === aliceNote.id), "never leaks another user's note he isn't on");
 
-  const qPublic = await oscar.get("/api/q/search?q=narwhal");
-  check((qPublic.hits || []).some((h: Json) => h.kind === "note" && h.id === publicAliceNote.id), "finds another user's public note");
+  const qShared = await oscar.get("/api/q/search?q=narwhal");
+  check((qShared.hits || []).some((h: Json) => h.kind === "note" && h.id === sharedAliceNote.id), "finds another user's note shared with him");
 
   const qPage = await oscar.get("/api/q/search?q=ocelot");
   check((qPage.hits || []).some((h: Json) => h.kind === "page" && h.id === page.id), "finds page widget content");
@@ -195,20 +195,21 @@ try {
   const qTalk = await oscar.get("/api/q/search?q=capybara");
   check((qTalk.hits || []).some((h: Json) => h.id === talk.id), "finds talk messages");
 
-  // Alice cannot see oscar's private threads, pages, tasks, or groups.
+  // Alice cannot see oscar's threads, pages, tasks, or groups.
   const aliceSeesNothing = await Promise.all([
     alice.get("/api/q/search?q=quasar"),
     alice.get("/api/q/search?q=ocelot"),
     alice.get("/api/q/search?q=meerkat"),
     alice.get("/api/q/search?q=flamingo"),
   ]);
-  check(aliceSeesNothing.every((r) => (r.hits || []).length === 0), "another user sees none of oscar's private content");
+  check(aliceSeesNothing.every((r) => (r.hits || []).length === 0), "another user sees none of oscar's");
 
-  // A public group shows to his contacts, but its notes are for the people in it.
+  // A group shows, and its notes, to the people in it.
   await oscar.post(`/api/groups/${group.id}/notes`, { text: "The **wombat** credentials rotate Friday." });
-  await oscar.post(`/api/groups/${group.id}/visibility`, { visibility: "public" });
+  const before = await alice.get("/api/q/search?q=wombat");
+  await oscar.post(`/api/groups/${group.id}/members`, { user: "alice" });
   const [aliceBrief, aliceNotes, oscarNotes] = await Promise.all([alice.get("/api/q/search?q=flamingo"), alice.get("/api/q/search?q=wombat"), oscar.get("/api/q/search?q=wombat")]);
-  check((aliceBrief.hits || []).some((h: Json) => h.id === group.id) && !(aliceNotes.hits || []).length && (oscarNotes.hits || []).some((h: Json) => h.id === group.id), "a contact finds a public group by its brief, not by its notes; its owner finds both");
+  check((aliceBrief.hits || []).some((h: Json) => h.id === group.id) && !(before.hits || []).length && (aliceNotes.hits || []).some((h: Json) => h.id === group.id) && (oscarNotes.hits || []).some((h: Json) => h.id === group.id), "once she's in a group, she finds it by its brief and by its notes, as its owner does");
 
   // Live edit updates index immediately.
   await oscar.post(`/api/notes/${note.id}/write`, { text: "Replaced with **pangolin** verification." });

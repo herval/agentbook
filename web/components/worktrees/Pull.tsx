@@ -12,7 +12,6 @@ import { toast } from "../../lib/toast.ts";
 import { Icon, type IconName } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { SharedCrumbs, TaskTag } from "../tasks/Ship.tsx";
-import { TreeCorner } from "../Visibility.tsx";
 import { DiffView, diffOf, PathName, wipResults } from "./Diff.tsx";
 import { InlineMd } from "./PageText.tsx";
 import { fileOpened, loadPullDiff, pageFor, setCleaning, showAll, toggleFile, usePage, useScrollTo } from "./PageState.ts";
@@ -198,7 +197,6 @@ export function PullPage({ x }: { x: Wip }) {
   return (
     <WipFrame x={x} ws={ws} crumbs={crumbs}>
       <div data-key="head">
-        {mine && ws ? <TreeCorner ws={ws.id} branch={p.head} cls=" vis-corner--card" /> : null}
         {head}
         <WipFacts items={items} />
       </div>

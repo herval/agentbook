@@ -13,9 +13,8 @@ import { RECORD_TYPES } from "../../plugin/shared/contacts-connection/wire.ts";
 import { accounts, state } from "../core/state.ts";
 import { fail, ok, route } from "../core/http.ts";
 import type { Viewer } from "../core/http.ts";
-import { isContact, seesPost } from "../core/follows.ts";
+import { seesPost } from "../core/follows.ts";
 import { ownerOf, postRef } from "../core/refs.ts";
-import { seenAt } from "../policy.ts";
 import { connection, relOf } from "./contacts-connection.ts";
 import { groupOwner, groupSeen, inGroup } from "./groups.ts";
 import { noteSeen } from "./notes.ts";
@@ -64,7 +63,7 @@ function localHref(req: Viewer, kind: LinkKind, id: string, ownerUid: string | n
   }
   const k = state.tasks[id];
   // A to-do a thread keeps (`scope`) is on no one's list to share, so only its owner opens it.
-  if (k && !k.removed && (!k.scope || k.owner === req.user?.id) && (!ownerUid || k.owner === ownerUid) && (k.owner === req.user?.id || onTask(k, req.user?.id || "") || seenAt(k.visibility, isContact(req, k.owner)))) {
+  if (k && !k.removed && (!k.scope || k.owner === req.user?.id) && (!ownerUid || k.owner === ownerUid) && (k.owner === req.user?.id || onTask(k, req.user?.id || ""))) {
     return placeOf(kind, k.id);
   }
   return null;

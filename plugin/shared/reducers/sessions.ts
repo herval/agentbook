@@ -345,7 +345,7 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       break;
     }
     case "session.visibility": {
-      // A post's own setting (null: as its agent; private or public, visibility.ts), and whether others see its work
+      // From when a thread was public or private (a shared machine's thread still reads it), and whether others saw its work
       // (steps, files).
       if (!post) break;
       if (op.visibility === null || storedLevel(op.visibility)) post.visibility = op.visibility === null ? null : storedLevel(op.visibility);

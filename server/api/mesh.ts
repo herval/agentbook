@@ -258,10 +258,13 @@ function dropOthers(): number {
   if (!spokeHere()) return 0;
   const gone: string[] = [];
   const posts = new Set<string>();
+  const agents = new Set<string>();
   for (const row of storage.use(PeerTables).list()) {
     const d = accounts.deviceFor({ name: row.name });
     if (!d) continue;
-    for (const p of relay.destroy(d.id).posts) posts.add(p);
+    const went = relay.destroy(d.id);
+    for (const p of went.posts) posts.add(p);
+    for (const a of went.agents) agents.add(a);
     terminals.forget(d.id);
     search.dropDevice(d.id);
     gone.push(d.id);
@@ -269,7 +272,7 @@ function dropOthers(): number {
   const bytes = blobs.forgetDevices(gone);
   // And every record that belongs to another machine (core/machines.ts), with the links to the threads that went.
   const self = ownMachine();
-  const records = purgeRecords({ store, keep: (m) => m === null || m === self, posts });
+  const records = purgeRecords({ store, keep: (m) => m === null || m === self, posts, agents });
   const shared = connectors.dropShared(self);
   const keys = ACCOUNT?.person && vault.ready ? vault.dropShared(ACCOUNT.person, self) : 0;
   search.rebuildServerScope();

@@ -75,7 +75,7 @@ try {
   check(made.status === 200 && id, "an agent makes an app that keeps rows", made.text);
   const use = async (op: string, args: object, as = cookie) => await req("POST", `/api/pages/${id}/use`, { cookie: as, body: { op, args } });
   check((await use("use", { name: "db" }, alice)).status === 404, "someone who can't see it gets nothing");
-  await req("POST", `/api/pages/${id}/visibility`, { cookie, body: { visibility: "public" } });
+  await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "bob", role: "view" } });
   const added = await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice" } });
   check(added.status === 200, "alice helps keep it", added.text);
   const meOf = async (as: string) => (await use("use", { name: "user" }, as)).value;
@@ -99,7 +99,10 @@ try {
   const l2 = (await use("db.acquire", { path: "seats/1", holder: "y" }, alice)).value;
   check(l1.acquired && l2.acquired === false && !!l2.expiresAt && (await use("db.acquire", { path: "seats/1", holder: "x" })).value.acquired, "one holder at a time, who can hold on");
   const ps = (await use("user.profiles", { ids: [b.me.id, o.me.id, "u_nobody"] }, alice)).value;
-  check(ps[b.me.id].name === "" && ps[o.me.id].name === "Oscar" && (await use("user.profiles", { ids: [b.me.id] })).value[b.me.id].name === "Bob" && ps.u_nobody.name === "" && /^data:image/.test(ps.u_nobody.avatarUrl), "a person is named only to someone who knows them", JSON.stringify(ps).slice(0, 300));
+  await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "bob", remove: true } });
+  const gonePs = (await use("user.profiles", { ids: [b.me.id] }, alice)).value;
+  await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "bob", role: "view" } });
+  check(ps[b.me.id].name === "Bob" && gonePs[b.me.id].name === "" && ps[o.me.id].name === "Oscar" && (await use("user.profiles", { ids: [b.me.id] })).value[b.me.id].name === "Bob" && ps.u_nobody.name === "" && /^data:image/.test(ps.u_nobody.avatarUrl), "a person is named only to someone who knows them", JSON.stringify([ps, gonePs]).slice(0, 400));
   check((await use("user.search", { q: "ali" })).value.map((x: { name: string }) => x.name).join() === "Alice", "and found by name");
 
   /* ---------- only what changed ---------- */
@@ -251,6 +254,8 @@ try {
   const alone = dbs.map(count).filter((n) => n != null);
   check(gone.status === 200 && left.includes("votes") && left.includes("tasks") && alone.join() === "0", "someone's account deleted, what they put where others read it stays, and what was theirs alone goes", JSON.stringify([gone.text, dbs, alone]));
   check(!t.errors.length, "no error on the page", t.errors.join(" | "));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
 }

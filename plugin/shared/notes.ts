@@ -17,8 +17,7 @@
 // that line of the markdown, which its agent is told to work at. And a thread can name a note, or read one, without a
 // comment: `refs` keeps those, so the note can list every thread tied to it.
 //
-// A note is its owner's. They say who else sees it (`visibility`: private or public, visibility.ts) and
-// who's on it (`people`, by account id), each to see it, to comment and suggest in it, or to work in it as its owner
+// A note is its owner's. They say who's on it (`people`, by account id), each to see it, to comment and suggest in it, or to work in it as its owner
 // does (`role`, roles.ts). Someone on a note it's inside of is on it too, with the strongest role they have on the way up.
 //
 // The store applies the ops with applyNote(): note.create, note.write, note.file, note.archive, note.visibility, note.person,

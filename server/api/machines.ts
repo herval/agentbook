@@ -253,7 +253,8 @@ export const cloudLink = (D: Device) => state.machine_cloud?.[D.id] || (boxOf(D)
 // Whose boat account it's on: its owner's, and for a member's seat, the shared machine's owner's.
 export const cloudPayer = (D: Device) => (state.machine_cloud?.[D.id] ? ownerOf(D) : ownerOf(boxOf(D)?.host || D));
 const onBox = (b, uid: string) => !!uid && (b.owner === uid || b.members[uid]?.state === "joined");
-// A thread on a shared machine, for someone else who's on it: seen, unless it was made Private.
+// A thread on a shared machine, for someone else who's on it: seen. One made Private back when a thread was public or
+// private stays its owner's.
 export function boxShare(uid: string, id: string) {
   if (!uid || isTalkId(id) || !Object.keys(state.boxes || {}).length) return false;
   const p = postRef(id);

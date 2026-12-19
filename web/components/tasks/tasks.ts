@@ -9,6 +9,7 @@ import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { go, groupHref, NO_SCOPE, SCOPE_KEYS, scopeHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { canEdit } from "../../lib/may.ts";
+import { roleOf } from "../../../plugin/shared/roles.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
 import { sessionById } from "../worktrees/wips.ts";
@@ -25,14 +26,13 @@ interface TasksUi {
   tasksDone: boolean;
   tasksPageDone: boolean;
   pageTasksDone: Set<string>;
-  taskShare: string | null;
   // A dragged task (by its handle, in a list) and a dragged card (on the board).
   taskDrag: string | null;
   cardDrag: string | null;
   // A task's History, all of it.
   wipAll: boolean;
 }
-export const useTasksUi = create<TasksUi>(() => ({ justDone: new Set(), taskOpen: new Set(), taskEdit: null, taskEditAt: null, taskNew: false, tasksDone: false, tasksPageDone: false, pageTasksDone: new Set(), taskShare: null, taskDrag: null, cardDrag: null, wipAll: false }));
+export const useTasksUi = create<TasksUi>(() => ({ justDone: new Set(), taskOpen: new Set(), taskEdit: null, taskEditAt: null, taskNew: false, tasksDone: false, tasksPageDone: false, pageTasksDone: new Set(), taskDrag: null, cardDrag: null, wipAll: false }));
 const ui = () => useTasksUi.getState();
 export const setUi = (p: Partial<TasksUi>) => useTasksUi.setState(p);
 export const forgetTicked = () => setUi({ justDone: new Set() });
@@ -180,11 +180,10 @@ export function cancelEdit() {
   setUi({ taskEdit: null, taskEditAt: null });
 }
 // The undo of a delete: one from a connector is only put out of sight, so its issue doesn't come back: Undo brings
-// it back as it was. A shared one comes back with its people, and who sees it.
+// it back as it was. A shared one comes back with its people.
 function undoDelete(task: TaskRow, { reshare = true, done = true } = {}) {
   const again = async (id: string) => {
-    for (const p of task.people || []) await post(`/api/tasks/${encodeURIComponent(id)}/people`, { user: p.user });
-    if (task.visibility) await post(`/api/tasks/${encodeURIComponent(id)}/visibility`, { visibility: task.visibility });
+    for (const p of task.people || []) await post(`/api/tasks/${encodeURIComponent(id)}/people`, { user: p.user, role: roleOf(p) });
   };
   return async () => {
     if (task.source) return void post(`/api/tasks/${encodeURIComponent(task.id)}/restore`);

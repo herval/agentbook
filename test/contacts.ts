@@ -138,8 +138,6 @@ async function serverPart() {
     await req("POST", "/api/procs/box-2/post", { body: { title: "Rotate the keys" } });
     await until(async () => (await stateOf(oscar.get)).sessions.filter((s) => s.id === "sess-a" || s.id === "sess-b").length === 2);
     const claude = (await stateOf(oscar.get)).agents.find((a) => /claude/i.test(a.name || a.id))?.id;
-    await oscar.post(`/api/agents/${claude}/visibility`, { visibility: "public" });
-    await oscar.post("/api/sessions/sess-b/visibility", { visibility: "private" });
 
     // ---------- asking ----------
     check([401, 403].includes((await contact(nobody, "oscar", "ask")).status), "signed out, nobody asks");
@@ -168,7 +166,10 @@ async function serverPart() {
     check(yes.status === 200 && yes.contact?.contact && yes.contact.following, "she asks again, he says yes: contacts, and he follows her from the start");
     check((await alice.get("/api/people/oscar")).contact?.following && (await isContact(alice, "oscar")), "and she follows him");
     check((await bell(alice)).some((x) => x.kind === "contact" && x.by === "oscar"), "her bell says he said yes");
-    check((await sees(alice, "sess-a")) && (await inFeed(alice, "sess-a")) && !(await sees(alice, "sess-b")), "she sees his public thread, in her feed, and not his private one");
+    check(!(await sees(alice, "sess-a")) && !(await sees(alice, "sess-b")), "being contacts shows her nothing of his by itself");
+    await oscar.post(`/api/agents/${claude}/people`, { user: "alice" });
+    await oscar.post("/api/threads/sess-a/people", { user: "alice" });
+    check((await sees(alice, "sess-a")) && (await inFeed(alice, "sess-a")) && !(await sees(alice, "sess-b")), "she sees the thread he shares with her, in her feed, and not his other one");
     check((await onPeople(alice, "sess-a")) && !(await onPeople(oscar, "sess-a")), "it's on her People too, and not on his: People has nothing of your own");
     check((await contact(alice, "oscar", "ask")).status === 409, "asking again says they're contacts already");
 
@@ -192,18 +193,18 @@ async function serverPart() {
     const inGroup = await oscar.post(`/api/groups/${group}/members`, { user: "alice" });
     check([200, 202].includes(inGroup.status), `and is put in his group (${inGroup.status} ${inGroup.error || ""})`);
     await until(async () => await sees(alice, "sess-b"));
-    check((await sees(alice, "sess-b")) && (await inFeed(alice, "sess-b")), "in it, she sees its private thread, in her feed");
+    check((await sees(alice, "sess-b")) && (await inFeed(alice, "sess-b")), "in it, she sees its thread, in her feed");
 
     // ---------- nobody steers what isn't theirs ----------
     const steer = [
       await alice.post("/api/sessions/sess-b/messages", { text: "run the tests" }),
       await alice.post("/api/sessions/sess-b/stop"),
       await alice.post("/api/sessions/sess-b/mode", { mode: "full" }),
-      await alice.post("/api/sessions/sess-b/visibility", { visibility: "public" }),
+      await alice.post("/api/threads/sess-b/people", { user: "bob" }),
       await alice.post("/api/launch", { agent: claude, prompt: "Run the tests" }),
-      await alice.post(`/api/agents/${claude}/visibility`, { visibility: "private" }),
+      await alice.post(`/api/agents/${claude}/people`, { user: "bob" }),
     ];
-    check(steer.every((r) => r.status === 403 || r.status === 404), `alice, his contact in his group, steers nothing of his: messages, Stop, mode, who sees it, starting threads, the agent (${steer.map((r) => r.status).join(" ")})`);
+    check(steer.every((r) => r.status === 403 || r.status === 404), `alice, his contact in his group, steers nothing of his: messages, Stop, mode, who it's shared with, starting threads, the agent (${steer.map((r) => r.status).join(" ")})`);
     const gone = [await oscar.get(`/api/agents/${claude}/followers`), await oscar.post(`/api/agents/${claude}/followers`, { user: "alice", level: "operate" }), await oscar.post(`/api/agents/${claude}/operators`, { user: "alice" })];
     check(gone.every((r) => r.status === 404), `there's no Followers or Operate to give, even for oscar (${gone.map((r) => r.status).join(" ")})`);
     check((await alice.post(`/api/agents/${claude}/follow`, { level: "operate" })).status === 400, "and following takes no level");
@@ -213,7 +214,7 @@ async function serverPart() {
     check((await alice.post(`/api/tasks/${herTask}/people`, { user: "oscar" })).status === 200 && (await oscar.get(`/api/tasks/${herTask}`)).status === 200, "alice puts oscar on a task of hers");
     const removed = await contact(oscar, "alice", "remove");
     check(removed.status === 200 && !removed.contact?.contact && !(await isContact(alice, "oscar")), "oscar removes alice: they're not contacts, either way");
-    check(!(await sees(alice, "sess-a")) && !(await sees(alice, "sess-b")) && (await alice.get(`/api/tasks/${task}`)).status === 404 && (await alice.get(`/api/groups/${group}`)).status === 404, "she sees nothing of his: his public thread, his group's private one, his task or his group");
+    check(!(await sees(alice, "sess-a")) && !(await sees(alice, "sess-b")) && (await alice.get(`/api/tasks/${task}`)).status === 404 && (await alice.get(`/api/groups/${group}`)).status === 404, "she sees nothing of his: the thread he shared, his group's, his task or his group");
     check(!(await oscar.get(`/api/groups/${group}`)).members?.some((m) => m.user === "alice") && !(await oscar.get(`/api/tasks/${task}`)).people?.some((p) => p.user === "alice"), "she's out of his group and off his task");
     check((await oscar.get(`/api/tasks/${herTask}`)).status === 404, "and he's off hers: removing goes both ways");
     check(!(await alice.get("/api/people/oscar")).contact?.following && !(await oscar.get("/api/people/alice")).contact?.following, "nor does either follow the other");
@@ -233,6 +234,8 @@ async function serverPart() {
     // ---------- a restart ----------
     await contact(bob, "oscar", "ask");
     await contact(oscar, "bob", "yes");
+    await oscar.post(`/api/agents/${claude}/people`, { user: "bob" });
+    await oscar.post("/api/threads/sess-a/people", { user: "bob" });
     await bob.post(`/api/agents/${claude}/follow`, { follow: false });
     await server.restart("agentbook-server");
     check((await isContact(oscar, "bob")) && (await bob.get(`/api/agents/${claude}`)).follow?.on === false && (await sees(bob, "sess-a")) && !(await inFeed(bob, "sess-a")) && !(await onPeople(bob, "sess-a")), "after agentbook-server restarts, contacts and follows are as they were (an agent off his feed is off his People too)");
@@ -259,11 +262,9 @@ async function fromFollowsPart() {
     await req("POST", "/api/procs/box-1/post", { body: { title: "Tidy the importer" } });
     await until(async () => (await stateOf(oscar.get)).agents.some((a) => /claude/i.test(a.name || a.id)));
     const claude = (await stateOf(oscar.get)).agents.find((a) => /claude/i.test(a.name || a.id))?.id;
-    await oscar.post(`/api/agents/${claude}/visibility`, { visibility: "public" });
-    await oscar.post("/api/sessions/sess-p/visibility", { visibility: "public" });
     const id = async (who: Person) => (await who.get("/api/auth/me")).user?.id as string;
     const [H, A, B, E, F] = [await id(oscar), await id(alice), await id(bob), await id(eve), await id(frank)];
-    check(!!(H && A && B && E && F && claude), "a page with oscar's public claude, and alice, bob, eve and frank");
+    check(!!(H && A && B && E && F && claude), "a page with oscar's claude, and alice, bob, eve and frank");
 
     await down(server);
     const db = new DatabaseSync(path.join(HOME, "storage.db"));
@@ -282,9 +283,11 @@ async function fromFollowsPart() {
 
     check((await isContact(oscar, "alice")) && (await alice.get("/api/people/oscar")).contact?.following, "alice, whom oscar let follow him, is his contact, following him");
     check((await contacts(oscar)).asks?.some((a) => a.user === "bob" && !a.yours) && !(await isContact(oscar, "bob")), "bob, who had asked, asks to be his contact");
-    check((await isContact(oscar, "eve")) && (await eve.get(`/api/agents/${claude}`)).follow?.on === true, "eve, whom he let follow claude, is his contact, with claude in her feed");
+    check((await isContact(oscar, "eve")) && (await eve.get(`/api/agents/${claude}`)).status === 404, "eve, whom he let follow claude, is his contact, though he hasn't shared claude with her");
     check(!(await isContact(oscar, "frank")) && !(await sees(frank, "sess-p")), "frank, who followed claude only as everyone did on the feed's first day, isn't: he sees nothing of oscar's");
-    check((await sees(alice, "sess-p")) && (await inFeed(alice, "sess-p")) && (await inFeed(eve, "sess-p")), "alice and eve see claude's public thread, in their feeds");
+    for (const user of ["alice", "eve"]) await oscar.post("/api/threads/sess-p/people", { user });
+    await oscar.post(`/api/agents/${claude}/people`, { user: "eve" });
+    check((await sees(alice, "sess-p")) && (await inFeed(alice, "sess-p")) && (await inFeed(eve, "sess-p")) && (await eve.get(`/api/agents/${claude}`)).follow?.on === true, "alice and eve see the thread he shares with them, in their feeds");
 
     await contact(alice, "oscar", "remove");
     await down(server);

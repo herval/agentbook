@@ -44,7 +44,6 @@ export interface ArtRow {
   // An agent made it, for a note; a page says who keeps it, not who made it.
   byAgent: boolean;
   followed: boolean;
-  visibility: string;
   comments: number;
   // Where it was copied from, when it was.
   came: "claude" | "chatgpt" | "";
@@ -56,8 +55,8 @@ export interface ArtRow {
 // Where a link something was copied from goes: claude.ai, or ChatGPT (a page of it, or a site made there).
 export const cameFrom = (url: string | null | undefined): ArtRow["came"] => (/^https:\/\/claude\.ai\//.test(url || "") ? "claude" : /^https:\/\/(chatgpt\.com\/|[\w.-]+\.chatgpt\.site\b)/.test(url || "") ? "chatgpt" : "");
 export const CAME_WORDS = { claude: "From claude.ai", chatgpt: "From ChatGPT" };
-export const noteRowOf = (n: NoteRow): ArtRow => ({ key: `note:${n.id}`, id: n.id, type: "doc", title: n.title || "Untitled", href: noteHref(n.id), updated: String(n.updated || ""), archived: !!n.archived, mine: n.mine !== false, byAgent: !!n.made, followed: false, visibility: String(n.visibility || "private"), comments: n.comments || 0, came: cameFrom(n.from), words: `${n.title} ${n.start || ""}`, note: n });
-export const pageRowOf = (p: PageRow): ArtRow => ({ key: `page:${p.id}`, id: p.id, type: typeOfPage(p), title: p.title || "Untitled", href: pageHref(p), updated: String(p.updated || ""), archived: !!p.archived, mine: !!p.mine, byAgent: false, followed: !!p.followed, visibility: String(p.visibility || "private"), comments: p.talk?.open || 0, came: cameFrom(p.from), words: `${p.title} ${p.about || ""}`, page: p });
+export const noteRowOf = (n: NoteRow): ArtRow => ({ key: `note:${n.id}`, id: n.id, type: "doc", title: n.title || "Untitled", href: noteHref(n.id), updated: String(n.updated || ""), archived: !!n.archived, mine: n.mine !== false, byAgent: !!n.made, followed: false, comments: n.comments || 0, came: cameFrom(n.from), words: `${n.title} ${n.start || ""}`, note: n });
+export const pageRowOf = (p: PageRow): ArtRow => ({ key: `page:${p.id}`, id: p.id, type: typeOfPage(p), title: p.title || "Untitled", href: pageHref(p), updated: String(p.updated || ""), archived: !!p.archived, mine: !!p.mine, byAgent: false, followed: !!p.followed, comments: p.talk?.open || 0, came: cameFrom(p.from), words: `${p.title} ${p.about || ""}`, page: p });
 export const artRows = (d: { notes?: NoteRow[]; pages?: PageRow[] } | null | undefined): ArtRow[] => [
   // A doc's tabs are listed as the doc they're in.
   ...(d?.notes || []).filter((n) => n.tab == null || !d?.notes?.some((x) => x.id === n.parent)).map(noteRowOf),
@@ -72,7 +71,6 @@ export const SHOWS: [string, string][] = [
   ["mine", "Yours"],
   ["shared", "Shared with you"],
   ["following", "Following"],
-  ["public", "Public"],
   ["agents", "Made by agents"],
   ["comments", "With comments"],
   ["claude", "From Claude"],
@@ -86,7 +84,6 @@ export function inShow(r: ArtRow, show: string, waits: (r: ArtRow) => boolean): 
   if (show === "mine") return r.mine;
   if (show === "shared") return !r.mine;
   if (show === "following") return r.followed;
-  if (show === "public") return r.visibility === "public";
   if (show === "agents") return r.byAgent;
   if (show === "comments") return r.comments > 0;
   if (show === "claude" || show === "chatgpt") return r.came === show;

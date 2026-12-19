@@ -231,8 +231,6 @@ try {
   check((await until(() => sees(quinn, "h1"), 10000)) === true, "someone on the machine sees it");
   check((await until(() => sees(oscar, "b1"), 10000)) === true, "and the owner sees theirs");
   check(!(await sees(carol, "h1")) && !(await sees(carol, "b1")), "someone who isn't on it sees neither");
-  const priv = await oscar.post("/api/sessions/h1/visibility", { visibility: "private" });
-  check(priv.status === 200 && !(await sees(quinn, "h1")) && (await sees(oscar, "h1")), "a thread made Private stays its owner's");
 
   // ---------- the code is shared, so a thread gets a worktree of its own ----------
   spawnSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start"]);
@@ -259,7 +257,6 @@ try {
   check(off.status === 200 && !off.people.length && did.includes("remove quinn"), `taking them off needs no signature, and removes their seat on the machine (${off.error || "removed"})`);
   check(await until(async () => (await quinn.get("/api/machines/boat-shop-quinn")).online !== true, 15000), "their seat's login here is gone");
   check(!(await side(quinn)).length && !(await sees(quinn, "h1")), "and the machine isn't shared with them any more");
-  await oscar.post("/api/sessions/h1/visibility", { visibility: "" });
   check(!(await sees(quinn, "h1")), "so they don't see its threads");
 
   // ---------- turning an invitation down ----------

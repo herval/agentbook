@@ -9,7 +9,7 @@ import type { Talk, ThreadGuest, ThreadPings } from "./guests.ts";
 import type { Note, NoteVersion } from "./notes.ts";
 import type { Page, PagePost, PageVersion } from "./pages.ts";
 import type { Routine, RoutineCode, RoutineRun, RoutineThread } from "./routines.ts";
-import type { AgentFollows, AutoArchived, Box, Contact, FeedArchived, Image, ImageBuild, MachineCloud, NewsItem, PersonFollow, Prefs, ThreadPeople } from "./server.ts";
+import type { AgentFollows, AgentPeople, AutoArchived, Box, Contact, FeedArchived, Image, ImageBuild, LaunchPeople, MachineCloud, NewsItem, PersonFollow, Prefs, ThreadPeople } from "./server.ts";
 import type { Task, WipSet, Workspace } from "./tasks.ts";
 import type { FeedPost, FeedSource } from "../feed-posts.ts";
 import type { Session } from "./threads.ts";
@@ -67,6 +67,10 @@ export interface State {
   contacts: Record<string, Contact>;
   // The people on a thread besides its owner, by the page's id of the thread.
   thread_people: Record<string, ThreadPeople>;
+  // The people each agent is shared with, by the page's id of the agent, and the ones picked for a thread that hasn't
+  // started, by its launch's.
+  agent_people: Record<string, AgentPeople>;
+  launch_people: Record<string, LaunchPeople>;
   // A person's archived page updates, by their account id.
   feed_archived: Record<string, FeedArchived>;
   // The cloud sandbox each machine runs in, by machine (device id). Server only.

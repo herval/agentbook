@@ -243,19 +243,21 @@ try {
   await owner.post("/api/people/alice/contact", { act: "yes" });
   const hers = stream(alice.cookie, "feed-page-0002");
   await until(() => hers.id);
-  await owner.post("/api/agents/claude/visibility", { visibility: "public" });
+  await owner.post("/api/agents/claude/people", { user: "alice" });
+  for (const id of ["sess-1", "sess-4", "sess-5", "sess-6", "sess-7"]) await owner.post(`/api/threads/${id}/people`, { user: "alice" });
   await settled();
   const hq = await alice.get(`/api/q/feed?live=${hers.id}`);
-  check(hq.watching && same(hq.list, ["thread:sess-7", "thread:sess-6", "thread:sess-5", "thread:sess-4", "thread:sess-1"]) && hq.list.every((k) => hq.records[k].mine === false), "once the agent is public, they see its threads as others do");
+  check(hq.watching && same(hq.list, ["thread:sess-7", "thread:sess-6", "thread:sess-5", "thread:sess-4", "thread:sess-1"]) && hq.list.every((k) => hq.records[k].mine === false), "once its threads are shared with them, they see them as others do");
   // Whoever sees a thread sees its work, what it's doing too.
   check(Object.keys(hq.live).every((id) => hq.list.includes(`thread:${id}`)), "and what they're doing, only for threads they see");
   check(!JSON.stringify(hq).includes(project), "nor where they run");
   const hseen = hers.events.length;
-  await owner.post("/api/agents/claude/visibility", { visibility: "private" });
+  await owner.post("/api/agents/claude/people", { user: "alice", remove: true });
+  for (const id of ["sess-1", "sess-4", "sess-5", "sess-6", "sess-7"]) await owner.post(`/api/threads/${id}/people`, { user: "alice", remove: true });
   await settled();
   const hh = holder(hq);
   for (const e of hers.events.slice(hseen)) hh.apply(e);
-  check(hh.list.length === 0, "and when it goes private again, they're gone from their page");
+  check(hh.list.length === 0, "and once they're off them, they're gone from their page");
   check((await alice.post("/api/live/watch", { live: page.id, drop: "feed" })).status === 404, "nobody else can stop what a page of yours watches");
 
   // ---------- leaving the feed ----------

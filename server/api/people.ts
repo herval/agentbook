@@ -13,7 +13,6 @@ import type { User } from "../accounts.ts";
 import type { Prefs, Preset } from "../../plugin/shared/types.ts";
 import { machineName } from "../../plugin/shared/ids.ts";
 import { bookOf, presetNameFrom, samePreset, samePresetName } from "../../plugin/shared/presets.ts";
-import { isLevel } from "../../plugin/shared/visibility.ts";
 import { accounts, blobs, commit, log, relay, state, store } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
@@ -30,7 +29,6 @@ import { allAgents, avatarFrom, sendPicture } from "./agents.ts";
 import { archiveSoon, archiveStartsNow } from "./archive.ts";
 import { prefsOf } from "./prefs.ts";
 import { presence } from "./presence.ts";
-import { wsLevel, wsShownTo } from "./workspaces.ts";
 import { contactFor } from "./contacts.ts";
 import { contactOf } from "../core/follows.ts";
 import { hubsView, irohWhyHere, meshStatus, notLinked, profileEdited } from "./mesh.ts";
@@ -129,7 +127,7 @@ export function presetsOf(uid: string): { list: Preset[]; used: Record<string, s
   return { list, used };
 }
 // A preset as it's saved: its name one a preset can have (presetNameFrom), each pick a short string as the composer
-// keeps it, who sees it a level. Null when it isn't one.
+// keeps it. Null when it isn't one.
 function presetFrom(b: unknown): Preset | null {
   if (!b || typeof b !== "object") return null;
   const x = b as Record<string, unknown>;
@@ -139,7 +137,6 @@ function presetFrom(b: unknown): Preset | null {
   const out: Preset = { id: crypto.randomUUID(), bird, agent, made: new Date().toISOString() };
   for (const k of ["model", "effort", "mode", "ws", "where"] as const) if (x[k]) out[k] = str(x[k], 200);
   if (x.branch) out.branch = str(x.branch, 300);
-  if (isLevel(x.vis)) out.vis = x.vis;
   return out;
 }
 // Why one of `uid`'s presets (`bird`) can't be called `to`, or null: no such preset, not a name, another preset's, or
@@ -188,17 +185,16 @@ route("POST", "/api/me/signout-everywhere", (req, res) => {
 });
 
 // Everyone here, each saying whether they're the request's person's contact (who can be put on something of theirs).
-route("GET", "/api/people", (req, res) => ok(res, { people: accounts.list().map((u) => (req.user && u.id !== req.user.id && contactOf(req.user.id, u.id) ? { ...u, contact: true } : u)) }));
+// `elsewhere`: on another agentbook.
+route("GET", "/api/people", (req, res) => ok(res, { people: accounts.list().map((u) => ({ ...u, ...(req.user && u.id !== req.user.id && contactOf(req.user.id, u.id) ? { contact: true } : {}), ...(connection.isRemote(u.id) ? { elsewhere: true } : {}) })) }));
 route("GET", "/api/people/:username", (req, res, { params }) => {
   const user = accounts.byUsername(params.username);
   if (!user) return fail(res, 404, "No one by that name here.");
   const mine = user.id === req.user.id;
   const agents = viewForReq(req).agents.filter((a) => a.owner === user.username);
-  // Their workspaces others may see: public ones, to their contacts.
-  const workspaces = mine ? undefined : Object.values(state.workspaces).filter((w) => w.owner === user.id && wsShownTo(req, w)).map((w) => ({ id: w.id, name: w.name, repo: w.repo, visibility: wsLevel(w) }));
   // Whether you're contacts, or asking (./contacts.ts). Someone elsewhere: their @handle and whether their agentbook
   // answers (./contacts-connection.ts). Yours: your contacts connection.
-  ok(res, { user, me: mine, agents, workspaces, devices: mine ? devicesOf(user.id) : undefined, not_linked: mine ? notLinked() : undefined, iroh_why: mine ? irohWhyHere() : undefined, contact: mine ? null : contactFor(req, user), remote: remoteInfo(user.id), connection: mine && user.id === ACCOUNT?.person ? connection.status() : undefined, mesh: mine && user.id === ACCOUNT?.person ? meshStatus() : undefined, hubs: mine && user.id === ACCOUNT?.person ? hubsView() : undefined });
+  ok(res, { user, me: mine, agents, devices: mine ? devicesOf(user.id) : undefined, not_linked: mine ? notLinked() : undefined, iroh_why: mine ? irohWhyHere() : undefined, contact: mine ? null : contactFor(req, user), remote: remoteInfo(user.id), connection: mine && user.id === ACCOUNT?.person ? connection.status() : undefined, mesh: mine && user.id === ACCOUNT?.person ? meshStatus() : undefined, hubs: mine && user.id === ACCOUNT?.person ? hubsView() : undefined });
 });
 
 // Someone the page's person takes off their page, for good (server/purge.ts): their sign-ins end, and with them their

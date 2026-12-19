@@ -86,7 +86,7 @@ try {
   bob.nudge();
   const card = await until(() => inbox(bob, "card")[0]);
   check(card?.from_handle === "alice" && card.body.name === "Alice" && card.body.bio === "alice's bio", "bob's hello to alice's connection brings her card, from her connection");
-  check(bob.page.sentOf(hi, alice.acct)?.error === null, "and the hello counts as sent");
+  check(await until(() => bob.page.sentOf(hi, alice.acct)?.error === null), "and the hello counts as sent");
   check(inbox(alice).length === 0, "alice keeps nothing of a hello");
 
   // ---------- what someone may send ----------
@@ -202,6 +202,23 @@ try {
   check(last !== "closed" && last.body.ok === false && last.body.error === "slow_down", "past 5 asks a day, slow_down");
   check(inbox(bob, "ask").filter((r) => r.from_acct === malAcct).length === 5, "and the one past the limit isn't kept");
   await ep.close();
+
+  // ---------- a contact's asks ----------
+  // Each is a thing they share with you, so a contact isn't held to five a day. Held to them (an agentbook from before
+  // that, or someone who isn't a contact there), the sixth waits and what else they were sent goes.
+  const asksOf = (w: typeof alice, from: typeof alice) => inbox(w, "ask").filter((r) => r.from_acct === from.acct).length;
+  const had = asksOf(bob, alice);
+  for (let i = 0; i < 8; i++) alice.page.send(bob.acct, "ask", { space: `page:p-${i}`, name: `Page ${i}` });
+  alice.nudge();
+  check(await until(() => asksOf(bob, alice) === had + 8), `a contact shares eight things at once: all eight arrive (${asksOf(bob, alice) - had})`);
+  alice.page.putPerson({ acct: bob.acct, handle: "bob", key: bob.key, rel: [] });
+  const hadOfBob = asksOf(alice, bob);
+  for (let i = 0; i < 6; i++) bob.page.send(alice.acct, "ask", { space: `page:b-${i}`, name: `Page ${i}` });
+  const after = bob.page.send(alice.acct, "take_back", { space: "page:b-0" });
+  bob.nudge();
+  check((await until(() => bob.page.sentOf(after, alice.acct)))?.error === null && asksOf(alice, bob) === hadOfBob + 5 && bob.page.waitingFor(alice.acct) === 1, `past five asks with someone who takes no more, the sixth waits and what's after goes (${asksOf(alice, bob) - hadOfBob}, ${bob.page.waitingFor(alice.acct)} waiting)`);
+  alice.page.putPerson({ acct: bob.acct, handle: "bob", key: bob.key, rel: ["contact"] });
+  check(await until(() => asksOf(alice, bob) === hadOfBob + 6), "and arrives once they take it");
 
   // ---------- an invite link whose key is another account's connection ----------
   // dave's link, with alice's connection key in it: bob's connection says hello to that key, and alice's answer says

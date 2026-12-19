@@ -95,7 +95,7 @@ connection.on("take_back", (row, who) => {
   if (contactRecord(who.user_id, m.id)?.ask === who.user_id) quietly(() => commit({ t: "contact", user: who.user_id, person: m.id, act: "take_back" }));
   syncRel();
 });
-// Their answer to your ask: yes, and you're contacts, so each sees what the other made public; or no.
+// Their answer to your ask: yes, and you're contacts, so each can put the other on things; or no.
 connection.on("answer", (row, who) => {
   const m = me();
   const b = bodyOf<{ yes: boolean }>(row);

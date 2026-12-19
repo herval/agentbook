@@ -172,7 +172,11 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
   drop(s.thread_pings, Object.keys(s.thread_pings || {}).filter((k) => talks.has(k) || posts.has(k)));
   // Who was on their threads, and them on anyone's.
   for (const x of Object.values(s.thread_people || {})) x.people = x.people.filter((p) => p.user !== uid);
-  drop(s.thread_people, pick(s.thread_people, (x) => talks.has(x.post) || posts.has(x.post) || !x.people.length));
+  drop(s.thread_people, pick(s.thread_people, (x) => talks.has(x.post) || posts.has(x.post) || (!x.people.length && !x.started)));
+  // Who was on their agents, and them on anyone's; and on the threads about to start.
+  for (const x of Object.values(s.agent_people || {})) x.people = x.people.filter((p) => p.user !== uid);
+  drop(s.agent_people, pick(s.agent_people, (x) => agents.has(x.agent) || !x.people.length));
+  for (const x of Object.values(s.launch_people || {})) x.people = x.people.filter((p) => p.user !== uid);
 
   const wips = pick(s.wip_sets, (w) => w.owner === uid);
   drop(s.wip_sets, wips);
@@ -207,9 +211,9 @@ export function purgeUser({ uid, accounts, relay, store, blobs, terminals = null
 // A page whose machine became a spoke (design/hubs-and-spokes.md) keeps only what belongs to its own machine: every
 // other machine's pages (dashboards too), notes, groups, routines, tasks and workspaces go, with what hangs off them
 // (versions, code, runs, a group's notes and files), and the links to threads it dropped (`posts`, their machines'
-// gone with relay.destroy). `keep`: whether a record's machine is its own (null: the page's own). The ops that made
+// gone with relay.destroy; `agents`, their agents). `keep`: whether a record's machine is its own (null: the page's own). The ops that made
 // them go from the log too. -> how many of each went.
-export function purgeRecords({ store, keep, posts = new Set<string>() }: { store: Store; keep: (machine: string | null) => boolean; posts?: Set<string> }) {
+export function purgeRecords({ store, keep, posts = new Set<string>(), agents = new Set<string>() }: { store: Store; keep: (machine: string | null) => boolean; posts?: Set<string>; agents?: Set<string> }) {
   const s = store.state;
   const not = (r: { machine?: string | null } | undefined) => !!r && !keep(r.machine ?? null);
   const pages = new Set(pick(s.pages, not));
@@ -238,6 +242,7 @@ export function purgeRecords({ store, keep, posts = new Set<string>() }: { store
   // What was about the threads that went, and the subthreads of other machines' threads.
   drop(s.thread_guests, pick(s.thread_guests, (g) => not(g) || posts.has(g.post)));
   for (const part of ["thread_seen", "thread_pings", "thread_people", "auto_archived", "private_off"] as const) drop(s[part], Object.keys(s[part] || {}).filter((k) => posts.has(k)));
+  drop(s.agent_people, pick(s.agent_people, (x) => agents.has(x.agent)));
   store.checkpoint(true);
   store.pruneLog(0);
   return { pages: pages.size, notes: notes.size, groups: groups.size, routines: routines.size, tasks: tasks.length, workspaces: workspaces.length, talks: talks.length };

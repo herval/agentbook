@@ -1365,7 +1365,6 @@ await post(`${finch}/pages`, {
   ],
   order: ["service", "when", "uptime", "p95", "err", "inc", "lat", "note", "burn", "budget", "slo", "incidents"],
 });
-await post(`/api/pages/${rel.id}/visibility`, { visibility: "public" });
 
 // A routine keeps its numbers up to date: code quail wrote and you OK'd, which has run; and a change to it that
 // waits for your OK, since it reaches one more tool.
@@ -1506,7 +1505,7 @@ const draft = await post(`${kite}/pages`, {
     { id: "post", type: "doc", width: "two-thirds", data: { text: "# Why our agents keep their own dashboards\n\nEvery team has the dashboard nobody trusts. It was right the week someone built it, then a service got renamed, a query timed out, and a panel quietly started showing last month. Dashboards don't rot because people are careless. They rot because keeping them right is nobody's job.\n\nSo we gave the job to the agents that already work in our repos. Each of our 31 services has a page an agent keeps up to date, every hour, in the open.\n\n## Agents as maintainers\n\nA page is a set of widgets: numbers, charts, tables, notes. An agent writes them the way it writes code, and every write is a version. When one gets it wrong, we see what changed and put it back in one click.\n\n> The dashboard stopped being a thing we built and became a thing someone looks after.\n\n## What broke\n\n_Still to write._" } },
     { id: "len", type: "metric", stack: "side", width: "third", title: "Length", data: { value: "1,240", unit: "words", vs: "of about 1,500" } },
     { id: "todo", type: "tasks", stack: "side", width: "third", title: "What needs doing", data: { items: [{ text: "Write \"What broke\"", note: "From the incident notes in #reliability", for: "me" }, { text: "Write \"What we'd do again\"", for: "me" }, { text: "Say whether I can name Acme and its repos", note: "Or keep it generic" }, { text: "Write \"Dashboards rot\"", for: "me", done: true }, { text: "Write \"Agents as maintainers\"", for: "me", done: true }] } },
-    { id: "ask", type: "note", stack: "side", width: "third", title: "Questions for you", data: { text: "Use the reliability page as the example? It's public already." } },
+    { id: "ask", type: "note", stack: "side", width: "third", title: "Questions for you", data: { text: "Use the reliability page as the example? Alice is on it already." } },
   ],
 });
 await post(`/api/pages/${draft.id}/color`, { color: "amber" });
@@ -1566,8 +1565,8 @@ await post("/api/tasks", { text: "Decide whether core-api keeps its contract tes
 await post(`/api/groups/${cleanup.id}/items`, { kind: "page", id: rel.id });
 const keeps = await post("/api/notes", { title: "What platform keeps", emoji: "🧭", text: "- The contract tests in core-api, until the v3 cutover\n- Audit logs, 400 days\n" });
 await post(`/api/groups/${cleanup.id}/items`, { kind: "note", id: keeps.id });
-// A public one: anyone signed in sees it, and the threads in it that are public.
-const release = await post("/api/groups", { name: "dashy 0.4", emoji: "🚀", visibility: "public", brief: "Ship dashy 0.4 by Tuesday: the composer's options on one line, and a green smoke test.\n- Land on main; rebase over each other, never force-push." });
+// One with three threads of different agents in it.
+const release = await post("/api/groups", { name: "dashy 0.4", emoji: "🚀", brief: "Ship dashy 0.4 by Tuesday: the composer's options on one line, and a green smoke test.\n- Land on main; rebase over each other, never force-push." });
 for (const [label, proc] of [["quail", "demo-quail"], ["kite", "demo-kite"], ["swift", "demo-swift"]]) await post(`/api/groups/${release.id}/threads`, { post: threadId(label, proc) });
 await post(`/api/groups/${release.id}/files`, { path: "release-notes.md", text: "# dashy 0.4\n\n## The composer\nIts options are one line that opens a panel to change them.\n\n## Also\n- The smoke test no longer flakes on a slow machine.\n" });
 // Tasks that ship: the cloud bill's task above gets pull requests put in by hand and a
@@ -1756,9 +1755,11 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   await asDana(`/api/people/${DEMO_USER}/contact`, { act: "ask" });
   await post("/api/people/dana/contact", { act: "yes" });
   await post("/api/people/dana/follow", { follow: false });
-  // Your Codex is public: your contacts see its threads, with their work.
+  // Your Codex's new threads are shared with dana; one it has already is too.
   const codex = (await stateOf((p) => call("GET", p))).agents?.find((a) => a.kind === "codex" && a.mine !== false);
-  if (codex) await post(`/api/agents/${encodeURIComponent(codex.id)}/visibility`, { visibility: "public" });
+  if (codex) await post(`/api/agents/${encodeURIComponent(codex.id)}/people`, { user: "dana" });
+  const codexs = (await stateOf((p) => call("GET", p))).sessions?.find((s) => s.agent === codex?.id);
+  if (codexs) await post(`/api/threads/${encodeURIComponent(codexs.id)}/people`, { user: "dana", role: "view" });
 }
 
 // Your presets (bar/presets.tsx), saved oldest first so the last saved leads, as the mock has them.

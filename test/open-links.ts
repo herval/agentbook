@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Stable shareable content links across per-user servers:
 //   - plugin/shared/links.ts grammar, encoding, allowlisted sub-queries, and relay-origin checks;
-//   - GET /api/open/:kind/:acct/:id for own items, contacts' public threads/pages/groups, passed-on group threads
-//     for non-contacts, targeted connection `want` pull-on-miss, and uniform 404 for private, revoked, non-contact, or
+//   - GET /api/open/:kind/:acct/:id for own items, threads/pages/groups contacts share, passed-on group threads
+//     for non-contacts, targeted connection `want` pull-on-miss, and uniform 404 for unshared, revoked, non-contact, or
 //     nonexistent items;
 //   - the links the server gives out (server/core/links.ts): the relay's, never its own address, and they open here;
 //   - in a real browser, where there is one: Copy link, and a link clicked in the page opens there, not in a new tab.
@@ -239,19 +239,26 @@ try {
     await until(async () => ((await get(from, "/api/contacts")).contacts || []).some((c: Json) => c.user === to.name));
   }
 
-  // Alice creates public + private talks (threads), pages, and groups.
-  const pubThread = (await post(alice, "/api/talks", { text: "Public thread text", title: "Public thread", visibility: "public" })).id as string;
-  const privThread = (await post(alice, "/api/talks", { text: "Private thread text", title: "Private thread", visibility: "private" })).id as string;
-  const pubPage = (await post(alice, "/api/pages", { title: "Public Roadmap" })).id as string;
-  await post(alice, `/api/pages/${encodeURIComponent(pubPage)}/visibility`, { visibility: "public" });
+  // Alice creates talks (threads), pages and groups: one of each shared with bob, one hers alone.
+  const sharedThread = (await post(alice, "/api/talks", { text: "Shared thread text", title: "Shared thread" })).id as string;
+  const privThread = (await post(alice, "/api/talks", { text: "Private thread text", title: "Private thread" })).id as string;
+  const sharedPage = (await post(alice, "/api/pages", { title: "Shared Roadmap" })).id as string;
   const privPage = (await post(alice, "/api/pages", { title: "Secret Notes" })).id as string;
-  const pubGroup = (await post(alice, "/api/groups", { name: "Public Crew", brief: "Open brief", visibility: "public" })).id as string;
-  const privGroup = (await post(alice, "/api/groups", { name: "Private Crew", brief: "Closed brief", visibility: "private" })).id as string;
+  const sharedGroup = (await post(alice, "/api/groups", { name: "Shared Crew", brief: "Open brief" })).id as string;
+  const privGroup = (await post(alice, "/api/groups", { name: "Private Crew", brief: "Closed brief" })).id as string;
+  const roleOnBob = async (space: string) => ((await get(bob, "/api/people/alice/spaces")).spaces || []).find((s: Json) => s.space === space)?.state;
+  await post(alice, `/api/threads/${encodeURIComponent(sharedThread)}/people`, { user: "bob" });
+  await post(alice, `/api/pages/${encodeURIComponent(sharedPage)}/contributors`, { user: "bob", role: "view" });
+  await post(alice, `/api/groups/${encodeURIComponent(sharedGroup)}/members`, { user: "bob", role: "view" });
+  for (const [kind, id] of [["page", sharedPage], ["group", sharedGroup]]) {
+    await until(() => roleOnBob(`${kind}:${id}`));
+    if ((await roleOnBob(`${kind}:${id}`)) === "asked") await post(bob, `/api/people/alice/spaces/${kind}/${encodeURIComponent(id)}`, { yes: true });
+  }
 
-  // Owner resolves own public & private content, and gets 404 on missing ids.
-  check((await openUrl(alice, "thread", alice.acct, pubThread)).href === `#/threads/${encodeURIComponent(pubThread)}`, "owner resolves own public thread link");
+  // Owner resolves what's theirs, shared or not, and gets 404 on missing ids.
+  check((await openUrl(alice, "thread", alice.acct, sharedThread)).href === `#/threads/${encodeURIComponent(sharedThread)}`, "owner resolves own shared thread link");
   check((await openUrl(alice, "thread", alice.acct, privThread)).href === `#/threads/${encodeURIComponent(privThread)}`, "owner resolves own private thread link");
-  check((await openUrl(alice, "page", alice.acct, pubPage)).href === `#/pages/${encodeURIComponent(pubPage)}`, "owner resolves own page link");
+  check((await openUrl(alice, "page", alice.acct, sharedPage)).href === `#/pages/${encodeURIComponent(sharedPage)}`, "owner resolves own page link");
   check((await openUrl(alice, "group", alice.acct, privGroup)).href === `#/groups/${encodeURIComponent(privGroup)}`, "owner resolves own private group link");
   check((await openUrl(alice, "page", alice.acct, "no-such-page")).status === 404, "owner gets 404 on unknown id");
 
@@ -295,7 +302,7 @@ try {
         check(got === want, `Copy link on ${what} (${got})`);
       };
       await copies(placeOf("note", doc), `${relay.url}/open#note/${alice.acct}/${doc}`, "a doc");
-      await copies(placeOf("page", pubPage), `${relay.url}/open#page/${alice.acct}/${pubPage}`, "a page");
+      await copies(placeOf("page", sharedPage), `${relay.url}/open#page/${alice.acct}/${sharedPage}`, "a page");
       await copies(placeOf("thread", talk.id), talk.link, "a thread");
       await copies(placeOf("task", task), `${relay.url}/open#task/${alice.acct}/${task}`, "a task");
       const link = `[...document.querySelectorAll("a[href]")].find((a) => a.textContent.includes("/open#thread/") || a.getAttribute("href").includes("/open#thread/"))`;
@@ -311,17 +318,17 @@ try {
     }
   } else console.log("SKIP  no Chrome here (set CHROME to its path)");
 
-  // Bob (alice's contact) resolves alice's public thread, public page, and public group.
-  const bobThread = await until(async () => { const r = await openUrl(bob, "thread", alice.acct, pubThread); return r.status === 200 ? r : null; });
-  check(bobThread?.href === `#/people/alice/things/${encodeURIComponent(pubThread)}`, "contact resolves public thread link");
-  const bobPage = await until(async () => { const r = await openUrl(bob, "page", alice.acct, pubPage); return r.status === 200 ? r : null; });
-  check(bobPage?.href === `#/people/alice/things/${encodeURIComponent(pubPage)}`, "contact resolves public page link");
-  const bobGroup = await until(async () => { const r = await openUrl(bob, "group", alice.acct, pubGroup); return r.status === 200 ? r : null; });
-  check(bobGroup?.href === `#/people/alice/things/${encodeURIComponent(pubGroup)}`, "contact resolves public group link");
+  // Bob resolves the thread, the page and the group alice shares with him.
+  const bobThread = await until(async () => { const r = await openUrl(bob, "thread", alice.acct, sharedThread); return r.status === 200 ? r : null; });
+  check(bobThread?.href === `#/people/alice/things/${encodeURIComponent(sharedThread)}`, "contact resolves shared thread link");
+  const bobPage = await until(async () => { const r = await openUrl(bob, "page", alice.acct, sharedPage); return r.status === 200 ? r : null; });
+  check(bobPage?.href === `#/people/alice/things/${encodeURIComponent(sharedPage)}`, "contact resolves shared page link");
+  const bobGroup = await until(async () => { const r = await openUrl(bob, "group", alice.acct, sharedGroup); return r.status === 200 ? r : null; });
+  check(bobGroup?.href === `#/people/alice/things/${encodeURIComponent(sharedGroup)}`, "contact resolves shared group link");
 
   // Remote thing detail carries owner_acct + orig_id so Copy Link matches canonical format.
-  const remotePageDetail = await get(bob, `/api/people/alice/things/${encodeURIComponent(pubPage)}`);
-  check(remotePageDetail.thing?.owner_acct === alice.acct && remotePageDetail.thing?.orig_id === pubPage, "remote thing exposes owner_acct and orig_id");
+  const remotePageDetail = await get(bob, `/api/people/alice/things/${encodeURIComponent(sharedPage)}`);
+  check(remotePageDetail.thing?.owner_acct === alice.acct && remotePageDetail.thing?.orig_id === sharedPage, "remote thing exposes owner_acct and orig_id");
 
   // Bob gets uniform 404 for private items, missing ids, and unknown accounts (never leaking existence).
   const bobPrivThread = await openUrl(bob, "thread", alice.acct, privThread);
@@ -340,15 +347,15 @@ try {
     "unauthorized, private, missing, and non-contact links all return identical 404",
   );
 
-  // Targeted `want` pull-on-miss: delete bob's cached copy of pubPage so only an on-demand connection `want` can fetch
+  // Targeted `want` pull-on-miss: delete bob's cached copy of sharedPage so only an on-demand connection `want` can fetch
   // it.
-  sql(path.join(bob.home, "storage.db")).prepare("delete from remote_records where rid = ?").run(pubPage);
-  const bobPulled = await openUrl(bob, "page", alice.acct, pubPage);
-  check(bobPulled.status === 200 && bobPulled.href === `#/people/alice/things/${encodeURIComponent(pubPage)}`, "cache miss on a known contact pulls the allowed item on demand via connection want");
+  sql(path.join(bob.home, "storage.db")).prepare("delete from remote_records where rid = ?").run(sharedPage);
+  const bobPulled = await openUrl(bob, "page", alice.acct, sharedPage);
+  check(bobPulled.status === 200 && bobPulled.href === `#/people/alice/things/${encodeURIComponent(sharedPage)}`, "cache miss on a known contact pulls the allowed item on demand via connection want");
 
-  // Revoking visibility makes the same link return 404.
-  await post(alice, `/api/pages/${encodeURIComponent(pubPage)}/visibility`, { visibility: "private" });
-  check(await until(async () => (await openUrl(bob, "page", alice.acct, pubPage)).status === 404), "revoking visibility turns a previously working link into 404");
+  // Taken off it, the same link returns 404.
+  await post(alice, `/api/pages/${encodeURIComponent(sharedPage)}/contributors`, { user: "bob", remove: true });
+  check(await until(async () => (await openUrl(bob, "page", alice.acct, sharedPage)).status === 404), "taken off it, a link that worked is a 404");
 
   // Shared group: alice invites bob and carol into privGroup; bob puts his private thread in it;
   // carol (NOT bob's contact) resolves bob's canonical thread link via alice's passed-on record.

@@ -255,12 +255,12 @@ async function readAll(conn: Connection, bi: BiStream, ms: number): Promise<numb
 // ---------- taking messages in ----------
 // What each person sent this window, by kind: [when the window started, how many].
 const counts = new Map<string, Map<string, [number, number]>>();
-function over(acct: string, kind: Kind): boolean {
+function over(acct: string, kind: Kind, contact: boolean): boolean {
   let mine = counts.get(acct);
   if (!mine) counts.set(acct, (mine = new Map()));
   for (const l of LIMITS) {
     if (l.kind !== "*" && l.kind !== kind) continue;
-    if (l.except?.includes(kind)) continue;
+    if (l.except?.includes(kind) || (l.strangers && contact)) continue;
     const name = l.kind;
     const [since, n] = mine.get(name) ?? [Date.now(), 0];
     const fresh = Date.now() - since > l.ms;
@@ -308,7 +308,7 @@ async function take(conn: Connection, k: string, bi: BiStream) {
   if (!may(m.kind, p)) return no("not_allowed");
   // Sent again (its answer was lost): taken already, and not counted twice.
   if (db.has(who.acct, m.id)) return answer(bi, message("ack", { ok: true })).catch(() => {});
-  if (over(who.acct, m.kind)) return no("slow_down");
+  if (over(who.acct, m.kind, !!p?.rel.includes("contact"))) return no("slow_down");
   if (m.kind === "hello") {
     let card: Record<string, unknown> | null = null;
     try {
@@ -323,6 +323,9 @@ async function take(conn: Connection, k: string, bi: BiStream) {
 // ---------- sending ----------
 // When each person's connection may be tried again, and how long it waits after that.
 const backoff = new Map<string, { until: number; ms: number }>();
+// When asks may be tried again with someone whose connection takes no more of them for now. An agentbook from before
+// LIMITS' `strangers` takes five a day from a contact too: what isn't an ask still goes.
+const asksWait = new Map<string, number>();
 const lastAll = new Map<string, number>();
 // The connection key each person's connection proved is theirs, this run: by answering, or sending, with their
 // certificate. A key from an invite link may be another account's: until theirs is proven, nothing but a hello goes to
@@ -398,6 +401,7 @@ async function sendWaiting() {
         }
       }
       for (const row of mine) {
+        if (row.kind === "ask" && (asksWait.get(acct) ?? 0) > Date.now()) continue;
         let back: Message;
         try {
           back = await call(p.key, acct, { ...message(row.kind as Kind, signed(row, cert, handle)), id: `o${row.n}-${INSTANCE}` });
@@ -410,6 +414,7 @@ async function sendWaiting() {
           if (db.take({ from_acct: acct, from_handle: back.handle, from_key: p.key, kind: "card", mid: back.id, body: back.body })) tellPage();
           db.markSent(row.n, acct);
         } else if (back.body.ok) db.markSent(row.n, acct);
+        else if (back.body.error === "slow_down" && row.kind === "ask") asksWait.set(acct, Date.now() + RETRY_MS);
         else if (back.body.error === "slow_down" || back.body.error === "not_ready") {
           backoff.set(acct, { until: Date.now() + RETRY_MS, ms: RETRY_MS });
           return;

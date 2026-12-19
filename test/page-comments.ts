@@ -62,7 +62,7 @@ try {
   // ---------- who sees them ----------
   const alice = (await req("POST", "/api/auth/test-person", { body: { username: "alice", display_name: "Alice" } })).cookie as string;
   for (const [as, who, act] of [[alice, "oscar", "ask"], [cookie, "alice", "yes"]]) await req("POST", `/api/people/${who}/contact`, { cookie: as, body: { act } });
-  await req("POST", `${at}/visibility`, { cookie, body: { visibility: "public" } });
+  await req("POST", `${at}/contributors`, { cookie, body: { user: "alice", role: "view" } });
   const hers = await req("GET", at, { cookie: alice });
   check(hers.status === 200 && !hers.comments && !hers.talk, "someone who only looks at it doesn't see what's said on it", hers.text?.slice(0, 200));
   check((await req("POST", `${at}/comments`, { cookie: alice, body: { text: "hi" } })).status === 403, "and can't say anything on it");
@@ -122,6 +122,8 @@ try {
   await sleep(400);
   await phone.shot("page-comments-phone");
   check(!t.errors.length, "no error on the page", t.errors.join(" | "));
+} catch (e) {
+  check(false, "it ran to the end", String((e as Error)?.stack || e));
 } finally {
   await t.end();
   fs.rmSync(FAKE, { recursive: true, force: true });

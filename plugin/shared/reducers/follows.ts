@@ -1,9 +1,18 @@
 import type { FollowOp } from "../ops.ts";
 import { roleOf, threadRoleOf } from "../roles.ts";
-import type { AgentFollow, Contact, Iso, State } from "../types.ts";
+import type { Role } from "../roles.ts";
+import type { AgentFollow, Contact, Iso, OnThread, State } from "../types.ts";
 
 // Two people's contact record's key: their account ids in order, so either one finds it.
 export const contactKey = (x: string, y: string): string => (x < y ? `${x}|${y}` : `${y}|${x}`);
+
+// A list with someone on it, given another role there, or off it.
+function withPerson(was: OnThread[], op: { user: string; role?: Role; by?: string | null; remove?: boolean }, now: Iso): OnThread[] {
+  const had = was.find((p) => p.user === op.user);
+  if (op.remove) return was.filter((p) => p !== had);
+  if (had) return was.map((p) => (p === had ? { ...had, role: op.role ? roleOf(op) : threadRoleOf(had) } : p));
+  return [...was, { user: op.user, role: threadRoleOf(op), by: op.by ?? null, at: now }];
+}
 
 // An op from before follows were your feed only (one with a level, an ask or a grant) does nothing: what it did is in
 // the state it was checkpointed with, which the page reads into contacts once (contactsFromFollows, server side).
@@ -35,11 +44,35 @@ export function applyFollow(state: State, op: FollowOp, now: Iso): void {
     case "thread.people": {
       if (!op.post || !op.user) break;
       const all = (state.thread_people ||= {});
-      const was = (all[op.post]?.people || []).find((p) => p.user === op.user);
-      const entry = was ? { ...was, role: op.role ? roleOf(op) : threadRoleOf(was) } : { user: op.user, role: threadRoleOf(op), by: op.by ?? null, at: now };
-      const people = op.remove ? (all[op.post]?.people || []).filter((p) => p !== was) : was ? all[op.post].people.map((p) => (p === was ? entry : p)) : [...(all[op.post]?.people || []), entry];
-      if (people.length) all[op.post] = { post: op.post, people };
+      const had = all[op.post];
+      const people = withPerson(had?.people || [], op, now);
+      if (people.length || had?.started) all[op.post] = { post: op.post, people, ...(had?.started ? { started: true } : {}) };
       else delete all[op.post];
+      break;
+    }
+    case "thread.start": {
+      if (!op.post) break;
+      if (op.launch) delete state.launch_people?.[op.launch];
+      const all = (state.thread_people ||= {});
+      const had = all[op.post];
+      if (had?.started) break;
+      const people = had?.people || [];
+      all[op.post] = { post: op.post, people: [...people, ...op.people.filter((p) => !people.some((x) => x.user === p.user)).map((p) => ({ user: p.user, role: roleOf(p), by: op.by ?? null, at: now }))], started: true };
+      break;
+    }
+    case "agent.people": {
+      if (!op.agent || !op.user) break;
+      const all = (state.agent_people ||= {});
+      const people = withPerson(all[op.agent]?.people || [], op, now);
+      if (people.length) all[op.agent] = { agent: op.agent, people };
+      else delete all[op.agent];
+      break;
+    }
+    case "launch.people": {
+      if (!op.lid) break;
+      const all = (state.launch_people ||= {});
+      if (op.people) all[op.lid] = { launch: op.lid, people: op.people, by: op.by ?? null };
+      else delete all[op.lid];
       break;
     }
     case "contact": {
@@ -49,7 +82,7 @@ export function applyFollow(state: State, op: FollowOp, now: Iso): void {
       const all = (state.contacts ||= {});
       const c: Contact | undefined = all[key];
       const [a, b] = op.user < op.person ? [op.user, op.person] : [op.person, op.user];
-      // A new contact starts followed, both ways: their public things are in each other's feed.
+      // A new contact starts followed, both ways: what each shares with the other is in their feed.
       const connect = () => {
         all[key] = { a, b, at: now, ...(c?.ask ? { by: c.ask } : {}) };
         const follows = (state.person_follows ||= {});

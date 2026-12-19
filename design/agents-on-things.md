@@ -6,6 +6,8 @@ every artifact: "Their agents can do as much as they can").
 
 ## As built
 
+- **Nothing is public any more** ([sharing.md](sharing.md), 2026-12-19). Where this says an agent also sees public things,
+  it doesn't now: it sees what it's on, what it made, and what you name to it.
 - The list is in `plugin/shared/agents-on.ts`, the ways on in `server/api/agents-on.ts`, who's asking (a person, or an
   agent of theirs) in `server/core/acting.ts`, and the answer in `server/core/may.ts`. `agentMay` became part of `pageMay`,
   `noteMay` and the rest: an ask comes with its agent (`User.as`), so nothing that forgets to ask about the agent is open.

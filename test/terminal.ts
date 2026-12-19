@@ -172,10 +172,10 @@ try {
     return r.status === 200 && r;
   });
   check(!!thread, "a thread working in ~/dev/app");
-  // Its owner's contacts may see it (it's public), but not open its terminal.
+  // Someone it's shared with sees it, but doesn't open its terminal.
   await alice.post("/api/people/tester/contact", { act: "ask" });
   await me.post("/api/people/alice/contact", { act: "yes" });
-  await me.post("/api/sessions/term-1/visibility", { visibility: "public" });
+  await me.post("/api/threads/term-1/people", { user: "alice" });
 
   // ---------- its owner opens one, in its folder ----------
   const none = await me.get("/api/sessions/term-1/terminal");

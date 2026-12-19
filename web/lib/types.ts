@@ -1,9 +1,9 @@
 // Browser state and view types. JSON payloads come from the shared API contracts.
 import type { DiffLine } from "./said.ts";
-import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Visibility, Widget, WidgetData } from "../../plugin/shared/types.ts";
+import type { Avatar, By, GroupEvent, GroupFile, GroupNote, McpServerSeen, Note, NoteComment, Page, PageSnapshot, PageVersion, PlanItem, PrChecks, Prefs, Preset, Question, RoutineCode, RoutineLink, RoutineRun, RoutineSchedule, Widget, WidgetData } from "../../plugin/shared/types.ts";
 import type { BoatChoice, ImageView } from "./images.ts";
 import type { Term } from "./search.ts";
-import type { AgentFollowState, AgentOnRow, AgentRow, FPostRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, SharedPart, Step, TaskRow, Thread, WorkspaceRow } from "../../plugin/shared/api.ts";
+import type { AgentFollowState, AgentOnRow, AgentRow, FPostRow, ContactState, ConnectorRow, FeedCounts, FeedMenus, GroupRow, Held, LiveLine, MachineRow, NameRef, Records, RoutineRow, RunSeen, Step, TaskRow, Thread } from "../../plugin/shared/api.ts";
 export type { Message } from "../../plugin/shared/api.ts";
 import type { Message } from "../../plugin/shared/api.ts";
 import type { FileView as FileRecord } from "../../plugin/shared/api.ts";
@@ -201,13 +201,6 @@ export interface FeedList {
 }
 // A card on the feed: a thread, a page's update, a thread still starting.
 export type FeedRecord = Thread;
-// A workspace you're not in, by its link: it and its threads, or why not.
-export interface WorkspaceSeen extends Asking {
-  // A workspace shared with you: what it has, as its owner's page has it (sharedWips reads them).
-  parts?: SharedPart[];
-  workspace?: WorkspaceRow;
-  threads?: Thread[];
-}
 // A machine on its own page: its record, what it says it runs, and what it's waiting on you for.
 export type MachineView = Partial<MachineRow> & {
   name: string;
@@ -442,10 +435,11 @@ export interface Person {
   created?: string;
   disabled?: string;
   deleted?: string;
-  // Your contact (only in the list of everyone here, /api/people).
+  // Your contact, and on another agentbook (only in the list of everyone here, /api/people).
   contact?: boolean;
+  elsewhere?: boolean;
 }
-// A person's page (/api/people/:username): them, their agents and the workspaces they show you, how you and they stand,
+// A person's page (/api/people/:username): them, the agents they share with you, how you and they stand,
 // and on your own page your machines and passkeys. `missing`: no one by that name.
 export interface PersonView {
   id: string;
@@ -453,7 +447,6 @@ export interface PersonView {
   user?: Person;
   me?: boolean;
   agents?: AgentRow[];
-  workspaces?: { id: string; name: string; repo: string | null; visibility: Visibility }[];
   devices?: DeviceRow[];
   not_linked?: NotLinkedRow[];
   // Which of your machines are hubs (design/hubs-and-spokes.md), on your own page.

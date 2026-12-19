@@ -11,7 +11,6 @@ import { toast } from "../../lib/toast.ts";
 import type { ChangedFile } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
 import { SharedCrumbs, TaskTag } from "../tasks/Ship.tsx";
-import { TreeCorner } from "../Visibility.tsx";
 import { DiffView, diffOf, PathName, totals, wipResults } from "./Diff.tsx";
 import { fileOpened, loadWipDiff, pageFor, setCleaning, setScope, toggleFile, usePage, useScrollTo } from "./PageState.ts";
 import { PrActs, type PullCx } from "./PullActs.tsx";
@@ -61,7 +60,6 @@ export function BranchPage({ w }: { w: Wip }) {
   const gh = ws && onGitHub(ws);
   const head = (
     <>
-      {mine && ws ? <TreeCorner ws={ws.id} branch={w.branch} cls=" vis-corner--card" /> : null}
       <div className="wip-ref">
         <WipWord st={wipStatus(w)} />
         <span className="chip chip--branch">{w.branch}</span>

@@ -236,24 +236,23 @@ try {
   const lap = (await stateOf((p) => get(HUB, p))).machines.find((m) => m.name === "laptop");
   check(lap?.home === os.homedir() && !!lap.clone_dir, "and knows each machine's home and where it clones repos");
 
-  // ---------- someone else on the hub sees only what's public, once they're oscar's contact ----------
+  // ---------- someone else on the hub sees only what oscar shares with them ----------
   const aliceJar = (await fetch(HUB + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "alice" }) })).headers.get("set-cookie").split(";")[0];
   const asAlice = (p: string, opts: { method?: string; body?: string; headers?: Record<string, string> } = {}) => fetch(HUB + p, { ...opts, headers: { cookie: aliceJar, ...(opts.body ? { "content-type": "application/json" } : {}), ...(opts.headers || {}) } }).then(async (r) => ({ status: r.status, ...((await r.json().catch(() => ({}))) as Json) }));
   const hidden = await stateOf(asAlice);
-  check(!hidden.sessions.some((s) => s.machine === "laptop") && !hidden.agents.some((a) => a.machine === "laptop"), "someone else on the hub doesn't see the laptop's private posts");
+  check(!hidden.sessions.some((s) => s.machine === "laptop") && !hidden.agents.some((a) => a.machine === "laptop"), "someone else on the hub doesn't see the laptop's posts");
   check((await asAlice("/api/sessions/lap-1")).status === 404 && !(await asAlice("/api/q/feed?q=readme")).list?.length, "asking for one, or searching its messages, as them, finds nothing");
   check((await asAlice("/api/folders?machine=laptop")).status === 403 && !hidden.folders.length && !hidden.workspaces.length && !hidden.machines.some((m) => m.home), "nor the laptop's folders, or oscar's workspaces");
-  check((await asAlice("/api/sessions/lap-1/messages", { method: "POST", body: JSON.stringify({ text: "hi" }) })).status === 404 && (await asAlice("/api/agents/laptop~claude/visibility", { method: "POST", body: JSON.stringify({ visibility: "public" }) })).status === 404, "and the hub refuses their changes to the laptop's posts, as it would something that isn't there");
-  // Public is for oscar's contacts: alice becomes one.
+  check((await asAlice("/api/sessions/lap-1/messages", { method: "POST", body: JSON.stringify({ text: "hi" }) })).status === 404 && (await asAlice("/api/agents/laptop~claude/people", { method: "POST", body: JSON.stringify({ user: "alice" }) })).status === 404, "and the hub refuses their changes to the laptop's posts, as it would something that isn't there");
+  // Only a contact goes on something: alice becomes one.
   await asAlice("/api/people/oscar/contact", { method: "POST", body: JSON.stringify({ act: "ask" }) });
   await post(HUB, "/api/people/alice/contact", { act: "yes" });
-  await post(HUB, "/api/sessions/lap-1/visibility", { visibility: "public" });
+  const put = await post(HUB, "/api/threads/lap-1/people", { user: "alice" });
   const lone = await until(async () => (await stateOf(asAlice)).sessions.find((s) => s.id === "lap-1"), 6000);
-  check(lone?.agent === null && lone.owner === "oscar" && (await asAlice("/api/sessions/lap-1")).agent === null && (await asAlice("/api/agents/laptop~claude")).status === 404, "a laptop post set public shows on the hub as oscar's, without its private agent, whose profile stays a 404");
-  await post(HUB, "/api/sessions/lap-1/visibility", { visibility: null });
-  const made = await post(HUB, "/api/agents/laptop~claude/visibility", { visibility: "public" });
-  const shown = await until(async () => (await stateOf(asAlice)).sessions.find((s) => s.id === "lap-1"), 6000);
-  check(made.status === 200 && shown && !shown.cwd && shown.mine === false && (await asAlice("/api/agents/laptop~claude")).agent?.owner === "oscar", "once its owner makes the laptop's Claude public on the hub, they see its posts, as oscar's");
+  check(put.status === 200 && lone?.agent === null && !lone.cwd && lone.mine === false && lone.owner === "oscar" && (await asAlice("/api/sessions/lap-1")).agent === null && (await asAlice("/api/agents/laptop~claude")).status === 404, "a laptop post shared with alice shows on the hub as oscar's, without its agent, whose profile stays a 404");
+  const made = await post(HUB, "/api/agents/laptop~claude/people", { user: "alice" });
+  const shown = await until(async () => (await stateOf(asAlice)).sessions.find((s) => s.id === "lap-1" && s.agent), 6000);
+  check(made.status === 200 && shown?.agent === "laptop~claude" && (await asAlice("/api/agents/laptop~claude")).agent?.owner === "oscar", "once oscar shares the laptop's Claude with her too, she sees whose post it is, and its profile");
   // Whoever sees a thread sees its work.
   check((await asAlice("/api/sessions/lap-1")).status === 200 && (await asAlice("/api/sessions/lap-1/steps")).status === 200, "its page, and its steps");
 

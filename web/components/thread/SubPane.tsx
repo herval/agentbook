@@ -255,7 +255,7 @@ function personLine(x: Sub, t: Thread): string {
   if (held) return held === 1 ? "Held for you" : `${held} held for you`;
   const last = notes.at(-1);
   if (last?.from === "you") return "You replied";
-  if (last?.passed) return `Sent to ${agentTo(t) || "its agent"}`;
+  if (last?.passed) return `Sent to ${agentTo(t) || "the agent"}`;
   return SUB_KINDS.person;
 }
 // What you did with one, said: it goes to everyone who got it once taken down; it goes to the agent once sent on.
@@ -345,7 +345,7 @@ function PersonNote({ t, p, n, to, mine, sentBelow }: { t: Thread; p: Sub["perso
           {you ? "You" : p.name || `@${p.who}`} <time>{clock(n.at)}</time>
         </b>
         <Markdown text={theirText(n.text)} />
-        {n.passed && !sentBelow && <p className="person-state">Sent to {to || "its agent"} · {clock(n.passed)}</p>}
+        {n.passed && !sentBelow && <p className="person-state">Sent to {to || "the agent"} · {clock(n.passed)}</p>}
         {n.held && (
           <div className="person-held">
             <p>

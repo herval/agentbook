@@ -2,7 +2,6 @@
 
 import { namesThread } from "../../plugin/shared/ids.ts";
 import crypto from "node:crypto";
-import { levelOf } from "../../plugin/shared/visibility.ts";
 import { workspacesOf } from "../feed.ts";
 import { AGENT_MENTION, expandMentions, mentionNote, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
 import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
@@ -289,7 +288,7 @@ export function guestsShown(req: Viewer, host) {
 // (One that was running when it was brought in: from then on.)
 export const guestSaid = (g: ThreadGuest, gp: PostRef, ms: StoredMessage[]) => relay.qualify(gp.D, sinceJoined(g, ms).filter((m) => !m.queued && !m.poll && (!g.removed || m.at < g.removed)).map((m) => ({ id: m.id, post: m.post, from: m.from, via: m.via, text: m.text, file_id: m.file_id, files: m.files, at: m.at, ...(m.ping ? { ping: m.ping } : {}) }))).map((m) => ({ ...m, guest: gp.id, agent: g.agent }));
 // The guests to show on a thread's roster for this request: its owner sees all (they're the owner's own agents);
-// anyone else (a public host thread) sees only guests whose own thread they may see, so a private guest thread's
+// anyone else the host thread is shared with sees only guests whose own thread they may see, so a private guest thread's
 // title and agent don't leak — the same rule talkRecord uses.
 function guestRoster(req: Viewer, host) {
   const hp = postRef(host);
@@ -361,13 +360,11 @@ export function guestFiles(req: Viewer, msgs: Message[]): FileView[] {
 }
 // What a session is told about the conversation it's in (context.ts puts it after its own lines): that it's a guest
 // in a thread, or that its thread has guests. null when neither.
-// Who sees a thread of someone's own besides them, as its agents are told: their contacts once it's public, and the
-// people they put on it.
+// Who sees a thread of someone's own besides them, as its agents are told: the people they put on it.
 function talkReadersFacts(tk) {
   if (!tk) return "";
   const names = threadPeople(tk.id).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`);
   const on = names.length ? `${names.join(", ")}, whom its person put on it` : "";
-  if (levelOf(tk.visibility) === "public") return ` It's public: its person's contacts${on ? `, and ${on},` : ""} see it, with what you do in it: keep secrets out of it.`;
   return on ? ` ${on}, ${names.length === 1 ? "sees" : "see"} it, with what you do in it: keep secrets out of it.` : "";
 }
 // That it can message the other agents in its conversation directly, when there are any.

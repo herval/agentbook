@@ -2,8 +2,7 @@
 
 import { routinesArchivedWith } from "./routines.ts";
 import crypto from "node:crypto";
-import { agentPublic, knownBy } from "../policy.ts";
-import { isLevel } from "../../plugin/shared/visibility.ts";
+import { knownBy } from "../policy.ts";
 import { AGENT_MENTION, mentionNote, NOTE_MENTION } from "../../plugin/shared/mentions.ts";
 import type { NamedNote } from "../../plugin/shared/mentions.ts";
 import { acceptIn, COMMENT_MAX, GUIDE_MAX, headId, lookFrom, NOTE_MAX, noteId, noteSummary, openComments, openSuggestions } from "../../plugin/shared/notes.ts";
@@ -19,8 +18,8 @@ import type { Req, Res, Viewer } from "../core/http.ts";
 import { linkTo } from "../core/links.ts";
 import type { AgentRef, Asker } from "../core/types.ts";
 import type { Device } from "../relay.ts";
-import { agentRef, agentsById, isOwner, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
-import { notContact, postOr404, seesPost } from "../core/follows.ts";
+import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { notContact, postOr404, seesPost, seesAgent } from "../core/follows.ts";
 import { actingAs, personOf } from "../core/acting.ts";
 import { agentMayNot, agentNoteRole, mayNot, noRole, notThere, noteMay, noteRole, noteRoles } from "../core/may.ts";
 import { aRole, atLeast, isRole, ROLES_ON, stronger } from "../../plugin/shared/roles.ts";
@@ -77,10 +76,10 @@ export interface CommentTo {
 
 // A note is its owner's. Its people (on it, or on a note it's inside of) see it, and as their role says, comment and
 // suggest edits in it, or work in it: write it, accept or reject what's suggested. Its Owners archive it, and say who's on
-// it and who else sees it: its creator's contacts, once it's public, who read it. Only its creator moves it among their
+// it. Only its creator moves it among their
 // docs. core/may.ts says who may what.
 const noteMine = (req: Viewer, n: Note) => !!req.user && n.owner === req.user.id;
-// A note this request may see: theirs or one they're on, or a public one of a contact's (not archived).
+// A note this request may see: theirs, one they're on, or one in a group they're in.
 export const noteSeen = (req: Viewer, n: Note) => !!noteMay(req.user, n);
 // A note this request may see ("view"), comment and suggest in ("comment"), work in ("edit"), archive and share ("own"), or
 // move ("manage": its creator's alone): the note, or a 404 (not visible) or 403 (visible, not theirs to do) sent.
@@ -145,11 +144,10 @@ const notePeople = (n: Note) => {
     return u && !u.deleted ? [{ user: u.username, role: x.role, at: x.at, ...(x.from ? { from: x.from } : {}), ...(least ? { least } : {}) }] : [];
   });
 };
-// What a request's person may know of who did what in a note: an agent when it's public or theirs, a thread when they
-// see it. Made once for a list.
+// What a request's person may know of who did what in a note: an agent that's theirs or shared with them, a thread when
+// they see it. Made once for a list.
 export function noteKnown(req: Viewer) {
-  let agents = null;
-  const agent = (id) => !!id && (isOwner(req, agentRef(id)?.D) || agentPublic((agents ??= agentsById()).get(id)));
+  const agent = (id) => !!id && seesAgent(req, agentRef(id));
   const post = (id) => !!id && (isTalkId(id) ? talkSeen(req, talkOf(id)) : seesPost(req, postRef(id)));
   return { agent, post, by: (by) => knownBy(by, agent, post) };
 }
@@ -304,15 +302,7 @@ route("POST", "/api/notes/:id/archive", async (req, res, { params }) => {
   // The routines that keep it go and come back with it.
   ok(res, { routines: routinesArchivedWith("note", n.id, archived, by) });
 });
-// --- sharing a note: who else sees it (`visibility`), and who's on it (`people`). Its Owners'. ---
-route("POST", "/api/notes/:id/visibility", async (req, res, { params }) => {
-  const n = noteOr404(req, res, params.id, "own");
-  if (!n) return;
-  const b = await readBody<{ visibility?: string }>(req);
-  if (!isLevel(b.visibility)) return fail(res, 400, "Private or public?");
-  commit({ t: "note.visibility", nid: n.id, visibility: b.visibility });
-  ok(res);
-});
+// --- sharing a note: who's on it (`people`). Its Owners'. ---
 // Put someone with an account on it, say what they may do in it (`role`: view, comment, edit or own; without it, what they
 // may already, or edit for someone new), or take them off (`remove`). They see it and the notes inside it; someone who
 // works in it, the threads its comments talk to that are one of theirs too.

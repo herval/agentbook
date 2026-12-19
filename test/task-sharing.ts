@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Sharing a task: its owner (oscar), someone on it (alice), someone who isn't (bob) and
 // someone signed out, against the task's routes, the threads on it, their work, steering, agents' ab_tasks and what a
-// thread is told, and a public task by its link. Run: node test/task-sharing.ts
+// thread is told. Run: node test/task-sharing.ts
 
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -62,15 +62,15 @@ const sees = async (who: ReturnType<typeof as>, id: string) => (await who.get(`/
   const post = { id: "p1", agent: "claude", title: "Fix the importer", visibility: "private" as const, cwd: "/Users/SECRETX", prompt: "Fix the CSV dates", messages: [], questions: [{ title: "SECRETX-q" }] };
   const view: MachineView = { seq: 1, machine: "m", agents: [{ id: "claude", name: "Claude", kind: "claude-code", glyph: "C", created: "2026-10-30T10:00:00Z", visibility: "private" }], sessions: [post, { ...post, id: "p2", title: "Rotate the keys" }], live: { p1: { step: { id: "s1", kind: "tool", title: "a step" } }, p2: { step: { id: "s2", kind: "tool", title: "another" } } }, pages: [] };
   const none = viewFor(view, false, "oscar", null);
-  check(none.sessions.length === 0, "a private thread isn't in its machine's view for someone else");
+  check(none.sessions.length === 0, "a thread isn't in its machine's view for someone else");
   const shared = viewFor(view, false, "oscar", null, (id) => (id === "p1" ? true : undefined));
   const p1 = shared.sessions[0];
-  check(shared.sessions.length === 1 && p1.id === "p1" && "shared" in p1 && p1.shared === true && p1.mine === false && !shared.agents.length, "on a task shared with them, it is (marked shared), and only it: not its private agent");
+  check(shared.sessions.length === 1 && p1.id === "p1" && p1.mine === false && !shared.agents.length, "on a task shared with them, it is, and only it: not its agent");
   check(!JSON.stringify(shared).includes("SECRETX") && shared.live.p1 && !shared.live.p2, "without where it runs or its questions; its live step shows, as its work does");
   const quiet = viewFor(view, false, "oscar", null, (id) => (id === "p1" ? false : undefined));
-  check(quiet.sessions.length === 1 && !quiet.live.p1, "shared without its work (a followers-only thread that doesn't show it), the thread shows and its live step doesn't");
-  const out = postForOthers(post, view.agents[0], "oscar", false);
-  check(out.public === false && out.shared === true && out.owner === "oscar", "a private thread shown to someone through a task says it isn't public");
+  check(quiet.sessions.length === 1 && !quiet.live.p1, "shared without its work, the thread shows and its live step doesn't");
+  const out = postForOthers(post, "oscar", false);
+  check(out.owner === "oscar" && out.agent === null && !("visibility" in out), "a thread shown to someone says whose it is, and not which agent writes it");
 }
 
 const server = spawnAgentbook({ env, stdio: "ignore" });
@@ -87,7 +87,7 @@ try {
   const bob = await join("bob");
   const dave = await join("dave");
   const nobody = as(null);
-  // Only a contact goes on a task, or sees a public one: oscar, alice and bob are each
+  // Only a contact goes on a task: oscar, alice and bob are each
   // other's; dave is nobody's.
   const contacts = async (a: ReturnType<typeof as>, aName: string, b: ReturnType<typeof as>, bName: string) => {
     await a.post(`/api/people/${bName}/contact`, { act: "ask" });
@@ -123,7 +123,7 @@ try {
   check((await oscar.post(`/api/tasks/${T}/people`, { user: "nobody-here" })).status === 404 && (await oscar.post(`/api/tasks/${T}/people`, { user: "oscar" })).status === 400, "its owner can't add someone who isn't here, or themself");
   check((await oscar.post(`/api/tasks/${T}/people`, { user: "dave" })).status === 409 && !(await taskIn(dave, T)), "nor someone who isn't his contact");
   const todo = (await req("POST", "/api/procs/box-1/todos", { body: { text: "Review the importer's pull request" } })).id;
-  check((await oscar.post(`/api/tasks/${todo}/people`, { user: "alice" })).status === 400 && (await oscar.post(`/api/tasks/${todo}/visibility`, { visibility: "public" })).status === 400, "a to-do a thread keeps can't be shared or made public until it's on Tasks");
+  check((await oscar.post(`/api/tasks/${todo}/people`, { user: "alice" })).status === 400, "a to-do a thread keeps can't be shared until it's on Tasks");
 
   // ---------- alice on it ----------
   const added = await oscar.post(`/api/tasks/${T}/people`, { user: "@alice" });
@@ -136,19 +136,17 @@ try {
   check(his.mine === true && his.people?.map((x) => x.user).join() === "alice" && !("ranks" in his), "his says who it's shared with, and nobody's order");
   check((await sees(alice, "sess-a")) && !(await sees(alice, "sess-b")), "she sees the thread on it, not his other one");
   const detail = await alice.get("/api/sessions/sess-a");
-  check(detail.agent === null && !(await stateOf(alice.get)).agents.some((a) => a.owner === "oscar"), "not which agent of his it is: its agent is left out (a private agent), and his agents aren't in hers");
+  check(detail.agent === null && !(await stateOf(alice.get)).agents.some((a) => a.owner === "oscar"), "not which agent of his it is: its agent is left out, and his agents aren't in hers");
   check(detail.messages?.some((m) => m.text === "Working on the importer.") && !detail.questions?.length && !detail.cwd && !detail.transcript, "its conversation, not his questions or where it runs");
-  check((await alice.get("/api/sessions/sess-a/steps")).status === 200 && (await alice.get(`/api/files/${file.id}`)).status === 200, "and, with Show the work on, its steps and files");
+  check((await alice.get("/api/sessions/sess-a/steps")).status === 200 && (await alice.get(`/api/files/${file.id}`)).status === 200, "and its steps and files");
   const card = (await stateOf(alice.get)).sessions.find((s) => s.id === "sess-a");
-  check(card && card.mine === false && card.shared === true && !card.public, "its card is on her feed, as his and shared with her");
+  check(card && card.mine === false && card.owner === "oscar", "its card is on her feed, as his");
   check((await alice.get("/api/q/feed?q=importer")).list?.includes("thread:sess-a"), "searching finds it for her");
-  const steer = await Promise.all([alice.post("/api/sessions/sess-a/messages", { text: "hi" }), alice.post("/api/sessions/sess-a/stop"), alice.post("/api/sessions/sess-a/visibility", { visibility: "public" })]);
-  check(steer.every((r) => r.status === 403), "but only oscar steers it: writing to it, Stop, who sees it answer 403");
+  const steer = await Promise.all([alice.post("/api/sessions/sess-a/messages", { text: "hi" }), alice.post("/api/sessions/sess-a/stop")]);
+  check(steer.every((r) => r.status === 403), "but only oscar steers it: writing to it and Stop answer 403");
   check((await bob.get(`/api/tasks/${T}`)).status === 404 && !(await sees(bob, "sess-a")) && (await nobody.get(`/api/tasks/${T}`)).status === 401, "bob, not on it, sees neither; signed out, nothing loads");
 
   // ---------- the people on it always see the work ----------
-  check((await alice.post(`/api/tasks/${T}/visibility`, { visibility: "public" })).status === 403, "only its owner says who sees it");
-  check((await oscar.post(`/api/tasks/${T}/visibility`, { show_work: false })).status === 400, "and nobody switches the work off: there's no such switch");
   check((await alice.get("/api/sessions/sess-a/steps")).status === 200 && (await alice.get(`/api/files/${file.id}`)).status === 200, "she still sees its steps and files");
 
   // ---------- as a Viewer she changes nothing on it ----------
@@ -167,24 +165,24 @@ try {
   await oscar.post(`/api/tasks/${T}/done`);
   const ticked = await taskIn(alice, T);
   check(ticked?.done && ticked.done_user === "oscar", "oscar does, and she sees he did");
-  const viewersTalk = (await alice.post("/api/talks", { text: "Mine, for the importer", visibility: "private" })).id;
+  const viewersTalk = (await alice.post("/api/talks", { text: "Mine, for the importer" })).id;
   check((await alice.post(`/api/tasks/${T}/link`, { post: viewersTalk })).status === 403, "nor puts a thread of hers on it");
   check((await alice.post(`/api/tasks/${T}/done`, { done: false })).status === 403 && (await taskIn(oscar, T)).done, "nor puts it back");
   await oscar.post(`/api/tasks/${T}/done`, { done: false });
-  const own = await Promise.all([alice.post(`/api/tasks/${T}/people`, { user: "bob" }), alice.post(`/api/tasks/${T}/visibility`, { visibility: "public" }), alice.post(`/api/tasks/${T}/delete`), alice.post(`/api/tasks/${T}/later`)]);
-  check(own.every((r) => r.status === 403) && !(await taskIn(bob, T)), "nor who's on it, who sees it, Delete or Later");
+  const own = await Promise.all([alice.post(`/api/tasks/${T}/people`, { user: "bob" }), alice.post(`/api/tasks/${T}/delete`), alice.post(`/api/tasks/${T}/later`)]);
+  check(own.every((r) => r.status === 403) && !(await taskIn(bob, T)), "nor who's on it, Delete or Later");
 
   // ---------- as an Editor: its words, its tick and her own threads ----------
   await oscar.post(`/api/tasks/${T}/people`, { user: "alice", role: "edit" });
   check((await alice.post(`/api/tasks/${T}`, { text: "Ship the importer v2", note: "By Friday" })).status === 200 && (await taskIn(oscar, T)).note === "By Friday", "made an Editor, she edits it");
   check((await alice.post(`/api/tasks/${T}/done`)).status === 200 && (await taskIn(oscar, T)).done_user === "alice" && (await alice.post(`/api/tasks/${T}/done`, { done: false })).status === 200 && !(await taskIn(oscar, T)).done, "ticks it off, as her, and puts it back");
   await oscar.post(`/api/tasks/${T}`, { note: "" });
-  const stillOwners = await Promise.all([alice.post(`/api/tasks/${T}/people`, { user: "bob" }), alice.post(`/api/tasks/${T}/visibility`, { visibility: "public" }), alice.post(`/api/tasks/${T}/delete`), alice.post(`/api/tasks/${T}/later`), alice.post(`/api/tasks/${T}/landing`, { on: true }), alice.post(`/api/tasks/${T}`, { agent: "claude" })]);
-  check(stillOwners.every((r) => r.status === 403), "but not who's on it, who sees it, Delete, Later, landing it, or who works on it");
+  const stillOwners = await Promise.all([alice.post(`/api/tasks/${T}/people`, { user: "bob" }), alice.post(`/api/tasks/${T}/delete`), alice.post(`/api/tasks/${T}/later`), alice.post(`/api/tasks/${T}/landing`, { on: true }), alice.post(`/api/tasks/${T}`, { agent: "claude" })]);
+  check(stillOwners.every((r) => r.status === 403), "but not who's on it, Delete, Later, landing it, or who works on it");
   check((await alice.post(`/api/tasks/${T}/link`, { post: "sess-a", linked: false })).status === 403 && (await taskIn(oscar, T)).posts.some((e) => e.post === "sess-a"), "nor takes his thread off it");
-  await oscar.post("/api/sessions/sess-b/visibility", { visibility: "public" });
+  await oscar.post("/api/threads/sess-b/people", { user: "alice" });
   check((await sees(alice, "sess-b")) && (await alice.post(`/api/tasks/${T}/link`, { post: "sess-b" })).status === 403 && !(await taskIn(oscar, T)).posts.some((e) => e.post === "sess-b"), "nor adds a thread of his, even one she sees: only her own");
-  await oscar.post("/api/sessions/sess-b/visibility", { visibility: "private" });
+  await oscar.post("/api/threads/sess-b/people", { user: "alice", remove: true });
   check((await alice.post(`/api/tasks/${T}/send`, { launch: "l-not-hers" })).status === 403, "nor says it went out as a launch that isn't on a machine of hers");
 
   // Each one's own order: she moves it last on hers; his stays.
@@ -263,25 +261,11 @@ try {
   // An Owner of hers does what she does, but hers it stays.
   await alice.post(`/api/tasks/${X}/people`, { user: "oscar", role: "own" });
   check((await oscar.post(`/api/tasks/${X}/people`, { user: "bob", role: "view" })).status === 200 && (await taskIn(bob, X))?.role === "view", "made an Owner, he puts bob on it");
-  check((await oscar.post(`/api/tasks/${X}/visibility`, { visibility: "public" })).status === 200 && (await taskIn(alice, X)).visibility === "public" && (await oscar.post(`/api/tasks/${X}/later`)).status === 403, "and says who sees it; Later stays hers");
+  check((await oscar.post(`/api/tasks/${X}/later`)).status === 403, "Later stays hers");
   await oscar.post(`/api/tasks/${X}/people`, { user: "bob", remove: true });
   await oscar.post(`/api/tasks/${X}/link`, { post: "sess-a", linked: false });
   const told = (await wren.get("/context")).text || "";
   check(told.includes("Ship the importer v2") && told.includes("shared with @alice") && told.includes("keep secrets out"), "a thread on it is told, when it starts, who sees it");
-
-  // ---------- public ----------
-  await oscar.post(`/api/tasks/${T}/visibility`, { visibility: "public" });
-  const open = await bob.get(`/api/tasks/${T}`);
-  check(open.status === 200 && open.task?.on === false && open.task.text === "Ship the importer v2" && !open.threads?.length, "public, bob, his contact, opens it by its link: what it is, and none of its private threads");
-  check((await dave.get(`/api/tasks/${T}`)).status === 404, "someone who isn't his contact doesn't");
-  check(!/sess-a|sess-b|t-[0-9a-f]{12}/.test(open.raw), "nothing names them");
-  check(open.task.parts?.some((x) => x.id === "app-fix-dates") && open.task.parts.every((x) => !x.threads.length), "what it ships, without the private threads on each");
-  check(!(await taskIn(bob, T)) && (await bob.post(`/api/tasks/${T}/done`)).status === 404 && (await bob.post(`/api/tasks/${T}`, { text: "x" })).status === 404, "it isn't on his Tasks, and he can't change it");
-  await oscar.post("/api/sessions/sess-b/visibility", { visibility: "public" });
-  check((await bob.get(`/api/tasks/${T}`)).threads?.some((s) => s.id === "sess-b"), "a public thread on it shows to him");
-  await oscar.post("/api/sessions/sess-b/visibility", { visibility: "private" });
-  await oscar.post(`/api/tasks/${T}/visibility`, { visibility: "private" });
-  check((await bob.get(`/api/tasks/${T}`)).status === 404, "private again, it doesn't");
 
   // ---------- off it ----------
   check((await oscar.post(`/api/tasks/${T}/leave`)).status === 400, "its owner can't leave it");

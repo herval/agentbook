@@ -3,7 +3,7 @@
 // in progress of those threads, each branch and pull request. You edit, tick, send and delete it here as on your
 // list, and link a thread to it or unlink one. Clicking a task's title anywhere opens it.
 import { useEffect, useState, type ReactNode } from "react";
-import { agentName, briefly, threadCalled, workspaces } from "../../lib/agents.ts";
+import { agentName, threadCalled, workspaces } from "../../lib/agents.ts";
 import { ago, agoText, pageStyle } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
@@ -17,18 +17,17 @@ import { Loading } from "../../components/Loading.tsx";
 import { MenuPick } from "../../components/MenuPick.tsx";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
 import { LaunchRow, ThreadRow } from "../../components/ThreadRow.tsx";
-import { TaskCorner } from "../../components/Visibility.tsx";
 import { linked } from "../../components/thread/Plain.tsx";
 import { GroupChip, PgIco, WsChip } from "../../components/tasks/Chips.tsx";
 import { SetChanges, setChangesCount, setChgParts, setStory, TaskShipCard, type HistEvent } from "../../components/tasks/ShipCard.tsx";
-import { TaskEditForm, TaskFaces, TaskSource, TaskSourceNote, TaskTick } from "../../components/tasks/TaskRow.tsx";
-import { atNames, connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, setUi, taskById, taskLaunches, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
+import { TaskEditForm, TaskSource, TaskSourceNote, TaskTick } from "../../components/tasks/TaskRow.tsx";
+import { connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, setUi, taskById, taskLaunches, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
 import { shipOfTask, type TaskShip } from "../../components/worktrees/ship.ts";
 import { sessionById, useWorld } from "../../components/worktrees/wips.ts";
 import { ThreadsElsewhere } from "../../components/people/AskedElsewhere.tsx";
 import { canEdit, isOwner, mayOn } from "../../lib/may.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
-import { levelOf } from "../../../plugin/shared/visibility.ts";
+import { Share } from "../../components/people/Share.tsx";
 import { Sharing } from "../../components/people/Sharing.tsx";
 
 function Facts({ items, acts = null }: { items: [IconName | "", ReactNode, string?][]; acts?: ReactNode }) {
@@ -83,10 +82,9 @@ const TaskWord = ({ t }: { t: TaskRow }) => {
 // it's from and for, with Delete at its end. Click the title or the body to edit them.
 function TaskHead({ t }: { t: TaskRow }) {
   const editing = useTasksUi((s) => s.taskEdit === t.id);
-  const sharing = useTasksUi((s) => s.taskShare === t.id);
   const ws = t.workspace && workspaces().find((w) => w.id === t.workspace);
   const gr = t.group && groupById(t.group);
-  // One you're not on (a public one, by its link) is only to read.
+  // One you're not on (you see a thread it's in) is only to read.
   const ro = t.on === false;
   // Its title and body are an Editor's to change, and ticking it off.
   const fixed = ro || !canEdit(t);
@@ -110,17 +108,10 @@ function TaskHead({ t }: { t: TaskRow }) {
   );
   const from = t.from && sessionById(t.from);
   const by = t.done && t.done_by === "agent" ? sessionById(t.done_post) : null;
-  const toggleShare = () => setUi({ taskShare: sharing ? null : t.id });
-  // On it: Share, which lists who is (not a thread's own to-do), and for an Owner, Delete. A public one you're not on: nothing.
+  // Its link (not a thread's own to-do's), and for an Owner, Delete.
   const acts =
     editing || t.on === false ? null : (
       <span className="tk-acts">
-        {t.scope ? null : (
-          <button className={`wf-btn wf-btn--plain${sharing ? " is-on" : ""}`} type="button" aria-expanded={sharing} onClick={toggleShare}>
-            <Icon name="group" />
-            {isOwner(t) ? "Share" : "People"}
-          </button>
-        )}
         {t.scope ? null : <CopyLink kind="task" id={t.id} className="wf-btn wf-btn--plain" words />}
         {isOwner(t) ? (
           <button className="wf-btn" type="button" onClick={() => void deleteTask(t)}>
@@ -130,25 +121,12 @@ function TaskHead({ t }: { t: TaskRow }) {
         ) : null}
       </span>
     );
-  // Who's on it, when that's more than you alone. Who sees it is its corner's to say (TaskCorner).
-  const others = taskPeople(t).filter((u) => u !== me());
-  const rest = others.filter((u) => u !== t.owner_name);
-  const who = others.length ? (
-    <>
-      <TaskFaces t={t} whose={false} />
-      <span>
-        {taskMine(t) ? (
-          <>
-            Shared with <b>{atNames(others)}</b>
-          </>
-        ) : (
-          <>
-            <b>@{t.owner_name}</b>'s{t.on === false ? (rest.length ? `, shared with ${atNames(rest)}` : "") : `, shared with you${rest.length ? ` and ${atNames(rest)}` : ""}`}
-          </>
-        )}
-      </span>
-    </>
-  ) : null;
+  // Whose it is, when it isn't yours.
+  const who = taskMine(t) ? null : (
+    <span>
+      <b>@{t.owner_name}</b>'s
+    </span>
+  );
   const done = t.done ? (
     <>
       Done {agoText(t.done_at)}
@@ -170,12 +148,12 @@ function TaskHead({ t }: { t: TaskRow }) {
   ) : null;
   return (
     <article className={`card wip-page tk-page${t.done ? " is-done" : ""}`}>
-      <TaskCorner task={t} cls=" vis-corner--card" />
       <div className="wip-ref">
         <TaskWord t={t} />
         <TaskSource t={t} />
         {ws ? <WsChip w={ws} /> : null}
         {gr ? <GroupChip g={gr} /> : null}
+        {t.scope || t.on === false || editing ? null : <TaskShare t={t} />}
       </div>
       <div className="tk-top">
         <TaskTick t={t} title />
@@ -217,31 +195,34 @@ function TaskHead({ t }: { t: TaskRow }) {
         acts={acts}
       />
       <TaskSourceNote t={t} />
-      {sharing && t.on !== false && !t.scope ? <TaskSharePanel t={t} /> : null}
     </article>
   );
 }
 
-// Under its head: who's on it, each with their role (Sharing). They all see its threads' work.
-function TaskSharePanel({ t }: { t: TaskRow }) {
+// Who's on it, each with their role (Sharing). They all see its threads' work.
+function TaskShare({ t }: { t: TaskRow }) {
   const full = useLoad<{ task: TaskRow }>(`/api/tasks/${encodeURIComponent(t.id)}`, t.posts.length);
+  const agents = full.data?.task.agents;
   return (
-    <div className="tk-share">
-      <Sharing
-        kind="task"
-        id={t.id}
-        may={mayOn(t)}
-        owner={t.owner_name || me()}
-        people={(t.people || []).map((p) => ({ user: p.user, role: roleOf(p) }))}
-        agents={full.data?.task.agents}
-        most={taskMine(t) ? "own" : full.data?.task.agents_most || null}
-        opens={() => ({ name: briefly(t.text), open: levelOf(t.visibility) === "public", threads: threadsOnTask(t).filter((s) => s.mine !== false && !s.public).map(threadCalled) })}
-        leaving={({ agent }) => (agent ? threadsOnTask(t).filter((s) => s.agent === agent).map(threadCalled) : [])}
-        leave={() => void leaveTask(t, t.id)}
-        onChange={full.reload}
-        small
-      />
-    </div>
+    <Share people={[...(taskMine(t) ? [] : [t.owner_name || "?"]), ...taskPeople(t)].filter((u, i, all) => u !== me() && all.indexOf(u) === i)} agents={(agents || []).map((a) => a.id)} can={isOwner(t)}>
+      {(close) => (
+        <Sharing
+          kind="task"
+          id={t.id}
+          may={mayOn(t)}
+          owner={t.owner_name || me()}
+          people={(t.people || []).map((p) => ({ user: p.user, role: roleOf(p) }))}
+          agents={agents}
+          most={taskMine(t) ? "own" : full.data?.task.agents_most || null}
+          opens={() => ({ threads: threadsOnTask(t).filter((s) => s.mine !== false).map(threadCalled) })}
+          leaving={({ agent }) => (agent ? threadsOnTask(t).filter((s) => s.agent === agent).map(threadCalled) : [])}
+          leave={() => void leaveTask(t, t.id)}
+          onChange={full.reload}
+          small
+          onClose={close}
+        />
+      )}
+    </Share>
   );
 }
 

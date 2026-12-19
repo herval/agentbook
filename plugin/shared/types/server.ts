@@ -28,7 +28,7 @@ export interface PersonFollow {
   at: Iso;
 }
 // Two people who are each other's contact (`at`: since when), or one asking the other to be (`ask`: who asks, since
-// `ask_at`), by the two account ids in order (`a` < `b`): each sees what the other made public.
+// `ask_at`), by the two account ids in order (`a` < `b`): each can put the other on things of theirs.
 export interface Contact {
   a: string;
   b: string;
@@ -40,11 +40,33 @@ export interface Contact {
   // Once they're contacts: who asked.
   by?: string;
 }
-// The people a thread's owner put on it: they see it, and its work, while it's private too.
+// Someone (an account id) on a thread, or on an agent: what they may do (roles.ts), who put them there (a username) and
+// when. One with no role is from before there were any here: a Commenter (threadRoleOf).
+export interface OnThread {
+  user: string;
+  role?: Role;
+  by: string | null;
+  at: Iso;
+}
+// The people a thread's owner put on it: they see it, and its work. `started`: it was given the people it starts with
+// (thread.start), which happens once, so someone taken off it stays off.
 export interface ThreadPeople {
   post: string;
-  // What each may do (roles.ts). One with no role is from before there were any here: a Commenter (threadRoleOf).
-  people: { user: string; role?: Role; by: string | null; at: Iso }[];
+  people: OnThread[];
+  started?: true;
+}
+// The people an agent's owner shares it with, by the page's id of the agent: they see what it's called and its profile,
+// and each thread it starts from then on starts with them on it.
+export interface AgentPeople {
+  agent: string;
+  people: OnThread[];
+}
+// The people picked for a thread before there was one, by the page's id of its launch: instead of its agent's, none of
+// them too.
+export interface LaunchPeople {
+  launch: string;
+  people: { user: string; role: Role }[];
+  by: string | null;
 }
 // A person's page updates archived off their feed: page -> when it last moved up the feed then (or "").
 export type FeedArchived = Record<string, string>;

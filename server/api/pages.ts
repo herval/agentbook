@@ -1,8 +1,7 @@
 import path from "node:path";
-import { agentPublic, pageFor, postPublic, seenAt } from "../policy.ts";
-import { isLevel } from "../../plugin/shared/visibility.ts";
+import { pageFor } from "../policy.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
-import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageId, pagePublic, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
+import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageId, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
 import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
 import { setStates, statesWrong } from "./live-state.ts";
@@ -20,9 +19,9 @@ import { elsewhere } from "../core/elsewhere.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import { linkTo } from "../core/links.ts";
 import type { Asker, Reply } from "../core/types.ts";
-import { agentRef, agentsById, allPosts, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
+import { agentRef, allPosts, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
-import { contactOf, isContact, notContact, seesPost } from "../core/follows.ts";
+import { notContact, seesPost, seesAgent, knowsAgent } from "../core/follows.ts";
 import { mayNot, noRole, pageMay, pageOwner } from "../core/may.ts";
 import { dashboards, live } from "../core/services.ts";
 import { TASKS_DONE_MS, rowsFor } from "./views.ts";
@@ -105,7 +104,7 @@ export const threadPages = () => {
   if (threadPagesMade?.key !== key) threadPagesMade = { key, out: postPages({ launches: pageLaunches(), page_versions: state.page_versions, pages: state.pages, page_posts: state.page_posts }) };
   return threadPagesMade.out;
 };
-// Whether someone sees a page: its owner, its contributors, and while it isn't archived, whoever its visibility lets.
+// Whether someone sees a page: its owner, its contributors, and the people in a group it's in.
 export const pageSees = (req: Viewer, p: Page) => !!pageMay(req.user, p);
 // A page this request may see ("view"), comment on ("comment"), change ("edit"), say who sees and changes it ("own"), or
 // do its creator's part of ("manage"), as core/may.ts says: the page, or a 404 (not visible) or 403 (visible, not theirs
@@ -117,13 +116,15 @@ export function pageOr404(req: Viewer, res: Res, id: string, need: May = "view")
   if (atLeast(may, need)) return p;
   return void fail(res, 403, mayNot(pageRole(p, viewerName(req)), need));
 }
-// Which threads it names they may see (seesPost): their own, public ones of their contacts', and the ones shared with
-// them.
-const asSeen = (req: Viewer, p: Page) => named(pageFor({ ...p, agents: undefined }, agentsById(), pageMine(req, p), pageOwnerName(p), viewerName(req), (id) => seesPost(req, postRef(id)), isContact(req, pageOwner(p)), pageSeen(req, p.id)));
+// Which threads it names they may see (seesPost), and which agents (seesAgent): their own, and the ones shared with them.
+const asSeen = (req: Viewer, p: Page) => named(pageFor({ ...p, agents: undefined }, pageMine(req, p), pageOwnerName(p), viewerName(req), pageWho(req, p)));
+// What of a page's others a request's person knows (policy.ts's pageFor): the threads and the agents it names that they
+// may see, and whether they're in a group it's in.
+export const pageWho = (req: Viewer, p: Page) => ({ postShown: (id: string) => seesPost(req, postRef(id)), agentShown: (id: string) => seesAgent(req, agentRef(id)), grouped: pageSeen(req, p.id) });
 // A page as the web has it: its machine by name, as it names an agent's (core/machines.ts keeps its id on the account).
 export const named = <T extends { machine?: string | null }>(p: T | null): T | null => p && { ...p, machine: machineName(recordMachine(p)) };
-// A page an agent reaches: one it's on with its person, or in a group with, and public ones, theirs and their contacts'.
-export const pageReachable = (p: Page, o: User) => !!pageMay(o, p) || seenAt(p.visibility, contactOf(o.id, pageOwner(p)));
+// A page an agent reaches: one it's on with its person, or in a group with.
+export const pageReachable = (p: Page, o: User) => !!pageMay(o, p);
 
 // What a write asks for, checked and merged over the page as it is: its widgets, whole, and the rest as given.
 // It throws with what's wrong in all of its widgets at once, and says what was cut or left out of them (`notes`).
@@ -335,15 +336,6 @@ route("POST", "/api/pages/:id/restore", async (req, res, { params }) => {
   else if (hadQueries) dashboards.forget(p.id);
   ok(res, { version: p.version, changed: p.version !== before });
 });
-route("POST", "/api/pages/:id/visibility", async (req, res, { params }) => {
-  const p = pageOr404(req, res, params.id, "own");
-  if (!p) return;
-  // Who sees it. The people who keep it always see the work of the threads on it.
-  const { visibility } = await readBody<{ visibility?: string }>(req);
-  if (!isLevel(visibility)) return fail(res, 400, "Private or public?");
-  commit({ t: "page.visibility", pid: p.id, visibility });
-  ok(res);
-});
 route("POST", "/api/pages/:id/color", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id, "own");
   if (!p) return;
@@ -444,7 +436,7 @@ function roleSaid(p: Page, o: User): { role?: May } {
   if (pageOwner(p) !== o.id) return pageRole(p, o.username) && may ? { role: may } : {};
   return may && !atLeast(may, "edit") ? { role: may } : {};
 }
-export const pageForAgent = (p: Page, o: User) => ({ id: p.id, ...(p.kind ? { kind: p.kind } : {}), title: p.title, emoji: p.emoji, about: p.about, visibility: p.visibility, version: p.version, updated: p.updated, url: pageLink(p.id), can_edit: pageKeptBy(p, o), can_comment: atLeast(pageMay(o, p), "comment"), ...roleSaid(p, o), archived: !!p.archived, kept_by: [pageOwnerName(p), ...p.contributors.filter((c) => atLeast(roleOf(c), "edit")).map((c) => c.user)].filter(Boolean).map((u) => `@${u}`) });
+export const pageForAgent = (p: Page, o: User) => ({ id: p.id, ...(p.kind ? { kind: p.kind } : {}), title: p.title, emoji: p.emoji, about: p.about, version: p.version, updated: p.updated, url: pageLink(p.id), can_edit: pageKeptBy(p, o), can_comment: atLeast(pageMay(o, p), "comment"), ...roleSaid(p, o), archived: !!p.archived, kept_by: [pageOwnerName(p), ...p.contributors.filter((c) => atLeast(roleOf(c), "edit")).map((c) => c.user)].filter(Boolean).map((u) => `@${u}`) });
 // What readers set in a widget of its, if anything (live-state.ts).
 const stateOf = (p: Page, wid: string) => (p.states?.[wid] ? { state: p.states[wid].v, state_set: p.states[wid].at } : {});
 function pageReadForAgent(D: Device, o: User, me: Asker, id: string) {
@@ -563,9 +555,8 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   const failed = ran.panels.filter((a) => a.error && !a.stale);
   const tests = { view: ran.view, lines };
   // The first visible panel starts sharing numbers, even when a dataset already existed. Check the audience
-  // after the trial because changing visibility or inviting someone doesn't change the dashboard version.
+  // after the trial because inviting someone doesn't change the dashboard version.
   if (p && !p.widgets.some(isPanel) && draft.widgets.some(isPanel)) {
-    if (pagePublic(p)) notes.push("The dashboard is public. The owner's contacts will see the latest numbers for the default range and filters.");
     const outside = connection.people.spacePeople({ space: `page:${p.id}` }).map((x) => accounts.byId(x.user_id)?.username).filter(Boolean);
     if (outside.length) notes.push(`${outside.map((u) => `@${u}`).join(", ")} on another agentbook ${outside.length === 1 ? "is" : "are"} on this dashboard or invited, and will see the latest numbers for the default range and filters.`);
   }
@@ -596,8 +587,8 @@ export function versionBy(by, post: string, o = null) {
   const theirs = (D) => !!o && ownerOf(D)?.id === o.id;
   const p = by?.post && postRef(by.post) && (!o || agentSees(o, by.post)) ? postRef(by.post) : null;
   const a = by?.agent && agentRef(by.agent);
-  const agent = a ? (theirs(a.D) || agentPublic(a.a) ? a.a.name : "an agent") : by?.agent || "an agent";
-  return p && (theirs(p.D) || postPublic(p.s, p.agent)) ? `${wholeName(p.s.label, agent)}, in "${titleOf(p.s).slice(0, 80)}"` : agent;
+  const agent = a ? (theirs(a.D) || knowsAgent({ user: o }, a.id) ? a.a.name : "an agent") : by?.agent || "an agent";
+  return p && (theirs(p.D) || seesPost({ user: o }, p)) ? `${wholeName(p.s.label, agent)}, in "${titleOf(p.s).slice(0, 80)}"` : agent;
 }
 // The page a post is for: the one its person put it on by hand, or it was written from (by any of its launches, so
 // writing on it again keeps it), or the one it made when it was asked for one. With what its agent needs to know it without reading it first:
@@ -617,7 +608,7 @@ export function postPage(post: string, launch, agent, o = null) {
   if (!p) return asked === "new" ? { new: true } : null;
   // A page its person may see, with the threads on it they may see: a start can name any page it likes.
   if (!pageSeen({ user: o }, p.id)) return null;
-  const seen = (x) => ((!!o && ownerOf(x.D)?.id === o.id) || postPublic(x.s, x.agent)) && (!o || agentSees(o, x.id, x));
+  const seen = (x) => !o || (seesPost({ user: o }, x) && agentSees(o, x.id, x));
   const launched = new Set();
   for (const D of relay.devices.values()) for (const x of Object.values(D.store.state.launches)) if (x.page === p.id && x.post) launched.add(relay.idOf(D, x.post));
   const wrote = new Set(state.page_versions.filter((v) => v.page === p.id && v.by?.post && Date.now() - Date.parse(v.at) < 864e5).map((v) => v.by.post));

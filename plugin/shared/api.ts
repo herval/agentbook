@@ -59,7 +59,6 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   owner_name?: string | null;
   open_questions?: number;
   mine?: boolean;
-  public?: boolean;
   shared?: true;
   machine?: string;
   offline?: boolean;
@@ -103,7 +102,7 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   role?: Role;
   // Its machine, when that takes a message only with its owner's passkey: an Editor's wait for them.
   waits_signed?: string | null;
-  // Who else sees it, private or not, on its owner's page: through the groups, pages, tasks and docs it's in.
+  // Who else sees it, on its owner's page: through the groups, pages, tasks and docs it's in.
   through?: Through[];
   // What people on other agentbooks wrote on it, and its owner's replies, oldest first: each person's card on its page
   // (server/api/people-comments.ts).
@@ -116,7 +115,7 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   notable_at?: string | null;
 };
 
-// What lets someone see a thread that isn't public: they're on the thread itself, or on something it's in, by its id and
+// What lets someone see a thread: they're on the thread itself, or on something it's in, by its id and
 // name (a machine's: one shared with them, that it runs on). `whose`: the username of the person whose it is, on another
 // agentbook (a group or a task of theirs you put your thread in, which shows its conversation to everyone in it).
 export interface Share {
@@ -540,6 +539,10 @@ export type AgentRow = Agent & {
   machine_off?: boolean;
   // Its machine was logged out (Disconnect, Unlink): its threads stay, and it takes nothing more.
   machine_gone?: boolean;
+  // Who its new threads start shared with, each with their role there (yours only); and on its own page its machine, when
+  // that takes messages only with your passkey, so an Editor's wait for you.
+  people?: { user: string; display_name: string; role?: Role; at: string }[];
+  waits_signed?: string | null;
   working?: number;
   ended?: number;
   finished?: number;
@@ -550,7 +553,6 @@ export type AgentRow = Agent & {
   thread_repos?: string[];
   thread_models?: string[];
   thread_files?: number;
-  public_threads?: number;
   // What it does on a schedule, in brief (its machine's routinesOf): how many, the next, and the ones failing.
   routines?: AgentRoutines | null;
   // Its own folder, an OpenClaw agent's: when it last did something there.
@@ -605,7 +607,7 @@ export function effortsOf(m: AgentModels | null | undefined, id: string | null |
 // `talk`: what's said on it, in brief (pages.ts's pageTalk): how many comments are open.
 export type PageRow = Omit<Page, "machine" | "agents"> & { agents?: AgentOnRow[]; talk?: { open: number; mark: string }; mine?: boolean; owner?: string | null; followed?: boolean; can_edit?: boolean; can_comment?: boolean; role?: Role | null; machine?: string | null; face?: unknown; posts?: { post: string }[]; lean?: boolean | "stale"; oks?: number };
 
-// One agent on a thing, as its panel lists it. Someone else's private one has no name: only whose it is.
+// One agent on a thing, as its panel lists it. Someone else's that isn't shared with you has no name: only whose it is.
 export interface AgentOnRow {
   id: string;
   name: string | null;
@@ -794,7 +796,7 @@ export interface CloneRow {
 }
 
 // How you and someone stand: contacts since `since`, or one asking the other (`asked`: you
-// asked them, when; `asks_you`: they asked you, with `note`), and whether their public things are in your feed.
+// asked them, when; `asks_you`: they asked you, with `note`), and whether what they share with you is in your feed.
 export interface ContactState {
   contact: boolean;
   since: string | null;
@@ -826,9 +828,8 @@ export interface Sees {
   on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; new?: boolean; threads: SeenThread[]; docs?: { id: string; title: string; emoji?: string | null; new?: boolean }[] })[];
   // The threads they're on themselves.
   threads: SeenThread[];
-  // What every contact sees. `as`: what a thread follows while it has no setting of its own, its agent's; `talk`: one of
-  // your own rather than an agent's.
-  public: { kind: "agent" | "thread" | "page" | "group" | "task"; id: string; title: string; emoji?: string | null; page_kind?: string | null; updated?: string | null; as?: Visibility; talk?: boolean; new?: boolean }[];
+  // Your agents they see, with what they may do on the threads each starts.
+  agents: { id: string; name: string; role: Role | null; new?: boolean }[];
 }
 // A thread of yours someone sees, and how many changed files of it they read, with their diffs.
 export interface SeenThread {
@@ -841,7 +842,7 @@ export interface SeenThread {
   files: number;
   // What they may do on it, when they're on it themselves.
   role?: Role | null;
-  // They see it since less than a week ago (everything on the list can be: `on`, `docs`, `public`).
+  // They see it since less than a week ago (everything on the list can be: `on`, `docs`, `agents`).
   new?: boolean;
 }
 export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "tasks" | "agents", number>>;

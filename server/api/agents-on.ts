@@ -6,7 +6,6 @@
 // under Share. What one makes, it's on from the start (the store's page.create and note.create). An agent naming another
 // puts nobody on anything.
 
-import { agentPublic } from "../policy.ts";
 import type { AgentOn, AgentSet } from "../../plugin/shared/agents-on.ts";
 import { agentsOn } from "../../plugin/shared/agents-on.ts";
 import { agentsIn, GROUP_MENTION, mentionsIn, notesIn } from "../../plugin/shared/mentions.ts";
@@ -22,7 +21,7 @@ import { elsewhere } from "../core/elsewhere.ts";
 import type { Viewer } from "../core/http.ts";
 import { agentHere, isAway } from "../core/machines.ts";
 import { groupMay, noRole, noteAgents, noteChain, noteMay, noteRole, pageMay, pageOwner, taskMay, taskRole } from "../core/may.ts";
-import { isContact } from "../core/follows.ts";
+import { seesAgent } from "../core/follows.ts";
 import { agentRef, isOwner, namedAgentRef, ownerName, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { commit, log, relay, state, store } from "../core/state.ts";
 import type { AgentRef } from "../core/types.ts";
@@ -139,8 +138,7 @@ export const foldersByAgent = () => void setImmediate(() => Object.values(state.
 
 /* ---------- on, by what their person does ---------- */
 
-// Whether someone is on a thing themselves: its owner, one of its people, or in its group, or the one it's in. One who
-// only sees it being public puts nobody on it; their agents see it as they do.
+// Whether someone is on a thing themselves: its owner, one of its people, or in its group, or the one it's in.
 function isOn(u: User, kind: ThingKind, x: Thing): boolean {
   if (kind === "group") return uidInGroup(x as Group, u.id);
   if (kind === "task") {
@@ -252,7 +250,7 @@ export function agentRows(req: Viewer, kind: ThingKind, x: Thing): AgentOnRow[] 
     const a = agentRef(agentHere(e.agent));
     if (!a) return [];
     const mine = isOwner(req, a.D);
-    const known = mine || (agentPublic(a.a) && isContact(req, ownerOf(a.D)?.id));
+    const known = seesAgent(req, a);
     // No more than its person may there, whatever it was given.
     const most = mostFor(ownerOf(a.D), kind, x);
     const given = roleOn(kind, asMuch(a.id, roleOf(e)));

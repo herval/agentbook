@@ -24,7 +24,7 @@ import { Icon } from "../Icon.tsx";
 import { SendBox, SendButton } from "../SendBox.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
-import { ShareAsk, askToShare } from "../Visibility.tsx";
+import { ShareAsk, askToShare } from "../people/ShareAsk.tsx";
 import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { unaccepted } from "../../../plugin/shared/full-access.ts";
 import { FullAccessBox, startAcceptPath } from "../FullAccess.tsx";

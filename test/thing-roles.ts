@@ -142,7 +142,6 @@ try {
       await tries("and so is putting a file in it", "edit", (who) => post(who, `${at}/files`, { path: `${who}.md`, text: "hi" }));
     } else await tries("and ticks it", "edit", (who) => post(who, `${at}/done`, { done: who !== "olga" }));
     await tries("who's on it is an Owner's to change", "own", (who) => put(who, "cam", { role: "view" }));
-    await tries("who sees it, too", "own", (who) => post(who, `${at}/visibility`, { visibility: "private" }));
     const denied = await put("ed", "kim", {});
     check(denied.status === 403 && denied.json.error === "You're an Editor here. An Owner can do that.", "and an Editor is told whose it is", denied.text);
     check((await put("ona", "ed", { role: "view" })).status === 200 && (await roleIn("ed")) === "view" && (await put("ona", "ed", { role: "edit" })).status === 200, "an Owner gives someone another role");
@@ -179,7 +178,6 @@ try {
   // What stays its owner's.
   check((await post("ona", `/api/sessions/${THREAD}/flag`, { hidden: true })).status === 403, "hiding it from the feed stays its creator's");
   check((await put("ed", "kim")).status === 403 && (await put("ona", "kim", { role: "view" })).status === 200 && (await put("ona", "kim", { remove: true })).status === 200, "an Owner puts people on it, and an Editor doesn't");
-  check((await post("ed", `/api/sessions/${THREAD}/visibility`, { visibility: "public" })).status === 403 && (await post("ona", `/api/sessions/${THREAD}/visibility`, { visibility: "private" })).status === 200, "nor says who sees it");
   check((await post("ed", `/api/sessions/${THREAD}/flag`, { archived: true })).status === 403 && (await post("ona", `/api/sessions/${THREAD}/flag`, { archived: true })).status === 200 && (await post("ona", `/api/sessions/${THREAD}/flag`, { archived: false })).status === 200, "nor archives it");
   // Full access.
   const full = await post("olga", `/api/sessions/${THREAD}/mode`, { mode: "full" });

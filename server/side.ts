@@ -26,7 +26,6 @@ export interface SideThread extends FeedThread {
   model?: string | null;
   // How many files it has (a list, where the view has them).
   files?: Thread["files"];
-  visibility?: Thread["visibility"];
   prs?: Record<string, unknown>;
   routine?: Thread["routine"];
   started_from?: string | null;
@@ -68,7 +67,7 @@ export interface SideView extends FeedView {
 export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
-export const ROW = ["id", "agent", "label", "title", "state", "effective", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "public", "owner", "visibility", "show_work", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
+export const ROW = ["id", "agent", "label", "title", "state", "effective", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
 type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
 export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
@@ -126,7 +125,6 @@ export function sideOf(v: SideView): Side {
       thread_repos: distinct(mine.map((s) => s.repo)),
       thread_models: distinct(mine.map((s) => s.model)),
       thread_files: mine.reduce((n, s) => n + (Number(s.files) || 0), 0),
-      public_threads: mine.filter((s) => s.visibility === "public").length,
       latest: mine[0]?.id || null,
     });
     name(mine[0]?.id);

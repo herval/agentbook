@@ -96,8 +96,8 @@ const lines = (n: number, f = (i: number) => `line ${i + 1}`) => Array.from({ le
   check(hm[0]?.abs === "/w/src/x.py" && hm[0].add === 1 && oc[0]?.add === 2 && !argEdits("read_file", { path: "z" }, "/w").length, "Hermes's and OpenClaw's edits come from their tools' arguments");
 
   // A post cut short to what the check needs, so it's no type of agentbook's.
-  const post: Json = { updates: [{ text: "Changed server/secret.mjs, +3", changes: { files: 1, add: 3, del: 0 } }], show_work: false, visibility: "public" };
-  const others = postForOthers(post, { visibility: "public" }, "me");
+  const post: Json = { updates: [{ text: "Changed server/secret.mjs, +3", changes: { files: 1, add: 3, del: 0 } }], show_work: false };
+  const others = postForOthers(post, "me");
   check(others.updates[0].text === "Changed server/secret.mjs, +3", "others who see a thread see which files a turn changed: whoever sees it sees its work");
 
   // A session that moved into a worktree after its edits: they kept the paths from where it was, and show from where

@@ -7,14 +7,12 @@
 // on. Until then, and while AGENTBOOK_AGENT_RULE is "log", it does what its person may, as before, and what it would be
 // refused is only logged (api/cli.ts).
 
-import { postPublic } from "../policy.ts";
 import { agentsOn, agentRole } from "../../plugin/shared/agents-on.ts";
 import type { HasAgents } from "../../plugin/shared/agents-on.ts";
 import { atLeast, roleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 import type { Group, Routine, Task } from "../../plugin/shared/types.ts";
 import type { FeedPost } from "../../plugin/shared/feed-posts.ts";
-import { storedLevel } from "../../plugin/shared/visibility.ts";
 import type { Acting, User } from "../accounts.ts";
 import { commentThread } from "../api/notes.ts";
 import { guestPost } from "../api/guests.ts";
@@ -60,7 +58,7 @@ export function agentsHeld(): boolean {
   if (!kept()) return false;
   // For good: a hub linked later with older code changes nothing on the lists here.
   store.tables.setMeta(META, "on");
-  log("agents: each sees only what it's on, and what's public, from now on");
+  log("agents: each sees only what it's on from now on");
   return (on = true);
 }
 // `f` as if they were, for what the log says one would be refused. Nothing in it waits.
@@ -73,7 +71,7 @@ export function asHeld<T>(f: () => T): T {
   }
 }
 // The agent a request is held to: undefined for a person's own (and while nobody is held yet), null for an agent nobody
-// knows, which sees only what's public.
+// knows, which sees nothing.
 export const heldAgent = (u: { as?: Acting } | null | undefined): string | null | undefined => (u?.as && agentsHeld() ? u.as.agent : undefined);
 
 /* ---------- what it's on ---------- */
@@ -128,7 +126,7 @@ export function agentOnTask(t: Task, id: string | null): boolean {
 }
 export const agentSeesTask = (u: { as?: Acting } | null | undefined, t: Task): boolean => {
   const id = heldAgent(u);
-  return id === undefined || agentOnTask(t, id) || storedLevel(t.visibility) === "public";
+  return id === undefined || agentOnTask(t, id);
 };
 // Posts on a feed, its polls too: its own, and what's posted to a group it's in.
 export const agentSeesPosted = (u: { as?: Acting } | null | undefined, p: FeedPost | undefined): boolean => {
@@ -144,7 +142,7 @@ export function agentSeesRoutine(u: { as?: Acting } | null | undefined, r: Routi
   const on = (kind: string, x: string) => (kind === "page" ? !!agentPageRole(id, state.pages[x]) : kind === "note" ? !!agentNoteRole(id, state.notes[x]) : kind === "agent" ? x === id : kind === "thread" && agentOfThread(x) === id);
   return r.agent === id || r.by?.agent === id || agentOfThread(r.by?.post) === id || (!!r.page && on("page", r.page)) || (!!r.thread && on("thread", r.thread)) || (r.links || []).some((l) => on(l.kind, l.id)) || state.routine_code.some((c) => c.routine === r.id && (c.by?.agent === id || c.agent === id));
 }
-// The threads an agent sees that aren't its own, nor in a group of its own, nor public: on a page or a doc it can change,
+// The threads an agent sees that aren't its own, nor in a group of its own: on a page or a doc it can change,
 // on a task it works on, and those of a conversation one of its own is in. Made again once anything changed, here or on a
 // machine.
 const seen = new Map<string, Set<string>>();
@@ -229,10 +227,10 @@ export function namedThreads(post: string | null | undefined): { at: Set<string>
   return out;
 }
 // Whether the agent a request is held to sees a thread (`id`, the page's) its person does: `p`, its ref, when a machine
-// has it (a person's own thread has none, and says whether it's public).
-export function agentSees(u: { as?: Acting } | null | undefined, id: string, p: PostRef | null = postRef(id), isPublic = !!p && postPublic(p.s, p.agent)): boolean {
+// has it (a person's own thread has none).
+export function agentSees(u: { as?: Acting } | null | undefined, id: string, p: PostRef | null = postRef(id)): boolean {
   const agent = heldAgent(u);
-  if (agent === undefined || isPublic) return true;
+  if (agent === undefined) return true;
   // The thread that asks is its own, whoever it says it is.
   if (u!.as!.post === id) return true;
   if (!agent) return false;

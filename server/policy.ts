@@ -1,38 +1,25 @@
 // Who sees what. Every route, the live stream, files and profiles ask here; nothing else decides.
 //
-// Public things are their owner's contacts' to see; private ones only their owner's; and either way, the people their
-// owner put on them see them too. Following decides only what's in your feed, never what you
-// see. `contact` below: whether a viewer is the owner's contact.
+// A thing shows to its owner and to the people its owner put on it, with the role they have there
+// (plugin/shared/roles.ts), and to nobody else. Being someone's contact shows nothing: it only means they can put you on
+// things. Nor does following, which decides what's in your feed.
 //
-// - An agent is private (only its owner) or public (its owner's contacts). Agents start private. Each of its posts
-//   is private or public. A post with no setting of its own follows its agent; one with its own setting keeps it, so a
-//   private agent can have a public post. Others then see the post but not which agent wrote it, and the
-//   agent's profile stays a 404.
-// - A post's steps, its plan and its agent's files are its work. Whoever sees a post sees its work too (decided
-//   2026-11-02); there's no switch for it any more.
-// - Steering is the owner's alone: questions and permission
-//   prompts, to-dos, Stop, the model, posting. Others never see questions, to-dos or posts still starting.
+// - A thread shows to its owner, the people on it, and the people on what it's in: a task, a group, a page or a doc
+//   (core/follows.ts's sharedOf), each with its work: its steps, its plan and its files.
+// - An agent shows to its owner and the people its owner shares it with (core/follows.ts's knowsAgent), each of whom its
+//   new threads start with. Someone on a thread who isn't on its agent sees the thread and not which agent wrote it, and
+//   the agent's profile is a 404.
+// - Steering is the owner's alone: questions and permission prompts, to-dos, Stop, the model, posting. Others never see
+//   questions, to-dos or posts still starting.
 // - An agent's routines (what it does on a schedule) are how it's set up: only its owner sees them.
-// - Pages, groups, tasks, notes, workspaces and worktrees are a person's, and private or public, as visibility.ts says.
-// - A page (pages.ts) is private (its owner and the people on it) or public (its owner's contacts too). Someone on it
-//   has a role (plugin/shared/roles.ts): they can view it, comment on it too, edit it, or own it with its creator. Only the people who keep it
-//   (its owner, and whoever can edit it) change it, by hand or with an agent of theirs they put on it (core/acting.ts), and only its
-//   owner says who's on it, what each may do and who sees it; core/may.ts answers what someone may do. Others see which agent and which post
-//   wrote what only for agents and posts they may see. The people who keep it see every thread on it that's one of
-//   theirs, a private one too, with its work, as for a group or a shared task (main.ts, pageShares); someone who can view
-//   or comment on it doesn't.
-// - A group (groups.ts) is private (its owner and the people in it) or public (its owner's contacts too). The people
-//   its owner put in it see all of it but its tasks, and every thread in it, a private
-//   one too, with its work; they edit its brief, leave notes, change its files and add their own threads; the rest is
-//   its owner's. A contact sees what a public one is: its name, brief, the people in it, and its
-//   files (never who wrote one they may not see); and the threads in it they may see anyway, being in a public group
-//   doesn't make a thread public. Never its notes, what its threads are told, or its tasks.
-// - A task is its owner's and the people they put on it. Every thread on it shows to all
-//   of them, a private one too, as a public one shows, with its work; they add their own threads, the rest is its
-//   owner's, ticking it off too; steering stays with each thread's owner. A public task shows to its owner's contacts
-//   by its link, with only the threads on it they'd see anyway. `shared` below: whether a viewer sees a post through a
-//   task.
-// - A thread's people see it and its work, a private one too, as a task's people do.
+// - Only the people who keep a page (its owner, and whoever can edit it) change it, by hand or with an agent of theirs they
+//   put on it (core/acting.ts); core/may.ts answers what someone may do. Others see which agent and which post wrote what
+//   only for agents and posts they may see. The people who keep it see every thread on it that's one of theirs, with its
+//   work, as for a group or a shared task (main.ts, pageShares); someone who can view or comment on it doesn't.
+// - The people in a group see all of it but its tasks, and every thread in it, with its work.
+// - A task's people see every thread on it, and add their own; steering stays with each thread's owner. The people in a
+//   task's group see it too, with only the threads on it they'd see anyway.
+// - A workspace and its worktrees are their owner's alone: nobody else is sent one.
 // - Something you may not see answers 404, like something that doesn't exist.
 // - What others see is listed below, field by field, rather than what they don't: a field added to posts,
 //   agents or the page later stays its owner's until it's added to a list here.
@@ -41,15 +28,10 @@ import { sizeText } from "../plugin/shared/diff.ts";
 import { pageRole } from "../plugin/shared/pages.ts";
 import { atLeast, roleOf } from "../plugin/shared/roles.ts";
 import type { Role } from "../plugin/shared/roles.ts";
-import { levelOf, storedLevel } from "../plugin/shared/visibility.ts";
 import type { FileView, LiveLine } from "../plugin/shared/api.ts";
 import type { RuntimeId } from "../plugin/shared/runtimes.ts";
-import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, Iso, Launch, Message, Page, PageSnapshot, PageVersion, Question, Session, SessionUpdate, Task, TaskPage, TaskPost, TaskSent, TaskSource, ThreadLife, TurnChanges, Visibility } from "../plugin/shared/types.ts";
+import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, Iso, Launch, Message, Page, PageSnapshot, PageVersion, Question, Session, SessionUpdate, Task, TaskPage, TaskPost, TaskSent, TaskSource, ThreadLife, TurnChanges } from "../plugin/shared/types.ts";
 
-// What decides who sees a thing: its level (visibility.ts's, or an agent's "private" or "public").
-interface Leveled {
-  visibility?: string | null;
-}
 // Whether a viewer may see an agent, or a thread, by its id.
 type Shown = (id: string) => boolean;
 
@@ -104,9 +86,7 @@ export interface PostSeen extends Partial<Omit<PostView, "agent" | "messages" | 
   updates?: (SessionUpdate | UpdateSeen)[];
   mine: false;
   owner: string;
-  public: boolean;
   open_questions: number;
-  shared?: true;
 }
 // How a viewer knows a thread's agent (postForOthers): whether they see its name.
 export interface Follow {
@@ -131,16 +111,6 @@ interface AgentCounts {
   finished: number;
 }
 
-export const agentPublic = (a: Leveled | null | undefined): boolean => storedLevel(a?.visibility) === "public";
-export const postLevel = (s: Leveled | null | undefined, agent: Leveled | null | undefined): Visibility => storedLevel(s?.visibility) ?? (agentPublic(agent) ? "public" : "private");
-export const postPublic = (s: Leveled | null | undefined, agent: Leveled | null | undefined): boolean => postLevel(s, agent) === "public";
-// Whether others see a thread's work (its steps, files and changes): whenever they see it at all. An old thread's
-// `show_work` is ignored.
-export const workShown = (s: Leveled | null | undefined, agent: Leveled | null | undefined): boolean => postPublic(s, agent);
-// Whether a person's thing at `level` (a page, a group, a task, a note, a workspace, a worktree) shows to someone who
-// isn't among its people: it's public and they're its owner's contact (`contact`).
-export const seenAt = (level: string | null | undefined, contact: boolean): boolean => levelOf(level) === "public" && !!contact;
-
 function pick<T extends object, K extends keyof T>(o: T, keys: readonly K[]): Pick<T, K>;
 function pick<T extends object, K extends keyof T>(o: T | null | undefined, keys: readonly K[]): Partial<Pick<T, K>>;
 function pick<T extends object, K extends keyof T>(o: T | null | undefined, keys: readonly K[]): Partial<Pick<T, K>> {
@@ -152,23 +122,21 @@ function pick<T extends object, K extends keyof T>(o: T | null | undefined, keys
 // Of a post: what it is, how it's going, its results and its conversation. Not where it runs on its owner's
 // machine or how to reach it there (its folder, transcript, process, session id, launch, link, host), what
 // it's doing this moment, or its questions.
-const POST: (keyof PostView)[] = ["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "finished", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "visibility", "show_work", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "life"];
+const POST: (keyof PostView)[] = ["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "finished", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "show_work", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "life"];
 // And its work, for whoever sees it: with the code blocks of its messages its owner ran, and what they printed.
 const WORK: (keyof PostView)[] = ["plan", "files", "last_files", "pictures", "last_pictures", "runs"];
 const MESSAGE = ["id", "post", "from", "via", "text", "file_id", "files", "at", "shape", "user"] as const satisfies readonly (keyof Message)[];
 const FILE = ["id", "post", "from", "name", "title", "size", "draft", "at"] as const satisfies readonly (keyof FileRecord)[];
 // Of an agent: who it is, what runs it, and how its posts others may see are going. Not its folders, models,
 // routines, or why agentbook can't reach it.
-const AGENT: (keyof AgentView)[] = ["id", "name", "kind", "runtime", "glyph", "created", "bio", "avatar", "avatar_default", "visibility", "machine", "host", "offline", "inactive"];
+const AGENT: (keyof AgentView)[] = ["id", "name", "kind", "runtime", "glyph", "created", "bio", "avatar", "avatar_default", "machine", "host", "offline", "inactive"];
 // A post as someone other than its owner sees it: by its owner, and by its agent when they know it too. `work`:
-// whether they see its work (whoever sees it does). `named`: whether they see its agent (a public one, and they're
-// its owner's contact). A thread in full keeps its conversation a list.
-export function postForOthers<T extends PostDetail>(s: T, agent: Leveled | null | undefined, ownerName: string, work?: boolean, follow?: Follow): PostSeen & { messages?: Message[]; runs?: T["runs"] };
-export function postForOthers(s: PostView, agent: Leveled | null | undefined, ownerName: string, work?: boolean, follow?: Follow): PostSeen;
-export function postForOthers(s: PostView, agent: Leveled | null | undefined, ownerName: string, work = workShown(s, agent), { named = agentPublic(agent) }: Follow = {}): PostSeen {
-  const out: PostSeen = { ...pick(s, work ? [...POST, ...WORK] : POST), id: s.id, agent: s.agent, mine: false, owner: ownerName, public: postPublic(s, agent), open_questions: 0 };
-  // Private, and theirs to see because they're on it, or on a task, group, page or note it's in: it says so.
-  if (!out.public) out.shared = true;
+// whether they see its work (whoever sees it does). `named`: whether they see its agent (they're on it). A thread in full
+// keeps its conversation a list.
+export function postForOthers<T extends PostDetail>(s: T, ownerName: string, work?: boolean, follow?: Follow): PostSeen & { messages?: Message[]; runs?: T["runs"] };
+export function postForOthers(s: PostView, ownerName: string, work?: boolean, follow?: Follow): PostSeen;
+export function postForOthers(s: PostView, ownerName: string, work = true, { named = false }: Follow = {}): PostSeen {
+  const out: PostSeen = { ...pick(s, work ? [...POST, ...WORK] : POST), id: s.id, agent: s.agent, mine: false, owner: ownerName, open_questions: 0 };
   if (!named) out.agent = null;
   // Waiting on its owner (a question, a permission prompt) isn't something others can help with.
   if (out.effective === "needs") out.effective = "waiting";
@@ -192,8 +160,7 @@ export function postForOthers(s: PostView, agent: Leveled | null | undefined, ow
   return out;
 }
 
-// An agent as someone other than its owner sees it (a public one, to its owner's contacts): `counts`, how its posts
-// they see are going.
+// An agent as someone its owner shares it with sees it: `counts`, how its posts they see are going.
 const agentForOthers = (a: AgentView, ownerName: string, counts: AgentCounts) => ({
   ...pick(a, AGENT),
   id: a.id,
@@ -205,7 +172,7 @@ const agentForOthers = (a: AgentView, ownerName: string, counts: AgentCounts) =>
   ...counts,
 });
 
-// Who did something, as a viewer may know it: an agent only when it's public, a post only when they may see it.
+// Who did something, as a viewer may know it: an agent only when they're on it, a post only when they may see it.
 export function knownBy(by: By | null | undefined, agentShown: Shown, postShown: Shown): By {
   if (!by || typeof by !== "object") return by;
   const out = { ...by };
@@ -221,37 +188,22 @@ export interface GroupView extends Group {
   files?: number;
   last_file?: GroupFile | null;
 }
-// Who looks at a group (groupFor): its owner, a person in it, or someone else, who may be its owner's contact; and which
-// agents and threads they may see.
+// Who looks at a group (groupFor): its owner, a person in it, or someone else; and which agents and threads they may see.
 export interface GroupWho {
   owner: boolean;
   ownerName: string;
   person?: boolean;
   // Their role in it.
   role?: Role | null;
-  contact?: boolean;
   agentShown?: Shown;
   postShown?: Shown;
 }
-// A group as someone not in it sees it (groupFor): a public one, to its owner's contacts.
-export interface GroupPublic extends Partial<Pick<GroupView, "id" | "name" | "emoji" | "brief" | "brief_at" | "visibility" | "created" | "updated" | "files">> {
-  id: string;
-  owner: string;
-  mine: false;
-  archived: Iso | null;
-  by: By | null;
-  brief_by: By | null;
-  members: Pick<GroupMember, "user" | "at">[];
-  last_file: ReturnType<typeof groupFileFor> | null;
-}
-// Of a group, to others: what it is, not its notes or who's told what. Its threads they see, they count themselves.
-const GROUP: (keyof GroupView)[] = ["id", "name", "emoji", "brief", "brief_at", "visibility", "created", "updated", "files"];
 // Of a version of one of its files: which and when, not where its bytes are kept.
 const GROUP_FILE: (keyof GroupFile)[] = ["id", "group", "path", "v", "at", "size", "deleted", "restored"];
 export const groupFileFor = (v: GroupFile, agentShown: Shown, postShown: Shown) => ({ ...pick(v, GROUP_FILE), by: knownBy(v.by, agentShown, postShown) });
 // A group (in brief, or with its files) as a viewer sees it, or null if they may not: all of it for its owner; for
-// a person in it (`person`), all of it too, but who did what only as they may know it; what it is for its owner's contacts (`contact`) when it's public and not archived.
-export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person = false, role = null, contact = false, agentShown = () => false, postShown = () => false }: GroupWho) {
+// a person in it (`person`), all of it too, but who did what only as they may know it.
+export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person = false, role = null, agentShown = () => false, postShown = () => false }: GroupWho) {
   if (owner) return { ...g, owner: ownerName, mine: true, in: true };
   if (person) {
     return {
@@ -271,19 +223,7 @@ export function groupFor<G extends GroupView>(g: G, { owner, ownerName, person =
       agents: undefined,
     };
   }
-  if (!seenAt(g.visibility, contact) || g.archived) return null;
-  const seen: GroupPublic = {
-    ...pick(g, GROUP),
-    id: g.id,
-    owner: ownerName,
-    mine: false,
-    archived: null,
-    by: g.by?.user ? { user: g.by.user } : null,
-    brief_by: g.brief_by?.user ? { user: g.brief_by.user } : null,
-    members: (g.members || []).map((m) => pick(m, ["user", "at"])),
-    last_file: g.last_file ? groupFileFor(g.last_file, agentShown, postShown) : null,
-  };
-  return seen;
+  return null;
 }
 
 // Who looks at a task not on it (taskForOthers): its owner's name, the people on it, and what of it they may see.
@@ -294,8 +234,8 @@ export interface TaskWho {
   pageShown?: Shown;
   groupShown?: Shown;
 }
-// A task as someone not on it sees it (taskForOthers).
-export interface TaskSeen extends Partial<Pick<Task, "id" | "text" | "note" | "done" | "done_at" | "done_by" | "at" | "visibility" | "ship">> {
+// A task as someone in its group, and not on it, sees it (taskForOthers).
+export interface TaskSeen extends Partial<Pick<Task, "id" | "text" | "note" | "done" | "done_at" | "done_by" | "at" | "ship">> {
   mine: false;
   on: false;
   owner_name: string;
@@ -311,10 +251,10 @@ export interface TaskSeen extends Partial<Pick<Task, "id" | "text" | "note" | "d
   pages: TaskPage[];
   group: string | null;
 }
-// Of a task, to someone not on it (a public one, by its link): what it is, where it stands,
+// Of a task, to someone not on it (its group's people): what it is, where it stands,
 // who's on it and what it ships; not its owner's workspace or agent, the launches it went out as, nor a thread, page or
 // group they may not see.
-const TASK: (keyof Task)[] = ["id", "text", "note", "done", "done_at", "done_by", "at", "visibility", "ship"];
+const TASK: (keyof Task)[] = ["id", "text", "note", "done", "done_at", "done_by", "at", "ship"];
 const SOURCE: (keyof Task["source"])[] = ["kind", "key", "url", "title", "state", "state_type", "team", "closed", "gone"];
 export function taskForOthers(t: Task, { ownerName, people = [], postShown = () => false, pageShown = () => false, groupShown = () => false }: TaskWho): TaskSeen {
   return {
@@ -349,7 +289,7 @@ export interface PageView extends Page {
   routines?: { id?: string; name?: string; kind?: string; schedule?: string; prompt?: string; root?: string | null; runs_as?: string | null; model?: string | null }[];
 }
 // A page as a viewer sees it (pageFor): whose, whether it's theirs, whether they may change it or comment on it, and their
-// role when its owner put them on it (null: a contact, who sees it being public).
+// role when its owner put them on it (null: someone in the group it's in).
 export interface PageSeen extends Omit<PageView, "agents"> {
   owner: string;
   mine: boolean;
@@ -358,15 +298,19 @@ export interface PageSeen extends Omit<PageView, "agents"> {
   role?: Role | null;
 }
 // A page as a viewer sees it (`viewer`: their username), or null if they may not. Its owner may do anything; someone on it
-// sees it, private or archived too, and does what their role says; its owner's contacts (`contact`) may look, if it's
-// public, and so does whoever is in the group it's in (`grouped`). `postShown`: whether they may see a post, by its id, to say which post wrote what.
-export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolean, ownerName: string, viewer: string | null, postShown: Shown = () => false, contact = false, grouped = false): PageSeen | null {
+// sees it, archived too, and does what their role says; and whoever is in the group it's in looks at it (`grouped`).
+// `postShown` and `agentShown`: whether they may see a post, and an agent, by its id, to say which one wrote what.
+export interface PageWho {
+  postShown?: Shown;
+  agentShown?: Shown;
+  grouped?: boolean;
+}
+export function pageFor(p: PageView, owner: boolean, ownerName: string, viewer: string | null, { postShown = () => false, agentShown = () => false, grouped = false }: PageWho = {}): PageSeen | null {
   if (owner) return { ...p, owner: ownerName, mine: true, can_edit: true, can_comment: true };
   const role = viewer ? pageRole(p, viewer) : null;
   const editor = atLeast(role, "edit");
   const comments = atLeast(role, "comment");
-  if (!role && !grouped && (!seenAt(p.visibility, contact) || p.archived)) return null;
-  const agentShown = (id: string) => contact && agentPublic(agents.get(id));
+  if (!role && !grouped) return null;
   const known = (by: By) => {
     if (!by || typeof by !== "object") return by;
     const out = { ...by };
@@ -388,7 +332,7 @@ export function pageFor(p: PageView, agents: Map<string, Leveled>, owner: boolea
   if (p.posts) out.posts = p.posts.filter((x) => postShown(x.post)).map((x) => ({ ...x, agent: agentShown(x.agent) ? x.agent : null }));
   if (p.snapshot) out.snapshot = { ...p.snapshot, widgets: p.snapshot.widgets.map((w) => ({ ...w, by: known(w.by) })) };
   // A routine's prompt is its owner's instructions and its root is a path on their machine; others see the page's
-  // routines (it may be public) but not those. (The owner branch above returns them whole.)
+  // routines but not those. (The owner branch above returns them whole.)
   if (p.routines) out.routines = p.routines.map(({ prompt, root, runs_as, model, ...r }) => r);
   return out;
 }
@@ -418,37 +362,33 @@ export interface MachineSeen {
   cloning: never[];
   live: Record<string, LiveLine | null>;
 }
+// One machine's view as its owner sees it: all of it, each agent and thread marked theirs.
+export type MachineOwn<V extends MachineView> = Omit<V, "agents" | "sessions" | "pages"> & {
+  agents: (V["agents"][number] & { owner: string; mine: true })[];
+  sessions: (V["sessions"][number] & { mine: true })[];
+  pages: PageSeen[];
+};
 // One machine's view of the page, as a viewer sees it: all of it for its owner, for others what they may see, built
 // from nothing but that. `viewer`: their username, for the pages they contribute to. `shared`: for a post's id (this
 // machine's), whether the viewer sees it because they're on it, or on a task, group, page or note it's in
-// (undefined: they don't; false: not its work; true: its work too). `contact`: whether they're its owner's contact,
-// who sees what's public.
-// One machine's view as its owner sees it: all of it, each agent and thread marked theirs.
-export type MachineOwn<V extends MachineView> = Omit<V, "agents" | "sessions" | "pages"> & {
-  agents: (V["agents"][number] & { owner: string; mine: true; visibility: Visibility })[];
-  sessions: (V["sessions"][number] & { mine: true; public: boolean })[];
-  pages: PageSeen[];
-};
-export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerName: string, viewer: string | null = null, shared: (id: string) => boolean | undefined = () => undefined, contact = false): MachineOwn<V> | MachineSeen {
-  const byId = new Map(view.agents.map((a) => [a.id, a]));
+// (undefined: they don't; false: not its work; true: its work too). `named`: whether they're on an agent, by its id here.
+export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerName: string, viewer: string | null = null, shared: (id: string) => boolean | undefined = () => undefined, named: Shown = () => false): MachineOwn<V> | MachineSeen {
   const raw = new Map(view.sessions.map((s) => [s.id, s]));
-  const seen = (s: PostView) => (contact && postPublic(s, byId.get(s.agent))) || shared(s.id) !== undefined;
-  const postShown = (id: string) => raw.has(id) && seen(raw.get(id));
-  const pages = (view.pages || []).map((p) => pageFor(p, byId, owner, ownerName, viewer, postShown, contact)).filter(Boolean);
+  const postShown = (id: string) => raw.has(id) && shared(id) !== undefined;
+  const pages = (view.pages || []).map((p) => pageFor(p, owner, ownerName, viewer, { postShown, agentShown: named })).filter(Boolean);
   if (owner) {
     const own: MachineOwn<V> = {
       ...view,
-      agents: view.agents.map((a) => ({ ...a, owner: ownerName, mine: true as const, visibility: a.visibility || "private" })),
-      sessions: view.sessions.map((s) => ({ ...s, mine: true as const, public: postPublic(s, byId.get(s.agent)) })),
+      agents: view.agents.map((a) => ({ ...a, owner: ownerName, mine: true as const })),
+      sessions: view.sessions.map((s) => ({ ...s, mine: true as const })),
       pages,
     };
     return own;
   }
   // The page a post was started from, or made, when they may see that page too.
   const pageShown = new Set(pages.map((p) => p.id));
-  const work = new Set(view.sessions.filter((s) => (contact && workShown(s, byId.get(s.agent))) || shared(s.id) === true).map((s) => s.id));
-  const named = (id: string) => contact && agentPublic(byId.get(id));
-  const sessions = view.sessions.filter(seen).map((s) => ({ ...postForOthers(s, byId.get(s.agent), ownerName, work.has(s.id), { named: named(s.agent) }), page: pageShown.has(s.page) ? s.page : null }));
+  const work = new Set(view.sessions.filter((s) => shared(s.id) === true).map((s) => s.id));
+  const sessions = view.sessions.filter((s) => postShown(s.id)).map((s) => ({ ...postForOthers(s, ownerName, work.has(s.id), { named: named(s.agent) }), page: pageShown.has(s.page) ? s.page : null }));
   const count = (a: AgentView, e: string) => sessions.filter((s) => s.agent === a.id && s.effective === e && !s.archived).length;
   const agents = view.agents.filter((a) => named(a.id)).map((a) => agentForOthers(a, ownerName, { sessions: sessions.filter((s) => s.agent === a.id).length, working: count(a, "working"), needs: 0, idle: count(a, "idle") + count(a, "waiting"), done: count(a, "done"), finished: sessions.filter((s) => s.agent === a.id && s.finished && !s.archived).length }));
   const others: MachineSeen = {
@@ -468,9 +408,9 @@ export function viewFor<V extends MachineView>(view: V, owner: boolean, ownerNam
 
 // A post in full (its page), as a viewer sees it. `work`: whether they see its work, and `follow`, whether they know
 // its agent (postForOthers).
-export function detailFor<T extends PostDetail>(detail: T, agent: Leveled | null | undefined, owner: boolean, ownerName: string, work = workShown(detail, agent), follow: Follow = {}) {
-  if (owner) return { ...detail, mine: true, public: postPublic(detail, agent) };
-  return { ...postForOthers(detail, agent, ownerName, work, follow), questions: [], files: work ? (detail.files || []).map((f) => pick(f, FILE)) : [], live: work ? detail.live : null };
+export function detailFor<T extends PostDetail>(detail: T, owner: boolean, ownerName: string, work = true, follow: Follow = {}) {
+  if (owner) return { ...detail, mine: true };
+  return { ...postForOthers(detail, ownerName, work, follow), questions: [], files: work ? (detail.files || []).map((f) => pick(f, FILE)) : [], live: work ? detail.live : null };
 }
 
 // A file listed for someone other than its owner (on an agent's profile): what it is, not where it's kept.

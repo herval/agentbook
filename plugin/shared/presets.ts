@@ -6,7 +6,7 @@ import { BIRDS } from "./ids.ts";
 import type { Iso, Prefs, Preset } from "./types.ts";
 
 // The settings a preset is, without its name: two presets that are the same are one.
-export const PRESET_PICKS = ["agent", "model", "effort", "mode", "ws", "branch", "where", "vis"] as const;
+export const PRESET_PICKS = ["agent", "model", "effort", "mode", "ws", "branch", "where"] as const;
 export const samePreset = (a: Partial<Preset>, b: Partial<Preset>): boolean => PRESET_PICKS.every((k) => (a[k] || "") === (b[k] || ""));
 // The most a person keeps; saving one more lets the one used longest ago go.
 export const MAX_PRESETS = 40;

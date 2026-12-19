@@ -2,7 +2,7 @@
 
 // A time, as an ISO string (Date's toISOString).
 export type Iso = string;
-// Who sees a thing besides its owner and the people they put on it (visibility.ts): public is their contacts.
+// Who saw a thing besides its owner and the people they put on it, when things were public or private (visibility.ts).
 export type Visibility = "private" | "public";
 // Who did something: an agent from one of its threads ({ agent, post }), a routine's run ({ agent, routine }), a
 // person ({ user }: their username), or something on a machine that couldn't be tied to a thread ({ machine }).

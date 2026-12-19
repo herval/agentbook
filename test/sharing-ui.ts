@@ -169,7 +169,7 @@ try {
   };
   await contact("alice", "Alice Lee");
   await contact("maya", "Maya Cruz");
-  // A private thread of his, on each of them.
+  // A thread of his, on each of them.
   const cwd = path.join(HOME, "dev", "app");
   fs.mkdirSync(cwd, { recursive: true });
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "wren", agent: "Claude", session_id: "h1", cwd } });
@@ -187,7 +187,7 @@ try {
   const inside = (await mine("/api/notes", { title: "Pricing", parent: note })).id;
   const talk = (await mine("/api/talks", { text: "Who takes the launch?" })).id;
   check(group && page && dash && artifact && task && note && inside && talk, "a group, a page, a dashboard, an artifact, a task, a doc with a doc inside it, and a thread of his own");
-  check((await mine(`/api/groups/${group}/threads`, { post: "h1" })).status === 200 && (await mine(`/api/tasks/${task}/link`, { post: "h1" })).status === 200 && (await mine(`/api/pages/${page}/threads`, { post: "h1" })).status === 200, "his private thread is in the group, and on the task and the page");
+  check((await mine(`/api/groups/${group}/threads`, { post: "h1" })).status === 200 && (await mine(`/api/tasks/${task}/link`, { post: "h1" })).status === 200 && (await mine(`/api/pages/${page}/threads`, { post: "h1" })).status === 200, "his thread is in the group, and on the task and the page");
 
   const OPEN = { username: "leandro", handle: "leandro", name: null, state: "asked", at: new Date(Date.now() - 5 * 60e3).toISOString() };
   const browser = await connectChrome();
@@ -196,7 +196,7 @@ try {
   const press = async (what: string, t: Tab = tab) => !!(await until(() => t.js(`(() => { const b = ${what}; b?.click(); return !!b; })()`), 5000));
   const open = async (p: { at: string; open?: string }, t: Tab = tab) => {
     await t.go(p.at);
-    if (p.open) await press(`[...(document.querySelector('${p.open}')?.querySelectorAll('button') || [])].find((b) => /^(Share|People)$/.test(b.textContent.trim()))`, t);
+    if (p.open) await press(`document.querySelector('${p.open} [data-share]')`, t);
     return until(() => t.js(`!!${BOX}`));
   };
   // Add's menu open, and the contacts in it; one of them picked, and a role for them.
@@ -213,17 +213,17 @@ try {
   const said = (words: string) => until(async () => String(await tab.js(TOASTS)).includes(words), 6000);
   const ALL = "Viewer,Commenter,Editor,Owner";
   const FEW = "Viewer,Editor,Owner";
-  const SEES = /^@alice can see your private thread: Import the ledger\.$/;
+  const SEES = /^@alice can see your thread: Import the ledger\.$/;
   // Each: where it is, what opens it, the roles there are, who made it, and what a Viewer and an Editor of it are said to get.
   const PLACES: { kind: string; what?: string; id: string; at: string; open?: string; roles: string; view: RegExp | null; edit: RegExp | null }[] = [
     { kind: "group", id: group, at: `#/groups/${group}/members`, roles: FEW, view: SEES, edit: SEES },
     { kind: "page", id: page, at: `#/pages/${page}/contributors`, roles: ALL, view: null, edit: SEES },
     { kind: "page", what: "dashboard", id: dash, at: `#/pages/${dash}/contributors`, roles: ALL, view: null, edit: SEES },
     { kind: "page", what: "artifact", id: artifact, at: `#/pages/${artifact}/contributors`, roles: ALL, view: null, edit: SEES },
-    { kind: "task", id: task, at: `#/tasks/${task}`, open: ".tk-acts", roles: FEW, view: SEES, edit: SEES },
+    { kind: "task", id: task, at: `#/tasks/${task}`, open: ".tk-page", roles: FEW, view: SEES, edit: SEES },
     { kind: "note", id: note, at: `#/notes/${note}`, open: ".nh-tools", roles: ALL, view: /^@alice can read the doc inside: Pricing\.$/, edit: /^@alice can read the doc inside: Pricing\.$/ },
-    { kind: "thread", id: talk, at: `#/threads/${talk}`, roles: "Viewer,Commenter,Owner", view: null, edit: null },
-    { kind: "thread", what: "thread of an agent's", id: "h2", at: "#/threads/h2", roles: ALL, view: null, edit: /^@alice can run Claude on orchard\.$/ },
+    { kind: "thread", id: talk, at: `#/threads/${talk}`, open: ".post--full", roles: "Viewer,Commenter,Owner", view: null, edit: null },
+    { kind: "thread", what: "thread of an agent's", id: "h2", at: "#/threads/h2", open: ".post--full", roles: ALL, view: null, edit: /^@alice can run Claude on orchard\.$/ },
   ];
   const peopleOf = async (p: Json): Promise<Json[]> => {
     if (p.kind === "thread") return (await req("GET", `/api/q/thread/${p.id}?n=1`, { cookie })).records?.[`thread:${p.id}`]?.people || [];
@@ -269,7 +269,7 @@ try {
     await press(`${CONTACTS}.find((r) => r.dataset.add === 'maya')`);
     await press(item("own"));
     const name = String(await tab.js(SURE));
-    check(/^@maya can add people(, |,? and )make .+ public/.test(name), `an Owner is said to add people and make it public (${name})`);
+    check(/^@maya can add people\b/.test(name), `an Owner is said to add people (${name})`);
     await press(GO);
     check(await until(async () => (await tab.js(ON)) === "oscar,alice,maya" && (await tab.js(role("maya"))) === "Owner"), `maya, an Owner too (${await tab.js(TEXT)})`);
 
@@ -309,8 +309,9 @@ try {
 
   console.log("\n-- a thread on things with people on them");
   await tab.go("#/threads/h1");
+  await press(`document.querySelector('.post--full [data-share]')`);
   const through = `(${BOX}?.innerText || '').replace(/\\s+/g, ' ')`;
-  check(await until(async () => /Alice Lee Through .*Ledger import/.test(String(await tab.js(through))) && /Maya Cruz Through .*Ledger import/.test(String(await tab.js(through)))), `its card has who sees it through them, each with what lets them (${await tab.js(through)})`);
+  check(await until(async () => /Alice Lee Through .*Ledger import/.test(String(await tab.js(through))) && /Maya Cruz Through .*Ledger import/.test(String(await tab.js(through)))), `its list has who sees it through them, each with what lets them (${await tab.js(through)})`);
   check(!(await tab.js(`!!${pick("alice")}`)) && (await tab.js(`[...${BOX}.querySelectorAll('.ctb p a[href]')].some((a) => a.getAttribute('href').includes('/groups/${group}'))`)), "they come off it there, by a link, not here");
   await tab.shot("sharing-thread-through");
 
@@ -392,6 +393,7 @@ try {
     return t.js(`[...(${MENU}?.querySelectorAll('a') || [])].find((a) => a.textContent.trim() === 'Add contact')?.getAttribute('href')`);
   };
   await t.go(`#/threads/${own}`);
+  await press(`document.querySelector('.post--full [data-share]')`, t);
   check(await until(async () => (await addContact()) === "#/people/zed"), `a thread has the way to add one instead (${await t.js(TEXT)})`);
   await t.shot("sharing-no-contacts-thread");
   await t.go(`#/notes/${doc}`);

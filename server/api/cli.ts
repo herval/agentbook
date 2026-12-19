@@ -7,8 +7,6 @@ import { pipeline } from "node:stream/promises";
 import { BLOB_MAX, mbOf } from "../../plugin/shared/blob-size.ts";
 import { emojiOf, pictureOf, prunePictures } from "../avatars.ts";
 import { profileError } from "../../plugin/shared/agent-profile.ts";
-import { postLevel } from "../policy.ts";
-import { storedLevel } from "../../plugin/shared/visibility.ts";
 import { renderText } from "../show.ts";
 import { panelFrom } from "../../plugin/shared/dashboards.ts";
 import { openComments } from "../../plugin/shared/notes.ts";
@@ -572,8 +570,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return r;
     }
     case "notes/list":
-      // Its person's notes, and the ones shared with them: `owner`, their person's `role` when they're on it (null: they
-      // see it being public), and whether it may comment and suggest in it.
+      // Its person's notes, and the ones shared with them: `owner`, their person's `role` when they're on it (null: it's in a
+      // group of theirs), and whether it may comment and suggest in it.
       return {
         notes: Object.values(state.notes)
           .filter((n) => !n.archived && noteMay(o, n))
@@ -647,16 +645,14 @@ function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const task = l?.task || Object.values(state.tasks).find((t) => t.sent.some((e) => (me.launch && e.launch === me.launch) || (me.post && e.post === me.post)))?.text || null;
   const forPage = postPage(me.post, l ? relay.idOf(D, l.id) : me.launch, me.agent, o);
   const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && pageKeptBy(p, o)).map((p) => ({ id: p.id, title: p.title, version: p.version })) : [];
-  // Its level (visibility.ts), and "-work" since whoever sees it sees its steps too.
-  const level = local ? postLevel(local, agent) : (storedLevel(l?.visibility) ?? (storedLevel(agent?.visibility) === "public" ? "public" : "private"));
-  const visibility = level !== "private" ? `${level}-work` : level;
   // The group it's in, or was started in: its lines, word for word; then the task it's on that ships more than it
   // does (task-ship.ts).
   const kind = str(b.kind, 40) || agent?.kind || null;
   const lid = l ? relay.idOf(D, l.id) : me.launch || null;
   const shipping = shipFacts(me.post, lid, { o });
   const group = [groupFacts(me.post, l?.group || null, { kind, dir: b.groups_dir ? str(b.groups_dir, 1000) : null, o }), shipping, sharedFacts(me.post, o)].filter(Boolean).join("\n\n") || null;
-  // The people its person put on it, who see it and its work while it's private too.
+  // The people its person put on it, who see it and its work. (`visibility` is for an agentbook-cli from when threads were
+  // public or private: none is.)
   const people = me.post ? threadPeople(me.post).map((id) => accounts.byId(id)?.username).filter(Boolean).map((n) => `@${n}`) : [];
   // And whoever else sees it through what it's in: "@bob, through the page \"Launch plan\"".
   // One of those this agent isn't on has no name for it.
@@ -664,7 +660,7 @@ function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : seen(w) ? "the" : "a"} ${w.kind === "note" ? "doc" : w.kind}${seen(w) ? ` "${aLine(w.name, 80)}"` : ""}`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
   const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
-  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility, people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
+  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
 }
 // A thread's folder as its workspace is named: the repo's, for a worktree inside it.
 const folderName = (root: string | null | undefined): string | null => {

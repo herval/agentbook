@@ -3,11 +3,10 @@
 // each { id, item, w, via }; its threads (`posts`); where it stands (`ss`, setStatus's); and its landing order,
 // landing and events, from agentbook-server. A pull request can be in two tasks, as a thread can be on two.
 import { workspaces } from "../../lib/agents.ts";
-import { getJSON } from "../../lib/api.ts";
-import { getApp, takeRows } from "../../lib/store.ts";
+import { getApp } from "../../lib/store.ts";
 import type { SharedPart, TaskRow, Thread } from "../../lib/types.ts";
 import { DONE, orderOf, setStatus, setsOf, type Part, type SetIn, type SetOf, type Standing } from "../../lib/wip-sets.ts";
-import { bump, findSharedWith, prState, prWips, sessionById, WIP_RANK, WIP_WORDS, wipById, wips, wipStatus, wipWsName, type Wip, type WipSt } from "./wips.ts";
+import { findSharedWith, prState, prWips, sessionById, WIP_RANK, WIP_WORDS, wipById, wips, wipStatus, wipWsName, type Wip, type WipSt } from "./wips.ts";
 
 // A task's set (shipOfTask): setsOf's, with its task, its threads again as `posts`, and where it stands (`ss`).
 export type ShipPart = Part<Thread, Wip>;
@@ -18,7 +17,7 @@ export type TaskShip = Omit<SetOf<ShipIn, Thread, Wip>, "posts"> & { task?: Task
 let memo: { key: unknown[]; of: Map<string, TaskShip>; all: Wip[] | null; shared: Map<string, Wip[]> } = { key: [], of: new Map(), all: null, shared: new Map() };
 function kept() {
   const s = getApp();
-  const key = [s.data, s.rows, s.more, wsSeen];
+  const key = [s.data, s.rows, s.more];
   if (key.some((x, i) => x !== memo.key[i])) memo = { key, of: new Map(), all: null, shared: new Map() };
   return memo;
 }
@@ -55,7 +54,7 @@ export function shipOfTask(t: TaskRow): TaskShip {
 // always (`work`), how its branch stands on the machine that has it (`where`). They're only to read here
 // (`shared`): their next steps start work on its owner's machines. Each has its page (`rid`, its link's id), read
 // through the task's routes (sharedApi).
-export function sharedWips(t: { id: string; parts: SharedPart[]; via?: string }): Wip[] {
+export function sharedWips(t: { id: string; parts: SharedPart[] }): Wip[] {
   const m = kept();
   if (m.shared.has(t.id)) return m.shared.get(t.id);
   const work = true; // the people on a task always see its work
@@ -63,7 +62,7 @@ export function sharedWips(t: { id: string; parts: SharedPart[]; via?: string })
     const posts = (p.threads || []).map(sessionById).filter(Boolean);
     const at = p.where || null;
     const local = (at ? [{ id: `${t.id}~${p.id}`, machine: at.owner ? `@${at.owner}'s ${at.machine}` : at.machine, dirty: at.dirty, sha: at.sha, worktree: null, here: false }] : []) as Wip[];
-    const base = { shared: true, work, task: t.id, via: t.via || "tasks", part: p.id, posts, local, repo: p.repo };
+    const base = { shared: true, work, task: t.id, part: p.id, posts, local, repo: p.repo };
     if (p.kind === "pr") {
       const gh = p.gh || {};
       const pr = { ...gh, url: p.url, number: gh.number ?? Number(String(p.ref || "").replace("#", "")), title: gh.title || p.title, head: gh.head || p.branch, base: gh.base || "main" } as Wip["pr"];
@@ -76,47 +75,19 @@ export function sharedWips(t: { id: string; parts: SharedPart[]; via?: string })
   return list;
 }
 
-// Someone else's workspace, read by its link (the workspace page's loadWsSeen): what the page knows of it, kept here
-// for the worktrees of it you may see. Its own page (the workspace area) reads it the same way.
-export interface WsSeen {
-  loading?: boolean;
-  error?: number;
-  workspace?: { id: string; name?: string; owner?: string; repo?: string; visibility?: string };
-  parts?: SharedPart[];
-  threads?: Thread[];
-}
-let wsSeen: Record<string, WsSeen> = {};
-async function loadWsSeen(id: string) {
-  wsSeen = { ...wsSeen, [id]: { loading: true } };
-  const d = await getJSON<WsSeen>(`/api/workspaces/${encodeURIComponent(id)}`);
-  wsSeen = { ...wsSeen, [id]: d || { error: 0 } };
-  takeRows(d?.threads);
-  bump(); // draws again with it
-}
-export const wsSeenOf = (id: string) => wsSeen[id] || null;
-// Its worktrees you may see, as the server sent them, or null while it's read (it starts reading one not read yet:
-// a workspace's id starts with "w").
-export function wsSeenParts(wid: string): SharedPart[] | null {
-  const seen = wsSeen[wid];
-  if (!seen && /^w[0-9a-z]{4,}$/.test(wid) && getApp().data?.workspaces && !workspaces().some((x) => x.id === wid)) void loadWsSeen(wid);
-  return Array.isArray(seen?.parts) ? seen.parts : null;
-}
-// A shared one by its page's id, from the tasks shared with you, or the workspaces of others' you opened (one opened
-// by its link is read first: wsSeenParts).
+// A shared one by its page's id, from the tasks shared with you.
 export function sharedWipByRid(id: string): Wip | null {
   let rid = id;
   try {
     rid = decodeURIComponent(id);
   } catch {}
   for (const t of (getApp().data?.tasks || []) as TaskRow[]) if (Array.isArray(t.parts) && rid.startsWith(`${t.id}~`)) return sharedWips(t as TaskRow & { parts: SharedPart[] }).find((w) => w.rid === rid) || null;
-  const wid = rid.split("~")[0];
-  const parts = wsSeenParts(wid);
-  return parts ? sharedWips({ id: wid, parts, via: "workspaces" }).find((w) => w.rid === rid) || null : null;
+  return null;
 }
 findSharedWith(sharedWipByRid);
 // The routes a shared one is read through: the task's, which read its branch on the machine that has it and its pull
-// request from GitHub as someone on the task; or the workspace's, as its owner's.
-export const sharedApi = (w: Wip, what: string, more: Record<string, string> = {}) => `/api/${w.via === "workspaces" ? "workspaces" : "tasks"}/${encodeURIComponent(w.task)}/${what}?${new URLSearchParams({ part: w.part, ...more })}`;
+// request from GitHub as someone on the task.
+export const sharedApi = (w: Wip, what: string, more: Record<string, string> = {}) => `/api/tasks/${encodeURIComponent(w.task)}/${what}?${new URLSearchParams({ part: w.part, ...more })}`;
 // The tasks a pull request or a branch is in: put in one, or worked on by a thread on one. A thread's own to-dos
 // (`scope`) ship nothing.
 export const tasksOfPart = (w: Wip | null | undefined): TaskRow[] => (w ? ((getApp().data?.tasks || []) as TaskRow[]).filter((t) => !t.scope && shipOfTask(t).parts.some((p) => p.id === w.id)) : []);

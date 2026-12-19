@@ -419,9 +419,8 @@ try {
   const most = (await get("ed", `/api/pages/${inShared}`)).json.agents_most;
   r = await pick("ed", { agent: edsCodex }, inShared);
   check(most === "view" && r.json.agents?.[0]?.role === "view" && r.status === 200 && !(await eds.codex("pages/read", { page: inShared })).error && !!(await eds.codex("pages/write", { write: { page: inShared, summary: "Ed's" } })).error, "someone who sees a page by its group puts their own on it, to read it", [most, r.text]);
-  check(shown.length === 1 && shown[0].name === null && shown[0].owner === "olga", "a private agent of hers shows to ed as one of hers, with no name", shown);
-  await post("olga", `/api/pages/${alone}/visibility`, { visibility: "public" });
-  check((await reads(alone)) && !(await eds.codex("pages/read", { page: alone })).error && !!(await mac.codex("pages/write", { write: { page: alone, title: "Mine" } })).error, "made public, every agent of hers and of her contacts reads it, and only those on it change it");
+  check(shown.length === 1 && shown[0].name === null && shown[0].owner === "olga", "an agent of hers ed isn't on shows to them as one of hers, with no name", shown);
+  check((await post("olga", `/api/pages/${alone}/visibility`, { visibility: "public" })).status === 404 && !(await reads(alone)) && !!(await eds.codex("pages/read", { page: alone })).error, "nothing opens it to every agent: one that isn't on it doesn't read it");
 
   /* ---------- off ---------- */
 

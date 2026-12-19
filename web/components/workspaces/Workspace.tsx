@@ -1,25 +1,21 @@
 // A workspace's page, in parts. It's laid out as an agent's profile: what it is and what's going on in it (WsHead);
 // its threads, under a composer that starts one in it, or its worktrees (WsWip); and on the side, where it's checked
 // out (WsAbout), the agents that work in it (WsAgents), its tasks and the pages its threads were for (WsPages). Its
-// Settings go over the page (WsSettings). Someone else's, by its link, is WsSeen.
+// Settings go over the page (WsSettings). Nobody else sees it, or a worktree of it: they're yours alone.
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { agentName, many, onGitHub, presence, repoName, tildeOn } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, hueVars, pageStyle, plural, webUrl } from "../../lib/format.ts";
 import { useDraft } from "../../lib/hooks.ts";
-import { agentHref, connectorsHref, pageHref, personHref, workspaceHref } from "../../lib/route.ts";
+import { agentHref, connectorsHref, pageHref, workspaceHref } from "../../lib/route.ts";
 import { agentOf, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { Thread, WorkspaceSeen } from "../../lib/types.ts";
 import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Avatar, ThingFace } from "../Avatar.tsx";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { IssueSyncSeg, effectiveIssueSync, setWorkspaceIssueSync } from "../tasks/connectors.tsx";
-import { ThreadRow } from "../ThreadRow.tsx";
-import { LevelChip, VisCorner, WsCorner, levelOf } from "../Visibility.tsx";
-import { sharedWips } from "../worktrees/ship.ts";
 import { WipDoneFold, WipListRow, useWipClear } from "../worktrees/WipRow.tsx";
 import { ghNote, wipOrder, wipsIn } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
@@ -191,7 +187,6 @@ export function WsHead({ w, tab, onSettings }: { w: WsFull; tab: string; onSetti
             <Icon name="gear" />
             Settings
           </button>
-          <WsCorner w={w} cls=" vis-corner--head" />
         </div>
       </div>
       <nav className="tabs" aria-label="Workspace">
@@ -494,75 +489,5 @@ export function WsWip({ w }: { w: WsFull }) {
       <WipDoneFold k={key} n={done.length} />
       {list.length || note ? null : <p className="muted wl-empty">{reading ? "Reading git…" : "No worktrees with work left: everything its threads worked on is on main."}</p>}
     </section>
-  );
-}
-
-// Someone else's workspace, by its link: what it is, the worktrees of it you may see, to read
-// only (each opens its page, read through the workspace's routes), and the threads in it you'd see anyway. A
-// worktree of it you see without seeing it shows without its name.
-export function WsSeen({ id, seen }: { id: string; seen: WorkspaceSeen }) {
-  const w = seen.workspace;
-  const parts = seen.parts || [];
-  const trees = sharedWips({ id, parts, via: "workspaces" });
-  // A worktree's own level, when it isn't its workspace's (a public one in a private workspace).
-  const own = (part: string) => levelOf(parts.find((p) => p.id === part)?.visibility);
-  const threads: Thread[] = seen.threads || [];
-  return (
-    <>
-      <p className="crumbs">
-        <a href={personHref(w.owner)}>@{w.owner}</a>
-        <span className="sep">/</span>
-        <span>{w.name || "A worktree of theirs"}</span>
-      </p>
-      <div className="feed">
-        <article className="card wip-page">
-          {w.name && <VisCorner kind="workspace" id={w.id} level={w.visibility} mine={false} cls=" vis-corner--card" />}
-          <div className="wip-ref">
-            <span>
-              <a className="on" href={personHref(w.owner)}>
-                @{w.owner}
-              </a>
-              's workspace
-            </span>
-          </div>
-          <h1 className="wip-title">{w.name || repoName(w.repo) || "A workspace"}</h1>
-          <p className="muted">
-            <Kind w={w} />. Only to read: it works on @{w.owner}'s machines.
-          </p>
-        </article>
-        <section className="card wips">
-          <div className="page-head">
-            <h2 className="page-h">Worktrees</h2>
-          </div>
-          {trees.length ? (
-            <ul className="wl-list">
-              {trees.map((x) => (
-                <WipListRow key={x.id} x={x} ws={false} chip={own(x.part) !== levelOf(w.visibility) ? <LevelChip level={own(x.part)} /> : null} />
-              ))}
-            </ul>
-          ) : (
-            <p className="muted wl-empty">None you can see.</p>
-          )}
-        </section>
-        {w.name && (
-          <section className="card tk-sec">
-            <h2 className="tk-h">
-              Threads<span className="n">{threads.length || ""}</span>
-            </h2>
-            {threads.length ? (
-              <ul className="tk-threads">
-                {threads.map((s) => (
-                  <li key={s.id} className="tk-thread">
-                    <ThreadRow thread={s} />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">None you can see: a thread in it shows to you by its own setting.</p>
-            )}
-          </section>
-        )}
-      </div>
-    </>
   );
 }

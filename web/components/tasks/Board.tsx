@@ -11,7 +11,6 @@ import { useApp } from "../../lib/store.ts";
 import { canEdit } from "../../lib/may.ts";
 import type { Scope, TaskRow } from "../../lib/types.ts";
 import { Icon } from "../Icon.tsx";
-import { TaskCorner } from "../Visibility.tsx";
 import { sessionById } from "../worktrees/wips.ts";
 import { ShipStrip } from "./Ship.tsx";
 import { TaskEditForm, TaskFaces, TaskMark, TaskState, TaskTick, TaskWhere } from "./TaskRow.tsx";
@@ -190,7 +189,6 @@ function TaskCard({ t }: { t: TaskRow }) {
       <a className="bcard-t task-t" href={taskHref(t)} title={t.text} draggable={false}>
         {t.text}
       </a>
-      <TaskCorner task={t} cls=" vis-corner--sm" />
       {ask}
       <span className="bcard-meta">
         <TaskMark t={t} />

@@ -45,13 +45,12 @@ import { bellSources } from "../core/bell.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import { setElsewhere, threadRole } from "../core/follows.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
-import { levelOf } from "../../plugin/shared/visibility.ts";
 import { fullAccessGuards } from "../core/guards.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, connection, syncRel, syncRelNow, type Who } from "./contacts-connection.ts";
-import { alsoFed, alsoFeed, feedSoon, keepRecord, named, requestWant, waitForData, widgetData, type Item } from "./people-things.ts";
+import { alsoFed, alsoFeed, dropGone, feedSoon, keepRecord, named, requestWant, waitForData, widgetData, type Item } from "./people-things.ts";
 import { OWNER_STEERS, groupState, groupWrite, personLeaves, syncGroup, uidInGroup, groupPeople, groupOwner } from "./groups.ts";
 import { pageOwner, threadPages } from "./pages.ts";
 import { onTask } from "./tasks.ts";
@@ -76,16 +75,16 @@ const WORDS: Record<Kind, string> = { group: "the group", task: "the task", page
 const THEIR_WIDGETS = new Set(["metric", "chart", "table", "list", "note", "doc", "link", "diagram"]);
 
 // ---------- at home: yours, with people elsewhere in it ----------
-// An app can't have people elsewhere on it yet: what it does, it does here. A dashboard can: their copy has its
-// connector panels' last numbers (../publish.ts).
-const staysHome = (p: Page | undefined) => p?.kind === "artifact";
+// An app, a canvas, a Sheet or a whiteboard someone elsewhere can only view: what's done in one is done here. Their copy
+// is its files, and a dashboard's its connector panels' last numbers (../publish.ts).
+const onlyViewed = (p: Page | undefined) => p?.kind === "artifact";
 // What it is on this page, while it's there to be in.
 function thing(space: string): Row | null {
   const sp = parseSpace(space);
   if (!sp) return null;
   if (sp.kind === "group") return state.groups[sp.id] && !state.groups[sp.id].archived ? state.groups[sp.id] : null;
   if (sp.kind === "task") return state.tasks[sp.id] && !state.tasks[sp.id].removed && !state.tasks[sp.id].scope ? state.tasks[sp.id] : null;
-  if (sp.kind === "page") return state.pages[sp.id] && !state.pages[sp.id].archived && !staysHome(state.pages[sp.id]) ? state.pages[sp.id] : null;
+  if (sp.kind === "page") return state.pages[sp.id] && !state.pages[sp.id].archived ? state.pages[sp.id] : null;
   return state.notes[sp.id] && !state.notes[sp.id].archived ? state.notes[sp.id] : null;
 }
 const nameOf = (space: string): string => {
@@ -130,9 +129,12 @@ elsewhere.ask = (space, name, uid, remove, role) => {
     syncRel();
     return { user: u.username, asked: false, taken_back: true };
   }
-  if (isIn(space, uid)) return null;
   const sp = parseSpace(space)!;
-  if (sp.kind === "page" && staysHome(state.pages[sp.id])) return { error: `Couldn't invite @${u.username}: people on other agentbooks can't be on an app yet.`, status: 400 };
+  if (sp.kind === "page" && onlyViewed(state.pages[sp.id])) {
+    if (role && role !== "view") return { error: `@${u.username} is on another agentbook, so can only be a Viewer of "${state.pages[sp.id].title}".`, status: 400 };
+    role = "view";
+  }
+  if (isIn(space, uid)) return null;
   if (ownerOfSpace(space) !== me()?.id) return { error: `Only ${me()?.display_name || "this page's person"}'s own things take people from other agentbooks.`, status: 403 };
   if (connection.status().state !== "up") return { error: "Your contacts connection isn't ready on this page, so people on other agentbooks can't come in.", status: 409 };
   // Decision 5: what they write reaches the threads in it, which mustn't be in Full access then. One who may only view it
@@ -199,11 +201,11 @@ function gone(space: string, uid: string) {
 type Act = { at: (id: string) => string; takes: string[] };
 const at = (path: string) => (id: string) => path.replace(":id", encodeURIComponent(id));
 const ACTS: Record<Kind | "thread", Record<string, Act>> = {
-  group: { people: { at: at("/api/groups/:id/members"), takes: ["user", "role", "remove"] }, visibility: { at: at("/api/groups/:id/visibility"), takes: ["visibility"] }, name: { at: at("/api/groups/:id"), takes: ["name", "emoji"] }, archive: { at: at("/api/groups/:id/archive"), takes: ["archived"] } },
-  task: { people: { at: at("/api/tasks/:id/people"), takes: ["user", "role", "remove"] }, visibility: { at: at("/api/tasks/:id/visibility"), takes: ["visibility"] }, name: { at: at("/api/tasks/:id"), takes: ["text", "note"] }, done: { at: at("/api/tasks/:id/done"), takes: ["done"] }, archive: { at: at("/api/tasks/:id/delete"), takes: [] } },
-  page: { people: { at: at("/api/pages/:id/contributors"), takes: ["user", "role", "remove"] }, visibility: { at: at("/api/pages/:id/visibility"), takes: ["visibility"] }, archive: { at: at("/api/pages/:id/archive"), takes: ["archived"] } },
-  note: { people: { at: at("/api/notes/:id/people"), takes: ["user", "role", "remove"] }, visibility: { at: at("/api/notes/:id/visibility"), takes: ["visibility"] }, archive: { at: at("/api/notes/:id/archive"), takes: ["archived"] } },
-  thread: { people: { at: at("/api/threads/:id/people"), takes: ["user", "role", "remove"] }, visibility: { at: (id) => (isTalkId(id) ? at("/api/talks/:id")(id) : at("/api/sessions/:id/visibility")(id)), takes: ["visibility"] }, archive: { at: (id) => (isTalkId(id) ? at("/api/talks/:id")(id) : at("/api/sessions/:id/flag")(id)), takes: ["archived"] } },
+  group: { people: { at: at("/api/groups/:id/members"), takes: ["user", "role", "remove"] }, name: { at: at("/api/groups/:id"), takes: ["name", "emoji"] }, archive: { at: at("/api/groups/:id/archive"), takes: ["archived"] } },
+  task: { people: { at: at("/api/tasks/:id/people"), takes: ["user", "role", "remove"] }, name: { at: at("/api/tasks/:id"), takes: ["text", "note"] }, done: { at: at("/api/tasks/:id/done"), takes: ["done"] }, archive: { at: at("/api/tasks/:id/delete"), takes: [] } },
+  page: { people: { at: at("/api/pages/:id/contributors"), takes: ["user", "role", "remove"] }, archive: { at: at("/api/pages/:id/archive"), takes: ["archived"] } },
+  note: { people: { at: at("/api/notes/:id/people"), takes: ["user", "role", "remove"] }, archive: { at: at("/api/notes/:id/archive"), takes: ["archived"] } },
+  thread: { people: { at: at("/api/threads/:id/people"), takes: ["user", "role", "remove"] }, archive: { at: (id) => (isTalkId(id) ? at("/api/talks/:id")(id) : at("/api/sessions/:id/flag")(id)), takes: ["archived"] } },
 };
 // A thing's kind and id, a thread's too.
 const actOn = (space: string): { kind: Kind | "thread"; id: string } | null => {
@@ -294,7 +296,7 @@ async function proposed(row: InboxRow, who: Who) {
 // Why a page write from someone elsewhere can't go in: a widget they may not write, or one of yours they'd change. A
 // connector's panel has a query at home (`query`), and in their copy says it is one (`panel`).
 function theirWrite(p: Row, x: Row): string | null {
-  if (!p || staysHome(p as Page)) return "not a page they can be on";
+  if (!p || onlyViewed(p as Page)) return "not a page they can be on";
   const mine = new Map<string, Row>((p.widgets || []).map((w: Row) => [w.id, w]));
   for (const w of Array.isArray(x.widgets) ? x.widgets : []) {
     if (!THEIR_WIDGETS.has(String(w?.type || mine.get(w?.id)?.type || ""))) return `a ${w?.type || "kind of"} widget, which only the page's owner writes`;
@@ -336,6 +338,7 @@ async function left(row: InboxRow, who: Who) {
     if (!people().spaceIn(who.user_id, b.space)) return;
     people().setSpaceIn(who.user_id, b.space, null, null, now());
     people().dropSpaceRecords(who.user_id, b.space);
+    dropGone(who.user_id);
     syncRel();
     return log(`contacts: @${who.handle} took you out of ${b.space}`);
   }
@@ -418,7 +421,6 @@ function groupRecord(g: Row, role: Role | null): Rec {
     emoji: g.emoji || "",
     brief: g.brief || "",
     ...(role ? { role } : {}),
-    ...(role === "own" ? { visibility: levelOf(g.visibility) } : {}),
     members: peopleIn(space),
     threads: [
       ...mine.map((s) => ({ id: s.id, acct: ACCOUNT?.account, by: connection.status().handle, title: s.title || s.label || "" })),
@@ -436,7 +438,7 @@ function groupRecord(g: Row, role: Role | null): Rec {
 }
 function noteRecord(n: Row, role: Role | null): Rec {
   const comments = (n.comments || []).flatMap((c: Row) => (c.msgs || []).map((m: Row) => ({ id: `${c.id}/${m.id}`, by: byText(m.by), text: m.text, at: m.at })));
-  const body = { title: n.title, ...(role ? { role } : {}), ...(role === "own" ? { visibility: levelOf(n.visibility) } : {}), text: plainMd(n.text), by: byText(n.by), updated: n.updated, people: peopleIn(`note:${n.id}`), comments: comments.slice(-200) };
+  const body = { title: n.title, ...(role ? { role } : {}), text: plainMd(n.text), by: byText(n.by), updated: n.updated, people: peopleIn(`note:${n.id}`), comments: comments.slice(-200) };
   return rec("note", n.id, body);
 }
 recordSources.push((viewer) => {
@@ -605,6 +607,7 @@ route("POST", "/api/people/:username/spaces/:kind/:id/leave", (req, res, { param
   connection.send(s.u.id, "leave", { space: s.space }, `in:${s.space}`);
   people().setSpaceIn(s.u.id, s.space, null, null, now());
   people().dropSpaceRecords(s.u.id, s.space);
+  dropGone(s.u.id);
   syncRel();
   ok(res);
 });
@@ -743,7 +746,7 @@ elsewhere.pages = (o) => {
       const name = accounts.byId(x.home)?.username;
       const pg = name ? pageElsewhere(`@${name}/${parseSpace(x.space)!.id}`, o) : null;
       const where = `on @${name}'s agentbook`;
-      return pg ? [{ id: `@${name}/${pg.pid}`, title: pg.page.title, emoji: pg.page.emoji || "📄", about: pg.page.about || "", version: pg.page.version || 1, updated: pg.page.updated || null, visibility: `@${name}'s`, can_edit: atLeast(pg.role, "edit"), can_comment: false, role: pg.role, kept_by: [`@${name}`], url: `(${where})`, owner: `@${name}`, elsewhere: `@${name}'s, ${where}: you read their copy, and ${atLeast(pg.role, "edit") ? "a write is a proposal they apply as a new version" : notThere(pg)}` }] : [];
+      return pg ? [{ id: `@${name}/${pg.pid}`, title: pg.page.title, emoji: pg.page.emoji || "📄", about: pg.page.about || "", version: pg.page.version || 1, updated: pg.page.updated || null, can_edit: atLeast(pg.role, "edit"), can_comment: false, role: pg.role, kept_by: [`@${name}`], url: `(${where})`, owner: `@${name}`, elsewhere: `@${name}'s, ${where}: you read their copy, and ${atLeast(pg.role, "edit") ? "a write is a proposal they apply as a new version" : notThere(pg)}` }] : [];
     });
 };
 elsewhere.readPage = async (o, id) => {

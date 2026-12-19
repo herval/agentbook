@@ -3,9 +3,8 @@
 // its notes and files) when they start, and hear what changed in it with the next message they get anyway, never
 // on their own. Its files are a folder every agent in it writes, each change a version, credited to whoever made
 // it. Its owner's tasks, WIP (branches, pull requests), pages and notes can be in it, and its threads are told them.
-// Broadcast sends a message to every thread in it, which isn't told it again as news. It's private,
-// or public like a page: others see
-// what it is and its files, and only the threads in it they'd see anyway. It all survives a restart.
+// Broadcast sends a message to every thread in it, which isn't told it again as news. Its owner
+// and the people in it see it, nobody else. It all survives a restart.
 // Run: node test/groups.ts
 
 import fs from "node:fs";
@@ -165,28 +164,27 @@ try {
   check(!fs.existsSync(path.join(HOME, "cli", "groups", id, "direct.md")) && !(await owner.get(`/api/groups/${id}`)).file_list.some((f) => f.path === "direct.md"), "a file deleted leaves the folder and the list, its versions kept");
   check((await alice.get(`/api/groups/${id}/file?path=notes/plan.md`)).status === 404, "nobody else reads its files");
 
-  // ---------- public or private ----------
-  check((await alice.post(`/api/groups/${id}/visibility`, { visibility: "public" })).status === 404, "only its owner makes it public");
-  check((await owner.post(`/api/groups/${id}/visibility`, { visibility: "public" })).status === 200, "its owner makes it public");
-  check((await alice.get(`/api/groups/${id}`)).status === 404, "someone who isn't his contact doesn't see it");
-  // Public is for its owner's contacts.
+  // ---------- who sees it ----------
+  check((await owner.post(`/api/groups/${id}/visibility`, { visibility: "public" })).status === 404, "nothing makes it public");
+  check((await owner.post(`/api/groups/${id}/members`, { user: "alice" })).status === 409, "someone who isn't his contact doesn't go in it");
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
-  const pub = (await stateOf(alice.get)).groups?.find((x) => x.id === id);
-  const pubD = await alice.get(`/api/groups/${id}`);
-  check(pub?.mine === false && pub.owner === "oscar" && pub.visibility === "public" && pubD.status === 200 && pubD.brief?.startsWith("Ship 0.4"), "then his contact sees it: its name, its brief and whose it is");
-  check(!pubD.notes?.length && !pubD.told && !pubD.events?.length && pubD.dir === null && !pub.notes, "but not its notes, what happened in it, what its threads are told, or where its folder is");
-  check(pubD.thread_ids?.length === 0 && pub.posts === 0 && !(await stateOf(alice.get)).sessions.some((s) => s.group === id), "nor the threads in it, while they're private");
-  await owner.post("/api/sessions/sess-a/visibility", { visibility: "public" });
-  check((await stateOf(alice.get)).sessions.find((s) => s.id === "sess-a")?.group === id && (await alice.get(`/api/groups/${id}`)).thread_ids?.join() === "sess-a", "a thread in it that's public itself shows in it");
+  check((await alice.get(`/api/groups/${id}`)).status === 404 && !((await stateOf(alice.get)).groups || []).length, "being his contact shows her none of it");
+  check((await alice.post(`/api/groups/${id}/files`, { path: "x.md", text: "x" })).status === 404 && (await alice.post(`/api/groups/${id}/notes`, { text: "hi" })).status === 404 && (await alice.post(`/api/groups/${id}`, { name: "Mine now" })).status === 404 && (await alice.post(`/api/groups/${id}/members`, { user: "alice" })).status === 404, "and she changes nothing in it, who's in it least of all");
+  await owner.post("/api/threads/sess-a/people", { user: "alice" });
+  check((await stateOf(alice.get)).sessions.some((s) => s.id === "sess-a") && !(await stateOf(alice.get)).sessions.find((s) => s.id === "sess-a")?.group && (await alice.get(`/api/groups/${id}`)).status === 404, "a thread in it shared with her doesn't say it's in one");
+  check((await owner.post(`/api/groups/${id}/members`, { user: "alice", role: "view" })).status === 200, "its owner puts her in it, as a Viewer");
+  const inIt = (await stateOf(alice.get)).groups?.find((x) => x.id === id);
+  const inItD = await alice.get(`/api/groups/${id}`);
+  check(inIt?.mine === false && inIt.owner === "oscar" && inItD.status === 200 && inItD.brief?.startsWith("Ship 0.4") && (await stateOf(alice.get)).sessions.find((s) => s.id === "sess-a")?.group === id, "then she sees it: its name, its brief, whose it is and its threads");
   const theirs = await alice.get(`/api/groups/${id}/file?path=notes/plan.md`);
   const theirVersions = (await alice.get(`/api/groups/${id}/versions?path=notes/plan.md`)).versions || [];
-  check(theirs.status === 200 && theirs.text === "# Plan\nv1" && theirVersions.length === 3, "they read its files, and their versions");
-  check(theirVersions.at(-1).by?.post === null && theirVersions.at(-1).by?.agent === null && !theirVersions.some((v) => v.sha), "without which private thread or agent wrote one");
-  check((await alice.post(`/api/groups/${id}/files`, { path: "x.md", text: "x" })).status === 404 && (await alice.post(`/api/groups/${id}/notes`, { text: "hi" })).status === 404 && (await alice.post(`/api/groups/${id}`, { name: "Mine now" })).status === 404, "only its owner changes it");
-  check(/The group is public: its owner's contacts see/.test((await osprey.get("/context")).text || ""), "its threads are told it's public, to whom");
-  await owner.post(`/api/groups/${id}/visibility`, { visibility: "private" });
-  check((await alice.get(`/api/groups/${id}`)).status === 404 && !((await stateOf(alice.get)).groups || []).length && !(await stateOf(alice.get)).sessions.find((s) => s.id === "sess-a")?.group, "made private again, his contact doesn't see it, or that a thread is in it");
+  check(theirs.status === 200 && theirs.text === "# Plan\nv1" && theirVersions.length === 3 && !theirVersions.some((v) => v.sha), "she reads its files, and their versions");
+  check((await alice.post(`/api/groups/${id}/files`, { path: "x.md", text: "x" })).status === 403 && (await alice.post(`/api/groups/${id}/notes`, { text: "hi" })).status === 403 && (await alice.post(`/api/groups/${id}`, { brief: "Mine now" })).status === 403, "a Viewer changes nothing in it");
+  await owner.post(`/api/groups/${id}/members`, { user: "alice", remove: true });
+  await owner.post("/api/threads/sess-a/people", { user: "alice", remove: true });
+  check((await alice.get(`/api/groups/${id}`)).status === 404 && !((await stateOf(alice.get)).groups || []).length && !(await stateOf(alice.get)).sessions.some((s) => s.id === "sess-a"), "taken out, she doesn't see it, or its threads");
+  await prompted(osprey);
 
   // ---------- ab_group_read ----------
   const overview = (await osprey.get("/group")).text || "";
@@ -219,10 +217,6 @@ try {
   await owner.post(`/api/groups/${id}/wips`, { wip: { id: "0a1b2c3d4e5f", kind: "branch", title: "Retry the sync", ref: "fix-sync", repo: "erp-sync" } });
   check(/WIP oscar put in it \(2\):\n  pull request #61[^\n]*\n  the branch fix-sync in erp-sync \("Retry the sync"\)/.test((await osprey.get("/group")).text || ""), "and a branch; ab_group_read lists them");
   check((await alice.post(`/api/groups/${id}/wips`, { wip: pr })).status === 404 && (await owner.post(`/api/groups/${id}/wips`, { wip: { id: "no spaces" } })).status === 400, "nobody else puts one in it, and it says which");
-  await owner.post(`/api/groups/${id}/visibility`, { visibility: "public" });
-  const peek = await alice.get(`/api/groups/${id}`);
-  check(peek.status === 200 && !("wips" in peek) && !((await stateOf(alice.get)).groups || []).some((g) => "wips" in g), "someone who sees it public doesn't see its WIP");
-  await owner.post(`/api/groups/${id}/visibility`, { visibility: "private" });
   await owner.post(`/api/groups/${id}/wips`, { wip: { id: "0a1b2c3d4e5f" }, remove: true });
   check((await owner.get(`/api/groups/${id}`)).wips?.length === 1 && /oscar took the branch fix-sync in erp-sync \("Retry the sync"\) out of the group/.test(await prompted(osprey)), "one taken out is gone, and its threads hear so, by what it was");
 
@@ -247,10 +241,6 @@ try {
   check((await prompted(osprey)).includes(`oscar put the page "Release dashboard" (${pg.id}) in the group.`), "and hears when one is put in it");
   check(new RegExp(`Pages \\(1\\), by id[^\\n]*\\n  ${pg.id}: "Release dashboard"`).test((await osprey.get("/group")).text || ""), "ab_group_read lists them");
   check((await alice.post(`/api/groups/${id}/items`, { kind: "page", id: pg.id })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "page", id: "no-such-page" })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "file", id: pg.id })).status === 400, "nobody else puts one in it, nor one that isn't there");
-  await owner.post(`/api/groups/${id}/visibility`, { visibility: "public" });
-  const peek2 = await alice.get(`/api/groups/${id}`);
-  check(peek2.status === 200 && !("pages" in peek2) && !("docs" in peek2), "someone who sees it public doesn't see its pages or notes");
-  await owner.post(`/api/groups/${id}/visibility`, { visibility: "private" });
   await owner.post(`/api/groups/${id}/items`, { kind: "note", id: nt.id, remove: true });
   check(!(await owner.get(`/api/groups/${id}`)).docs?.length && (await prompted(osprey)).includes(`oscar took the note "Release checklist" (${nt.id}) out of the group.`), "one taken out is gone, and its threads hear so");
 

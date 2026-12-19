@@ -3,7 +3,7 @@
 // machine behind it. Writing in it sends nothing; naming an agent sends what you wrote to it, and it joins as a guest:
 // a thread of its own, in the thread's workspace or a folder of the thread's own, told whose thread it's in. What it
 // says shows in the thread's conversation; it hears the rest with its next message. Only its owner writes in it; a
-// public one others read. It's on the feed, as a thread, and survives a restart. Run: node test/talks.ts
+// others read one you share. It's on the feed, as a thread, and survives a restart. Run: node test/talks.ts
 
 import fs from "node:fs";
 import os from "node:os";
@@ -75,7 +75,7 @@ async function until(fn, ms = 4000) {
   const s: Partial<State> = {};
   applyTalk(s, { t: "talk.create", tid: "t-000000000001", mid: "m1", owner: "u1", by: "oscar", text: "Why did signups drop Tuesday?\nThe dashboard says -18%." }, "2026-10-21T10:00:00.000Z");
   const t = s.talks["t-000000000001"];
-  check(t && talkTitle(t) === "Why did signups drop Tuesday?" && talkText(t) === "The dashboard says -18%." && t.visibility === "private", "its first line is its title, the rest its text, and it starts private");
+  check(t && talkTitle(t) === "Why did signups drop Tuesday?" && talkText(t) === "The dashboard says -18%.", "its first line is its title, the rest its text");
   applyTalk(s, { t: "talk.create", tid: "nope", mid: "m1", owner: "u1", text: "x" }, "x");
   check(!s.talks.nope && isTalkId("t-0123456789ab") && !isTalkId("c9b1e4a2-1111-2222-3333-444455556666"), "its id never looks like a session's");
   applyTalk(s, { t: "talk.say", tid: t.id, mid: "m2", by: "oscar", text: "does iOS look different?" }, "2026-10-21T10:05:00.000Z");
@@ -109,16 +109,16 @@ try {
   check(!started().length, "and writing it started nothing");
 
   // ---------- who sees it ----------
-  check((await alice.get(`/api/q/thread/${tid}?n=5`)).status === 404 && !keys(await alice.get("/api/q/feed?filter=all&n=100")).includes(`thread:${tid}`), "nobody else sees it while it's private");
+  check((await alice.get(`/api/q/thread/${tid}?n=5`)).status === 404 && !keys(await alice.get("/api/q/feed?filter=all&n=100")).includes(`thread:${tid}`), "nobody else sees it");
   check((await alice.post(`/api/talks/${tid}/messages`, { text: "hi" })).status === 404, "nor writes in it");
-  check((await owner.post(`/api/talks/${tid}`, { visibility: "public" })).status === 200, "you make it public");
-  check((await alice.get(`/api/q/thread/${tid}?n=5`)).status === 404, "which isn't for someone who isn't your contact");
-  // Public is for your contacts, who follow you from the start.
+  check((await owner.post(`/api/threads/${tid}/people`, { user: "alice" })).status === 409, "nor do you put someone who isn't your contact on it");
+  // Contacts follow each other from the start.
   await alice.post("/api/people/oscar/contact", { act: "ask" });
   await owner.post("/api/people/alice/contact", { act: "yes" });
-  check((await alice.get(`/api/q/thread/${tid}?n=5`)).records?.[`thread:${tid}`]?.mine === false && keys(await alice.get("/api/q/feed?filter=all&n=100")).includes(`thread:${tid}`), "and your contact reads it, on their feed too");
+  check((await owner.post(`/api/threads/${tid}/people`, { user: "alice" })).status === 200, "you share it with a contact");
+  check((await alice.get(`/api/q/thread/${tid}?n=5`)).records?.[`thread:${tid}`]?.mine === false && keys(await alice.get("/api/q/feed?filter=all&n=100")).includes(`thread:${tid}`), "and they read it, on their feed too");
   check((await alice.post(`/api/talks/${tid}/messages`, { text: "hi" })).status === 403 && (await alice.post(`/api/talks/${tid}/send`, { mid: made.mid, agent: "claude" })).status === 403, "but only you write in it, or send from it");
-  await owner.post(`/api/talks/${tid}`, { visibility: "private" });
+  await owner.post(`/api/threads/${tid}/people`, { user: "alice", remove: true });
 
   // ---------- naming an agent: it joins ----------
   check((await owner.post(`/api/talks/${tid}/send`, { mid: made.mid, agent: "nobody" })).status === 403, "an agent that isn't yours can't be sent to");

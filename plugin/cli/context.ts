@@ -94,7 +94,7 @@ export function fromServer(what, text, person = "the person") {
 //   repo, place: the worktree it's in (relative to the repo), branch, cwd, machine,
 //   wip: { base, onBase, ahead, behind, dirty } or null,
 //   sameBranch: [{ label, agent, title }], others: [{ label, agent, branch, title }],
-//   visibility: "private" | "public" | "public-work",
+//   visibility: "private", or "public" | "public-work" from an agentbook-server from when threads were public or private,
 //   people: the people its person put on it (["@bob"]), who see it and its work,
 //   group: the lines about the group it's in (groups.ts, groupBlock), or null,
 //   guests: the line about the thread it's a guest in, or its guests, or null,
@@ -118,9 +118,9 @@ export function contextText(f) {
   lines.push("");
 
   if (f.task) lines.push(`Sent from ${who.their} Tasks: ${quote(f.task, 200)}. Tick it off with ab_tasks once it's done.`);
-  if (f.page?.new) lines.push(`${who.cap} asked for a new artifact. For a dashboard or a page of widgets use ab_dashboard_write (title and panels). Follow the request for custom layouts, apps, canvases or slides. New artifacts start private.`);
+  if (f.page?.new) lines.push(`${who.cap} asked for a new artifact. For a dashboard or a page of widgets use ab_dashboard_write (title and panels). Follow the request for custom layouts, apps, canvases or slides. New artifacts start shared with nobody.`);
   else if (f.page) lines.push(...pageLines(f.page, who, f.now), "");
-  lines.push(`On ${who.their} agentbook you see what ${who.name} put you on, what you made, and what's public. For a page, a doc, a group or a task you can't find, ${who.name} puts you on it: by mentioning you in a comment there, or by naming it to you here.`);
+  lines.push(`On ${who.their} agentbook you see what ${who.name} put you on and what you made. For a page, a doc, a group or a task you can't find, ${who.name} puts you on it: by mentioning you in a comment there, or by naming it to you here.`);
   const kept = (f.pages || []).filter((p) => p.id !== f.page?.id);
   if (kept.length) lines.push(`${f.page?.id ? "Other pages" : "Pages"} you're on: ${kept.slice(0, 6).map((p) => `${quote(p.title, 50)} (${p.id}, v${p.version})`).join("; ")}${kept.length > 6 ? `; and ${kept.length - 6} more` : ""}.`);
   if (f.pages || f.page) lines.push(`${who.cap} may name a page as @page, or one of its widgets as @page/widget, by their ids; a note after the message says what each showed then. Name one the same way and it shows as a link to it.`);
