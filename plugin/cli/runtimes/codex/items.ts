@@ -19,6 +19,8 @@ export interface CodexThread {
   source?: string | { custom?: unknown; subAgent?: { thread_spawn?: { parent_thread_id?: string; agent_nickname?: string; agent_role?: string } } };
   ephemeral?: boolean;
   threadSource?: string;
+  // The app that opened it, by the name it gave Codex.
+  originator?: string | null;
   gitInfo?: { branch?: string } | null;
   // A fork's: the thread it was forked from.
   forkedFromId?: string | null;

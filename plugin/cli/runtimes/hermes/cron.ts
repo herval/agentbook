@@ -57,12 +57,14 @@ export function hermesRoutines(o: {
   // Rows of its state.db (read-only), and a session's steps and last reply from its messages.
   all(sql: string, ...args: unknown[]): Row[];
   steps(session: string): Steps;
+  // Whether a session is a thread: its runs are, but for those from before agentbook had them.
+  thread(session: string): boolean;
   // `hermes`, as this agent runs it: its binary, its environment, and the --profile it needs.
   bin(): string;
   env(): NodeJS.ProcessEnv;
   args(): string[];
   log(line: string): void;
-}): Runtime["routines"] {
+}): Runtime["routines"] & { jobOf(session: string): { id: string; name: string; prompt: string } | null } {
   const cronDir = () => path.join(o.home(), "cron");
   const refused = (status: number, message: string) => Object.assign(new Error(message), { status });
 
@@ -106,13 +108,14 @@ export function hermesRoutines(o: {
   }
   const live = () => new Map((fires<{ job_id: string; at: string }>("SELECT job_id, MAX(COALESCE(started_at, claimed_at)) AS at FROM executions WHERE status IN ('claimed', 'running') GROUP BY job_id") || []).map((r) => [r.job_id, r.at]));
 
+  const nameOf = (j: Job) => String(j.name || short(j.prompt, 60) || j.id);
   function routineOf(j: Job, running: Map<string, string>) {
     const enabled = j.enabled !== false && j.state !== "completed";
     const status = j.last_status === "ok" ? "ok" : j.last_status === "cancelled" ? "skipped" : j.last_status ? "error" : null;
     return {
       id: String(j.id),
       agent: o.agent,
-      name: String(j.name || short(j.prompt, 60) || j.id),
+      name: nameOf(j),
       description: "",
       enabled,
       kind: j.no_agent ? "script" : "agentTurn",
@@ -171,7 +174,15 @@ export function hermesRoutines(o: {
       all.push({ id: String(s.id), job, at, took: at && end ? Date.parse(end) - Date.parse(at) : null, status: end ? "ok" : "running", error: null, summary: lastSaid(String(s.id)), session: String(s.id), post: null });
     }
     all.sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")));
-    return { runs: all.slice(offset, offset + 50), total: all.length, more: all.length > offset + 50 };
+    const page = all.slice(offset, offset + 50).map((r) => (r.session && o.thread(r.session) ? { ...r, post: r.session } : r));
+    return { runs: page, total: all.length, more: all.length > offset + 50 };
+  }
+  // The job a session is a run of, when Hermes still has that job.
+  function jobOf(session: string) {
+    const admitted = hasAdmissions() ? o.all("SELECT request_id FROM session_admissions WHERE principal_id = 'cron-owner' AND target_session_id = ? LIMIT 1", session)[0] : null;
+    const id = /^cron:(.+):[^:]+$/.exec(String(admitted?.request_id || ""))?.[1] || /^cron_(.+)_\d{8}_\d{6}$/.exec(session)?.[1];
+    const j = id ? one(id) : null;
+    return j ? { id, name: nameOf(j), prompt: String(j.prompt || "") } : null;
   }
   // Whether a session is one of a job's runs.
   const ranIn = (job: string, session: string) =>
@@ -214,6 +225,7 @@ export function hermesRoutines(o: {
   }
 
   return {
+    jobOf,
     of(agent) {
       if (!mine(agent)) return null;
       const list = jobs();

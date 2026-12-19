@@ -2085,6 +2085,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (Date.now() > end) return null;
     }
   }
+  // The thread a call from a Codex thread writes to when another agent's app runs its conversation there (Hermes's,
+  // each of its profiles being a runtime of its own): that conversation's. Null when that can't be told for sure.
+  async function hostOf(thread: string): Promise<Session | null> {
+    const h = await byId("codex")?.hosted?.(thread);
+    if (!h) return null;
+    const ids = runtimes.filter((r) => r.id === h.app).flatMap((r) => r.runsIn?.(h) || []);
+    return ids.length === 1 ? state.sessions[ids[0]] || null : null;
+  }
   route("POST", "/api/mcp", async (req, res, { query }) => {
     const fixed = query.get("proc");
     const forCodex = !fixed && query.get("agent") === "codex";
@@ -2098,8 +2106,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const whoFor = async (m) => {
       const thread = forCodex && codexThreadOf(m);
       const redirected = !forCodex ? await callerOf(fixed, m) : null;
-      const owner = forCodex && thread ? (byId("codex")?.threadOf?.(thread) ?? thread) : null;
-      const proc = forCodex ? `codex:${owner || ""}` : redirected?.proc || fixed;
+      const host = thread ? await hostOf(thread) : null;
+      const owner = thread && !host ? (byId("codex")?.threadOf?.(thread) ?? thread) : null;
+      const proc = host ? host.proc : forCodex ? `codex:${owner || ""}` : redirected?.proc || fixed;
       const launch = proc.startsWith("launch:") ? state.launches[proc.slice(7)] : null;
       const cwd = (redirected ? redirected.cwd : query.get("cwd")) || state.sessions[postKeyOf(proc)]?.cwd || launch?.root || null;
       const sub = await subOf(proc, m, owner && owner !== thread ? thread : null);
