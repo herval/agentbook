@@ -16,6 +16,7 @@ import { accounts, blobs, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
+import { linkTo } from "../core/links.ts";
 import type { AgentRef, Asker } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { agentRef, agentsById, isOwner, namedAgentRef, ownerOf, postRef, viewerName } from "../core/refs.ts";
@@ -26,7 +27,6 @@ import { aRole, atLeast, isRole, ROLES_ON, stronger } from "../../plugin/shared/
 import type { May, Role } from "../../plugin/shared/roles.ts";
 import { canStart, steer } from "../core/commands.ts";
 import { rowsFor } from "./views.ts";
-import { SELF_URL } from "./cli.ts";
 import { workspacesNamed } from "./workspaces.ts";
 import { agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
 import { pageSeen, pagesSeenBy } from "./pages.ts";
@@ -91,7 +91,7 @@ export const noteOr404 = (req: Viewer, res: Res, id: string, need: May = "view")
   if (atLeast(may, need)) return n;
   return void fail(res, 403, mayNot(noteRole(req.user!.id, n), need));
 };
-export const noteLink = (id: string) => `${SELF_URL}/#/notes/${encodeURIComponent(id)}`;
+export const noteLink = (id: string) => linkTo("note", id);
 // An id for a comment, a message or a suggestion: the one the page made (so sending again, signed with a passkey,
 // doesn't say it twice), or a new one.
 export const noteThingId = (given, prefix) => (typeof given === "string" && new RegExp(`^${prefix}[a-z0-9]{6,32}$`).test(given) ? given : `${prefix}${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`);

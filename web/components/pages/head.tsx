@@ -7,12 +7,12 @@ import { ago, agoText, clock, fileSize, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { artType, CAME_WORDS, cameFrom, typeOfPage } from "../../lib/artifacts.ts";
 import { NO_SCOPE, pageHref, personHref, scopeHref } from "../../lib/route.ts";
-import { copyShareLink } from "../../lib/links.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageRow, TaskRow } from "../../lib/types.ts";
 import { PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { FullBtn } from "../Full.tsx";
+import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { FollowBtn } from "../post/PageFeedCard.tsx";
@@ -99,21 +99,6 @@ function PageTasksChip({ p }: { p: PageRec }) {
   );
 }
 
-// Copy its stable canonical link.
-function CopyLink({ p }: { p: PageRec }) {
-  return (
-    <button
-      className="icon-btn pg-act"
-      type="button"
-      aria-label="Copy its link"
-      title="Copy its link"
-      onClick={() => void copyShareLink("page", p.id, { fallback: location.origin + location.pathname + pageHref(p) })}
-    >
-      <Icon name="link" />
-    </button>
-  );
-}
-
 // Tidy: a thread on the page, by the agent that last wrote it if it's on, that folds it into one page.
 function TidyBtn({ p }: { p: PageRec }) {
   const [busy, setBusy] = useState(false);
@@ -168,7 +153,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
     <>
       {p.archived ? null : <FollowBtn p={p as unknown as PageRow} cls="btn pg-follow" />}
       <PageCorner page={p} cls=" vis-corner--head" />
-      <CopyLink p={p} />
+      <CopyLink kind="page" id={p.id} className="icon-btn pg-act" />
       {art ? <ArtifactActs p={p} /> : null}
       {isOwner(p) ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="moves to Archived in Artifacts, and routines stop" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}

@@ -6,10 +6,11 @@ import type { Device } from "../relay.ts";
 import type { ShipOrderItem, Task } from "../../plugin/shared/types.ts";
 import { accounts, commit, log, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
+import { linkTo } from "../core/links.ts";
 import type { Answer, PostRef, ReadAnswer, WipBody } from "../core/types.ts";
 import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { NOT_HEADS, PR_MS, PR_OLD_MS, ghFor, linkedUrls, prKey, prReads } from "./prs.ts";
-import { SELF_URL, titleOf } from "./cli.ts";
+import { titleOf } from "./cli.ts";
 import { flagsTask, onTask, peopleOn, taskOr404 } from "./tasks.ts";
 import { byYou } from "./groups.ts";
 import { guestPost, guestRecord } from "./guests.ts";
@@ -23,7 +24,7 @@ interface WipAnswer extends Answer {
 /* ---------- what a task ships: its pull requests, the order they land in, what its threads hear (task-ship.ts) ---------- */
 
 // A task is what's being done, its threads do it, its pull requests ship it. It replaced the WIPs of many.
-export const taskLink = (id: string) => `${SELF_URL}/#/tasks/${encodeURIComponent(id)}`;
+export const taskLink = (id: string) => linkTo("task", id);
 // A line of text, its spaces squeezed, at most `n` characters.
 export const aLine = (s, n) => String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
 // A branch or a pull request is worked out on the page, from its machines' folders and GitHub, so the page says what

@@ -13,12 +13,12 @@ import type { Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { visit } from "unist-util-visit";
-import { contentHash, parseContentLink } from "../../plugin/shared/links.ts";
 import { commandFences } from "../lib/commands.ts";
 import { webUrl } from "../lib/format.ts";
+import { hereHref } from "../lib/links.ts";
 import { filePath, inlineTokens, localPic, mdActions, mdUrl } from "../lib/markdown.ts";
 import type { MdContext } from "../lib/markdown.ts";
-import { getApp, useApp } from "../lib/store.ts";
+import { useApp } from "../lib/store.ts";
 import { Icon } from "./Icon.tsx";
 import { Mermaid } from "./visual/Mermaid.tsx";
 import { Tex } from "./visual/Tex.tsx";
@@ -170,14 +170,13 @@ function Md({ text, peek = null, pics = null, from = null, run = null, className
       a: ({ href, children }) => {
         const url = mdUrl(href || "");
         if (url) {
-          const parsed = parseContentLink(url, getApp().auth?.relay?.url);
-          if (parsed && !("error" in parsed)) {
+          const here = hereHref(url);
+          if (here)
             return (
-              <a className="md-link" href={contentHash(parsed)}>
+              <a className="md-link" href={here}>
                 {children}
               </a>
             );
-          }
           return (
             <a className="md-link" href={url} target="_blank" rel="noopener">
               {children}

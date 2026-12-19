@@ -10,7 +10,6 @@ import { setDraft } from "../../lib/hooks.ts";
 import { canEdit } from "../../lib/may.ts";
 import { markRead, markUnread } from "../../lib/read.ts";
 import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
-import { copyShareLink } from "../../lib/links.ts";
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { statusSubOf } from "../../lib/sub-status.ts";
 import { statusSubVerb } from "../../lib/subs.ts";
@@ -22,6 +21,7 @@ import type { GroupRow, NoteRow, PageRow, TaskRow, Thread, WorkspaceRow } from "
 import { ago, groupStyle, hueVars, pageStyle, plural } from "../../lib/format.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { MachineChip, StatusChip, WhereChip } from "../Chips.tsx";
+import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
@@ -605,17 +605,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
               )}
             </button>
           )}
-          {!page && (
-            <button
-              className="icon-btn"
-              type="button"
-              aria-label="Copy its link"
-              title="Copy its link"
-              onClick={() => void copyShareLink("thread", s.id, { fallback: location.origin + location.pathname + threadHref(s.id) })}
-            >
-              <Icon name="link" />
-            </button>
-          )}
+          {!page && <CopyLink kind="thread" id={s.id} />}
           <ThreadCorner s={s} />
         </div>
         {s.mine === false && (

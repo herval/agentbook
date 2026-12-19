@@ -10,11 +10,11 @@ import { typeOfFiles } from "../../../plugin/shared/artifact-type.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { copyShareLink } from "../../lib/links.ts";
 import { personHref, theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Person, Shown, TheirSpace, TheirThing, TheirThings as Things } from "../../lib/types.ts";
+import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { FollowMenu } from "../agents/FollowMenu.tsx";
 import { Markdown } from "../Markdown.tsx";
@@ -215,17 +215,7 @@ function CopyTheirLink({ t }: { t: TheirThing }) {
   if (t.type !== "thread" && t.type !== "page" && t.type !== "group" && t.type !== "note" && t.type !== "task") return null;
   const acct = t.passed_on ? t.author_acct : t.owner_acct;
   if (!acct) return null;
-  return (
-    <button
-      className="icon-btn"
-      type="button"
-      aria-label="Copy its link"
-      title="Copy its link"
-      onClick={() => void copyShareLink(t.type as "thread" | "page" | "group" | "note" | "task", t.orig_id || t.id, { acct })}
-    >
-      <Icon name="link" />
-    </button>
-  );
+  return <CopyLink kind={t.type} id={t.orig_id || t.id} acct={acct} />;
 }
 
 // A thread of theirs: its title, its agent, how it stands, its pull requests and results, its plan, its latest

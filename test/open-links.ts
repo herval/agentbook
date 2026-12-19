@@ -3,7 +3,9 @@
 //   - plugin/shared/links.ts grammar, encoding, allowlisted sub-queries, and relay-origin checks;
 //   - GET /api/open/:kind/:acct/:id for own items, contacts' public threads/pages/groups, passed-on group threads
 //     for non-contacts, targeted connection `want` pull-on-miss, and uniform 404 for private, revoked, non-contact, or
-//     nonexistent items.
+//     nonexistent items;
+//   - the links the server gives out (server/core/links.ts): the relay's, never its own address, and they open here;
+//   - in a real browser, where there is one: Copy link, and a link clicked in the page opens there, not in a new tab.
 // Run: node test/open-links.ts
 
 import { spawnSync } from "node:child_process";
@@ -12,10 +14,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { contentLink, parseContentHash, parseContentLink } from "../plugin/shared/links.ts";
+import { contentLink, parseContentHash, parseContentLink, placeOf } from "../plugin/shared/links.ts";
 import { inviteLink, readInvite } from "../server/contacts-connection.ts";
 import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
+import { browserFor, hasChrome } from "./harness-chrome.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { closeSql, sql } from "./harness-sql.ts";
 import { stateOf } from "./harness-state.ts";
@@ -251,6 +254,62 @@ try {
   check((await openUrl(alice, "page", alice.acct, pubPage)).href === `#/pages/${encodeURIComponent(pubPage)}`, "owner resolves own page link");
   check((await openUrl(alice, "group", alice.acct, privGroup)).href === `#/groups/${encodeURIComponent(privGroup)}`, "owner resolves own private group link");
   check((await openUrl(alice, "page", alice.acct, "no-such-page")).status === 404, "owner gets 404 on unknown id");
+
+  // The links the server gives out are the relay's: what a talk's and a feed post's answers carry, and they open here.
+  const source = await post(alice, "/api/sources", { name: "Deploys" });
+  const said = (await (await fetch(`${alice.base}/api/source/posts`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${source.key}` }, body: JSON.stringify({ id: "v2", title: "v2 is out" }) })).json()) as Json;
+  const talk = await post(alice, "/api/talks", { text: "Where links go", title: "Links" });
+  check(said.url === `${relay.url}/open#post/${alice.acct}/${said.post}`, `a feed post's link is the relay's (${said.url})`);
+  check(talk.link === `${relay.url}/open#thread/${alice.acct}/${encodeURIComponent(talk.id)}`, `a thread's link is the relay's (${talk.link})`);
+  const doc = (await post(alice, "/api/notes", { title: "Plan", text: "The plan." })).id as string;
+  const task = (await post(alice, "/api/tasks", { text: "Ship the links", note: `Read ${talk.link} first.` })).id as string;
+  const routine = await post(alice, "/api/routines", { name: "Digest", prompt: "Post a digest.", schedule: "manual" });
+  const routineId = (routine.id || routine.routine?.id) as string;
+  for (const [kind, id] of [["post", said.post], ["thread", talk.id], ["note", doc], ["task", task], ...(routineId ? [["routine", routineId]] : [])] as ["post" | "thread" | "note" | "task" | "routine", string][]) {
+    const opened = await openUrl(alice, kind, alice.acct, id);
+    check(opened.href === placeOf(kind, id), `owner resolves own ${kind} link (${opened.href || opened.error})`);
+  }
+  check(!!routineId, `a routine to open (${JSON.stringify(routine).slice(0, 160)})`);
+  const bobPost = await openUrl(bob, "post", alice.acct, said.post);
+  const bobRoutine = await openUrl(bob, "routine", alice.acct, routineId || "x");
+  const bobNone = await openUrl(bob, "page", alice.acct, "does-not-exist");
+  check(bobPost.status === 404 && bobRoutine.status === 404 && bobPost.error === bobNone.error && bobRoutine.error === bobNone.error, "a contact gets the same 404 for a feed post and a routine, which stay home");
+
+  // In the page: Copy link gives the relay's, and one clicked opens there.
+  if (hasChrome) {
+    const browser = await browserFor("open-links", alice.base, alice.cookie);
+    try {
+      const tab = await browser.openTab(alice.cookie);
+      await tab.go("#/");
+      // A new account's first run, when there's a machine to bring threads from.
+      if (await tab.js("!!document.querySelector('[data-onboarding]')")) {
+        await until(() => tab.js("!!document.querySelector('[data-ob-skip]:not(:disabled)')"));
+        await tab.js("document.querySelector('[data-ob-skip]').click()");
+        await until(() => tab.js("!document.querySelector('[data-onboarding]')"));
+      }
+      const copies = async (hash: string, want: string, what: string) => {
+        await tab.js(`(window.copied = [], navigator.clipboard.writeText = async (t) => void window.copied.push(t), location.hash = ${JSON.stringify(hash)})`);
+        await until(() => tab.js(`location.hash === ${JSON.stringify(hash)} && !!document.querySelector('[aria-label="Copy link"]')`), 10e3);
+        await tab.js(`document.querySelector('[aria-label="Copy link"]').click()`);
+        const got = await until(() => tab.js("window.copied[0] || null"), 3000);
+        check(got === want, `Copy link on ${what} (${got})`);
+      };
+      await copies(placeOf("note", doc), `${relay.url}/open#note/${alice.acct}/${doc}`, "a doc");
+      await copies(placeOf("page", pubPage), `${relay.url}/open#page/${alice.acct}/${pubPage}`, "a page");
+      await copies(placeOf("thread", talk.id), talk.link, "a thread");
+      await copies(placeOf("task", task), `${relay.url}/open#task/${alice.acct}/${task}`, "a task");
+      const link = `[...document.querySelectorAll("a[href]")].find((a) => a.textContent.includes("/open#thread/") || a.getAttribute("href").includes("/open#thread/"))`;
+      check(await until(() => tab.js(`!!(${link})`), 5000), "a task's text shows the link");
+      await tab.js(`(window.opened = 0, window.open = () => (window.opened++, null), ${link}.click())`);
+      check(await until(() => tab.js(`location.hash === ${JSON.stringify(placeOf("thread", talk.id))}`), 5000), "clicked, the link opens the thread in the same tab");
+      const tabs = (await tab.cdp("Target.getTargets")).result?.targetInfos?.filter((x: Json) => x.type === "page" && /\/open/.test(x.url));
+      check(!tabs?.length && (await tab.js("window.opened")) === 0, "and no tab opens on the relay");
+      await tab.shot("open-links");
+      check(!browser.errors.length, `no errors on the page ${browser.errors.join("\n")}`);
+    } finally {
+      await browser.close();
+    }
+  } else console.log("SKIP  no Chrome here (set CHROME to its path)");
 
   // Bob (alice's contact) resolves alice's public thread, public page, and public group.
   const bobThread = await until(async () => { const r = await openUrl(bob, "thread", alice.acct, pubThread); return r.status === 200 ? r : null; });

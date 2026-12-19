@@ -6,8 +6,8 @@
 // - Its localStorage, kept in this browser (frame-store.ts).
 // - Its state, what readers set in it, kept on its page or doc: sent as it changes, the latest of several together, and
 //   told to it when it's changed elsewhere. Someone who may not keep it moves it for themselves.
-import { webUrl } from "./format.ts";
 import { keep } from "./frame-store.ts";
+import { openWeb } from "./links.ts";
 import { effectiveTheme, onThemeChange } from "./theme.ts";
 
 export type Said = { type?: string; id?: unknown; area?: unknown; key?: unknown; value?: unknown; [k: string]: unknown };
@@ -117,11 +117,7 @@ addEventListener("message", (e) => {
   // A link, a question and a filter only from a click in it.
   const asks = m.type === "open" || m.type === "ask" || m.type === "filter";
   if (asks && navigator.userActivation && !navigator.userActivation.isActive) return;
-  if (m.type === "open") {
-    const url = webUrl(String(m.url || ""));
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
-    return;
-  }
+  if (m.type === "open") return openWeb(m.url);
   it.hear?.(m, f);
 });
 onThemeChange(() => {

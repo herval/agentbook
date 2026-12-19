@@ -1,7 +1,9 @@
-// Building and copying stable canonical share links (plugin/shared/links.ts).
+// Copying and opening stable canonical share links (plugin/shared/links.ts).
 // Uses `<relay>/open#<kind>/<acct>/<id>` whenever the server is signed in on a relay account, falling back to the
 // local origin URL only on standalone / test servers without a relay account.
-import { contentLink, type LinkKind } from "../../plugin/shared/links.ts";
+import { contentHash, contentLink, parseContentLink, placeOf, subQuery, type LinkKind } from "../../plugin/shared/links.ts";
+import { webUrl } from "./format.ts";
+import { go } from "./route.ts";
 import { getApp } from "./store.ts";
 import { toast } from "./toast.ts";
 
@@ -10,7 +12,6 @@ export interface ShareOpts {
   w?: string | null;
   msg?: string | null;
   changes?: string | null;
-  fallback?: string;
 }
 
 export function shareHref(kind: LinkKind, id: string, opts: ShareOpts = {}): string {
@@ -20,7 +21,7 @@ export function shareHref(kind: LinkKind, id: string, opts: ShareOpts = {}): str
   if (relay && acct) {
     return contentLink(relay, { kind, acct, id, w: opts.w, msg: opts.msg, changes: opts.changes });
   }
-  return opts.fallback ?? `${location.origin}${location.pathname}${location.hash}`;
+  return `${location.origin}${location.pathname}${placeOf(kind, id)}`;
 }
 
 export async function copyShareLink(kind: LinkKind, id: string, opts: ShareOpts = {}): Promise<void> {
@@ -31,4 +32,36 @@ export async function copyShareLink(kind: LinkKind, id: string, opts: ShareOpts 
   } catch {
     toast("This browser wouldn't copy the link.");
   }
+}
+
+// Where a share link goes on this page, or null when the address isn't one (or is another relay's). One of your own
+// goes straight to the thing, as the Workbench and the chat open a thread in place by its address; someone else's is
+// looked up first (views/OpenLink.tsx).
+export function hereHref(url: string): string | null {
+  const auth = getApp().auth;
+  const ref = /^https?:/i.test(url) ? parseContentLink(url, auth?.relay?.url) : null;
+  if (!ref || "error" in ref) return null;
+  return auth?.acct && ref.acct === auth.acct ? placeOf(ref.kind, ref.id) + subQuery(ref) : contentHash(ref);
+}
+
+// A web page a widget or an artifact asked to open: in a new tab, or here when it's a share link.
+export function openWeb(raw: unknown) {
+  const url = webUrl(raw);
+  const here = url && hereHref(url);
+  if (here) go(here);
+  else if (url) window.open(url, "_blank", "noopener,noreferrer");
+}
+
+// A click on a share link anywhere on the page (a task, a feed post, a doc) opens it here. Through the relay it would
+// come back to this same agentbook in a new tab, and out of an installed app into the browser. A cmd-, ctrl-, shift- or
+// alt-click still goes through it, and a link in text you're writing isn't followed.
+export function initLinks() {
+  document.addEventListener("click", (e) => {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !(e.target instanceof Element)) return;
+    const a = e.target.closest<HTMLElement>("a[href]");
+    const here = a && !a.isContentEditable && hereHref(a.getAttribute("href") || "");
+    if (!here) return;
+    e.preventDefault();
+    go(here);
+  });
 }
