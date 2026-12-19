@@ -126,7 +126,7 @@ import type { FileRecord, Hook, Launch, Loop, Message, OutboxEntry, OutboxEvent,
 import { HOOKS_MAX, waitingFor } from "../shared/hooks.ts";
 import type { Logged, Op, OpKind, OpOf } from "../shared/ops.ts";
 import { CODE_ROOT } from "../shared/bundle.ts";
-import { lookAt, lookReport, VIEWS } from "./artifact-look.ts";
+import { cardPicture, chromePath, lookAt, lookReport, VIEWS } from "./artifact-look.ts";
 import type { Seen } from "./artifact-look.ts";
 
 const MAX_BODY = 80 * 1024 * 1024;
@@ -2687,17 +2687,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // A look at one (ab_artifact_check): headless Chrome here opens it as its person will see it (artifact-look.ts), at
   // a link the server gives: at its address as this machine reaches it, or the previews' name, which is the one
   // that serves artifacts' files when there is one.
+  const lookUrl = (r: { path: string; url: string; preview?: boolean }) => (!r.preview && serverUrl && !serverElsewhere ? `${String(serverUrl).replace(/\/$/, "")}${r.path}` : String(r.url));
   route("POST", "/api/procs/:proc/artifacts/check", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
     const r = await ask("POST", "/artifacts/check", { post, agent: state.sessions[post].agent, page: b.artifact, version: b.version });
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
-    const url = !r.preview && serverUrl && !serverElsewhere ? `${String(serverUrl).replace(/\/$/, "")}${r.path}` : String(r.url);
     let seen: Seen[];
     try {
       // A deck is the same light or dark, and on a phone, and a Sheet's grid and a whiteboard are agentbook's own: once is enough.
-      seen = await lookAt(url, r.deck || r.sheet || r.board ? VIEWS.slice(0, 1) : VIEWS);
+      seen = await lookAt(lookUrl(r), r.deck || r.sheet || r.board ? VIEWS.slice(0, 1) : VIEWS);
     } catch (e) {
       return fail(res, 503, `Couldn't look at it: ${e.message}`);
     }
@@ -3326,6 +3326,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return { type, data: buf.toString("base64") };
     } catch (e) {
       return no(e.status || 500, String(e.message).slice(0, 600));
+    }
+  };
+
+  // The picture on an artifact's card: a look at its link, at the address an artifact's link has and no other. `blank`:
+  // its first screen shows nothing.
+  reads["read.app_picture"] = async ({ path: at, url, preview }) => {
+    const link = lookUrl({ path: at, url, preview });
+    if (!/^https?:\/\/[^/?#@\s]+\/api\/artifact\/[0-9a-f]{32}\/index\.html$/.test(link)) return no(400, "That isn't an artifact's link.");
+    if (!chromePath()) return no(501, "There's no Chrome on this machine.");
+    try {
+      return (await cardPicture(link)) || { blank: true };
+    } catch (e) {
+      return no(503, String(e.message).slice(0, 300));
     }
   };
 

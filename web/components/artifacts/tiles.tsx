@@ -1,16 +1,17 @@
 // A tile each for what Artifacts lists (views/artifacts/Artifacts.tsx): a page or a dashboard drawn from its first
-// widgets, an app, a canvas or slides as a window with its files, a doc as how it starts. Under it, its type and title, what
-// it is, what's going on with it, and when it last changed.
+// widgets, an app, a canvas or slides as a window with a picture of it, a doc as how it starts. Under it, its type and
+// title, what it is, what's going on with it, and when it last changed.
+import { useState, useSyncExternalStore } from "react";
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
-import { ago, fileSize, hueVars, pageStyle, plural } from "../../lib/format.ts";
+import { ago, hueVars, pageStyle, plural } from "../../lib/format.ts";
 import { artType } from "../../lib/artifacts.ts";
 import type { ArtRow } from "../../lib/artifacts.ts";
 import { pageHref } from "../../lib/route.ts";
+import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import type { NoteRow, Question, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { noteById } from "../notes/store.ts";
-import { artifactSize } from "../pages/artifact.tsx";
 import { PageAvatars } from "../pages/head.tsx";
 import { byName, pageLive, pageLiveText, pageWaits, routineFailing, when } from "../pages/pages.ts";
 import type { PageRec } from "../pages/pages.ts";
@@ -46,9 +47,12 @@ function PageNow({ p }: { p: PageRec }) {
   );
 }
 
-// An artifact's thumbnail: not a picture of it (that needs a browser), but a window with its emoji, and its files.
+// An artifact's thumbnail: a window with what it opens on, the picture a machine took of it (server/api/app-pictures.ts),
+// or its emoji while there's none.
 function ArtifactThumb({ p }: { p: PageRec }) {
-  const n = Object.keys(p.files || {}).length;
+  const theme = useSyncExternalStore(onThemeChange, effectiveTheme);
+  const src = p.shot ? `/api/pages/${encodeURIComponent(p.id)}/shot?theme=${theme}&v=${p.shot}` : "";
+  const [bad, setBad] = useState("");
   return (
     <span className="vz-pt-thumb vz-pt-art">
       <span className="win">
@@ -56,10 +60,7 @@ function ArtifactThumb({ p }: { p: PageRec }) {
         <i />
         <i />
       </span>
-      <ThingFace kind="page" of={p} className="vz-pt-empty" />
-      <small>
-        {plural(n, "file")}, {fileSize(artifactSize(p))}
-      </small>
+      {src && bad !== src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBad(src)} /> : <ThingFace kind="page" of={p} className="vz-pt-empty" />}
     </span>
   );
 }

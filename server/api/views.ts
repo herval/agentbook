@@ -126,10 +126,12 @@ interface HeldStart {
   cid?: string;
   named?: boolean;
 }
-// A page's row (policy.ts's pageFor), with a dashboard's card, and whether it's on their feed.
+// A page's row (policy.ts's pageFor), with a dashboard's card, which picture an artifact's card has (app-pictures.ts),
+// and whether it's on their feed.
 interface PageRow extends PageSeen {
   face?: unknown;
   followed?: boolean;
+  shot?: string;
 }
 // A machine, as the page lists it: whose, whether it's on and when it was seen; for its owner, what waits for it,
 // whether it signs, its sandbox and how many share it.

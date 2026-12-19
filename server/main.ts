@@ -47,6 +47,7 @@ import "./api/machines.ts";
 import "./api/images.ts";
 import "./api/threads.ts";
 import "./api/feed-posts.ts";
+import "./api/app-pictures.ts";
 import "./api/agents.ts";
 import "./api/bots.ts";
 import "./api/contacts.ts";

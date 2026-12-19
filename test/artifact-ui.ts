@@ -252,7 +252,7 @@ try {
   await tab.go("#/artifacts");
   const list = await until(async () => ((v) => (v?.tiles.includes("Pricing memo") ? v : null))(await tab.js(listed)));
   check(list?.head === "Artifacts" && list.tiles === "App: Demo,Dashboard: Launch plan,Dashboard: Traffic report,Doc: Pricing memo" && list.pills === "All4,Docs1,Dashboards2,Apps1" && list.on === "", "Artifacts lists them together, each saying its type, with a pill for each type there is, and none archived", JSON.stringify(list));
-  check(await tab.js("/4 files/.test(document.querySelector('.vz-pt-art')?.textContent || '') && /Two plans/.test(document.querySelector('.at-sheet')?.textContent || '')"), "an app is drawn as a window with its files, a doc as a sheet with how it starts");
+  check(await tab.js("!!document.querySelector('.vz-pt-art .win + .vz-pt-empty') && /Two plans/.test(document.querySelector('.at-sheet')?.textContent || '')"), "an app with no picture yet is a window with its emoji, a doc a sheet with how it starts");
   await tab.shot("artifact-list");
   await tab.js("document.querySelector('.ls-pills [data-type=doc]').click()");
   const docs = await until(async () => ((v) => (v?.head === "Docs" ? v : null))(await tab.js(listed)));

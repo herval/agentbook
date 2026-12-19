@@ -64,16 +64,20 @@ export async function start(name: string, port: number, span = 30, more: (home: 
   await hello();
 
   const { openTab, frame, errors, close } = await browserFor(name, URL, cookie);
-  const end = async () => {
+  // `stop` alone: for a test with another of these after.
+  const stop = async () => {
     try {
       server.kill("SIGTERM");
     } catch {}
     await close();
     fs.rmSync(HOME, { recursive: true, force: true });
+  };
+  const end = async () => {
+    await stop();
     console.log(failures ? `\n${failures} failed` : "\nAll passed");
     process.exit(failures ? 1 : 0);
   };
-  return { HOME, URL, project, cookie, req, hello, openTab, frame, errors, end };
+  return { HOME, URL, project, cookie, req, hello, openTab, frame, errors, stop, end };
 }
 
 // Tests with more than one agentbook can open a tab on a server they already started.

@@ -19,6 +19,7 @@ import { hasQueries, pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { getPageUi, setPageUi, usePageUi } from "../../components/pages/state.ts";
 import { Shell } from "../../components/Shell.tsx";
+import { post } from "../../lib/api.ts";
 import { ART_TYPES, artifactsHref, artMatches, artRows, artType, inShow, SHOWS } from "../../lib/artifacts.ts";
 import type { ArtRow, ArtType } from "../../lib/artifacts.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
@@ -86,6 +87,8 @@ export function Artifacts() {
     };
   }, []);
 
+  // The pictures on the cards that have none yet, or an older one: each comes on its own as it's taken.
+  useEffect(() => void post("/api/pages/shots", {}, { quiet: true }), []);
   // Only query panels need a live answer when the server has no preview yet.
   useEffect(() => {
     for (const x of list.filter((x) => hasQueries(x.page)).slice(0, 12)) {

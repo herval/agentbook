@@ -11,6 +11,8 @@
 // A whiteboard (plugin/shared/board.ts) is opened once too: its page says what's wrong with how it's laid out
 // (web/board/check.ts), and each of its pages is a picture.
 //
+// And the picture on an artifact's card (cardPicture), which the server asks for (server/api/app-pictures.ts).
+//
 // Chrome is found where it usually is (AGENTBOOK_CHROME names another). One look at a time: each starts its own
 // Chrome, with a profile of its own that's gone after, and stops it.
 
@@ -73,12 +75,28 @@ let queue: Promise<unknown> = Promise.resolve();
 
 // Each view of `url` (the artifact's link, whole), one after another, in a Chrome of its own.
 export function lookAt(url: string, views: View[] = VIEWS): Promise<Seen[]> {
-  const run = queue.then(() => look(url, views));
+  return inChrome(async (cdp) => {
+    const out: Seen[] = [];
+    for (const v of views) out.push(await viewOf(cdp, url, v));
+    return out;
+  });
+}
+// The picture on its card, light and dark: what it opens on, JPEGs in base64. Null when that shows nothing.
+export type CardPicture = Record<View["theme"], string>;
+export function cardPicture(url: string): Promise<CardPicture | null> {
+  return inChrome(async (cdp) => {
+    const light = await cardOf(cdp, url, "light");
+    const dark = light && (await cardOf(cdp, url, "dark"));
+    return light && dark ? { light, dark } : null;
+  });
+}
+
+function inChrome<T>(f: (cdp: Cdp) => Promise<T>): Promise<T> {
+  const run = queue.then(() => withChrome(f));
   queue = run.catch(() => {});
   return run;
 }
-
-async function look(url: string, views: View[]): Promise<Seen[]> {
+async function withChrome<T>(f: (cdp: Cdp) => Promise<T>): Promise<T> {
   const chrome = chromePath();
   if (!chrome) throw new Error("There's no Chrome on agentbook's machine to look with (AGENTBOOK_CHROME names one).");
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-look-"));
@@ -101,10 +119,7 @@ async function look(url: string, views: View[]): Promise<Seen[]> {
       ws!.addEventListener("open", resolve);
       ws!.addEventListener("error", () => reject(new Error("Couldn't reach Chrome.")));
     });
-    const cdp = client(ws);
-    const out: Seen[] = [];
-    for (const v of views) out.push(await viewOf(cdp, url, v));
-    return out;
+    return await f(client(ws));
   } finally {
     try {
       ws?.close();
@@ -144,6 +159,71 @@ function client(ws: WebSocket) {
     });
   return { send, hears };
 }
+type Cdp = ReturnType<typeof client>;
+type Send = (method: string, params?: object, ms?: number) => Promise<any>;
+
+// Its frame in a tab (`s`) that's on its way to its link, once it's loaded and what runs at load is done: what it shows
+// is in there. `ctx`: where to ask it things, or null when there's no frame.
+async function framed(s: Send): Promise<{ ctx: number | null; inFrame: (expression: string, ctx: number) => Promise<any>; timedOut: boolean }> {
+  const frameCtx = async (): Promise<number | null> => {
+    const tree = (await s("Page.getFrameTree")).frameTree;
+    const child = tree?.childFrames?.[0]?.frame;
+    if (!child) return null;
+    return (await s("Page.createIsolatedWorld", { frameId: child.id, worldName: "agentbook-look" })).executionContextId;
+  };
+  const inFrame = async (expression: string, ctx: number) => (await s("Runtime.evaluate", { expression, contextId: ctx, returnByValue: true, awaitPromise: true })).result?.value;
+  let ctx: number | null = null;
+  let timedOut = false;
+  const end = Date.now() + 15e3;
+  for (;;) {
+    ctx = await frameCtx().catch(() => null);
+    if (ctx && (await inFrame("document.readyState === 'complete'", ctx).catch(() => false))) break;
+    if (Date.now() > end) {
+      timedOut = true;
+      break;
+    }
+    await sleep(150);
+  }
+  // What runs at load (a chart drawn, data set out, a font in), done; a dashboard's queries answered (web/dash/main.ts).
+  await sleep(900);
+  for (const until = Date.now() + 20e3; ctx && Date.now() < until; await sleep(250)) if (!(await inFrame("document.documentElement.hasAttribute('data-dash-busy')", ctx).catch(() => false))) break;
+  ctx = (await frameCtx().catch(() => null)) ?? ctx;
+  return { ctx, inFrame, timedOut };
+}
+
+// One of the two, or null when its first screen shows nothing. A server asks for this with nobody at the machine, so the
+// tab loads the artifact's own files and nothing else: no other address, whatever a redirect says.
+const CARD = { width: 1024, height: 576, across: 960 };
+// A deck's first slide, without the strip and the buttons agentbook puts around it.
+const SLIDE = `(() => { const r = document.querySelector('#strip .th') && document.querySelector('#stage .sl')?.getBoundingClientRect(); return r && r.width > 200 && r.height > 100 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; })()`;
+async function cardOf(cdp: Cdp, url: string, theme: View["theme"]): Promise<string | null> {
+  const base = url.slice(0, url.lastIndexOf("/") + 1);
+  const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId: sid } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
+  const s: Send = (method, params = {}, ms) => cdp.send(method, params, sid, ms);
+  const hear = (m: Msg) => {
+    if (m.sessionId !== sid || m.method !== "Fetch.requestPaused") return;
+    const { requestId, request } = m.params;
+    const own = String(request?.url || "").startsWith(base);
+    s(own ? "Fetch.continueRequest" : "Fetch.failRequest", own ? { requestId } : { requestId, errorReason: "BlockedByClient" }).catch(() => {});
+  };
+  cdp.hears.add(hear);
+  try {
+    await Promise.all([s("Page.enable"), s("Runtime.enable"), s("Fetch.enable", { patterns: [{ urlPattern: "http*" }] })]);
+    await s("Emulation.setDeviceMetricsOverride", { width: CARD.width, height: CARD.height, deviceScaleFactor: 1, mobile: false });
+    await s("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+    await s("Page.navigate", { url: `${url}?theme=${theme}` });
+    const { ctx, inFrame } = await framed(s);
+    const m = ctx && (await inFrame(MEASURE, ctx).catch(() => null));
+    if (!m || (!m.words && !m.pictures)) return null;
+    const at: { x: number; y: number; width: number; height: number } = (await inFrame(SLIDE, ctx).catch(() => null)) || { x: 0, y: 0, width: CARD.width, height: CARD.height };
+    const shot = await s("Page.captureScreenshot", { format: "jpeg", quality: 72, clip: { ...at, scale: CARD.across / at.width } }, 20e3);
+    return shot?.data || null;
+  } finally {
+    cdp.hears.delete(hear);
+    await cdp.send("Target.closeTarget", { targetId }).catch(() => {});
+  }
+}
 
 const short = (s: string, n = 240) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 // An artifact's link, any scheme, as "./": what it says never carries the token.
@@ -158,12 +238,12 @@ function refusal(t: string): string {
 // A file's name from its link, without the token: "app.js", or the URL itself when it's elsewhere.
 const fileName = (u: string, base: string) => (u.startsWith(base) ? decodeURIComponent(u.slice(base.length).split(/[?#]/)[0]) : short(u, 160));
 
-async function viewOf(cdp: ReturnType<typeof client>, url: string, v: View): Promise<Seen> {
+async function viewOf(cdp: Cdp, url: string, v: View): Promise<Seen> {
   const base = url.slice(0, url.lastIndexOf("/") + 1);
   const seen: Seen = { view: v, errors: [], failed: [], refused: [], width: 0, wide: [], words: 0, pictures: 0, background: null, scheme: "", picture: null, timedOut: false };
   const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" });
   const { sessionId: sid } = await cdp.send("Target.attachToTarget", { targetId, flatten: true });
-  const s = (method: string, params: object = {}, ms?: number) => cdp.send(method, params, sid, ms);
+  const s: Send = (method, params = {}, ms) => cdp.send(method, params, sid, ms);
   const urls = new Map<string, string>();
   const status = new Map<string, number>();
   const told = new Set<string>();
@@ -200,29 +280,8 @@ async function viewOf(cdp: ReturnType<typeof client>, url: string, v: View): Pro
     await s("Emulation.setDeviceMetricsOverride", { width: v.width, height: v.height, deviceScaleFactor: 1, mobile: v.name === "phone" });
     await s("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: v.theme }] });
     await s("Page.navigate", { url: `${url}?theme=${v.theme}` });
-    // Its frame, once it's loaded: what it shows is in there.
-    const frameCtx = async (): Promise<number | null> => {
-      const tree = (await s("Page.getFrameTree")).frameTree;
-      const child = tree?.childFrames?.[0]?.frame;
-      if (!child) return null;
-      return (await s("Page.createIsolatedWorld", { frameId: child.id, worldName: "agentbook-look" })).executionContextId;
-    };
-    const inFrame = async (expression: string, ctx: number) => (await s("Runtime.evaluate", { expression, contextId: ctx, returnByValue: true, awaitPromise: true })).result?.value;
-    let ctx: number | null = null;
-    const end = Date.now() + 15e3;
-    for (;;) {
-      ctx = await frameCtx().catch(() => null);
-      if (ctx && (await inFrame("document.readyState === 'complete'", ctx).catch(() => false))) break;
-      if (Date.now() > end) {
-        seen.timedOut = true;
-        break;
-      }
-      await sleep(150);
-    }
-    // What runs at load (a chart drawn, data set out, a font in), done; a dashboard's queries answered (web/dash/main.ts).
-    await sleep(900);
-    for (const until = Date.now() + 20e3; ctx && Date.now() < until; await sleep(250)) if (!(await inFrame("document.documentElement.hasAttribute('data-dash-busy')", ctx).catch(() => false))) break;
-    ctx = (await frameCtx().catch(() => null)) ?? ctx;
+    const { ctx, inFrame, timedOut } = await framed(s);
+    seen.timedOut = timedOut;
     if (ctx) {
       const m = await inFrame(MEASURE, ctx).catch(() => null);
       if (m) Object.assign(seen, { width: m.width, wide: m.wide, words: m.words, pictures: m.pictures, background: m.background, scheme: String(m.scheme || "") });

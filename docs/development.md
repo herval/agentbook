@@ -62,6 +62,7 @@ node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, que
 node test/dashboards.ts # saved widgets, connector queries, approval, routines and restoring older grids
 node test/dash-page.ts # custom layouts, mixed filters and mobile briefings in a real browser
 node test/artifact-ui.ts # the Artifacts library, dashboard creation and old Page links
+node test/app-pictures.ts # the picture on an artifact's card: taken by a machine's Chrome, for its owner, in a real browser
 node test/live-block.ts # sharing and reading state in a dashboard widget or a Doc figure
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
