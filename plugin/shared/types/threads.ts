@@ -77,6 +77,9 @@ export interface Session {
   wrote?: Iso;
   hidden?: boolean;
   hidden_at?: Iso | null;
+  // You took it off Needs you: what its last turn ended asking, or the error that stopped it, up to this time (stateOf,
+  // store.ts). What comes after needs you again.
+  dismissed?: Iso | null;
   // Since when nothing of its session comes in: its person stopped following it.
   off?: Iso | null;
   // Its own setting (null: as its agent's), and whether others see its work.
@@ -144,7 +147,7 @@ export interface ThreadMark {
   local: string;
   // A thread's pull requests go as two marks each, by its link lowercased: `pr:` its link (how it came to be linked,
   // whether it was unlinked), `gh:` where it stands on GitHub, when it was read.
-  set: Partial<Record<"archived" | "hidden" | "name" | "bio" | "avatar", { v: boolean | string | Avatar | null; at: Iso }>> & { [pr: `pr:${string}`]: { v: Omit<PostPr, "gh" | "read">; at: Iso } } & { [gh: `gh:${string}`]: { v: PrCard; at: Iso } };
+  set: Partial<Record<"archived" | "hidden" | "dismissed" | "name" | "bio" | "avatar", { v: boolean | string | Avatar | null; at: Iso }>> & { [pr: `pr:${string}`]: { v: Omit<PostPr, "gh" | "read">; at: Iso } } & { [gh: `gh:${string}`]: { v: PrCard; at: Iso } };
   changed: Iso;
 }
 

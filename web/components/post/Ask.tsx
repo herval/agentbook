@@ -15,6 +15,7 @@ import { seen } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { modesOf, switchesHere } from "../thread/Switch.tsx";
+import { DismissAsk } from "../thread/DismissAsk.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
@@ -349,10 +350,10 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
   if (s.effective === "needs") {
     const said = why.replace(/\.$/, "");
     if (error === "authentication_failed") return <LoginExpired thread={s} />;
-    if (ACCOUNT_ERRORS.has(error)) return <AskNote flag="Your Claude account needs you" icon="alert" text={`Claude Code couldn't reply: ${said}. Sort it out with your Anthropic account, then write to it to pick it up.`} />;
+    if (ACCOUNT_ERRORS.has(error)) return <AskNote flag="Your Claude account needs you" icon="alert" text={`Claude Code couldn't reply: ${said}. Sort it out with your Anthropic account, then write to it to pick it up.`} children={<DismissRow s={s} />} />;
     const limit = error === "rate_limit";
     const how = picking ? "Picking it up." : `It won't go on by itself: ${retry ? "press Retry or write to it" : "write to it"}${limit ? " once that has reset" : ""}.`;
-    return <TurnRetryBox key={s.failed.at} title={limit ? "Usage limit" : "Claude stopped this turn"} text={`${said}. ${how}`} onRetry={retry ? pickup : undefined} />;
+    return <TurnRetryBox key={s.failed.at} title={limit ? "Usage limit" : "Claude stopped this turn"} text={`${said}. ${how}`} onRetry={retry ? pickup : undefined} more={<DismissAsk s={s} className="btn btn--line btn--sm" />} />;
   }
   const next = !s.pickup ? "write to it to pick it up" : picking ? "picking it up" : `picks up again at ${clock(s.pickup)}`;
   return (
@@ -368,6 +369,12 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
     </div>
   );
 }
+// Dismiss, under a note with nothing else to press.
+const DismissRow = ({ s }: { s: Thread }) => (
+  <div className="ask-acts">
+    <DismissAsk s={s} className="btn btn--line btn--sm" />
+  </div>
+);
 // A note in a question's frame: what, and why.
 function AskNote({ flag, icon, text, children }: { flag: string; icon: "alert" | "check" | "hand"; text: ReactNode; children?: ReactNode }) {
   return (
@@ -449,7 +456,9 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
             Claude Code's login expired, so it couldn't reply. Sign in again{on}: <code>/login</code> in any Claude Code session, or <code>claude auth login</code> in a terminal. {auto ? "It picks up by itself once you have." : "Then write to it to pick it up."}
           </>
         }
-      />
+      >
+        <DismissRow s={s} />
+      </AskNote>
     );
   // Sign in on a Login expired card: its machine starts signing Claude Code in, and the card shows the link.
   const start = async () => {
@@ -473,6 +482,7 @@ export function LoginExpired({ thread: s }: { thread: Thread }) {
           <Icon name="key" />
           <span>{si?.starting ? "Getting a link…" : "Sign in"}</span>
         </button>
+        <DismissAsk s={s} className="btn btn--line btn--sm" />
       </div>
     </AskNote>
   );

@@ -291,6 +291,13 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // Archived, it waits for nothing anymore (ab_when, hooks.ts): what it waited for ends with it.
       if (op.archived === true) delete post.when;
       if (typeof op.hidden === "boolean") Object.assign(post, { hidden: op.hidden, hidden_at: op.hidden ? op.when || now : null });
+      // Off Needs you, for what it asked up to then; "" puts it back. Nothing happened on it, so it keeps its place in
+      // the lists.
+      if (typeof op.dismissed === "string") {
+        post.dismissed = op.dismissed || null;
+        post.rev = (post.rev || 0) + 1;
+        break;
+      }
       touch(post, now);
       break;
     }

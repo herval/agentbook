@@ -814,8 +814,10 @@ function picturesOf(out: FeedSummary | null | undefined, files: FileRecord[]): {
 // expired, its account, a usage limit, a refused request) stops it until someone does something, so it needs you.
 export const PASSING_ERRORS = new Set(["server_error", "overloaded"]);
 // What of a thread says whether it stopped, and how far along it is: a whole one, or a view's row of one.
-type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "archived" | "failed">>;
-const stopped = (s: Progress): boolean => !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error);
+type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "archived" | "failed" | "dismissed">>;
+// Whether you dismissed what it asked then, or the error that stopped it then (session.flag's `dismissed`).
+const dismissed = (s: Progress, at: Iso): boolean => !!s.dismissed && s.dismissed >= at;
+const stopped = (s: Progress): boolean => !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error) && !dismissed(s, s.failed.at);
 // What stopped it, in a line: the first thing Claude Code said, without the link it gives.
 const stopLine = (f: SessionFailure): string => (f.text || "An API error ended its turn").split(/(?<=\.)\s/)[0].replace(/\s*\(https?:[^)]*\)/, "");
 
@@ -865,7 +867,7 @@ export function endedDone(said: Message[] | null | undefined): boolean {
 // too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
-// endedAsking), until you write to it or archive it.
+// endedAsking), until you write to it, dismiss it or archive it.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
 export function effective(s: Progress, open: number, going = 0, asking: unknown = null): "done" | "needs" | "working" | "idle" {
   if (s.state === "done") return "done";
@@ -880,7 +882,8 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 // bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work
 // is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived).
 export function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
-  const asking = endedAsking(said);
+  const ended = endedAsking(said);
+  const asking = ended && !dismissed(s, ended.at) ? ended : null;
   const e = effective(s, open, going, asking);
   if (e === "needs") {
     if (open || s.state === "waiting") return { effective: e };

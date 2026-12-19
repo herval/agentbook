@@ -6,7 +6,7 @@
 // kept). A thread written in after it was archived there isn't archived here, a mark for a thread this page doesn't
 // have yet is set once its machine sends it, and what was set before marks traveled is kept as marks once. An agent's
 // picture and bio go too, a picture this page lacks fetched from another page of yours first; the picture its runtime
-// gives it doesn't. A thread's pull requests go as marks too: linked or unlinked on a page, and where each stands as a
+// gives it doesn't. A thread dismissed from Needs you is off it on both, until it asks again. A thread's pull requests go as marks too: linked or unlinked on a page, and where each stands as a
 // page read it, the later read winning, with the lines a change makes on the thread.
 // Run: node test/thread-marks.ts
 
@@ -114,6 +114,33 @@ try {
   // You wrote in it after it was archived there: it came back there too, or would have.
   alpha.store.commit({ t: "message.add", post: "s-a2", from: "human", text: "one more thing", when: ago(5) });
   check(take(fromBeta("post", ME, "s-a2", { archived: { v: true, at: ago(10) } })) === 1 && !alpha.store.state.sessions["s-a2"].archived, "archived there before you last wrote in it: it isn't archived here");
+
+  // Dismissed from Needs you: what its last turn ended asking, up to then.
+  const { publicState, sessionDetail } = await import("../plugin/shared/store.ts");
+  alpha.store.commit({ t: "session.hello", proc: "pa8", session_id: "s-a8", agent: "claude", agent_name: "Claude", kind: "claude-code" });
+  known(alpha);
+  const asks = (line: string, when: string) => {
+    alpha.store.commit({ t: "session.shape", post: "s-a8", shape: { verdict: { kind: "needs_you", line } } });
+    alpha.store.commit({ t: "message.add", post: "s-a8", from: "agent", text: "Built.", when });
+    alpha.store.commit({ t: "session.status", post: "s-a8", state: "idle", turn: "end" });
+  };
+  const how = () => ({ row: publicState(alpha.store.state).sessions.find((s) => s.id === "s-a8"), open: sessionDetail(alpha.store.state, "s-a8"), needs: publicState(alpha.store.state).agents.find((a) => a.id === "claude")?.needs });
+  asks("OK the 9:00 check", ago(9));
+  const at8 = how().row.asking?.at;
+  check(how().row.effective === "needs" && how().needs === 1 && !!at8, `a thread whose turn ended needing you does (${how().row.effective}, ${at8})`);
+  const moved = how().row.updated;
+  markAll(postRef("s-a8"), "post", { t: "session.flag", dismissed: at8 });
+  check(how().row.effective === "idle" && !how().row.asking && how().open.effective === "idle" && how().needs === 0 && how().row.updated === moved, `dismissed, it's idle wherever it's listed, in the same place (${how().row.effective})`);
+  check(state.thread_marks["post:m-alpha:s-a8"]?.set.dismissed?.v === at8, "and a mark, so it goes to beta's page");
+  check(take(fromBeta("post", ME, "s-a8", { dismissed: { v: "", at: new Date(Date.now() + 1000).toISOString() } })) === 1 && how().row.effective === "needs", "put back on beta's page, it needs you here too");
+  check(take(fromBeta("post", ME, "s-a8", { dismissed: { v: at8, at: new Date(Date.now() + 2000).toISOString() } })) === 1 && how().row.effective === "idle", "dismissed there, it's idle here");
+  asks("OK build 4", ago(1));
+  check(how().row.effective === "needs" && how().row.asking?.line === "OK build 4", "asking again after that, it needs you again");
+  alpha.store.commit({ t: "session.status", post: "s-a8", state: "idle", turn: "end", failed: "rate_limit", text: "Usage limit" });
+  const stopped = how().row.asking;
+  check(stopped?.kind === "stopped", `so does one an error stopped (${stopped?.kind})`);
+  alpha.store.commit({ t: "session.flag", post: "s-a8", dismissed: stopped?.at });
+  check(how().row.effective === "idle", "until that's dismissed, with what it asked before it");
 
   // An agent, by its id on its machine: beta's own "claude" is "beta~claude" here.
   check(take(fromBeta("agent", PEER.machine, "claude", { hidden: { v: true, at: ago(2) } })) === 1 && beta.store.state.agents.claude.hidden === true && !alpha.store.state.agents.claude.hidden, "beta's Claude hidden there is hidden here, not alpha's");

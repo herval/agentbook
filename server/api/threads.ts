@@ -394,16 +394,18 @@ route("POST", "/api/cloud/pull", async (req, res, { query }) => {
 // Archive a post out of the feed, or bring it back. Archiving a background session puts it to sleep too. Its
 // subthreads go with it, and come back with it (`subs`: how many).
 route("POST", "/api/sessions/:id/flag", async (req, res, { params }) => {
-  const b = await readBody<{ archived?: boolean; hidden?: boolean }>(req);
+  const b = await readBody<{ archived?: boolean; hidden?: boolean; dismissed?: string }>(req);
   const p = postOr404(req, res, params.id, "share");
   if (!p) return;
-  if (b.hidden != null && !postOr404(req, res, p.id, "own")) return;
+  if ((b.hidden != null || b.dismissed != null) && !postOr404(req, res, p.id, "own")) return;
   // One its person stopped following stays archived until they follow it again (/off), and isn't put to sleep.
   if (p.s.off && typeof b.archived === "boolean") return fail(res, 409, "You stopped following it. Follow it again to bring it back.");
   const a: Awaited<ReturnType<typeof archiveThread>> = b.archived === true ? await archiveThread(p, ownerOf(p.D)?.username || viewerName(req)) : {};
   const back = b.archived === false ? unarchiveThread(p) : 0;
   // Hidden: off the feed, still going.
   if (typeof b.hidden === "boolean") markAll(p, "post", { t: "session.flag", hidden: b.hidden });
+  // Off Needs you: what it asked (`dismissed`: when, its `asking.at`), until it asks again; "" puts it back.
+  if (typeof b.dismissed === "string") markAll(p, "post", { t: "session.flag", dismissed: str(b.dismissed, 40) });
   ok(res, { slept: !!a.slept, cleans: a.cleans || null, clean: a.clean || null, subs: a.subs || back, subs_clean: a.subs_clean || [] });
 });
 // Stop following a thread, or follow it again: its machine keeps its session off agentbook

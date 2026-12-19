@@ -510,6 +510,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     const s = A.store.state.sessions[a];
     if (s && B.store.state.sessions[b]) {
       if (s.archived || s.hidden) B.store.commit({ t: "session.flag", post: b, ...(s.archived ? { archived: true } : {}), ...(s.hidden ? { hidden: true } : {}) });
+      if (s.dismissed) B.store.commit({ t: "session.flag", post: b, dismissed: s.dismissed });
       if (s.visibility !== undefined || typeof s.show_work === "boolean") B.store.commit({ t: "session.visibility", post: b, visibility: s.visibility ?? null, ...(typeof s.show_work === "boolean" ? { show_work: s.show_work } : {}) });
     }
     const ag = A.store.state.agents[a];

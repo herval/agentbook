@@ -78,7 +78,7 @@ export const useBell = create<BellLocal>(() => ({ fresh: null, dismissed: {}, cl
 
 // Every line under the bell can be dismissed: off the bell and its
 // count, for you, on every device of yours (bell.dismiss). `key` says which line, `at` when what it says happened: the
-// same thing happening again later (a thread asking again, a routine failing again) is a new line. What it was about
+// same thing happening again later (a routine failing again) is a new line. What it was about
 // stays as it is: a question is still open on its thread, a routine still failed on its page.
 export function dismiss(key: string, at: string | null | undefined) {
   const when = at || "";
@@ -102,7 +102,8 @@ export const routineFailing = (r: RoutineRow) => !!r.live_v && r.fails >= 2;
 
 // Your threads whose last turn ended saying they need you, or that they're blocked, with nothing here to answer:
 // their reply says what, with replies to pick (store.ts endedAsking). And those an API error stopped: a usage limit,
-// a refused request, an expired login (stateOf there). Until you write to one or archive it.
+// a refused request, an expired login (stateOf there). Until you write to one, dismiss it (thread/DismissAsk.tsx) or
+// archive it.
 const askingThreads = (rows: Record<string, Thread>) => (Object.values(rows) as AskingThread[]).filter((s) => s.asking && s.effective === "needs" && s.mine !== false);
 // Your routines that are failing, until a run goes well, you pause one, or you dismiss that failure, which a later one
 // brings back: agentbook's, as Routines counts them (two failures in a row), and your agents' whose last run failed
@@ -130,7 +131,7 @@ export function bellLists(data: PageData | null, rows: Record<string, Thread>, l
   const dismissed = dismissedOf(data, local.dismissed);
   const gone = goneFrom(dismissed);
   const questions = (data?.questions || []).filter((q) => !q.answered && !gone(`q:${q.id}`, q.asked));
-  const asking = askingThreads(rows).filter((s) => !gone(`ask:${s.id}`, s.asking.at));
+  const asking = askingThreads(rows);
   const failed = failingRoutines(data, dismissed);
   const added = ((data?.added || []) as BellLine[]).filter((x) => ADDED_KINDS.has(x.kind) && !gone(addedKey(x), x.at) && !local.cleared.has(freshKey(x)));
   const invites = added.filter((x) => x.needs);

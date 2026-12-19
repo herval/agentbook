@@ -28,6 +28,7 @@ import type { AskingThread } from "../../components/bar/bell.ts";
 import { answerQ, choicesOf, threadQs } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
+import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
 import { BoardPr, whereOf, Who } from "./board-parts.tsx";
 import { BoardThread } from "./BoardThread.tsx";
 
@@ -194,6 +195,7 @@ function BoardAsk({ t }: { t: Thread }) {
           <a className="btn btn--dark btn--sm" href={threadHref(t.id)}>
             Reply
           </a>
+          <DismissAsk s={row || t} className="btn btn--sm" />
         </div>
       </div>
     );

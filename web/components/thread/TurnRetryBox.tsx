@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { waits } from "../../lib/agents.ts";
 import type { Reply } from "../../lib/api.ts";
 import { toast } from "../../lib/toast.ts";
@@ -28,6 +29,13 @@ export function RetryButton({ onRetry }: { onRetry: Retry }) {
   );
 }
 
-export function TurnRetryBox({ title, text, onRetry }: { title: string; text: string; onRetry?: Retry }) {
-  return <ErrorBox title={title} text={text} actions={onRetry && <RetryButton onRetry={onRetry} />} />;
+// `more`: its other button.
+export function TurnRetryBox({ title, text, onRetry, more }: { title: string; text: string; onRetry?: Retry; more?: ReactNode }) {
+  const actions = (onRetry || more) && (
+    <>
+      {onRetry && <RetryButton onRetry={onRetry} />}
+      {more}
+    </>
+  );
+  return <ErrorBox title={title} text={text} actions={actions} />;
 }

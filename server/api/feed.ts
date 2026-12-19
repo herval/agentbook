@@ -17,10 +17,10 @@ route("POST", "/api/bell/clear", (req, res) => {
   if (addedFor(req).length) commit({ t: "bell.clear", user: req.user.id });
   ok(res);
 });
-// A line taken off the bell, on every device of theirs: `key` is which (a routine by its id, a question as q:<id>, a
-// thread that ended asking as ask:<id>, news and what someone put them in as new:…, as the page names them), `at`
-// when what it says happened. What it's about stays as it is (a routine failed on its page, a question open on its
-// thread), and the same thing happening later is on the bell again.
+// A line taken off the bell, on every device of theirs: `key` is which (a routine by its id, a question as q:<id>,
+// news and what someone put them in as new:…, as the page names them), `at` when what it says happened. What
+// it's about stays as it is (a routine failed on its page, a question open on its thread), and the same thing happening
+// later is on the bell again. A thread that ended asking is dismissed on the thread itself (/api/sessions/:id/flag).
 route("POST", "/api/bell/dismiss", async (req, res) => {
   if (!req.user) return fail(res, 403, "A person dismisses it, not a machine.");
   const b = await readBody<{ key?: string; at?: string }>(req);

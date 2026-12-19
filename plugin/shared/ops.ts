@@ -54,7 +54,7 @@ export type SessionOp =
   | { t: "session.shape"; post: string; shape: TurnShape; pins?: Record<string, string> }
   // A code block of message `mid` run: its latest run, as it starts and as it ends.
   | { t: "session.run"; post: string; mid: string; block: number; state: RunState; by?: string | null; started?: Iso; ended?: Iso | null; exit?: number | null; signal?: string | null; out?: string; cut?: boolean; error?: string | null }
-  | { t: "session.flag"; post: string; pinned?: boolean; archived?: boolean; hidden?: boolean; when?: Iso }
+  | { t: "session.flag"; post: string; pinned?: boolean; archived?: boolean; hidden?: boolean; dismissed?: Iso | ""; when?: Iso }
   // Its person stopped following it (`off`), or follows it again: its machine keeps what its session does off agentbook.
   | { t: "session.off"; post: string; off: boolean }
   | { t: "session.visibility"; post: string; visibility?: Visibility | null; show_work?: boolean }

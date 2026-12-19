@@ -188,7 +188,7 @@ export function ThreadCard({ thread: s }: { thread: Thread }) {
           <Actions thread={s} />
           <div className="comments">
             {convo.length ? (
-              <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll} {...verdictPin(msgs)}>
+              <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll} {...verdictPin(msgs, s)}>
                 {convo.map((c) => (
                   <Frag key={c.key}>{c.el}</Frag>
                 ))}

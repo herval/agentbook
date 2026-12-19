@@ -166,11 +166,13 @@ try {
   check((await tab.js("[...document.querySelectorAll('.feed-rows .act-row .chip')].filter((c) => c.textContent.trim() === 'Idle').length")) === 0 && /Dinner on Friday/.test(await row(tab, "lark")), `an idle thread's row doesn't say Idle (${await row(tab, "lark")})`);
   check((await said(tab, "wren"))?.startsWith("Wants to use Bash terraform apply -target=module.sinks Apply the plan") && (await buttons(tab, "wren")) === "Allow|Deny", `a command, whole, with Allow and Deny (${await said(tab, "wren")})`);
   check((await buttons(tab, "kite")) === "See it all" && (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… See it all", `a command of several lines says how it starts, with no Allow until it's read (${await said(tab, "kite")})`);
-  check((await buttons(tab, "heron")) === "Merge now|Merge after the next release|Not yet", "a choice, as its buttons");
-  check((await said(tab, "dunlin"))?.startsWith("3 clauses matter") && (await buttons(tab, "dunlin")) === "Renew it|Not now|Read it", `one that asks in its reply: its line, the replies it suggests, and the reply to read (${await buttons(tab, "dunlin")})`);
-  check((await buttons(tab, "tern")) === "Read it|Reply", "with none to suggest, its reply to read, and Reply");
+  check((await buttons(tab, "heron")) === "Merge now|Merge after the next release|Not yet|Skip", "a choice, as its buttons, and Skip");
+  check((await said(tab, "dunlin"))?.startsWith("3 clauses matter") && (await buttons(tab, "dunlin")) === "Renew it|Not now|Read it|Dismiss", `one that asks in its reply: its line, the replies it suggests, the reply to read, and Dismiss (${await buttons(tab, "dunlin")})`);
+  check((await buttons(tab, "tern")) === "Read it|Reply|Dismiss", "with none to suggest, its reply to read, Reply, and Dismiss");
   check(/resets at 14:00/.test(await said(tab, "egret")), `a usage limit says when it resets (${await said(tab, "egret")})`);
   check(/expired/i.test(await said(tab, "osprey")), `an expired login says so (${await said(tab, "osprey")})`);
+  const ways = Object.fromEntries(await Promise.all(["wren", "heron", "finch", "plover", "dunlin", "tern", "egret", "osprey"].map(async (n) => [n, (await buttons(tab, n)).split("|").find((b) => /^(Dismiss|Skip|Deny)$/.test(b))])));
+  check(JSON.stringify(ways) === JSON.stringify({ wren: "Deny", heron: "Skip", finch: "Skip", plover: "Skip", dunlin: "Dismiss", tern: "Dismiss", egret: "Dismiss", osprey: "Dismiss" }), `each box has its way out with nothing to answer (${JSON.stringify(ways)})`);
   const yellow = (name: string) => tab.js(`getComputedStyle(${boxOf(name)}.firstElementChild).backgroundColor`);
   const colors = new Set(await Promise.all(["wren", "dunlin", "egret", "osprey"].map(yellow)));
   check(colors.size === 1, `all in the same yellow (${[...colors].join(", ")})`);
@@ -207,8 +209,14 @@ try {
   const sent = await until(async () => (await req("GET", `/api/sessions/dunlin-0001`, { cookie })).messages?.find((m: Json) => m.from === "human"));
   check(sent?.text === "Renew it", "a reply it suggests goes as your message");
 
+  // Nothing to answer: off Needs you from the box.
+  await press(tab, "finch", "Skip");
+  check(!!(await answered("finch")) && !!(await until(() => tab.js(`!${boxOf("finch")}`))), "Skip closes a question, and its box goes");
+  await press(tab, "osprey", "Dismiss");
+  check(!!(await until(() => tab.js(`!${boxOf("osprey")}`))) && (await req("GET", `/api/sessions/osprey-0001`, { cookie })).effective !== "needs", "Dismiss takes an expired login's thread off Needs you");
+
   const phone = await browser.openTab(`${URL}/`, cookie, 390, 844, true);
-  await until(() => phone.js("document.querySelectorAll('[data-row-ask]').length >= 4"));
+  await until(() => phone.js("document.querySelectorAll('[data-row-ask]').length >= 3"));
   const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = document.querySelector('.feed-rows a.act-row[href*="kite-0001"] .av').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
   check(fits.wide <= 390 && fits.left < 2 && fits.right <= 390, `on a phone the box is as wide as the row, and the page no wider than the screen (${JSON.stringify(fits)})`);
   await phone.shot("compact-asks-phone");

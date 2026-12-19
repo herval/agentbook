@@ -21,6 +21,7 @@ import { Hl } from "../post/util.tsx";
 import { tickTask } from "../tasks/tasks.ts";
 import { Diagram } from "../visual/Diagram.tsx";
 import { peekOf } from "./Bubble.tsx";
+import { DismissAsk } from "./DismissAsk.tsx";
 import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
 import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
@@ -384,26 +385,28 @@ const markClass = (id: string) => `rs-m-${String(id).replace(/[^\w-]/g, "_")}`;
 
 /* ---------- the reply ---------- */
 
-// A reply's verdict: its chip and its line.
-function VerdictLine({ v }: { v: NonNullable<TurnShape["verdict"]> }) {
+// A reply's verdict: its chip and its line, and Dismiss while that's what has the thread on Needs you (`at`: the
+// reply's).
+function VerdictLine({ v, s, at }: { v: NonNullable<TurnShape["verdict"]>; s: Thread; at: string }) {
   return (
     <p className="verdict">
       <span className={`vchip vchip--${v.kind}`}>{VERDICT_WORD[v.kind] || v.kind}</span>
       <b>
         <Hl text={v.line} />
       </b>
+      <DismissAsk s={s} at={at} />
     </p>
   );
 }
 // The newest verdict among a card's messages, kept in view over its folded conversation once the fold hides it in its
 // reply (Fold's `pin`).
-export function verdictPin(msgs: Message[]): { pin: ReactNode; pinOf: string } | null {
+export function verdictPin(msgs: Message[], s: Thread): { pin: ReactNode; pinOf: string } | null {
   const m = msgs.findLast((x) => hasShape(x) && !!x.shape.verdict);
   if (!m) return null;
   return {
     pin: (
       <div className="md">
-        <VerdictLine v={m.shape.verdict} />
+        <VerdictLine v={m.shape.verdict} s={s} at={m.at} />
       </div>
     ),
     pinOf: `[data-msg="${CSS.escape(m.id)}"] .verdict`,
@@ -450,7 +453,7 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
   const moreRun = useMemo(() => runs && { ...runs, first: codeBlockCount(lead) }, [runs?.post, runs?.mid, runs?.play, lead]);
   const head = v ? (
     <div className="md">
-      <VerdictLine v={v} />
+      <VerdictLine v={v} s={s} at={m.at} />
     </div>
   ) : null;
   const insideYours = plan.anchor === "todos" && plan.kind === "todos";

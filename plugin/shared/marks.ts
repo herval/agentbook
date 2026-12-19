@@ -1,8 +1,8 @@
 // What you set on a thread or an agent on a page, kept so it travels to your other machines' pages (server/records.ts,
-// server/api/marks.ts): a thread archived or hidden; an agent hidden or renamed, its picture and its bio. Each page
-// keeps these on its own copy of the machine's store (session.flag, agent.hidden, agent.rename, agent.avatar,
-// agent.profile), which nothing sends anywhere; this record of them, one per thread or agent, goes page to page as the
-// other records do. A picture goes as its hash and type: a page without its bytes asks another page of yours for them.
+// server/api/marks.ts): a thread archived, hidden or dismissed from Needs you; an agent hidden or renamed, its picture and its
+// bio. Each page keeps these on its own copy of the machine's store (session.flag, agent.hidden, agent.rename,
+// agent.avatar, agent.profile), which nothing sends anywhere; this record of them, one per thread or agent, goes page
+// to page as the other records do. A picture goes as its hash and type: a page without its bytes asks another page of yours for them.
 //
 // By the thread's or agent's machine and its id there (`local`), which is the same on every page, each mark with when
 // it was set: two pages that set different marks keep both, and the later wins for the same one.
@@ -29,7 +29,7 @@ export type MarkOp = { t: "mark.set"; id: string; machine: string; of: ThreadMar
 // The marks a thread or an agent travels with, by what the page sets: a thread's on session.flag, an agent's on
 // agent.hidden, agent.rename, and agent.avatar or agent.profile (the picture you or it set, not the one its runtime
 // gives it; a machine never sends either).
-export const MARKS = { post: ["archived", "hidden"], agent: ["hidden", "name", "avatar", "bio"] } as const;
+export const MARKS = { post: ["archived", "hidden", "dismissed"], agent: ["hidden", "name", "avatar", "bio"] } as const;
 type Value = boolean | string | Avatar | PrLink | PrCard | null;
 // A thread's pull request as its link mark has it.
 export type PrLink = Omit<PostPr, "gh" | "read">;
@@ -80,6 +80,8 @@ function valueOf(f: string, v: unknown): Value | undefined {
   if (f === "name") return typeof v === "string" && v.trim() ? v : undefined;
   if (f === "bio") return typeof v === "string" && v.length <= BIO_MAX ? v : undefined;
   if (f === "avatar") return avatarOf(v);
+  // When what you dismissed happened, or "" once it's back on Needs you.
+  if (f === "dismissed") return typeof v === "string" && v.length <= 40 ? v : undefined;
   return typeof v === "boolean" ? v : undefined;
 }
 const valid = (of: unknown, f: string, x: unknown): x is { v: Value; at: Iso } => {

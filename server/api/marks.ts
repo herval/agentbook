@@ -1,7 +1,7 @@
-// What you set on a thread or an agent travels to your other machines' pages (plugin/shared/marks.ts): archived and
-// hidden on a thread; hidden, its name, its picture and its bio on an agent. Each page keeps those on its copy of the
-// machine's store, which nothing sends on, so without this a thread archived on one page stayed in the feed of every
-// other, and an agent's picture showed only on the page it was set on.
+// What you set on a thread or an agent travels to your other machines' pages (plugin/shared/marks.ts): archived,
+// hidden and dismissed from Needs you on a thread; hidden, its name, its picture and its bio on an agent. Each page
+// keeps those on its copy of the machine's store, which nothing sends on, so without this a thread archived on one page
+// stayed in the feed of every other, and an agent's picture showed only on the page it was set on.
 //
 // - Set here by hand (markAll, core/refs.ts): kept as a mark (mark.set), which records.ts sends to the pages it sends
 //   that machine's records to. Only once you've signed which machines are hubs, as every record.
@@ -56,9 +56,9 @@ function prHere(D: Device, local: string, url: string): [string, PostPr] | [] {
   const key = Object.keys(prs).find((k) => k.toLowerCase() === String(url).toLowerCase());
   return key ? [key, prs[key]] : [];
 }
-// Kept as you set it here: archived or hidden on a thread (session.flag), hidden or renamed on an agent; a thread's
-// pull request linked, unlinked or read from GitHub (session.pr), as it is here now.
-function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; name?: string; bio?: string; avatar?: Avatar | null; default?: boolean; url?: string; how?: string; off?: boolean; gh?: PrCard | null }) {
+// Kept as you set it here: archived, hidden or dismissed on a thread (session.flag), hidden or renamed on an agent; a
+// thread's pull request linked, unlinked or read from GitHub (session.pr), as it is here now.
+function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; dismissed?: string; name?: string; bio?: string; avatar?: Avatar | null; default?: boolean; url?: string; how?: string; off?: boolean; gh?: PrCard | null }) {
   if (!listed()) return;
   const machine = machineOfDevice(ref.D);
   if (!machine || !ref.local) return;
@@ -67,6 +67,7 @@ function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null
   if (field === "post" && op.t === "session.flag") {
     if (typeof op.archived === "boolean") set.archived = { v: op.archived, at: (op.archived && ref.s?.archived_at) || now };
     if (typeof op.hidden === "boolean") set.hidden = { v: op.hidden, at: (op.hidden && ref.s?.hidden_at) || now };
+    if (typeof op.dismissed === "string") set.dismissed = { v: op.dismissed, at: now };
   }
   if (field === "post" && op.t === "session.pr" && op.url) {
     const [, pr] = prHere(ref.D, ref.local, op.url);
@@ -94,7 +95,7 @@ export function apply(mark: ThreadMark): boolean {
   if (mark.of === "post") {
     const p = postRef(id);
     if (!p) return false;
-    const { archived: a, hidden: h } = mark.set;
+    const { archived: a, hidden: h, dismissed: n } = mark.set;
     // Archived there, unless you wrote in it since (it came back); brought back there, unless archived here since, or
     // you stopped following it (it stays archived until you follow it again).
     if (a?.v === true && !p.s.archived && !(String(p.s.wrote || "") >= a.at)) {
@@ -108,6 +109,10 @@ export function apply(mark: ThreadMark): boolean {
     if (did) flagsSoon(ownerOf(p.D)?.id);
     if (typeof h?.v === "boolean" && !!p.s.hidden !== h.v && !(h.v === false && String(p.s.hidden_at || "") > h.at)) {
       markHere(p, "post", { t: "session.flag", hidden: h.v, ...(h.v ? { when: h.at } : {}) });
+      did = true;
+    }
+    if (typeof n?.v === "string" && (p.s.dismissed || "") !== n.v) {
+      markHere(p, "post", { t: "session.flag", dismissed: n.v });
       did = true;
     }
     return applyPrs(p, mark.set) || did;
@@ -218,7 +223,7 @@ export function before(): number {
         if (link.off || link.how === "branch" || link.how === "you") prs[prMark(link.url)] = { v: link, at: LONG_AGO };
         if (pr.gh) prs[ghMark(link.url)] = { v: pr.gh, at: pr.read || LONG_AGO };
       }
-      keep("post", x.id, { ...(x.archived ? { archived: { v: true, at: x.archived_at || LONG_AGO } } : {}), ...(x.hidden ? { hidden: { v: true, at: x.hidden_at || LONG_AGO } } : {}), ...prs });
+      keep("post", x.id, { ...(x.archived ? { archived: { v: true, at: x.archived_at || LONG_AGO } } : {}), ...(x.hidden ? { hidden: { v: true, at: x.hidden_at || LONG_AGO } } : {}), ...(x.dismissed ? { dismissed: { v: x.dismissed, at: LONG_AGO } } : {}), ...prs });
     }
     for (const a of Object.values(s.agents)) {
       if (relay.shadowed(D, a.id)) continue;

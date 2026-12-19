@@ -1,16 +1,32 @@
 // Compact right-rail Needs you card shown on Feed in non-Inbox modes (Cards, Compact, Pictures),
 // hidden whenever nothing needs attention: questions, threads asking, failing routines, and what someone asks you,
-// names you in or put you in (bar/invites.tsx).
+// names you in or put you in (bar/invites.tsx). Each but a question, which has Skip or Deny where it opens, has an X
+// that dismisses it: over its time on the row you point at, beside it on a phone.
+import type { ReactNode } from "react";
 import { ago } from "../../lib/format.ts";
+import { toast } from "../../lib/toast.ts";
 import { openInbox } from "../../lib/read.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp, useThreadRow } from "../../lib/store.ts";
 import type { Question } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
-import { ASKING_WORDS, useBellLists } from "../../components/bar/bell.ts";
+import { ASKING_WORDS, dismiss, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
-import { inviteHref, inviteWhat, openedInvite } from "../../components/bar/invites.tsx";
+import { dismissInvite, inviteHref, inviteWhat, openedInvite } from "../../components/bar/invites.tsx";
+import { dismissable, dismissAsk } from "../../components/thread/DismissAsk.tsx";
+
+function Dismissable({ title, run, children }: { title: string; run: () => void; children: ReactNode }) {
+  return (
+    <div className="rail-need-box">
+      {children}
+      <button className="rail-need-x" type="button" title="Dismiss" aria-label={`Dismiss ${title}`} onClick={run}>
+        <Icon name="x" />
+      </button>
+    </div>
+  );
+}
+const said = (title: string) => toast(`Dismissed · ${title}`);
 
 function QuestionRow({ q }: { q: Question }) {
   const s = useThreadRow(q.post);
@@ -28,7 +44,7 @@ function QuestionRow({ q }: { q: Question }) {
 }
 
 function AskingRow({ s }: { s: AskingThread }) {
-  return (
+  const row = (
     <a className="rail-need-row" href={threadHref(s.id)}>
       <Avatar agent={s.agent} size="av--xs" />
       <span className="rail-need-txt">
@@ -38,40 +54,62 @@ function AskingRow({ s }: { s: AskingThread }) {
       <time>{ago(s.asking?.at || s.updated)}</time>
     </a>
   );
+  if (!dismissable(s)) return row;
+  return (
+    <Dismissable title={s.title || s.label} run={() => void dismissAsk(s)}>
+      {row}
+    </Dismissable>
+  );
 }
 
 function FailingRow({ f }: { f: Failing }) {
   return (
-    <a className="rail-need-row" href={f.href}>
-      <span className="rail-need-ico">
-        <Icon name="repeat" />
-      </span>
-      <span className="rail-need-txt">
-        <b>{f.name}</b>
-        <small>{f.times > 1 ? `Failed ${f.times}×` : "Routine failed"}{f.error ? ` · ${f.error}` : ""}</small>
-      </span>
-      {f.at ? <time>{ago(f.at)}</time> : null}
-    </a>
+    <Dismissable
+      title={f.name}
+      run={() => {
+        void dismiss(f.key, f.at);
+        said(f.name);
+      }}
+    >
+      <a className="rail-need-row" href={f.href}>
+        <span className="rail-need-ico">
+          <Icon name="repeat" />
+        </span>
+        <span className="rail-need-txt">
+          <b>{f.name}</b>
+          <small>{f.times > 1 ? `Failed ${f.times}×` : "Routine failed"}{f.error ? ` · ${f.error}` : ""}</small>
+        </span>
+        {f.at ? <time>{ago(f.at)}</time> : null}
+      </a>
+    </Dismissable>
   );
 }
 
 // Who, what, and when; an ask is answered where it opens (their profile, with Accept and Decline), or in the Inbox.
 function InviteRow({ x }: { x: BellLine }) {
   return (
-    <a className="rail-need-row" data-invite={x.kind} href={inviteHref(x)} onClick={() => openedInvite(x)}>
-      {x.by || x.kind !== "sees" ? (
-        <PersonAvatar who={x.by} size="av--xs" />
-      ) : (
-        <span className="rail-need-ico">
-          <Icon name="eye" />
+    <Dismissable
+      title={x.title}
+      run={() => {
+        void dismissInvite(x);
+        said(x.title);
+      }}
+    >
+      <a className="rail-need-row" data-invite={x.kind} href={inviteHref(x)} onClick={() => openedInvite(x)}>
+        {x.by || x.kind !== "sees" ? (
+          <PersonAvatar who={x.by} size="av--xs" />
+        ) : (
+          <span className="rail-need-ico">
+            <Icon name="eye" />
+          </span>
+        )}
+        <span className="rail-need-txt">
+          <b>{x.title}</b>
+          <small>{inviteWhat(x)}</small>
         </span>
-      )}
-      <span className="rail-need-txt">
-        <b>{x.title}</b>
-        <small>{inviteWhat(x)}</small>
-      </span>
-      <time>{ago(x.at)}</time>
-    </a>
+        <time>{ago(x.at)}</time>
+      </a>
+    </Dismissable>
   );
 }
 

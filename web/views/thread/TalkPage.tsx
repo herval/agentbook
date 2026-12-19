@@ -312,7 +312,7 @@ export function TalkCard({ thread: s }: { thread: Thread }) {
             const convo = talkConvo(s, msgs, qs);
             if (!convo.length) return viewAll;
             return (
-              <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll} {...verdictPin(msgs)}>
+              <Fold id={`${s.id}:convo`} end max={CONVO_PX} top={viewAll} {...verdictPin(msgs, s)}>
                 {convo.map((c) => (
                   <Fragment key={c.key}>{c.node}</Fragment>
                 ))}

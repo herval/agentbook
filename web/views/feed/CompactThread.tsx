@@ -20,6 +20,7 @@ import { ASKING_WORDS } from "../../components/bar/bell.ts";
 import { answerWaits, AskBlock, choicesOf, threadQs, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { quickOk } from "../../components/thread/Bubble.tsx";
+import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
 import { ReplyBox } from "../../components/thread/ReplyBox.tsx";
 import { QuickRow } from "../../components/thread/ReplyShape.tsx";
 import type { SaidMsg } from "../../components/thread/types.ts";
@@ -79,12 +80,13 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
   const choices = choicesOf(q);
   const a = rowAsk(q, choices);
   const by = q.post === on.id ? null : (on.guests || []).find((g) => g.id === q.post) || (sub?.id === q.post ? sub : null);
-  const answer = async (value: string) => {
+  const send = async (body: { value: string } | { skip: true }) => {
     setSending(true);
-    const r = await post(`/api/questions/${encodeURIComponent(q.id)}/answer`, { value });
+    const r = await post(`/api/questions/${encodeURIComponent(q.id)}/answer`, body);
     answerWaits(r);
     if (!r.ok) setSending(false);
   };
+  const answer = (value: string) => send({ value });
   const first = Math.max(0, choices.findIndex((c) => c.value === q.default));
   const tool = q.tool_name || "a tool";
   return (
@@ -128,6 +130,12 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
             {a.open}
           </button>
         ) : null}
+        {/* Nothing to answer: Skip, as where it opens. A permission prompt has Deny for that. */}
+        {q.kind === "permission" ? null : (
+          <button className="btn btn--sm" type="button" onClick={() => void send({ skip: true })}>
+            Skip
+          </button>
+        )}
         {a.how && q.default && q.until ? (
           <span className="muted">
             Goes with {q.default} at {clock(q.until)}
@@ -207,6 +215,7 @@ function AskingBox({ t, on }: { t: Thread; on: Thread }) {
               Reply
             </button>
           )}
+          <DismissAsk s={t} className="btn btn--sm" />
         </div>
       )}
       {open ? (
