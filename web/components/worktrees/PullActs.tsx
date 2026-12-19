@@ -267,7 +267,7 @@ function PrForm({ cx, o, mode, to }: { cx: PullCx; o: ActsOpts; mode: string; to
         setBox(null);
       }}
     >
-      <MsgBox draft={draft} placeholder={ph} label={tell ? `What to tell ${to?.name || "the agent"}` : "Your reply"} autoFocus onSend={(text) => void send(false, text)} />
+      <MsgBox presets={tell} draft={draft} placeholder={ph} label={tell ? `What to tell ${to?.name || "the agent"}` : "Your reply"} autoFocus onSend={(text) => void send(false, text)} />
       <div className="rp-send">
         <span className="muted">{note}</span>
         <button className="rp-quiet" type="button" onClick={() => setBox(null)}>

@@ -152,11 +152,7 @@ export function launchBranch(p: Project, branchPick: Record<string, string>) {
   return { items, wip, rest, pick };
 }
 // What a branch pick asks the server for.
-export function branchRequest(value: string): { worktree?: boolean; branch?: string } {
-  if (value === "tree") return { worktree: true };
-  if (value.startsWith("in:")) return { worktree: true, branch: value.slice(3) };
-  return {};
-}
+export { branchRequest } from "../../../plugin/shared/presets.ts";
 
 // The models in an agent's picker (Claude Code's aliases, Codex's models), in its order, its default marked.
 // A default the picker doesn't list (a full model id in your settings) goes first. `pick`: "" for its default.

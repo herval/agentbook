@@ -1,18 +1,19 @@
 // Resolving @thread:<id>, @agent:<id> and @handle mentions on the server: permission checks, inline summaries for
 // mentionNote (plugin/shared/mentions.ts), and referenced-thread discovery for UI rows.
 
-import { AGENT_MENTION, PERSON_MENTION, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
-import type { NamedAgent, NamedPerson, NamedThread } from "../../plugin/shared/mentions.ts";
+import { AGENT_MENTION, mentionsAfter, PERSON_MENTION, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
+import type { NamedAgent, NamedPerson, NamedPreset, NamedThread } from "../../plugin/shared/mentions.ts";
+import { bookOf, samePresetName } from "../../plugin/shared/presets.ts";
 import type { User } from "../accounts.ts";
 import { PING_HEAD } from "../../plugin/shared/guests.ts";
 import { isTalkId, talkText, talkTitle } from "../../plugin/shared/talks.ts";
 import { conversationOf, sessionDetail } from "../../plugin/shared/store.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
-import { accounts, relay } from "../core/state.ts";
+import { accounts, relay, state } from "../core/state.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef } from "../core/types.ts";
 import type { Device } from "../relay.ts";
-import { allPosts, isOwner, namedAgentRef, ownerName, ownerOf, pingName, postRef, threadNameOf, agentOfPost } from "../core/refs.ts";
+import { agentRef, allPosts, isOwner, namedAgentRef, ownerName, ownerOf, pingName, postRef, threadNameOf, agentOfPost } from "../core/refs.ts";
 import { contactOf, seesPost, seesWork, seesAgent } from "../core/follows.ts";
 import { connection } from "./contacts-connection.ts";
 import { postLink, titleOf } from "./cli.ts";
@@ -169,6 +170,26 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
       threads,
       ...(itself ? { self: true } : ping && mine && capsOf(a.a.kind).guests ? { joins: true, to: agentByMachine(req.user.id, a) || a.id } : {}),
     };
+  }
+  return out;
+}
+
+// The presets of `user`'s a message names ("@abastra"), once each, for mentionNote: not those it's addressed to, which
+// join on their own, unless `addressed` (a thread's first message goes to the agent it starts). `not`: the preset the
+// note is for. "@abastra 5" is a thread's name, not its preset's, and "@Codex and @abastra" is addressed to both, so the
+// person's threads and agents are read as names too.
+export function presetsNamed(user: User | null | undefined, text: string | null | undefined, { addressed = false, not }: { addressed?: boolean; not?: string | null } = {}): NamedPreset[] {
+  const list = user && text?.includes("@") ? bookOf(state.prefs?.[user.id]).list : [];
+  if (!list.length || !mentionsAfter(text, list.map((p) => p.bird), true).length) return [];
+  const others = new Set<string>();
+  for (const D of relay.devices.values()) if (ownerOf(D)?.id === user.id) for (const a of Object.values(D.store.state.agents)) others.add(a.name || "");
+  for (const p of allPosts()) if (p.s.label && ownerOf(p.D)?.id === user.id) others.add(p.s.label);
+  const out: NamedPreset[] = [];
+  for (const { name, at } of mentionsAfter(text, [...list.map((p) => p.bird), ...others], addressed)) {
+    const p = list.find((x) => samePresetName(x.bird, name));
+    const a = p && agentRef(p.agent);
+    if (!a || out.some((x) => x.name === p.bird) || (not && samePresetName(p.bird, not))) continue;
+    out.push({ name: p.bird, at, agent: a.a.name, machine: a.D.name, model: p.model, effort: p.effort, workspace: (p.ws && state.workspaces[p.ws]?.name) || null });
   }
   return out;
 }

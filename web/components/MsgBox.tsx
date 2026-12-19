@@ -17,6 +17,7 @@ import { takeRows, useApp } from "../lib/store.ts";
 import { useShallow } from "zustand/react/shallow";
 import type { Thread } from "../lib/types.ts";
 import { MentionPop } from "./bar/mention-pop.tsx";
+import { presetMentions } from "./bar/presets.tsx";
 import { stage } from "./thread/staged.tsx";
 import { groupCss, hueCss, isTalkId, pageCss } from "../lib/format.ts";
 
@@ -62,6 +63,11 @@ export interface MsgBoxProps {
   // them only where the message is to them, not further on, where an @ mentions one. A pick is a chip with `data-to`,
   // which reads as its name.
   agentRows?: (words: string[], before: string) => AgentPick[];
+  // Whether @ offers your presets where `agentRows` has none: a box an agent of yours reads, which can bring one in.
+  // `onPreset`: one picked at the start of the box, by its name. -> whether the box's owner took it (the composer, which
+  // starts with it), so that no chip is left in the text.
+  presets?: boolean;
+  onPreset?: (name: string) => boolean;
   // The thread this box belongs to, omitted from @'s context-thread suggestions.
   thread?: string | null;
   // Where files pasted or dropped on it (or its form) are attached (thread/staged.tsx stage): "launch" for the
@@ -348,7 +354,7 @@ export function MsgBox(p: MsgBoxProps) {
           searchedThreads.current = { q: mpQ, threads: extra };
           setMp((was) => {
             if (!was || was.q.trim() !== mpQ) return was;
-            const rows = mentionRows(was.q, here, { links, agents: agentsAt(was.before), thread: p.thread, extraThreads: extra });
+            const rows = mentionRows(was.q, here, { links, agents: agentsAt(was.before), presets: p.presets ? presetMentions : null, thread: p.thread, extraThreads: extra });
             return { ...was, rows, sel: Math.min(was.sel, Math.max(0, rows.length - 1)) };
           });
         })
@@ -369,7 +375,7 @@ export function MsgBox(p: MsgBoxProps) {
     if (!at) return close();
     const extra = searchedThreads.current.q && at.q.trim().startsWith(searchedThreads.current.q) ? searchedThreads.current.threads : [];
     const before = textBefore(el, at);
-    const rows = mentionRows(at.q, here, { links, agents: agentsAt(before), thread: p.thread, extraThreads: extra });
+    const rows = mentionRows(at.q, here, { links, agents: agentsAt(before), presets: p.presets ? presetMentions : null, thread: p.thread, extraThreads: extra });
     if (!rows.length && /\s/.test(at.q)) return close();
     setMp((was) => ({ q: at.q, rows, sel: was && was.q === at.q ? Math.min(was.sel, Math.max(0, rows.length - 1)) : 0, before }));
   };
@@ -378,6 +384,7 @@ export function MsgBox(p: MsgBoxProps) {
     const el = ref.current;
     const at = atQuery();
     const x = mp?.rows[i];
+    const first = !mp?.before.trim();
     close();
     if (!el || !at || !x) return;
     if (!isAgentPick(x) && x.thread) takeRows([x.thread]);
@@ -387,6 +394,7 @@ export function MsgBox(p: MsgBoxProps) {
     getSelection().removeAllRanges();
     getSelection().addRange(r);
     el.focus();
+    if (first && isAgentPick(x) && x.kind === "mention" && p.onPreset?.(x.name)) return void document.execCommand("delete");
     document.execCommand("insertHTML", false, `${isAgentPick(x) ? guestChipHtml(x) : chipHtml(x)}&nbsp;`);
     paintChips(el);
   };

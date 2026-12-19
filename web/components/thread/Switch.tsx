@@ -1,7 +1,7 @@
 // Under a thread's reply box: who what you write goes to, and what they run on, as the composer's chips show them for a
 // new thread, with the same menus. The agent menu has who's in the conversation first (callPeople): picking one writes
-// to their thread. Then your other agents: picking one makes the box start a subthread with it (NewSub). So does
-// another model, where the thread can go on in a side thread (sideOk): on that model, with the thread left as it is, or
+// to their thread. Then your presets and your other agents: picking one makes the box start a subthread with it (NewSub).
+// So does another model, where the thread can go on in a side thread (sideOk): on that model, with the thread left as it is, or
 // the thread switched to it instead, a click away.
 // An effort or a mode, and a model where there's no side thread to be had, is the thread's own. A pick takes over from
 // its next turn (Codex's next turn, a Claude Code session's next wake), or at once where its runtime switches a live
@@ -25,7 +25,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import { SureButton } from "../people/Settings.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { resumable, sideOk } from "./Bubble.tsx";
-import { callPeople, callReads, clearReplyTo, freshOf, guestKind, guestParent, guestsOn, guestWords, hasReplyPicker, replyPeople, replyPerson, setFresh, setReplyTo, useReplyTo } from "./guest-rows.ts";
+import { callPeople, callReads, clearReplyTo, freshOf, guestKind, guestParent, guestsOn, guestWords, hasReplyPicker, presetPicks, presetSub, replyPeople, replyPerson, setFresh, setReplyTo, useReplyTo } from "./guest-rows.ts";
 import type { NewSub } from "./guest-rows.ts";
 import { useSideRead } from "./side-read.ts";
 
@@ -94,7 +94,8 @@ function AgentChip({ s, fresh }: { s: Thread; fresh: NewSub | null }) {
   const people = callPeople(s);
   const at = fresh ? null : replyPerson(s);
   const agents = startsWith(s);
-  if (people.length + agents.length < 2) return null;
+  const presets = presetPicks(s);
+  if (people.length + agents.length + presets.length < 2) return null;
   const words = (id: string, name: string, label?: string | null) => {
     const t = id === s.id ? s : threadRow(id) || guestsOn(s).find((g) => g.id === id);
     return [label !== name && label, t?.title || (t && guestWords(t))].filter(Boolean).join(" · ");
@@ -102,9 +103,11 @@ function AgentChip({ s, fresh }: { s: Thread; fresh: NewSub | null }) {
   const here: MenuRow[] = people.map((p, i) => ({ value: `to:${p.id}`, text: p.name, find: `${p.name} ${p.label || ""} ${agentOf(p.agent).name}`, sub: words(p.id, p.name, p.label), face: <Avatar agent={p.agent} size="av--xs" on={p.effective === "working" ? "active" : false} />, on: at?.id === p.id, later: i >= SHOWN && at?.id !== p.id }));
   const more = here.filter((r) => r.later).length;
   const machines = new Set(agents.map(agentMachine)).size > 1;
-  const rest: MenuRow[] = agents.map((a) => ({ value: `new:${a.id}`, text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: [machines && (agentMachine(a) || "Cloud"), a.machine_off && "offline"].filter(Boolean).join(" · "), on: fresh?.by === "agent" && fresh.agent === a.id }));
+  const rest: MenuRow[] = agents.map((a) => ({ value: `new:${a.id}`, text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: [machines && (agentMachine(a) || "Cloud"), a.machine_off && "offline"].filter(Boolean).join(" · "), on: fresh?.by === "agent" && !fresh.preset && fresh.agent === a.id }));
+  const saved: MenuRow[] = presets.map((p) => ({ value: p.to, text: p.name, find: p.hay, sub: p.sub, face: <Avatar agent={p.agent} size="av--xs" />, on: `preset:${fresh?.preset}` === p.to }));
   const pick = (v: string) => {
     const id = v.slice(v.indexOf(":") + 1);
+    if (v.startsWith("preset:")) return setFresh(s.id, presetSub(id));
     // Alone with its agent, there's nobody to tell apart: the box is as it was.
     if (v.startsWith("to:")) return id === s.id && replyPeople(s).length < 2 ? clearReplyTo(s.id) : setReplyTo(s.id, id);
     if (id === s.agent && sideOk(s)) return setFresh(s.id, { agent: id, from: s.id, by: "agent", model: "", effort: "", mode: "" });
@@ -120,11 +123,12 @@ function AgentChip({ s, fresh }: { s: Thread; fresh: NewSub | null }) {
       face={
         <>
           {agent && <Avatar agent={agent} size="av--xs" />}
-          <span className="opt-v">{fresh ? agentOf(fresh.agent).name : at?.name || "Choose agent"}</span>
+          <span className="opt-v">{fresh ? fresh.preset || agentOf(fresh.agent).name : at?.name || "Choose agent"}</span>
         </>
       }
-      rows={[{ divider: "In this thread" }, ...here, ...(more ? [{ hint: `${more} more: type to find one` }] : []), ...(rest.length ? [{ divider: "New subthread" }, ...rest] : [])]}
+      rows={[{ divider: "In this thread" }, ...here, ...(more ? [{ hint: `${more} more: type to find one` }] : []), ...(saved.length ? [{ divider: "Presets" }, ...saved] : []), ...(rest.length ? [{ divider: "New subthread" }, ...rest] : [])]}
       find={more > 0}
+      menuClass="ps-menu"
       set={!!fresh || (!!at && at.id !== s.id)}
       onPick={pick}
     />
@@ -174,7 +178,7 @@ const modeFace = (m: Mode | null) => (
   </>
 );
 
-// A subthread with another agent: what it starts on, as the composer's chips say it, kept for this box alone.
+// A subthread with another agent, or from a preset: what it starts on, as the composer's chips say it, kept for this box alone.
 function NewChips({ s, fresh, agent }: { s: Thread; fresh: NewSub; agent: React.ReactNode }) {
   const a = fresh.agent;
   const set = (p: Partial<NewSub>) => setFresh(s.id, { ...fresh, ...p });

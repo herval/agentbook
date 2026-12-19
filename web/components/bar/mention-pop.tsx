@@ -57,6 +57,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     if (sec === "in") return parentName ? `In ${parentName}` : "In this thread";
     if (sec === "bring") return parentName ? `Bring into ${parentName}` : "Bring into this thread";
     if (sec === "bare") return "Agents without a preset";
+    if (sec === "mention") return "Presets";
     if (sec === "join") return parentName ? `Bring a running thread into ${parentName}` : "Bring a running thread in as a guest";
     if (sec === "ctx-agent") return "Agents (as context)";
     if (sec === "people") return "Your contacts";

@@ -292,7 +292,7 @@ function DvcRow({ sel }: { sel: Dvc }) {
             void dvcSend(sel, getDraft(draft), false);
           }}
         >
-          <MsgBox draft={draft} placeholder={`Comment on ${where || "this"}…`} label="Your comment" autoFocus onSend={(text) => void dvcSend(sel, text, now.current)} />
+          <MsgBox presets draft={draft} placeholder={`Comment on ${where || "this"}…`} label="Your comment" autoFocus onSend={(text) => void dvcSend(sel, text, now.current)} />
           <div className="rp-send">
             <span className="muted">{later ? `Goes to ${name} when this turn ends${phoneWide() ? "" : ` · ${NOW_KEY}Enter sends it now`}` : `Goes to ${name}, quoting ${sel.lines.length > 1 ? "these lines" : "this line"}`}</span>
             <button className="rp-quiet" type="button" onClick={() => useDiffs.setState({ dvc: null })}>

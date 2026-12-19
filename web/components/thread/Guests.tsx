@@ -20,7 +20,7 @@ import { launchMode } from "../bar/compose-state.ts";
 import { fixedAgent, getPresets, presetUsed } from "../bar/presets.tsx";
 import { agentPresetKey } from "../../../plugin/shared/presets.ts";
 import { StopButton, stoppable } from "./Live.tsx";
-import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, presetGuestBody, presetHome, replyMentions, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
+import { boxMentions, guestParent, guestPlace, guestRows, guestsOn, guestWords, msgsOf, parentTitle, presetGuestBody, presetHome, replyMentions, startsOne, talkNamed, talkTarget, talkToNow, targetAgent, targetName, threadForReply, together, useTalkTo } from "./guest-rows.ts";
 import type { Guest } from "./guest-rows.ts";
 
 export { addressing, asMentions, boxMentions, boxTargets, guestParent, guestPlace, guestPlaceWords, guestRows, guestsOn, guestWords, joinRows, parentTitle, talkRows, talkNamed, targetName, together, guestKind } from "./guest-rows.ts";
@@ -179,7 +179,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   if (talk || isTalkId(threadId)) {
     const s = threadId ? threadForReply(threadId) || null : null;
     const named = talkNamed(text, s);
-    const joins = named.filter((t) => t.startsWith("agent:")).map((t) => agentOf(t.slice(6)).name);
+    const joins = named.filter(startsOne).map(targetName);
     const now = s ? talkToNow(s, msgsOf(s)) : [];
     const also = s
       ? named
@@ -218,7 +218,7 @@ export function toHintText(threadId: string | null, text: string, { talk = false
   const where = hows.length !== 1 ? "" : hows[0] === "same" ? `, in ${parent ? `${target}'s` : "this thread's"} folder` : hows[0] === "none" ? ", with no folder" : hows[0].startsWith("ws:") ? `, in ${hows[0].slice(3)}` : "";
   const asIs = to.filter((t) => t.startsWith("join:")).map((t) => threadRow(t.slice(5))?.label).filter(Boolean);
   // Agents and threads it names further on: mentioned to whoever gets it, which can bring them in, not brought in.
-  const said = [...new Set(boxMentions(threadId, text).map((r) => (r.kind === "join" ? r.name : agentOf(r.agent).name)))];
+  const said = [...new Set(boxMentions(threadId, text).map((r) => (r.kind === "join" || r.to.startsWith("preset:") ? r.name : agentOf(r.agent).name)))];
   const mentions = said.length ? `Mentions ${said.join(" and ")} without bringing ${said.length > 1 ? "them" : "it"} in` : "";
   return [sent.length ? `To ${sent.join(" and ")} only` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} ${target} as ${asIs.length > 1 ? "they are" : "it is"}` : "", joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${target}, ${joins.length > 1 ? "each in a thread of its own" : "in a thread of its own"}${where}` : "", mentions, linkHint(threadId, text)].filter(Boolean).join(" · ");
 }
@@ -238,8 +238,8 @@ export function ToHint({ threadId, text, talk = false, picked = null }: { thread
 // What you wrote in a thread's box to the agents it names: a guest gets it as a message (waiting for its turn to end,
 // while it works, unless you send it now), an agent that isn't in the thread joins it with it, and the thread's own
 // agent gets it only when it's named too. A guest thread routes invites and peer mentions into its parent conversation.
-// Files go with the first. `how`: the model, effort and mode picked for an agent that joins, "" for its default. -> the
-// last answer, as post() gives it.
+// Files go with the first. `how`: the model, effort and mode picked for an agent or a preset that joins, "" for its
+// agent's default. -> the last answer, as post() gives it.
 export async function sendToGuests(id: string, { to, host }: { to: string[]; host: boolean }, { text, files, queue, now, how }: { text: string; files: string[]; queue?: boolean; now?: boolean; how?: { model: string; effort: string; mode: string } }): Promise<Reply> {
   const s = threadForReply(id);
   const parent = guestParent(s);
@@ -249,9 +249,9 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
     const targets = [...(host ? [`thread:${id}`] : []), ...to];
     const posted = await post<{ mid: string }>(`/api/talks/${encodeURIComponent(parent.id)}/messages`, { text, files });
     if (!posted.ok) return posted;
-    const went = await sendTalk(parent.id, posted.data.mid, targets);
+    const went = await sendTalk(parent.id, posted.data.mid, targets, how);
     if (went.ok) {
-      const joins = to.filter((t) => t.startsWith("agent:")).map((t) => agentOf(t.slice(6)).name);
+      const joins = to.filter(startsOne).map(targetName);
       const asIs = to.filter((t) => t.startsWith("join:")).map(targetName);
       const msg = [
         joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} ${where}, in a thread of ${joins.length > 1 ? "their" : "its"} own.` : "",
@@ -282,7 +282,7 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
         toast(`${tid} isn't one of your presets any more.`);
         return { ok: false, data: { error: `${tid} isn't one of your presets any more.` } };
       }
-      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { ...presetGuestBody(p), text }))) return r;
+      if (!(await send(`/api/sessions/${encodeURIComponent(guestHostId)}/guests`, { ...presetGuestBody(p, how), text }))) return r;
       void presetUsed(p.bird);
       const home = presetHome(p);
       toast(`${p.bird} (${agentOf(p.agent).name}) joins ${where}, in a thread of its own${home ? `, in ${home.ws.name}` : ""}.`, openParent);

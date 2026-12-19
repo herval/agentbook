@@ -12,10 +12,10 @@ import { capsOf, RUNTIMES } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
 import type { FileView, Message, Thread, ThreadPayload } from "../../plugin/shared/api.ts";
 import type { Device } from "../relay.ts";
-import type { Agent, Iso, Message as StoredMessage, PingRef, Question, ThreadGuest } from "../../plugin/shared/types.ts";
+import type { Agent, Iso, Message as StoredMessage, PingRef, Preset, Question, ThreadGuest } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
-import { presetNameFrom } from "../../plugin/shared/presets.ts";
+import { bookOf, placeRequest, presetHomeIn, presetNameFrom, samePresetName } from "../../plugin/shared/presets.ts";
 import type { Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, pingName, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
@@ -28,7 +28,7 @@ import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
 import { workspacesNamed } from "./workspaces.ts";
-import { agentByMachine, agentsByMachine, agentsNamed, peopleNamed, threadsNamed } from "./mentions.ts";
+import { agentByMachine, agentsByMachine, agentsNamed, peopleNamed, presetsNamed, threadsNamed } from "./mentions.ts";
 import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { groupState, whoOf } from "./groups.ts";
@@ -69,8 +69,8 @@ function guestPlace(req: Viewer, p: PostRef, known) {
 // has on the agent's machine (`root`, on the branch the preset keeps: `worktree`, `branch`), or a clone of its repo
 // (`clone`), as /api/launch starts one from the feed's composer, not the thread's folder. That folder being the thread's
 // own, as it stands: the same as bringing the agent in. Null when it names none: it works where the thread has it
-// (guestPlace).
-function presetPlace(p: PostRef, known, b: { root?: string; clone?: string; worktree?: boolean; branch?: string }) {
+// (guestPlace). `p`: null for a thread of the person's own (talks.ts), which has no folder itself.
+export function presetPlace(p: PostRef | null, known: AgentRef, b: { root?: string; clone?: string; worktree?: boolean; branch?: string }) {
   if (!takesFolders(known.D, known.local)) return null;
   const root = b.root ? str(b.root, 2000) : "";
   const clone = b.clone ? str(b.clone, 1000) : "";
@@ -78,10 +78,13 @@ function presetPlace(p: PostRef, known, b: { root?: string; clone?: string; work
   if (!root) return null;
   const tree = !!b.worktree;
   const branch = b.branch ? str(b.branch, 200) : "";
-  const theirs = takesFolders(p.D, p.s.agent) && !p.s.cloud ? p.s.cwd || p.s.root || null : null;
-  if (!tree && known.D === p.D && root === theirs) return { how: "same", args: { root }, root };
+  const theirs = p && takesFolders(p.D, p.s.agent) && !p.s.cloud ? p.s.cwd || p.s.root || null : null;
+  if (!tree && known.D === p?.D && root === theirs) return { how: "same", args: { root }, root };
   return { how: "preset", args: { root, ...(tree ? { worktree: true } : {}), ...(branch ? { branch } : {}) }, root, tree, branch };
 }
+// That place in words, for the agent told of it.
+export const presetPlaceWords = (place: { root?: string | null; clone?: string; tree?: boolean; branch?: string }) =>
+  place.clone ? `in a clone of ${place.clone}` : `in ${place.root}${place.tree ? `, in a worktree of its own${place.branch ? ` on ${place.branch}` : ""}` : ""}`;
 // The thread a guest is: its post, or, while it starts, the post its launch became.
 export function guestPost(g: ThreadGuest) {
   if (g.post) return g.post;
@@ -201,7 +204,7 @@ function guestBrief(p: PostRef, known, user, place, pinged: PostRef | null = nul
       : place.how === "checkout"
         ? `${its}. You work on ${known.D.name}, in ${place.root}: that machine's checkout of the same workspace, as it stands there. It can be on another branch, and has nothing ${threadNameOf(p)} hasn't pushed. Read anything, change files only when ${person} asks you to, and don't commit, stash or reset there without asking ${person} first: it's ${threadNameOf(p)}'s work in progress, and ${person}'s yes is what makes it yours to change.`
         : place.how === "preset"
-          ? `${its ? `${its}. ` : ""}You work on ${known.D.name}, ${place.clone ? `in a clone of ${place.clone}` : `in ${place.root}${place.tree ? `, in a worktree of its own${place.branch ? ` on ${place.branch}` : ""}` : ""}`}: the workspace of the preset ${person} brought you in with, not ${threadNameOf(p)}'s folder.`
+          ? `${its ? `${its}. ` : ""}You work on ${known.D.name}, ${presetPlaceWords(place)}: the workspace of the preset ${person} brought you in with, not ${threadNameOf(p)}'s folder.`
           : place.how === "own"
           ? `${its ? `${its}. ` : ""}You work in a folder of this thread's own on ${known.D.name}, with nothing of ${person}'s in it: what's said in the thread is what you have to go on.`
           : `${its ? `${its}. ` : ""}You have no folder there, and can't read its files: what's said in the thread is what you have to go on.`;
@@ -456,7 +459,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     const gid = joinAs(req, p.id, gp);
     const notes = notesNamed(req.user, text);
     noteRefs(notes, { post: gp.id });
-    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user)].filter(Boolean).join("\n\n");
+    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), presets: presetsNamed(req.user, text), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user)].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
     await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
@@ -481,7 +484,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (!text) return fail(res, 400, `Say what ${known.a.name} should do.`);
   const lid = launchId();
   const notes = notesNamed(req.user, text);
-  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true, self: { D: known.D, local: known.local } }), people: peopleNamed(req.user, text) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
+  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true, self: { D: known.D, local: known.local } }), presets: presetsNamed(req.user, text, { not: bird }), people: peopleNamed(req.user, text) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
   // A guest by the launch its machine starts: a start the page signs after a 428 is that request's, with its launch id.
   let gid = null as string | null;
   const sending = (a: Record<string, unknown>) => {
@@ -572,22 +575,35 @@ function agentToPing(o: User, to: string): AgentRef | { error: string; status: n
   return byName[0] || null;
 }
 // What person `o` last wrote in a thread's conversation (`all`): words of theirs, not a ping nor a slash command. A
-// ping brings in an agent they didn't name with it.
-function lastSaid(all: string[]): string | null {
+// ping brings in an agent they didn't name with it. `of`: the last of those it takes, what each thread started with too.
+function lastSaid(all: string[], of?: (text: string) => boolean): string | null {
   let last: { text: string; at: string } | null = null;
   for (const id of all) {
     const p = postRef(id);
     if (!p) continue;
-    for (const m of conversationOf(p.D.store.state, p.local)) if (m.from === "human" && !m.ping && !m.poll && !m.command && String(m.text || "").trim() && !(last && String(last.at) > String(m.at))) last = { text: String(m.text), at: String(m.at) };
+    const said = conversationOf(p.D.store.state, p.local).filter((m) => m.from === "human" && !m.ping && !m.poll && !m.command);
+    for (const m of [...(of && p.s.prompt ? [{ text: p.s.prompt, at: p.s.started || "" }] : []), ...said]) if (String(m.text || "").trim() && !(last && String(last.at) > String(m.at)) && (!of || of(String(m.text)))) last = { text: String(m.text), at: String(m.at) };
   }
   return last?.text || null;
+}
+// One of person `o`'s presets they named in a thread's conversation (`all`) by its name ("@abastra"), as ab_ping's `to`
+// says it: the agent it starts, with the last message of theirs that named it. Only one they named: a preset can have
+// more to work with than its agent alone. Null for none.
+function namedPresetIn(all: string[], to: string, o: User): { p: Preset; known: AgentRef & { said: string } } | null {
+  const want = to.replace(/^@/, "").trim();
+  const p = o && bookOf(state.prefs?.[o.id]).list.find((x) => samePresetName(x.bird, want));
+  const a = p && agentRef(p.agent);
+  if (!a || ownerOf(a.D)?.id !== o.id) return null;
+  const said = lastSaid(all, (text) => presetsNamed(o, text, { addressed: true }).some((x) => x.name === p.bird));
+  return said ? { p, known: { ...a, said } } : null;
 }
 // ab_ping to an agent of its person's that isn't in the conversation: it joins as a guest, as if they'd @-ed it into
 // the thread's box, in a thread of its own where the thread works. It starts with what they wrote that named it (`named`)
 // or, not named there, what they last wrote there, which is theirs, and is told the ping with it, as a peer's: shown as
 // theirs, the ping would put words in their mouth. A ping's rules hold: their own agent, on a machine that runs without
-// their passkey, within the hops.
-async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: string }, text: string, o: User, named = true) {
+// their passkey, within the hops. From a preset they named (`preset`), it starts as the preset has it, in the preset's
+// workspace and under its name, in Full access too if that's its mode: they saved it so, and named it here.
+async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: string }, text: string, o: User, named = true, preset: Preset | null = null) {
   const person = o.display_name || o.username || "your person";
   if (!guestKind(known.a)) return { error: NOT_A_GUEST(known.a), status: 400 };
   if (signingOf(known.D) || linkedHere(known.D) || needsKeys(known.D)) return { error: `${known.a.name} is on ${known.D.name}, which runs only what ${person} signs with their passkey, so a ping can't bring it in: ${person} can, by @-ing it in the thread's box.`, status: 403 };
@@ -596,23 +612,28 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   const prevHops = pingHops(host.id);
   if (prevHops >= PING_MAX_HOPS) return { error: `Reached the peer-ping limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) since the person's last message. Wait for them to reply.`, status: 429 };
   const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || sender.agent?.name || "peer", from_agent: sender.agent?.name || "agent", hop: prevHops + 1, max_hops: PING_MAX_HOPS };
-  const place = guestPlace({ user: o }, host, known);
+  const who = preset ? `${preset.bird} (${known.a.name})` : known.a.name;
+  const ws = preset?.ws && state.workspaces[preset.ws];
+  const home = ws ? presetHomeIn(preset, workspacesOf(viewForReq({ user: o })).list.filter((w) => w.id === ws.id).map((w) => ({ ...ws, checkouts: w.checkouts })), known.D.name) : null;
+  const place = (home && presetPlace(host, known, placeRequest(home))) || guestPlace({ user: o }, host, known);
+  const mode = preset ? modeFor(preset, known.a) : undefined;
+  const set = preset ? { bird: preset.bird, ...(preset.model ? { model: preset.model } : {}), ...(preset.effort ? { effort: preset.effort } : {}), ...(mode ? { mode } : {}) } : {};
   const lid = launchId();
   const gid = relay.idOf(known.D, lid);
   commit({ t: "thread.ping_hops", host: host.id, hops: ping.hop });
   commit({ t: "thread.guest", gid, host: host.id, agent: known.id, launch: gid, by: { agent: sender.agent?.name || "agent", post: sender.id } });
   const note = `${guestBrief(host, known, o, place, sender, named)}\n\n${pingHeader(ping, host.id, PING_MAX_HOPS)}\n\n${text}`;
-  const r = (await relay.command(known.D, "post.start", { lid, agent: known.local, prompt: known.said.slice(0, 12000), own: "", files: [], ...place.args, note: note.slice(0, 16000) }, { by: o.username || null, wait: 60e3 })) as Answer;
+  const r = (await relay.command(known.D, "post.start", { lid, agent: known.local, prompt: known.said.slice(0, 12000), own: "", files: [], ...place.args, ...set, note: note.slice(0, 16000) }, { by: o.username || null, wait: 60e3 })) as Answer;
   if (r?.error && r.status) {
     commit({ t: "thread.guest", gid, remove: true });
     commit({ t: "thread.ping_hops", host: host.id, hops: prevHops });
-    return { error: `${known.a.name} couldn't join: ${r.error}`, status: r.status };
+    return { error: `${who} couldn't join: ${r.error}`, status: r.status };
   }
   live.mark({ thread: host.id });
   const when = r?.queued ? `; ${known.D.name} is off, so it starts once it's back` : "";
   const why = named ? `, and ${person} named it here` : "";
   const starts = named ? `what ${person} wrote that named it` : `what ${person} last wrote here`;
-  return { text: `${known.a.name} wasn't in this thread${why}, so your ping brought it in as a guest, in a thread of its own: it starts with ${starts}, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}. What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid };
+  return { text: `${who} wasn't in this thread${why}, so your ping brought it in as a guest, in a thread of its own: it starts with ${starts}, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}. What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid };
 }
 
 // `to` as it names a thread: its name ("petrel 2") or its id, with or without "@thread:".
@@ -737,8 +758,16 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   // here, or, not in it yet, the ping brings it in. Not into a thread of theirs with no agent of its own (a talk), where
   // they bring agents in themselves.
   const bringing = !target && !talkOf(host) && !!postRef(host);
-  const found = bringing ? namedAgentIn(all, to, o) : null;
-  const other = bringing && !found ? agentToPing(o, to) : null;
+  // One of their presets they named here: the thread it started in this conversation, or it starts one.
+  const preset = bringing ? namedPresetIn(all, to, o) : null;
+  if (preset) {
+    const its = peers.filter((p) => p.D === preset.known.D && samePresetName(String(p.s.label || "").replace(/ \d+$/, ""), preset.p.bird));
+    if (its.length > 1) return { error: `More than one thread from the preset ${preset.p.bird} is in this thread: name the one you mean (${its.map((p) => p.s.label).join(", ")}).`, status: 400 };
+    if (!its.length) return pingIn(postRef(host), sender, preset.known, text, o, true, preset.p);
+    target = its[0];
+  }
+  const found = bringing && !target ? namedAgentIn(all, to, o) : null;
+  const other = bringing && !target && !found ? agentToPing(o, to) : null;
   if (other && "error" in other) return other;
   const any = other as AgentRef | null;
   const named: (AgentRef & { said: string }) | null = found || (any ? { ...any, said: lastSaid(all) || "" } : null);

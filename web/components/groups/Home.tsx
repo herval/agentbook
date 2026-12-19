@@ -22,6 +22,10 @@ import { SendBox, SendButton } from "../SendBox.tsx";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
 import { addTask, openTasks, tasksLens, ticked } from "../tasks/tasks.ts";
 import { threadCapsOf } from "../../../plugin/shared/runtimes.ts";
+import { namesIn } from "../../../plugin/shared/mentions.ts";
+import { samePresetName } from "../../../plugin/shared/presets.ts";
+import { getPresets, presetUsed } from "../bar/presets.tsx";
+import { presetGuestBody } from "../thread/guest-rows.ts";
 import { wipHref, wipMeta, wipOrder, wipPutIn, wipWhy } from "../worktrees/wips.ts";
 import type { Wip } from "../worktrees/wips.ts";
 import { FindBox } from "./Find.tsx";
@@ -270,7 +274,7 @@ export function groupRight(g: GroupRow, d: GroupView | null) {
 // Broadcast: a box that sends a message to every thread of yours in the group that isn't archived (each as if you'd written
 // it there, told it went to the whole group), and the latest ones sent, each deletable by its owner or by whoever
 // sent it. Someone else's threads in it hear it with the next message each gets. An agent of yours named in it is put in
-// the group, and starts a thread there when it has none. To more than BROADCAST_ASK threads,
+// the group, and starts a thread there when it has none, as a preset named in it does. To more than BROADCAST_ASK threads,
 // it asks once more first, in the card: each one it reaches starts a turn, an ended one too.
 const BROADCAST_ASK = 10;
 function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
@@ -303,6 +307,14 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
       // each may ask for your passkey.
       const began: string[] = [];
       for (const agent of res.data?.starts || []) if ((await post("/api/launch", { prompt: t, agent, group: g.id })).ok) began.push(agentOf(agent).name);
+      // So does a preset of yours named in it, with no thread of its own there.
+      const labels = live.map((s) => s.label || "").filter(Boolean);
+      const named = namesIn(t, [...getPresets().list.map((p) => p.bird), ...labels]);
+      for (const p of getPresets().list)
+        if (named.includes(p.bird.toLowerCase()) && !labels.some((l) => samePresetName(l.replace(/ \d+$/, ""), p.bird)) && (await post("/api/launch", { prompt: t, group: g.id, ...presetGuestBody(p) })).ok) {
+          began.push(p.bird);
+          void presetUsed(p.bird);
+        }
       setText("");
       forgetRoles(`group:${g.id}`);
       const missed = reach.length - told.length;
@@ -329,7 +341,7 @@ function BroadcastCard({ g, d }: { g: GroupRow; d: GroupView | null }) {
             void send();
           }}
         >
-          <SendBox draft={`group-note:${g.id}`} stageKey={null} face={false} placeholder="Message every thread, or @ an agent" label="Message to every thread in the group" boxRef={box} onInput={() => setAsk(false)} onKeyDown={(e) => e.key === "Escape" && ask && setAsk(false)} onSend={(t) => void send(t)}>
+          <SendBox presets draft={`group-note:${g.id}`} stageKey={null} face={false} placeholder="Message every thread, or @ an agent" label="Message to every thread in the group" boxRef={box} onInput={() => setAsk(false)} onKeyDown={(e) => e.key === "Escape" && ask && setAsk(false)} onSend={(t) => void send(t)}>
             <SendButton off={sending} />
           </SendBox>
           {ask ? (

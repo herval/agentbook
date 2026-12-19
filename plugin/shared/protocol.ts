@@ -678,6 +678,9 @@ export const READS: Record<string, CommandSpec> = {
   // A picture its agent named by its path (a card's, `![](/tmp/shot.png)`), for a page its machine doesn't send that
   // work to (another machine of yours: plugin/cli/uplink.ts). Not kept here: the page keeps a copy (web-pictures.ts).
   "read.picture": { owner: false, fields: { post: ID, url: S(2000) } },
+  // The picture on an artifact's card, light and dark, which headless Chrome on the machine takes of its link
+  // (server/api/app-pictures.ts). Not kept here: the page keeps the pictures.
+  "read.app_picture": { owner: true, fields: { path: S(200), url: S(2000), "preview?": B } },
   "read.media": { owner: false, fields: { post: ID, file: ID, "range?": S(100), "stream?": B } },
   "read.cloud_diff": { keep: "last", owner: false, fields: { post: ID } },
   // Whether a newer agentbook is out, which the machine asks the repo it was installed from (plugin/cli/update.ts),

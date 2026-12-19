@@ -481,7 +481,7 @@ function SubBox({ to, id, wrap, queue, placeholder, note = null }: { to: Thread;
         send();
       }}
     >
-      <SendBox draft={key} stageKey={key} placeholder={placeholder} label={placeholder} onSend={send}>
+      <SendBox presets draft={key} stageKey={key} placeholder={placeholder} label={placeholder} onSend={send}>
         <SendButton to={to.label} off={busy} />
       </SendBox>
       <StagedChips draftKey={key} />

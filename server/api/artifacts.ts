@@ -472,11 +472,18 @@ export async function artifactCheckForAgent(o: User, b: { page?: unknown; versio
   if (!isArtifact(p)) return { error: `"${p.title}" isn't an artifact: ab_artifact_check looks at one.`, status: 400 };
   const v = Number(b.version) || p.version;
   if (!filesAt(p, v)) return { error: `Version ${v} of it isn't kept.`, status: 404 };
-  const at = `${artifactBase(linkFor(p.id, v, { user: o }, true))}${ARTIFACT_INDEX}`;
+  const { token: _, ...link } = lookLink(p, v, o);
   const files = filesAt(p, v)!;
   const book = typeOfFiles(files) === "sheet" && v === p.version ? await bookRead(p) : null;
-  return { title: p.title, version: v, deck: typeOfFiles(files) === "slides", board: typeOfFiles(files) === "whiteboard", ...(book ? { sheet: "error" in book ? [book.error] : sheetSays(book.book) } : {}), path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
+  return { title: p.title, version: v, deck: typeOfFiles(files) === "slides", board: typeOfFiles(files) === "whiteboard", ...(book ? { sheet: "error" in book ? [book.error] : sheetSays(book.book) } : {}), ...link };
 }
+// The link, as `u` sees the artifact, and its token. A look that's over says so (endLook), and its link ends.
+export function lookLink(p: Page, v: number, u: User): { token: string; path: string; url: string; preview: boolean } {
+  const token = linkFor(p.id, v, { user: u }, true);
+  const at = `${artifactBase(token)}${ARTIFACT_INDEX}`;
+  return { token, path: at, url: `${PREVIEW_HOST ? PREVIEW_URL : PUBLIC_URL}${at}`, preview: !!PREVIEW_HOST };
+}
+export const endLook = drop;
 
 // What search finds an artifact by, besides its title and about: its <title>, and the words its index.html gives
 // search (<meta name="agentbook:search" content="…">, or a description). By its index.html's sha, read once. A deck's

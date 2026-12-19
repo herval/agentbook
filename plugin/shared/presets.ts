@@ -47,6 +47,29 @@ export function presetName(bird: string, labels: Iterable<string>): string {
   return `${bird} ${n + 1}`;
 }
 
+// ---------- where a preset works ----------
+// What a branch pick asks a start for: "tree", a new worktree; "in:<branch>", one on that branch; else the folder as it
+// stands.
+export function branchRequest(value: string): { worktree?: boolean; branch?: string } {
+  if (value === "tree") return { worktree: true };
+  if (value.startsWith("in:")) return { worktree: true, branch: value.slice(3) };
+  return {};
+}
+// Where a preset brought into a thread works: in its workspace (one of `workspaces`), as the feed's composer starts it
+// there (that workspace's checkout on the agent's machine, `machine`, on the branch the preset keeps, else a clone of its
+// repo), not in the thread's folder. Null when it keeps none, or the workspace can't be had on that machine (not checked
+// out there, no repo to clone).
+export function presetHomeIn<W extends { id: string; repo?: string | null; url?: string | null; checkouts: { machine: string; root: string }[] }>(p: Pick<Preset, "ws" | "branch">, workspaces: W[], machine: string | null | undefined) {
+  const ws = p.ws ? workspaces.find((w) => w.id === p.ws) : null;
+  const here = ws?.checkouts.find((c) => c.machine === machine);
+  const clone = here ? null : ws?.url || ws?.repo || null;
+  if (!ws || (!here && !clone)) return null;
+  return { ws, root: here?.root || null, clone, branch: here ? p.branch || "" : "" };
+}
+// What a start takes for it (/api/launch, /api/sessions/:id/guests): the folder with its branch, or the clone.
+export const placeRequest = (home: { root: string | null; clone: string | null; branch: string } | null): { root?: string; clone?: string; worktree?: boolean; branch?: string } =>
+  !home ? {} : home.root ? { root: home.root, ...branchRequest(home.branch) } : { clone: home.clone };
+
 // ---------- the same presets on every hub ----------
 // A person's presets as a page keeps them: the list, when a thread last started from each, and the ones gone lately,
 // by id with when, so a hub that still has one doesn't bring it back.

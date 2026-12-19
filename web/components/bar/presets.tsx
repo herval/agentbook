@@ -8,8 +8,10 @@ import { effortsOf } from "../../../plugin/shared/api.ts";
 import { BIRDS } from "../../../plugin/shared/ids.ts";
 import { agentPresetKey, presetBird, presetId, PRESET_NAME_MAX, YOU_PRESET } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
-import { agentWhere, workspaces } from "../../lib/agents.ts";
+import { agentWhere, DEFAULT_KIND, hiddenAgent, kindCaps, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
+import { reEsc } from "../../lib/format.ts";
+import type { AgentPick } from "../../lib/mentions.tsx";
 import { agentOf, getApp, setApp, useApp } from "../../lib/store.ts";
 import type { AgentSeen } from "../../lib/types.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
@@ -114,6 +116,22 @@ export function presetItems(presets: typeof NONE, agents: (AgentSeen & { id?: st
     ...(you ? [{ key: YOU_PRESET, kind: "you" as const, name: "You", agent: null, used: presets.used[YOU_PRESET] || "" }] : []),
   ];
   return items.map((x, i) => ({ x, i })).sort((a, b) => b.x.used.localeCompare(a.x.used) || a.i - b.i).map(({ x }) => x);
+}
+
+// Your saved presets a message can name for context ("ask @abastra"), for the words typed after its @: those whose
+// agent can join a thread, last used first. Whoever gets the message is told what each starts, and can bring one in
+// (ab_ping).
+export function presetMentions(words: string[]): AgentPick[] {
+  const agents = (getApp().data?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && !!kindCaps(a.kind || DEFAULT_KIND)?.guests);
+  return presetItems(getPresets(), agents, false)
+    .filter((x) => x.preset)
+    .map((x): AgentPick => {
+      const p = presetAsPicked(x.preset);
+      const [who, ...how] = settingsWords(p);
+      const sub = [who, repoWords(x.preset), ...how].filter(Boolean).join(" · ");
+      return { kind: "mention", to: `preset:${x.name}`, agent: x.agent, name: x.name, sub, hay: `${x.name} ${sub} preset`, preset: true, used: x.used, full: p.mode === "full" };
+    })
+    .filter((r) => words.every((w) => new RegExp(`(^|[\\s_,(:/.-])${reEsc(w)}`).test(r.hay.toLowerCase())));
 }
 
 // The words for what it sets, in the order you'd tell presets apart by: its agent and machine, the repo it works in,

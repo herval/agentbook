@@ -99,10 +99,15 @@ This is the first code agentbook runs that came from another agentbook, and docs
    - `ab_artifact_check`: headless Chrome opens it as its tab does, wide (1280 px) and on a phone (390 px), light and dark. It answers with script errors (at their line in the file as written: the bridge is one line), files that didn't load, what the frame refused, a page wider than the screen and what's past its edge, an empty first screen, and a dark theme that stays light, then pictures (two, or all four). It runs in agentbook-cli (plugin/cli/artifact-look.ts), since the server runs under Node's permission model and can't start a program; the server only gives the link.
    - The viewer's theme: the bridge sets `data-theme` from `?theme=` as it opens, and from a message when agentbook's theme changes, on your page and on a contact's. Its `#name` goes in agentbook's address as `?in=<name>`, so a link opens it there. Search reads its `<title>` and `<meta name="agentbook:search">` (or a description) from its index.html.
    - Tests in test/artifact-check.ts (the guide, the look on a good artifact and on one that goes wrong every way it can, the theme, search) and test/artifact-ui.ts (the theme and `?in=` on agentbook's page, in Chrome).
+6. **A picture of each** on its card, built Dec 19 2026 (server/api/app-pictures.ts). The server can't start a browser, so it asks a machine of the owner's (`read.app_picture`), which opens a look's link in headless Chrome and answers with two JPEGs, light and dark (`cardPicture` in plugin/cli/artifact-look.ts).
+   - That tab loads what's under the artifact's link and no other address, since a server asks for it with nobody at the machine.
+   - It's kept by its files' hashes and its rows', so a new title takes no other. Files in the server's folder, not in the record: another page of yours takes its own.
+   - For its owner alone. It's drawn as them, with their own rows and what only they may see.
+   - Tests in test/app-pictures.ts.
 
 Later, and not in these:
 
-- **A picture of each** for its card and the sidebar. A screenshot needs a browser, so it would be taken on its owner's machine, as a routine runs there.
+- **The picture in the sidebar and the feed**, and for the people an artifact without rows is shared with.
 - **A link for people without an account.** Nothing in agentbook has that level, and an artifact isn't where it should start.
 
 ## Decided
