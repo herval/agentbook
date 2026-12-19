@@ -65,7 +65,7 @@ export function parseEnv(text: string): { keys: { name: string; value: string }[
     if (!line || line.startsWith("#")) continue;
     const m = /^([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s?(.*)$/.exec(line);
     if (!m) {
-      notes.push(`Line ${at} isn't NAME=value, so it was left out.`);
+      notes.push(`Line ${at} left out: not NAME=value.`);
       continue;
     }
     const name = m[1];
@@ -81,7 +81,7 @@ export function parseEnv(text: string): { keys: { name: string; value: string }[
         close = closing(body, q);
       }
       if (close < 0) {
-        notes.push(`Line ${at}: ${name} has no closing ${q}, so it was left out.`);
+        notes.push(`Line ${at} left out: ${name} has no closing ${q}.`);
         continue;
       }
       value = body.slice(0, close);
@@ -92,16 +92,16 @@ export function parseEnv(text: string): { keys: { name: string; value: string }[
     }
     const bad = nameError(name);
     if (bad) {
-      notes.push(`Line ${at}: ${bad} It was left out.`);
+      notes.push(`Line ${at} left out. ${bad}`);
       continue;
     }
     if (!value) {
-      notes.push(`Line ${at}: ${name} has no value, so it was left out.`);
+      notes.push(`Line ${at} left out: ${name} has no value.`);
       continue;
     }
     const tooBig = valueError(value);
     if (tooBig) {
-      notes.push(`Line ${at}: ${name} was left out. ${tooBig}`);
+      notes.push(`Line ${at} left out: ${name}. ${tooBig}`);
       continue;
     }
     if (keys.has(name)) notes.push(`${name} is there twice: the last one counts.`);

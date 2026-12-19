@@ -4,7 +4,7 @@
 
 ## Adding keys
 
-**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives its note, **Replace** (a new value), **Remove**, and its **Log**: every command it was handed to, which thread and agent, on which machine, kept 90 days.
+**Add** takes a name (as an environment variable: `OPENAI_API_KEY`), the value, and a note for you and the agents. **Paste .env** reads a file's `NAME=value` lines (with `export`, quotes and comments) and adds a key for each; a name you have already is left as it is unless you tick **Replace**. Each key's row shows its note, a hint of its value (`sk_live_••••a9F2`: what it starts with and its last four characters, kept in plain beside the sealed value), and when it was last used. Opening a key gives its note, **Replace** (a new value), **Remove**, and its log: every command it was handed to, which thread and agent, on which machine, kept 90 days.
 
 ## How agents use them
 

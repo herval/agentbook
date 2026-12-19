@@ -184,7 +184,6 @@ export interface CloudWords {
   // The start of a new machine's name.
   prefix: string;
   // How one sleeps and wakes, on its machine's page.
-  runs: string;
   // A wallet pays for it, and images make it (boat's).
   wallet?: boolean;
   images?: boolean;
@@ -199,7 +198,6 @@ export const CLOUDS: Record<string, CloudWords> = {
     them: "exe.dev VMs",
     tab: "VM",
     prefix: "exe",
-    runs: "Stays on until it's paused there, and resumes when you send it something",
     setup: { shell: (id) => `ssh ${id}.exe.xyz`, gateway: true },
   },
   boat: {
@@ -208,7 +206,6 @@ export const CLOUDS: Record<string, CloudWords> = {
     them: "boat sandboxes",
     tab: "Sandbox",
     prefix: "boat",
-    runs: "Stops when idle, and wakes when you send it something",
     wallet: true,
     images: true,
   },
@@ -218,7 +215,6 @@ export const CLOUDS: Record<string, CloudWords> = {
     them: "Fly.io Sprites",
     tab: "Sprite",
     prefix: "sprite",
-    runs: "Sleeps when idle, and wakes when you send it something",
     setup: {
       shell: (id) => `fly sprites console -s ${id}`,
       bills: "Bills your Fly.io account while it's awake.",
@@ -229,7 +225,7 @@ export const CLOUDS: Record<string, CloudWords> = {
 };
 export const CLOUD_KINDS = Object.keys(CLOUDS);
 // A machine linked before there was more than boat has no kind: it's boat's.
-export const cloudOf = (kind?: string | null): CloudWords => CLOUDS[kind || "boat"] || { name: kind, one: `a ${kind} machine`, them: `${kind} machines`, tab: "Machine", prefix: kind, runs: "Wakes when you send it something" };
+export const cloudOf = (kind?: string | null): CloudWords => CLOUDS[kind || "boat"] || { name: kind, one: `a ${kind} machine`, them: `${kind} machines`, tab: "Machine", prefix: kind };
 export const cloudName = (kind?: string | null): string => cloudOf(kind).name;
 // The name a new machine gets when none is typed: boat-<its repo's name> (exe-<…> on exe.dev, sprite-<…> on Fly.io).
 export const cloudNameOf = (repo: string, kind = "boat"): string => {

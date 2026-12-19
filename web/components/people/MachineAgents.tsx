@@ -315,7 +315,7 @@ export function WakeButton({ name, reload, label = "Wake" }: { name: string; rel
   );
 }
 
-// ?machine=<name> on a tab grouped by machine (a Machines card's tiles lead there): that machine's card, in view.
+// ?machine=<name> on a tab grouped by machine (a machine's panel leads there): that machine's card, in view.
 function useScrollToMachine(ready: boolean) {
   const route = useRoute();
   const target = !route.open && route.machine ? route.machine : null;

@@ -124,6 +124,7 @@ try {
   const WORDY = `[...${DLG}.querySelectorAll('*')].filter((e) => (!e.children.length && /^\\s*Its\\b/.test(e.textContent)) || e.matches('.field > span small, legend small')).map((e) => e.textContent.trim()).join(' | ')`;
 
   const browser = await connectChrome();
+  type Tab = Awaited<ReturnType<typeof browser.openTab>>;
   const tab = await browser.openTab(`${URL}/#/people/oscar/machines?open=machine`, cookie, 1180, 900, false);
   const sees = (expression: string) => until(() => tab.js(expression));
 
@@ -131,7 +132,7 @@ try {
   check(await sees(`${TITLE} === 'Add machine' && /Fly\\.io/.test(${text(DLG)})`), "Add machine lists Fly.io beside exe.dev and boat");
   await tab.shot("add-machine");
   await tab.js(click("Connect Fly.io"));
-  check(await sees(`${TITLE} === 'Connect Fly.io' && /Sprites token/.test(${text(DLG)}) && /with full access/.test(${text(DLG)})`), "Connect asks for a Sprites token, and says where it's from");
+  check(await sees(`${TITLE} === 'Connect Fly.io' && /Sprites token/.test(${text(DLG)}) && ${DLG}.querySelector('.field-h a')?.textContent === 'Get a token' && /with full access/.test(${DLG}.querySelector('[name=api_key]').placeholder)`), "Connect asks for a Sprites token, and links to where it's from");
   check(await tab.js(`[...${DLG}.querySelectorAll('select')].map((e) => e.name + '=' + e.selectedOptions[0].textContent).join()`) === "setting:size=default,setting:idle=15 minutes,setting:limit=25 dollars a month", "with a size, idle minutes and a limit picked already");
   const said = String(await tab.js(WORDY));
   await tab.shot("connect-fly");
@@ -156,35 +157,42 @@ try {
   await until(async () => !!fly.sprites.get("web-1").spend_limit);
   fly.sprites.get("web-1").spend_limit.month_spend_cents = 640;
   await until(async () => ((await req("GET", "/api/machines/web-1", { cookie })) as Json).cloud?.login);
-  const SPRITE = `[...document.querySelectorAll('button')].find((b) => /^Sprite$/.test(b.textContent.trim()))`;
-  const SHEET = "document.querySelector('.mc-sheet[open]')";
+  const PAGE = "document.querySelector('dialog[open]')";
   const two = await browser.openTab(`${URL}/#/machines/web-1`, cookie, 1180, 1100, false);
-  check(await until(() => two.js(`(() => { const b = ${SPRITE}; b?.click(); return !!b; })()`)), "its page has a Sprite tab");
-  const page = String(await until(() => two.js(`/Say yes to/.test(${text(SHEET)}) && /6\\.40/.test(${text(SHEET)}) && ${text(SHEET)}`)));
-  check(/Access Activity Sprite Sprite Sleeps when idle/.test(page) && /Say yes to WDJB-MJHT/.test(page), "which shows the code to say yes to");
-  check(/\$6\.40 this month up to \$25 a month/.test(page), `what it cost this month, and the most it may (${(/.{0,10}this month.{0,24}/.exec(page) || [""])[0]})`);
-  check(/fly sprites console -s web-1/.test(page) && !/boat|exe\.dev|\bIts\b/.test(page), `and Fly's own way to a shell, with nothing that says boat, exe.dev or "Its" (${(/.{0,30}(boat|exe\.dev|\bIts\b).{0,30}/.exec(page) || [""])[0]})`);
-  await two.shot("sprites-machine");
-  // Every tab of it: no line that starts with "Its", said or in a box.
-  const ITS = `[...${SHEET}.querySelectorAll('*')].flatMap((e) => [e.children.length ? '' : e.textContent, e.getAttribute('placeholder') || '', e.getAttribute('aria-label') || '']).filter((t) => /^\\s*its\\b/i.test(t)).join(' | ')`;
-  const its: string[] = [];
-  for (const t of ["Access", "Activity", "Sprite"]) {
-    await two.js(`[...${SHEET}.querySelectorAll('[role=tab]')].find((b) => b.textContent.startsWith('${t}')).click()`);
-    await until(() => two.js(`${SHEET}.querySelector('[role=tab][aria-selected=true]').textContent.startsWith('${t}')`));
+  const press = (t: Tab, label: string) => until(() => t.js(`(() => { const b = [...(${PAGE}?.querySelectorAll('button') || [])].find((x) => (x.getAttribute('aria-label') || x.textContent).trim() === ${JSON.stringify(label)}); b?.click(); return !!b; })()`));
+  const step = (t: Tab, title: string) => until(() => t.js(`${PAGE}?.querySelector('.viewer-t')?.textContent === ${JSON.stringify(title)}`));
+  check(await until(() => two.js(`/Say yes to WDJB-MJHT/.test(${text(`${PAGE}?.querySelector('.set-needs')`)}) && ${PAGE}.querySelector('.set-needs a')?.href === 'https://relay.test/link?code=WDJB-MJHT'`)), "its panel says yes to which code, first, with the page to say so on");
+  check(await sees(`/Say yes to WDJB-MJHT/.test([...document.querySelectorAll('#set-machines li')].map((r) => r.textContent).join())`), "and so does its row");
+  await two.shot("sprites-panel");
+  // Every step of it: no line that starts with "Its", said or in a box.
+  const ITS = `[...${PAGE}.querySelectorAll('*')].flatMap((e) => [e.children.length ? '' : e.textContent, e.getAttribute('placeholder') || '', e.getAttribute('aria-label') || '']).filter((t) => /^\\s*its\\b/i.test(t)).join(' | ')`;
+  const its: string[] = [String(await two.js(ITS))];
+  for (const t of ["Access", "Activity"]) {
+    await press(two, t);
+    check(await step(two, t), `${t} is a step of its panel`);
     its.push(String(await two.js(ITS)));
+    await press(two, "Back");
+    await step(two, "web-1");
   }
-  check(!its.join(""), `no line on any of its tabs starts with "Its" (${its.filter(Boolean).join(" | ")})`);
+  await press(two, "Sprite");
+  const page = String(await until(() => two.js(`/6\\.40/.test(${text(PAGE)}) && ${text(PAGE)}`)));
+  its.push(String(await two.js(ITS)));
+  check(/This month \$6\.40/.test(page) && /Month limit \$25/.test(page), `Sprite says what it cost this month, and the most it may (${page.slice(0, 120)})`);
+  check(/fly sprites console -s web-1/.test(page) && !/boat|exe\.dev/.test(page), `and Fly's own way to a shell, with nothing that says boat or exe.dev (${(/.{0,30}(boat|exe\.dev).{0,30}/.exec(page) || [""])[0]})`);
+  await two.shot("sprites-machine");
+  check(!its.join(""), `no line on any of them starts with "Its" (${its.filter(Boolean).join(" | ")})`);
 
   // ---------- Connectors, and a phone ----------
   const three = await browser.openTab(`${URL}/#/people/oscar/settings/connectors`, cookie, 1180, 900, false);
-  const CARD = `document.querySelector('.cl-card[aria-label="Fly.io"]')`;
-  const card = String(await until(() => three.js(`/web-1/.test(${text(CARD)}) && ${text(CARD)}`)));
-  check(/oscars-machines on Fly\.io/.test(card) && /default · 15m idle · up to \$25 a month/.test(card) && /New machine/.test(card) && !/wallet|boat|image/i.test(card), `its card says whose it is, its machine and its defaults (${card.slice(0, 160)})`);
+  await until(() => three.js(`(() => { const b = [...document.querySelectorAll('#set-connectors .set-name button')].find((x) => x.textContent === 'Fly.io'); b?.click(); return !!b; })()`));
+  const PANEL = "document.querySelector('dialog[open]')";
+  const panel = String(await until(() => three.js(`/web-1/.test(${text(PANEL)}) && ${text(PANEL)}`)));
+  check(/oscars-machines on Fly\.io/.test(panel) && /Default size, stops after 15 min idle/.test(panel) && /Month limit \$25/.test(panel) && /New machine/.test(panel) && !/wallet|boat|image/i.test(panel), `its panel says whose it is, its machine and its defaults (${panel.slice(0, 200)})`);
   await three.shot("sprites-connector");
   const phone = await browser.openTab(`${URL}/#/machines/web-1`, cookie, 390, 844, true);
-  await until(() => phone.js(`(() => { const b = ${SPRITE}; b?.click(); return !!b; })()`));
-  await until(() => phone.js(`/6\\.40/.test(${text(SHEET)})`));
-  check(await phone.js(`document.documentElement.scrollWidth <= innerWidth && ${SHEET}.scrollWidth <= ${SHEET}.clientWidth`), "on a phone nothing runs off the side");
+  await press(phone, "Sprite");
+  await until(() => phone.js(`/6\\.40/.test(${text(PAGE)})`));
+  check(await phone.js(`document.documentElement.scrollWidth <= innerWidth && ${PAGE}.scrollWidth <= ${PAGE}.clientWidth`), "on a phone nothing runs off the side");
   await phone.shot("sprites-phone");
 } finally {
   ws?.close();

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Connectors and Add machine, in a real browser. Add machine (Machines) lists the clouds agentbook makes machines on,
 // connected or not: Connect asks for a key in a step of the same modal, and goes on to a new machine there. Connectors
-// (your profile's Settings) is one list, a card to a row, then the kinds there are, the ones you don't have first; and
-// connecting one, changing it, a new machine or image on it and removing it are each a modal, whose Cancel changes
-// nothing. Against stand-ins for boat, exe.dev, GitHub and OpenAI.
+// (your profile's Settings) is one list, a row each with how it's doing, and Add, with the kinds there are, the ones you
+// don't have first. A row opens its panel, and changing it, a new machine or image on it and removing it are each a step
+// of the same modal, whose Back changes nothing. Against stand-ins for boat, exe.dev, GitHub and OpenAI.
 // Run: node test/connectors-ui.ts   (AGENTBOOK_SHOT_DIR: a folder for its pictures, in light and dark, and on a phone)
 
 import fs from "node:fs";
@@ -142,8 +142,12 @@ const text = (el: string) => `(${el}?.innerText || '').replace(/\\s+/g, ' ').tri
 const button = (scope: string, label: string) => `[...(${scope}?.querySelectorAll('button') || [])].find((b) => (b.getAttribute('aria-label') || b.textContent).trim() === ${JSON.stringify(label)})`;
 const click = (scope: string, label: string) => `(() => { const b = ${button(scope, label)}; b?.click(); return !!b; })()`;
 const type = (name: string, v: string) => `(() => { const i = ${DLG}?.querySelector('[name="${name}"]'); if (!i) return false; Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value').set.call(i, ${JSON.stringify(v)}); i.dispatchEvent(new Event(i.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); return true; })()`;
-const card = (name: string) => `document.querySelector('.cl-card[aria-label="${name}"]')`;
-const row = (name: string) => `[...document.querySelectorAll('.sbx-row, .cl-av')].find((r) => r.querySelector('b').textContent === ${JSON.stringify(name)})`;
+// On Connectors: one of yours, as its row; a row of the panel that's open, by its name; and an API's switch there.
+const LIST = "document.querySelector('#set-connectors')";
+const named = (scope: string, name: string) => `[...(${scope}?.querySelectorAll('.set-rows li') || [])].find((r) => r.querySelector('.set-name')?.textContent === ${JSON.stringify(name)})`;
+const mine = (name: string) => named(LIST, name);
+const fact = (name: string) => named(DLG, name);
+const row = fact; // a cloud, on Add machine
 const ERR = text(`${DLG}?.querySelector('.auth-err')`);
 // Nothing in the modal, or on the page, runs past the screen; and the modal's buttons are on it.
 const FITS = `document.documentElement.scrollWidth <= innerWidth && (() => { const d = ${DLG}; if (!d) return true; const r = d.getBoundingClientRect(), f = d.querySelector('.modal-f')?.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && (!f || f.bottom <= innerHeight) && [...d.querySelectorAll('.modal-body, .modal-form')].every((b) => b.scrollWidth <= b.clientWidth); })()`;
@@ -162,8 +166,8 @@ try {
   console.log("\n-- Add machine, with no cloud connected");
   const MACHINES = "#/people/oscar/machines?open=machine";
   await tab.go(MACHINES);
-  check(await tab.sees(`${TITLE} === 'Add machine' && ${DLG}.querySelector('.connect-card pre')?.textContent === 'agentbook login'`), "it still joins a machine of yours with a command");
-  check((await tab.js(`[...${DLG}.querySelectorAll('.sbx-row')].map((r) => r.querySelector('b').textContent + ':' + (r.querySelector('.sbx-st')?.textContent || '') + ':' + r.querySelector('button').textContent).join()`)) === "exe.dev::Connect,boat::Connect,Fly.io::Connect", "Cloud Sandbox lists exe.dev, boat and Fly.io before any has a key");
+  check(await tab.sees(`${TITLE} === 'Add machine' && ${DLG}.querySelector('.connect-card pre code')?.textContent === 'agentbook login'`), "it still joins a machine of yours with a command");
+  check((await tab.js(`[...${DLG}.querySelectorAll('.set-rows li')].map((r) => r.querySelector('.set-name').textContent + ':' + r.querySelector('.set-end').textContent).join()`)) === "exe.dev:Connect,boat:Connect,Fly.io:Connect", "In the cloud lists exe.dev, boat and Fly.io before any has a key");
   await tab.shot("machine-none");
 
   await tab.js(click(row("exe.dev"), "Connect exe.dev"));
@@ -182,7 +186,7 @@ try {
   check(await tab.sees(`${TITLE} === 'New machine on exe.dev' && !!${DLG}.querySelector('input[name=repo]')`), "a key it takes goes straight on to a new machine there");
   await tab.shot("machine-new-exe");
   await tab.js(click(DLG, "Back"));
-  check(await tab.sees(`/Connected/.test(${text(row("exe.dev"))}) && /New machine/.test(${text(row("exe.dev"))}) && ${text(`${row("boat")}.querySelector('button')`)} === 'Connect'`), "back on the list, exe.dev is connected and boat still isn't");
+  check(await tab.sees(`/New machine$/.test(${text(row("exe.dev"))}) && /Connect$/.test(${text(row("boat"))})`), "back on the list, exe.dev is connected and boat still isn't");
   await tab.shot("machine-one");
   await tab.js(click(row("exe.dev"), "New machine on exe.dev"));
   await tab.sees(type("name", "shop-exe"));
@@ -199,25 +203,55 @@ try {
     const said = await tab.js(text(DEL));
     check(says.test(said) && !/\bits\b/i.test(`${before} ${said}`), `${named}'s Delete asks first, with no "its" (${said})`);
   };
-  await tab.go("#/people/oscar/machines?machine=shop-exe&open=sandbox");
-  await asks("a machine on exe.dev", "Delete shop-exe", /^Delete shop-exe\? The VM and disk are deleted from exe\.dev\./);
+  await tab.go("#/people/oscar/machines?machine=shop-exe");
+  await tab.sees(`!!${button(DLG, "Delete")}`);
+  await tab.js(click(DLG, "Delete"));
+  check(await tab.sees(`${TITLE} === 'Delete shop-exe?' && /^Delete VM \\S+ on exe\\.dev Work not pushed is lost\\.$/.test(${text(`${DLG}.querySelector('.modal-body')`)})`), `a machine on exe.dev's Delete says what goes, before a second press (${await tab.js(text(DLG))})`);
+  check([...exe.vms.keys()].includes("shop-exe"), "and deletes nothing yet");
   await tab.shot("machine-delete");
 
   console.log("\n-- Connectors");
   const SETTINGS = "#/people/oscar/settings/connectors";
+  type Tab = typeof tab;
+  // Its panel, from its row; and a kind's form, from Add.
+  const open_ = async (t: Tab, name: string) => {
+    await t.sees(`!${DLG} && !!${mine(name)}`);
+    await t.js(`${mine(name)}.querySelector('button').click()`);
+    return t.sees(`${TITLE} === ${JSON.stringify(name)} && !!${fact("Status")}`);
+  };
+  const add = async (label: string) => {
+    await tab.sees(`!${DLG} && !!${button(LIST, "Add connector")}`);
+    await tab.js(click(LIST, "Add connector"));
+    await tab.sees(`${TITLE} === 'Add connector' && ${DLG}.querySelectorAll('.set-rows li').length === 9`);
+    return tab.js(click(DLG, label));
+  };
+  const back = () => tab.js(click(DLG, "Back"));
+  const close = async () => {
+    await tab.js(click(DLG, "Close"));
+    return tab.sees(`!${DLG}`);
+  };
   await tab.go(SETTINGS);
-  check(await tab.sees(`!!${card("exe.dev")} && document.querySelectorAll('.cl-av').length === 9`), "your connectors are cards, and every kind there is has a row");
-  check((await tab.js("[...document.querySelectorAll('.cl-av')].at(-1).querySelector('b').textContent")) === "exe.dev", "the ones you don't have come first");
-  await tab.js(click(row("boat"), "Connect boat"));
-  check(await tab.sees(`${TITLE} === 'Connect boat' && /^boat api-key create agentbook --actions /.test(${DLG}.querySelector('.cmd code')?.textContent) && !!${DLG}.querySelector('[name="setting:idle"]')`), "Connect opens a modal with what boat asks");
+  check(await tab.sees(`${LIST}?.querySelectorAll('.set-rows li').length === 1 && /exe\\.dev 1 machine/.test(${text(LIST)})`), "your connectors are rows, each with how it's doing");
+  await tab.sees(click(LIST, "Add connector"));
+  check(await tab.sees(`${TITLE} === 'Add connector' && ${DLG}.querySelectorAll('.set-rows li').length === 9`), "Add lists every kind there is");
+  check((await tab.js(`[...${DLG}.querySelectorAll('.set-rows li')].at(-1).querySelector('button').getAttribute('aria-label')`)) === "Connect another exe.dev", "the ones you don't have first");
+  await tab.shot("add-connector");
+  await tab.js(click(DLG, "Connect boat"));
+  check(await tab.sees(`${TITLE} === 'Connect boat' && /^boat api-key create agentbook --actions /.test(${DLG}.querySelector('.cmd code')?.textContent) && !!${DLG}.querySelector('[name="setting:idle"]')`), "one opens what boat asks, in the same modal");
   await tab.shot("connect-boat");
-  await tab.js(type("api_key", "boat_test_0123456789abcdef"));
+  await back();
+  check(await tab.sees(`${TITLE} === 'Add connector'`), "with a way back to the list");
+  await tab.js(click(DLG, "Connect boat"));
+  await tab.sees(type("api_key", "boat_test_0123456789abcdef"));
   await tab.js(`${DLG}.querySelector('[name="setting:idle"]').value = '5'`);
   await tab.js(click(DLG, "Connect"));
-  check(await tab.sees(`!${DLG} && /5m idle/.test(${text(card("boat"))})`), "connected, the modal closes and its card is on the list");
+  check(await tab.sees(`!${DLG} && /Connected/.test(${text(mine("boat"))})`), "connected, the modal closes and it's on the list");
+  await open_(tab, "boat");
+  check(await tab.sees(`/stops after 5 min idle/.test(${text(fact("New machines"))}) && /Personal/.test(${text(fact("Wallet"))})`), "its panel says what it was set to");
+  await close();
 
   // GitHub by signing in: a code to enter there, in the modal, which closes once it's entered.
-  await tab.js(click(row("GitHub"), "Connect GitHub"));
+  await add("Connect GitHub");
   check(await tab.sees(`${TITLE} === 'Connect GitHub' && !!${button(DLG, "Sign in with GitHub")} && !${DLG}.querySelector('[name=api_key]')`), "GitHub's is signed in with, no key asked for");
   check(!(await tab.js(`/token/i.test(${text(DLG)})`)), "and no token offered");
   await tab.sees(click(DLG, "Sign in with GitHub"));
@@ -225,24 +259,24 @@ try {
   check(/^[0-9A-F]{4}-[0-9A-F]{4}$/.test(String(code)), `then there's a code to enter on GitHub (${code})`);
   await tab.shot("connect-github-code");
   github.approve(String(code), "oscar");
-  check(await tab.sees(`!${DLG} && !!${card("GitHub")}`), "entered there, the modal closes and its card is on the list");
+  check(await tab.sees(`!${DLG} && !!${mine("GitHub")}`), "entered there, the modal closes and it's on the list");
 
   // Linear by signing in, and nothing else: no key to paste, and nothing on where its tasks go.
-  await tab.js(click(row("Linear"), "Connect Linear"));
+  await add("Connect Linear");
   check(await tab.sees(`${TITLE} === 'Connect Linear' && !!${button(DLG, "Sign in with Linear")} && !${DLG}.querySelector('[name=api_key], select') && !/API key/i.test(${text(DLG)})`), "Linear's is only signed in with");
   await tab.shot("connect-linear");
-  await tab.js(click(DLG, "Cancel"));
-  await tab.sees(`!${DLG}`);
+  check(await close(), "the X closes it");
 
   // OpenAI by its form: a key, its APIs each with a switch, and the ones switched on are on once it's connected.
-  await tab.js(click(row("OpenAI"), "Connect OpenAI"));
+  await add("Connect OpenAI");
   const API = (name: string) => `[...${DLG}.querySelectorAll('.api-picks label')].find((l) => l.textContent === '${name}')`;
   check(await tab.sees(`${TITLE} === 'Connect OpenAI' && [...${DLG}.querySelectorAll('.api-picks label')].map((l) => l.textContent).join() === 'Text,Images,Speech,Transcription,Embeddings,Moderation,Decide' && !${DLG}.querySelector('.api-picks input:checked')`), "OpenAI's lists its APIs, each with a switch, all off");
+  check((await tab.js(`${DLG}.querySelector('.field-h a')?.textContent`)) === "Get a key", "with a link to where its key comes from");
   await tab.js(type("api_key", "sk-test-openai-0123456789abcdef"));
   await tab.js(`${API("Text")}.click(), ${API("Speech")}.click()`);
   await tab.shot("connect-openai");
   await tab.js(click(DLG, "Connect"));
-  check(await tab.sees(`!${DLG} && /2 on/.test(${text(`${card("OpenAI")}?.querySelector('.cn-st')`)})`), "and the two switched on there are on");
+  check(await tab.sees(`!${DLG} && /2 APIs on/.test(${text(mine("OpenAI"))})`), "and the two switched on there are on");
   const on = (await conn("openai")).settings;
   check(on.api_text === "on" && on.api_speech === "on" && on.api_image !== "on" && on.day_limit === "5", `no others (${JSON.stringify(on)})`);
 
@@ -254,15 +288,21 @@ try {
     const r = await post("/api/connectors", b);
     check(r.status === 200, `${b.kind} connects (${r.error || r.connector?.name})`);
   }
-  check(await tab.sees("document.querySelectorAll('.cl-card').length === 6"), "six connectors, six cards");
-  check(await tab.js("new Set([...document.querySelectorAll('.cl-card')].map((c) => Math.round(c.getBoundingClientRect().left))).size === 1"), "in one column");
-  await tab.sees(`/Connected|just now/.test(${text(card("Linear"))})`);
+  check(await tab.sees(`${LIST}.querySelectorAll('.set-rows li').length === 6`), "six connectors, six rows");
+  check((await tab.js(`[...${LIST}.querySelectorAll('.set-name')].map((e) => e.textContent).join()`)) === "GitHub,Linear,Datadog,OpenAI,exe.dev,boat", "what brings work in first, then numbers, APIs and clouds");
+  await tab.sees(`/Synced just now/.test(${text(mine("Linear"))})`);
   if (SHOT_DIR) await tab.sees("!document.querySelector('.toast')");
   await tab.shot("connectors", { full: true });
+  for (const name of ["GitHub", "Linear", "Datadog", "OpenAI", "exe.dev", "boat"]) {
+    await open_(tab, name);
+    await tab.shot(`panel-${name.toLowerCase().replace(".", "-")}`);
+    await close();
+  }
 
   console.log("\n-- changing one");
-  check(/0 of 7 on/.test(await tab.js(text(card("GitHub")))), "GitHub's card says how many workspaces it syncs");
-  await tab.js(click(card("GitHub"), "0 of 7 on"));
+  await open_(tab, "GitHub");
+  check(await tab.sees(`/0 of 7 on/.test(${text(fact("Workspaces"))})`), "GitHub's panel says how many workspaces it syncs");
+  await tab.js(`${fact("Workspaces")}.querySelector('button').click()`);
   const REPO = (name: string) => `[...${DLG}.querySelectorAll('.cn-repo-row')].find((r) => r.querySelector('b').textContent === '${name}')`;
   const ON = (name: string) => `${REPO(name)}?.querySelector('.is-on')?.textContent`;
   check(await tab.sees(`${TITLE} === 'Edit GitHub' && ${DLG}.querySelectorAll('.cn-repo-row').length === 7`), "which opens Edit, with every one of them");
@@ -272,58 +312,82 @@ try {
   check(!(await tab.js(`${DLG}.querySelector('[name=api_key]')`)), "with no token to paste, signed in as it is");
   await tab.shot("edit-github");
   check(!sent.some((s) => /\/issues$/.test(s.at)), "and nothing is sent as you pick");
-  await tab.js(click(DLG, "Cancel"));
-  check((await tab.sees(`!${DLG}`)) && /0 of 7 on/.test(await tab.js(text(card("GitHub")))), "Cancel leaves them as they were");
-  await tab.js(click(card("GitHub"), "Edit GitHub"));
+  await back();
+  check(await tab.sees(`${TITLE} === 'GitHub' && /0 of 7 on/.test(${text(fact("Workspaces"))})`), "Back leaves them as they were");
+  await tab.js(click(DLG, "Edit"));
   await tab.sees(`!!${REPO("shop")}`);
   check((await tab.js(ON("shop"))) === "Off", "opened again, they're as they were");
   await tab.js(click(REPO("shop"), "Assigned"));
   await tab.js(click(DLG, "Save"));
-  check(await tab.sees(`!${DLG} && /1 of 7 on/.test(${text(card("GitHub"))})`), "Save saves them, and the card says so");
-  await tab.js(click(card("OpenAI"), "Edit OpenAI"));
+  check(await tab.sees(`${TITLE} === 'GitHub' && /1 of 7 on/.test(${text(fact("Workspaces"))})`), "Save saves them, and goes back to the panel, which says so");
+  await close();
+
+  await open_(tab, "OpenAI");
+  await tab.js(click(DLG, "Edit"));
   await tab.sees(`${TITLE} === 'Edit OpenAI'`);
   await tab.js(`${DLG}.querySelector('[name="setting:day_limit"]').value = '12'`);
   await tab.shot("edit-openai");
   await tab.js(click(DLG, "Save"));
-  check(await tab.sees(`!${DLG} && /of \\$12/.test(${text(card("OpenAI"))})`), "an API connector's day limit changes in its modal");
-  await tab.js(click(`[...${card("OpenAI")}.querySelectorAll('.cn-api-row')][1]`, "Ask first"));
-  check(await tab.sees(`/3 on/.test(${text(`${card("OpenAI")}?.querySelector('.cn-st')`)})`), "and its switches stay on its card");
-  await tab.js(click(card("Linear"), "Edit Linear"));
+  check(await tab.sees(`${TITLE} === 'OpenAI' && /of \\$12/.test(${text(fact("Spent today"))})`), "an API connector's day limit changes in its form");
+  await tab.js(click(fact("Images"), "Ask first"));
+  check(await tab.sees(`${fact("Images")}?.querySelector('.is-on')?.textContent === 'Ask first' && /3 APIs on/.test(${text(fact("Status"))})`), "and its switches are on its panel");
+  await tab.js(click(DLG, "Log"));
+  check(await tab.sees(`/No calls yet/.test(${text(fact("Spent today"))})`), "with its log");
+  await tab.js(click(DLG, "Try Text"));
+  check(await tab.sees(`!!${fact("Text")}?.querySelector('.cn-try [name=prompt]')`), "and Try, under the API");
+  await tab.shot("panel-openai-try");
+  await tab.js(`(() => { const i = ${DLG}.querySelector('.cn-try [name=prompt]'); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(i), 'value').set.call(i, 'Say hello'); i.form.requestSubmit(); })()`);
+  check(await tab.sees(`!!${fact("Text")}?.querySelector('.cn-try-out pre, .cn-try .auth-err')`), `which answers there (${await tab.js(text(`${fact("Text")}?.querySelector('.cn-try-out')`))})`);
+  await close();
+
+  await open_(tab, "Linear");
+  await tab.js(click(DLG, "Edit"));
   await tab.sees(`${TITLE} === 'Edit Linear'`);
-  check((await tab.js(`${DLG}.querySelector('[name=api_key]').placeholder`)) === "Paste a new API key here", "the key's box says what goes in it");
+  check((await tab.js(`${DLG}.querySelector('[name=api_key]').placeholder`)) === "Paste a new API key", "the key's box says what goes in it");
   await tab.shot("edit-linear");
   await tab.key("Escape", 27);
   check(await tab.sees(`!${DLG}`), "Escape closes it");
-  await tab.js(click(card("Linear"), "Edit Linear"));
+  await open_(tab, "Linear");
+  await tab.js(click(DLG, "Edit"));
   await tab.sees(`${TITLE} === 'Edit Linear'`);
   await tab.js(type("teams", "ENG"));
   await tab.js(click(DLG, "Save"));
-  check((await tab.sees(`!${DLG} && /Teams ENG Destination shop/.test(${text(card("Linear"))})`)) && (await conn("linear")).workspace, `a save keeps where its tasks went before (${await tab.js(text(card("Linear")))})`);
-  await tab.js(click(card("Linear"), "Clear"));
-  check((await tab.sees(`!/Destination/.test(${text(card("Linear"))})`)) && !(await conn("linear")).workspace, "until Clear ends that");
-  await tab.js(click(card("Datadog"), "Edit Datadog"));
+  check((await tab.sees(`/ENG/.test(${text(fact("Teams"))}) && /shop/.test(${text(fact("Destination"))})`)) && (await conn("linear")).workspace, "a save keeps where its tasks went before");
+  await tab.js(click(DLG, "Clear destination"));
+  check((await tab.sees(`${TITLE} === 'Linear' && !${fact("Destination")}`)) && !(await conn("linear")).workspace, "until Clear ends that");
+  await close();
+  await open_(tab, "Datadog");
+  await tab.js(click(DLG, "Edit"));
   await tab.sees(`${TITLE} === 'Edit Datadog'`);
   await tab.shot("edit-datadog");
+  await close();
   await tab.go("#/tasks");
   await tab.sees("/tasks/.test(location.hash)");
 
   // With no GitHub App here (its answer made to say so), a token is the only way in, so it's asked for.
-  await tab.js(`(() => { const f = window.fetch; window.fetch = (u, ...a) => (String(u).endsWith('/api/github/app') ? Promise.resolve(new Response('{"app":null}', { headers: { 'content-type': 'application/json' } })) : f(u, ...a)); location.hash = '${SETTINGS}'; })()`);
-  await tab.sees(click(row("GitHub"), "Connect another GitHub"));
+  await tab.js(`(() => { const f = window.fetch; window.fetch = (u, ...a) => (String(u).endsWith('/api/github/app') ? Promise.resolve(new Response('{"app":null,"admin":true}', { headers: { 'content-type': 'application/json' } })) : f(u, ...a)); location.hash = '${SETTINGS}'; })()`);
+  check(await tab.sees(`/Not set up/.test(${text("document.querySelector('#set-github-app')")})`), "an admin with no GitHub App is offered one");
+  await tab.js(click("document.querySelector('#set-github-app')", "Set up GitHub App"));
+  check(await tab.sees(`${TITLE} === 'Set up GitHub App' && !!${DLG}.querySelector('[name=org]')`), "in a modal");
+  await tab.shot("github-app");
+  await tab.js(click(DLG, "Use your own app"));
+  check(await tab.sees(`${TITLE} === 'Use your own app' && !!${DLG}.querySelector('[name=client_id]')`), "or their own");
+  await close();
+  await add("Connect another GitHub");
   check(await tab.sees(`${TITLE} === 'Connect GitHub' && !!${DLG}.querySelector('[name=api_key]') && !!${button(DLG, "Connect")}`), "with no GitHub App, GitHub takes a token");
   await tab.shot("connect-github-token");
 
   console.log("\n-- a cloud's machines and images");
   await tab.go(SETTINGS);
-  await tab.sees(`!!${card("boat")}`);
-  await tab.js(click(card("boat"), "New machine on boat"));
-  check(await tab.sees(`${TITLE} === 'New machine on boat' && !!${DLG}.querySelector('select[name=size]') && !${button(DLG, "Back")}`), "New machine opens over the list, on that account");
+  await open_(tab, "boat");
+  await tab.js(click(DLG, "New machine"));
+  check(await tab.sees(`${TITLE} === 'New machine on boat' && !!${DLG}.querySelector('select[name=size]')`), "New machine is a step of its panel, on that account");
   await tab.shot("new-boat");
   await tab.js(type("name", "shop-boat"));
-  await tab.js(click(DLG, "Cancel"));
-  await tab.sees(`!${DLG}`);
-  await tab.js(click(card("boat"), "New image"));
-  check(await tab.sees(`${TITLE} === 'New image'`), "so does New image");
+  await back();
+  check(await tab.sees(`${TITLE} === 'boat'`), "with a way back");
+  await tab.js(click(DLG, "New image"));
+  check(await tab.sees(`${TITLE} === 'New image'`), "so is New image");
   await tab.shot("new-image");
   await tab.js(type("name", "node-and-postgres"));
   await tab.js(click(DLG, "Create"));
@@ -332,27 +396,30 @@ try {
   await tab.js(`${DEL}.scrollIntoView({ block: 'center' })`);
   await tab.shot("image-delete");
   await tab.go(SETTINGS);
-  check(await tab.sees(`/node-and-postgres/.test(${text(card("boat"))})`), "and is on boat's card");
+  await open_(tab, "boat");
+  check(await tab.sees(`/^#\\/images\\//.test(${fact("node-and-postgres")}?.querySelector('a')?.getAttribute('href'))`), "and is on boat's panel, a link to its page");
+  await close();
 
   console.log("\n-- removing one");
   const remove = async (name: string) => {
-    await tab.js(`${card(name)}.querySelector('.cn-more .menu-btn-x').click()`);
-    await tab.sees(click(`${card(name)}.querySelector('.cn-more-menu')`, "Remove"));
+    await open_(tab, name);
+    await tab.js(click(DLG, "Remove"));
     return tab.sees(`${TITLE} === 'Remove ${name}?'`);
   };
-  check(await remove("Datadog"), "Remove, from its menu, asks in a modal");
-  await tab.js(click(DLG, "Cancel"));
-  check((await tab.sees(`!${DLG}`)) && (await conn("datadog")), "Cancel keeps it");
-  await remove("Datadog");
+  check(await remove("Datadog"), "Remove, on its panel, asks first");
+  await back();
+  check((await tab.sees(`${TITLE} === 'Datadog'`)) && (await conn("datadog")), "Back keeps it");
   await tab.js(click(DLG, "Remove"));
-  check((await tab.sees(`!${DLG} && !${card("Datadog")}`)) && !(await conn("datadog")), "Remove removes it");
+  await tab.sees(`${TITLE} === 'Remove Datadog?'`);
+  await tab.js(click(DLG, "Remove"));
+  check((await tab.sees(`!${DLG} && !${mine("Datadog")}`)) && !!(await until(async () => !(await conn("datadog")))), "Remove removes it");
   await remove("exe.dev");
-  check(await tab.sees(`/1 machine on exe\\.dev/i.test(${text(DLG)}) && /Leave it there/.test(${text(DLG)}) && ${DLG}.querySelector('input[type=radio]').checked`), "one with a machine asks what becomes of it, and leaves it there unless you say");
+  check(await tab.sees(`/Delete 1 machine on exe\\.dev/.test(${text(DLG)}) && !${DLG}.querySelector('input[role=switch]').checked`), "one with a machine asks whether it's deleted too, and leaves it there unless you say");
   await tab.shot("remove-exe");
-  await tab.js(`[...${DLG}.querySelectorAll('input[type=radio]')][1].click()`);
-  check(await tab.sees(`!!${button(DLG, "Remove, and delete 1 machine")} && /can't be undone/.test(${text(DLG)})`), "the button says when it deletes it");
-  await tab.js(click(DLG, "Cancel"));
-  await tab.sees(`!${DLG}`);
+  await tab.js(`${DLG}.querySelector('input[role=switch]').click()`);
+  check(await tab.sees(`!!${button(DLG, "Remove, and delete 1 machine")} && /No undo/.test(${text(DLG)})`), "the button says when it deletes it");
+  await close();
+  check(await conn("exe"), "and the X changes nothing");
 
   console.log("\n-- on a phone");
   const phone = await open(cookie, 390, 844);
@@ -365,16 +432,21 @@ try {
   check(await phone.js(FITS), "a new machine fits, its buttons on the screen");
   await phone.shot("phone-new-boat");
   await phone.go(SETTINGS);
-  await phone.sees(`!!${card("boat")} && !!${card("GitHub")}`);
-  check(await phone.js(`${FITS} && [...document.querySelectorAll('.cl-card *, .cl-av *')].every((e) => e.getBoundingClientRect().right <= innerWidth)`), "the list fits");
-  check(await phone.js("[...document.querySelectorAll('.cl-head .cn-st span')].every((e) => e.scrollWidth <= e.clientWidth)"), "with how each one's doing said whole");
+  await phone.sees(`!!${mine("boat")} && !!${mine("GitHub")}`);
+  check(await phone.js(`${FITS} && [...${LIST}.querySelectorAll('*')].every((e) => e.getBoundingClientRect().right <= innerWidth)`), "the list fits");
   await phone.shot("phone-connectors", { full: true });
-  await phone.js(`${card("GitHub")}.querySelector('.cn-more .menu-btn-x').click()`);
-  check(await phone.sees(`(() => { const r = ${card("GitHub")}.querySelector('.cn-more-menu')?.getBoundingClientRect(); return !!r && r.width > 0 && r.left >= 0 && r.right <= innerWidth; })()`), "and its menu on the screen");
-  await phone.js(click(card("GitHub"), "Edit GitHub"));
-  await phone.sees(`!!${REPO("shop")}`);
-  check(await phone.js(FITS), "and so does Edit GitHub");
-  await phone.shot("phone-edit-github");
+  for (const name of ["GitHub", "OpenAI", "boat"]) {
+    await open_(phone, name);
+    check(await phone.js(`${FITS} && [...${DLG}.querySelectorAll('.set-rows *')].every((e) => e.getBoundingClientRect().right <= innerWidth)`), `${name}'s panel fits`);
+    await phone.shot(`phone-${name.toLowerCase()}`);
+    if (name === "GitHub") {
+      await phone.js(click(DLG, "Edit"));
+      await phone.sees(`!!${REPO("shop")}`);
+      check(await phone.js(FITS), "and so does Edit GitHub");
+      await phone.shot("phone-edit-github");
+    }
+    await phone.js(click(DLG, "Close"));
+  }
 
   check(!wordy.length, `a label says what its box is, and no more${wordy.length ? `: ${wordy.join(" | ")}` : ""}`);
   check(!errors.length, `the page logged no errors${errors.length ? `: ${[...new Set(errors)].join(" | ").slice(0, 600)}` : ""}`);

@@ -23,6 +23,7 @@ import type { IconName } from "../Icon.tsx";
 import { InstallSettingsBox } from "../InstallApp.tsx";
 import { ThemeBox } from "../ThemePick.tsx";
 import { machinesBehind } from "../machines/UpdateBanner.tsx";
+import { updateCli, updateSays } from "../machines/cli-update.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
 import { PhonesBox, ShellBox } from "./Phones.tsx";
@@ -294,13 +295,7 @@ function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | nu
 // The agentbook each machine of yours runs, and Update where a newer one is out. A machine asks the repo it was
 // installed from what main has (plugin/cli/update.ts): opening this card has each one that's on ask again, if it
 // last did over 10 minutes ago, and Check asks now. Update is signed like any command that runs something there.
-// One that follows main (`agentbook-cli update main` there) is told apart by commit, as main's commits share versions.
 const UPDATE_FRESH_MS = 10 * 60e3;
-const mainOf = (u?: { track?: string } | null) => u?.track === "main";
-// Why one isn't updated from here, as its agentbook-cli says it ("it runs from a folder someone develops in").
-const whyNot = (why?: string) => (why ? `${why.replace(/^it(?:'s)? /, "").replace(/^./, (c) => c.toUpperCase())}.` : null);
-// What an update takes a machine to: a version, or main's commit.
-const updateTo = (u: NonNullable<MachineRow["update"]>) => (mainOf(u) && u.head ? `main's ${u.head.slice(0, 7)}` : u.to || "");
 function UpdatesBox() {
   const all = useApp((s) => s.data?.machines);
   const machines = (all || []).filter((m) => m.mine).sort((a, b) => Number(!!b.here) - Number(!!a.here) || a.name.localeCompare(b.name));
@@ -327,61 +322,23 @@ function UpdatesBox() {
   };
   const update = async (name: string) => {
     setBusy(name);
-    const r = await post<{ started?: boolean }>(`/api/machines/${encodeURIComponent(name)}/update`, {});
+    await updateCli(name);
     setBusy(null);
-    if (r.ok) toast(r.data.started === false ? `${name} is up to date already.` : `${name} is updating, and back in a moment.`);
   };
   if (!all) return null;
   const behind = new Set(machinesBehind(machines).map((b) => b.name));
   const row = (m: MachineRow) => {
-    const u = m.update;
-    const main = mainOf(u);
-    const to = u ? updateTo(u) : "";
-    const press = (label: string, className = "btn btn--sm") => (
+    const press = (label: string, className = behind.has(m.name) ? "btn btn--sm btn--sun" : "btn btn--sm") => (
       <button className={className} type="button" disabled={!!busy} onClick={() => void update(m.name)}>
         {busy === m.name ? "…" : label}
       </button>
     );
-    // Update only where one is taken from here.
-    const can = !!m.online && (u?.mode === "auto" || u?.mode === "ask");
-    let end: ReactNode = null;
-    let note: ReactNode = null;
-    let under: ReactNode = null;
-    if (!m.cli || !u) note = `Too old to update from here: update on ${m.name} (docs/install.md).`;
-    else if (u.state === "updating") end = `Updating to ${to}`;
-    else if (u.mode === "none") [end, note] = ["Not updated from here", whyNot(u.why)];
-    else if (u.state === "failed")
-      under = <ErrorBox className="err-box--compact" title={`Couldn't update to ${to}`} text={u.error || `${m.name} gave no reason.`} actions={can ? press("Try again", "btn btn--sm btn--dark") : null} />;
-    else if (u.state === "behind" && u.mode === "off") {
-      end = `${to} is out`;
-      note = (
-        <>
-          Updates are off. To turn updates on, run <code>agentbook-cli update auto</code> on {m.name}.
-        </>
-      );
-    } else if (u.state === "behind") end = can ? press(`Update to ${to}`, behind.has(m.name) ? "btn btn--sm btn--sun" : "btn btn--sm") : null;
-    else {
-      end = u.mode === "off" ? "Up to date, updates off" : "Up to date";
-      if (u.checked?.error) note = `Couldn't check ${agoText(u.checked.at)}: ${u.checked.error}`;
-    }
+    const u = updateSays(m, press);
     // One that's off says so, whatever it last said of updates.
-    if (!m.online) [end, note] = [m.seen ? `Offline, seen ${agoText(m.seen)}` : "Offline", null];
+    const [end, note] = m.online ? [u.end, u.note] : [m.seen ? `Offline, seen ${agoText(m.seen)}` : "Offline", null];
     return (
-      <SetRow
-        key={m.name}
-        name={m.name}
-        sub={
-          m.cli ? (
-            <code>
-              {m.cli.replace(/^v/, "")}
-              {main && u?.commit ? ` · main ${u.commit.slice(0, 7)}` : ""}
-            </code>
-          ) : null
-        }
-        end={end}
-        note={note}
-      >
-        {under}
+      <SetRow key={m.name} name={m.name} sub={u.version} end={end} note={note}>
+        {u.failed ? <ErrorBox className="err-box--compact" title={`Couldn't update to ${u.to}`} text={u.failed} actions={u.can ? press("Try again", "btn btn--sm btn--dark") : null} /> : null}
       </SetRow>
     );
   };

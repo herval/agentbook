@@ -72,7 +72,7 @@ function AgentPicker({ target, cloud, username, done }: { target: Target; cloud:
   const machine = target.machine || (choice.startsWith("machine:") ? choice.slice(8) : defaultMachine?.name);
   const host = owned.find((m) => m.name === machine);
   if (!data) return <p className="muted">Loading machines…</p>;
-  if (generic && !owned.length) return <AddMachine username={username} none stayHere />;
+  if (generic && !owned.length) return <AddMachine />;
   return (
     <>
       {generic && <label className="field">

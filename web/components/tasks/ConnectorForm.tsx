@@ -2,8 +2,8 @@
 // agentbook's GitHub App, else a token), which of its work comes in and from where; a Data or machines connector's keys
 // and settings; an API one's key, the APIs it starts with on, and its day limit. It posts to /api/connectors itself, so
 // what's wrong shows in the form. On Connectors, and a step of Add machine (onBack, onDone).
-// A label says what its box is and no more. Where a key comes from is on a line of its own under it (Field's `help`),
-// and what to type is the box's placeholder.
+// A label says what its box is and no more. Where a key comes from is a link beside it (Field's `get`), and what to type
+// is the box's placeholder. The X closes it, and Back is at its head: its foot has the one button.
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { onGitHub, workspaces } from "../../lib/agents.ts";
@@ -13,7 +13,7 @@ import { toast } from "../../lib/toast.ts";
 import type { ConnectorKind } from "../../lib/types.ts";
 import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
-import { ModalForm, ModalSec, useFocusFirst } from "../ModalForm.tsx";
+import { Cmd, ModalForm, ModalSec, useFocusFirst } from "../ModalForm.tsx";
 import type { ModalStep } from "../ModalForm.tsx";
 import { switchKey } from "../../../plugin/shared/apis.ts";
 import { SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
@@ -36,13 +36,14 @@ interface ConnectorFormBody {
 }
 // The connector a form is for: one set up (with its id), or a new one of a kind.
 export type FormFor = Partial<ConnSeen> & { kind: string };
-// `onDone`: what follows connecting it (Add machine goes on to a new machine on it), in place of closing.
-type FormProps = ModalStep & { c: FormFor; x: ConnCtx; onDone?: (id: string) => void };
+// `onDone`: what follows connecting it (Add machine goes on to a new machine on it), in place of closing. `onSaved`: what
+// follows changing one (back to its panel, which shows what changed).
+type FormProps = ModalStep & { c: FormFor; x: ConnCtx; onDone?: (id: string) => void; onSaved?: () => void };
 
 // What every form does: send what's in it, saying in the form what's wrong, or start a sign-in instead (`signin`: its
 // button is the form's). Done, the form closes, a toast says what came of it, and the list comes again. `also`: what's
 // saved besides the connector, once it is (a GitHub one's workspaces), which answers with what went wrong.
-function useSubmit({ c, x, onClose, onDone }: FormProps, signin = false, also?: () => Promise<string | null>) {
+function useSubmit({ c, x, onClose, onDone, onSaved }: FormProps, signin = false, also?: () => Promise<string | null>) {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const which = c.id || `new:${c.kind}`;
@@ -70,55 +71,41 @@ function useSubmit({ c, x, onClose, onDone }: FormProps, signin = false, also?: 
     setBusy(true);
     const res = await fetch("/api/connectors", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     const data: { error?: string; connector?: { id?: string; name?: string; who?: string } } = (await res?.json().catch(() => null)) || {};
-    const wrong = !res ? "Couldn't reach agentbook. Try again." : res.ok ? await also?.() : data.error || `Something went wrong (HTTP ${res.status})`;
+    const wrong = !res ? "Couldn't save: agentbook didn't answer." : res.ok ? await also?.() : data.error || `Couldn't save (HTTP ${res.status}).`;
     setBusy(false);
     if (res?.status === 401) return signedOut();
     if (wrong) return setErr(wrong);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     reloadConnectors();
     if (onDone && data.connector?.id) return onDone(data.connector.id);
+    if (body.id && onSaved) return onSaved();
     onClose();
-    toast(
-      body.id
-        ? "Saved."
-        : isData
-          ? `Connected ${data.connector?.name || kindOf(x, kind).name}${data.connector?.who ? `: ${data.connector.who}` : ""}`
-          : kind === "github"
-            ? `Connected ${data.connector.name}${data.connector.who ? `, as ${data.connector.who}` : ""}. ${body.states.length ? "What's yours there is on its way to your Tasks, and" : "From now on"} your workspaces' pull requests are read as you.`
-            : `Connected ${data.connector.name}. Your issues are on their way to Tasks.`,
-    );
+    const name = data.connector?.name || kindOf(x, kind).name;
+    toast(body.id ? `${name} saved.` : `${name} connected${data.connector?.who && !isData ? ` as ${data.connector.who}` : ""}.`);
   };
   return { err, busy, onSubmit };
 }
 
-// What a key's box says in it: nothing for a new one, and for one that's set up, that another can go in its place.
-const pasteOf = (c: FormFor, what: string) => (!c.id ? "" : c.locked ? `Paste the ${what} again` : c.via === "app" ? `Paste ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what} here` : `Paste a new ${what} here`);
-const out = (href: string, words: string) => (
-  <a href={href} target="_blank" rel="noopener">
-    {words}
-  </a>
-);
-// Where each kind's keys are made, under their label while it's being connected.
-const KEY_FROM: Record<string, ReactNode> = {
-  github: <>From {out("https://github.com/settings/personal-access-tokens", "GitHub › Developer settings › Personal access tokens")}, with access to contents, pull requests, checks, statuses and issues</>,
-  datadog: "From Datadog › Organization Settings › API Keys",
-  sprites: <>From {out("https://fly.io/dashboard", "Fly.io › your organization › Sprites")}, with full access</>,
-  openai: <>From {out("https://platform.openai.com/api-keys", "platform.openai.com › API keys")}</>,
-  gemini: <>From {out("https://aistudio.google.com/apikey", "Google AI Studio › Get API key")}</>,
-  jev: "From TypeSafe's console",
+// Where each kind's keys are made: a link beside the box while it's being connected, or, for one with no address of its
+// own, where to look, in the box.
+const KEY_AT: Record<string, { url?: string; look?: string }> = {
+  github: { url: "https://github.com/settings/personal-access-tokens" },
+  datadog: { look: "Organization Settings › API Keys" },
+  sprites: { url: "https://fly.io/dashboard", look: "Your organization › Sprites, with full access" },
+  openai: { url: "https://platform.openai.com/api-keys" },
+  gemini: { url: "https://aistudio.google.com/apikey" },
+  jev: { look: "TypeSafe's console" },
 };
+// What a key's box says in it: where to find a new one, and for one that's set up, that another can go in its place.
+const pasteOf = (c: FormFor, what: string, look = "") => (!c.id ? look : c.locked ? `Paste the ${what} again` : c.via === "app" ? `Paste ${/^[aeiou]/i.test(what) ? "an" : "a"} ${what}` : `Paste a new ${what}`);
+const getKey = (c: FormFor, what: string) => (c.id || !KEY_AT[c.kind]?.url ? null : <a href={KEY_AT[c.kind].url} target="_blank" rel="noopener">{`Get a ${what}`}</a>);
 // What's the same in every form: its head, its buttons, what went wrong, and the name of one that's set up.
 const headOf = ({ c, x, onClose, onBack }: FormProps, k: ConnectorKind) => ({ mark: <ConnectorBrand kind={c.kind} cat={categoryOf(x, c.kind)} size="sm" />, title: c.id ? `Edit ${c.name}` : `Connect ${k.name}`, onClose, onBack });
-function Acts({ c, onClose, onBack, onDone, busy, children }: FormProps & { busy: boolean; children?: ReactNode }) {
+function Acts({ c, onDone, busy, children }: FormProps & { busy: boolean; children?: ReactNode }) {
   return (
-    <>
-      <button className="btn" type="button" onClick={onBack || onClose}>
-        {onBack ? "Back" : "Cancel"}
-      </button>
-      <button className="btn btn--dark" type="submit" disabled={busy}>
-        {children || (c.id ? (busy ? "Saving…" : "Save") : busy ? "Connecting…" : onDone ? "Connect and continue" : "Connect")}
-      </button>
-    </>
+    <button className="btn btn--dark" type="submit" disabled={busy}>
+      {children || (c.id ? (busy ? "Saving…" : "Save") : busy ? "Connecting…" : onDone ? "Connect and continue" : "Connect")}
+    </button>
   );
 }
 const Err = ({ err }: { err: string }) =>
@@ -154,7 +141,7 @@ function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
   const ghWs = github ? workspaces().filter((w) => onGitHub(w)) : [];
   const modeOf = (w: (typeof ghWs)[number]) => sync[w.id] ?? effectiveIssueSync(w, { ...c, states: picked });
   const saveSync = async () => {
-    for (const w of ghWs) if (sync[w.id] && sync[w.id] !== w.sync_issues && !(await setWorkspaceIssueSync(w.id, sync[w.id]))) return `The rest is saved, but not ${w.name}'s issues. Try again.`;
+    for (const w of ghWs) if (sync[w.id] && sync[w.id] !== w.sync_issues && !(await setWorkspaceIssueSync(w.id, sync[w.id]))) return `Couldn't save ${w.name}. Everything else is saved.`;
     return null;
   };
   const { err, busy, onSubmit } = useSubmit(props, signin && !signingIn, saveSync);
@@ -166,12 +153,9 @@ function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
   const install = github && c.via === "app" ? ghInstallUrl(x) : null;
   // Nothing of GitHub's comes in: what ticking does has nothing to say.
   const quiet = !!k.optional && !picked.length && !ghWs.some((w) => modeOf(w) !== "off");
-  const key = <Field name="api_key" label={kt.key} help={editing ? null : KEY_FROM[c.kind]} type="password" autoComplete="off" spellCheck={false} placeholder={pasteOf(c, github ? "token" : "API key")} required={!editing} />;
+  const key = <Field name="api_key" label={kt.key} get={getKey(c, github ? "token" : "key")} help={github && !editing ? "Needs access to contents, pull requests, checks, statuses and issues." : null} type="password" autoComplete="off" spellCheck={false} placeholder={pasteOf(c, github ? "token" : "API key")} required={!editing} />;
   const teams = (
-    <>
-      <Field name="teams" label={kt.teams} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsHint} />
-      {install ? <small className="conn-hint">{out(install, "Add repos on GitHub")}</small> : null}
-    </>
+      <Field name="teams" label={kt.teams} get={install ? <a href={install} target="_blank" rel="noopener">Add repos on GitHub</a> : null} type="text" defaultValue={(c.teams || []).join(", ")} autoCapitalize={kt.upper ? "characters" : "off"} autoComplete="off" spellCheck={false} placeholder={kt.teamsHint} />
   );
   return (
     <ModalForm
@@ -219,11 +203,9 @@ function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
       <ModalSec hidden={quiet}>
         {github && !editing ? teams : null}
         <label className="switch switch--flush">
+          <b>Ticking a task closes the issue</b>
           <input type="checkbox" name="close" role="switch" defaultChecked={c.close !== false} />
           <span className="track" aria-hidden="true"></span>
-          <span>
-            <b>{kt.closeOn}</b>
-          </span>
         </label>
       </ModalSec>
       {editing ? (
@@ -235,27 +217,6 @@ function TaskConnectorForm(props: FormProps & { k: ConnectorKind }) {
       ) : null}
       <Err err={err} />
     </ModalForm>
-  );
-}
-
-// A command to run in your terminal, whole, with a button that copies it.
-function Command({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {}
-  };
-  return (
-    <pre className="cmd">
-      <code>{text}</code>
-      <button className="btn btn--sm" type="button" onClick={() => void copy()}>
-        <Icon name={copied ? "check" : "copy"} />
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </pre>
   );
 }
 
@@ -298,12 +259,12 @@ function DataConnectorForm(props: FormProps & { k: ConnectorKind }) {
         {command ? (
           <div>
             <p className="step-t">1. Run this in your terminal</p>
-            <Command text={command} />
+            <Cmd text={command} />
           </div>
         ) : null}
-        <Field name="api_key" label={command ? "2. Paste the key it prints" : keyed} help={editing || command ? null : KEY_FROM[c.kind]} placeholder={pasteOf(c, k.key || "API key")} {...secret} />
+        <Field name="api_key" label={command ? "2. Paste the key" : keyed} get={command ? null : getKey(c, /token/i.test(keyed) ? "token" : "key")} placeholder={pasteOf(c, k.key || "API key", command ? "" : KEY_AT[c.kind]?.look)} {...secret} />
         {Object.entries(k.secrets || {}).map(([name, label]) => (
-          <Field key={name} name={name} label={cap(secretLabel(label, name))} help={!editing && datadog ? "From Datadog › Organization Settings › Application Keys, with read scopes only" : null} placeholder={pasteOf(c, secretLabel(label, name))} {...secret} />
+          <Field key={name} name={name} label={cap(secretLabel(label, name))} placeholder={pasteOf(c, secretLabel(label, name), datadog ? "Organization Settings › Application Keys, read scopes only" : "")} {...secret} />
         ))}
       </ModalSec>
       {fields.length || editing ? (
@@ -325,7 +286,7 @@ function DataConnectorForm(props: FormProps & { k: ConnectorKind }) {
 }
 
 // An API connector's form (OpenAI, Gemini, Jev): its key, its day limit, and, while it's being connected, its APIs, each
-// with a switch. One that can cost dollars a call starts at Ask first. After that, they're on its card.
+// with a switch. One that can cost dollars a call starts at Ask first. After that, they're on its panel.
 function ApiConnectorForm(props: FormProps & { k: ConnectorKind }) {
   const { c, k } = props;
   const { err, busy, onSubmit } = useSubmit(props);
@@ -334,16 +295,16 @@ function ApiConnectorForm(props: FormProps & { k: ConnectorKind }) {
   return (
     <ModalForm {...headOf(props, k)} onSubmit={onSubmit} formRef={ref} acts={<Acts {...props} busy={busy} />}>
       <ModalSec>
-        <Field name="api_key" label="API key" help={editing ? null : KEY_FROM[c.kind]} type="password" autoComplete="off" spellCheck={false} placeholder={pasteOf(c, "API key")} required={!editing} />
+        <Field name="api_key" label="API key" get={getKey(c, "key")} type="password" autoComplete="off" spellCheck={false} placeholder={pasteOf(c, "API key", KEY_AT[c.kind]?.look)} required={!editing} />
         {editing ? null : (
           <fieldset className="field conn-states">
             <legend>APIs</legend>
             <div className="api-picks">
               {k.apis.map((a) => (
                 <label key={a.id} className="switch switch--flush">
+                  <b>{a.name}</b>
                   <input type="checkbox" role="switch" name={`setting:${switchKey(a.id)}`} value={a.ask_first ? "ask" : "on"} />
                   <span className="track" aria-hidden="true"></span>
-                  <b>{a.name}</b>
                 </label>
               ))}
             </div>

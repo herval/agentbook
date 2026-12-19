@@ -1,42 +1,48 @@
-// Your profile's Machines tab: a card per machine, two to a row. Each says whether it's on and whether it's a hub;
-// how many agents, workspaces and threads it has, each opening that tab at it; what needs you there (a yellow row)
-// and what's under way (a grey one); and one line of facts. What it lets this page do, what it did, what waits for it
-// and its sandbox open in a sheet (machines/MachineSheet.tsx), as ?machine=<name>&open=<tab>.
-import { useEffect, useState } from "react";
+// Your profile's Machines tab: a row per machine, with whether it's on, its role and the cloud it runs in, or, in yellow,
+// what waits for you there. Pressing one opens its panel (machines/MachinePanel.tsx), at ?machine=<name>, and what's
+// done from there is a step of the same modal (&open=<step>). Under them, the ones this page isn't linked with.
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { RUNTIMES, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
 import { inactiveAgent, tildeOn, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { cloudName, cloudOf } from "../../lib/images.ts";
-import { go, personHref, setupHref, useRoute } from "../../lib/route.ts";
+import { cloudName } from "../../lib/images.ts";
+import { untilText } from "../../lib/passkeys.ts";
+import { go, machineHref, personHref, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { DeviceRow, HubsView, MachineRow, PersonView } from "../../lib/types.ts";
 import type { AgentRow } from "../agents/types.ts";
+import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
-import { Menu } from "../Menu.tsx";
-import { Act, BoxInvites, SignState, cloudAct } from "../machines/Machine.tsx";
+import { MODAL_FORM } from "../ModalForm.tsx";
+import { Act, BoxInvites, SignButton, cloudAct } from "../machines/Machine.tsx";
 import type { MachineFull } from "../machines/Machine.tsx";
-import { MachineSheet, TakeBack, hasPeople, isSheetTab } from "../machines/MachineSheet.tsx";
-import type { SheetTab } from "../machines/MachineSheet.tsx";
+import { MachinePanel, isStep } from "../machines/MachinePanel.tsx";
+import type { Need, Step } from "../machines/MachinePanel.tsx";
 import { AddMachineDialog } from "../machines/AddMachineDialog.tsx";
-import { UnlinkMachine } from "../machines/UnlinkMachine.tsx";
-import { kindWords, osWords } from "../machines/words.ts";
-import { WakeButton, machineNames } from "./MachineAgents.tsx";
-import { Disconnect, HubSwitch, MeshLine, RemoveMachine, RetryLinks, Unlink } from "./Machines.tsx";
+import { Opt } from "../machines/Opt.tsx";
+import { machinesBehind } from "../machines/UpdateBanner.tsx";
+import { updateCli, updateSays } from "../machines/cli-update.tsx";
+import { osWords } from "../machines/words.ts";
+import { machineNames } from "./MachineAgents.tsx";
+import { RemoveMachine, RetryLinks, ROLE, RolePick, pickRole, roleOf } from "./Machines.tsx";
+import { SetCard, SetNeeds, SetRow, SetRows, StateText } from "./SetRows.tsx";
+import type { RowState } from "./SetRows.tsx";
 
 const enc = encodeURIComponent;
 const num = (n: number) => n.toLocaleString("en-US");
-// A date on a card: "Oct 13", with its year only when it isn't this one.
+const ended = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
+// A date in a row: "Oct 13", with its year only when it isn't this one.
 const shortDay = (iso: string) => {
   const d = new Date(iso);
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 };
 
-// Changes one machine has that a hub of yours lacks yet (its `sent`), on the hub's card; on the machine's own when
-// the hub isn't one of these cards.
+// Changes one machine has that a hub of yours lacks yet (its `sent`), on the hub; on the machine's own when the hub
+// isn't one of these.
 type Lag = { other: string; n: number };
 
 export function MachineDetails({ agents, person, reload }: { agents: AgentRow[]; person: PersonView | null; reload: () => unknown }) {
@@ -46,18 +52,10 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
   const owned = (data?.machines || []).filter((m) => m.mine);
   const list = workspaces();
   const names = machineNames(owned, person, agents, list, data?.machine);
-  const targetMachine = !route.open && route.machine ? route.machine : null;
-  const sheetOf = isSheetTab(route.open) ? route.machine : null;
-
-  useEffect(() => {
-    if (!targetMachine) return;
-    document.querySelector(`.machine-card[aria-label="${CSS.escape(targetMachine)}"]`)?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [targetMachine, names.length]);
 
   const deviceOf = (name: string) => person?.devices?.find((d) => d.name === name);
   const onlineOf = (name: string) => !!(owned.find((m) => m.name === name)?.online ?? deviceOf(name)?.online);
-  const onlineCount = names.filter(onlineOf).length;
-  // Each machine's role (design/hubs-and-spokes.md), on its card: by its id on your account.
+  // Each machine's role (design/hubs-and-spokes.md), by its id on your account.
   const hubs = person?.hubs && person.hubs.machines.length > 1 ? person.hubs : null;
   const idOf = (name: string) => hubs?.machines.find((m) => m.name === name)?.id || null;
   const lacks = new Map<string, Lag[]>();
@@ -68,46 +66,44 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
         const [map, key, other] = names.includes(hub) ? [lacks, hub, d.name] : [strays, d.name, hub];
         map.set(key, [...(map.get(key) || []), { other, n: x.behind }]);
       }
-  const close = () => go(`${personHref(username, "machines")}?machine=${enc(sheetOf || "")}`);
+  // Why this page's machine doesn't sync your others. The left nav's Machines "!" leads here.
+  const mesh = person?.mesh;
+  const trouble = mesh?.trouble;
+  const unlinked = person?.not_linked || [];
 
   return (
     <div className="machine-agents mc-tab">
-      <div className="machine-page-head">
-        <div>
-          <h2>Machines</h2>
-          <p className="muted">
-            {plural(names.length, "machine")}, {onlineCount} online
-          </p>
-          {hubs && (
-            <p className="muted" data-hubs-note>
-              {hubs.here === "spoke"
-                ? "This machine is a spoke: its page keeps only its own threads. Change roles on a hub's page."
-                : hubs.signed
-                  ? "A hub gets every machine's threads and work; a spoke keeps only its own. A new machine is a spoke until you make it a hub."
-                  : "No hub picked yet: every page gets your machines' threads, without their work. Pick Hub on the machine that should keep everything; the others become spokes."}
-            </p>
-          )}
-        </div>
-        <div className="row-acts">
-          <a className="btn btn--dark" href={setupHref(username, "machine")}>
+      <SetCard
+        id="machines"
+        title="Machines"
+        acts={
+          <a className="set-act" href={setupHref(username, "machine")}>
             <Icon name="plus" />
-            Add machine
+            Add
           </a>
-        </div>
-      </div>
-      {/* Whether this page's machine syncs your others through agentbook's relay; when it doesn't, why, since when,
-          and Retry. The left nav's Machines "!" leads here. */}
-      {person?.mesh && <MeshLine s={person.mesh} reload={reload} />}
-      <BoxInvites />
-      {names.length > 0 && (
-        <div className="mc-grid">
+        }
+      >
+        {trouble || (hubs && !hubs.signed && hubs.can) ? (
+          <SetNeeds>
+            {trouble ? <SetRow name="Not syncing" note={`${ended(trouble)}${mesh?.relay?.since ? ` Since ${agoText(mesh.relay.since)}.` : ""}`} end={<RetryLinks reload={reload} />} /> : null}
+            {hubs && !hubs.signed && hubs.can ? (
+              <SetRow
+                name="No hub yet"
+                note="Each machine has the only copy of the work done there."
+                end={<Opt className="cloud-opt" face="Pick a hub" label="Pick a hub" value="" options={[{ value: "", text: "Pick a hub" }, ...hubs.machines.map((m) => ({ value: m.id, text: m.name }))]} onChange={async (id) => id && (await pickRole(hubs, id, "hub")) && reload()} />}
+              />
+            ) : null}
+          </SetNeeds>
+        ) : null}
+        <SetRows>
+          <BoxInvites />
           {names.map((name) => (
-            <MachineCard
+            <Machine
               key={name}
               name={name}
               machine={owned.find((m) => m.name === name) || null}
               device={deviceOf(name) || null}
-              here={name === data?.machine}
+              current={data?.machine || null}
               local={agents.filter((a) => a.machine === name)}
               spaces={list.filter((w) => [...w.checkouts, ...(w.cloning || [])].some((c) => c.machine === name)).length}
               connection={person?.connection?.machine === name && (person.connection.state === "up" || person.connection.state === "elsewhere")}
@@ -116,54 +112,40 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
               lacks={lacks.get(name) || []}
               strays={strays.get(name) || []}
               onlineOf={onlineOf}
-              sheet={sheetOf === name ? (route.open as SheetTab) : null}
-              closeSheet={close}
+              open={route.machine === name}
+              step={isStep(route.open) ? route.open : null}
               reload={reload}
             />
           ))}
-        </div>
-      )}
-      {!names.length && <p className="list-empty">Link a machine to manage its details and access.</p>}
-      {!!person?.not_linked?.length && (
-        <section className="card box" data-not-linked>
-          <h3>Not linked</h3>
-          <ul className="rows">
-            {person.not_linked.map((m) => (
-              <li key={m.id}>
-                <span>
-                  <b>{m.name}</b>
-                  <small>
-                    {/[.!?]$/.test(m.why) ? m.why : `${m.why}.`}
-                    {m.seen ? ` Last heard from ${agoText(m.seen)}.` : ""}
-                    {m.linked_at ? ` Last linked ${agoText(m.linked_at)}.` : ""}
-                    {m.gave_up ? " agentbook stopped trying: Retry tries again." : ""}
-                  </small>
-                </span>
-                {person.mesh && (
-                  <div className="row-acts">
-                    <RetryLinks reload={reload} />
-                    <RemoveMachine m={m} reload={reload} />
-                  </div>
-                )}
-              </li>
+        </SetRows>
+        {!names.length ? <p className="set-none">No machines yet.</p> : null}
+      </SetCard>
+      {unlinked.length ? (
+        <SetCard id="not-linked" title="Not linked" acts={mesh && !trouble ? <RetryLinks quiet reload={reload} /> : null}>
+          <SetRows>
+            {unlinked.map((m) => (
+              <SetRow
+                key={m.id}
+                name={m.name}
+                sub={m.seen ? `Seen ${agoText(m.seen)}` : null}
+                note={`${ended(m.why)}${m.linked_at ? ` Last linked ${agoText(m.linked_at)}.` : ""}`}
+                end={mesh ? <RemoveMachine m={m} reload={reload} /> : null}
+              />
             ))}
-          </ul>
-        </section>
-      )}
-      {person?.iroh_why && <p className="muted">This machine: {person.iroh_why}.</p>}
-      <AddMachineDialog open={route.open === "machine"} username={username} onClose={() => go(personHref(username, "machines"))} />
+          </SetRows>
+        </SetCard>
+      ) : null}
+      <AddMachineDialog open={route.open === "machine"} onClose={() => go(personHref(username, "machines"))} />
     </div>
   );
 }
 
-// A row on a card: yellow (`sun`) for what needs you, grey for what's under way.
-type Row = { key: string; sun?: boolean; icon: Parameters<typeof Icon>[0]["name"]; title: ReactNode; small?: ReactNode; act?: ReactNode };
-
-function MachineCard({ name, machine, device, here, local, spaces, connection, hubs, hubId, lacks, strays, onlineOf, sheet, closeSheet, reload }: {
+function Machine({ name, machine, device, current, local, spaces, connection, hubs, hubId, lacks, strays, onlineOf, open, step, reload }: {
   name: string;
   machine: MachineRow | null;
   device: DeviceRow | null;
-  here: boolean;
+  // This page's own machine.
+  current: string | null;
   local: AgentRow[];
   spaces: number;
   connection: boolean;
@@ -172,13 +154,14 @@ function MachineCard({ name, machine, device, here, local, spaces, connection, h
   lacks: Lag[];
   strays: Lag[];
   onlineOf: (name: string) => boolean;
-  sheet: SheetTab | null;
-  closeSheet: () => void;
+  open: boolean;
+  step: Step | null;
   reload: () => unknown;
 }) {
   const username = useApp((s) => s.me?.username);
+  const here = name === current;
   const online = !!(machine?.online ?? device?.online);
-  // What its card and sheet show beyond the chrome's row: its threads, its runtimes, its gate and log, what waits.
+  // What it says beyond the chrome's row: its threads, its runtimes, its gate and log, what waits.
   const L = useLoad<MachineFull>(machine ? `/api/machines/${enc(name)}` : null, machine?.online ?? null);
   const m = L.data;
   const again = () => {
@@ -188,76 +171,63 @@ function MachineCard({ name, machine, device, here, local, spaces, connection, h
   const cloud = machine?.cloud || null;
   // Whose VM it is, when it's a cloud provider's: the sandbox known here, or what the machine says.
   const where = cloud || machine?.runs_on || null;
-  const [leaving, setLeaving] = useState(false);
   const seen = machine?.seen || device?.last_seen;
   const linked = device?.linked;
-  const u = m?.update || machine?.update;
-  const mine = `${personHref(username, "machines")}?machine=${enc(name)}`;
-  const open = (t: SheetTab) => go(`${mine}&open=${t}`);
+  const u = machine?.update;
+  const tab = personHref(username, "machines");
+  const close = () => go(tab);
 
-  const state = online ? "Online" : cloud ? (cloud.setting ? "Setting up" : cloud.waking ? "Waking" : cloud.error ? "Can't wake" : "Asleep") : seen ? `Offline, last seen ${agoText(seen)}` : "Offline";
-  const head = (
-    <>
-      <span className="mc-ico">
-        <Icon name={where ? "cloud" : "laptop"} />
-      </span>
-      <div className="mc-name">
-        <b>{name}</b>
-        <div className="mc-state">
-          <i className={`mc-dot${online ? "" : cloud?.error ? " mc-dot--bad" : " mc-dot--off"}`} />
-          {state}
-          {here && (
-            <>
-              <span className="sep">·</span>This machine
-            </>
-          )}
-          {where && (
-            <>
-              <span className="sep">·</span>
-              <span data-cloud={where.kind} title={`Runs in ${cloudOf(where.kind).one}${cloud?.made ? " agentbook made" : ""}`}>
-                {cloudName(where.kind)}
-              </span>
-            </>
-          )}
-        </div>
-      </div>
-    </>
+  const wake = (label = "Wake") => (
+    <Act className={label === "Wake" ? "btn btn--sm" : "btn btn--sm btn--sun"} run={async () => (await cloudAct("wake", name), again())}>
+      {label}
+    </Act>
   );
+  const behind = machine ? machinesBehind([machine]).length > 0 : false;
+  const update = (label: string) => (
+    <Act className={behind ? "btn btn--sm btn--sun" : "btn btn--sm"} run={async () => (await updateCli(name), again())}>
+      {label}
+    </Act>
+  );
+  const cli = machine ? updateSays(machine, update) : null;
 
-  const rows: Row[] = [];
-  // What needs you.
+  // ---------- what waits for you ----------
+  const needs: Need[] = [];
   if (cloud?.login && !online)
-    rows.push({
+    needs.push({
       key: "login",
-      sun: true,
-      icon: "key",
-      title: (
-        <a href={cloud.login.url} target="_blank" rel="noreferrer">
-          Say yes to {cloud.login.code}
+      short: `Say yes to ${cloud.login.code}`,
+      name: `Say yes to ${cloud.login.code}`,
+      act: (
+        <a className="btn btn--sm btn--sun" href={cloud.login.url} target="_blank" rel="noreferrer">
+          Sign in
         </a>
       ),
-      small: `on the sign-in page, and ${name} is on a moment later`,
     });
-  if (cloud && !online && !cloud.waking && cloud.error) rows.push({ key: "wake", sun: true, icon: "alert", title: "Couldn't wake it", small: cloud.error, act: <WakeButton name={name} reload={again} label="Try again" /> });
-  if (u?.state === "failed")
-    rows.push({
-      key: "update",
-      sun: true,
-      icon: "alert",
-      title: `Couldn't update agentbook-cli to ${u.to}`,
-      small: u.error || "It didn't say why.",
-      act: (u.mode === "auto" || u.mode === "ask") && online ? <UpdateCli name={name} reload={again} label="Try again" /> : null,
+  if (cloud?.setup_error && !online && !cloud.setting && !cloud.login)
+    needs.push({
+      key: "setup",
+      short: "Setup failed",
+      tone: "bad",
+      name: "Setup failed",
+      note: cloud.setup_error,
+      act: (
+        <Act className="btn btn--sm btn--sun" run={async () => (await post(`/api/machines/${enc(name)}/cloud/setup`, {}), again())}>
+          Try again
+        </Act>
+      ),
     });
+  if (cloud && !online && !cloud.waking && cloud.error) needs.push({ key: "wake", short: "Can't wake", tone: "bad", name: `Couldn't wake ${name}`, note: cloud.error, act: wake("Try again") });
+  if (cli?.failed && online) needs.push({ key: "update", short: "Update failed", name: `Couldn't update to ${cli.to}`, note: cli.failed, act: cli.can ? update("Try again") : null });
   const broken = Object.entries(m?.drivers || {}).filter(([id, h]) => h.enabled !== false && h.error && local.some((a) => !inactiveAgent(a) && (a.runtime || a.kind) === id));
   if (broken.length) {
     const hit = local.filter((a) => !inactiveAgent(a) && broken.some(([id]) => (a.runtime || a.kind) === id));
-    rows.push({
+    const which = hit.length === 1 ? hit[0].name : plural(hit.length, "agent");
+    needs.push({
       key: "drivers",
-      sun: true,
-      icon: "alert",
-      title: hit.length === 1 ? `${hit[0].name} can't start a thread` : `${hit.length} agents can't start a thread`,
+      short: `${which} can't start`,
+      name: `${which} can't start threads`,
       // "Claude Agent refused the key: …" says whose already; "Codex isn't installed here" too.
-      small: broken
+      note: broken
         .map(([id, h]) => {
           const who = isRuntimeId(id) ? RUNTIMES[id].name : id;
           const e = String(h.error).replace(/\.$/, "");
@@ -265,249 +235,142 @@ function MachineCard({ name, machine, device, here, local, spaces, connection, h
         })
         .join(" · "),
       act: (
-        <a className="btn btn--sm btn--line" href={`${personHref(username, "agents")}?machine=${enc(name)}`}>
-          Fix in Agents
+        <a className="btn btn--sm btn--sun" href={`${personHref(username, "agents")}?machine=${enc(name)}`}>
+          Fix
         </a>
       ),
     });
   }
-  if (device && !linked && device.signs === false && !device.server_here && !here)
-    rows.push({ key: "sign", sun: true, icon: "key", title: "It takes nothing that can run something yet", small: "Not until it keeps your passkeys.", act: <SignState name={name} signs={false} here={false} then={again} /> });
-  if (linked?.iroh && !linked.path && linked.why) rows.push({ key: "iroh", sun: true, icon: "alert", title: "Not connected to this machine", small: `${linked.why}${linked.linked_at ? ` They last linked ${agoText(linked.linked_at)}.` : ""}` });
-  else if (linked?.why) rows.push({ key: "why", icon: "alert", title: "It sends this machine only", small: linked.why });
+  if (device && !linked && device.signs === false && !device.server_here && !here) needs.push({ key: "sign", short: "Not signed", name: "Not signed", note: `${name} runs nothing from this page until you sign.`, act: <SignButton name={name} then={again} /> });
+  const lost = linked?.iroh && !linked.path && linked.why ? `${ended(linked.why)}${linked.linked_at ? ` Last linked ${agoText(linked.linked_at)}.` : ""}` : null;
+  if (lost && online) needs.push({ key: "iroh", short: "Not connected", name: `Not connected to ${current || "this machine"}`, note: lost });
   if (linked && !linked.takes && linked.url)
-    rows.push({
+    needs.push({
       key: "vouch",
-      sun: true,
-      icon: "key",
-      title: `This machine doesn't take what you sign on ${name}'s page`,
-      small: "It took your passkeys there as they linked; they were all taken off since.",
+      short: "Not signed",
+      name: `Nothing signed on ${name}'s page runs here`,
+      note: "Your passkeys from there were removed.",
       act: (
-        <Act className="btn btn--sm btn--line" run={async () => ((await post(`/api/mesh/${enc(name)}/vouch`, {})).ok && toast(`This machine takes what you sign on ${name}'s page now.`), again())}>
-          Sign once
+        <Act className="btn btn--sm btn--sun" run={async () => ((await post(`/api/mesh/${enc(name)}/vouch`, {})).ok && toast(`What you sign on ${name}'s page runs here now.`), again())}>
+          Sign
         </Act>
       ),
     });
-  if (m?.gate?.waiting) rows.push({ key: "ok", sun: true, icon: "clock", title: `${plural(m.gate.waiting, "command")} wait for an OK on ${name}`, small: "agentbook-cli asks there first for these." });
-  // What's under way.
-  const waiting = m?.waiting || [];
-  for (const c of waiting.slice(0, waiting.length > 2 ? 1 : 2))
-    rows.push({ key: `w-${c.cid}`, icon: "clock", title: `${kindWords(c.kind)} waits for it`, small: `sent ${agoText(c.at)}${online ? "" : ", for once it's back"}`, act: <TakeBack name={name} cid={c.cid} reload={again} /> });
-  if (waiting.length > 2)
-    rows.push({
-      key: "w-more",
-      icon: "clock",
-      title: `and ${waiting.length - 1} more wait for it`,
-      act: (
-        <button type="button" className="btn btn--sm btn--line" onClick={() => open("waiting")}>
-          See them
-        </button>
+  if (m?.gate?.waiting)
+    needs.push({
+      key: "ok",
+      short: `${m.gate.waiting} to approve`,
+      name: `${plural(m.gate.waiting, "command")} to approve on ${name}`,
+      note: (
+        <>
+          Run <code>agentbook-cli approve</code> there.
+        </>
       ),
     });
-  else if (!m && machine?.waiting) rows.push({ key: "w-n", icon: "clock", title: `${plural(machine.waiting, "command")} wait for it` });
-  for (const l of lacks)
-    rows.push({
-      key: `lag-${l.other}`,
-      icon: "sync",
-      title: `${num(l.n)} ${l.n === 1 ? "change" : "changes"} from ${l.other} ${l.n === 1 ? "isn't" : "aren't"} here yet`,
-      small: !online ? "They go over once it's back." : !onlineOf(l.other) ? `They come over once ${l.other} is back.` : "They're on their way.",
-    });
-  for (const l of strays) rows.push({ key: `stray-${l.other}`, icon: "sync", title: `${num(l.n)} ${l.n === 1 ? "change" : "changes"} not on ${l.other} yet` });
-  if (u?.state === "updating") rows.push({ key: "updating", icon: "sync", title: `Updating agentbook-cli to ${u.to}` });
-  else if (u?.state === "behind" && u.to)
-    rows.push({
-      key: "behind",
-      icon: "sync",
-      title: `agentbook-cli ${u.to} is out`,
-      small: u.mode === "auto" ? "It updates itself once no agent is mid-turn." : u.mode === "ask" ? "It updates when you say." : u.mode === "off" ? "Updates are off on it: agentbook-cli update auto there turns them on." : `It isn't updated from here: ${u.why || "it didn't say why"}.`,
-      act: (u.mode === "auto" || u.mode === "ask") && online ? <UpdateCli name={name} reload={again} label={u.mode === "auto" ? "Update now" : "Update"} /> : null,
-    });
-  if (cloud && !online && cloud.waking) rows.push({ key: "waking", icon: "sync", title: "Waking it", small: cloud.error || undefined });
-  else if (cloud && !online && !cloud.error && !cloud.login) rows.push({ key: "asleep", icon: "cloud", title: "Asleep", small: "agentbook wakes it when you send it something.", act: <WakeButton name={name} reload={again} /> });
 
-  // One line of facts.
-  const facts: ReactNode[] = [];
-  if (machine?.os) facts.push(<span title={machine.os}>{osWords(machine.os)}</span>);
-  if (machine?.cli)
-    facts.push(
-      <span>
-        agentbook-cli <code>{machine.cli.replace(/^v/, "")}</code>
-        {u?.mode === "auto" ? ", updates itself" : u?.mode === "ask" ? ", updates when you say" : u?.mode === "off" ? ", updates off" : u?.mode === "none" ? <span title={u.why || undefined}>, not updated from here</span> : null}
-      </span>,
-    );
-  const clones = m?.clone_dir || machine?.clone_dir;
-  if (clones)
-    facts.push(
-      <span>
-        clones into <code>{tildeOn(name, clones)}</code>
-      </span>,
-    );
-  if (connection) facts.push(<span title="People on other agentbooks reach you through this machine: your invite link points here.">contacts reach you here</span>);
+  // ---------- its row ----------
+  const asleep = !!cloud && !online && !cloud.setting && !cloud.waking;
+  const off = cloud ? (cloud.setting ? "Setting up" : cloud.waking ? "Waking" : "Asleep") : seen ? `Offline, seen ${agoText(seen)}` : "Offline";
+  const state: RowState = needs.length
+    ? { text: needs[0].short, tone: needs[0].tone || "sun" }
+    : behind
+      ? { text: "Update ready", tone: "sun" }
+      : { text: !online ? off : u?.state === "updating" ? "Updating" : "Online" };
+  const role = roleOf(hubs, hubId);
+  const waits = m ? m.waiting?.length || 0 : machine?.waiting || 0;
+  const subs: ReactNode[] = [];
+  if (here) subs.push("This machine");
+  if (where) subs.push(<span data-cloud={where.kind}>{cloudName(where.kind)}</span>);
+  if (role) subs.push(ROLE[role]);
+  if (waits) subs.push(`${waits} waiting`);
+
+  // ---------- its panel ----------
+  const sleep = online ? cloud?.sleep : null;
+  // When boat stops a cloud machine that's on (cloud.ts, "sleeping"): soon once it's idle, late while it's busy. A Sprite
+  // that holds itself awake says when it lets go, and only once it's idle (plugin/cli/hold.ts).
+  const on = sleep?.until ? (sleep.busy ? `Busy, on until ${untilText(sleep.until)} at most` : `Idle, sleeps at ${untilText(sleep.until)}`) : sleep?.busy ? "Busy" : cloud?.updating ? `Updating to v${cloud.updating}` : "Online";
   // Your primary (server/primary.ts): who fills in while the one you picked is away, and one that stands in unpicked.
   const pv = hubs?.primary;
   const hubName = (mid: string | null) => hubs?.machines.find((x) => x.id === mid)?.name || "another hub";
-  if (pv && hubId) {
-    if (pv.acting === hubId && pv.chosen !== hubId) facts.push(<span title="Connects your contacts, syncs your connectors and reads your pull requests until your primary is back.">acting as your primary while {hubName(pv.chosen)} is away</span>);
-    else if (pv.chosen === hubId && pv.acting && pv.acting !== hubId) facts.push(<span title="It takes them back once it has been back for two minutes.">away: {hubName(pv.acting)} acts as your primary</span>);
-    else if (pv.chosen === hubId && !pv.picked) facts.push(<span title="Your list of hubs names no primary yet, so this one stands in. Press Primary to keep it.">primary, picked for you</span>);
-  }
-  if (linked?.url && !here)
-    facts.push(
-      <span>
-        its own page at{" "}
-        <a href={linked.url} target="_blank" rel="noreferrer">
-          {linked.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
-        </a>
-      </span>,
-    );
-  else if (device?.server_here && !here) facts.push(<span title="It runs its own agentbook page, and takes what that page sends without your passkey">runs its own page</span>);
-  else if (linked && !linked.url) facts.push(<span title={`${name} has no page of its own: it takes what you sign on this page, and takes your passkeys here as you first steer it`}>no page of its own</span>);
-  if (linked?.url && !linked.signs) facts.push(<span title={`${name} takes what you sign on this page once it has your passkeys here, which it takes by itself as they link or as you first steer it from here`}>not yet taking what you sign here</span>);
-  if (device?.signs && !linked) facts.push(<span title="It takes a start, a message or an Allow only when your passkey signs it">takes only what you sign</span>);
-  if (linked)
-    facts.push(
-      <span>
-        linked{linked.linked_at ? ` ${shortDay(linked.linked_at)}` : ""}
-        {linked.iroh ? <span title={linked.path === "relay" ? "The two machines can't reach each other directly, so what they say goes through the iroh relay, which can't read it" : "They talk over iroh, encrypted between the two machines"}>, over iroh{linked.path === "direct" ? ", direct" : linked.path ? ", relayed" : ""}</span> : null}
-      </span>,
-    );
-  else if (m?.since) facts.push(<span>logged in {shortDay(m.since)}</span>);
-
-  const audit = m?.audit || [];
-  const refused = audit.filter((l) => l.outcome === "refused").length;
-  const wake = cloud && !online && !cloud.waking && !cloud.error;
-  const more = device || wake;
+const signsAt = hubs?.machines.find((x) => x.hub && x.id === pv?.chosen) || hubs?.machines.find((x) => x.hub);
+  const roleNote = !hubs
+    ? null
+    : !hubs.can
+      ? `Change roles on ${signsAt?.name || "a hub"}'s page.`
+      : pv && pv.acting === hubId && pv.chosen !== hubId
+        ? `Primary while ${hubName(pv.chosen)} is away.`
+        : pv && pv.chosen === hubId && pv.acting && pv.acting !== hubId
+          ? `${hubName(pv.acting)} is primary while ${name} is away.`
+          : null;
+  const lag = (l: Lag, text: string) => <SetRow key={`${text}${l.other}`} name="Not synced yet" end={`${num(l.n)} ${l.n === 1 ? "change" : "changes"} ${text} ${l.other}`} note={online && onlineOf(l.other) ? null : `Syncs once ${online ? l.other : name} is on.`} />;
+  const at = (t: string) => `${personHref(username, t)}?machine=${enc(name)}`;
+  const path = linked?.iroh && linked.path ? (linked.path === "direct" ? "direct" : "relayed") : "";
+  const linkedAs = [linked?.linked_at ? shortDay(linked.linked_at) : "", path].filter(Boolean).join(", ");
+  const clones = m?.clone_dir || machine?.clone_dir;
+  const rows = (
+    <>
+      <SetRow name="Status" end={<>{online ? on : off}{asleep && !cloud?.error && !cloud?.login ? wake() : null}</>} note={!online && cloud?.waking && cloud.error ? cloud.error : !online ? lost : sleep?.error ? `Couldn't set when the sandbox stops. ${sleep.error}` : null} />
+      {hubs && hubId ? <SetRow wide name="Role" end={<RolePick hubs={hubs} id={hubId} reload={again} />} note={roleNote} /> : null}
+      {lacks.map((l) => lag(l, "from"))}
+      {strays.map((l) => lag(l, "for"))}
+      {linked?.why && !linked.iroh ? <SetRow name={`${current || "This machine"} sends nothing to ${name}`} note={linked.why} /> : null}
+      <SetRow name="Agents" end={num(local.length)} href={at("agents")} />
+      <SetRow name="Workspaces" end={num(spaces)} href={at("workspaces")} />
+      {m ? <SetRow name="Threads run" end={num(m.posts || 0)} /> : null}
+    </>
+  );
+  const facts = (
+    <>
+      {machine?.os ? <SetRow name="System" end={osWords(machine.os)} /> : null}
+      {cli && (online || machine?.cli) ? <SetRow name="agentbook-cli" sub={cli.version} end={online ? cli.end : null} note={online ? cli.note : null} /> : null}
+      {clones ? <SetRow name="Clones into" end={<code>{tildeOn(name, clones)}</code>} /> : null}
+      {connection ? <SetRow name="Contacts connection" end="Here" /> : null}
+      {linked?.url && !here ? (
+        <SetRow
+          name="Page"
+          end={
+            <a href={linked.url} target="_blank" rel="noreferrer">
+              {linked.url.replace(/^https?:\/\//, "").replace(/\/$/, "")}
+            </a>
+          }
+        />
+      ) : null}
+      {linkedAs ? <SetRow name="Linked" end={linkedAs} /> : !linked && m?.since ? <SetRow name="Logged in" end={shortDay(m.since)} /> : null}
+    </>
+  );
   // One whose VM you could delete as it goes: not this page's own machine, your seat on someone else's, or one whose VM
   // is gone already.
   const vm = !!m && !!where && !here && !cloud?.shared && !cloud?.gone;
 
   return (
-    <section className="card machine-card mc-card" aria-label={name}>
-      <div className="mc-top">
-        {head}
-        {hubs && hubId && <HubSwitch hubs={hubs} id={hubId} reload={again} />}
-      </div>
-      <div className="mc-stats">
-        <a className="mc-stat" href={`${personHref(username, "agents")}?machine=${enc(name)}`}>
-          <b>{num(local.length)}</b>
-          <span>{local.length === 1 ? "agent" : "agents"}</span>
-        </a>
-        <a className="mc-stat" href={`${personHref(username, "workspaces")}?machine=${enc(name)}`}>
-          <b>{num(spaces)}</b>
-          <span>{spaces === 1 ? "workspace" : "workspaces"}</span>
-        </a>
-        <div className="mc-stat" title={`Threads ${name}'s own agents ran. A hub keeps your other machines' threads too, but they count on the machine that ran them.`}>
-          <b>{m ? num(m.posts || 0) : "–"}</b>
-          <span>{m?.posts === 1 ? "thread it ran" : "threads it ran"}</span>
-        </div>
-      </div>
-      {rows.length > 0 && (
-        <ul className="mc-rows">
-          {rows.map((r) => (
-            <li key={r.key} className={`mc-row${r.sun ? " mc-row--sun" : ""}`}>
-              <Icon name={r.icon} />
-              <span>
-                <b>{r.title}</b>
-                {r.small && <small>{r.small}</small>}
-              </span>
-              {r.act}
-            </li>
-          ))}
-        </ul>
-      )}
-      {facts.length > 0 && (
-        <div className="mc-facts">
-          {facts.map((f, i) => (
-            <span key={i}>{f}</span>
-          ))}
-        </div>
-      )}
-      {(m || more) && (
-        <div className="mc-foot">
-          {m && (
-            <>
-              <button type="button" className="mc-link" onClick={() => open("access")}>
-                <Icon name="lock" />
-                Access
-              </button>
-              <button type="button" className="mc-link" onClick={() => open("activity")}>
-                <Icon name="history" />
-                Activity <span className="n">{audit.length}</span>
-                {refused > 0 && <span className="n bad">{refused} refused</span>}
-              </button>
-              {(cloud || hasPeople(m)) && (
-                <button type="button" className="mc-link" onClick={() => open(cloud ? "sandbox" : "people")}>
-                  <Icon name={cloud ? "cloud" : "group"} />
-                  {cloud ? cloudOf(cloud.kind).tab : m.cloud?.shared ? "Your seat" : "People"}
-                </button>
-              )}
-            </>
-          )}
-          {more && (
-            <Menu className="cn-more mc-more-menu" menuClass="fb-menu cn-more-menu" label={`More for ${name}`} title="More" button={<Icon name="dots" />}>
-              {(close) => (
-                <>
-                  {wake && (
-                    <button
-                      type="button"
-                      className="fb-row"
-                      onClick={async () => {
-                        close();
-                        await cloudAct("wake", name);
-                        again();
-                      }}
-                    >
-                      <Icon name="sync" />
-                      Wake it now
-                    </button>
-                  )}
-                  {device && vm ? (
-                    <button
-                      type="button"
-                      className="fb-row fb-row--warn"
-                      onClick={() => {
-                        close();
-                        setLeaving(true);
-                      }}
-                    >
-                      {device.linked ? "Unlink" : "Disconnect"}
-                    </button>
-                  ) : device ? (
-                    device.linked ? <Unlink d={device} reload={again} className="fb-row fb-row--warn" /> : <Disconnect d={device} reload={again} className="fb-row fb-row--warn" />
-                  ) : null}
-                </>
-              )}
-            </Menu>
-          )}
-        </div>
-      )}
-      {device && vm && <UnlinkMachine open={leaving} d={device} m={m} cloud={cloud} runsOn={machine?.runs_on} reload={again} onClose={() => setLeaving(false)} />}
-      {m && (
-        <MachineSheet
-          m={m}
-          tab={sheet}
-          head={head}
-          onTab={(t) => go(`${mine}&open=${t}`)}
-          onClose={closeSheet}
-          reload={again}
-        />
-      )}
-    </section>
-  );
-}
-
-function UpdateCli({ name, reload, label }: { name: string; reload: () => unknown; label: string }) {
-  return (
-    <Act
-      className="btn btn--sm btn--line"
-      run={async () => {
-        const r = await post<{ started?: boolean }>(`/api/machines/${enc(name)}/update`, {});
-        if (!r.ok && !r.data.passkey) toast(r.data.error || "Couldn't start the update.");
-        if (r.ok) toast(r.data.started === false ? `${name} has the newest agentbook-cli already.` : `${name} is updating agentbook-cli. It's back in a moment.`);
-        reload();
-      }}
+    <SetRow
+      icon={<Icon name={where ? "cloud" : "laptop"} />}
+      name={name}
+      sub={subs.length ? subs.map((s, i) => [i ? " · " : "", s]).flat().map((s, i) => <span key={i}>{s}</span>) : null}
+      end={<StateText state={state} />}
+      open={() => go(machineHref(name))}
     >
-      {label}
-    </Act>
+      <Dialog open={open} onClose={close} label={name} className={MODAL_FORM}>
+        <MachinePanel
+          name={name}
+          m={m}
+          needs={needs}
+          rows={rows}
+          facts={facts}
+          device={device}
+          cloud={cloud}
+          runsOn={machine?.runs_on}
+          vm={vm}
+          step={step}
+          to={(s) => go(`${tab}?machine=${enc(name)}${s ? `&open=${s}` : ""}`)}
+          onClose={close}
+          reload={again}
+          gone={() => {
+            close();
+            again();
+          }}
+        />
+      </Dialog>
+    </SetRow>
   );
 }

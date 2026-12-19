@@ -1,26 +1,27 @@
-// An API connector of yours on Connectors (OpenAI, Gemini, Jev: design/api-connectors.md): each API it offers your
-// agents with its switch (Off, On, Ask first), its model, and its calls today; Try, for one that can be tried here;
-// what it spent today against its day limit, and the workspaces it leaves out; and its log.
+// An API connector's panel on Connectors (OpenAI, Gemini, Jev: design/api-connectors.md): what it spent today against its
+// day limit, with its log, and the workspaces it leaves out; then each API it offers your agents with its switch (Off,
+// On, Ask first), its model, its price and its calls today, and Try, for one that can be tried here.
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText } from "../../lib/format.ts";
-import { toast } from "../../lib/toast.ts";
 import type { ApiInfo, ApiSwitch } from "../../../plugin/shared/apis.ts";
 import { dayLimitOf, leftOut, modelKey, switchKey, switchOf } from "../../../plugin/shared/apis.ts";
-import { ConnCard, Fact } from "./ConnCard.tsx";
-import type { Tone } from "./ConnCard.tsx";
+import { SetRow, SetRows } from "../people/SetRows.tsx";
+import type { RowState } from "../people/SetRows.tsx";
+import { ConnPanel } from "./ConnPanel.tsx";
 import { kindOf, reloadConnectors } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const money = (usd: number | null | undefined) => (usd == null ? "$0" : usd >= 0.01 ? `$${usd.toFixed(2)}` : usd > 0 ? `$${usd.toFixed(4)}` : "$0");
 const SWITCH_LABEL: Record<ApiSwitch, string> = { off: "Off", on: "On", ask: "Ask first" };
 
-// A setting of the connector's changed (an API's switch, its model): saved, and the list read again.
-async function setSettings(id: string, settings: Record<string, string>) {
-  const r = await post(`/api/connectors`, { id, settings });
-  if (!r.ok) toast(r.data.error || "That didn't save. Try again.");
+// A setting of the connector's changed (an API's switch, its model): saved, and the list read again. -> why it wasn't.
+async function setSettings(id: string, settings: Record<string, string>): Promise<string> {
+  const r = await post(`/api/connectors`, { id, settings }, { quiet: true });
   reloadConnectors();
+  return r.ok ? "" : r.data.error || "Couldn't save.";
 }
 
 function SwitchSeg({ value, label, onChange }: { value: ApiSwitch; label: string; onChange: (v: ApiSwitch) => void }) {
@@ -37,7 +38,7 @@ function SwitchSeg({ value, label, onChange }: { value: ApiSwitch; label: string
 
 // An API's model: the connector's pick, or the kind's default; changed from the models its key can use, as the
 // provider lists them (asked for when it's opened).
-function ModelPick({ c, a }: { c: ConnSeen; a: ApiInfo }) {
+function ModelPick({ c, a, save }: { c: ConnSeen; a: ApiInfo; save: (settings: Record<string, string>) => void }) {
   const [list, setList] = useState<string[] | null>(null);
   const [open, setOpen] = useState(false);
   const cur = c.settings?.[modelKey(a.id)] || a.model;
@@ -46,7 +47,7 @@ function ModelPick({ c, a }: { c: ConnSeen; a: ApiInfo }) {
       <button
         type="button"
         className="cn-api-model"
-        title="Change its model"
+        aria-label={`Model for ${a.name}: ${cur}`}
         onClick={async () => {
           setOpen(true);
           const r = await getJSON<{ models?: string[] }>(`/api/connectors/${encodeURIComponent(c.id)}/models?api=${encodeURIComponent(a.id)}`);
@@ -60,12 +61,13 @@ function ModelPick({ c, a }: { c: ConnSeen; a: ApiInfo }) {
   return (
     <select
       className="cn-api-model"
+      aria-label={`Model for ${a.name}`}
       autoFocus
       defaultValue={cur}
       onBlur={() => setOpen(false)}
       onChange={(e) => {
         setOpen(false);
-        setSettings(c.id, { [modelKey(a.id)]: e.target.value === a.model ? "" : e.target.value });
+        save({ [modelKey(a.id)]: e.target.value === a.model ? "" : e.target.value });
       }}
     >
       {options.map((m) => (
@@ -80,8 +82,8 @@ function ModelPick({ c, a }: { c: ConnSeen; a: ApiInfo }) {
 }
 
 type TryReply = { error?: string; text?: string; json?: unknown; files?: { url: string; name: string; type: string; size: number }[]; usd?: number; ms?: number; model?: string; job?: { id: string; state: string } };
-// Try an API from its card: a prompt for text and images, a yes/no question about some text for decide.
-function TryBox({ c, a, onClose }: { c: ConnSeen; a: ApiInfo; onClose: () => void }) {
+// Try an API from its row: a prompt for text and images, a yes/no question about some text for decide.
+function TryBox({ c, a }: { c: ConnSeen; a: ApiInfo }) {
   const [busy, setBusy] = useState(false);
   const [got, setGot] = useState<TryReply | null>(null);
   const decide = a.id === "decide";
@@ -93,21 +95,18 @@ function TryBox({ c, a, onClose }: { c: ConnSeen; a: ApiInfo; onClose: () => voi
     const input = decide ? { about: String(f.get("about") || ""), questions: { answer: { type: "yes_no", ask: prompt } } } : { prompt };
     setBusy(true);
     setGot(null);
-    const r = await post<TryReply>(`/api/connectors/${encodeURIComponent(c.id)}/try`, { api: a.id, input });
+    const r = await post<TryReply>(`/api/connectors/${encodeURIComponent(c.id)}/try`, { api: a.id, input }, { quiet: true });
     setBusy(false);
-    setGot(r.ok ? r.data : { error: r.data.error || "It didn't work." });
+    setGot(r.ok ? r.data : { error: r.data.error || `No answer from ${c.name}.` });
     reloadConnectors();
   };
   return (
     <form className="cn-try" onSubmit={run}>
-      {decide ? <textarea name="about" rows={3} placeholder="What it's about: some text" /> : null}
+      {decide ? <textarea name="about" rows={3} aria-label="Text" placeholder="Text to ask about" /> : null}
       <div className="cn-try-row">
-        <input name="prompt" type="text" placeholder={decide ? "A yes/no question about it" : a.id === "image" ? "What to make" : "Ask it something"} autoFocus autoComplete="off" />
+        <input name="prompt" type="text" aria-label="Prompt" placeholder={decide ? "Yes or no question" : a.id === "image" ? "Picture to make" : "Question"} autoFocus autoComplete="off" />
         <button className="btn btn--sm btn--dark" type="submit" disabled={busy}>
           {busy ? "…" : "Run"}
-        </button>
-        <button className="btn btn--sm" type="button" onClick={onClose}>
-          Close
         </button>
       </div>
       {got?.error ? <p className="auth-err">{got.error}</p> : null}
@@ -156,91 +155,92 @@ function ApiLog({ c }: { c: ConnSeen }) {
   );
 }
 
-export function ApiConnectorCard({ c, x }: { c: ConnSeen; x: ConnCtx }) {
+export function ApiConnectorPanel({ c, x, state }: { c: ConnSeen; x: ConnCtx; state: RowState }) {
   const [trying, setTrying] = useState<string | null>(null);
   const [log, setLog] = useState(false);
-  const k = kindOf(x, c.kind);
-  const apis = k?.apis || [];
+  const [err, setErr] = useState("");
+  // The API whose On became Ask first: one call can cost dollars.
+  const [asked, setAsked] = useState<string | null>(null);
+  const apis = kindOf(x, c.kind)?.apis || [];
   const use = x.usage?.find((u) => u.id === c.id);
-  const limit = use?.limit ?? dayLimitOf(c.settings);
-  const spent = use?.spent || 0;
-  const on = apis.filter((a) => switchOf(c.settings, a.id) !== "off").length;
-  const tone: Tone = c.off ? "idle" : c.error ? "err" : spent >= limit ? "warn" : c.who && on ? "ok" : "idle";
-  const status = c.off ? "Off" : c.error ? "Can't reach" : spent >= limit ? "Day limit" : on ? `${on} on` : "All off";
   const out = leftOut(c.settings);
+  const save = async (settings: Record<string, string>) => setErr(await setSettings(c.id, settings));
   const flip = (a: ApiInfo, v: ApiSwitch) => {
-    // One that can cost dollars a call starts at Ask first.
-    if (a.ask_first && switchOf(c.settings, a.id) === "off" && v === "on") {
-      toast(`${a.name} starts at Ask first: one call can cost dollars. Pick On again to stop asking.`);
-      v = "ask";
-    }
-    setSettings(c.id, { [switchKey(a.id)]: v });
+    const first = !!a.ask_first && switchOf(c.settings, a.id) === "off" && v === "on";
+    setAsked(first ? a.id : null);
+    void save({ [switchKey(a.id)]: first ? "ask" : v });
   };
   return (
-    <ConnCard
+    <ConnPanel
       c={c}
       cat="apis"
-      sub={c.who}
-      tone={tone}
-      status={status}
+      state={state}
       sync="Check key"
-      body={
+      after={
         <>
-          <ul className="cn-api-rows">
+          <h3 className="conn-panel-h">APIs</h3>
+          {err ? (
+            <p className="auth-err" role="alert">
+              {err}
+            </p>
+          ) : null}
+          <SetRows>
             {apis.map((a) => {
               const sw = switchOf(c.settings, a.id);
               const today = use?.apis?.[a.id];
               return (
-                <li key={a.id} className={`cn-api-row${sw === "off" ? " is-off" : ""}`}>
-                  <div className="cn-api-name">
-                    <b title={a.about}>{a.name}</b>
-                    <small className="cn-api-meta">
-                      {sw !== "off" ? <ModelPick c={c} a={a} /> : <span>{c.settings?.[modelKey(a.id)] || a.model}</span>}
-                      <span>{a.price}</span>
-                      {today?.n ? (
-                        <span>
-                          {today.n} today, {money(today.usd)}
-                        </span>
+                <SetRow
+                  key={a.id}
+                  wide
+                  name={a.name}
+                  sub={sw === "off" ? null : <ModelPick c={c} a={a} save={(x) => void save(x)} />}
+                  note={asked === a.id ? `One call can cost dollars, so ${a.name} starts at Ask first.` : `${cap(a.price)}${today?.n ? ` · ${today.n} today, ${money(today.usd)}` : ""}`}
+                  end={
+                    <>
+                      {a.try && sw !== "off" && !c.off ? (
+                        <button className="btn btn--sm" type="button" aria-label={`Try ${a.name}`} aria-expanded={trying === a.id} onClick={() => setTrying(trying === a.id ? null : a.id)}>
+                          Try
+                        </button>
                       ) : null}
-                    </small>
-                  </div>
-                  <div className="cn-api-acts">
-                    <SwitchSeg value={sw} label={`${a.name}: off, on, or ask first`} onChange={(v) => flip(a, v)} />
-                    {a.try && sw !== "off" && !c.off ? (
-                      <button className="btn btn--sm" type="button" onClick={() => setTrying(trying === a.id ? null : a.id)}>
-                        Try
-                      </button>
-                    ) : null}
-                  </div>
-                  {trying === a.id ? <TryBox c={c} a={a} onClose={() => setTrying(null)} /> : null}
-                </li>
+                      <SwitchSeg value={sw} label={`${a.name}: off, on, or ask first`} onChange={(v) => flip(a, v)} />
+                    </>
+                  }
+                >
+                  {trying === a.id && sw !== "off" ? <TryBox c={c} a={a} /> : null}
+                </SetRow>
               );
             })}
-          </ul>
+          </SetRows>
         </>
       }
-      after={
-        log ? (
-          <div className="cl-in">
-            <ApiLog c={c} />
-          </div>
-        ) : null
-      }
     >
-      <Fact k="Spent today">
-        {money(spent)} of {money(limit)} ·{" "}
-        <button className="link-btn" type="button" aria-expanded={log} onClick={() => setLog(!log)}>
-          {log ? "Hide log" : "Log"}
-        </button>
-      </Fact>
+      {c.who ? <SetRow name="Key" end={c.who.replace(/^A key that/, "Can").replace(/^Can can /, "Can ")} /> : null}
+      <SetRow
+        name="Spent today"
+        end={
+          <>
+            {money(use?.spent || 0)} of {money(use?.limit ?? dayLimitOf(c.settings))}
+            <button className="btn btn--sm" type="button" aria-expanded={log} onClick={() => setLog(!log)}>
+              Log
+            </button>
+          </>
+        }
+      >
+        {log ? <ApiLog c={c} /> : null}
+      </SetRow>
       {out.length ? (
-        <Fact k="Not used in" wide>
-          {out.join(", ")} ·{" "}
-          <button className="link-btn" type="button" onClick={() => void setSettings(c.id, { leave_out: "" })}>
-            Allow
-          </button>
-        </Fact>
+        <SetRow
+          name="Not used in"
+          end={
+            <>
+              {out.join(", ")}
+              <button className="btn btn--sm" type="button" onClick={() => void save({ leave_out: "" })}>
+                Allow
+              </button>
+            </>
+          }
+        />
       ) : null}
-    </ConnCard>
+    </ConnPanel>
   );
 }

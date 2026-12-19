@@ -181,7 +181,6 @@ export function InstallDialog() {
         ) : (
           <section className="modal-sec">
             <h4 className="install-sec-h">{g.appHeading}</h4>
-            <p className="muted install-lead">{g.appLead}</p>
             {canPrompt ? (
               <div className="install-primary">
                 <button className="btn btn--dark" type="button" data-install-trigger onClick={() => void runPrompt()}>
@@ -209,13 +208,13 @@ export function InstallDialog() {
               <li>
                 <Icon name="pin" />
                 <span>
-                  <b>Pin this tab:</b> right-click this tab and choose <b>Pin</b> so it stays open on the left of your browser.
+                  Right-click this tab and choose <b>Pin</b>.
                 </span>
               </li>
               <li>
                 <Icon name="link" />
                 <span>
-                  <b>Bookmark it:</b> press <kbd>{g.bookmarkShortcut}</kbd> to save agentbook to your bookmarks bar.
+                  Press <kbd>{g.bookmarkShortcut}</kbd> to bookmark agentbook.
                 </span>
               </li>
             </ul>
@@ -224,7 +223,7 @@ export function InstallDialog() {
 
         {url && (
           <section className="modal-sec">
-            <h4 className="install-sec-h">App address</h4>
+            <h4 className="install-sec-h">Link</h4>
             <div className="install-url">
               <code>{url}</code>
               <button className="btn btn--sm btn--line" type="button" onClick={() => void onCopy()}>

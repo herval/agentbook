@@ -1,67 +1,47 @@
-// Asks before a connector is removed, in a modal: what stops, and, for a cloud with machines, whether the ones
-// agentbook made there are deleted with it or left there.
+// Asks before a connector is removed, as a step of its panel: what stops, and, for a cloud with machines agentbook made
+// there, a switch to delete those too. Left off, they stay there.
 import { useState } from "react";
 import { plural } from "../../lib/format.ts";
 import { cloudName } from "../../lib/images.ts";
 import { useApp } from "../../lib/store.ts";
-import { ModalForm, ModalSec } from "../ModalForm.tsx";
+import { ModalForm } from "../ModalForm.tsx";
+import type { ModalStep } from "../ModalForm.tsx";
+import { SetRows, SetSwitch } from "../people/SetRows.tsx";
 import { ConnectorBrand, categoryOf, removeConnector } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
-const STOPS: Record<string, string> = {
-  tasks: "Tasks from it stay on your list.",
-  data: "Dashboards using it will stop answering.",
-  apis: "Your agents can't call these APIs after, and the log is deleted.",
-};
-
-export function RemoveConnector({ c, x, onClose }: { c: ConnSeen; x: ConnCtx; onClose: () => void }) {
+export function RemoveConnector({ c, x, ...step }: ModalStep & { c: ConnSeen; x: ConnCtx }) {
   const machines = useApp((s) => s.data?.machines);
-  const [fate, setFate] = useState<"leave" | "delete">("leave");
+  const [gone, setGone] = useState(false);
   const cat = categoryOf(x, c.kind);
   const where = cloudName(c.kind);
   const its = cat === "cloud" ? (machines || []).filter((m) => m.mine && m.cloud?.connector === c.id) : [];
   const made = its.filter((m) => m.cloud.made).length;
+  const stops = { tasks: `No new tasks from ${c.name}. Tasks already here stay.`, data: `Dashboards using ${c.name} stop answering.`, apis: `Agents can't use ${c.name}, and the log is deleted.`, cloud: `agentbook can't make or wake machines on ${where}.` }[cat];
   return (
     <ModalForm
       mark={<ConnectorBrand kind={c.kind} cat={cat} size="sm" />}
       title={`Remove ${c.name}?`}
-      onClose={onClose}
+      {...step}
       onSubmit={(e) => {
         e.preventDefault();
-        void (its.length ? removeConnector(c.id, fate, where) : removeConnector(c.id));
+        void removeConnector(c, its.length ? (gone ? "delete" : "leave") : undefined);
       }}
       acts={
-        <>
-          <button className="btn" type="button" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn btn--red" type="submit">
-            {fate === "delete" ? `Remove, and delete ${plural(made, "machine")}` : "Remove"}
-          </button>
-        </>
+        <button className="btn btn--red" type="submit">
+          {gone ? `Remove, and delete ${plural(made, "machine")}` : "Remove"}
+        </button>
       }
     >
-      <ModalSec>
-        <p className="modal-lede">{STOPS[cat] || `agentbook can't make or wake machines on ${where} after.`}</p>
-        {made ? (
-          <fieldset className="field conn-states">
-            <legend>
-              {plural(its.length, "machine")} on {where}
-            </legend>
-            <div className="conn-checks">
-              <label>
-                <input type="radio" name="machines" checked={fate === "leave"} onChange={() => setFate("leave")} />
-                Leave {its.length === 1 ? "it" : "them"} there
-              </label>
-              <label>
-                <input type="radio" name="machines" checked={fate === "delete"} onChange={() => setFate("delete")} />
-                Delete {made === its.length ? (made === 1 ? "it" : "them") : `the ${made} agentbook made`}
-              </label>
-            </div>
-          </fieldset>
-        ) : null}
-        {fate === "delete" ? <p className="modal-hint">Deleted on {where}, with what's on {made === 1 ? "it" : "them"}. That can't be undone.</p> : null}
-      </ModalSec>
+      <p className="modal-lede conn-lede">
+        {stops}
+        {gone ? ` What's on the ${made === 1 ? "machine" : "machines"} is deleted too. No undo.` : ""}
+      </p>
+      {made ? (
+        <SetRows>
+          <SetSwitch name={`Delete ${plural(made, "machine")} on ${where}`} on={gone} change={setGone} />
+        </SetRows>
+      ) : null}
     </ModalForm>
   );
 }

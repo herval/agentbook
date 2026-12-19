@@ -240,7 +240,7 @@ export async function makeIroh({ key, admit, log, serve, how, restarted, bound, 
     let late = false;
     const dialed = e.connect(to, text(ALPN));
     dialed.then((c) => late && c.close(0n, text("dialed too late")), () => {});
-    const conn = await Promise.race([dialed, new Promise<never>((_, no) => setTimeout(() => no(new Error(`it didn't answer in ${Math.round(DIAL_MS / 1000)} s: is it on, with iroh?`)), DIAL_MS).unref())]).catch((err) => {
+    const conn = await Promise.race([dialed, new Promise<never>((_, no) => setTimeout(() => no(new Error(`no answer in ${Math.round(DIAL_MS / 1000)} s`)), DIAL_MS).unref())]).catch((err) => {
       late = true;
       stopped(e, err.message);
       throw err;

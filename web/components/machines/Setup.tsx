@@ -14,6 +14,7 @@ import { isCloudRuntime } from "../../lib/agent-groups.ts";
 import { Field } from "../people/Settings.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { Cmd } from "../ModalForm.tsx";
 import { ProviderSetup } from "./ProviderSetup.tsx";
 
 // The CLI pairing link supplies a code before it opens the enrollment form.
@@ -208,23 +209,15 @@ function RuntimeInstallBody({ runtime, machine, offline, load }: { runtime: Runt
   </div>;
 }
 
-// The list's last row: another machine, whose agents join yours. It's open while you have none. Its code connects
-// it, once you say yes to it (a second press, naming it) and your passkey's ready: it takes only what you sign,
-// always.
-export function AddMachine({ none, username, stayHere = false }: { none: boolean; username: string; stayHere?: boolean }) {
-  const route = useRoute();
-  const open = none || route.open === "machine";
-  const row = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (route.open === "machine") row.current?.scrollIntoView({ block: "start" });
-  }, [route.open]);
-  const toggle = () => go(open ? personHref(username, "machines") : setupHref(username, "machine"));
+// Another machine, whose agents join yours: the command to run on it, or, to pair it with this page alone, the code it
+// prints. Its code connects it once you say yes to it (a second press, naming it) and your passkey's ready: it takes
+// only what you sign, always. `done`: once it's connected.
+export function AddMachine({ done }: { done?: () => void }) {
   const code = useSetup((s) => s.code);
   const [err, setErr] = useState("");
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [asks, setAsks] = useState<DeviceRequest | null>(null);
   const [pairing, setPairing] = useState(false);
   const direct = pairing || !!code;
-  const cmd = direct ? `agentbook-cli login ${location.origin}` : "agentbook login";
   const off = passkeysOff();
   const connect = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -232,68 +225,69 @@ export function AddMachine({ none, username, stayHere = false }: { none: boolean
       .trim()
       .toUpperCase();
     const req = await getJSON<DeviceRequest>(`/api/devices/request/${encodeURIComponent(code)}`);
-    if (!req) return setErr("No machine is waiting with that code. Codes last 10 minutes; run agentbook-cli login again for a new one.");
-    // Its name here, which another person's machine may already have (then it gets yours after it), the machine
-    // of yours it replaces when it's one you connected before, and where it asked from: one you didn't just run
-    // agentbook-cli login on would report here as yours, so a code someone handed you is one to refuse.
-    const from = `${req.from ? ` It asked from ${req.from}` : ""}${req.created ? `${req.from ? "," : " It asked"} ${agoText(req.created)}` : ""}${req.from || req.created ? ". Only approve a machine you just ran agentbook-cli login on." : ""}`;
-    const question = req.replaces?.length ? `Connect ${req.name} as yours, in place of the one connected ${clock(req.replaces[0].created)}?${from}` : `Connect ${req.name} as yours?${from}`;
-    // A second press confirms: the button says what it'll do, then does it.
-    if (confirm !== question) return setConfirm(question);
-    // It takes only what you sign, so it gets your passkeys with its token: one made here first when you have none.
+    if (!req) return setErr("No machine waits with that code. Codes last 10 minutes: run the command again for a new one.");
+    // A second press connects it: the first says which one it is, where it asked from, and the machine of yours it
+    // replaces, when it's one you connected before.
+    if (asks?.name !== req.name) return setAsks(req);
+    // It gets your passkeys with its token: one made here first when you have none.
     if (!(await ensurePasskey())) return;
     const r = await post<{ device: { name: string } }>("/api/devices/approve", { code, sign: true, origin: location.origin, rp_id: location.hostname });
-    if (r.ok) {
-      toast(`Connected ${r.data.device.name}: it reports here from now on, and takes what can run something only when you sign it.`);
-      setSetupCode("");
-      if (!stayHere) go(`#/people/${encodeURIComponent(username)}/machines`);
-    }
+    if (!r.ok) return;
+    toast(`Connected ${r.data.device.name}.`);
+    setSetupCode("");
+    setAsks(null);
+    done?.();
   };
   return (
-    <div ref={row} className={`setup-row${open ? " is-open" : ""}`}>
-      <div className="setup-line" data-setup-open={none ? undefined : "machine"} onClick={none ? undefined : toggle}>
-        <span className="ico">
-          <Icon name="plus" />
-        </span>
-        <span className="setup-name">
-          <span className="setup-t">
-            <b>Add a machine</b>
-          </span>
-        </span>
-        {!none && (
-          <button className="btn btn--sm btn--line" type="button" aria-expanded={open}>
-            {open ? "Close" : "Add"}
-          </button>
-        )}
+    <div className="connect-card">
+      <div className="field-h">
+        <span>Run on the new machine</span>
+        <button
+          type="button"
+          className="mc-inline"
+          aria-expanded={direct}
+          onClick={() => {
+            setPairing(!direct);
+            setSetupCode("");
+            setAsks(null);
+            setErr("");
+          }}
+        >
+          {direct ? "Use your account" : "Pair with a code"}
+        </button>
       </div>
-      {open && (
-        <div className="setup-body connect-card">
-          <p>Run this on the machine you want to add.</p>
-          <pre className="cmd">{cmd}</pre>
-          <div className="row-acts setup-copy">
-            <CopyButton text={cmd} className="btn btn--sm btn--line" />
-          </div>
-          {direct ? <p>Enter the pairing code the machine prints.</p> : <p>Open the link it prints, sign in, and match the code to the one on the machine. Once approved, it appears in <a href={`#/people/${encodeURIComponent(username)}/machines`}>Machines</a>. Manage its signing keys in <a href={`#/people/${encodeURIComponent(username)}/settings/passkeys`}>Passkeys</a>.</p>}
-          <button type="button" className="btn btn--sm btn--line" aria-expanded={direct} onClick={() => { setPairing(!direct); setSetupCode(""); setConfirm(null); setErr(""); }}>{direct ? "Use account login" : "Pair directly to this page"}</button>
-          {direct && <form className="stack" onSubmit={connect}>
-            <Field name="code" label="Code" value={code} onChange={(e) => { setPairing(true); setSetupCode(e.target.value); setConfirm(null); setErr(""); }} placeholder="ABCD-1234" autoCapitalize="characters" spellCheck={false} required />
-            {off ? (
-              <p className="auth-err sign-note">A machine you connect takes only what your passkey signs. {off}</p>
-            ) : (
-              <p className="muted sign-note">
-                <Icon name="key" />
-                <span>It takes a start, a message or an Allow only when your passkey signs it (Face ID, Touch ID or a PIN), so a broken-into server can't start anything on it. An open terminal takes what's typed unsigned, for 30 minutes at a time. Makes you one if you have none.</span>
-              </p>
-            )}
-            <button className="btn btn--dark" type="submit" disabled={!!off}>
-              {confirm || "Connect it"}
-            </button>
-          </form>}
-          <p className="auth-err" hidden={!err}>
-            {err}
-          </p>
-        </div>
+      <Cmd text={direct ? `agentbook-cli login ${location.origin}` : "agentbook login"} />
+      {direct && (
+        <form className="stack" onSubmit={connect}>
+          <Field
+            name="code"
+            label="Code"
+            value={code}
+            onChange={(e) => {
+              setPairing(true);
+              setSetupCode(e.target.value);
+              setAsks(null);
+              setErr("");
+            }}
+            placeholder="ABCD-1234"
+            autoCapitalize="characters"
+            spellCheck={false}
+            required
+          />
+          {asks ? (
+            <p className="connect-ask">
+              <b>{asks.name}</b>
+              {asks.from ? ` asked from ${asks.from}` : " asked"}
+              {asks.created ? `, ${agoText(asks.created)}` : ""}.{asks.replaces?.length ? ` Replaces the one connected ${clock(asks.replaces[0].created)}.` : ""} Connect only a machine you ran this command on.
+            </p>
+          ) : null}
+          {off ? <p className="auth-err">{off}</p> : null}
+          <button className="btn btn--dark" type="submit" disabled={!!off}>
+            {asks ? `Connect ${asks.name}` : "Connect"}
+          </button>
+        </form>
       )}
+      {err ? <p className="auth-err">{err}</p> : null}
     </div>
   );
 }

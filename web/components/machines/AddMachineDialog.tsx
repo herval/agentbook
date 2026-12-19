@@ -7,8 +7,8 @@ import { useLoad } from "../../lib/hooks.ts";
 import { useApp } from "../../lib/store.ts";
 import type { ConnectorsView, GhApp } from "../../lib/types.ts";
 import { Dialog } from "../Dialog.tsx";
-import { Icon } from "../Icon.tsx";
 import { MODAL_FORM, ModalHead } from "../ModalForm.tsx";
+import { SetRow, SetRows, StateText } from "../people/SetRows.tsx";
 import { ConnectorForm } from "../tasks/ConnectorForm.tsx";
 import { ConnectorBrand, KIND_ABOUT, kindOf } from "../tasks/connectors.tsx";
 import type { ConnCtx, ConnSeen } from "../tasks/connectors.tsx";
@@ -18,7 +18,7 @@ import { AddMachine } from "./Setup.tsx";
 // The step it's on: connecting a cloud, or a machine on one (`connector`: the one just connected).
 type Step = { at: "connect"; kind: string } | { at: "new"; kind: string; connector?: string } | null;
 
-export function AddMachineDialog({ open, username, onClose }: { open: boolean; username: string; onClose: () => void }) {
+export function AddMachineDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [step, setStep] = useState<Step>(null);
   useEffect(() => {
     if (!open) setStep(null);
@@ -26,7 +26,7 @@ export function AddMachineDialog({ open, username, onClose }: { open: boolean; u
   const label = !step ? "Add machine" : step.at === "new" ? `New machine on ${cloudName(step.kind)}` : `Connect ${cloudName(step.kind)}`;
   const nav = { onClose, onBack: () => setStep(null) };
   return (
-    <Dialog open={open} onClose={onClose} label={label} className={step ? MODAL_FORM : "viewer modal modal--add"}>
+    <Dialog open={open} onClose={onClose} label={label} className={MODAL_FORM}>
       {step?.at === "new" ? (
         <NewMachine key={step.connector || step.kind} kind={step.kind} connector={step.connector} {...nav} />
       ) : step ? (
@@ -34,11 +34,11 @@ export function AddMachineDialog({ open, username, onClose }: { open: boolean; u
       ) : (
         <>
           <ModalHead title="Add machine" onClose={onClose} />
-          <div className="modal-body">
+          <div className="modal-body conn-panel">
             <section className="modal-sec">
-              <AddMachine username={username} none stayHere />
+              <AddMachine done={onClose} />
             </section>
-            <Sandboxes go={setStep} />
+            <Clouds go={setStep} />
           </div>
         </>
       )}
@@ -46,51 +46,30 @@ export function AddMachineDialog({ open, username, onClose }: { open: boolean; u
   );
 }
 
-function Sandboxes({ go }: { go: (s: Step) => void }) {
+// The clouds, each a row that goes on to a new machine there, or to connecting it first.
+function Clouds({ go }: { go: (s: Step) => void }) {
   const connectors = useApp((s) => s.data?.connectors) as ConnSeen[] | undefined;
   return (
-    <section className="modal-sec modal-sec--sbx" aria-label="Cloud Sandbox">
-      <div className="setup-line">
-        <span className="ico">
-          <Icon name="cloud" />
-        </span>
-        <span className="setup-name">
-          <span className="setup-t">
-            <b>Cloud Sandbox</b>
-          </span>
-        </span>
-      </div>
-      <div className="sbx">
+    <>
+      <h4 className="conn-panel-h">In the cloud</h4>
+      <SetRows>
         {CLOUD_KINDS.map((kind) => {
           const mine = (connectors || []).filter((c) => c.kind === kind && !c.off);
           const bad = mine.length > 0 && mine.every((c) => c.error);
           return (
-            <div className="sbx-row" key={kind}>
-              <ConnectorBrand kind={kind} cat="cloud" />
-              <div className="sbx-t">
-                <b>{cloudName(kind)}</b>
-                {mine.length ? (
-                  <span className="sbx-st">
-                    <i className={`cn-dot cn-dot--${bad ? "err" : "ok"}`} />
-                    {bad ? "Can't reach it" : "Connected"}
-                  </span>
-                ) : null}
-                <small>{KIND_ABOUT[kind]}</small>
-              </div>
-              {mine.length ? (
-                <button className="btn btn--sm btn--dark" type="button" aria-label={`New machine on ${cloudName(kind)}`} onClick={() => go({ at: "new", kind })}>
-                  New machine
-                </button>
-              ) : (
-                <button className="btn btn--sm btn--line" type="button" aria-label={`Connect ${cloudName(kind)}`} onClick={() => go({ at: "connect", kind })}>
-                  Connect
-                </button>
-              )}
-            </div>
+            <SetRow
+              key={kind}
+              icon={<ConnectorBrand kind={kind} cat="cloud" size="sm" />}
+              name={cloudName(kind)}
+              sub={KIND_ABOUT[kind]}
+              end={<StateText state={bad ? { text: "Can't connect", tone: "bad" } : { text: mine.length ? "New machine" : "Connect" }} />}
+              label={mine.length ? `New machine on ${cloudName(kind)}` : `Connect ${cloudName(kind)}`}
+              open={() => go({ at: mine.length ? "new" : "connect", kind })}
+            />
           );
         })}
-      </div>
-    </section>
+      </SetRows>
+    </>
   );
 }
 
@@ -104,7 +83,7 @@ function ConnectCloud({ kind, onClose, onBack, onDone }: { kind: string; onClose
       <ModalHead mark={<ConnectorBrand kind={kind} cat="cloud" size="sm" />} title={`Connect ${cloudName(kind)}`} onClose={onClose} onBack={onBack} />
       <div className="modal-body">
         <section className="modal-sec">
-          <p className={L.loading ? "muted" : "auth-err"}>{L.loading ? "Loading…" : L.error || `This agentbook has no ${cloudName(kind)} connector yet. Update it, then try again.`}</p>
+          <p className={L.loading ? "muted" : "auth-err"}>{L.loading ? "Loading…" : L.error || `This agentbook is too old for ${cloudName(kind)}. Update agentbook, then try again.`}</p>
         </section>
       </div>
     </>

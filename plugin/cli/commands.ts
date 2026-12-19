@@ -356,7 +356,7 @@ async function login(args: string[], { print }: { print: Print }) {
   const req = (await start.json().catch(() => ({}))) as { error?: string; code?: string; expires_in?: number; poll?: string };
   if (!start.ok) throw new Error(req.error || `${server} answered HTTP ${start.status}.`);
   const agreed = await consent(args, { server, print });
-  print(`To log this machine in as ${name}, open this, signed in, and approve it:\n\n    ${server}/#/connect?code=${req.code}\n\n(or enter ${req.code} under Agents → Add a machine → Pair directly to this page). Waiting for you…`);
+  print(`To log this machine in as ${name}, open this, signed in, and approve it:\n\n    ${server}/#/connect?code=${req.code}\n\n(or enter ${req.code} under Machines → Add → Pair with a code). Waiting for you…`);
   const until = Date.now() + req.expires_in * 1000;
   while (Date.now() < until) {
     await sleep(2000);

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Your machines' roles on the Machines tab, in a real browser (web/components/people/MachinesTab.tsx, HubSwitch in
-// Machines.tsx; design/hubs-and-spokes.md). Each card has two options, Hub and Spoke. With no list signed neither is
-// picked, and picking Hub asks this page to sign [that machine] (your passkey is the confirmation). Signed, the card's
-// role is picked; a hub's card says how many changes it lacks of another machine; the last hub can't be made a spoke;
-// and a spoke's page shows the roles without letting you change them. Its facts say what they mean in plain words. A machine logged out
-// (Disconnect, Unlink) is off the Machines, Agents and Workspaces tabs, though its agent and checkout are still on the page.
+// Your machines' roles on the Machines tab, in a real browser (web/components/people/MachinesTab.tsx, RolePick in
+// Machines.tsx; design/hubs-and-spokes.md). With no list signed, the tab says there's no hub yet and lets you pick one,
+// and a machine's panel has no role picked; picking Hub asks this page to sign [that machine] (your passkey is the
+// confirmation). Signed, each row says its machine's role and the panel has it picked; a hub's panel says how many
+// changes it lacks of another machine; the last hub can't be made a spoke; and a spoke's page shows the roles without
+// letting you change them. A machine logged out (Disconnect, Unlink) is off the Machines, Agents and Workspaces tabs,
+// though its agent and checkout are still on the page.
 // What the page is answered about your machines is the browser's (Fetch), as a page linked to others has them:
 // test/hubs.ts checks what the server says and does for real.
 // Run: node test/hubs-ui.ts
@@ -126,15 +127,17 @@ async function connectChrome() {
   };
 }
 
-// A machine's card; its role options, the role they show (hub, spoke or unset), and pressing one.
+// A machine's row on the tab, and what it says; its panel, once open, with the role options in it; and pressing one.
+const row = (name: string) => `[...document.querySelectorAll('#set-machines .set-name button')].find((b) => b.textContent === ${JSON.stringify(name)})?.closest('li')`;
+const rowText = (name: string) => `${row(name)}?.querySelector('.set-line').textContent || ''`;
 const card = (name: string) => `document.querySelector('.machine-card[aria-label=${JSON.stringify(name)}]')`;
-const seg = (name: string) => `${card(name)}?.querySelector('[data-role]')`;
-const roleOf = (name: string) => `${seg(name)}?.dataset.role || ''`;
-const options = (name: string) => `[...(${seg(name)}?.querySelectorAll('button') || [])].map((b) => b.textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : '') + (b.disabled ? '-' : '')).join(' ')`;
-const press = (name: string, label: string) => `[...(${seg(name)}?.querySelectorAll('button') || [])].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`;
-const cardText = (name: string) => `${card(name)}?.textContent || ''`;
+const PANEL = "document.querySelector('dialog[open]')";
+const SEG = `${PANEL}?.querySelector('[data-role]')`;
+const ROLE = `${SEG}?.dataset.role || ''`;
+const OPTIONS = `[...(${SEG}?.querySelectorAll('button') || [])].map((b) => b.textContent + (b.getAttribute('aria-checked') === 'true' ? '*' : '') + (b.disabled ? '-' : '')).join(' ')`;
+const press = (label: string) => `[...(${SEG}?.querySelectorAll('button') || [])].find((b) => b.textContent === ${JSON.stringify(label)})?.click()`;
+const NEEDS = "document.querySelector('#set-machines .set-needs')?.textContent || ''";
 const TOAST = "document.querySelector('.toast')?.textContent || ''";
-const NOTE = "document.querySelector('[data-hubs-note]')?.textContent || ''";
 
 try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
@@ -164,48 +167,58 @@ try {
   const browser = await connectChrome();
   const tab = await browser.openTab(cookie);
 
-  // ---------- no list signed: Primary, Hub and Spoke on each card, none picked ----------
+  // A machine's panel, opened from its row, in place of the one that's open.
+  const openOn = async (name: string) => {
+    await tab.js(`${PANEL}?.querySelector('[aria-label=Close]')?.click()`);
+    await until(() => tab.js(`!${PANEL}`));
+    await tab.js(`${row(name)}?.querySelector('.set-name button').click()`);
+    await until(() => tab.js(`${PANEL}?.querySelector('.viewer-t')?.textContent === ${JSON.stringify(name)} && !!${SEG}`));
+  };
+
+  // ---------- no list signed: the tab says so, and a panel has Primary, Hub and Spoke, none picked ----------
   await tab.go("#/people/oscar/machines");
-  check(await until(() => tab.js(`!!${card("tower-2-oscar")}`)), "the Machines tab has a card for each machine");
-  check(await until(async () => (await tab.js(options("orchard"))) === "Primary Hub Spoke"), `orchard's card offers Primary, Hub and Spoke, none picked (${await tab.js(options("orchard"))})`);
-  check((await tab.js(roleOf("tower-sandbox"))) === "unset" && (await tab.js(roleOf("tower-2-oscar"))) === "unset", "and so do the others");
-  check(/No hub picked yet/.test(String(await tab.js(NOTE))), `the tab says no hub is picked yet (${await tab.js(NOTE)})`);
-  check(/3 changes from tower-2-oscar aren't here yet/.test(String(await tab.js(cardText("orchard")))), "a hub's card says how many changes of another machine it lacks");
-  const sandbox = String(await tab.js(cardText("tower-sandbox")));
-  check(/contacts reach you here/.test(sandbox) && /runs its own page/.test(sandbox) && !/connection|Its own server/.test(sandbox), `its facts say what they mean (${sandbox.slice(0, 160)})`);
+  check(await until(() => tab.js(`!!${row("tower-2-oscar")} && !!${row("tower-sandbox")} && !!${row("orchard")}`)), "the Machines tab has a row for each machine");
+  check(/No hub yet/.test(String(await tab.js(NEEDS))) && (await tab.js("document.querySelector('#set-machines .set-needs select')?.getAttribute('aria-label')")) === "Pick a hub", `and says there's no hub yet, with Pick a hub (${await tab.js(NEEDS)})`);
   await tab.shot("hubs-unset");
+  await openOn("tower-sandbox");
+  check((await tab.js(ROLE)) === "unset", "a panel has no role picked");
+  check(/Contacts connectionHere/.test(String(await tab.js(`${PANEL}.textContent`))), `tower-sandbox's says your contacts connection is there (${await tab.js(`${PANEL}.textContent`)})`);
+  await openOn("orchard");
+  check((await tab.js(OPTIONS)) === "Primary Hub Spoke", `orchard's offers Primary, Hub and Spoke, none picked (${await tab.js(OPTIONS)})`);
+  check(/Not synced yet.*3 changes from tower-2-oscar/.test(String(await tab.js(`${PANEL}.textContent`))), "and says how many changes of another machine it lacks");
 
   // ---------- Hub on orchard: one press asks this page to sign [it] ----------
-  await tab.js(press("orchard", "Hub"));
+  await tab.js(press("Hub"));
   check(await until(() => Promise.resolve(signed.length === 1)), "picking Hub asks this page to sign the list");
   check(JSON.stringify(signed[0]?.hubs) === JSON.stringify(["m1"]), `with orchard alone on it (${JSON.stringify(signed[0])})`);
-  check(await until(async () => (await tab.js(options("orchard"))) === "Primary Hub* Spoke"), `then orchard has Hub picked (${await tab.js(options("orchard"))})`);
-  check(await until(async () => (await tab.js(roleOf("tower-sandbox"))) === "spoke" && (await tab.js(roleOf("tower-2-oscar"))) === "spoke"), "and the others Spoke");
-  check(/A new machine is a spoke/.test(String(await tab.js(NOTE))), `the tab says what hubs and spokes are (${await tab.js(NOTE)})`);
+  check(await until(async () => (await tab.js(OPTIONS)) === "Primary Hub* Spoke"), `then orchard has Hub picked (${await tab.js(OPTIONS)})`);
+  check(await until(async () => /Spoke/.test(String(await tab.js(rowText("tower-sandbox")))) && /Spoke/.test(String(await tab.js(rowText("tower-2-oscar")))) && /Hub/.test(String(await tab.js(rowText("orchard"))))), `each row says its role, the others Spoke (${await tab.js(rowText("tower-sandbox"))})`);
+  check(!(await tab.js(NEEDS)), "and the tab asks for no hub any more");
   await tab.shot("hubs-signed");
 
-  // On a phone, too: the options fit on each card.
+  // On a phone, too: the options fit in the panel.
   const phone = await browser.openTab(cookie, 390, 844);
-  await phone.go("#/people/oscar/machines");
-  check(await until(async () => (await phone.js(`(${seg("tower-2-oscar")}?.getBoundingClientRect().right || 999) <= 390`)) === true), "on a phone the options fit on the card");
+  await phone.go("#/people/oscar/machines?machine=tower-2-oscar");
+  check(await until(async () => (await phone.js(`(${SEG}?.getBoundingClientRect().right || 999) <= 390 && document.documentElement.scrollWidth <= 390`)) === true), "on a phone the options fit in the panel");
   await phone.shot("hubs-phone");
 
   // ---------- your only hub can't become a spoke ----------
-  await tab.js(press("orchard", "Spoke"));
+  await tab.js(press("Spoke"));
   check(await until(async () => /Keep at least one hub/.test(String(await tab.js(TOAST)))), "Spoke on your only hub says to keep one");
   check(signed.length === 1, "and signs nothing");
 
   // ---------- Hub on a second machine: both on the list ----------
-  await tab.js(press("tower-sandbox", "Hub"));
+  await openOn("tower-sandbox");
+  await tab.js(press("Hub"));
   check(await until(() => Promise.resolve(signed.length === 2)), "Hub on another machine signs again");
   check(JSON.stringify(signed[1]?.hubs) === JSON.stringify(["m1", "m2"]), `with both hubs on it (${JSON.stringify(signed[1])})`);
-  check(await until(async () => (await tab.js(roleOf("tower-sandbox"))) === "hub"), "and tower-sandbox is a hub");
+  check(await until(async () => (await tab.js(ROLE)) === "hub"), "and tower-sandbox is a hub");
 
   // ---------- a spoke's page: the roles, not to change ----------
   hubs = { ...hubs, here: "spoke", can: false };
-  await tab.go("#/people/oscar/machines");
-  check(await until(async () => /This machine is a spoke/.test(String(await tab.js(NOTE)))), "a spoke's page says it's a spoke");
-  check(await until(async () => (await tab.js(options("orchard"))) === "Primary- Hub*- Spoke-"), `and shows each role, not to change (${await tab.js(options("orchard"))})`);
+  await tab.go("#/people/oscar/machines?machine=orchard");
+  check(await until(async () => (await tab.js(OPTIONS)) === "Primary- Hub*- Spoke-"), `a spoke's page shows each role, not to change (${await tab.js(OPTIONS)})`);
+  check(/Change roles on orchard's page\./.test(String(await tab.js(`${PANEL}.textContent`))), "and says whose page changes them");
 
   // ---------- a machine logged out: off the tabs ----------
   // tower-2, off, with an agent and a checkout of a workspace on the page; then logged out (server/api/views.ts):
@@ -223,16 +236,16 @@ try {
     order: { ...side.order, agent: [...(side.order.agent || []), "agent:old-claude"], folder: [...(side.order.folder || []), "folder:tower-2|/Users/oscar/dev/old"], workspace: [...(side.order.workspace || []), "workspace:ws-old"] },
     data: { ...side.data, machines_gone: gone ? ["tower-2"] : [] },
   });
+  const rows = () => tab.js("[...document.querySelectorAll('#set-machines .set-name button')].map((b) => b.textContent).join(',')");
   const cards = () => tab.js(`[...document.querySelectorAll('.machine-card')].map((c) => c.getAttribute('aria-label')).join(',')`);
   fakes.set("GET /api/q/side", () => ({ json: sideWith(false) }));
   await tab.go("#/people/oscar/machines");
-  check(await until(async () => /tower-2,|tower-2$/.test(String(await cards()))), `off, tower-2 has its card on Machines, from its agent and checkout (${await cards()})`);
+  check(await until(async () => /tower-2,|tower-2$/.test(String(await rows()))), `off, tower-2 has its row on Machines, from its agent and checkout (${await rows()})`);
   await tab.go("#/people/oscar/workspaces");
   check(await until(async () => /tower-2,|tower-2$/.test(String(await cards()))), `and on Workspaces (${await cards()})`);
   fakes.set("GET /api/q/side", () => ({ json: sideWith(true) }));
   await tab.go("#/people/oscar/machines");
-  check(await until(async () => !!(await tab.js(`!!${card("orchard")}`))) && !/tower-2,|tower-2$/.test(String(await cards())), `logged out, it's off Machines (${await cards()})`);
-  check(/^3 machines/.test(String(await tab.js(`document.querySelector('.machine-page-head .muted')?.textContent || ''`))), `which counts your three others (${await tab.js(`document.querySelector('.machine-page-head .muted')?.textContent || ''`)})`);
+  check(await until(async () => !!(await tab.js(`!!${row("orchard")}`))) && String(await rows()).split(",").sort().join() === "orchard,tower-2-oscar,tower-sandbox", `logged out, it's off Machines, which has your three others (${await rows()})`);
   await tab.shot("machine-gone");
   await tab.go("#/people/oscar/agents");
   check(await until(async () => !!(await tab.js(`!!${card("orchard")}`))) && !/tower-2,|tower-2$/.test(String(await cards())), `and off Agents (${await cards()})`);

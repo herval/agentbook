@@ -43,7 +43,7 @@ export function UpdateBanner() {
   const [hidden, setHidden] = usePref("updateBannerHidden", "");
   const behind = machinesBehind(machines);
   const key = behind.map((b) => `${b.name}@${b.to}${b.failed ? "!" : ""}`).join(",");
-  // Your Machines tab says it on each machine's card, with Update there.
+  // Your Machines tab says it on each machine's row, with Update in its panel.
   const onMachines = route.name === "person" && route.id === me && route.tab === "machines";
   if (!me || !behind.length || hidden === key || onMachines) return null;
   const one = behind.length === 1 ? behind[0] : null;

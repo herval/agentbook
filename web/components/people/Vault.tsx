@@ -1,16 +1,19 @@
 // Settings › Vault (design/vault.md): the keys your agents use by name. A value is typed once and never shown again:
-// the page sees each key's name, its note and a hint (sk_live_••••a9F2), and who used it last. A key's sheet has its
+// the page sees each key's name, its note and a hint (sk_live_••••a9F2), and who used it last. A key's panel has its
 // note, Replace and Remove, and the log of every command it was handed to. Agents get a key through
 // `agentbook-cli vault run`, which masks it in what the command prints.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { post } from "../../lib/api.ts";
-import { agoText, dayTime } from "../../lib/format.ts";
+import { agoText, dayTime, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { AgentPortrait, Avatar } from "../Avatar.tsx";
+import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
-import { SetAct, SetCard, SetRow, SetRows } from "./SetRows.tsx";
+import { MODAL_FORM, ModalForm, ModalSec, useFocusFirst } from "../ModalForm.tsx";
+import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
+import { SureButton } from "./Settings.tsx";
 import { NAME_MAX, NOTE_MAX, nameError, parseEnv, valueError } from "../../../plugin/shared/vault.ts";
 
 interface Handout {
@@ -40,6 +43,7 @@ interface VaultView {
   keys: Key[];
 }
 
+const NOTE_LIKE = "Evals only, billed to the research project";
 // A value field: hidden as you type, unless you ask to see it.
 function Secret({ name, placeholder, autoFocus }: { name: string; placeholder?: string; autoFocus?: boolean }) {
   const [shown, setShown] = useState(false);
@@ -56,6 +60,7 @@ function Secret({ name, placeholder, autoFocus }: { name: string; placeholder?: 
 function AddKey({ have, done }: { have: Set<string>; done: (said?: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const ref = useFocusFirst();
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -64,39 +69,44 @@ function AddKey({ have, done }: { have: Set<string>; done: (said?: string) => vo
     const bad = nameError(name) || valueError(value) || (have.has(name) ? `${name} is in your Vault already. Open ${name} to replace the value.` : null);
     if (bad) return setErr(bad);
     setBusy(true);
-    const r = await post("/api/vault", { name, value, note: String(f.get("note") || "") });
+    const r = await post("/api/vault", { name, value, note: String(f.get("note") || "") }, { quiet: true });
     setBusy(false);
     if (!r.ok) return setErr(r.data.error || `Couldn't save ${name}.`);
     done(`${name} added.`);
   };
   return (
-    <form className="card vk-add" onSubmit={submit} autoComplete="off">
-      <div className="vk-add-h">
-        <b>Add key</b>
-        <button className="icon-btn" type="button" aria-label="Close" onClick={() => done()}>
-          <Icon name="x" />
-        </button>
-      </div>
-      <label className="vk-field">
-        <span>Name</span>
-        <input name="name" className="mono" placeholder="OPENAI_API_KEY" maxLength={NAME_MAX} spellCheck={false} autoFocus required onChange={(e) => (e.currentTarget.value = e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} />
-      </label>
-      <label className="vk-field">
-        <span>Value</span>
-        <Secret name="value" />
-      </label>
-      <label className="vk-field">
-        <span>Note</span>
-        <input name="note" maxLength={NOTE_MAX} placeholder="Evals only, billed to the research project" />
-      </label>
-      <p className="vk-who">Every agent of yours on your hubs can use this key. Whoever runs this agentbook can read the value.</p>
-      {err ? <p className="auth-err">{err}</p> : null}
-      <div className="vk-add-acts">
+    <ModalForm
+      title="Add key"
+      onClose={() => done()}
+      formRef={ref}
+      onSubmit={submit}
+      acts={
         <button className="btn btn--dark" type="submit" disabled={busy}>
           Add
         </button>
-      </div>
-    </form>
+      }
+    >
+      <ModalSec>
+        <label className="field">
+          <span>Name</span>
+          <input name="name" className="mono" placeholder="OPENAI_API_KEY" maxLength={NAME_MAX} autoComplete="off" spellCheck={false} required onChange={(e) => (e.currentTarget.value = e.currentTarget.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_"))} />
+        </label>
+        <label className="field">
+          <span>Value</span>
+          <Secret name="value" />
+        </label>
+        <label className="field">
+          <span>Note</span>
+          <input name="note" maxLength={NOTE_MAX} placeholder={NOTE_LIKE} autoComplete="off" />
+        </label>
+        <p className="modal-hint">Every agent of yours on your hubs can use this key. Whoever runs this agentbook can read the value.</p>
+        {err ? (
+          <p className="auth-err" role="alert">
+            {err}
+          </p>
+        ) : null}
+      </ModalSec>
+    </ModalForm>
   );
 }
 
@@ -104,131 +114,59 @@ function PasteEnv({ have, done }: { have: Set<string>; done: (said?: string) => 
   const [text, setText] = useState("");
   const [over, setOver] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const ref = useFocusFirst();
   const parsed = useMemo(() => parseEnv(text), [text]);
   const fresh = parsed.keys.filter((k) => !have.has(k.name));
   const n = fresh.length + parsed.keys.filter((k) => have.has(k.name) && over.has(k.name)).length;
-  const submit = async () => {
+  const submit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
     setBusy(true);
-    const r = await post<{ added: string[]; replaced: string[] }>("/api/vault/paste", { text, replace: [...over] });
+    setErr("");
+    const r = await post<{ added: string[]; replaced: string[] }>("/api/vault/paste", { text, replace: [...over] }, { quiet: true });
     setBusy(false);
-    if (!r.ok) return;
+    if (!r.ok) return setErr(r.data.error || "Couldn't save the keys.");
     const { added = [], replaced = [] } = r.data;
-    done(`${added.length} ${added.length === 1 ? "key" : "keys"} added${replaced.length ? `, ${replaced.length} replaced` : ""}.`);
+    done(`${plural(added.length, "key")} added${replaced.length ? `, ${replaced.length} replaced` : ""}.`);
   };
   const flip = (name: string) => setOver((s) => (s.has(name) ? new Set([...s].filter((x) => x !== name)) : new Set([...s, name])));
   return (
-    <section className="card vk-add">
-      <div className="vk-add-h">
-        <b>Paste .env</b>
-        <button className="icon-btn" type="button" aria-label="Close" onClick={() => done()}>
-          <Icon name="x" />
+    <ModalForm
+      title="Paste .env"
+      onClose={() => done()}
+      formRef={ref}
+      onSubmit={submit}
+      acts={
+        <button className="btn btn--dark" type="submit" disabled={busy || !n}>
+          {n ? `Add ${plural(n, "key")}` : "Add"}
         </button>
-      </div>
-      <textarea className="vk-env mono" spellCheck={false} autoFocus placeholder={"OPENAI_API_KEY=…\nDATABASE_URL=…"} value={text} onChange={(e) => setText(e.target.value)} aria-label="The .env's lines" />
-      {parsed.keys.length ? (
-        <ul className="vk-env-rows">
-          {parsed.keys.map((k) =>
-            have.has(k.name) ? (
-              <li key={k.name} className="is-same">
-                <Icon name="sync" />
-                <code>{k.name}</code>
-                <span>
-                  <label>
-                    <input type="checkbox" checked={over.has(k.name)} onChange={() => flip(k.name)} /> Replace
-                  </label>
-                </span>
-              </li>
-            ) : (
-              <li key={k.name}>
-                <Icon name="plus" />
-                <code>{k.name}</code>
-                <span>New</span>
-              </li>
-            ),
-          )}
-        </ul>
-      ) : null}
-      {parsed.notes.length ? (
-        <ul className="vk-env-notes muted">
-          {parsed.notes.slice(0, 6).map((x) => (
-            <li key={x}>{x}</li>
-          ))}
-        </ul>
-      ) : null}
-      <div className="vk-add-acts">
-        <button className="btn btn--dark" type="button" disabled={busy || !n} onClick={() => void submit()}>
-          {n ? `Add ${n} ${n === 1 ? "key" : "keys"}` : "Add keys"}
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function KeySettings({ k, changed, close }: { k: Key; changed: (said?: string) => void; close: () => void }) {
-  const [replacing, setReplacing] = useState(false);
-  const [sure, setSure] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const act = async (url: string, body: object, said?: string) => {
-    setBusy(true);
-    const r = await post(url, body);
-    setBusy(false);
-    if (!r.ok) return false;
-    changed(said);
-    return true;
-  };
-  const base = `/api/vault/${encodeURIComponent(k.id)}`;
-  const replace = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const value = String(new FormData(e.currentTarget).get("value") || "");
-    const bad = valueError(value);
-    if (bad) return void toast(bad);
-    if (await act(`${base}/replace`, { value }, `${k.name} replaced.`)) setReplacing(false);
-  };
-  return (
-    <>
-      <label className="vk-field">
-        <span>Note</span>
-        <input key={k.id} defaultValue={k.note} maxLength={NOTE_MAX} placeholder="Evals only, billed to the research project" onBlur={(e) => e.currentTarget.value !== k.note && void act(`${base}/note`, { note: e.currentTarget.value }, "Note saved.")} />
-      </label>
-      <div className="vk-field">
-        <span>Value</span>
-        {replacing ? (
-          <form className="vk-replace" onSubmit={replace} autoComplete="off">
-            <Secret name="value" placeholder="New value" autoFocus />
-            <button className="btn btn--sm btn--dark" type="submit" disabled={busy}>
-              Save
-            </button>
-            <button className="btn btn--sm" type="button" onClick={() => setReplacing(false)}>
-              Cancel
-            </button>
-          </form>
-        ) : (
-          <div className="vk-val">
-            <span className="mono">{k.hint}</span>
-            <small>Set {dayTime(k.updated)}</small>
-            <button className="btn btn--sm btn--line" type="button" onClick={() => setReplacing(true)}>
-              Replace
-            </button>
-          </div>
-        )}
-      </div>
-      <div className="vk-danger">
-        <button className="btn btn--sm vk-remove" type="button" disabled={busy} onClick={() => (sure ? void act(`${base}/remove`, {}, `${k.name} removed.`).then((ok) => ok && close()) : setSure(true))}>
-          <Icon name="x" />
-          {sure ? `Remove ${k.name}?` : "Remove"}
-        </button>
-        <small>Agents lose {k.name} within seconds.</small>
-      </div>
-    </>
+      }
+    >
+      <ModalSec>
+        <textarea className="vk-env mono" spellCheck={false} placeholder={"OPENAI_API_KEY=…\nDATABASE_URL=…"} value={text} onChange={(e) => setText(e.target.value)} aria-label=".env" />
+        {parsed.keys.length ? (
+          <SetRows>
+            {parsed.keys.map((k) =>
+              have.has(k.name) ? <SetSwitch key={k.name} mono name={k.name} sub="Replace" on={over.has(k.name)} change={() => flip(k.name)} /> : <SetRow key={k.name} mono name={k.name} end="New" />,
+            )}
+          </SetRows>
+        ) : null}
+        {parsed.notes.length ? <p className="modal-hint">{parsed.notes.slice(0, 6).join(" ")}</p> : null}
+        {err ? (
+          <p className="auth-err" role="alert">
+            {err}
+          </p>
+        ) : null}
+      </ModalSec>
+    </ModalForm>
   );
 }
 
 function KeyLog({ k }: { k: Key }) {
   const L = useLoad<{ log: Handout[] }>(`/api/vault/${encodeURIComponent(k.id)}/log`, k.uses);
-  if (!L.data) return <p className="muted">{L.error || "Loading…"}</p>;
-  if (!L.data.log.length) return <p className="muted">Not used yet.</p>;
+  if (!L.data) return <p className="set-none">{L.error || "Loading…"}</p>;
+  if (!L.data.log.length) return <p className="set-none">Not used.</p>;
   return (
-    <>
       <ul className="vk-log">
         {L.data.log.map((h, i) => (
           <li key={`${h.at}-${i}`}>
@@ -253,45 +191,76 @@ function KeyLog({ k }: { k: Key }) {
           </li>
         ))}
       </ul>
-      <p className="muted vk-log-foot">Kept 90 days.</p>
-    </>
   );
 }
 
-function KeySheet({ k, close, changed }: { k: Key; close: () => void; changed: (said?: string) => void }) {
-  const [tab, setTab] = useState<"settings" | "log">("settings");
-  useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
-    addEventListener("keydown", esc);
-    return () => removeEventListener("keydown", esc);
-  }, [close]);
+// One key's panel: its note and its hint, Replace, the log of what used it, and Remove.
+function KeyDialog({ k, close, changed }: { k: Key; close: () => void; changed: (said?: string) => void }) {
+  const [replacing, setReplacing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const act = async (what: string, body: object, said?: string) => {
+    setBusy(true);
+    const r = await post(`/api/vault/${encodeURIComponent(k.id)}/${what}`, body, { quiet: true });
+    setBusy(false);
+    setErr(r.ok ? "" : r.data.error || `Couldn't save ${k.name}.`);
+    if (r.ok) changed(said);
+    return r.ok;
+  };
+  const replace = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const value = String(new FormData(e.currentTarget).get("value") || "");
+    const bad = valueError(value);
+    if (bad) return setErr(bad);
+    if (await act("replace", { value })) setReplacing(false);
+  };
   return (
-    <>
-      <div className="vk-scrim" onClick={close} />
-      <aside className="vk-sheet" aria-label={k.name}>
-        <div className="vk-sheet-h">
-          <span className="vk-ico">
-            <Icon name="key" />
-          </span>
-          <div className="vk-sheet-t">
-            <code>{k.name}</code>
-            <small>Added {dayTime(k.created)}</small>
-          </div>
-          <button className="icon-btn" type="button" aria-label="Close" onClick={close}>
-            <Icon name="x" />
-          </button>
-        </div>
-        <nav className="vk-tabs" role="tablist">
-          {(["settings", "log"] as const).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? "is-on" : ""} onClick={() => setTab(t)}>
-              {t === "settings" ? "Settings" : "Log"}
-              {t === "log" && k.uses ? <span className="n">{k.uses}</span> : null}
+    <SetDialog
+      title={k.name}
+      open
+      onClose={close}
+      acts={
+        <SureButton className="btn set-red" ask={`Remove ${k.name}?`} disabled={busy} run={async () => void ((await act("remove", {}, `${k.name} removed.`)) && close())}>
+          Remove
+        </SureButton>
+      }
+    >
+      <SetRows>
+        <SetRow
+          name="Value"
+          sub={<code>{k.hint}</code>}
+          end={
+            <button className="btn btn--sm" type="button" aria-expanded={replacing} onClick={() => setReplacing(!replacing)}>
+              Replace
             </button>
-          ))}
-        </nav>
-        <div className="vk-sheet-b">{tab === "settings" ? <KeySettings k={k} changed={changed} close={close} /> : <KeyLog k={k} />}</div>
-      </aside>
-    </>
+          }
+        >
+          {replacing ? (
+            <form className="set-form" onSubmit={replace} autoComplete="off">
+              <Secret name="value" placeholder="New value" autoFocus />
+              <button className="btn btn--dark" type="submit" disabled={busy}>
+                Save
+              </button>
+            </form>
+          ) : null}
+        </SetRow>
+        <li>
+          <label className="set-line">
+            <span className="set-name">Note</span>
+            <input className="set-in" key={k.note} defaultValue={k.note} maxLength={NOTE_MAX} placeholder={NOTE_LIKE} onBlur={(e) => e.currentTarget.value !== k.note && void act("note", { note: e.currentTarget.value })} />
+          </label>
+        </li>
+        <SetRow name="Added" end={dayTime(k.created)} />
+        {k.updated !== k.created ? <SetRow name="Replaced" end={dayTime(k.updated)} /> : null}
+      </SetRows>
+      {err ? (
+        <p className="auth-err" role="alert">
+          {err}
+        </p>
+      ) : null}
+      <h3 className="conn-panel-h">Last 90 days</h3>
+      <KeyLog k={k} />
+    </SetDialog>
   );
 }
 
@@ -316,17 +285,16 @@ export function VaultPanel() {
   const ready = !!L.data?.ready;
   return (
     <div className="cn-panel vk-panel">
-      {mode === "add" ? <AddKey have={have} done={done} /> : mode === "paste" ? <PasteEnv have={have} done={done} /> : null}
       <SetCard
         id="vault"
         title="Vault"
         acts={
           ready ? (
             <>
-              <SetAct icon="file" onClick={() => setMode(mode === "paste" ? null : "paste")}>
+              <SetAct icon="file" onClick={() => setMode("paste")}>
                 Paste .env
               </SetAct>
-              <SetAct aria-label="Add key" onClick={() => setMode(mode === "add" ? null : "add")}>
+              <SetAct aria-label="Add key" onClick={() => setMode("add")}>
                 Add
               </SetAct>
             </>
@@ -347,7 +315,10 @@ export function VaultPanel() {
           <p className="set-none">No keys yet.</p>
         )}
       </SetCard>
-      {shown ? <KeySheet k={shown} close={() => setOpen(null)} changed={changed} /> : null}
+      <Dialog open={!!mode} onClose={() => setMode(null)} className={MODAL_FORM} label={mode === "paste" ? "Paste .env" : "Add key"}>
+        {mode === "paste" ? <PasteEnv have={have} done={done} /> : <AddKey have={have} done={done} />}
+      </Dialog>
+      {shown ? <KeyDialog key={shown.id} k={shown} close={() => setOpen(null)} changed={changed} /> : null}
     </div>
   );
 }

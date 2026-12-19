@@ -161,14 +161,9 @@ function Frame({ kind, step, note, f, onSubmit, children }: { kind: string; step
         onSubmit={onSubmit}
         note={note}
         acts={
-          <>
-            <button className="btn" type="button" onClick={step.onClose}>
-              Cancel
-            </button>
-            <button className="btn btn--dark" type="submit" disabled={f.busy}>
-              {made}
-            </button>
-          </>
+          <button className="btn btn--dark" type="submit" disabled={f.busy}>
+            {made}
+          </button>
         }
       >
         <ModalSec>
@@ -230,8 +225,8 @@ function RepoField({ f, repos, label, onChange }: { f: CloudFormState; repos: st
 }
 
 // A machine on exe.dev or Fly.io: a VM (a Sprite) named as the machine, which installs agentbook (Node, its release repo,
-// systemd) and joins your account through the relay. Its page then shows the code to say yes to (Machine.tsx's
-// MadeMachine). There are no images there. exe.dev bills a pool of VMs by the month, and every VM is the same, so only
+// systemd) and joins your account through the relay. Its page then shows the code to say yes to
+// (people/MachinesTab.tsx's needs). There are no images there. exe.dev bills a pool of VMs by the month, and every VM is the same, so only
 // Fly.io's have a size.
 function SetupForm({ conn, pick, repos, step, onMade }: { conn: BoatChoice; pick: ReactNode; repos: string[]; step?: ModalStep; onMade?: () => void }) {
   const f = useCloudForm((s) => s.form) || blank("");

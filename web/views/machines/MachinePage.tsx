@@ -1,4 +1,4 @@
-// #/machines/:name redirects to that machine's card in your Machines tab.
+// #/machines/:name redirects to that machine's panel on your Machines tab.
 import { useEffect } from "react";
 import { machineHref, personHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";

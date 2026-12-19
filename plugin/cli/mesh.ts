@@ -110,7 +110,7 @@ export function createCliMesh({ home, peers, machine, log, owner, hubs = null }:
       }
       if (row && row.key === m.key && !again) continue;
       if (!iroh) why.set(m.id, `This machine links to none of your others: ${irohWhy() || "iroh isn't up here"}.`);
-      else if (!m.key) why.set(m.id, `${m.name} has no key on the relay yet: run agentbook login on it.`);
+      else if (!m.key) why.set(m.id, `${m.name} has no key on the relay yet: run agentbook login there.`);
       else void linkTo(m, m.key);
     }
   }

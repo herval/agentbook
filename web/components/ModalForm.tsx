@@ -1,6 +1,6 @@
 // A modal that's a form: its head (a mark, what it's for, Back when it's a step of another one, Close), what it asks,
 // which scrolls, and its buttons, which stay in view at its foot. It goes in a Dialog with `modal--form` on it.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
 import { Icon } from "./Icon.tsx";
 
@@ -56,13 +56,34 @@ export function ModalForm({ onSubmit, formRef, note, acts, foot, children, ...he
   );
 }
 
+// A command to run in your terminal, whole, with a button that copies it.
+export function Cmd({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {}
+  };
+  return (
+    <pre className="cmd">
+      <code>{text}</code>
+      <button className="btn btn--sm" type="button" onClick={() => void copy()}>
+        <Icon name={copied ? "check" : "copy"} />
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </pre>
+  );
+}
+
 // The first box to type in has the cursor as the form opens, once its dialog is up (which puts it on Close). Not with
 // a finger: the keyboard would cover what the form says.
 export function useFocusFirst(on = true) {
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (!on || matchMedia("(pointer: coarse)").matches) return;
-    const id = requestAnimationFrame(() => ref.current?.querySelector<HTMLInputElement>('input:not([type="checkbox"], [type="hidden"], [type="search"])')?.focus());
+    const id = requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('input:not([type="checkbox"], [type="hidden"], [type="search"]), textarea')?.focus());
     return () => cancelAnimationFrame(id);
   }, []);
   return ref;

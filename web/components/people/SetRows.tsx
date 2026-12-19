@@ -34,16 +34,22 @@ export function SetRows({ children }: { children: ReactNode }) {
 
 // `sub`: a word or two beside the name (a version, a count). `note`: a line under it, for what someone would otherwise
 // lose or be stuck on. `wide`: its control goes under its name on a phone. `children`: what goes under the whole row.
-export function SetRow({ name, sub, note, end, open, mono = false, wide = false, children }: { name: ReactNode; sub?: ReactNode; note?: ReactNode; end?: ReactNode; open?: () => void; mono?: boolean; wide?: boolean; children?: ReactNode }) {
+// `open` or `href`: what pressing the row does, said in full by `label` where the name alone doesn't ("Connect boat").
+export function SetRow({ icon, name, sub, note, end, open, href, label, mono = false, wide = false, children }: { icon?: ReactNode; name: ReactNode; sub?: ReactNode; note?: ReactNode; end?: ReactNode; open?: () => void; href?: string; label?: string; mono?: boolean; wide?: boolean; children?: ReactNode }) {
   return (
     <li className={wide ? "is-wide" : undefined}>
       <div className="set-line">
+        {icon}
         <span className="set-what">
           <span className={mono ? "set-name mono" : "set-name"}>
             {open ? (
-              <button type="button" aria-haspopup="dialog" onClick={open}>
+              <button type="button" aria-haspopup="dialog" aria-label={label} onClick={open}>
                 {name}
               </button>
+            ) : href ? (
+              <a href={href} aria-label={label}>
+                {name}
+              </a>
             ) : (
               name
             )}
@@ -53,7 +59,7 @@ export function SetRow({ name, sub, note, end, open, mono = false, wide = false,
         </span>
         <span className="set-end">
           {end}
-          {open ? <Icon name="next" /> : null}
+          {open || href ? <Icon name="next" /> : null}
         </span>
       </div>
       {children}
@@ -61,14 +67,29 @@ export function SetRow({ name, sub, note, end, open, mono = false, wide = false,
   );
 }
 
-// A switch as a row: pressing the name flips it too.
-export function SetSwitch({ name, on, disabled = false, change }: { name: string; on: boolean; disabled?: boolean; change: (on: boolean) => void }) {
+// How a thing's doing, at the end of its row: plain, yellow where it waits for you (`sun`), or red where it can't (`bad`).
+export interface RowState {
+  text: string;
+  tone?: "sun" | "bad";
+}
+export function StateText({ state }: { state: RowState }) {
+  return state.tone ? <span className={`chip chip--${state.tone}`}>{state.text}</span> : <>{state.text}</>;
+}
+
+// What waits for you, over the rows it's about, in yellow: each with what fixes it at its end.
+export function SetNeeds({ children }: { children: ReactNode }) {
+  return <ul className="set-rows set-needs">{children}</ul>;
+}
+
+// A switch as a row: pressing the name flips it too. `sub`: what on does, where the name doesn't say ("Replace").
+export function SetSwitch({ name, sub, on, disabled = false, mono = false, change }: { name: string; sub?: string; on: boolean; disabled?: boolean; mono?: boolean; change: (on: boolean) => void }) {
   return (
     <li>
       <label className="switch switch--flush set-line">
         <span className="set-what">
-          <span className="set-name">{name}</span>
+          <span className={mono ? "set-name mono" : "set-name"}>{name}</span>
         </span>
+        {sub ? <span className="set-end">{sub}</span> : null}
         <input type="checkbox" role="switch" checked={on} disabled={disabled} onChange={(e) => change(e.target.checked)} />
         <span className="track" aria-hidden="true" />
       </label>

@@ -114,8 +114,8 @@ export function ConnectorBrand({ kind, cat, size = "" }: { kind: string; cat?: C
   const fallback = cat === "cloud" ? "laptop" : cat === "data" ? "gauge" : "plug";
   return <span className={`cn-brand${known ? ` cn-brand--${kind}` : ""}${size ? ` cn-brand--${size}` : ""}`}>{known || <Icon name={fallback} />}</span>;
 }
-// How each task kind's card and form say things: its key, which of its work comes in, from where (`teamsEmpty` on its
-// card and `teamsHint` in its box, with none named), and what ticking does.
+// How each task kind's panel and form say things: its key, which of its work comes in, and from where (`teamsEmpty` on
+// its panel and `teamsHint` in its box, with none named).
 export interface KindText {
   key: string;
   what: string;
@@ -123,11 +123,10 @@ export interface KindText {
   teamsEmpty: string;
   teamsHint: string;
   upper: boolean;
-  closeOn: string;
 }
 export const KIND_TEXT: Record<string, KindText> = {
-  linear: { key: "API key", what: "Issues assigned to you, in", teams: "Teams", teamsEmpty: "Every team", teamsHint: "Every team, or ENG, OPS", upper: true, closeOn: "Ticking a task closes its issue" },
-  github: { key: "Token", what: "What comes into your Tasks", teams: "Repos and organizations", teamsEmpty: "All of them", teamsHint: "All of them, or acme, acme/shop", upper: false, closeOn: "Ticking an issue's task closes it on GitHub" },
+  linear: { key: "API key", what: "Issues assigned to you, in", teams: "Teams", teamsEmpty: "Every team", teamsHint: "Every team, or ENG, OPS", upper: true },
+  github: { key: "Token", what: "Into your Tasks", teams: "Repos and organizations", teamsEmpty: "All of them", teamsHint: "All of them, or acme, acme/shop", upper: false },
 };
 export const kindText = (kind: string): KindText => KIND_TEXT[kind] || KIND_TEXT.linear;
 // The name of the connector something came from (a task's source): the one set up, else its kind's.
@@ -171,28 +170,35 @@ export const kindOf = (x: ConnCtx, kind: string): ConnectorKind | undefined => x
 export const dataOnly = (x: ConnCtx, kind: string): boolean => (!!kindOf(x, kind)?.data || !!kindOf(x, kind)?.machines) && !kindOf(x, kind)?.tasks;
 export const secretLabel = (v: unknown, name: string): string => (typeof v === "string" ? v : (v as { label?: string } | null)?.label || name);
 
-// What's open on Connectors: the modal with a connector's form (its id, or "new:<kind>"), the one that asks before it's
-// removed (its id), a sign-in with GitHub under way, what happened making
+// What's open on Connectors, all in one modal: a connector's panel (`open`: its id, or "add" for every kind there is),
+// and over it a step: its form (`edit`: its id, or "new:<kind>"), the one that asks before it's removed (`removing`), or
+// a new machine or image on a cloud (`making`). Besides: a sign-in with GitHub under way, what happened making
 // agentbook's GitHub App (`note`), and a count that asks for the list again (`seq`).
 interface ConnUi {
+  open: string | null;
+  making: "machine" | "image" | null;
   edit: string | null;
   removing: string | null;
   signin: GhSignin | null;
   note: string | null;
   seq: number;
 }
-export const useConnUi = create<ConnUi>(() => ({ edit: null, removing: null, signin: null, note: null, seq: 0 }));
+export const useConnUi = create<ConnUi>(() => ({ open: null, making: null, edit: null, removing: null, signin: null, note: null, seq: 0 }));
 export const setConnUi = useConnUi.setState;
 export const reloadConnectors = () => setConnUi((s) => ({ seq: s.seq + 1 }));
 
-// Open a connector's form (its id), or a new one's ("new:<kind>").
-export const openForm = (which: string) => setConnUi({ edit: which, removing: null });
-// Close the form, with any sign-in under way.
-export const closeForm = () => setConnUi({ edit: null, signin: null });
+// Open a connector's panel (its id), or every kind there is ("add").
+export const openPanel = (which: string) => setConnUi({ open: which, making: null, edit: null, removing: null });
+// A connector's form (its id), or a new one's ("new:<kind>"): a step of the panel that's open, if one is.
+export const openForm = (which: string) => setConnUi({ edit: which, removing: null, making: null });
+// Back from a step to the panel under it, with any sign-in the step was waiting for.
+export const backToPanel = () => setConnUi({ edit: null, removing: null, making: null, signin: null });
+// Close it all.
+export const closeForm = () => setConnUi({ open: null, making: null, edit: null, removing: null, signin: null });
 // Navigate to Connectors, optionally opening the setup form for a specific kind.
 export function goConnect(kind?: string) {
+  closeForm();
   if (kind) openForm(`new:${kind}`);
-  else closeForm();
   go(connectorsHref());
 }
 
@@ -204,14 +210,12 @@ export async function syncConnector(id: string) {
   if (rt.name === "connectors" || (rt.name === "person" && rt.tab === "settings" && rt.sub === "connectors")) reloadConnectors();
 }
 
-// Remove, from a connector's menu, asks in a modal; from that modal, removes it. A cloud connector's machines are deleted with it
-// there (`machines: "delete"`) or left there, unmanaged ("leave"). `where`: boat, exe.dev or Fly.io.
-export async function removeConnector(id: string, machines?: "delete" | "leave", where = "boat") {
-  if (useConnUi.getState().removing !== id) return setConnUi({ removing: id });
-  setConnUi({ removing: null });
-  const r = await post(`/api/connectors/${encodeURIComponent(id)}/delete`, machines ? { machines } : {});
-  if (r.ok) toast(machines === "delete" ? `Removed, with the machines on ${where}.` : machines ? `Removed. The machines stay on ${where}, and agentbook no longer wakes them.` : "Removed. Tasks from it stay on your list.");
-  else if (!r.data.passkey) toast(r.data.error || "Couldn't remove it.");
+// Remove a connector, once its step has asked. A cloud's machines are deleted with it there (`machines: "delete"`) or
+// left there, unmanaged ("leave"). post() says why when it can't.
+export async function removeConnector(c: { id: string; name?: string }, machines?: "delete" | "leave") {
+  closeForm();
+  const r = await post(`/api/connectors/${encodeURIComponent(c.id)}/delete`, machines ? { machines } : {});
+  if (r.ok) toast(machines === "delete" ? `${c.name} removed, with the machines there.` : `${c.name} removed.`);
   reloadConnectors();
 }
 
@@ -251,8 +255,9 @@ async function waitGithub(id: string) {
     if (ui().signin?.id !== id) return;
     if (!r || r.status === "pending") continue;
     if (r.status === "done") {
-      setConnUi({ signin: null, edit: null });
-      toast(`Signed in with GitHub${r.connector?.who ? ` as ${r.connector.who}` : ""}. Your workspaces' pull requests are read as you.`);
+      // A new one's done with; one signing in again is back on its panel.
+      setConnUi((s) => ({ signin: null, edit: null, open: s.open === "add" ? null : s.open }));
+      toast(`Signed in with GitHub${r.connector?.who ? ` as ${r.connector.who}` : ""}.`);
       return reloadConnectors();
     }
     setConnUi({ signin: { ...ui().signin, error: r.error || "GitHub didn't sign you in." } });
@@ -272,11 +277,19 @@ export function ListOf({ items }: { items: ReactNode[] }) {
     </>
   );
 }
-// A labelled box in a form, as the old page's field() drew one. `help`: a line of its own between the two.
-export function Field({ label, help, ...input }: { label: ReactNode; help?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
+// A labelled box in a form, as the old page's field() drew one. `get`: a link beside the label to where what goes in the
+// box comes from ("Get a key"). `help`: a line between the two, for what someone would be stuck without.
+export function Field({ label, get, help, ...input }: { label: ReactNode; get?: ReactNode; help?: ReactNode } & InputHTMLAttributes<HTMLInputElement>) {
   return (
     <label className="field">
-      <span>{label}</span>
+      {get ? (
+        <span className="field-h">
+          {label}
+          {get}
+        </span>
+      ) : (
+        <span>{label}</span>
+      )}
       {help ? <small>{help}</small> : null}
       <input {...input} />
     </label>
@@ -336,10 +349,7 @@ export function effectiveIssueSync(w: { repo?: string | null; sync_issues?: Work
 
 export async function setWorkspaceIssueSync(wid: string, sync: WorkspaceIssueSync): Promise<boolean> {
   const r = await post<{ sync_issues?: WorkspaceIssueSync | null }>(`/api/workspaces/${encodeURIComponent(wid)}/issues`, { sync });
-  if (!r.ok) {
-    toast(r.data.error || "That didn't save. Try again.");
-    return false;
-  }
+  if (!r.ok) return false;
   const next = r.data.sync_issues;
   setApp((s) =>
     s.data?.workspaces

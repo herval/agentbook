@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Whether this page's machine syncs your others, on the Machines tab, in a real browser (web/components/people/
-// MachineAgents.tsx's MachineDetails, MeshLine and RetryLinks in Machines.tsx). While it isn't syncing, the tab says
-// why and since when, with Retry; the left nav's Machines "!" leads there. A machine that isn't linked says when it
-// last linked and whether agentbook stopped trying, with Retry, and Remove, which takes it off your agentbook. While it
-// syncs, a quiet line says the relay answers. On a phone a long name doesn't push a card's menu off it.
+// MachinesTab.tsx, with RetryLinks and RemoveMachine in Machines.tsx). While it isn't syncing, the tab says why and
+// since when, with Retry; the left nav's Machines "!" leads there. A machine that isn't linked says why and when it last
+// linked, with Remove, which takes it off your agentbook, and one Retry for all of them. While it syncs, the tab says
+// nothing of it. On a phone a long name leaves its row, and its panel's roles and Unlink, on the screen.
 // What the page is answered about your machines is the browser's (Fetch); server/mesh.ts's status is the server's.
 // Run: node test/mesh-ui.ts
 
@@ -124,11 +124,10 @@ async function connectChrome() {
   };
 }
 
-const BAD = "document.querySelector('.mesh-line--bad')?.textContent || ''";
-const QUIET = "document.querySelector('.mesh-line.muted')?.textContent || ''";
-const NOT_LINKED = "document.querySelector('[data-not-linked]')?.textContent || ''";
+const BAD = "document.querySelector('#set-machines .set-needs')?.textContent || ''";
+const NOT_LINKED = "document.querySelector('#set-not-linked')?.textContent || ''";
+const retryIn = (where: string) => `[...(document.querySelector(${JSON.stringify(where)})?.querySelectorAll('button') || [])].find((b) => b.textContent === 'Retry')`;
 const TOAST = "document.querySelector('.toast')?.textContent || ''";
-const pressRetry = (where: string) => `document.querySelector(${JSON.stringify(where)})?.querySelector('button')?.click()`;
 
 try {
   await until(async () => (await fetch(`${URL}/api/health`)).ok);
@@ -158,34 +157,34 @@ try {
 
   // ---------- not syncing: why, since when, and Retry ----------
   await tab.go("#/people/oscar/machines");
-  check(await until(async () => /Not syncing/.test(String(await tab.js(BAD)))), `the Machines tab says it isn't syncing (${await tab.js(BAD)})`);
+  check(await until(async () => /Not syncing/.test(String(await tab.js(BAD)))), `the Machines tab says this machine isn't syncing (${await tab.js(BAD)})`);
   const bad = String(await tab.js(BAD));
-  check(/relay isn't answering this machine/.test(bad) && /Since 42m ago/.test(bad) && /last answered/.test(bad), `with why, since when, and when the relay last answered (${bad})`);
-  check((await tab.js(`document.querySelector('.mesh-line--bad button')?.textContent`)) === "Retry", "and a Retry button");
+  check(/relay isn't answering this machine/.test(bad) && /Since 42m ago/.test(bad), `with why, and since when (${bad})`);
+  check(await tab.js(`!!${retryIn("#set-machines .set-needs")}`), "and a Retry button");
   const off = String(await tab.js(NOT_LINKED));
-  check(/tower-2-oscar/.test(off) && /ECONNREFUSED 192\.0\.2\.3:4311\./.test(off) && /Last linked 3h ago/.test(off) && /stopped trying: Retry tries again/.test(off), `a machine that isn't linked says when it last linked and that agentbook stopped trying (${off})`);
-  check((await tab.js(`document.querySelector('[data-not-linked] button')?.textContent`)) === "Retry", "with Retry beside it");
+  check(/tower-2-oscar/.test(off) && /ECONNREFUSED 192\.0\.2\.3:4311\./.test(off) && /Last linked 3h ago/.test(off), `a machine that isn't linked says why, and when it last linked (${off})`);
+  check(!(await tab.js(`!!${retryIn("#set-not-linked")}`)) && /Remove/.test(off), "with Remove, and no second Retry");
   await tab.shot("mesh-not-syncing");
 
   // On a phone, Retry stays on the screen.
   const phone = await browser.openTab(cookie, 390, 844);
   await phone.go("#/people/oscar/machines");
-  check(await until(async () => (await phone.js(`(document.querySelector('.mesh-line--bad button')?.getBoundingClientRect().right || 999) <= 390`)) === true), "on a phone Retry fits on the screen");
+  check(await until(async () => (await phone.js(`(${retryIn("#set-machines .set-needs")}?.getBoundingClientRect().right || 999) <= 390`)) === true), "on a phone Retry fits on the screen");
   await phone.shot("mesh-phone");
 
   // ---------- Retry: this page tries again, and says how it went ----------
-  await tab.js(pressRetry(".mesh-line--bad"));
+  await tab.js(`${retryIn("#set-machines .set-needs")}.click()`);
   check(await until(() => Promise.resolve(retries.length === 1)), "Retry asks this page's machine to try again");
-  check(await until(async () => /Tried again: your machines are linked/.test(String(await tab.js(TOAST)))), `and says it worked (${await tab.js(TOAST)})`);
-  check(await until(async () => !(await tab.js(BAD)) && /Syncing through agentbook's relay/.test(String(await tab.js(QUIET)))), `then the tab says it syncs (${await tab.js(QUIET)})`);
+  check(await until(async () => /Your machines are linked\./.test(String(await tab.js(TOAST)))), `and says it worked (${await tab.js(TOAST)})`);
+  check(await until(async () => !(await tab.js(BAD))), `then the tab says nothing of it (${await tab.js(BAD)})`);
   check(!(await tab.js(NOT_LINKED)), "and the machine that wasn't linked is off the Not linked list");
   await tab.shot("mesh-syncing");
 
   // ---------- Remove: three of one name, each by its id, after a second press ----------
-  const row = (i: number) => `document.querySelectorAll('[data-not-linked] li')[${i}]`;
+  const row = (i: number) => `document.querySelectorAll('#set-not-linked li')[${i}]`;
   const remove = (i: number) => `[...(${row(i)}?.querySelectorAll('button') || [])].find((b) => /Remove/.test(b.textContent))`;
-  const rowsNow = async () => Number(await phone.js("document.querySelectorAll('[data-not-linked] li').length"));
-  const why = "This machine can't reach harbor-runtime over iroh (it didn't answer in 10 s: is it on, with iroh?).";
+  const rowsNow = async () => Number(await phone.js("document.querySelectorAll('#set-not-linked li').length"));
+  const why = "This machine can't reach harbor-runtime over iroh (no answer in 10 s).";
   notLinked = ["r1", "r2", "r3"].map((id) => ({ id, name: "harbor-runtime", platform: "linux", seen: ago(60), why, linked_at: null, gave_up: false }));
   const removed: string[] = [];
   for (const id of ["r1", "r2", "r3"])
@@ -200,23 +199,24 @@ try {
   hubs = { signed: true, can: true, here: "hub", primary: null, machines: [{ id: "m1", name: "orchard", hub: true }, { id: "m2", name: long, hub: false }] };
   await phone.go("#/people/oscar/machines");
   check(await until(async () => (await rowsNow()) === 3), `three machines of one name aren't linked (${await rowsNow()})`);
-  const within = await phone.js(`(() => {
-    const card = document.querySelector('.machine-card[aria-label="${long}"]');
-    const r = card.getBoundingClientRect();
-    return [...card.querySelectorAll('.mc-name, .seg, .mc-stat, .mc-more-menu')].every((x) => x.getBoundingClientRect().right <= r.right) && !!card.querySelector('.mc-more-menu') && document.documentElement.scrollWidth <= 390;
-  })()`);
-  check(within === true, "on a phone, a long name leaves its card's roles and menu on the card");
-  await phone.js(`document.querySelector('.machine-card[aria-label="${long}"]').scrollIntoView({ block: "center" })`);
+  check(await phone.js(`!!${retryIn("#set-not-linked")}`), "with one Retry for all three");
+  const ROW = `[...document.querySelectorAll('#set-machines .set-name button')].find((b) => b.textContent === "${long}")`;
+  check((await phone.js(`(() => { const li = ${ROW}.closest('li'), r = li.getBoundingClientRect(); return [...li.querySelectorAll('.set-name, .set-end')].every((x) => x.getBoundingClientRect().right <= r.right) && r.right <= 390 && document.documentElement.scrollWidth <= 390; })()`)) === true, "on a phone, a long name leaves its row on the screen");
+  await phone.js(`${ROW}.scrollIntoView({ block: "center" })`);
   await phone.shot("mesh-phone-long-name");
-  check((await phone.js(`(${remove(1)}?.getBoundingClientRect().right || 999) <= 390`)) === true, "and Remove fits beside Retry");
-  await phone.js("document.querySelector('[data-not-linked]').scrollIntoView()");
+  await phone.js(`${ROW}.click()`);
+  await until(() => phone.js("!!document.querySelector('dialog[open] [data-role]')"));
+  check((await phone.js(`(() => { const d = document.querySelector('dialog[open]'); return [d, ...d.querySelectorAll('.seg, .modal-f .btn')].every((x) => x.getBoundingClientRect().right <= 390) && d.querySelector('.modal-f .btn').textContent === 'Unlink'; })()`)) === true, "and its panel's roles and Unlink too");
+  await phone.js("document.querySelector('dialog[open] [aria-label=Close]').click()");
+  check((await phone.js(`(${remove(1)}?.getBoundingClientRect().right || 999) <= 390`)) === true, "and so does Remove");
+  await phone.js("document.querySelector('#set-not-linked').scrollIntoView()");
   await phone.shot("mesh-phone-remove");
   await phone.js(`${remove(1)}.click()`);
-  check(await until(async () => (await phone.js(`${remove(1)}?.textContent`)) === "Remove it?"), "Remove asks first");
+  check(await until(async () => (await phone.js(`${remove(1)}?.textContent`)) === "Remove?"), "Remove asks first");
   check(!removed.length, "and takes nothing off yet");
   await phone.js(`${remove(1)}.click()`);
   check(await until(async () => removed.join() === "r2" && (await rowsNow()) === 2), `a second press takes off that one alone (${removed})`);
-  check(/harbor-runtime is off your agentbook now/.test(String(await phone.js(TOAST))), `and says so (${await phone.js(TOAST)})`);
+  check(/Removed harbor-runtime\./.test(String(await phone.js(TOAST))), `and says so (${await phone.js(TOAST)})`);
   check((await phone.js(`${remove(1)}?.textContent`)) === "Remove", "the next one's Remove asks again");
 } finally {
   ws?.close();

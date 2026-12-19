@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Which cloud a machine runs in, on its card, and Unlink asking what becomes of the VM, in a real browser
+// Which cloud a machine runs in, on its row, and Unlink asking what becomes of the VM, in a real browser
 // (web/components/people/MachinesTab.tsx, machines/UnlinkMachine.tsx). A machine that joined by hand in an exe.dev VM
-// or a Fly.io Sprite says so on its card, and one of your own doesn't. Disconnect (Unlink, for one linked through the
+// or a Fly.io Sprite says so on its row, and one of your own doesn't. Disconnect (Unlink, for one linked through the
 // relay) has one switch, to delete the VM too: the one it says it's in, or one you pick when it doesn't say, with the
 // ones another machine of yours is in not offered. With no connector for that cloud, it offers to connect one. Deleted, the VM is
 // gone from the stand-in exe.dev and the machine from the page; left, only the machine is. Your own machine keeps its
@@ -130,9 +130,10 @@ async function connectChrome() {
   };
 }
 
-const card = (name: string) => `document.querySelector('.machine-card[aria-label=${JSON.stringify(name)}]')`;
-const cloudOn = (name: string) => `${card(name)}?.querySelector('[data-cloud]')?.textContent || ''`;
-const MENU = "[...document.querySelectorAll('.fb-row--warn')]";
+// A machine's row, and the red button at the foot of its panel: Unlink or Disconnect.
+const row = (name: string) => `[...document.querySelectorAll('#set-machines .set-name button')].find((b) => b.textContent === ${JSON.stringify(name)})?.closest('li')`;
+const LEAVE = "document.querySelector('dialog[open] .modal-f .set-red')";
+const cloudOn = (name: string) => `${row(name)}?.querySelector('[data-cloud]')?.textContent || ''`;
 const MODAL = "document.querySelector('dialog[open] form')";
 const text = "(document.querySelector('dialog[open]')?.textContent || '')";
 const vms = `[...(${MODAL}?.querySelectorAll('select option') || [])].map((o) => o.textContent + (o.selected ? '*' : '')).join(', ')`;
@@ -147,7 +148,7 @@ try {
   const made = await req("POST", "/api/connectors", { kind: "exe", api_key: exe.token });
   check(made.status === 200, `with exe.dev connected (${made.error || made.status})`);
 
-  // shop is linked through the relay, as the browser is told: its menu says Unlink, and its first press is refused.
+  // shop is linked through the relay, as the browser is told: its panel says Unlink, and its first press is refused.
   const unlinks: Json[] = [];
   const real = await req("GET", "/api/people/oscar");
   const linked = { url: null, signs: true, takes: true, path: null, why: null };
@@ -162,16 +163,16 @@ try {
   const phone = await browser.openTab(cookie, 390, 844);
   type Tab = typeof tab;
   const open = async (t: Tab, name: string) => {
-    await t.js(`${card(name)}.querySelector('.mc-foot [aria-haspopup]')?.click()`);
-    await until(() => t.js(`${MENU}.length > 0`));
-    await t.js(`${MENU}[0].click()`);
+    await t.js(`${row(name)}?.querySelector('.set-name button').click()`);
+    await until(() => t.js(`!!${LEAVE}`));
+    await t.js(`${LEAVE}.click()`);
   };
 
-  // ---------- which cloud, on the card ----------
+  // ---------- which cloud, on the row ----------
   await tab.go("#/people/oscar/machines");
-  await until(() => tab.js(`!!${card("tower")} && !!${card("web")}`));
+  await until(() => tab.js(`!!${row("tower")} && !!${row("web")}`));
   const says = async () => [await tab.js(cloudOn("web")), await tab.js(cloudOn("api")), await tab.js(cloudOn("shop")), await tab.js(cloudOn("tower")), await tab.js(cloudOn("orchard"))].join("|");
-  check(await until(async () => (await says()) === "exe.dev|exe.dev|Fly.io||"), `each card says which cloud its machine runs in, and nothing for your own (${await says()})`);
+  check(await until(async () => (await says()) === "exe.dev|exe.dev|Fly.io||"), `each row says which cloud its machine runs in, and nothing for your own (${await says()})`);
   await tab.shot("machines");
 
   // ---------- no connector: leave it, or connect ----------
@@ -187,19 +188,18 @@ try {
 
   // ---------- left there ----------
   await tab.go("#/people/oscar/machines");
-  await until(() => tab.js(`!!${card("tower")}`));
-  await tab.js(`${card("tower")}.querySelector('.mc-foot [aria-haspopup]')?.click()`);
-  await until(() => tab.js(`${MENU}.length > 0`));
-  await tab.js(`${MENU}[0].click()`);
-  await sleep(300);
-  check(!(await tab.js(`!!${MODAL}`)), "your own machine asks nothing about a VM: a second press, as before");
+  await until(() => tab.js(`!!${row("tower")}`));
+  await open(tab, "tower");
+  check(await until(async () => (await tab.js(`${LEAVE}?.textContent`)) === "Disconnect tower?") && !(await tab.js(`!!${MODAL}`)), "your own machine asks nothing about a VM: a second press, as before");
+  await tab.js("document.querySelector('dialog[open] [aria-label=Close]').click()");
+  await until(() => tab.js("!document.querySelector('dialog[open]')"));
 
   // ---------- deleted: on a phone ----------
   await phone.go("#/people/oscar/machines");
-  await until(() => phone.js(`!!${card("web")}`));
+  await until(() => phone.js(`!!${row("web")}`));
   await open(phone, "web");
   check(await until(() => phone.js(`!!${flip}`)) && !(await phone.js(`${flip}.checked`)), "Disconnect offers to delete the VM, off until you say so");
-  check((await phone.js(text)) === "Disconnect web?Delete VM web on exe.devDisconnect" && (await phone.js(buttons)) === "Close, Disconnect", `with nothing else to read or press (${await phone.js(text)}; ${await phone.js(buttons)})`);
+  check((await phone.js(text)) === "Disconnect web?Delete VM web on exe.devDisconnect" && (await phone.js(buttons)) === "Back, Close, Disconnect", `with nothing else to read or press (${await phone.js(text)}; ${await phone.js(buttons)})`);
   await phone.shot("unlink-phone");
   await phone.js(`${flip}.click()`);
   check(await until(async () => !(await phone.js(`${button}.disabled`))) && !(await phone.js(vms)), `on, it deletes the VM the machine says it's in, with no list to pick from (${await phone.js(vms)})`);
@@ -208,9 +208,9 @@ try {
   check(exe.vms.has("web"), "nothing is deleted before the button is pressed");
   await phone.js(`${button}.click()`);
   check(await until(async () => !exe.vms.has("web")) && exe.vms.size === 2, `pressed, web's VM is deleted, and no other (${[...exe.vms.keys()]})`);
-  const off = await until(() => phone.js(`!${MODAL} && !${card("web")}`), 4000);
+  const off = await until(() => phone.js(`!${MODAL} && !${row("web")}`), 4000);
   await phone.shot("after-delete-phone");
-  check(off, `and web is off the machines at once (${await phone.js(`[!!${MODAL}, !!${card("web")}, ${text}, document.querySelector('.toast')?.textContent].join(' / ')`)})`);
+  check(off, `and web is off the machines at once (${await phone.js(`[!!${MODAL}, !!${row("web")}, ${text}, document.querySelector('.toast')?.textContent].join(' / ')`)})`);
 
   // ---------- one that doesn't say which: you pick ----------
   await open(tab, "api");
@@ -224,7 +224,7 @@ try {
   await tab.js(`${flip}.click()`);
   check((await tab.js(`${button}.textContent`)) === "Disconnect" && !(await tab.js(vms)), "switched off again, it's Disconnect alone");
   await tab.js(`${button}.click()`);
-  check(await until(() => tab.js(`!${MODAL} && !${card("api")}`), 4000), "left there, api is off the machines at once");
+  check(await until(() => tab.js(`!${MODAL} && !${row("api")}`), 4000), "left there, api is off the machines at once");
   check(exe.vms.has("api-box") && exe.vms.has("spare"), `and both VMs are still on exe.dev (${[...exe.vms.keys()]})`);
 } catch (e) {
   console.log(`FAIL  ${e.stack || e.message}`);

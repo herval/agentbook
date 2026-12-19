@@ -1,17 +1,21 @@
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import type { FormEvent } from "react";
 import { post } from "../../lib/api.ts";
 import { webUrl } from "../../lib/format.ts";
 import { toast } from "../../lib/toast.ts";
+import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
-import { Field, ListOf, githubSignin, reloadConnectors, setConnUi, useConnUi } from "./connectors.tsx";
+import { MODAL_FORM, ModalForm, ModalSec } from "../ModalForm.tsx";
+import { SetCard, SetRow, SetRows } from "../people/SetRows.tsx";
+import { ConnectorBrand, Field, ListOf, githubSignin, reloadConnectors, setConnUi, useConnUi } from "./connectors.tsx";
 import type { ConnCtx } from "./connectors.tsx";
 
 // Signing in with GitHub needs agentbook's GitHub App (from the sign-in relay, or one an admin makes here).
 // Renders nothing when an app is already configured and healthy; shows an actionable banner when Device Flow needs
-// enabling, or a collapsed setup toggle for admins on an isolated server with no app at all.
+// enabling, or a card for admins to set one up on an isolated server with no app at all.
 export function GithubAppBox({ x }: { x: ConnCtx }) {
   const note = useConnUi((s) => s.note);
+  const [setup, setSetup] = useState(false);
   const g = x.app;
   if (!g) return null;
   const links = g.app?.links || {};
@@ -28,14 +32,7 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
       <div className="cn-banner">
         <Icon name="alert" />
         <span>
-          <b>{note === "created" ? "GitHub App created" : "GitHub App has Device Flow off"}</b>
-          {g.app.slug ? (
-            <>
-              {" "}
-              (<code>{g.app.slug}</code>)
-            </>
-          ) : null}
-          : tick <b>Enable Device Flow</b> in its settings on GitHub and save so people can sign in with it here.
+          Tick <b>Enable Device Flow</b> for {g.app.slug ? <code>{g.app.slug}</code> : "the GitHub App"} on GitHub. Until then, nobody here can sign in with GitHub.
         </span>
         <div className="cn-banner-acts">
           {links.settings ? (
@@ -47,7 +44,7 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
           {links.install ? (
             <a className="btn btn--sm" href={links.install} target="_blank" rel="noopener">
               <Icon name="external" />
-              Install it
+              Install
             </a>
           ) : null}
           {note === "created" ? (
@@ -62,63 +59,64 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
   if (g.app) return null;
 
   return (
-    <details className="card box cn-gh-setup">
-      <summary>
-        <b>Set up a GitHub App</b>
-        <small>Let everyone here sign in with GitHub instead of pasting personal tokens</small>
-      </summary>
-      <p className="muted cn-gh-copy">GitHub's creation page opens pre-filled and you confirm it there. agentbook keeps only its client ID, never its private key: the app acts only as each person who signs in.</p>
-      <form className="stack conn-form" onSubmit={makeApp}>
-        <Field
-          name="org"
-          label={
-            "Organization"
-          }
-          type="text"
-          autoComplete="off"
-          spellCheck={false}
-          autoCapitalize="off"
-          placeholder="Your own account"
-        />
-        <p className="auth-err" hidden></p>
-        <div className="row-acts">
-          <button className="btn btn--dark btn--sm" type="submit">
-            Create agentbook's GitHub App
-          </button>
-        </div>
-      </form>
-      <details className="gh-own">
-        <summary>Or use an app you made yourself</summary>
-        <form className="stack conn-form" onSubmit={ownApp}>
-          <Field
-            name="client_id"
-            label={
-              "Client ID"
-            }
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            required
-          />
-          <Field
-            name="slug"
-            label={
-              "Slug"
-            }
-            type="text"
-            autoComplete="off"
-            spellCheck={false}
-            autoCapitalize="off"
-          />
-          <p className="muted">It needs Device Flow on, and to read pull requests, contents, checks and statuses, and to write issues.</p>
-          <div className="row-acts">
-            <button className="btn btn--line btn--sm" type="submit">
-              Use it
+    <SetCard id="github-app" title="GitHub App">
+      <SetRows>
+        <SetRow
+          name="Not set up"
+          note="Everyone here pastes a token to connect GitHub."
+          end={
+            <button className="btn btn--sm" type="button" aria-label="Set up GitHub App" onClick={() => setSetup(true)}>
+              Set up
             </button>
-          </div>
-        </form>
-      </details>
-    </details>
+          }
+        />
+      </SetRows>
+      <Dialog open={setup} onClose={() => setSetup(false)} label="Set up GitHub App" className={MODAL_FORM}>
+        <SetupApp onClose={() => setSetup(false)} />
+      </Dialog>
+    </SetCard>
+  );
+}
+
+// Made on GitHub from what agentbook fills in, or one the admin has already.
+function SetupApp({ onClose }: { onClose: () => void }) {
+  const [own, setOwn] = useState(false);
+  const back = own ? () => setOwn(false) : undefined;
+  const mark = <ConnectorBrand kind="github" size="sm" />;
+  const word = { type: "text", autoComplete: "off", spellCheck: false, autoCapitalize: "off" };
+  if (own)
+    return (
+      <ModalForm key="own" mark={mark} title="Use your own app" onClose={onClose} onBack={back} onSubmit={(e) => void ownApp(e).then((ok) => ok && onClose())} acts={<button className="btn btn--dark" type="submit">Save</button>}>
+        <ModalSec>
+          <Field name="client_id" label="Client ID" {...word} required />
+          <Field name="slug" label="Slug" {...word} />
+          <p className="modal-hint">Needs Device Flow on, and access to read pull requests, contents, checks and statuses, and to write issues.</p>
+        </ModalSec>
+      </ModalForm>
+    );
+  return (
+    <ModalForm
+      key="new"
+      mark={mark}
+      title="Set up GitHub App"
+      onClose={onClose}
+      onSubmit={makeApp}
+      acts={
+        <>
+          <button className="btn" type="button" onClick={() => setOwn(true)}>
+            Use your own app
+          </button>
+          <button className="btn btn--dark" type="submit">
+            <Icon name="external" />
+            Create on GitHub
+          </button>
+        </>
+      }
+    >
+      <ModalSec>
+        <Field name="org" label="Organization" {...word} placeholder="Your own account" />
+      </ModalSec>
+    </ModalForm>
   );
 }
 
@@ -135,15 +133,16 @@ async function makeApp(e: FormEvent<HTMLFormElement>) {
 }
 
 // Or an app the admin made themselves: its client ID and slug.
-async function ownApp(e: FormEvent<HTMLFormElement>) {
+async function ownApp(e: FormEvent<HTMLFormElement>): Promise<boolean> {
   e.preventDefault();
   const f = new FormData(e.currentTarget);
   const r = await post("/api/github/app", { client_id: String(f.get("client_id") || "").trim(), slug: String(f.get("slug") || "").trim() });
-  if (r.ok) toast("agentbook signs people in with that app now.");
+  if (r.ok) toast("GitHub App saved.");
   reloadConnectors();
+  return r.ok;
 }
 
-// Compact inline list of where agentbook's GitHub App is installed, for the GitHub card's structured spec cell.
+// Where agentbook's GitHub App is installed, for the GitHub panel's Repos row.
 export function GhInstallsSummary({ x }: { x: ConnCtx }) {
   const g = x.installs;
   if (!g) return <span className="muted">Checking…</span>;
@@ -151,7 +150,7 @@ export function GhInstallsSummary({ x }: { x: ConnCtx }) {
   const list = (g.installations || []).map((i, n) => (
     <Fragment key={n}>
       {webUrl(i.url) ? (
-        <a href={i.url} target="_blank" rel="noopener" title="Which of its repos agentbook reads, on GitHub">
+        <a href={i.url} target="_blank" rel="noopener">
           {i.account}
         </a>
       ) : (
@@ -160,11 +159,11 @@ export function GhInstallsSummary({ x }: { x: ConnCtx }) {
       {i.all ? "" : <span className="muted"> (some)</span>}
     </Fragment>
   ));
-  if (!list.length) return <span className="muted">Not installed on any repo yet</span>;
+  if (!list.length) return <>None yet</>;
   return <ListOf items={list} />;
 }
 
-// Missing workspace repos that the GitHub App isn't installed on yet, shown as crisp amber alerts on the GitHub card.
+// Missing workspace repos that the GitHub App isn't installed on yet, in yellow on the GitHub panel.
 export function GhMissingAlerts({ x }: { x: ConnCtx }) {
   const missing = x.installs?.missing || [];
   if (!missing.length) return null;
@@ -200,9 +199,6 @@ export function SigninPanel() {
           <button className="btn btn--dark btn--sm" type="button" onClick={async () => { const why = await githubSignin(g.form, g.body); if (why) setConnUi({ signin: { ...g, error: why } }); }}>
             Sign in again
           </button>
-          <button className="btn btn--line btn--sm" type="button" onClick={() => setConnUi({ signin: null })}>
-            Cancel
-          </button>
         </div>
       </div>
     );
@@ -211,7 +207,7 @@ export function SigninPanel() {
       <p>On GitHub, enter this code:</p>
       <p className="gh-code">
         <code>{g.user_code}</code>
-        <button className="icon-btn" type="button" aria-label="Copy the code" title="Copy the code" onClick={() => void navigator.clipboard?.writeText(g.user_code || "").then(() => toast("Copied."), () => {})}>
+        <button className="icon-btn" type="button" aria-label="Copy code" title="Copy code" onClick={() => void navigator.clipboard?.writeText(g.user_code || "").then(() => toast("Copied."), () => {})}>
           <Icon name="copy" />
         </button>
       </p>
@@ -220,11 +216,8 @@ export function SigninPanel() {
           <Icon name="external" />
           Open GitHub
         </a>
-        <button className="btn btn--line btn--sm" type="button" onClick={() => setConnUi({ signin: null })}>
-          Cancel
-        </button>
       </div>
-      <p className="muted">Waiting for GitHub… The code lasts {Math.max(1, Math.round((g.until - Date.now()) / 60e3))} minutes.</p>
+      <p className="muted">Waiting for GitHub. The code lasts {Math.max(1, Math.round((g.until - Date.now()) / 60e3))} minutes.</p>
     </div>
   );
 }
