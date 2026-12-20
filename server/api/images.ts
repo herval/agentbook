@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { bundle, ticketOf } from "../cli-bundle.ts";
+import type { KeptPasskeys } from "../../plugin/shared/connected-apps/process.ts";
 import { assertionRefusal, digestOf } from "../../plugin/shared/signed.ts";
 import { accounts, relay, state } from "../core/state.ts";
 import { PUBLIC_ORIGIN, fail, ok, readBody, route, send, str } from "../core/http.ts";
@@ -14,9 +15,11 @@ import { connectorsMine } from "./connectors.ts";
 // a session cookie alone doesn't do it. Unsigned, it's answered with what to sign
 // (428, as a machine's signed commands are: the page signs it and sends it again): { v: 1, kind, user, ...about, at }.
 // It holds on this page, within five minutes, once. -> true when it's confirmed; else it has answered.
+// `kept`: the passkeys that count, and the page and site they sign on, when that isn't this page's own list, and
+// whichever page the request says it's from (./connected-apps.ts).
 const confirmedOnce = new Set();
-export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown> = {}) {
-  const keys = accounts.passkeys(req.user.id);
+export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about: Record<string, unknown> = {}, kept: KeptPasskeys | null = null) {
+  const keys = kept?.keys || accounts.passkeys(req.user.id);
   if (!keys.length) return true;
   const e = b.signed?.envelope;
   if (!e || typeof e !== "object" || !b.signed.sig) return void send(res, 428, { error: "Confirm it with your passkey.", sign: { v: 1, kind, user: req.user.username, ...about, at: new Date().toISOString() }, keys: keys.map((k) => k.id) });
@@ -25,7 +28,7 @@ export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about
   if (!(Math.abs(Date.now() - Date.parse(e.at)) < 5 * 60e3)) return no("That confirmation is too old. Confirm it again.");
   const digest = digestOf(e);
   if (confirmedOnce.has(digest)) return no("That confirmation was used already. Confirm it again.");
-  const why = assertionRefusal(e, b.signed.sig, { keys, origin: String(req.headers.origin || PUBLIC_ORIGIN), rpId: String(req.headers.host || "").replace(/:\d+$/, "") });
+  const why = assertionRefusal(e, b.signed.sig, { keys, origin: kept?.origin ?? String(req.headers.origin || PUBLIC_ORIGIN), rpId: kept?.rpId ?? String(req.headers.host || "").replace(/:\d+$/, "") });
   if (why) return no(`Your passkey didn't confirm it: ${why}.`);
   confirmedOnce.add(digest);
   setTimeout(() => confirmedOnce.delete(digest), 6 * 60e3).unref();

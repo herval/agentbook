@@ -80,6 +80,7 @@ import "./api/github.ts";
 import "./api/linear.ts";
 import "./api/launch.ts";
 import "./api/mesh.ts";
+import { connectedApps } from "./api/connected-apps.ts";
 import { connection } from "./api/contacts-connection.ts";
 import { feedSoon, wirePeopleThings } from "./api/people-things.ts";
 import { wirePeopleComments } from "./api/people-comments.ts";
@@ -328,6 +329,8 @@ export function listen() {
       learnRelayLinear().catch((e) => log(`learnRelayLinear: ${e.message}`));
       // Your contacts connection, on the machine whose page runs it (./contacts-connection.ts).
       connection.start().catch((e) => log(`contacts: ${e.message}`));
+      // What your connected apps call (./connected-apps.ts).
+      connectedApps.start().catch((e) => log(`apps: ${e.message}`));
       resolve(server);
     });
   });

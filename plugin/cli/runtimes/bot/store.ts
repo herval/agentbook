@@ -9,7 +9,7 @@ import { hashKey } from "../../../botserver/wire.ts";
 import type { OutFile } from "../../../botserver/wire.ts";
 import type { BotMaker, BotStep } from "../../../shared/bots.ts";
 import type { Iso } from "../../../shared/types.ts";
-import type { Opened } from "./address.ts";
+import type { Opened } from "../../public-address.ts";
 
 // What a bot, or its page, is told instead of an answer.
 export class No extends Error {}

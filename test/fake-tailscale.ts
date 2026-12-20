@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// A stand-in for the tailscale command, for what agentbook asks of it (plugin/cli/runtimes/bot/address.ts): what's
+// A stand-in for the tailscale command, for what agentbook asks of it (plugin/cli/public-address.ts): what's
 // served on this machine's name, turning Funnel on for a port, and turning one off. Its state is a JSON file
 // (FAKE_TAILSCALE), with what it was asked; `asks`: Funnel isn't allowed on the tailnet yet; `stopped`: it's not running;
 // `warn`: it says beside each answer that its version isn't its daemon's, as the real one does; `garbled`: what's served
-// can't be read; `mute`: nor can it once an address was opened; `stuck`: turning one off does nothing.
+// can't be read; `mute`: nor can it once an address was opened; `stuck`: turning one off does nothing;
+// `slow`: how long turning one on takes (ms).
 
 import fs from "node:fs";
 
@@ -36,6 +37,7 @@ if (args[0] === "funnel") {
     delete s.serve.AllowFunnel?.[at];
     done("");
   }
+  if (s.slow) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s.slow);
   if (s.asks) done("Funnel is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/funnel?node=abc\n", 1);
   (s.serve.TCP ||= {})[port] = { HTTPS: true };
   (s.serve.Web ||= {})[at] = { Handlers: { "/": { Proxy: args.at(-1) } } };

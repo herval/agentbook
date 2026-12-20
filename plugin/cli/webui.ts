@@ -14,16 +14,30 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { pathToFileURL } from "node:url";
+import { VERSION } from "../lib/common.ts";
 import { HOME } from "../shared/store.ts";
 import { bundledServer, CODE_ROOT } from "../shared/bundle.ts";
 import { ownSecretKey } from "../shared/secret-key.ts";
+import { spawnAppServer } from "../appserver/spawn.ts";
 import { spawnConnection } from "../contacts-connection/spawn.ts";
+import { setAppsHost } from "../shared/connected-apps/process.ts";
+import type { KeptPasskeys } from "../shared/connected-apps/process.ts";
 import { setConnectionSpawner } from "../shared/contacts-connection/process.ts";
+import { createPublicAddress } from "./public-address.ts";
 
 
 // The page this loads starts your contacts connection through this process
 // (plugin/shared/contacts-connection/process.ts): it runs nothing itself.
 setConnectionSpawner(spawnConnection);
+// So too the program your connected apps call, with its address, and the passkeys this machine keeps, which connect them
+// (plugin/shared/connected-apps/process.ts). Claude calls port 443 and no other.
+const hostApps = (passkeys: () => KeptPasskeys | null) =>
+  setAppsHost({
+    version: VERSION || "0",
+    passkeys,
+    spawn: spawnAppServer,
+    address: ({ log }) => createPublicAddress({ log, name: "apps", who: "Apps", ports: [443], again: { approved: "then press Add again", doubt: "Press Add again.", reopen: "Press Add to open the port again." } }),
+  });
 
 const REPO = path.resolve(CODE_ROOT, "..");
 const SETTINGS = () => path.join(HOME, "cli", "settings.json");
@@ -46,6 +60,8 @@ export function hubPage({ me, hubs, mesh, page, started }: { me: string | null; 
   if (hubs.includes(me)) return mesh && !page ? "start" : null;
   return page && started ? "stop" : null;
 }
+// The passkeys a gate keeps (its keys()), as the page asks for them.
+export const keptPasskeys = (k: { keys: KeptPasskeys["keys"]; origin: string | null; rp_id: string | null } | undefined): KeptPasskeys | null => (k?.keys.length && k.origin && k.rp_id ? { keys: k.keys, origin: k.origin, rpId: k.rp_id } : null);
 export const pageUrl = () => `http://127.0.0.1:${Number(process.env.AGENTBOOK_SERVER_PORT || 4310)}`;
 // The checkout of agentbook whose server this serves the page with: this code's own, else the one `agentbook webui`
 // last ran from (cli/settings.json, `page_from`). Null when there's neither. -> its folder
@@ -88,9 +104,10 @@ function fileEnv(file) {
 }
 
 // The page at `url` (its port is where it listens), served from this process. `grace`: not started to serve it
-// (GRACE_MS).
+// (GRACE_MS). `passkeys`: the ones this machine keeps.
 // -> { keep(), hosting(), logIn(machine, save), setMachine(name), unlink(name) }
-export function createPage({ url = pageUrl(), grace = false, log = () => {} }: { url?: string; grace?: boolean; log?: (line: string) => void } = {}) {
+export function createPage({ url = pageUrl(), grace = false, log = () => {}, passkeys = () => null }: { url?: string; grace?: boolean; log?: (line: string) => void; passkeys?: () => KeptPasskeys | null } = {}) {
+  hostApps(passkeys);
   const at = new URL(url);
   let waited = null;
   let mod = null;

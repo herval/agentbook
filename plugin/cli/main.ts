@@ -32,7 +32,7 @@ import { createUplink, epochOf, httpTransport, irohTransport } from "./uplink.ts
 import { irohNode } from "../shared/iroh.ts";
 import type { Uplink } from "./uplink.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
-import { canHost, createPage, hubPage, isLocal, pageUrl } from "./webui.ts";
+import { canHost, createPage, hubPage, isLocal, keptPasskeys, pageUrl } from "./webui.ts";
 import { BUNDLED } from "../shared/bundle.ts";
 
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -95,7 +95,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   let firstRun: ReturnType<typeof serveFirstRun> | null = null;
   async function keepPage(l) {
     if (!canHost() || !(webui || isLocal(l))) return;
-    page ??= createPage({ url: isLocal(l) ? l.url : pageUrl(), grace: !webui, log });
+    page ??= createPage({ url: isLocal(l) ? l.url : pageUrl(), grace: !webui, log, passkeys: () => keptPasskeys(cli?.gate.keys()) });
     await page.keep();
   }
   function connect(l) {

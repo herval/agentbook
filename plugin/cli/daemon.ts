@@ -45,7 +45,7 @@ import { createClaudeAgent } from "./runtimes/claude-agent/claude-agent.ts";
 import { createDevin } from "./runtimes/devin/devin.ts";
 import { createBots } from "./runtimes/bot/bot.ts";
 import type { Told } from "./runtimes/bot/bot.ts";
-import { createPublicAddress } from "./runtimes/bot/address.ts";
+import { createPublicAddress } from "./public-address.ts";
 import type { BotView } from "../shared/bots.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
 import { decodeSetupCode } from "./runtimes/openclaw/gateway.ts";
