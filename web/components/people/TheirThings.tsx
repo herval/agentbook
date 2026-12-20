@@ -6,7 +6,7 @@
 // server/api/people-spaces.ts): a comment on a thread of theirs, yes or no to being in a group, task, page or note of
 // theirs, and once in, a note, a comment or one of your threads.
 import { useEffect, useState, type ReactNode } from "react";
-import { typeOfFiles } from "../../../plugin/shared/artifact-type.ts";
+import { isItsRows, typeOfFiles } from "../../../plugin/shared/artifact-type.ts";
 import { post } from "../../lib/api.ts";
 import { ago, agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
@@ -535,7 +535,7 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
         </h2>
         {b.about ? <Text text={b.about} /> : null}
         <Names t={t} />
-        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} />
+        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} runs={!isItsRows(b)} />
         {sharing}
       </section>
     );

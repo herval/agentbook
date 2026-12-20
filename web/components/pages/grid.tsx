@@ -8,12 +8,14 @@ import { agoText, clock, hue, hueVars } from "../../lib/format.ts";
 import { useKept } from "../../lib/frame-store.ts";
 import { answerFrame, heightOf, liveFrame, liveFrames, tellFrame, tellStates, themed } from "../../lib/live-frames.ts";
 import { setFull } from "../../lib/full.ts";
+import { theirsOn, useMayOpen } from "../../lib/open-theirs.ts";
 import { setDraft } from "../../lib/hooks.ts";
 import { pagePics } from "../../lib/markdown.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PageEdit, PageLive, PageRow, Route } from "../../lib/types.ts";
 import type { By, Text, Widget, WidgetData, WidgetWidth } from "../../../plugin/shared/types.ts";
+import { AskToOpen } from "../AskToOpen.tsx";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { TalkBtn } from "./comments.tsx";
 import { Icon } from "../Icon.tsx";
@@ -207,6 +209,10 @@ interface WFrameProps {
   self?: unknown;
 }
 export function WFrame(x: WFrameProps) {
+  const on = theirsOn("page", x.p);
+  return useMayOpen(on) ? <WFrameOpen {...x} /> : <AskToOpen on={on!} who={x.p.owner} what="widget" />;
+}
+function WFrameOpen(x: WFrameProps) {
   const { p, w } = x;
   const key = `${p.id}/${w.id}`;
   const src = `/api/pages/${encodeURIComponent(p.id)}/frame/${encodeURIComponent(w.id)}${w.v ? `?v=${w.v}` : ""}`;

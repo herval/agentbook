@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
+import { NO_RTC_JS } from "../server/frame-out.ts";
 import type { Json } from "./harness-types.ts";
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-artifacts-"));
@@ -428,7 +429,7 @@ try {
   const gserved = await atPreview(glink.url, `127.0.0.1:${PORT}`);
   const libAt = gsrc.match(/src="(_web\/[^"]+-lib\.js)"/)?.[1];
   const libServed = await atPreview(glink.url.replace("index.html", libAt || "x"), `127.0.0.1:${PORT}`);
-  check(gserved.body.startsWith("<!doctype html><html><head><script>(() => {") && gserved.body.includes("window.agentbook = Object.freeze(") && !gsrc.includes("window.agentbook") && libServed.body === LIB, "served, its HTML has agentbook's bridge first (Source and Download have it as it is), and its pieces come from its own files", gserved.body.slice(0, 120));
+  check(gserved.body.startsWith(`<!doctype html><html><head><script>${NO_RTC_JS} (() => {`) && gserved.body.includes("window.agentbook = Object.freeze(") && !gsrc.includes("window.agentbook") && libServed.body === LIB, "served, its HTML has agentbook's bridge first (Source and Download have it as it is), and its pieces come from its own files", gserved.body.slice(0, 120));
 
   // Source, by hand: a text file changed, added or removed, as a version; refused when it changed since it was opened.
   const gv = (await page("gadget")).version;
