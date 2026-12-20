@@ -1,5 +1,6 @@
 // Whether a browser can keep code agentbook frames from sending anything out (server/frame-out.ts), by what it says it is,
-// and what's said where it can't (./open-theirs.ts).
+// and what's said where it can't: by the page (web/lib/open-theirs.ts), and by the server for something opened alone in
+// a tab (server/file-page.ts).
 const CHROME_FROM = 152;
 // Edge, Brave and the rest made on Chromium say Chrome's version too; Chrome on an iPhone is Safari's engine, and says
 // CriOS. One with no window says HeadlessChrome.

@@ -18,6 +18,7 @@ import { Markdown } from "../Markdown.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { NewPoll } from "../post/Poll.tsx";
 import { HereNone } from "../ScopeBar.tsx";
+import type { FeedView } from "../bar/scope.ts";
 import { SendBox, SendButton } from "../SendBox.tsx";
 import { TaskRowItem } from "../tasks/TaskRow.tsx";
 import { addTask, openTasks, tasksLens, ticked } from "../tasks/tasks.ts";
@@ -58,7 +59,8 @@ export function groupUpload(g: GroupRow, dir = "") {
 // Its feed, as the server lists it (q/feed, narrowed to the group), as the feed has it: the threads still starting
 // on top, then the rest newest first, and the box to start one in it. Someone else sees the ones in it that they may
 // see.
-export function GroupTimeline({ g }: { g: GroupRow }) {
+// `view`: the app's mode as this page shows it. The Workbench and the Chat have boxes of their own.
+export function GroupTimeline({ g, view }: { g: GroupRow; view: FeedView }) {
   const canAdd = canEdit(g) && !g.archived;
   useApp((s) => s.rows);
   const [polling, setPolling] = useState(false);
@@ -71,17 +73,19 @@ export function GroupTimeline({ g }: { g: GroupRow }) {
   );
   return (
     <>
-      <div data-key="composer">
-        {canAdd && polling ? (
-          <section className="card pn-card">
-            <NewPoll group={g.id} onClose={() => setPolling(false)} />
-          </section>
-        ) : canAdd ? (
-          <Composer group={g.id} onPoll={voters ? () => setPolling(true) : undefined} />
-        ) : null}
-      </div>
+      {view === "workbench" || view === "chat" ? null : (
+        <div data-key="composer">
+          {canAdd && polling ? (
+            <section className="card pn-card">
+              <NewPoll group={g.id} onClose={() => setPolling(false)} />
+            </section>
+          ) : canAdd ? (
+            <Composer group={g.id} onPoll={voters ? () => setPolling(true) : undefined} />
+          ) : null}
+        </div>
+      )}
       {/* Its threads, as its bar narrows them (by agent, workspace and status), as every feed shows. */}
-      <FeedStream name="group" id={g.id} acts={<GroupAddThread g={g} />} empty={(F) => <HereNone name="group" feed={F} count={0} none={empty} />} />
+      <FeedStream name="group" id={g.id} compose={canAdd ? { group: g.id } : null} acts={<GroupAddThread g={g} />} empty={(F) => <HereNone name="group" feed={F} count={0} none={empty} />} />
     </>
   );
 }

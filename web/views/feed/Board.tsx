@@ -1,4 +1,4 @@
-// The Feed as a board (agentbook.feedView "board", mocked in mockups/feed-board): its threads in four columns, the
+// The Board mode (lib/app-mode.ts, mocked in mockups/feed-board): its threads in four columns, the
 // Status filter's own: Idle, Running, Needs you and Done (herval's order, 2026-12-16). A card says who and where, the
 // thread's title, and one thing more by its column: what it asks you (answered right there when it's a button's worth),
 // what it's doing, what it last said, or what it finished with; and its pull request. In a column the feed's sort decides the order. Idle
@@ -7,12 +7,12 @@
 // No dragging (herval, 2026-12-13): a card's column is its thread's state, set by its agent; you move a thread by
 // answering it, writing to it or archiving it (its corner, on hover).
 // A click anywhere on a card opens its thread over the board (BoardThread.tsx), which the address has (&open=<thread>).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import { agentName } from "../../lib/agents.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
-import { go, NO_SCOPE, pushHash, scopeHref, threadHref, threadsOpenInWorkbench, useRoute } from "../../lib/route.ts";
+import { go, openHref, openOn, pushHash, scopeHref, threadHref, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -23,6 +23,8 @@ import type { FeedList, LaunchRow as Launch, Question, Thread } from "../../lib/
 import { Avatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { useBarSet } from "../../components/ScopeBar.tsx";
+import { narrowHere } from "../../components/bar/scope.ts";
+import type { HereName } from "../../components/bar/scope.ts";
 import { FeedMore } from "../../components/ThreadCard.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
 import { answerQ, choicesOf, threadQs } from "../../components/post/Ask.tsx";
@@ -63,22 +65,17 @@ export const plainLine = (text: string) =>
     .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
     .replace(/\*\*|`/g, "");
 
-export function FeedBoard({ feed: F }: { feed: FeedList | null }) {
-  const { scope } = useBarSet("feed");
-  const [more, setMore] = useState(false);
-  const route = useRoute();
-  const asked = route.name === "feed" ? route.open || "" : "";
+// The thread open over it (&open=<thread>): a card's, or any thread's address while Board is the mode (route.ts inMode).
+export function BoardOpen() {
+  const asked = openOn(useRoute());
+  const close = useCallback(() => pushHash(openHref(getApp().route)), []);
   // A start, or a new thread being written (the Workbench's and the chat's), isn't a thread to open here.
-  const open = asked && asked !== "new" && !asked.startsWith("launch:") ? asked : "";
-  const close = useCallback(() => {
-    const r = getApp().route;
-    pushHash(scopeHref("feed", r.scope || NO_SCOPE, r.status ?? null, r.sort ?? null));
-  }, []);
-  // While it shows, a thread's address (a card, ⌘K, the bell, a link) opens the thread over it (route.ts followHash).
-  useEffect(() => {
-    threadsOpenInWorkbench(true);
-    return () => threadsOpenInWorkbench(false);
-  }, []);
+  return asked && asked !== "new" && !asked.startsWith("launch:") ? <BoardThread id={asked} close={close} /> : null;
+}
+
+export function FeedBoard({ name = "feed", feed: F }: { name?: "feed" | HereName; feed: FeedList | null }) {
+  const { scope } = useBarSet(name);
+  const [more, setMore] = useState(false);
   const threads = threadsOf(F);
   useApp((st) => st.data?.workspaces); // its cards' workspace names
   // A question asked or answered, or a subthread needing you or working, moves a thread between columns, and back.
@@ -112,7 +109,7 @@ export function FeedBoard({ feed: F }: { feed: FeedList | null }) {
         {k === "done" && older > 0 ? (
           <p className="board-empty">
             {week.length ? "" : "Nothing done this week. "}
-            <button className="link-btn" type="button" onClick={() => go(scopeHref("feed", scope, "done"))}>
+            <button className="link-btn" type="button" onClick={() => (name === "feed" ? go(scopeHref("feed", scope, "done")) : narrowHere(getApp().route, scope, "done"))}>
               {plural(older, "older one")}
             </button>
           </p>
@@ -126,7 +123,6 @@ export function FeedBoard({ feed: F }: { feed: FeedList | null }) {
     <>
       <div className="board fboard">{LANES.map(([k, name, none]) => col(k, name, none))}</div>
       <FeedMore feed={F} />
-      {open && <BoardThread id={open} close={close} />}
     </>
   );
 }

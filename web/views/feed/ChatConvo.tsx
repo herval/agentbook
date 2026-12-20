@@ -21,7 +21,7 @@ import type { ChatLine } from "../../lib/chat.ts";
 import { openInWorkbench } from "../../lib/feed-view.ts";
 import { clock, hhmm, listText } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { threadHref, toPage } from "../../lib/route.ts";
+import { threadPageHref } from "../../lib/route.ts";
 import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { hrefOf, inTabs, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
@@ -448,7 +448,7 @@ function SubNote({ t, x }: { t: ThreadX; x: Sub }) {
   if (x.kind === "person")
     return (
       <Note icon={KIND_ICON.person} face={x.person ? <PersonAvatar who={x.person.who} size="av--xs" /> : null}>
-        <a href={threadHref(t.id)} onClick={() => toPage()}>
+        <a href={threadPageHref(t.id)}>
           {x.name} wrote here
         </a>
       </Note>

@@ -27,7 +27,7 @@ import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
 import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 import { browserFor, hasChrome } from "./harness-chrome.ts";
-import { askWords } from "../web/lib/holds-code.ts";
+import { askWords } from "../plugin/shared/holds-code.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(path.resolve(TEST, ".."), "plugin");

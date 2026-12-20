@@ -2,7 +2,8 @@
 import { useEffect } from "react";
 import { post } from "./api.ts";
 import { setPref } from "./hooks.ts";
-import { go } from "./route.ts";
+import { MODE_KEY } from "./app-mode.ts";
+import { go, openHref, replaceHash } from "./route.ts";
 import { getApp, setApp, threadRow, useApp } from "./store.ts";
 import { toast } from "./toast.ts";
 import type { ThreadCard } from "../../plugin/shared/api.ts";
@@ -186,6 +187,8 @@ export function useUnreadCounts() {
 }
 
 export function openInbox() {
-  setPref("feedView", "inbox");
-  if (getApp().route.name !== "feed") go("#/");
+  setPref(MODE_KEY, "inbox");
+  const r = getApp().route;
+  if (r.name !== "feed") go("#/");
+  else replaceHash(openHref(r));
 }

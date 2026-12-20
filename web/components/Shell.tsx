@@ -1,4 +1,4 @@
-// A screen's layout: the left column (the menu: LeftNav), the screen's middle, and its right column (`right`, "rail"),
+// A screen's layout: the left column (the app's mode, and the menu or your threads: SideColumn), the screen's middle, and its right column (`right`, "rail"),
 // as agentbook.css lays out .shell. Below 1180px the left column is the menu drawer instead (App draws it), and below
 // 860px the right column is a drawer behind ▥, or isn't there at all (`wideRight`: what it has is elsewhere on a phone:
 // the Needs you sheet, the menu, the page itself). A screen with no left column of its own (a thread, a profile) passes
@@ -6,21 +6,26 @@
 import { useEffect } from "react";
 import type { ReactNode } from "react";
 import { MENU, setChrome, useMedia } from "../lib/chrome.ts";
-import { LeftNav } from "./LeftNav.tsx";
+import { SideColumn, useSideThreads } from "./SideColumn.tsx";
 
 export function Shell({ left = true, right = null, wideRight = false, children, mainClass = "feed", className = "shell", style }: { left?: boolean; right?: ReactNode; wideRight?: boolean; children: ReactNode; mainClass?: string; className?: string; style?: React.CSSProperties }) {
   const menu = useMedia(MENU);
   const sided = left && !menu;
-  useSided(sided);
+  const threads = useSideThreads();
+  useSided(sided && !threads);
   return (
     <div className={className} style={style}>
-      {left && <aside className="col-side">{sided && <LeftNav />}</aside>}
+      {left && (
+        <aside className={`col-side${sided && threads ? " col-side--threads" : ""}`}>
+          {sided && <SideColumn />}
+        </aside>
+      )}
       <main className={mainClass}>{children}</main>
       {right != null && <aside className={`col-side rail${wideRight ? " rail--wide" : ""}`}>{right}</aside>}
     </div>
   );
 }
-// Whether this screen shows the left column itself: the menu drawer has it while it doesn't.
+// Whether this screen shows the menu itself: the menu drawer has it while it doesn't.
 export function useSided(sided: boolean) {
   useEffect(() => {
     setChrome({ sided });

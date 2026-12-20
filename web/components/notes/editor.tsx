@@ -32,7 +32,7 @@ import { Tex, texHtml } from "../visual/Tex.tsx";
 import { NOTE_FILE_MAX } from "../../../plugin/shared/notes.ts";
 import { readKept } from "../../lib/frame-store.ts";
 import { answerFrame, liveFrame, tellStates, themed } from "../../lib/live-frames.ts";
-import { askWords } from "../../lib/holds-code.ts";
+import { askWords } from "../../../plugin/shared/holds-code.ts";
 import { mayOpen, openTheirs, theirsOn } from "../../lib/open-theirs.ts";
 import { getNote, loadNote, noteById, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, onTake, openSugg, setNote, overKey } from "./store.ts";
 import type { NoteComment, NoteFull, PopCtx, PopItem } from "./store.ts";

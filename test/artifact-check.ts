@@ -103,9 +103,11 @@ try {
   const framed = await req("GET", link.url, { headers: { "sec-fetch-dest": "iframe" } });
   check(/dataset\.theme = t/.test(framed.body) && /URLSearchParams\(location\.search\)\.get\("theme"\)/.test(framed.body) && /m\.type === "theme"/.test(framed.body) && framed.body.split("\n").length === GOOD.split("\n").length, "its bridge sets data-theme from ?theme= as it opens, and from a message after");
   check(/type: "hash", hash: location\.hash\.slice\(1\)/.test(framed.body) && /type: "ready", hash:/.test(framed.body), "and tells its page its #name, as it opens and as it changes");
-  const alone = await req("GET", `${link.url}?theme=dark`, { headers: { "sec-fetch-dest": "document" } });
+  // In a Chrome that keeps its code from sending out what's typed in it: elsewhere, someone else's app is asked about first.
+  const CHROME = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36";
+  const alone = await req("GET", `${link.url}?theme=dark`, { headers: { "sec-fetch-dest": "document", "user-agent": CHROME } });
   check(new RegExp(`<iframe src="${link.url.replace(/[.?]/g, "\\$&")}\\?alone=1&amp;theme=dark"`).test(alone.body), "opened alone in a tab, its frame there gets the theme too", alone.body.slice(0, 400));
-  const odd = await req("GET", `${link.url}?theme=%22onload%3D`, { headers: { "sec-fetch-dest": "document" } });
+  const odd = await req("GET", `${link.url}?theme=%22onload%3D`, { headers: { "sec-fetch-dest": "document", "user-agent": CHROME } });
   check(!/theme=/.test(odd.body.split("<iframe")[1] || ""), "a theme that isn't light or dark isn't passed on");
   let hit: Json | null = null;
   for (let i = 0; i < 30 && !hit; i++) {
