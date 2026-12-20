@@ -9,6 +9,8 @@
 //   - An artifact of alice's: its record lists its files; opened, they come in pieces (a 3 MB picture is 18), checked
 //     against their sha256, and his page frames them under a token on its own, with the artifact's CSP.
 //   - A whiteboard of hers: its elements, which are rows, go with its files, so he sees the board.
+//   - In Safari, which can't keep her code from sending out what he types, his page asks before it opens either, and asks
+//     her connection for nothing till he says (web/lib/open-theirs.ts).
 //   - Bytes that aren't the sha256 they were asked by are refused; a file of a page that didn't go to bob isn't sent
 //     him, whatever he asks; and once she takes the artifact back, its files go from his page.
 // Run: node test/artifact-contacts.ts
@@ -24,6 +26,8 @@ import { boardFiles, png } from "./board-sample.ts";
 import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
 import { irohModule } from "../plugin/contacts-connection/spawn.ts";
+import { browserFor, hasChrome } from "./harness-chrome.ts";
+import { askWords } from "../plugin/shared/holds-code.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
@@ -244,6 +248,38 @@ try {
   const boardRows = await raw(bob, `${boardAt}_board/rows.json`);
   check(/_board\/board\.js/.test(boardPage.bytes.toString()) && JSON.parse(boardRows.bytes.toString() || "{}").rows?.length === 15, "a whiteboard of hers opens on his page with its elements", `${boardPage.status} ${boardRows.status} ${boardRows.bytes.toString().slice(0, 200)}`);
   check((await raw(bob, `${boardAt}_blob/abc`)).bytes.equals(png(60, 40, [200, 60, 40])), "and the picture on it");
+
+  // ---------- in Safari ----------
+  if (!hasChrome) console.log("SKIP  no Chrome here (set CHROME to its path): the question before her code");
+  else {
+    const SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
+    // One he hasn't opened, so none of its files are here.
+    const fresh = await post(alice, "/api/pages/artifact", { title: "Comet", files: { "index.html": b64("<!doctype html><h1>Comet</h1>") } });
+    await share(fresh.id);
+    await until(() => thing(bob, "alice", fresh.id), 30e3);
+    const asksBefore = came(alice, bob, "want_file").length;
+    // He's done with the first-run card, so his page opens on what he goes to.
+    await post(bob, "/api/history", { machine: bob.env.AGENTBOOK_MACHINE, days: 0, out_agents: [], out_folders: [], codex_tools: false, claude_plugin: false });
+    const browser = await browserFor("artifact-contacts", bob.base, bob.cookie);
+    try {
+      const tab = await browser.openTab();
+      await tab.cdp("Network.setUserAgentOverride", { userAgent: SAFARI });
+      const asked = () => tab.js(`[...document.querySelectorAll(".ask-open p")].map((p) => p.textContent).join("|")`);
+      await tab.go(`#/people/alice/things/${fresh.id}`);
+      check((await until(asked)) === askWords(SAFARI, "alice", "app") && came(alice, bob, "want_file").length === asksBefore, "in Safari, her app is asked about before it opens, and nothing of it is fetched till then", String(await asked()));
+      await tab.shot("their-app-asks");
+      await tab.click(".ask-open button");
+      check(await until(() => tab.js(`!!document.querySelector("iframe.art-frame") && !document.querySelector(".ask-open")`), 30e3), "Open fetches it and shows it");
+      await tab.go(`#/people/alice/things/${pid}`);
+      check((await until(asked)) === askWords(SAFARI, "alice", "widget"), "and so is the widget on her page", String(await asked()));
+      await tab.click(".ask-open button");
+      check(await until(() => tab.js(`!!document.querySelector("iframe.wg-frame") && !document.querySelector(".ask-open")`)), "which opens the same way");
+      await tab.go(`#/people/alice/things/${board.id}`);
+      check((await until(() => tab.js(`!!document.querySelector("iframe.art-frame")`), 30e3)) && !(await asked()), "her whiteboard, which has no code of hers, isn't asked about");
+    } finally {
+      await browser.close();
+    }
+  }
 
   // ---------- what's refused ----------
   // A file of a page that didn't go to him: asked for by hand from his connection, never sent.

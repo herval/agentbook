@@ -6,7 +6,7 @@ import "./lib/store.ts";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
 import { initLinks } from "./lib/links.ts";
-import { followHash } from "./lib/route.ts";
+import { followHash, openedAt } from "./lib/route.ts";
 import { initScroll } from "./lib/scroll.ts";
 import { boot } from "./lib/session.ts";
 import { reloadIfStale } from "./lib/chrome.ts";
@@ -33,6 +33,8 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "Mac
 
 // Each screen keeps its own place in the window (lib/scroll.ts).
 initScroll();
+// A thread's address opens it in the app's mode.
+openedAt();
 // A share link clicked anywhere opens on this page (lib/links.ts).
 initLinks();
 window.addEventListener("hashchange", () => {

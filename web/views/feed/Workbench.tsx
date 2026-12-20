@@ -24,7 +24,7 @@ import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { useDismiss, usePref } from "../../lib/hooks.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { agentHref, go, NO_SCOPE, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
+import { agentHref, BY_ITSELF, go, openHref, openOn, replaceHash, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds, statusSubOf } from "../../lib/sub-status.ts";
 import { dockView, leaveTerminal, onDock } from "../../lib/terminal.ts";
@@ -36,6 +36,8 @@ import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
+import { ModePicker } from "../../components/ModePicker.tsx";
+import type { StreamCompose } from "../../components/FeedStream.tsx";
 import { setBar, useBar } from "../../components/bar/scope.ts";
 import { FeedMore, LaunchState } from "../../components/ThreadCard.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
@@ -385,13 +387,44 @@ function BareHead() {
   );
 }
 
-export function Workbench({ feed: F, none }: { feed: FeedList | null; none: ReactNode }) {
+// The rail beside another screen (SideColumn.tsx): a thread picked there opens in the Feed's Workbench.
+export function WorkbenchSide({ feed: F }: { feed: FeedList | null }) {
   const [by] = useGroupBy();
-  // What's open is in the address (#/?open=<thread>, launch:<id> while it starts, or new), and kept in this browser
-  // for a bare #/.
+  const [folded, setFolded] = usePref<string[]>("wbFolded", []);
+  useApp((st) => st.data?.workspaces);
+  useApp((st) => threadsOf(F).map((t) => (statusSubOf(t, st) ? `${t.id}:${showsAsNeeds(t, st)}` : "")).join());
+  const pick = (id: string) => go(openHref(null, id));
+  const fold = (key: string, on: boolean) => setFolded(on ? [...folded.filter((k) => k !== key), key] : folded.filter((k) => k !== key));
+  return (
+    <div className="wb-railbox">
+      <ModePicker />
+      <NewThreadBtn on={false} pick={pick} />
+      <div className="wb-rail">
+        {groupsOf(F, by).map((g) => (
+          <RailGroup key={g.key} g={g} open="" pick={pick} archive={(t) => void archiveThread(t.id, !t.archived)} folded={folded.includes(g.key)} fold={fold} />
+        ))}
+        {F ? null : <p className="wb-note muted">Loading…</p>}
+        <FeedMore feed={F} />
+      </div>
+    </div>
+  );
+}
+const NewThreadBtn = ({ on, pick }: { on: boolean; pick: (id: string) => void }) => (
+  <div className="wb-rail-h">
+    <button className={`wb-newbtn${on ? " is-on" : ""}`} type="button" aria-current={on ? "true" : undefined} onClick={() => pick("new")}>
+      <Icon name="pencil" />
+      New thread
+    </button>
+  </div>
+);
+
+export function Workbench({ feed: F, none, compose }: { feed: FeedList | null; none: ReactNode; compose: StreamCompose | null }) {
+  const [by] = useGroupBy();
+  // What's open is in the address (&open=<thread>, launch:<id> while it starts, or new), and kept in this browser
+  // for one that doesn't say.
   const [kept, keep] = usePref("wbOpen", "");
   const route = useRoute();
-  const asked = route.name === "feed" ? route.open || "" : "";
+  const asked = openOn(route);
   const [folded, setFolded] = usePref<string[]>("wbFolded", []);
   const [railW, setRailW] = usePref("wbRailW", RAIL.base);
   const [sideW, setSideW] = usePref("wbSideW", SIDE.base);
@@ -405,7 +438,8 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   const groups = groupsOf(F, by);
   const starting = startingOf(F);
   const all = groups.flatMap((g) => [...g.live, ...g.done]);
-  const want = asked || kept;
+  // A group, a workspace or an agent opens the kept one only among its own.
+  const want = asked || (route.name === "feed" || all.some((t) => t.id === kept) ? kept : "");
   const writing = want === "new";
   const launch = want.startsWith("launch:") ? want.slice(7) : "";
   // A thread the address names opens even when the rail doesn't list it (⌘K, a link); one this browser kept, only
@@ -414,13 +448,13 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
   const current = writing || launch ? want : open;
   const shown = [...starting.map((l) => `launch:${l.id}`), ...shownOf(groups, folded).map((t) => t.id)];
   // Open something: a click is a step Back can undo, ↑ ↓ and what follows by itself replace it.
-  const setOpen = (id: string, replace = false) => {
+  // `itself`: you didn't pick it, so another mode doesn't keep it (bar/mode.ts).
+  const setOpen = (id: string, replace = false, itself = false) => {
     keep(id);
-    const r = getApp().route;
-    const href = scopeHref("feed", r.scope || NO_SCOPE, r.status ?? null, r.sort ?? null, id || null);
+    const href = openHref(getApp().route, id);
     if (location.hash === href) return;
     if (!replace) return go(href);
-    replaceHash(href);
+    replaceHash(href, itself ? { [BY_ITSELF]: id } : {});
   };
   // Picking in the rail's drawer shuts it, to show what you picked.
   const pick = (id: string) => {
@@ -435,19 +469,14 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     const next = rows[at + 1] || rows[at - 1] || "";
     if ((await archiveThread(t.id, !t.archived)) && t.id === open) setOpen(next, true);
   };
-  // The address says what's open once the rail has loaded (a bare #/ gets it written in), and this browser keeps
+  // The address says what's open once the rail has loaded (one that doesn't gets it written in), and this browser keeps
   // what the address says (Back, a link).
   const loaded = !!F;
   useEffect(() => {
     if (!loaded) return;
-    if (current && current !== asked) setOpen(current, true);
+    if (current && current !== asked) setOpen(current, true, !asked);
     else if (asked && asked !== kept) keep(asked);
   }, [loaded, current, asked]);
-  // While it shows, a thread's address (⌘K, the bell, a link) opens the thread here (route.ts followHash).
-  useEffect(() => {
-    threadsOpenInWorkbench(true);
-    return () => threadsOpenInWorkbench(false);
-  }, []);
   const fold = (key: string, on: boolean) => setFolded(on ? [...folded.filter((k) => k !== key), key] : folded.filter((k) => k !== key));
   const box = useRef<HTMLDivElement>(null);
   // ↑ ↓ move through the rail, when you aren't typing.
@@ -479,18 +508,11 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     if (top < box.scrollTop + 40) box.scrollTop = Math.max(0, top - 40);
     else if (top + row.offsetHeight > box.scrollTop + box.clientHeight - 8) box.scrollTop = top + row.offsetHeight - box.clientHeight + 8;
   }, [current, all.length]);
-  const head = (
-    <div className="wb-rail-h">
-      <button className={`wb-newbtn${writing ? " is-on" : ""}`} type="button" title="Start a thread" aria-current={writing ? "true" : undefined} onClick={() => pick("new")}>
-        <Icon name="pencil" />
-        New thread
-      </button>
-    </div>
-  );
   const railShut = railDrawn && !drawn.rail;
   const list = (
     <div className={`wb-railbox${railDrawn && drawn.rail ? " is-open" : ""}`} inert={railShut} aria-hidden={railShut || undefined}>
-      {head}
+      {railDrawn ? null : <ModePicker />}
+      {compose && <NewThreadBtn on={writing} pick={pick} />}
       <div className="wb-rail" ref={rail}>
         {starting.length ? (
           <section className="wb-group" aria-label="Starting">
@@ -518,12 +540,12 @@ export function Workbench({ feed: F, none }: { feed: FeedList | null; none: Reac
     <div className={cls} ref={box} style={sized}>
       {list}
       {scrim ? <div className="wb-scrim" aria-hidden="true" onClick={() => setDrawers({ rail: false, side: false })} /> : null}
-      {writing ? (
+      {writing && compose ? (
         <div className="wb-mid wb-new">
           <BareHead />
           <div className="wb-new-in">
             <h2 className="wb-title wb-hello">Start a thread</h2>
-            <Composer onStarted={(lid) => setOpen(lid ? `launch:${lid}` : "")} />
+            <Composer {...compose} onStarted={(lid) => setOpen(lid ? `launch:${lid}` : "")} />
           </div>
         </div>
       ) : launch ? (
@@ -717,7 +739,7 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
         <span className="wb-acts">
           <ConvoOpts s={{ ...detail, messages: (detail.messages || []).filter((m) => !m.queued), files: detail.files || [] }} steps={steps?.steps || []} />
           <ArchiveIcon s={t} />
-          <a className="icon-btn" href={threadHref(detail.id)} title="Open its page" aria-label="Open its page" onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()}>
+          <a className="icon-btn" href={threadPageHref(detail.id)} title="Open page" aria-label="Open page">
             <Icon name="maximize" />
           </a>
           <button className={`icon-btn${side ? " is-on" : ""}`} type="button" aria-pressed={side} title={side ? "Hide the right pane" : "Show its changes, terminal and preview"} aria-label="Right pane" onClick={() => setSide(!side)}>

@@ -23,6 +23,9 @@ export interface ViewerFile {
   from?: string;
   post?: string;
   meta?: string;
+  // Whose it is, where its thread may not be here to say (an agent's page).
+  mine?: boolean;
+  who?: string | null;
 }
 // A file an agent named, as its machine read it: a folder's entries, a file's text (its first part, when it's big), or
 // where its bytes are (`peek`) for a picture, a video, a sound, a page.
@@ -104,8 +107,8 @@ export function openFiles(list: ViewerFile[], i = 0, post: string | null = null)
   showFile(Math.max(0, i));
 }
 // A thread's file, as the viewer reads it.
-export type FileShown = Pick<FileRecord, "id" | "name"> & { size?: number; from?: string; post?: string | null; title?: string };
-export const viewerFile = (f: FileShown): ViewerFile => ({ id: f.id, name: f.name, title: f.title || f.name, size: Number(f.size) || 0, from: f.from || "", post: f.post || "" });
+export type FileShown = Pick<FileRecord, "id" | "name"> & { size?: number; from?: string; post?: string | null; title?: string; mine?: boolean; who?: string | null };
+export const viewerFile = (f: FileShown): ViewerFile => ({ id: f.id, name: f.name, title: f.title || f.name, size: Number(f.size) || 0, from: f.from || "", post: f.post || "", mine: f.mine, who: f.who });
 const shownIn = (el: Element | null) => el?.closest<HTMLElement>("[data-thread]")?.dataset.thread || getApp().open?.detail?.id || null;
 // Open a file, its arrows going through `set` (the files next to it).
 export function openFile(file: FileShown, set: FileShown[] = []) {

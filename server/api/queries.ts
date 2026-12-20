@@ -412,8 +412,9 @@ function peekLink(D: Device, root, via) {
   return t;
 }
 // What a page in a peek frame may do: run its own scripts and load what it links to, as no site at all, so never
-// as you on agentbook.
-export const PEEK_CSP = "sandbox allow-scripts allow-forms allow-popups";
+// as you on agentbook. It's from your own agent's folder, opened only by you, and it may use the network, as a project's
+// pages do (their libraries, their fonts). An HTML file on a thread, which others may open, can't (../file-page.ts).
+const PEEK_CSP = "sandbox allow-scripts allow-forms allow-popups";
 const PEEK_TYPES = { ".htm": "text/html; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".ico": "image/x-icon", ".avif": "image/avif" };
 route("GET", "/api/peek/:token/(?<rest>.+)", async (req, res, { params }) => {
   const p = peeks.get(params.token);

@@ -9,7 +9,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { hueVars, isTalkId } from "../../lib/format.ts";
 import { useReadInView } from "../../lib/read.ts";
-import { replaceHash, threadHref, toPage } from "../../lib/route.ts";
+import { replaceHash, threadHref, threadPageHref } from "../../lib/route.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import { StatusChip } from "../../components/Chips.tsx";
@@ -41,9 +41,7 @@ export function BoardThread({ id, close }: { id: string; close: () => void }) {
   // One of yours with several agents has a page of its own kind (TalkPage).
   const talk = isTalkId(id);
   useEffect(() => {
-    if (!talk) return;
-    toPage();
-    replaceHash(threadHref(id));
+    if (talk) replaceHash(threadHref(id));
   }, [talk, id]);
   // It opens at the end of its conversation, or at what it asks when that's further up.
   const box = useRef<HTMLElement>(null);
@@ -121,7 +119,7 @@ export function BoardThread({ id, close }: { id: string; close: () => void }) {
               <Icon name="archive" />
             </button>
           ) : null}
-          <a className="icon-btn" href={threadHref(id)} title="Open page" aria-label="Open page" onClick={(e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()}>
+          <a className="icon-btn" href={threadPageHref(id)} title="Open page" aria-label="Open page">
             <Icon name="maximize" />
           </a>
           <button className="icon-btn" type="button" title="Close" aria-label="Close" onClick={close}>

@@ -81,7 +81,7 @@ The screenshots a Claude Code session takes (in Chrome, with computer use) and t
 
 ## More to look at than to read
 
-The pictures an agent sends show in its reply, yours on the message you sent them with, and the feed's **Pictures** view is a wall to browse posts by sight: one pin a post, its cover the latest picture its agent showed, a chart, diagram, numbers or table it made, a page's thumbnail, or, with none of those, its title and what it came to, on its workspace's colour. A click opens the post, and the count on a cover opens the rest of its pictures. A card's plan is a bar, and it ends in a strip of the thread's life: when it worked, when it waited on you, and a mark for each result, pull request and picture. A turn's changed files are tiles as wide as their change, a pull request's checks are dots, a table's numbers get bars, a chart marks the moment that matters, and a link in a reply shows as a card with its page's title and picture. The thread page has **Where the time went**: its time as reading, editing, tests, the browser, commands and waiting on you, a lane per worker. **Pages** is a grid of thumbnails, the widgets a version changed outlined.
+The pictures an agent sends show in its reply, yours on the message you sent them with, and the **Pictures** mode is a wall to browse posts by sight: one pin a post, its cover the latest picture its agent showed, a chart, diagram, numbers or table it made, a page's thumbnail, or, with none of those, its title and what it came to, on its workspace's colour. A click opens the post, and the count on a cover opens the rest of its pictures. A card's plan is a bar, and it ends in a strip of the thread's life: when it worked, when it waited on you, and a mark for each result, pull request and picture. A turn's changed files are tiles as wide as their change, a pull request's checks are dots, a table's numbers get bars, a chart marks the moment that matters, and a link in a reply shows as a card with its page's title and picture. The thread page has **Where the time went**: its time as reading, editing, tests, the browser, commands and waiting on you, a lane per worker. **Pages** is a grid of thumbnails, the widgets a version changed outlined.
 
 ## Comment on a picture
 
@@ -91,12 +91,21 @@ A picture open in the viewer, of a thread you can write to, takes a click on any
 
 Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in its terminal: it stays up, waiting for your next message. Archive takes a thread out of the feed and puts its session to sleep. Its subthreads go with it, however far down: its side threads, the threads it started or that you said went on from it, and its guests, each as if you'd archived it. Unarchive brings them back with it, but not one you'd archived on its own before. A subthread you archive on its own goes to the end of the tabs over its parent's conversation, greyed, and is a line in that conversation, at the time you archived it; brought back, its tab is as it was. **Archive merged threads**, in Settings, waits until its subthreads are done working and asking too.
 
-## The Feed as a chat
+## Modes
 
-**Show as → Chat**, in the Feed's view menu, shows your threads as a messages app does: a list of them, and one conversation beside it (`web/views/feed/Chat.tsx`). Chat is for what was said. What a thread did (its branch, pull request, changes, steps and terminal) is in the Workbench.
+**Mode**, at the top of the left column (on a phone, in the menu your picture opens), says how the whole app shows threads, and picks another: Cards, Compact, Board, Inbox, Pictures, Workbench or Chat (`web/lib/app-mode.ts`, `web/components/ModePicker.tsx`). Each browser keeps its own.
+
+- **Every screen with threads follows the mode:** the Feed, and a group's, a workspace's and an agent's page. In the Board, the Workbench and the Chat the threads have the window's width there: the page's head is one row, and what was beside the threads is on its **About** tab. People has cards, compact rows and pictures only, and shows cards in the other modes: you can't answer someone else's thread.
+- **A thread opens in the mode from anywhere:** over the Board, in the Workbench or in the Chat, and on its own page in the other modes. The address says so (`?open=<thread>`), and changes to fit when you change mode (`web/lib/route.ts`). ↗, "Open page", has a thread on its own page in any mode (`?page=1`).
+- **Changing mode keeps the thread you have open**, not one the Workbench opened by itself. Picking the mode you're in goes back to the list.
+- **In the Workbench and the Chat your threads stay in the left column** beside Tasks, Artifacts and the other screens, and the menu is behind ☰.
+
+## Chat
+
+**Mode → Chat** shows your threads as a messages app does: a list of them, and one conversation beside it (`web/views/feed/Chat.tsx`). Chat is for what was said. What a thread did (its branch, pull request, changes, steps and terminal) is in the Workbench.
 
 - **The list** has each thread's title with the last thing said in it, the latest on top, under the ones you pinned. Three dots and a few words say what one is doing now, a yellow number counts what it asks you, and a blue dot marks one you haven't read. Opening it reads it.
-- **The chips** over the list narrow it: what needs you, a workspace, a group, or an agent with no workspace to pick (OpenClaw's). They're the Feed's filters, so they're in the address, and a new thread starts in the one that's on.
+- **The chips** over the list narrow it: what needs you, a workspace, a group, or an agent with no workspace to pick (OpenClaw's). They're the Feed's filters, so they're in the address, and a new thread starts in the one that's on. On a group's, a workspace's or an agent's page they narrow that page's threads.
 - **A conversation** (`web/views/feed/ChatConvo.tsx`) has what you said on the right and what its agent said on the left, whole and as it wrote it. A long reply is two bubbles, cut where it would fold elsewhere. An agent you brought in, a side thread or a thread it started is one line, and a click on it opens that one.
 - **The box** under it is the one on the thread's page, with the same chips. While its agent works, what you write waits for the turn to end. The replies it suggests are over the box.
 - **A question** is a bubble with a yellow edge, and its answers are buttons over the box. One to answer in your own words, you answer in the box. One that takes several, a file or a key keeps its card. If it asks more than one, the next comes once you've answered the first.

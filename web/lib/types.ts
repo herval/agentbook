@@ -178,6 +178,7 @@ export interface Route {
   msg?: string | null;
   file?: string | null;
   convo?: boolean;
+  own?: boolean;
   // A thing someone elsewhere sent you, by its id on their page (#/people/<them>/things/<id>).
   thing?: string;
 }

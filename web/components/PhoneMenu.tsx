@@ -1,5 +1,5 @@
-// A phone's menu, the drawer your picture in the top bar opens: you, how many of your threads run and need you, and the
-// sidebar's rows (LeftNav).
+// A phone's menu, the drawer your picture in the top bar opens: you, how many of your threads run and need you, the
+// app's mode, and the sidebar's rows (LeftNav).
 import { closeDrawer } from "../lib/chrome.ts";
 import { NO_SCOPE, personHref, scopeHref } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
@@ -7,6 +7,7 @@ import { PersonAvatar } from "./Avatar.tsx";
 import { useBellLists } from "./bar/bell.ts";
 import { Icon } from "./Icon.tsx";
 import { LeftNav } from "./LeftNav.tsx";
+import { ModePicker } from "./ModePicker.tsx";
 import { needYou, openNeeds } from "./NeedsSheet.tsx";
 
 export function PhoneMenu() {
@@ -40,6 +41,7 @@ export function PhoneMenu() {
           </button>
         ) : null}
       </div>
+      <ModePicker menu />
       <LeftNav phone />
     </>
   );

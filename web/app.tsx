@@ -10,6 +10,7 @@ import { InstallBanner, InstallDialog } from "./components/InstallApp.tsx";
 import { PasskeyAsk } from "./components/people/PasskeyAsk.tsx";
 import { LeftNav } from "./components/LeftNav.tsx";
 import { Loading } from "./components/Loading.tsx";
+import { DrawerMode } from "./components/ModePicker.tsx";
 import { NeedsSheet } from "./components/NeedsSheet.tsx";
 import { PhoneMenu } from "./components/PhoneMenu.tsx";
 import { Toaster } from "./components/Toaster.tsx";
@@ -105,7 +106,12 @@ function SignedIn() {
                 agentbook
               </a>
             </div>
-            {!sided && <LeftNav />}
+            {!sided && (
+              <>
+                <DrawerMode />
+                <LeftNav />
+              </>
+            )}
           </>
         )}
       </aside>

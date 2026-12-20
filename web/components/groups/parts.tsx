@@ -181,7 +181,7 @@ export function NewGroupForm({ post: postId = null }: { post?: string | null }) 
 
 // A group's head: its icon and name, who made it and who's in it, what's going on in it (live, needs you, its newest
 // file), its link and Share; then its tabs (Group, Members, and Brief for the people in it).
-export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
+export function GroupHead({ g, tab, about = false }: { g: GroupRow; tab: string; about?: boolean }) {
   useApp((s) => s.rows);
   const ts = groupThreads(g);
   const live = ts.filter((s) => s.effective === "working").length;
@@ -255,6 +255,7 @@ export function GroupHead({ g, tab }: { g: GroupRow; tab: string }) {
       </div>
       <nav className="tabs" aria-label="Group">
         {n("group", "Group")}
+        {about ? n("about", "About") : null}
         {n("members", "Members", people.length + 1)}
         {groupIn(g) ? n("brief", "Brief") : null}
       </nav>

@@ -37,11 +37,14 @@ import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import { PREVIEW_URL, PUBLIC_URL } from "../config.ts";
 import { searchArtifactsBy } from "../search.ts";
-import { blobs, commit, state } from "../core/state.ts";
+import { accounts, blobs, commit, state } from "../core/state.ts";
 import { PREVIEW_HOST, fail, ok, readBody, route, str } from "../core/http.ts";
+import { cookieToken } from "./people.ts";
 import { viewerName } from "../core/refs.ts";
 import { takeInWeb } from "../artifact-web.ts";
 import { withArtifactBridge } from "../page-frame.ts";
+import { askDocument, asksFirst, openToken, saidOpen } from "../file-page.ts";
+import { ONLY_HERE, STILL_CSP, isOtherDocument } from "../frame-out.ts";
 import { dashAsset, dashDocument } from "../dash-frame.ts";
 import { deckAlone, deckAsset, deckDocument } from "../deck-frame.ts";
 import { BOARD_DATA, boardAsset, boardDocument } from "../board-frame.ts";
@@ -57,7 +60,7 @@ import { machineName, recordMachine } from "../core/machines.ts";
 import { xlsxOf } from "../sheet-xlsx.ts";
 import { boardBytes, boardHome, boardRead, boardSaid, boardWrite, isBoard, keptOfTheirs as boardOfTheirs, pictureAt, wordsOnBoard } from "./boards.ts";
 import { bookRead, homeOf, isSheet, keptOfTheirs, sheetAt, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
-import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
+import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageSees, versionBy } from "./pages.ts";
 import { notThere, notThereYet } from "../core/may.ts";
 import { pageRowFor } from "./views.ts";
 
@@ -335,8 +338,8 @@ export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { p
 
 // What its files may do, as each is served (`base`: where they are, each as a URL's start, scheme and all). Scripts run, but in a frame that belongs to no site: no cookies, no storage of agentbook's.
 // They load and fetch only its own files and data: and blob: URLs, and nothing from elsewhere; no forms or popups. It
-// may frame its own HTML files (a canvas does its screens), each served with these same rules, sandbox and all. So it
-// can't send anything anywhere, or tell anyone who's looking.
+// may frame its own HTML files (a canvas does its screens), each served with these same rules, sandbox and all. What
+// these rules don't cover, WebRTC first, ../frame-out.ts does: wholly in Chrome, in part in Safari and Firefox.
 // `deck`: the page is a deck's viewer, which prints (allow-modals): its code is ours, and its slides run none.
 export function artifactCsp(base: string, deck = false): string {
   return [
@@ -430,11 +433,21 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   const base = `http://${at} https://${at}`;
   // The frame has no origin (sandboxed), so its own loads and fetches are cross-origin ones: its files are anyone's
   // who has the link (the token is all that guards them), as a fetch from it sees them.
-  const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" };
+  const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*", ...ONLY_HERE };
   const deck = path === ARTIFACT_INDEX && type === "slides";
   const dash = path === ARTIFACT_INDEX && type === "dashboard" ? files[DASH_JSON] : null;
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
     const theme = query.get("theme");
+    // Its link is all it takes to open, so whoever made it could hand you one: someone else's is asked about here too, in
+    // a browser that can't keep its code from sending out what you type. Under the previews' name there's no telling whose.
+    const me = accounts.sessionUser(cookieToken(req));
+    const key = p ? `page:${p.id}` : "";
+    if (p && req.headers.host !== PREVIEW_HOST && !isItsRows(p) && pageOwner(p) !== me?.id && asksFirst(req) && !saidOpen(query.get("o"), key, me?.id || "")) {
+      const to = `${artifactBase(params.token)}${path}?o=${openToken(key, me?.id || "")}${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`;
+      const ask = askDocument(req, { title, who: pageOwnerName(p) || null, what: "app", key, me: me?.username || "", to });
+      res.writeHead(200, ask.headers);
+      return res.end(ask.html);
+    }
     const w = wrapper(title, `${artifactBase(params.token)}${path}?alone=1${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`, base, deck);
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
     return res.end(w.html);
@@ -456,7 +469,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     return json ? dashDocument(html, json.toString("utf8"), title) : html;
   };
   const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(page(), !!l.look), "utf8") : kept;
-  res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base, deck) });
+  res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": isOtherDocument(f.type) ? STILL_CSP : artifactCsp(base, deck) });
   res.end(buf);
 });
 

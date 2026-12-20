@@ -274,7 +274,7 @@ try {
   await tab.js(`location.hash = "#/threads/robin-0001"`);
   check(await opened("robin"), "another thread's address opens there in its place");
   await tab.click(`${modal}.querySelector('[aria-label="Open page"]')`);
-  check(await until(() => tab.js(`!${modal} && !!document.querySelector(".sess-shell") && location.hash === "#/threads/robin-0001" && !document.querySelector("[data-view]").inert`)), "Open page leaves for the thread's page");
+  check(await until(() => tab.js(`!${modal} && !!document.querySelector(".sess-shell") && location.hash === "#/threads/robin-0001?page=1" && !document.querySelector("[data-view]").inert`)), "Open page leaves for the thread's page");
   await tab.js(`location.hash = "#/"`);
   await until(() => tab.js(`!!${card("robin")}`));
   await tab.click(`${card("lark")}.querySelector(".fcard-x")`);
@@ -284,7 +284,7 @@ try {
   await tab.click(`${modal}.querySelector('[aria-label="Archive"]')`);
   check(await until(() => tab.js(`!${modal} && !${card("robin")} && /Archived/.test(document.querySelector(".toast")?.textContent || "")`)), "Archive in the thread shuts it, and its card goes");
 
-  // Another view's open thread doesn't come up with the board.
+  // The thread you have open in another mode comes with you, over the board.
   await tab.js(`localStorage.setItem('agentbook.feedView', 'workbench'); location.hash = "#/?open=heron-0001"`);
   await tab.cdp("Page.reload");
   await until(() => tab.js("!!document.querySelector('.wb-chat')"));
@@ -313,16 +313,15 @@ try {
     check(joined, `${theme} joins the Send button and its menu along a straight edge`);
   }
   const showView = async (name: string) => {
-    await tab.click(`document.querySelector(".fb-show .fb-opt")`);
-    await until(() => tab.js("!!document.querySelector('.fb-show .fb-row')"));
-    // The Inbox row also has an unread count.
-    await tab.click(`[...document.querySelectorAll(".fb-show .fb-row")].find((b) => b.querySelector(".fb-nm")?.textContent === ${JSON.stringify(name)})`);
+    await tab.click(`document.querySelector(".mp-now")`);
+    await until(() => tab.js("!!document.querySelector('.mp-list')"));
+    await tab.click(`document.querySelector('.mp-list [data-mode="${name}"]')`);
   };
-  await showView("Board");
-  await until(() => tab.js(`!!${card("heron")}`));
-  await sleep(300);
-  check(await tab.js(`!${modal} && !location.hash.includes("open=")`), "picking Board from the Workbench shows the board, with nothing open over it");
-  await showView("Cards");
+  await showView("board");
+  check((await opened("heron")) && (await tab.js(`!!${card("heron")} && location.hash === "#/?open=heron-0001"`)), "picking Board from the Workbench keeps the open thread, over the board");
+  await tab.key("Escape");
+  check((await shut()) && (await tab.js(`!location.hash.includes("open=")`)), "and Esc leaves the board");
+  await showView("cards");
   check(await until(() => tab.js(`!document.querySelector(".fboard") && !!document.querySelector(".shell > .col-side:first-child .side-nav, .shell > .col-side:first-child a")`)), "Cards has the menu beside the feed again");
 
   // Group panels also appear in a hidden copy for narrow screens. Measure only the visible cards,
@@ -338,14 +337,16 @@ try {
         const heads = [], sides = [];
         for (const side of columns) {
           const cards = [...side.querySelectorAll(".rail-card")].filter(c => c.offsetWidth);
-          heads.push(cards[0] || side);
+          // The Mode row heads a left column.
+          const head = side.querySelector(":scope > .mp") || cards[0] || side;
+          heads.push(head);
           if (!cards.length) continue;
           const outer = side.getBoundingClientRect(), first = cards[0].getBoundingClientRect();
           side.scrollTop = side.scrollHeight;
           const bottom = outer.bottom - cards.at(-1).getBoundingClientRect().bottom;
           side.scrollTop = 0;
           const gap = Math.min(first.left - outer.left, outer.right - first.right, first.top - outer.top, bottom);
-          const level = first.top === main.getBoundingClientRect().top;
+          const level = Math.abs(head.getBoundingClientRect().top - main.getBoundingClientRect().top) < 1;
           const painted = cards.every(c => getComputedStyle(c).boxShadow !== "none");
           sides.push({ gap, level, painted });
         }
@@ -366,7 +367,7 @@ try {
 
   // Workbench may have marked the last thread read. Keep a card in the Inbox while switching themes.
   await req("POST", "/api/threads/heron-0001/unread", { cookie, body: {} });
-  await showView("Inbox");
+  await showView("inbox");
   for (const theme of THEMES) {
     await req("POST", "/api/me/prefs", { cookie, body: { theme } });
     const columns = await until(() => tab.js(`(() => {
@@ -405,7 +406,9 @@ try {
   check(prsFit(onPhone) && onPhone.chat > 0.35, `and its pull requests leave room for the conversation there too (${JSON.stringify(onPhone)})`);
   await phone.shot("board-phone-prs");
 
-  await phone.js(`location.hash = "#/groups/${group.id}"`);
+  // The board would have the group's page to itself, with no drawer.
+  await phone.js(`localStorage.setItem('agentbook.feedView', 'cards'); location.hash = "#/groups/${group.id}"`);
+  await phone.cdp("Page.reload");
   await until(() => phone.js(`!!document.querySelector(".gr-shell > .rail .gr-about")`));
   await phone.click('document.querySelector(".panel-btn")');
   const clearsBar = await until(() => phone.js(`(() => {
