@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { browserNote } from "../../plugin/shared/browser.ts";
 import { presetNameFrom } from "../../plugin/shared/presets.ts";
 import { expandMentions, groupsIn, mentionNote, tasksIn } from "../../plugin/shared/mentions.ts";
 import { routineDetail } from "../../plugin/shared/routines.ts";
@@ -31,6 +32,7 @@ import { peoplePicked } from "./thread-people.ts";
 // by its words.
 interface LaunchBody {
   prompt?: string;
+  browser?: boolean;
   page?: string;
   agent?: string;
   machine?: string;
@@ -174,7 +176,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   // it's in, of those it names.
   const here = (xs) => Object.fromEntries(xs.map((x) => [x.id, { ...x, here: true }]));
   const named = { tasks: { ...tasksNamed(req.user, prompt), ...here(namedTasks) }, groups: { ...groupsNamed(req, prompt), ...(group ? here([group]) : {}) }, notes: notesNamed(req.user, prompt), threads: threadsNamed(req, prompt), agents: agentsNamed(req, prompt, null, { ping: true, self: { D, local: agent } }), presets: presetsNamed(req.user, prompt, { addressed: true, not: bird }), people: peopleNamed(req.user, prompt) };
-  const note = [onRoutine?.note, mentionNote(prompt, seen, Date.now(), workspacesNamed(req.user, prompt), named)].filter(Boolean).join("\n\n");
+  const note = [b.browser === true && browserNote, onRoutine?.note, mentionNote(prompt, seen, Date.now(), workspacesNamed(req.user, prompt), named)].filter(Boolean).join("\n\n");
   if (note) args.note = note;
   // Once it's gone (or waits for its machine), each task it names follows the thread it starts, and so does the
   // routine it's on.

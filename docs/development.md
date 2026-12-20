@@ -8,6 +8,8 @@ Plans and design notes are in [design/](../design/), and mockups in [mockups/](.
 
 ## Run from a checkout
 
+For the [Chrome extension](chrome.md), run `npm ci` and `make extension` and load `dist/chrome` in Chrome.
+
 Run the plugin straight from your checkout, without installing it:
 
 ```sh

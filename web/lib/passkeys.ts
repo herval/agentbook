@@ -5,42 +5,10 @@ import { shell } from "./shell.ts";
 import { useApp } from "./store.ts";
 import { toast } from "./toast.ts";
 import type { Passkeys } from "./types.ts";
+import { b64u, canonicalJson, fromB64u, passkeysOff, signWithPasskey } from "./passkey-sign.ts";
+export { b64u, canonicalJson, fromB64u, passkeysOff, signWithPasskey };
 
 const S = { get me() { return useApp.getState().me; } };
-export const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-export const fromB64u = (s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((String(s).length + 3) % 4)), (c) => c.charCodeAt(0));
-// JSON with its keys sorted at every level and no spaces: the bytes a machine checks (plugin/shared/signed.ts).
-export function canonicalJson(v) {
-  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? "null" : canonicalJson(x))).join(",")}]`;
-  if (v && typeof v === "object") return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(v[k])}`).join(",")}}`;
-  return JSON.stringify(v ?? null);
-}
-// Why this page can't use passkeys, or null when it can: they need https (or localhost) and a browser that has them.
-export function passkeysOff() {
-  if (shell()) return null; // the phone's own key signs
-  if (!window.PublicKeyCredential || !navigator.credentials?.create) return "This browser can't use passkeys.";
-  if (!window.isSecureContext || /^[\d.]+$|^\[/.test(location.hostname)) return "Passkeys need https or localhost, not an IP address.";
-  return null;
-}
-// Your passkey's signature on what a machine of yours takes only signed: WebAuthn's, over the SHA-256 of its
-// canonical JSON. `keys`: the passkeys that may sign it.
-export async function signWithPasskey(what, keys = []) {
-  const app = shell();
-  if (app) return app.request("sign", { what: canonicalJson(what), keys, hours: 0 });
-  const off = passkeysOff();
-  if (off) throw new Error(`Not signed: ${off}`);
-  if (!keys?.length) throw new Error("No registered passkey is trusted for this action. Open Settings → Passkeys to approve or recover one.");
-  const challenge = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalJson(what)));
-  let cred;
-  try {
-    cred = await navigator.credentials.get({ publicKey: { challenge, rpId: location.hostname, allowCredentials: (keys || []).map((id) => ({ type: "public-key", id: fromB64u(id) })), userVerification: "required", timeout: 120000 } });
-  } catch (e) {
-    throw new Error(e?.name === "NotAllowedError" ? "No passkey was used. If this device has no matching passkey, open Settings → Passkeys for recovery." : `Not signed: ${e?.message || e}`);
-  }
-  if (!cred) throw new Error("Not signed.");
-  const r = cred.response;
-  return { key: cred.id, authenticatorData: b64u(r.authenticatorData), clientDataJSON: b64u(r.clientDataJSON), signature: b64u(r.signature) };
-}
 
 // One Face ID for a while: this browser makes a key it can't hand out, your passkey
 // signs it once for SESSION_HOURS (12 hours), and it signs each command until then, for every machine that

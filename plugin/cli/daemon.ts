@@ -3043,6 +3043,11 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const b = await readBody(req);
     await askOr(res, "POST", "/group/edit", { post, agent: state.sessions[post].agent, gid, name: b.name, archive: b.archive === true }, 30e3);
   });
+  // ab_browser: only the caller's thread, never a post supplied in tool arguments.
+  route("POST", "/api/procs/:proc/browser", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (post) await askOr(res, "POST", "/browser/action", { post, write: await readBody(req) }, 42000, "browser");
+  });
   // ab_thread_read: the conversation it's in, with guests (the server keeps who's a guest where), or a file handed
   // over in one (`file`), which may be on another machine.
   route("GET", "/api/procs/:proc/thread", async (req, res, { params, query }) => {

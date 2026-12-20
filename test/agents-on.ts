@@ -238,6 +238,7 @@ try {
     "sources/list": "goes by olga's connectors",
     "sources/discover": "goes by olga's connectors",
     "sources/query": "goes by olga's connectors",
+    "browser/action": "only the calling thread's private Chrome panel, never a resource named in the ask (test/browser.ts)",
   };
   const code = fs.readFileSync(path.join(REPO, "server", "api", "cli.ts"), "utf8");
   const body = code.slice(code.indexOf("async function askFor("), code.indexOf("agentbook-server doesn't answer"));
