@@ -288,6 +288,7 @@ export interface OpenClawSetup {
 }
 export interface Runtimes {
   machine?: string;
+  offline?: boolean;
   profiles?: boolean;
   acp?: boolean;
   runtimes?: RuntimeRow[];
@@ -314,6 +315,7 @@ export interface AcpRegistryResponse {
 // An agent runtime on a machine (read.runtimes, plugin/cli/daemon.ts): whether it's ready, in words, and why.
 export interface RuntimeRow {
   kind: string;
+  uninstalled?: boolean;
   agent: string;
   name: string;
   ok: boolean;

@@ -142,7 +142,7 @@ export function SetupAgents({ machine, openKind, kinds, known, onLoaded }: { mac
       <div className="setup-rows">
         {rows.map((x) => {
           // One it found is an agent of yours there (OpenClaw's are several): its name opens it.
-          const a = x.ok && x.kind !== "openclaw" && (data?.agents || []).find((g) => g.mine !== false && !g.machine_gone && g.machine === machine && g.kind === x.kind);
+          const a = x.ok && x.kind !== "openclaw" && (data?.agents || []).find((g) => g.mine !== false && !g.machine_gone && !g.gone && g.machine === machine && g.kind === x.kind);
           const can = setupable(x);
           const isOpen = can && open === x.kind;
           const tone = needs(x) ? ` chip--${needs(x)}` : x.ok ? " chip--done" : "";

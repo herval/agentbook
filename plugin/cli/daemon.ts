@@ -30,6 +30,7 @@ import { createCodex } from "./runtimes/codex/codex.ts";
 import { createClaudeRoutines } from "./drivers/claude-routines.ts";
 import { desktopStarts } from "./desktop.ts";
 import { createHermes } from "./runtimes/hermes/hermes.ts";
+import { hermesHomeLive } from "./runtimes/hermes/profile.ts";
 import { createThreads } from "./runtimes/threads.ts";
 import { capsOf, isDrivenProc, isMode, RETIRED, RUNTIMES } from "../shared/runtimes.ts";
 import type { Mode } from "../shared/runtimes.ts";
@@ -219,6 +220,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // isn't one, and nothing else of it (its messages, its status) goes up either.
   const commit = <T extends OpKind>(op: OpOf<T>): Logged<OpOf<T>> | undefined => {
     const o: Op = op;
+    // A runtime can still announce an agent from a saved database after uninstall.
+    if (o?.t === "agent.gone" && !o.gone && runtimeInstalls.missing(state.agents[o.agent]?.kind)) return;
     if (o?.t === "session.hello" && (offHello(o) || startedElsewhere(o))) return void keepOff(o);
     const post = o && "post" in o ? o.post : null;
     if (post && keptOff.has(post) && !state.sessions[post]) return;
@@ -238,6 +241,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // The one to a linked machine's page, by that machine's name: where a command from that page came down.
   let peerUplinkOf: (name: string) => PeerUplink | null = () => null;
   const runtimeInstalls = createRuntimeInstaller({ cliHome: CLI_HOME, changed: () => pageChanged(), log, installed: (kind) => {
+    restoreInstalledAgents(kind);
     const rt = byId(kind);
     if (rt?.installed) return rt.installed();
     if (!state.agents[kind]) commit({ t: "agent.hello", agent: kind, agent_name: kind === "dsh" ? "DeepSeek" : RUNTIMES[kind].name, kind });
@@ -4363,14 +4367,60 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     }
   };
 
+  // Only the machine can tell whether the executable is gone. A disabled runtime,
+  // an offline machine or a failed connection alone never qualifies.
+  function uninstalled(rt: Runtime, install = runtimeInstalls.info(rt.id), update = runtimeUpdates.info(rt.id)) {
+    if (install?.state === "installing" || install?.state === "installed" || update?.state === "updating") return false;
+    if (install?.state !== "available" && !runtimeInstalls.missing(rt.id)) return false;
+    if (!rt.health().enabled) return false;
+    // DeepSeek can still run via the plugin in another app.
+    return rt.id !== "dsh" || !rt.row?.().ok;
+  }
+  // A reinstall can reuse an agent even when the app doesn't announce the same
+  // version twice. A deleted Hermes profile stays gone when the main app returns.
+  function restoreInstalledAgents(kind?: string) {
+    for (const a of Object.values(state.agents)) {
+      if (!a.gone || (kind && a.kind !== kind) || !runtimeInstalls.present(a.kind)) continue;
+      if (a.config_dir && (!fs.existsSync(a.config_dir) || (a.kind === "hermes" && !hermesHomeLive(a.config_dir)))) continue;
+      commit({ t: "agent.gone", agent: a.id, gone: false });
+    }
+  }
+  commands["agent.dismiss"] = async ({ agent }) => {
+    const a = state.agents[agent];
+    if (!a) return no(404, "No such agent.");
+    if (a.gone) return { removed: agent };
+    const rt = byId(a.kind);
+    if (!rt || !uninstalled(rt)) return no(409, `Couldn't confirm that ${a.name} was uninstalled on ${MACHINE}.`);
+    const launching = Object.values(state.launches).some((l) => l.agent === agent && !l.post && !l.error && Date.now() - Date.parse(l.at) < 600e3);
+    if (launching || Object.values(state.sessions).some((s) => s.agent === agent && (s.busy || rtOf(s)?.working(s.id) || goingOf(s)))) {
+      return no(409, `Wait for ${a.name} to finish before removing the agent.`);
+    }
+    // agent.remove would delete the threads. Keep their agent for attribution.
+    commit({ t: "agent.gone", agent, gone: true });
+    pageChanged();
+    uplink?.push();
+    return { removed: agent };
+  };
   // The kinds of agent this machine runs, for the Add agents page: each one agentbook finds by itself, and
   // whether it found it, and whether a newer version of its app is out (looked up at most every few hours, and not
   // waited on for long).
   reads["read.runtimes"] = async () => {
     await Promise.race([runtimeUpdates.check(), new Promise((r) => setTimeout(r, 4000).unref())]);
+    restoreInstalledAgents();
     return {
       machine: MACHINE, profiles: true, acp: true,
-      runtimes: runtimes.filter((r, i) => r.row && runtimes.findIndex(x => x.id === r.id) === i).map((r) => ({ kind: r.id, agent: r.id, name: r.info.name, ...r.row(), ...(AGENT_CONFIGS[r.id] ? { config_dir: defaultAgentDirectory(r.id) } : {}), ...(runtimeInstalls.info(r.id) ? { install: runtimeInstalls.info(r.id) } : {}), ...(isProviderRuntime(r.id) ? { provider: runtimeProviders.info(r.id) } : {}), ...(runtimeUpdates.info(r.id) ? { update: runtimeUpdates.info(r.id) } : {}) })),
+      runtimes: runtimes.filter((r, i) => r.row && runtimes.findIndex(x => x.id === r.id) === i).map((r) => {
+        const install = runtimeInstalls.info(r.id);
+        const update = runtimeUpdates.info(r.id);
+        return {
+          kind: r.id, agent: r.id, name: r.info.name, ...r.row(),
+          ...(uninstalled(r, install, update) ? { uninstalled: true, ok: false, status: "Not found", detail: `${r.info.name} is missing on ${MACHINE}.` } : {}),
+          ...(AGENT_CONFIGS[r.id] ? { config_dir: defaultAgentDirectory(r.id) } : {}),
+          ...(install ? { install } : {}),
+          ...(isProviderRuntime(r.id) ? { provider: runtimeProviders.info(r.id) } : {}),
+          ...(update ? { update } : {}),
+        };
+      }),
     };
   };
   reads["read.acp.registry"] = async (b?: { refresh?: boolean }) => {
@@ -5757,6 +5807,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Settle interrupted pipeline deliveries before starting the drivers.
     pipelines.reconcile(true);
     retire();
+    restoreInstalledAgents();
     // agentbook-cli where agents' commands can run it by its path (`vault run`), as the brief and ab_vault name it.
     vaultCli = writeVaultCli(log);
     // What was handed out went with the last start: Read has nothing to look for until a key's handed out again.

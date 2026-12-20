@@ -28,6 +28,9 @@ const realProject = fs.realpathSync(project);
 fs.writeFileSync(path.join(FAKE, "http"), ""); // the fake takes MCP servers over HTTP, until the restart below
 const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_HERMES_BIN: path.join(TEST, "fake-hermes.ts"), HERMES_HOME, FAKE_HERMES_DIR: FAKE, AGENTBOOK_HERMES_SYNC_MS: "200", AGENTBOOK_CLOUD_SYNC_MS: "600000" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_HERMES"]) delete env[k];
+const binary = path.join(HOME, "fake-hermes");
+fs.symlinkSync(env.AGENTBOOK_HERMES_BIN, binary);
+env.AGENTBOOK_HERMES_BIN = binary;
 
 // Hermes's database: the tables and columns agentbook reads.
 const SCHEMA = `PRAGMA journal_mode = WAL;
@@ -219,6 +222,23 @@ try {
     return (!a || a.gone) && true;
   });
   check(gone && !(await state()).agents.find((x) => x.id === workAgent)?.gone, "and one deleted leaves the list, the others staying");
+
+  // Uninstalling the executable can leave the database open and profile scans running.
+  const remove = () => post("/api/agents/hermes/remove");
+  const uninstalled = async () => (await get("/api/runtimes")).runtimes?.find((r) => r.kind === "hermes")?.uninstalled;
+  check(!(await uninstalled()) && (await remove()).status === 409, "an installed agent refuses removal even by a direct request");
+  fs.unlinkSync(binary);
+  check(await uninstalled(), "the machine sees the missing command despite a live history database");
+  const result = await remove();
+  check(result.status === 200 && await until(async () => (await state()).agents.find((a) => a.id === "hermes")?.gone), `the main agent leaves the list (${result.status}, ${result.error || "ok"})`);
+  await sleep(500);
+  const kept = await state();
+  check(kept.agents.find((a) => a.id === "hermes")?.gone && !kept.agents.find((a) => a.id === workAgent)?.gone && kept.sessions.some((s) => s.id === CLI), "another scan keeps the agent removed, its threads readable and its other profile untouched");
+  check((await post("/api/launch", { agent: "hermes", prompt: "Should not start", root: project })).status === 409, "a removed agent refuses new threads");
+  fs.symlinkSync(path.join(TEST, "fake-hermes.ts"), binary);
+  await uninstalled();
+  check(await until(async () => (await state()).agents.some((a) => a.id === "hermes" && !a.gone)), "reinstall restores the same agent");
+  check(!(await state()).agents.some((a) => a.id === "hermes-profile-notes" && !a.gone), "reinstall leaves deleted profiles gone");
 
   // ---------- its cron jobs, as routines ----------
   const hermesRow = (await state()).agents.find((a) => a.id === "hermes");

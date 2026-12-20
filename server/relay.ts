@@ -422,7 +422,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     }
     store.onChange((op: ChangeOp) => {
       changed(D);
-      if (op.t === "agent.hidden" && op.hidden) rejectInactiveStarts(D);
+      if ((op.t === "agent.hidden" && op.hidden) || (op.t === "agent.gone" && op.gone)) rejectInactiveStarts(D);
       onChange(D, op);
     });
     rejectInactiveStarts(D);
@@ -930,6 +930,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     else if (kind === "post.side" && typeof args?.post === "string") agent = D.store.state.sessions[args.post]?.agent;
     else if (kind === "cloud.pull") agent = codexTaskId(args?.ref) ? "codex" : cloudSessionId(args?.ref) ? "claude" : null;
     const a = typeof agent === "string" ? D.store.state.agents[agent] : null;
+    if (a?.gone) return { error: `${a.name} is no longer available on ${D.name}.`, status: 409 };
     return a?.hidden ? { error: `${a.name} is deactivated. Activate it before starting a new thread.`, status: 409 } : null;
   }
 

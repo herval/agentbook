@@ -30,10 +30,14 @@ try {
   for (const kind of ["claude-code", "codex", "hermes", "grok"]) assert.equal(checkCommand({ cid: "install", kind: "runtime.install", args: { kind } }), null);
   for (const args of [{ kind: "bash" }, { kind: "hermes", script: "echo nope" }, { kind: "dsh", url: "https://elsewhere.example" }]) assert(checkCommand({ cid: "install", kind: "runtime.install", args }));
   assert(needsSignature({ kind: "runtime.install", args: { kind: "hermes" } }));
+  assert.equal(checkCommand({ cid: "dismiss", kind: "agent.dismiss", args: { agent: "hermes" } }), null);
+  assert(checkCommand({ cid: "dismiss", kind: "agent.dismiss", args: { agent: "hermes", delete: true } }));
+  assert(needsSignature({ kind: "agent.dismiss", args: { agent: "hermes" } }));
   const gateHome = path.join(base, "gate");
   fs.mkdirSync(path.join(gateHome, "cli"), { recursive: true });
   fs.writeFileSync(path.join(gateHome, "cli", "gate.json"), JSON.stringify({ signed: ["cloud.setup"] }));
   assert(createGate({ home: gateHome }).settings().signed.includes("runtime.install"));
+  assert(createGate({ home: gateHome }).settings().signed.includes("agent.dismiss"));
   pass("only known runtime names cross the protocol, installs need signing, old signing lists migrate, and only a signed command installs");
 
   reset();
@@ -65,6 +69,12 @@ try {
   assert.equal(fs.statSync(path.join(cliHome, "runtimes", "installs.json")).mode & 0o777, 0o600);
   assert.equal(manager.start("hermes").state, "installed");
   assert.equal(calls, 1);
+  assert(!manager.missing("hermes"));
+  fs.unlinkSync(path.join(cliHome, "runtimes", "hermes", "fake"));
+  assert(manager.missing("hermes"));
+  assert.equal(manager.info("hermes").state, "available");
+  assert(!manager.missing("openclaw"));
+  pass("a launcher left behind by an uninstall no longer counts, and remote agents never count as uninstalled");
   pass("install starts in the background once, serializes installs, bounds output, keeps private receipts and creates a safely quoted executable launcher");
 
   reset();
