@@ -1,18 +1,18 @@
-// A thread's own page (#/threads/:id, the old renderSession): its head, title and text; its plan, pull requests,
-// images, what it changed and its to-dos; its actions; its conversation, what it's doing now, what waits to go in, and the box
-// to write to it, or one of its subthreads in place of all that, by the tabs under its title (SubTabs.tsx). Beside it, About this thread, then its results, where its time went, its steps, its files and its tasks, cards
-// there so they don't push its conversation down, and the rest of its side column. A thread of yours has a page of
-// its own kind (TalkPage).
+// A full agent thread (#/threads/:id). The main column holds the title, work, conversation and reply box.
+// SubTabs can swap in a subthread. Details, results, time, steps, files and tasks stay in the side column
+// so the conversation stays near the top. A conversation you start with people has a separate TalkPage.
 // ?changes=<turn> opens its Changes on that turn (&at=, &file=: Changes.tsx); ?ask=<id> scrolls to that question, in its
 // subthread's tab when one asked it;
 // ?messages=all shows its whole conversation and scrolls to it.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { agentName, postOwner } from "../../lib/agents.ts";
+import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { hueVars } from "../../lib/format.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { agentHref, useRoute } from "../../lib/route.ts";
 import { getApp, useApp } from "../../lib/store.ts";
+import { currentEdition } from "../../lib/theme.ts";
 import { leaveTerminal, preloadTerminal, resumeTerminal } from "../../lib/terminal.ts";
 import { useOpenThread } from "../../lib/thread.ts";
 import type { Thread, ThreadDetail } from "../../lib/types.ts";
@@ -36,7 +36,7 @@ import { BgTasks } from "../../components/thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
 import { useSubs } from "../../components/thread/Subs.tsx";
 import { SubTabs, leaveTabs, pickTab, useSubTabs } from "../../components/thread/SubTabs.tsx";
-import { setThreadUi, resetThreadUi } from "../../components/thread/page-ui.ts";
+import { setThreadUi, resetThreadUi, ThemedThread } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
 import { PlanSection, PrsSection, ResultsSection } from "../../components/thread/Results.tsx";
@@ -82,6 +82,8 @@ const promptText = (s: ThreadX) => saidShort(typedText(s.routine ? s.prompt.repl
 
 export function ThreadPage() {
   const route = useRoute();
+  const themed = useApp((st) => !!currentEdition(st));
+  const narrow = useMedia(NARROW);
   const id = route.name === "session" ? route.id : null;
   const around = route.name === "session" ? route.msg || undefined : undefined;
   const open = useOpenThread(id, { around });
@@ -171,7 +173,9 @@ export function ThreadPage() {
     );
   return (
     <>
-      <ThreadBody key={detail.id} detail={detail} unread={isUnread} />
+      <ThemedThread.Provider value={themed ? (narrow ? "phone" : "desktop") : null}>
+        <ThreadBody key={detail.id} detail={detail} unread={isUnread} />
+      </ThemedThread.Provider>
       <TermDock />
     </>
   );
@@ -205,7 +209,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
   const tabs = useSubTabs(t, useSubs(t));
   const x = tabs.x;
   useReadInView(s.id, unread && !x);
-  // Its details, each a card in the side column under About this thread (an empty one doesn't show: .rail > div:empty).
+  // One card per section under Thread details (empty sections are hidden by .rail > div:empty).
   const side = "card rail-card side-sec";
   const details = (
     <>
@@ -235,7 +239,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
     </>
   );
   return (
-    <div className="sess-shell">
+    <div className="sess-shell thread-page">
       <main>
         <p className="crumbs crumbs--thread">
           <a href={agentHref(s.agent)}>{agentName(s.agent)}</a>

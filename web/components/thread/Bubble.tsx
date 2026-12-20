@@ -1,8 +1,9 @@
 // A message in a thread's conversation (the old page's bubble): yours or its agent's, a guest's, a routine's run, a
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
 // replies it suggests), a message that couldn't be delivered, and what you sent on the side.
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
+import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
@@ -329,6 +330,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
   const me = useApp((st) => st.me);
   const detailFiles = useApp((st) => (st.open?.detail?.id === s.id ? st.open.detail.files : null));
   const onPage = useApp((st) => st.route.name === "session" && st.route.id === s.id);
+  const themed = useContext(ThemedThread);
   const open = useMsgOpen(m.id);
   const rt = routineOfMsg(m, t);
   if (rt) {
@@ -452,6 +454,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
       its thread ↗
     </a>
   ) : null;
+  // On the agent's own page the header already names the machine. Keep guests and gateways distinct.
   const who = you ? (
     sender ? (
       `@${sender}`
@@ -462,8 +465,9 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     <a href={`#/threads/${encodeURIComponent(by.id)}`} title={by.title || ""}>
       {threadName(by)}
     </a>
+  ) : themed && onPage && !g && !agentOf(aid).host ? (
+    threadName(s)
   ) : (
-    // Its own agent's by the thread's whole name, its bird too; a guest's by its agent's, its thread's in `via`.
     agentName(aid, g ? g.label : s.label)
   );
   // In a thread of yours every agent is one: its thread is enough.
@@ -595,7 +599,7 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         </div>
         {m.via === "side" && <SideMark m={m} s={t} />}
         <div className="cmt-meta">
-          <span>{clock(m.at)}</span>
+          <time>{clock(m.at)}</time>
           {g && you && !tab && <span className="cmt-to">to {toG} only</span>}
           {!g && you && s.talk && Array.isArray(m.to) && <TalkSentTo m={m} s={t} />}
           {m.waited && <span>was queued</span>}

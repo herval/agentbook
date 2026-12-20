@@ -13,7 +13,8 @@ import { agentHref, go, groupHref, noteHref, pageHref, personHref, taskHref, thr
 import { agentOf, getApp, threadRow, useApp } from "../../lib/store.ts";
 import { statusSubOf } from "../../lib/sub-status.ts";
 import { statusSubVerb } from "../../lib/subs.ts";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ThemedThread } from "../thread/page-ui.ts";
 import type { ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { toast } from "../../lib/toast.ts";
@@ -529,6 +530,7 @@ function ShortMeta({ shown, onAll, children }: { shown: ReactNode; onAll: () => 
 }
 
 export function PostHead({ thread: s, page = false }: { thread: Thread; page?: boolean }) {
+  const layout = useContext(ThemedThread);
   // Its workspace, as its chip says it (WsChip): a workspace is made anew whenever its folders change, which they do
   // on its threads' turns, and drew every card's head again.
   // A thread's page has the workspaces it's in as it last asked for them, so one of yours falls back to the one whose
@@ -565,7 +567,9 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
       {ago(s.state === "done" && s.ended ? s.ended : s.updated)}
     </span>
   );
-  const status = <StatusChip thread={s} />;
+  // The phone bar already names the state. On desktop keep the owner in "Waiting for @…".
+  const waiting = s.effective === "waiting";
+  const status = !layout || (layout === "desktop" && !waiting) ? <StatusChip thread={s} /> : null;
   const after = (
     <>
       <WhereChip thread={s} />
@@ -626,7 +630,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
             </>
           )}
         </a>{" "}
-        <span className="verb">{s.effective === "waiting" ? `is waiting for @${owner}` : sub ? statusSubVerb(sub) : verb(s)}</span>
+        {(!layout || (layout === "desktop" && waiting)) && <span className="verb">{waiting ? `is waiting for @${owner}` : sub ? statusSubVerb(sub) : verb(s)}</span>}
         {page && phone && !allChips ? (
           <ShortMeta
             shown={

@@ -2,7 +2,7 @@
 // pull requests, each with where it stands on GitHub, what agentbook said changed, what it attached (ab_attach), and
 // what its loops do next. On its page, its plan and its pull requests are under its title, and the rest a card in the
 // side column; on its card in the feed too.
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { nudgedLine, stuckLine, threadName } from "../../lib/agents.ts";
@@ -35,7 +35,7 @@ import { LinkCards, peekOf } from "./Bubble.tsx";
 import { ChangeLine } from "./Changes.tsx";
 import { SubFrom } from "./SubFrom.tsx";
 import { useSubs } from "./Subs.tsx";
-import { setThreadUi, useThreadUi } from "./page-ui.ts";
+import { setThreadUi, ThemedThread, useThreadUi } from "./page-ui.ts";
 import { Sec, unfoldSec, useSecOpen } from "./Sec.tsx";
 import { PR_ASK } from "../worktrees/wips.ts";
 
@@ -101,7 +101,7 @@ function prNeeds(s: Thread, p: PostPr, g: PrCard | null): [string, string] | nul
   if (g.checks?.fail) return ["checks", "fix the checks"];
   if (g.review === "changes" || (g.threads && g.state === "open")) return ["review", "address the review"];
   if (g.mergeable === "conflicts" || g.merge_state === "behind") return ["rebase", `rebase from ${g.base}`];
-  if (prReady(g)) return ["merge", "merge it"];
+  if (prReady(g)) return ["merge", `merge #${g.number}`];
   return null;
 }
 const ats = (list: string[]) => list.map((x) => `@${x}`).join(", ");
@@ -111,7 +111,7 @@ interface PrRow {
 }
 // Where it stands, one row each: its state when it's over, its checks, its review or conflicts, its size. `bad`
 // rows hold it up; the feed shows the first of those, or the first row.
-function prRows(g: PrCard): PrRow[] {
+function prRows(g: PrCard, sameSize = false): PrRow[] {
   const rows: PrRow[] = [];
   const row = (cls: string, ico: IconName, body: ReactNode) =>
     rows.push({
@@ -143,7 +143,7 @@ function prRows(g: PrCard): PrRow[] {
       "x",
       <>
         {dots}
-        {c.total - c.fail} of {c.total} checks pass, {c.fail} failing
+        {c.fail} of {plural(c.total, "check")} failed
         {g.failing?.length ? (
           <>
             :{" "}
@@ -189,11 +189,11 @@ function prRows(g: PrCard): PrRow[] {
         </>,
       );
     else if (g.threads) row("", "comment", `${plural(g.threads, "thread")} unresolved`);
-    else if (g.waiting?.length) row("", "eye", `Waiting for a review from ${ats(g.waiting)}`);
-    else if (g.state === "draft") row("", "eye", "A draft: nobody's asked to review it yet");
+    else if (g.waiting?.length) row("", "eye", `Review requested from ${ats(g.waiting)}`);
+    else if (g.state === "draft") row("", "eye", "No review requested");
   } else if (g.review === "approved" && g.reviewer) row("good", "check", `Approved by @${g.reviewer}`);
   const n = (v: number) => Number(v || 0).toLocaleString("en-US");
-  if (g.files)
+  if (g.files && !sameSize)
     row(
       "",
       "diff",
@@ -234,12 +234,23 @@ async function prFix(e: React.MouseEvent<HTMLButtonElement>, s: Thread, p: PostP
 async function prUnlink(e: React.MouseEvent<HTMLButtonElement>, s: Thread, url: string) {
   e.currentTarget.disabled = true;
   const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/prs`, { url, off: true });
-  if (r.ok) toast("Unlinked. It stays off this thread until you link it again.");
+  if (r.ok) toast("Pull request unlinked.");
 }
 
-function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
+function PrState({ g }: { g: PrCard }) {
+  const [label, cls] = prReady(g) ? ["Ready to merge", "chip--open"] : PR_CHIP[g.state] || PR_CHIP.open;
+  return <span className={`chip ${cls}`}>{label}</span>;
+}
+
+// On a themed thread a single PR shares the section's heading and state chip.
+interface SinglePr {
+  g: PrCard;
+  sameSize: boolean;
+  linking: boolean;
+}
+function PrCardOf({ s, p, feed, single }: { s: Thread; p: PostPr; feed: boolean; single?: SinglePr }) {
   const x = usePrWip(p.url);
-  const g = ghOf(p.gh);
+  const g = single?.g ?? ghOf(p.gh);
   // Where it stands comes from GitHub, read as you with your GitHub connector, on this page or another of yours
   // (server/api/marks.ts). Not read anywhere yet, and none here: say how to see it.
   const github = useApp((st) => !!st.data?.github);
@@ -304,37 +315,64 @@ function PrCardOf({ s, p, feed }: { s: Thread; p: PostPr; feed: boolean }) {
       </a>
     );
   }
-  const [label, cls] = prReady(g) ? ["Ready to merge", "chip--open"] : PR_CHIP[g.state] || PR_CHIP.open;
-  const rows = prRows(g);
+  const rows = prRows(g, single?.sameSize);
   const shown = feed ? [rows.find((r) => r.cls === "bad") || rows[0]].filter(Boolean) : rows;
   const need = prNeeds(s, p, g);
   const fix = need ? (
-    <button className="btn btn--dark" type="button" title={`Writes to ${threadName(s)} on this thread${s.effective === "done" ? ", which picks it back up" : ""}`} onClick={(e) => prFix(e, s, p, g, need[0])}>
+    <button className="btn btn--dark" type="button" onClick={(e) => prFix(e, s, p, g, need[0])}>
       <Icon name={need[0] === "merge" ? "up" : "send"} />
       Ask {threadName(s)} to {need[1]}
     </button>
   ) : null;
   const theirs = !g.mine && g.author ? ` · by @${g.author}` : "";
+  const unlink = !feed && s.mine !== false && (
+    <button className="prl-x" type="button" title="Unlink pull request" aria-label="Unlink pull request" onClick={(e) => prUnlink(e, s, p.url)}>
+      <Icon name="x" />
+    </button>
+  );
+  const branches = single && (
+    <>
+      <Icon name="branch" />
+      <span>
+        <code>{p.repo && p.repo !== s.repo ? `${p.repo} · ` : ""}{g.head} → {g.base}</code>
+        {theirs}
+      </span>
+    </>
+  );
   return (
     <div className={`prl prl--${g.state}${feed ? " prl--sm" : ""}`}>
       <div className="prl-in">
-        <div className="prl-top">
-          <span className="how">
-            {p.repo}, {num(g.number)}
-            {how ? ` · ${how}` : ""}
-            {theirs}
-          </span>
-          <span className={`chip ${cls}`}>{label}</span>
-          {!feed && s.mine !== false && (
-            <button className="prl-x" type="button" title="Not this thread's pull request: unlink it" onClick={(e) => prUnlink(e, s, p.url)}>
-              <Icon name="x" />
-            </button>
-          )}
-        </div>
+        {!single && (
+          <div className="prl-top">
+            <span className="how">
+              {p.repo}, {num(g.number)}
+              {how ? ` · ${how}` : ""}
+              {theirs}
+            </span>
+            <PrState g={g} />
+            {unlink}
+          </div>
+        )}
         <a className="prl-t" href={href} {...out}>
           <Hl text={g.title} />
         </a>
-        <ul className="prl-rows">{shown.map((r) => r.node)}</ul>
+        {single && (
+          <div className="prl-branch" data-own-branch={g.head === s.branch || undefined}>
+            {gh ? (
+              <a className="pr-gh" href={gh} target="_blank" rel="noopener" title="Open on GitHub">
+                {branches}
+                <Icon name="external" />
+              </a>
+            ) : branches}
+            {!single.linking && s.mine !== false && (
+              <button className="prl-x" type="button" title="Link pull request" aria-label="Link pull request" onClick={() => openPrLink(s.id)}>
+                <Icon name="plus" />
+              </button>
+            )}
+            {unlink}
+          </div>
+        )}
+        {shown.length > 0 && <ul className="prl-rows">{shown.map((r) => r.node)}</ul>}
         {fix && <div className="prl-acts">{fix}</div>}
       </div>
     </div>
@@ -474,7 +512,7 @@ export function PrLinkForm({ s }: { s: Thread }) {
         const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/prs`, { url });
         if (!r.ok) return;
         openPrLink(null);
-        toast("Linked. Where it stands comes from GitHub in a moment.");
+        toast("Pull request linked.");
       }}
     >
       <input ref={input} type="url" name="url" required placeholder="Paste a pull request URL" aria-label="Pull request URL" />
@@ -665,15 +703,26 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
 // agentbook wrote as they changed. Folded, only its heading, with how many.
 export function PrsSection({ s }: { s: Thread }) {
   const linking = usePrLinkOpen(s.id);
+  const themed = useContext(ThemedThread);
+  const totals = useApp((st) => st.open?.id === s.id && st.open.chg?.scope === "all" ? st.open.chg.totals : null);
   const prs = prsOf(s);
   if (!prs.length && !linking) return null;
+  // Older cards without branches keep the full GitHub link. Omit only totals repeated in Changes.
+  const g = themed && prs.length === 1 ? ghOf(prs[0].gh) : null;
+  const single = g?.head && g.base && g.number ? g : null;
+  const sameSize = !!(single && totals && single.head === s.branch && single.files === totals.files && single.add === totals.add && single.del === totals.del);
   // Not those about one that's been unlinked since.
   const linked = new Set(prs.map((p) => p.url.toLowerCase()));
   const lines = (s.updates || []).filter((u) => aboutPr(u) && linked.has(u.pr.url.toLowerCase()));
   return (
-    <Sec k="prs" label="Pull requests" count={<span className="muted">{prs.length || ""}</span>}>
-      <PrCards thread={s} />
-      <PrLinkForm s={s} />
+    <Sec
+      k="prs"
+      label={single ? `Pull request #${single.number}` : "Pull requests"}
+      count={!single && <span className="muted">{prs.length || ""}</span>}
+      acts={single && <PrState g={single} />}
+    >
+      {single ? <PrCardOf s={s} p={prs[0]} feed={false} single={{ g: single, sameSize, linking }} /> : <PrCards thread={s} />}
+      {(!single || linking) && <PrLinkForm s={s} />}
       {lines.length > 0 && (
         <ul className="updates">
           {lines.map((u, i) => (

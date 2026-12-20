@@ -851,7 +851,7 @@ await desktop.click("[data-pr-link]");
 await sleep(250);
 const prsLink = await desktop.js<boolean>(`(() => { const f = document.querySelector('[data-pr-link-form]'); return !!f && !f.closest('.sess-side') && f.contains(document.activeElement); })()`);
 const prsOpen = await prsAt();
-check(prsFirst === "1 whole main, Pull requests1, true, 0" && prsFolded === "no cards, Pull requests1, false, 0" && prsOpen === prsFirst && prsLink, `its pull requests are a section of the main column, not among its Results or in About, folded to its heading, and linking one opens its form there (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
+check(prsFirst === "1 whole main, Pull request #16613, true, 0" && prsFolded === "no cards, Pull request #16613, false, 0" && prsOpen === prsFirst && prsLink, `the main column folds a single pull request to its number and reopens for linking (${prsFirst}; ${prsFolded}; ${prsOpen}; ${prsLink})`);
 // On a phone the button is in the side column's drawer, which gives way to the form.
 await iphone.load(`${BASE}/#/threads/finch-0000-4000-8000-demo-finch`);
 await iphone.click('[aria-label="Side column"]');
@@ -861,6 +861,38 @@ await iphone.click("[data-pr-link]");
 await sleep(400);
 const linkSeen = await iphone.js<boolean>(`(() => { const i = document.querySelector('[data-pr-link-form] input'); const r = i?.getBoundingClientRect(); return !!r && document.elementFromPoint(r.left + 20, r.top + r.height / 2) === i; })()`);
 check(linkDrawer && linkSeen && !(await iphone.js<boolean>(`document.body.classList.contains('drawer-right')`)), `on a phone, Link a pull request closes the side column and shows its form (open: ${linkDrawer}; form in view: ${linkSeen})`);
+
+// A live theme switch on a narrow thread with a long branch, failed checks and a pinned action.
+// Keep the form open while the other tab changes the theme. Original retains the separate heading.
+await desktop.load(`${BASE}/#/people/demo/settings`);
+for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cutout"]) {
+  await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
+  const changed = await editionOn(iphone, theme);
+  const thread = await iphone.js<{ label: string; branch: string; fits: boolean; form: boolean }>(`(() => {
+    const card = document.querySelector('.thread-page [data-key=prs]');
+    const branch = card?.querySelector('.prl-branch .pr-gh');
+    return {
+      label: card?.querySelector('[data-sec=prs]')?.textContent,
+      branch: branch?.href?.endsWith('/pull/16613') ? branch.textContent : '',
+      fits: document.documentElement.scrollWidth <= innerWidth,
+      form: !!card?.querySelector('[data-pr-link-form] input'),
+    };
+  })()`);
+  const single = theme === "original" ? thread.label === "Pull requests1" && !thread.branch : thread.label === "Pull request #16613" && thread.branch.includes("daring-swan → prod");
+  check(changed && single && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
+}
+
+// Highlighted spans must leave the source text intact and pass clicks through to the line.
+await iphone.load(`${BASE}/#/threads/petrel-0000-4000-8000-demo-petrel`);
+const wasFolded = await iphone.click('[data-sec="changes"][aria-expanded="false"]');
+await iphone.click('[data-chg-file="plugin/ui/app.js"]');
+const token = '.chg-body .dv-add .dv-call';
+for (let i = 0; i < 40 && !(await iphone.js(`!!document.querySelector('${token}')`)); i++) await sleep(100);
+const source = await iphone.js<string>(`document.querySelector('${token}')?.closest('td').textContent`);
+await iphone.click(token);
+const commenting = await iphone.js<boolean>(`!!document.querySelector('.chg-body .dv-add.is-sel + .dv-cmt [data-dvc]')`);
+check(source?.includes("bullets(w);") && commenting, `a highlighted call keeps the changed line and opens a comment under the same line (${source}; ${commenting})`);
+if (wasFolded) await iphone.click('[data-sec="changes"]');
 
 // Questions from a turn show in the conversation, not as dead-link ID chips inside the reply bubble.
 await desktop.load(`${BASE}/#/threads/sandpiper-0000-4000-8000-demo-sandpiper`);
