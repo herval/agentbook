@@ -269,7 +269,7 @@ export function LiveLine({ s, said = false }: { s: Thread; said?: boolean }) {
         <button className="live-open" type="button" data-live-steps={s.id} aria-expanded={open} title={open ? "Hide its latest steps" : "See its latest steps"} onClick={() => toggleOpen(`l:${s.id}`)}>
           <i className="pulse" />
           <b>{text}</b>
-          <span className="muted live-n">step {live.steps}</span>
+          {!!live.steps && <span className="muted live-n">step {live.steps}</span>}
           <Icon name="down" />
         </button>
         {st.kind === "tool" && <StepThumb thread={s.id} st={st} all={[st]} />}

@@ -422,11 +422,8 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
         send(p, "del", { keys: [key] });
         continue;
       }
-      const record = JSON.stringify(t.record);
-      if (record !== s.record) {
-        s.record = record;
-        send(p, "put", { records: { [key]: t.record } });
-      }
+      // Its messages before its record: the reply that ends a turn is on the page by the time the turn is over there, as
+      // what its agent was writing, which that reply takes the place of, goes then.
       const put = [];
       const have = new Set();
       for (const m of t.messages) {
@@ -440,6 +437,11 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
       const del = [...s.sent.keys()].filter((id) => !have.has(id));
       for (const id of del) s.sent.delete(id);
       if (put.length || del.length) send(p, "messages", { thread: s.id, put, del });
+      const record = JSON.stringify(t.record);
+      if (record !== s.record) {
+        s.record = record;
+        send(p, "put", { records: { [key]: t.record } });
+      }
       const live = JSON.stringify(t.live ?? null);
       if (live !== s.live) {
         s.live = live;
