@@ -5,12 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { agentName } from "../../lib/agents.ts";
 import { feedMore } from "../../lib/feed.ts";
-import { ago, agoText, hueVars } from "../../lib/format.ts";
-import { setPref } from "../../lib/hooks.ts";
+import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
 import { noteHref, threadHref } from "../../lib/route.ts";
 import { saidShort } from "../../lib/said.ts";
 import { useApp } from "../../lib/store.ts";
+import { pickMode } from "../../components/bar/mode.ts";
 import { toast } from "../../lib/toast.ts";
 import type { FeedList, Message, Question, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
@@ -121,10 +121,14 @@ function buildInboxItems(F: FeedList | null, failed: Failing[], invites: BellLin
   return { items: raw, remaining };
 }
 
-function useInboxItems(F: FeedList | null, status = "all"): { items: InboxItem[]; current: InboxItem | null; index: number; remaining: number } {
+const NO_FAILED: Failing[] = [];
+const NO_INVITES: BellLine[] = [];
+// `here`: a group's, a workspace's or an agent's, which has their threads alone: routines and invites are the Feed's.
+function useInboxItems(F: FeedList | null, status = "all", here = false): { items: InboxItem[]; current: InboxItem | null; index: number; remaining: number } {
   const selected = useInboxUi((s) => s.selected);
   const later = useInboxUi((s) => s.later);
-  const { failed, invites } = useBellLists();
+  const bell = useBellLists();
+  const [failed, invites] = here ? [NO_FAILED, NO_INVITES] : [bell.failed, bell.invites];
   const { items, remaining } = useMemo(() => buildInboxItems(F, failed, invites, later, status), [F, failed, invites, later, status]);
   const idx = selected ? items.findIndex((x) => x.key === selected) : -1;
   const index = idx >= 0 ? idx : 0;
@@ -393,10 +397,11 @@ function DeckCardBody({ item, back }: { item: InboxItem; back: boolean }) {
   );
 }
 
-export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; status?: string }) {
-  const { items, current, index, remaining } = useInboxItems(feed, status);
+export function InboxDeck({ feed, status = "all", here = false }: { feed: FeedList | null; status?: string; here?: boolean }) {
+  const { items, current, index, remaining } = useInboxItems(feed, status, here);
   const undo = useInboxUi((s) => s.undo);
-  const counts = useUnreadCounts();
+  const unread = useUnreadCounts();
+  const waiting = here ? feed?.counts.states.needs || 0 : unread.needs;
   const topRef = useRef<HTMLElement | null>(null);
   const backRef = useRef<HTMLElement | null>(null);
   const [dragState, setDragState] = useState<{ dx: number; dir: "read" | "later" | null }>({ dx: 0, dir: null });
@@ -616,9 +621,9 @@ export function InboxDeck({ feed, status = "all" }: { feed: FeedList | null; sta
             <Icon name="check" />
           </div>
           <h2>{status === "needs" ? "All caught up on Needs you" : "Inbox zero"}</h2>
-          <p>{status !== "needs" && counts.needs ? `${counts.needs} marked-read item still waits under Needs you.` : "Running threads will appear here once a turn finishes or asks for input."}</p>
+          <p>{status !== "needs" && waiting ? `${plural(waiting, "read thread")} still need${waiting === 1 ? "s" : ""} you.` : "Running threads will appear here once a turn finishes or asks for input."}</p>
           <div className="inbox-empty-acts">
-            <button type="button" className="btn btn--line" onClick={() => setPref("feedView", "cards")}>
+            <button type="button" className="btn btn--line" onClick={() => pickMode("cards")}>
               Back to Cards
             </button>
             {undo && (

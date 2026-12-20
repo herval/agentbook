@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>App modes</title>
+<meta name="agentbook:search" content="A clickable mock of agentbook with Show as moved out of the feed's filters into the sidebar, as a mode for the whole app: Cards, Compact, Board, Inbox, Pictures, Workbench and Chat. The picker is one row, Mode, that names the mode you're in and opens the seven, on a desktop and a phone.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e3e6ea,#08090b);--bar:light-dark(#14161a,#23262b);--ink:#f3f4f6;--dim:#a6abb3}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{display:flex;flex-direction:column;margin:0;background:var(--bg);font:600 14px/1.2 system-ui,sans-serif;overflow:hidden}
+.bar{display:flex;flex:none;justify-content:center;padding:8px 12px;background:var(--bar);color:var(--ink)}
+.set{display:flex;gap:2px}
+button{min-height:36px;padding:0 12px;border:0;border-radius:8px;background:none;color:var(--dim);font:inherit;cursor:pointer}
+button:hover{color:var(--ink)}
+button[aria-pressed=true]{background:#fff;color:#14161a}
+button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.stage{position:relative;flex:1;overflow:hidden}
+iframe{position:absolute;top:0;left:50%;border:0;background:#fff;transform-origin:0 0}
+.is-phone iframe{border-radius:26px;box-shadow:0 0 0 7px #14161a,0 18px 50px rgb(0 0 0/22%)}
+.is-phone.is-real iframe{border-radius:0;box-shadow:none}
+@media (max-width:520px){.bar{padding:5px 8px}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="set" role="group" aria-label="Screen">
+    <button type="button" data-dev="desktop">Desktop</button>
+    <button type="button" data-dev="phone">Phone</button>
+  </div>
+</div>
+<div class="stage"><iframe title="agentbook"></iframe></div>
+<script>
+{
+  const stage = document.querySelector(".stage");
+  const frame = document.querySelector("iframe");
+  const S = { dev: innerWidth < 600 ? "phone" : "desktop" };
+  const theme = () => document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const fit = () => {
+    const { clientWidth: W, clientHeight: H } = stage;
+    const real = innerWidth < 600;
+    const phone = S.dev === "phone";
+    stage.className = `stage${phone ? " is-phone" : ""}${real ? " is-real" : ""}`;
+    // A desktop narrower than the app's three columns is shown smaller, whole.
+    const w = phone ? (real ? W : 390) : Math.max(W, 1280);
+    const h = phone ? (real ? H : Math.min(844, Math.max(600, H - 36))) : Math.max(H / (W / w), 0);
+    const k = phone ? Math.min(1, real ? 1 : (H - 28) / h) : W / w;
+    Object.assign(frame.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${k})`, marginLeft: `${(-w * k) / 2}px`, top: phone && !real ? "14px" : "0" });
+  };
+  const draw = () => document.querySelectorAll("[data-dev]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.dev === S.dev)));
+  let n = 0;
+  const load = () => (frame.src = `frame.html?${++n}#dev=${S.dev}&theme=${theme()}${S.dev === "phone" ? "&menu=1" : ""}`);
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (S.dev !== b.dataset.dev) (S.dev = b.dataset.dev), fit(), load();
+    draw();
+  });
+  new MutationObserver(() => frame.contentWindow.postMessage({ theme: theme() }, "*")).observe(document.documentElement, { attributeFilter: ["data-theme"] });
+  addEventListener("resize", fit);
+  fit();
+  draw();
+  load();
+}
+</script>
+</body>
+</html>

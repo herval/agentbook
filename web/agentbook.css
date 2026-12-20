@@ -282,6 +282,48 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .nav a.is-off .av { background: rgba(18, 24, 33, 0.05); color: var(--ink-3); filter: grayscale(1); }
 .nav a.is-off .av > :not(.on) { opacity: 0.45; }
 .nav a.is-off .ag-name { color: var(--ink-2); }
+/* The app's mode (components/ModePicker.tsx), at the head of the left column: one row that says Mode and the one you're
+   in, and opens the seven, in a menu or, in a phone's menu, in place. It heads the Workbench's rail and the chat's list
+   too, and starts the board's bar. */
+.mp { position: relative; }
+.mp svg.i { flex: none; }
+.mp-now { display: flex; align-items: center; gap: 7px; width: 100%; height: 2.5rem; padding: 0 10px 0 12px; border: 0; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font: inherit; font-size: 0.90625rem; font-weight: 550; text-align: left; white-space: nowrap; }
+.mp-now:hover { background: var(--well); }
+.mp-what { margin-right: auto; padding-right: 8px; color: var(--ink-3); }
+.mp-now b { font-weight: 650; }
+.mp-now > svg.i { width: 17px; height: 17px; }
+.mp-now > svg.mp-down { width: 15px; height: 15px; color: var(--ink-3); }
+.mp-now[aria-expanded="true"] > svg.mp-down { transform: rotate(180deg); }
+.mp-list { position: absolute; top: calc(100% + 5px); left: 0; z-index: 60; display: grid; gap: 1px; width: max(100%, 224px); padding: 5px; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line-2), 0 14px 40px rgba(18, 24, 33, 0.16); }
+.mp-list button { display: flex; align-items: center; gap: 11px; height: 2.375rem; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: 0.90625rem; font-weight: 550; text-align: left; }
+.mp-list button:hover { background: var(--well); }
+.mp-list svg.i { width: 18px; height: 18px; color: var(--ink-2); }
+.mp-list .n { color: var(--ink-3); font-size: 0.8125rem; }
+.mp-list svg.mp-ok { margin-left: auto; color: var(--ink); }
+.col-side > .mp { margin: 0 0 10px; }
+.col-side:has(> .mp > .mp-list) { overflow: visible; }
+.drawer--left > .mp { margin: 4px 0 12px; }
+.wb-railbox > .mp { flex: none; margin: 10px 10px 0; }
+.wb-railbox:has(> .mp > .mp-list), .cm-list:has(.mp-list) { z-index: 6; }
+.cm-list-h > .mp { flex: 1; min-width: 0; margin: 2px 4px 2px -8px; }
+.list-head > .mp { flex: none; width: 224px; margin-right: 14px; }
+.list-head:has(> .mp > .mp-list) { z-index: 20; }
+/* beside another screen in the Workbench and the Chat: your threads, in the menu's place (components/SideColumn.tsx) */
+.col-side--threads { --wb-tint: transparent; --wb-fill: color-mix(in srgb, var(--ink) 7.5%, transparent); --wb-hover: color-mix(in srgb, var(--ink) 4.5%, transparent); --cm-bub: light-dark(#e6e9ee, #2a3441); display: flex; height: calc(100vh - 96px); overflow: visible; }
+.col-side--threads > :is(.cm-list, .wb-railbox) { flex: 1; width: 100%; min-width: 0; border: 0; background: none; }
+.col-side--threads > .wb-railbox > .mp { margin: 0; }
+.col-side--threads .wb-rail-h { padding: 8px 0 6px; }
+.col-side--threads .wb-rail { padding-inline: 0; }
+.col-side--threads .cm-list-h { padding: 0 0 4px; }
+.col-side--threads .cm-list-h > .mp { margin: 0 2px 0 0; }
+.col-side--threads .cm-chips { padding-inline: 0; }
+.col-side--threads .cm-rows { padding-inline: 0; }
+@media (max-width: 860px) {
+  .mp-now { height: 46px; font-size: 1rem; }
+  .mp-list { position: static; width: auto; margin-top: 4px; padding: 0; background: none; box-shadow: none; }
+  .mp-list button { height: 44px; padding: 0 12px; font-size: 1rem; }
+}
+
 /* The sidebar's own rows: an icon without a disc, 34px each. One with a list has a chevron at its end that folds the
    list open under it, indented, its rows smaller; the list ends with a quiet line to make another or see the rest. */
 .nav--top > li > a, .nav--top > li > .nav-head { gap: 10px; padding: 6px 10px; }
@@ -562,6 +604,39 @@ button.more-c:hover { text-decoration: underline; }
 .tabs a.is-on::after { content: ""; position: absolute; right: 12px; bottom: -4px; left: 12px; height: 3px; border-radius: 3px; background: var(--hue); }
 .tabs .n { margin-left: 4px; color: var(--ink-3); font-weight: 500; }
 .tabs .n.badge { display: inline-grid; margin-left: 6px; vertical-align: 1px; color: var(--on-sun); font-weight: 700; box-shadow: none; } /* routines waiting for your OK, on your profile's Routines */
+
+/* over threads that take the window's width (components/HereShell.tsx): the head is one row, its face, its name, its tabs
+   and what you can do with it. A phone's has no room for the last: they're on its other tabs. */
+.profile-top.is-slim { position: relative; z-index: 7; flex: none; }
+.is-slim > .profile-in { display: flex; align-items: center; gap: 0 10px; max-width: none; min-height: 52px; padding: 0 12px 0 16px; }
+.is-slim .prof-head, .is-slim .pg-title { display: contents; }
+.is-slim .av--hero, .is-slim .pg-hero, .is-slim .gr-hero { width: 32px; height: 32px; font-size: 17px; }
+.is-slim .gr-hero, .is-slim .face-btn--group { border-radius: 9px; }
+.is-slim .ws-hero svg.i { width: 17px; height: 17px; }
+.is-slim .av--hero .on { right: -1px; bottom: -1px; width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--card); }
+.is-slim .av--hero .on--idle { box-shadow: inset 0 0 0 2.5px var(--green), 0 0 0 2px var(--card); }
+.profile-top.is-slim .prof-name { flex: 0 1 auto; max-width: 36%; overflow: hidden; }
+.is-slim .prof-name > :not(.pg-title, h1, form), .is-slim .prof-name .role { display: none; }
+.is-slim .prof-name h1 { overflow: hidden; font-size: 1.0625rem; font-weight: 680; letter-spacing: -0.01em; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.is-slim .prof-name h1 button { max-width: 100%; margin: 0; padding: 0 4px; gap: 4px; }
+.is-slim .prof-name h1 button svg.i { width: 14px; height: 14px; }
+.is-slim .tabs { flex: 0 1 auto; order: 1; min-width: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
+.is-slim .tabs a { padding: 15px 11px; border-radius: 0; font-size: 0.875rem; }
+.is-slim .tabs a.is-on::after { right: 9px; bottom: 0; left: 9px; }
+.is-slim .prof-acts { flex: none; order: 2; margin-left: auto; }
+.is-slim .prof-acts .btn { height: 34px; padding: 0 12px; }
+@media (max-width: 860px) {
+  .is-slim > .profile-in { gap: 0 8px; min-height: 44px; padding: 0 0 0 14px; }
+  .is-slim .av--hero, .is-slim .pg-hero, .is-slim .gr-hero { width: 26px; height: 26px; font-size: 14px; }
+  .profile-top.is-slim .prof-name { max-width: 42%; }
+  .is-slim .prof-name h1 { font-size: 1rem; }
+  .is-slim .prof-name h1 button { padding: 0; }
+  .is-slim .prof-name h1 button svg.i, .profile-top.is-slim .prof-acts { display: none; }
+  .is-slim .tabs { flex: 1; }
+  .is-slim .tabs a { padding: 12px 10px; }
+  /* a conversation open there has the screen */
+  body:has(.cm--one > .cm-pane) .profile-top.is-slim { display: none; }
+}
 
 .prof-body { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; max-width: 1100px; margin: 0 auto; padding: 16px 16px 60px; align-items: start; }
 /* minmax(0, …): a long name (a workspace file's hash) truncates rather than widening the column under the posts */
@@ -7651,6 +7726,12 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb--raildrawer .wb-chat .cmt:has(> .av.you) > .cmt-wide { max-width: 90%; }
 .wb--raildrawer .wb-new-in { padding: 8vh 14px 28px; }
 .wb--raildrawer .wb-note { padding: 20px 16px; }
+/* a phone's bar keeps the status whole: no button for what the thread has none of, and the pull request is on the list */
+@media (max-width: 560px) {
+  .wb-head > .wb-sub { flex-shrink: 0; max-width: none; }
+  .wb-head > .wb-sub > :not(:first-child), .wb-acts .convo-opts button:disabled { display: none; }
+  .wb-acts > .convo-opts:not(:has(button:enabled))::after { display: none; }
+}
 /* no pointer to hover with: a row's Archive shows all along, over its time */
 @media (hover: none) {
   .wb-arch { display: grid; }
@@ -7693,8 +7774,7 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .cm-rows { flex: 1; min-height: 0; padding: 0 8px 16px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .cm-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 12px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .cm-row:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); text-decoration: none; }
-.cm-row.is-on { background: var(--card); box-shadow: 0 1px 2px rgba(18, 24, 33, 0.08); }
-:root[data-theme="dark"] .cm-row.is-on { background: var(--hover); }
+.cm-row.is-on { background: color-mix(in srgb, var(--ink) 7.5%, transparent); }
 .cm-row > .av { width: 44px; height: 44px; font-size: 17px; }
 .cm-row-t { display: grid; gap: 1px; min-width: 0; }
 .cm-row b { font-size: 0.9375rem; font-weight: 550; line-height: 1.35; }

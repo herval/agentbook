@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-edition="cutout" data-form="mono">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>agentbook</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="agentbook.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="edition.css">
+<link rel="stylesheet" href="modes.css">
+</head>
+<body>
+<div id="root"></div>
+<script>
+{
+  const at = new URLSearchParams(location.hash.slice(1));
+  if (at.get("theme")) document.documentElement.dataset.theme = at.get("theme");
+  document.write(`<script src="screens-${at.get("dev") === "phone" ? "p" : "d"}.js"><\/script>`);
+}
+</script>
+<script src="modes.js"></script>
+</body>
+</html>
