@@ -16,7 +16,7 @@ export const PASSKEY_LATER = "agentbook.passkeyAskLater";
 export const usePasskeyAsk = create<{ open: boolean; machines: string[]; failed: string | null }>(() => ({ open: false, machines: [], failed: null }));
 export const closePasskeyAsk = () => usePasskeyAsk.setState({ open: false });
 
-const hasOne = (k: Passkeys | null) => !!k?.passkeys?.some((p) => !p.removing);
+const hasOne = (k: Passkeys | null) => !!k?.passkeys?.some((p) => !p.removing && !p.waiting);
 
 // Right after signing in: asks while you have no passkey here and a machine of yours takes what's signed here.
 export async function askPasskeyAtSignIn() {

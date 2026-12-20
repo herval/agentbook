@@ -101,6 +101,9 @@ export class AccountTables {
     `create table identities (sub text primary key, user_id text not null references users (id) on delete cascade, email text, added text not null);
      create index identities_user on identities (user_id);`,
     `alter table passkeys add column removing integer not null default 0;`,
+    // passkeys_waiting: made on the page by someone who has a passkey there already, until one of those signs it in. In a
+    // table of its own, so nothing that reads a person's passkeys takes one that waits for one of them.
+    `create table passkeys_waiting (user_id text not null references users (id) on delete cascade, id text not null, alg integer not null, spki text not null, name text, created text not null, primary key (user_id, id));`,
   ];
 
   #db: DatabaseSync;
@@ -225,7 +228,7 @@ export class AccountTables {
   deleteUser(uid: string, at: Iso, password: string): void {
     transaction(this.#db, () => {
       this.#run("update users set deleted = coalesce(deleted, ?), password = ?, bio = '', avatar = null where id = ?", at, password, uid);
-      for (const t of ["passkeys", "identities", "pins", "follows"]) this.#run(`delete from ${t} where user_id = ?`, uid);
+      for (const t of ["passkeys", "passkeys_waiting", "identities", "pins", "follows"]) this.#run(`delete from ${t} where user_id = ?`, uid);
     });
   }
 
@@ -364,11 +367,27 @@ export class AccountTables {
   // A passkey added, or its name changed when it's there. -> false when its id is someone else's.
   addPasskey({ id, user_id, alg, spki, name = null, created }: Omit<PasskeyRow, "name"> & { user_id: string; name?: string | null }): boolean {
     if (this.#one("select 1 from passkeys where id = ? and user_id != ?", id, user_id)) return false;
-    this.#run("insert into passkeys (id, user_id, alg, spki, name, created) values (?, ?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name", id, user_id, alg, spki, name, created);
+    transaction(this.#db, () => {
+      this.#run("insert into passkeys (id, user_id, alg, spki, name, created) values (?, ?, ?, ?, ?, ?) on conflict (id) do update set name = excluded.name", id, user_id, alg, spki, name, created);
+      this.#run("delete from passkeys_waiting where user_id = ? and id = ?", user_id, id);
+    });
     return true;
   }
+  // The ones that wait for one of their passkeys to sign them in, oldest first. With no person, everyone's here.
+  waitingPasskeys(uid: string | null): (PasskeyRow & { user_id: string })[] {
+    return this.#all<PasskeyRow & { user_id: string }>("select id, user_id, alg, spki, name, created from passkeys_waiting where ? is null or user_id = ? order by created", uid, uid);
+  }
+  // -> false when its id is someone else's.
+  addWaitingPasskey({ id, user_id, alg, spki, name = null, created }: Omit<PasskeyRow, "name"> & { user_id: string; name?: string | null }): boolean {
+    if (this.#one("select 1 from passkeys where id = ? and user_id != ?", id, user_id)) return false;
+    this.#run("insert into passkeys_waiting (id, user_id, alg, spki, name, created) values (?, ?, ?, ?, ?, ?) on conflict do nothing", id, user_id, alg, spki, name, created);
+    return true;
+  }
+  removeWaitingPasskey(uid: string, id: string): boolean {
+    return this.#run("delete from passkeys_waiting where user_id = ? and id = ?", uid, id).changes > 0;
+  }
   renamePasskey(uid: string, id: string, name: string): boolean {
-    return this.#run("update passkeys set name = ? where user_id = ? and id = ?", name, uid, id).changes > 0;
+    return ["passkeys", "passkeys_waiting"].map((t) => this.#run(`update ${t} set name = ? where user_id = ? and id = ?`, name, uid, id).changes).some(Boolean);
   }
   markRemoving(uid: string, id: string) {
     this.#run("update passkeys set removing = 1 where user_id = ? and id = ?", uid, id);

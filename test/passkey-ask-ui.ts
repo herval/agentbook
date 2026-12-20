@@ -3,7 +3,8 @@
 // what's signed, asks for one as you sign in (web/components/people/PasskeyAsk.tsx). Not now keeps it from asking
 // again in that browser; a page with no such machine never asks. Something that didn't go for want of a passkey here
 // (needs_passkey) asks again, Not now or not, naming the machine. Make a passkey makes a real one (a virtual
-// authenticator) and hands it to each machine that keeps none of yours.
+// authenticator) and hands it to each machine that keeps none of yours. Another one, added in Settings, is signed in by
+// the first as it's made; when that one doesn't sign, its panel has Approve, and the command that does without.
 // What machines this page has is answered by the browser (Fetch), as a page linked to others has them: test/mesh.ts
 // and test/no-page.ts check what the server says for real.
 // Run: node test/passkey-ask-ui.ts
@@ -116,7 +117,7 @@ async function connectChrome() {
       await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/passkeys*" }, { urlPattern: "*/api/machines/*" }, { urlPattern: "*/api/sessions/*/messages*" }] });
       // A passkey made and used with no one at the device: Touch ID always says yes.
       await cdp("WebAuthn.enable");
-      await cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+      const added = await cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
       const eq = cookie.indexOf("=");
       if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -129,7 +130,9 @@ async function connectChrome() {
         const { result } = await cdp("Page.captureScreenshot", { format: "png" });
         if (result?.data) fs.writeFileSync(path.join(SHOT_DIR, `${name}.png`), Buffer.from(result.data, "base64"));
       };
-      return { js, go, shot };
+      // The finger on Touch ID is yours, or isn't: then nothing's made, nor signed.
+      const finger = (isUserVerified: boolean) => cdp("WebAuthn.setUserVerified", { authenticatorId: added.result.authenticatorId, isUserVerified });
+      return { js, go, shot, finger };
     },
   };
 }
@@ -209,6 +212,46 @@ try {
   check(mine.passkeys?.length === 1, `the server keeps the passkey this browser made (${JSON.stringify(mine.passkeys)})`);
   check(handed.length === 1 && handed[0] === "rack-2 true localhost", `it's handed to the machine that keeps none of yours, for this page (${JSON.stringify(handed)})`);
   check(await until(async () => /Passkey made: rack-2 takes what you sign here now/.test(String(await tab.js(TOAST)))), "and it says so");
+
+  // ---------- another one, in Settings: the first signs it in ----------
+  fakes.clear();
+  // Made for another device: this browser has the one authenticator, which the server says has a passkey already.
+  const another = async (id: string) => {
+    const o = await req("POST", "/api/passkeys/options", { body: {}, cookie });
+    fakes.set("POST /api/passkeys/options", () => ({ json: { challenge: o.challenge, user: { ...o.user, id }, exclude: [] } }));
+  };
+  const kept = async (): Promise<Json[]> => (await req("GET", "/api/passkeys", { cookie })).passkeys;
+  const ADD = "#set-passkeys [aria-label='Add passkey']";
+  const PANEL = "document.querySelector('dialog[open]')?.textContent || ''";
+  await another("c2Vjb25k");
+  await tab.go("#/people/oscar/settings/passkeys");
+  check(await until(() => tab.js(`!!document.querySelector("${ADD}:not([disabled])")`)), "Settings has your passkeys, and Add");
+  await tab.js(`document.querySelector("${ADD}").click()`);
+  check(await until(async () => (await kept()).filter((k) => !k.waiting).length === 2), `Add makes another, which the one you have signs in (${JSON.stringify(await kept())})`);
+  check(await until(async () => /Passkey added\./.test(String(await tab.js(TOAST)))), "and it says so");
+
+  // Made, and the one you have doesn't sign: it waits, with what to do about it.
+  await another("dGhpcmQ");
+  seen.length = 0;
+  fakes.set("POST /api/passkeys", () => {
+    // Once it's made, before yours is asked.
+    void tab.finger(false);
+    return undefined;
+  });
+  await tab.js(`document.querySelector("${ADD}").click()`);
+  check(await until(async () => (await kept()).some((k) => k.waiting)), "one that yours doesn't sign for waits");
+  check(await until(async () => /Approve/.test(String(await tab.js(PANEL))), 30e3), "its panel opens, with Approve");
+  const third = (await kept()).find((k) => k.waiting);
+  const panel = String(await tab.js(PANEL));
+  check(panel.includes(third?.recover?.command) && panel.includes(third?.fingerprint), `and the command that does without a passkey (${panel.slice(0, 400)})`);
+  check(await until(() => tab.js("[...document.querySelectorAll('#set-passkeys .chip--sun')].some((x) => x.textContent === 'Needs approval')")), "in the list, it needs approval");
+  await tab.js("document.querySelector('dialog[open] details')?.setAttribute('open', '')");
+  await tab.shot("passkey-waits");
+  await tab.finger(true);
+  await tab.js("document.querySelector('[data-passkey-approve]').click()");
+  check(await until(async () => (await kept()).filter((k) => !k.waiting).length === 3), "Approve, signed this time, puts it on the list");
+  check(await until(() => tab.js("!document.querySelector('[data-passkey-approve]')")), "and the panel has no more to approve");
+  await tab.shot("passkey-approved");
 } finally {
   ws?.close();
   try {

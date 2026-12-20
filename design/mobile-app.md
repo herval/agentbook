@@ -63,7 +63,7 @@ It has since 2021 (`disallowed_useragent`). Sending people out to the system bro
 
 1. On the computer, signed in: Settings, **Add phone**. It shows a QR code with the hub's address and a code good once, for five minutes.
 2. The app scans it, makes its key, and sends the code with the key's public half.
-3. The computer shows the phone's name and the key's fingerprint. One Touch ID there approves the key for your machines (the `keys.change` that Settings, Passkeys already sends) and signs the phone in.
+3. The computer shows the phone's name and the key's fingerprint. One Touch ID there approves the key for the page and your machines (one `keys.change`, as Settings, Passkeys sends) and signs the phone in.
 4. The app keeps its session in the Keychain and puts the cookie in the web view.
 
 There's no account made in the app, so Apple's rules on account sign-in and deletion shouldn't apply either. The phone shows up in Settings with **Remove**, which ends its session and takes its key off your machines.

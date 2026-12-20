@@ -27,7 +27,8 @@ export function PasskeyAsk() {
     if (busy) return;
     setBusy("Making it…");
     try {
-      if (!(await makePasskey({ quiet: true }))) return;
+      const made = await makePasskey({ quiet: true });
+      if (!made || made.waiting) return;
       const k = await getJSON<Passkeys>("/api/passkeys");
       const need = (k?.machines || []).filter((m) => !m.keys.length);
       setBusy(need.length ? `Handing it to ${namesText(need.map((m) => m.name))}…` : "");

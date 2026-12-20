@@ -92,6 +92,7 @@ import "./api/test-people.ts";
 import "./api/upgrades.ts";
 import { agentsKept, hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
+export { approvePasskey } from "./api/passkeys.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
 sayTold(toldIn);

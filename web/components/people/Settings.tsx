@@ -116,7 +116,10 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
   const add = async () => {
     setBusy(true);
     try {
-      if (await makePasskey()) await reload();
+      const made = await makePasskey();
+      if (made) await reload();
+      // None of yours signed for the new one: Approve and Recover access are in its panel.
+      if (made?.waiting) setOpen(made.id);
     } catch (err) {
       toast(err.message || "Couldn't reach agentbook.");
     } finally {
@@ -124,7 +127,7 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
     }
   };
   const state = (key: Key) =>
-    key.removing ? "Removing" : machines.some((m) => needsApproval(m, key)) ? <span className="chip chip--sun">Needs approval</span> : machines.length ? `${machines.filter((m) => trusts(m, key)).length} of ${plural(machines.length, "machine")}` : `Added ${day(key.created)}`;
+    key.removing ? "Removing" : key.waiting || machines.some((m) => needsApproval(m, key)) ? <span className="chip chip--sun">Needs approval</span> : machines.length ? `${machines.filter((m) => trusts(m, key)).length} of ${plural(machines.length, "machine")}` : `Added ${day(key.created)}`;
   return (
     <SetCard
       id="passkeys"
@@ -167,13 +170,27 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
   );
 }
 
+// What makes a machine take a passkey none of yours can approve: a command, run there.
+function Recover({ on, command }: { on: string | null; command: string }) {
+  return (
+    <details className="set-more">
+      <summary>Recover access</summary>
+      <p>Run on {on || "the machine this page runs on"}, as the user who runs agentbook there:</p>
+      <pre className="cmd">{command}</pre>
+      <button className="btn btn--sm" type="button" onClick={() => void copyText(command)}>
+        Copy
+      </button>
+    </details>
+  );
+}
+
 // One passkey: each machine, whether it takes this key, and what makes it take one.
 function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | null; machines: KeyMachine[]; off: boolean; reload: () => unknown; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [naming, setNaming] = useState(false);
   // A machine says what it trusts when it's next heard from: asked again while this is open and one hasn't.
-  const waits = !!key && (!!key.removing || machines.some((m) => !trusts(m, key)));
+  const waits = !!key && (!!key.removing || !!key.waiting || machines.some((m) => !trusts(m, key)));
   const again = useRef(reload);
   again.current = reload;
   useEffect(() => {
@@ -212,6 +229,12 @@ function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | nu
     if (!r.ok) return r.data.error;
     return r.data.sent?.includes(m.name) ? "" : r.data.pending?.[0]?.reason || `${m.name} hasn't answered yet.`;
   });
+  // Signed in with a passkey you have: here, and on your machines with the same signature.
+  const signIn = () => update(async () => {
+    const r = await post<Change>(`/api/passkeys/${encodeURIComponent(key.id)}/spread`, {});
+    if (!r.ok) return r.data.error;
+    return (r.data.pending || []).map((p) => `${p.machine}: ${p.reason}`).join(" ");
+  });
   const rename = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const name = new FormData(e.currentTarget).get("name");
@@ -241,16 +264,7 @@ function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | nu
         }
         note={asks && m.keys.length > 0 ? `Approve from a device with a passkey ${m.name} trusts.` : null}
       >
-        {recovery ? (
-          <details className="set-more">
-            <summary>Recover access</summary>
-            <p>Run on {m.name}, as the user who runs agentbook there:</p>
-            <pre className="cmd">{recovery}</pre>
-            <button className="btn btn--sm" type="button" onClick={() => void copyText(recovery)}>
-              Copy
-            </button>
-          </details>
-        ) : null}
+        {recovery ? <Recover on={m.name} command={recovery} /> : null}
       </SetRow>
     );
   };
@@ -281,7 +295,25 @@ function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | nu
       <SetRows>
         <SetRow name="Added" end={day(key.created)} />
         <SetRow name="Fingerprint" end={<code>{key.fingerprint}</code>} />
-        {machines.map(machine)}
+        {key.waiting ? (
+          <SetRow
+            name="This page"
+            end={
+              off ? (
+                "Not approved"
+              ) : (
+                <button className="btn btn--sm" type="button" data-passkey-approve disabled={busy} onClick={() => void signIn()}>
+                  Approve
+                </button>
+              )
+            }
+            note="Approve from a device with another of your passkeys."
+          >
+            {key.recover ? <Recover on={key.recover.machine} command={key.recover.command} /> : null}
+          </SetRow>
+        ) : (
+          machines.map(machine)
+        )}
       </SetRows>
       {notice ? (
         <p className="set-none" role="status">

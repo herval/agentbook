@@ -52,6 +52,7 @@ const machineEnv = (name: string, port: number): NodeJS.ProcessEnv => {
 const envA = machineEnv("alpha", A_PORT);
 // delta's agentbook-cli serves this machine's sessions on its port, and nothing else.
 const envD = { ...machineEnv("delta", D_PORT), AGENTBOOK_URL: D };
+const gateOf = (name: string): Json => JSON.parse(fs.readFileSync(path.join(BASE, name, "cli", "gate.json"), "utf8"));
 const loginOf = (name: string): MachineLogin => JSON.parse(fs.readFileSync(path.join(BASE, name, "machine.json"), "utf8"));
 
 // `agentbook login` on a machine, said yes to on the relay's page. `start`: as a person runs it, which starts agentbook.
@@ -95,8 +96,10 @@ const get = async (base: string, p: string): Promise<Json> => {
   const r = await call(base, p).catch(() => null);
   return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };
 };
+// On alpha's page as a browser does: at localhost, where a passkey signs, and saying so.
 const post = async (base: string, p: string, body: unknown): Promise<Json> => {
-  const r = await call(base, p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const origin = base === A ? A.replace("127.0.0.1", "localhost") : null;
+  const r = await (origin ? fetch(origin + p, { method: "POST", headers: { ...(cookie ? { cookie } : {}), "content-type": "application/json", origin }, body: JSON.stringify(body), signal: AbortSignal.timeout(40e3) }) : call(base, p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })).catch(() => null);
   return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };
 };
 const threadOn = async (id: string) => (await stateOf((p) => get(A, p))).sessions?.find((s: Json) => s.id === id || s.session_id === id) || null;
@@ -219,13 +222,18 @@ try {
   const data = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: opts.challenge, origin: onA.origin })).toString("base64url");
   const registered = await post(A, "/api/passkeys", { ...replacement.record, clientDataJSON: data });
   const fp = registered.passkey.fingerprint;
+  check(registered.passkey.waiting === true && registered.passkey.recover.machine === "alpha" && registered.passkey.recover.command === `agentbook keys recover primary ${fp}`, `a second passkey waits for the first; Settings has what puts it on alpha's page without it (${JSON.stringify(registered.passkey.recover)})`);
   check((await post(A, `/api/passkeys/${encodeURIComponent(replacement.record.id)}/rename`, { name: "Spare phone" })).name === "Spare phone", "the owner can name the new credential before approving it");
+  const recover = (source: string, fingerprint: string, env: NodeJS.ProcessEnv = envD) => spawnSync(process.execPath, [MAIN, "keys", "recover", source, fingerprint], { env, encoding: "utf8", timeout: 30e3 });
+  // Alpha keeps no passkeys, and starts to keep none: it's the page that's asked to trust this one.
+  const ranThere = recover("primary", fp, envA);
+  const trusted = (await get(A, "/api/passkeys")).passkeys.find((k: Json) => k.fingerprint === fp);
+  check(ranThere.status === 0 && trusted && !trusted.waiting && !gateOf("alpha").keys?.length, `run on alpha, the page takes it, and alpha's gate is as it was (${(ranThere.stdout + ranThere.stderr).trim().split("\n")[0]})`);
   const target = async () => (await get(A, "/api/passkeys")).machines.find((m: Json) => m.name === "delta");
   const waiting = await target();
   check(waiting.source === loginOf("alpha").machine && waiting.online && !waiting.keys.includes(fp), "Settings identifies the page for recovery and shows the new phone awaiting approval on delta");
   const before = await post(A, "/api/sessions/delta-1/messages", { text: "recovered phone" });
   check(before.status === 428 && before.keys.includes(phone.record.id) && !before.keys.includes(replacement.record.id), "thread signing offers only credentials delta trusts");
-  const recover = (source: string, fingerprint: string) => spawnSync(process.execPath, [MAIN, "keys", "recover", source, fingerprint], { env: envD, encoding: "utf8", timeout: 30e3 });
   check(recover(waiting.source, "wrong_key_01").status !== 0, "an unknown recovery fingerprint is refused");
   const restored = recover(waiting.source, fp);
   check(restored.status === 0, `the machine owner approves the replacement on headless delta (${restored.stderr || restored.stdout})`);
@@ -235,10 +243,17 @@ try {
   const askRecovered = await post(A, "/api/sessions/delta-1/messages", { text: "recovered phone" });
   const sentRecovered = await post(A, "/api/sessions/delta-1/messages", { text: "recovered phone", signed: { envelope: askRecovered.sign, sig: signPayload(replacement, askRecovered.sign, onA) } });
   check(askRecovered.keys.includes(replacement.record.id) && sentRecovered.status === 200, "a normal thread command works with only the recovered credential");
-  check((await post(A, `/api/passkeys/${encodeURIComponent(replacement.record.id)}/remove`, {})).removed, "removing the recovered key waits for confirmation from delta");
+  // Off alpha's page only signed by one that's on it.
+  const takeOff = async (pk: Passkey, by: Passkey) => {
+    const p = `/api/passkeys/${encodeURIComponent(pk.record.id)}/remove`;
+    const ask = await post(A, p, {});
+    check(ask.status === 428 && ask.sign?.remove?.[0] === pk.record.id, `taking ${pk.record.name} off alpha's page asks for a passkey (${ask.status} ${ask.error || ""})`);
+    return post(A, p, { signed: { envelope: ask.sign, sig: signPayload(by, ask.sign, onA) } });
+  };
+  check((await takeOff(replacement, phone)).removed, "removing the recovered key waits for confirmation from delta");
 
   // ---------- every passkey taken off alpha's page: a new one there isn't taken until delta is logged in again ----------
-  const gone = await post(A, `/api/passkeys/${encodeURIComponent(phone.record.id)}/remove`, {});
+  const gone = await takeOff(phone, phone);
   check(gone.status === 200 && gone.sent?.includes("delta"), `the passkey taken off alpha's page is taken off delta too (${gone.status} ${JSON.stringify(gone.sent)})`);
   const laptop = makePasskey(-7, "laptop on alpha");
   const options2 = await post(A, "/api/passkeys/options", {});
@@ -302,7 +317,7 @@ try {
   check(/doesn't serve a page/.test(off.stdout), `agentbook webui off on delta says it has none to turn off (${off.stdout.trim()})`);
   const stopped = spawnSync(process.execPath, [MAIN, "down"], { env: envD, encoding: "utf8", timeout: 30e3 });
   check(stopped.status === 0 && await until(async () => !(await target()).online, 55e3), "the page sees delta go offline");
-  const offlineRemoval = await post(A, `/api/passkeys/${encodeURIComponent(laptop.record.id)}/remove`, {});
+  const offlineRemoval = await takeOff(laptop, laptop);
   check(offlineRemoval.removed === false && !offlineRemoval.sent.includes("delta") && offlineRemoval.pending.some(p => p.machine === "delta"), "a queued revocation is pending until delta confirms");
   check((await get(A, "/api/passkeys")).passkeys.some(k => k.id === laptop.record.id && k.removing), "Settings retains the pending removal across reloads");
   const restarted = spawnSync(process.execPath, [MAIN, "up"], { env: envD, encoding: "utf8", timeout: 30e3 });

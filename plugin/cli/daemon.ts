@@ -134,16 +134,17 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // The routes this machine's sessions use, on loopback: the hooks, the MCP bridge, question long-polls, and
 // agentbook-cli's own commands. Everything else is the page's, on the server.
-const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/vault(\/(list|once|scan))?$/];
+const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/passkey$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/vault(\/(list|once|scan))?$/];
 export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => re.test(pathname)) || (method === "GET" && /^\/api\/questions\/[^/]+$/.test(pathname));
 
 // `machine`: this machine's name, as its server knows it.
 // `faults`: what it kept going through (crash.ts), for `status`.
 // `page()`: the address of the page this process serves too (webui.ts), or null.
 // `unlink(name)`: it takes one of your machines off your account, through the page it serves.
+// `approve(fingerprint)`: a passkey that waits on the page it serves goes on that page's list.
 // `takeKeys(name)`: it takes your passkeys on the page of the linked machine `name` (page-keys.ts).
 // `pages()`: with no page of its own, the pages it's linked to and the machines it isn't, for `status`.
-export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, unlink = null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
+export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, unlink = null, approve = () => null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; approve?: (fingerprint: string) => { name: string } | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
   const MACHINE = machine;
   // The names of its person's threads on their other machines, as its server last said (learnNames): a new thread
   // here takes none of them, nor any of this machine's (freeName).
@@ -1524,6 +1525,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const current = table.byMachine(String(source));
     if (!row || !current || current.key !== row.key || current.site !== site.origin) return fail(res, 409, "The machine link changed. Try again.");
     ok(res, { ...site, peer: current.name });
+  });
+  // A passkey that waits on the page this machine serves, put on its list by someone at this machine (keys recover).
+  // `name`: what it's called there, or null when none with that fingerprint waits, or no page is served here.
+  route("POST", "/api/local/passkey", async (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine approves a passkey here.");
+    const { fingerprint } = await readBody(req);
+    ok(res, { name: approve(String(fingerprint || ""))?.name ?? null });
   });
   // This machine unlinks another of its person's (agentbook unlink <machine>), through the page it serves.
   route("POST", "/api/local/mesh/unlink", async (req, res) => {

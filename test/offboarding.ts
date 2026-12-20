@@ -78,12 +78,13 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     // Taken off the page: for good, without what was only theirs, its username kept.
     const back = a.startSession(bob.id).token;
     a.addPasskey(bob.id, { id: "k1", alg: -7, spki: "x", name: "bob's key" });
+    a.addWaitingPasskey(bob.id, { id: "k2", alg: -7, spki: "y", name: "bob's next key" });
     a.pin(bob.id, "post-1", true);
     a.setAvatar(bob.id, { emoji: "🦊" });
     const gone = a.remove(bob.id);
     check(gone.user.deleted && gone.user.disabled && gone.devices.includes(laptop.id), "taking bob off marks his row, and says which machines it took off");
     check(a.sessionUser(back) === null && a.sessionUser(session) === null && a.deviceFor(laptop.token) === null, "his sign-ins and his machines' tokens stop working");
-    check(!a.passkeys(bob.id).length && !a.pins(bob.id).size && a.byId(bob.id).avatar === null, "its passkeys, pins and picture are gone");
+    check(!a.passkeys(bob.id).length && !a.waitingPasskeys(bob.id).length && !a.pins(bob.id).size && a.byId(bob.id).avatar === null, "its passkeys, pins and picture are gone");
     check(!a.list().some((u) => u.username === "bob") && a.byId(bob.id)?.username === "bob", "it's off the list, but its row stays: what it made still says whose it was");
     check(!!a.create({ username: "bob" }).error, "nobody new takes its username");
     check(a.byUsername("alice")?.role === "admin" && !a.byUsername("alice").disabled, "alice is as she was");

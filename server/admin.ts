@@ -7,6 +7,8 @@
 //                               server stopped
 //   backup <folder>             a copy of the server's data folder, while it runs (backup.ts)
 //   secret-key                  a new key for AGENTBOOK_SECRET_KEY, which encrypts the API keys it keeps (secrets.ts)
+//   passkey <fingerprint>       a new passkey that waits in Settings, put on its person's list with none of theirs:
+//                               for someone who lost them all (api/passkeys.ts)
 //   cli-latest [<version>|none] the newest agentbook-cli its machines are told of, said to the running server with
 //                               no restart: machines that update themselves go to it. Alone, what it says now.
 // Nobody makes an account here: a page is its machine's account's (agentbook login), whose person signs in with
@@ -19,6 +21,7 @@ import { backupData } from "./backup.ts";
 import { importData } from "./import.ts";
 import { ENV as KEY_ENV, newKey } from "./secrets.ts";
 import { Storage } from "../plugin/shared/storage.ts";
+import { fingerprint } from "../plugin/shared/signed.ts";
 import { PAGE_TABLES } from "./storage/page.ts";
 import { createAccounts } from "./accounts.ts";
 
@@ -70,6 +73,14 @@ switch (cmd) {
     console.log(newKey());
     if (process.stdout.isTTY) console.error(`\nSet it as ${KEY_ENV} where agentbook-server runs, and keep a copy somewhere safe: without it, the API keys it keeps can't be read.`);
     break;
+  case "passkey": {
+    const accounts = createAccounts(storage());
+    const found = accounts.waitingPasskeys().filter((k) => fingerprint(k.spki) === args[0]);
+    if (found.length !== 1) die("No passkey with that fingerprint is waiting. Copy the command from Settings, Passkeys.");
+    accounts.addPasskey(found[0].user_id, found[0]);
+    console.log(`Your page trusts ${found[0].name || "your passkey"} (${args[0]}).\nRefresh Passkeys on that page.`);
+    break;
+  }
   case "cli-latest": {
     const [v] = args;
     if (v) {
@@ -84,6 +95,6 @@ switch (cmd) {
     break;
   }
   default:
-    die("usage: agentbook-server link | import <folder> | backup <folder> | secret-key | cli-latest [<version>|none]");
+    die("usage: agentbook-server link | import <folder> | backup <folder> | secret-key | passkey <fingerprint> | cli-latest [<version>|none]");
 }
 process.exit(0);

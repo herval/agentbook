@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { bundle, ticketOf } from "../cli-bundle.ts";
 import type { KeptPasskeys } from "../../plugin/shared/connected-apps/process.ts";
 import { assertionRefusal, digestOf } from "../../plugin/shared/signed.ts";
+import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import { accounts, relay, state } from "../core/state.ts";
 import { PUBLIC_ORIGIN, fail, ok, readBody, route, send, str } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
@@ -22,17 +23,23 @@ export function confirmed(req: Req, res: Res, b: SignedBody, kind: string, about
   const keys = kept?.keys || accounts.passkeys(req.user.id);
   if (!keys.length) return true;
   const e = b.signed?.envelope;
-  if (!e || typeof e !== "object" || !b.signed.sig) return void send(res, 428, { error: "Confirm it with your passkey.", sign: { v: 1, kind, user: req.user.username, ...about, at: new Date().toISOString() }, keys: keys.map((k) => k.id) });
-  const no = (why) => void fail(res, 403, why);
-  if (e.kind !== kind || e.user !== req.user.username || Object.entries(about).some(([k, v]) => e[k] !== v)) return no("What your passkey signed isn't this.");
-  if (!(Math.abs(Date.now() - Date.parse(e.at)) < 5 * 60e3)) return no("That confirmation is too old. Confirm it again.");
+  if (!e || typeof e !== "object" || !b.signed.sig) return void send(res, 428, { error: "Confirm with your passkey.", sign: { v: 1, kind, user: req.user.username, ...about, at: new Date().toISOString() }, keys: keys.map((k) => k.id) });
+  if (e.kind !== kind || e.user !== req.user.username || Object.entries(about).some(([k, v]) => e[k] !== v)) return void fail(res, 403, "What your passkey signed isn't this.");
+  const why = unconfirmed(req, b.signed, keys, kept);
+  if (why) return void fail(res, 403, why);
+  return true;
+}
+// Why what a passkey signed on this page confirms nothing, or null when it does, once: it's from the last five minutes,
+// wasn't used before, and one of `keys` signed it.
+export function unconfirmed(req: Req, { envelope: e, sig }: SignedBody["signed"], keys: PasskeyKey[], kept: KeptPasskeys | null = null): string | null {
+  if (!(Math.abs(Date.now() - Date.parse(e.at)) < 5 * 60e3)) return "That confirmation is too old. Confirm again.";
   const digest = digestOf(e);
-  if (confirmedOnce.has(digest)) return no("That confirmation was used already. Confirm it again.");
-  const why = assertionRefusal(e, b.signed.sig, { keys, origin: kept?.origin ?? String(req.headers.origin || PUBLIC_ORIGIN), rpId: kept?.rpId ?? String(req.headers.host || "").replace(/:\d+$/, "") });
-  if (why) return no(`Your passkey didn't confirm it: ${why}.`);
+  if (confirmedOnce.has(digest)) return "That confirmation was used already. Confirm again.";
+  const why = assertionRefusal(e, sig, { keys, origin: kept?.origin ?? String(req.headers.origin || PUBLIC_ORIGIN), rpId: kept?.rpId ?? String(req.headers.host || "").replace(/:\d+$/, "") });
+  if (why) return `Not confirmed with your passkey: ${why}.`;
   confirmedOnce.add(digest);
   setTimeout(() => confirmedOnce.delete(digest), 6 * 60e3).unref();
-  return true;
+  return null;
 }
 // Your images, what there is to pick, and your boat connectors to build them with.
 route("GET", "/api/images", (req, res) => connectorsMine(req, res) && ok(res, { images: images.mine(req.user.id), ...images.catalog(), boat: connectors.ofKind(req.user.id, "boat"), signs: accounts.passkeys(req.user.id).length > 0 }));

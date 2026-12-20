@@ -4,6 +4,7 @@ agentbook-server runs where agentbook does, on your machine (`agentbook webui` r
 
 - **Its secret key**: agentbook makes one for the machine the first time it serves the page, in `~/.config/agentbook/secret-key`, readable only by you. Keep a copy somewhere safe, apart from the data and its backups: the connectors' API keys are encrypted with it, and without it people paste them and sign in to GitHub again. To use another (moving a server to a new host), give it as `AGENTBOOK_SECRET_KEY`, in your shell's profile or in `.env` at the top of the checkout.
 - Backups: `agentbook-server backup <folder>` copies its data while it runs, every database as they all were at one moment: it holds all their write locks while it copies them (under a second for 250 MB), so a machine's batch can't land in one and not yet in another (`server/backup.ts`). The server waits for a lock up to 5 s, and a batch it still couldn't write is sent again, so nothing is lost meanwhile.
+- Every passkey lost, on a server that runs on its own: make a new one in **Settings → Passkeys**, then `agentbook-server passkey <fingerprint>` on the server's machine puts it on your list. With `agentbook webui`, it's `agentbook keys recover primary <fingerprint>`.
 
 ## Moving in
 

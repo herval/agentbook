@@ -41,7 +41,7 @@ Once running agent work has finished, restart to load the settings:
 ./bin/agentbook webui --no-open
 ```
 
-**4. Open that same HTTPS URL on the computer and phone.** Keep Tailscale connected on both. Sign in with the Google account that enrolled this computer in agentbook. In **Settings → Passkeys**, add a phone passkey if needed and check that the target machine reports it as **Trusted**. If it awaits approval, approve it from a device with a trusted key, or use the displayed **Recover access** command on the target machine. A passkey for `localhost` does not work for the Tailscale hostname.
+**4. Open that same HTTPS URL on the computer and phone.** Keep Tailscale connected on both. Sign in with the Google account that enrolled this computer in agentbook. In **Settings → Passkeys**, add a phone passkey if needed and check that the target machine reports it as **Trusted**. A passkey you have already signs the new one in, on the page and on your machines. If it needs approval, approve it from a device with a passkey you have, or use the displayed **Recover access** command on the machine it names. A passkey for `localhost` does not work for the Tailscale hostname.
 
 **5. Try it over cellular.** Turn the phone's Wi-Fi off, leave Tailscale on, and start a harmless thread. Confirm its reply, send a follow-up, and check Stop during a disposable turn. Keep the page's computer and the selected agent's computer awake and online. After a reboot, start agentbook again with `./bin/agentbook webui --no-open`; Serve's `--bg` route persists, but it does not start agentbook.
 
@@ -55,7 +55,7 @@ Once running agent work has finished, restart to load the settings:
 
 The page works in Safari as it is. The app (the `agentbook-ios` repo) adds what a web page can't do on a phone: notifications with Allow, Deny and Reply on the lock screen, Face ID in place of a browser's passkey, and agentbook in the share sheet. It shows this same page, from your hub, so it needs Tailscale on as Safari does, and updates when your hub does.
 
-**Add the phone.** On the computer, at the HTTPS URL above, open **Settings → Phones → Add phone**, and scan the code with the app. The same number shows on both; press **Add** on the computer. Your passkey signs the phone's key in on each of your machines. A machine that's off takes the key once you approve it under **Passkeys**.
+**Add the phone.** On the computer, at the HTTPS URL above, open **Settings → Phones → Add phone**, and scan the code with the app. The same number shows on both; press **Add** on the computer. Your passkey signs the phone's key in, on the page and on each of your machines. A machine that's off takes the key once you approve it under **Passkeys**.
 
 **Signing.** The phone makes a key in its Secure Enclave, used with Face ID or the passcode. One Face ID signs commands for 12 hours, as in a browser; a routine's OK and a change of keys ask each time.
 

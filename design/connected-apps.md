@@ -42,7 +42,7 @@ The addresses in the documents come from the address Tailscale opened, never fro
 5. Your passkey signs which app, which request, and whether it may do more than read. It has to be one **this machine keeps** (its gate.json), signed on the page the machine keeps it for. Without one, no app connects. Your browser goes back to the app with a code.
 6. The app trades the code for its tokens. Sign-in closes: one app for each time you press Add.
 
-The page's own list of passkeys isn't enough for step 5: a session alone adds one to that. Nor is the page the request says it's from: the apps' address has the page's host name, so a passkey signs there too.
+The page's own list of passkeys isn't enough for step 5: with none on it yet, a session alone puts the first one there (after that, one on the list signs for each change). Nor is the page the request says it's from: the apps' address has the page's host name, so a passkey signs there too.
 
 Claude Code's client goes back to `http://localhost`, which any program on the machine can listen on, so it's refused for now.
 

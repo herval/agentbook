@@ -387,6 +387,9 @@ export function createAccounts(storage: Storage) {
   const passkeys = (uid: string, includingRemoving = false) => rows.passkeysOf(uid, includingRemoving);
   const addPasskey = (uid: string, { id: kid, alg, spki, name }: { id: string; alg: number; spki: string; name?: string | null }) => rows.addPasskey({ id: kid, user_id: uid, alg, spki, name: name ? String(name).slice(0, 80) : null, created: now() });
   const removePasskey = (uid: string, kid: string) => rows.removePasskey(uid, kid);
+  // Made here while they have one already: kept apart until one they have signs it in (api/passkeys.ts).
+  const waitingPasskeys = (uid: string | null = null) => rows.waitingPasskeys(uid);
+  const addWaitingPasskey = (uid: string, { id: kid, alg, spki, name }: { id: string; alg: number; spki: string; name?: string | null }) => rows.addWaitingPasskey({ id: kid, user_id: uid, alg, spki, name: name ? String(name).slice(0, 80) : null, created: now() });
 
   /* ---------- pins: each person keeps their own ---------- */
 
@@ -452,6 +455,9 @@ export function createAccounts(storage: Storage) {
     passkeys,
     addPasskey,
     removePasskey,
+    waitingPasskeys,
+    addWaitingPasskey,
+    removeWaitingPasskey: (uid: string, kid: string) => rows.removeWaitingPasskey(uid, kid),
     renamePasskey: (uid: string, kid: string, name: string) => rows.renamePasskey(uid, kid, name),
     markRemoving: (uid: string, kid: string) => rows.markRemoving(uid, kid),
     shortCode,

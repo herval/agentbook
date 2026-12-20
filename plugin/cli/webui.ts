@@ -105,7 +105,7 @@ function fileEnv(file) {
 
 // The page at `url` (its port is where it listens), served from this process. `grace`: not started to serve it
 // (GRACE_MS). `passkeys`: the ones this machine keeps.
-// -> { keep(), hosting(), logIn(machine, save), setMachine(name), unlink(name) }
+// -> { keep(), hosting(), logIn(machine, save), setMachine(name), unlink(name), approvePasskey(fingerprint) }
 export function createPage({ url = pageUrl(), grace = false, log = () => {}, passkeys = () => null }: { url?: string; grace?: boolean; log?: (line: string) => void; passkeys?: () => KeptPasskeys | null } = {}) {
   hostApps(passkeys);
   const at = new URL(url);
@@ -215,5 +215,8 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
     return mod.unlinkMesh(name, sure);
   }
 
-  return { keep, logIn, setMachine, unlink, hosting: () => (hosting ? at.origin : null) };
+  // A passkey that waits on this page, put on its list (agentbook keys recover). -> its name, or null: none waits.
+  const approvePasskey = (fingerprint: string): { name: string } | null => (hosting && mod.approvePasskey?.(fingerprint)) || null;
+
+  return { keep, logIn, setMachine, unlink, approvePasskey, hosting: () => (hosting ? at.origin : null) };
 }

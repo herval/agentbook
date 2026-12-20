@@ -1,6 +1,6 @@
 // Your phones with agentbook's app, in Settings: each one, with Remove in its panel, and Add, which shows a QR code for the app to
-// scan (server/api/phones.ts). The phone and this page then show the same number, and you say yes to it here. Its key
-// goes to your machines signed with your passkey, as any new passkey's does.
+// scan (server/api/phones.ts). The phone and this page then show the same number, and you say yes to it here, signed
+// with your passkey: that puts its key on this page and on your machines.
 import { useEffect, useRef, useState } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText } from "../../lib/format.ts";
@@ -148,12 +148,13 @@ function Pair({ done }: { done: () => void }) {
   const add = async () => {
     if (at.state !== "asking") return;
     setBusy(true);
-    const r = await post<{ key: string }>(`/api/phones/pair/${code.id}/approve`);
+    const r = await post<{ key: string } & Change>(`/api/phones/pair/${code.id}/approve`);
     if (!r.ok) {
       setBusy(false);
-      return void fresh();
+      // Not signed: the phone still waits for your yes.
+      return r.data.passkey ? undefined : void fresh();
     }
-    const left = await handOver(r.data.key);
+    const left = [...(r.data.pending || []).map((p) => p.machine), ...(await handOver())];
     toast(left.length ? `${at.name} added. Approve the phone for ${namesText(left)} under Passkeys.` : `${at.name} added.`);
     done();
   };
@@ -202,19 +203,13 @@ function QR({ text }: { text: string }) {
     </svg>
   );
 }
-// The phone's key, on each machine of yours that takes only what's signed: signed in with your passkey, or handed to one
-// that keeps none yet. -> the machines that don't take the key yet.
-async function handOver(key: string): Promise<string[]> {
+// Your passkeys, the phone's with them, handed to each machine that keeps none yet. -> the ones that didn't take them.
+async function handOver(): Promise<string[]> {
   const machines = (await getJSON<Passkeys>("/api/passkeys"))?.machines || [];
   const left: string[] = [];
   for (const m of machines.filter((x) => !x.keys.length)) {
     const r = await post<{ signs?: boolean }>(`/api/machines/${encodeURIComponent(m.name)}/signing`, { on: true, origin: location.origin, rp_id: location.hostname }, { quiet: true });
     if (!r.ok || !r.data.signs) left.push(m.name);
-  }
-  const rest = machines.filter((x) => x.keys.length);
-  if (rest.length) {
-    const r = await post<Change>(`/api/passkeys/${encodeURIComponent(key)}/spread`, {}, { quiet: true });
-    left.push(...(r.ok ? (r.data.pending || []).map((p) => p.machine) : rest.map((m) => m.name)));
   }
   return left;
 }

@@ -166,7 +166,7 @@ try {
   const o2 = await post("/api/passkeys/options");
   const theirKey = await post("/api/passkeys", { id: stranger.record.id, alg: stranger.record.alg, spki: stranger.record.spki, name: "theirs", clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o2.challenge, origin: URL_ })).toString("base64url") });
   const sneaked = await post(at, { signed: { envelope: bare.sign, sig: signPayload(stranger, bare.sign, site) } });
-  check(theirKey.status === 200 && sneaked.status === 403 && !sneaked.to, "a passkey added with a stolen session connects nothing: this machine doesn't keep it", [theirKey, sneaked]);
+  check(theirKey.passkey.waiting === true && sneaked.status === 403 && !sneaked.to, "a passkey added with a stolen session connects nothing: it waits for yours, and this machine doesn't keep it", [theirKey, sneaked]);
   // What you sign on the apps' own address, which has the page's host name, sent as if it came from there.
   const lured = await new Promise<{ status: number; text: string }>((r) => {
     const body = JSON.stringify({ signed: { envelope: bare.sign, sig: signPayload(key, bare.sign, { origin: REACH.replace("127.0.0.1", "localhost"), rpId: "localhost" }) } });
