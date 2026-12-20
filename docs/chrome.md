@@ -20,7 +20,9 @@ The default address is `http://127.0.0.1:4310`. For a machine that requires pass
 
 For a pinned tab or a tab in another group, **Share copy** opens the same URL in a new tab. Unsaved edits and browsing history stay in the original tab.
 
-The active ungrouped web tab appears in the composer before the first message. Remove the chip to leave the page out. Adding a tab, pointing or sending with the chip creates a native Chrome group. Moving between tabs keeps the same thread. Drag a tab out to revoke access. Use **Threads** to reopen a private thread. Sending a message reconnects the agent to the group while the group still exists in the same Chrome session and window. Choosing a different agent starts a new conversation.
+The active ungrouped web tab appears in the composer before the first message. Remove the chip to leave the page out. Adding a tab, pointing or sending with the chip creates a native Chrome group. Moving between tabs keeps the same thread. Drag a tab out to revoke access. After the last tab leaves the group, use **+ → Tabs** to share again.
+
+Use **Threads** to reopen a private thread. Sending a message reconnects the agent to the group while the group still exists in the same Chrome session and window. Choosing a different agent starts a new conversation.
 
 ## What the agent can do
 
@@ -28,7 +30,7 @@ The active ungrouped web tab appears in the composer before the first message. R
 | --- | --- | --- |
 | List the group | Allowed | Ask |
 | Read, scroll or highlight on an approved page | Allowed | Ask |
-| Open a direct link found on the same approved site during the turn | Allowed for exact paths without a query or fragment | Ask |
+| Open a same-site link read during the turn | Allowed for exact paths without a query or fragment while the source tab remains shared and on the same page | Ask |
 | Open another URL, use a new site or read a tab dragged into the group | Ask | Ask |
 | Click or replace text | Ask each time | Ask each time |
 
@@ -57,4 +59,4 @@ node test/privacy.ts
 AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension.ts
 ```
 
-The last command uses a temporary Chrome profile, a virtual passkey, a local test site, a disposable Agentbook server and a stand-in agent. The test copy grants only the loopback hosts up front and includes a launcher for the native side panel. The shipping manifest has no required host permissions. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`.
+The last command uses a temporary Chrome profile, a virtual passkey, a local test site, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts up front and includes a launcher for the native side panel. The shipping manifest has no required host permissions. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`.

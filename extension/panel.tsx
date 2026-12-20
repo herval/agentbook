@@ -138,7 +138,7 @@ interface Props {
 }
 
 function Conversation({ book, data, windowId, mode, setMode, agent, setAgent, menu, show, fail, error, setError, select, disconnect, initial }: Props) {
-  const { tabs, shared, suggested, current, others, ready, setOmit, changed } = useTabs(book, windowId, initial);
+  const { tabs, shared, suggested, current, others, ready, changed } = useTabs(book, windowId, initial);
   const t = useThread(book, tabs, initial, mode, fail);
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -209,7 +209,6 @@ function Conversation({ book, data, windowId, mode, setMode, agent, setAgent, me
       if (first) await tabs.add(first);
       if (!tabs.member(tab) && needsCopy(tab)) await tabs.shareCopy(tab);
       else await tabs.add(tab);
-      setOmit(undefined);
       if (point) {
         show();
         await tabs.focus(tab.id!);
@@ -220,7 +219,6 @@ function Conversation({ book, data, windowId, mode, setMode, agent, setAgent, me
     finally { setPicking(false); setAdding(false); changed(); }
   }
   const remove = async (tab: chrome.tabs.Tab) => {
-    setOmit(tab.id);
     await tabs.remove(tab.id!);
     changed();
   };

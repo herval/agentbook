@@ -3,7 +3,7 @@
   "name": "Agentbook",
   "short_name": "Agentbook",
   "description": "Chat with your Agentbook agents in Chrome. Share tabs, point to a page, and review actions in the side panel.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minimum_chrome_version": "120",
   "incognito": "not_allowed",
   "action": { "default_title": "Open Agentbook" },

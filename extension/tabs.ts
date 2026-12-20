@@ -36,6 +36,8 @@ export class SharedTabs {
   windowId: number;
   book: string;
   group = ungrouped;
+  // Suggest the active page only until the first explicit sharing choice.
+  suggestActive = true;
   scope = crypto.randomUUID();
   selected?: { tab: Snapshot; target: Target };
   private allowed = new Map<number, string>();
@@ -51,6 +53,7 @@ export class SharedTabs {
   }
 
   async bind(user: string, post: string) {
+    this.suggestActive = false;
     this.storageKey = ["group", this.book, user, this.windowId, post].join("/");
     const group = (await chrome.storage.session.get(this.storageKey))[this.storageKey];
     if (this.group === ungrouped && typeof group === "number") {
@@ -101,6 +104,7 @@ export class SharedTabs {
       if (current.groupId !== ungrouped) throw new Error("Remove the tab from the other group first.");
       if (this.group === ungrouped) {
         this.group = await chrome.tabs.group({ tabIds: [t.id!], createProperties: { windowId: this.windowId } });
+        this.suggestActive = false;
         await chrome.tabGroups.update(this.group, { title: "Agentbook", color: "yellow" });
         await this.save();
       } else {
@@ -120,6 +124,7 @@ export class SharedTabs {
   }
 
   async remove(id: number) {
+    this.suggestActive = false;
     if (!this.member(await chrome.tabs.get(id))) return;
     this.change(id, true);
     await chrome.tabs.ungroup(id);
@@ -143,9 +148,14 @@ export class SharedTabs {
     return { tab: id, url: t.url!, title: tabName(t).slice(0, 120), version: this.versions.get(id) || 0 };
   }
 
+  async current(s: Snapshot) {
+    const t = await chrome.tabs.get(s.tab).catch(() => null);
+    return !!t && !this.closed && this.member(t) && t.url === s.url && !t.pendingUrl
+      && t.status !== "loading" && !t.discarded && (this.versions.get(s.tab) || 0) === s.version;
+  }
+
   async assert(s: Snapshot) {
-    const t = await chrome.tabs.get(s.tab);
-    if (this.closed || !this.member(t) || t.url !== s.url || t.pendingUrl || (this.versions.get(s.tab) || 0) !== s.version) throw new Error(changed);
+    if (!await this.current(s)) throw new Error(changed);
   }
 
   trusted(s: Snapshot) {

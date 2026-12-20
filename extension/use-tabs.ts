@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Book } from "./connection.ts";
-import { SharedTabs, available, needsCopy, ungrouped } from "./tabs.ts";
+import { SharedTabs, available, needsCopy } from "./tabs.ts";
 
 export function useTabs(book: Book, windowId: number, initial?: string) {
   const [tabs] = useState(() => new SharedTabs(windowId, book.origin));
   const [list, setList] = useState<chrome.tabs.Tab[]>([]);
   const [last, setLast] = useState<number>();
-  const [omit, setOmit] = useState<number>();
   const [ready, setReady] = useState(!initial);
   const [, update] = useState(0);
   const changed = () => update((x) => x + 1);
@@ -66,7 +65,7 @@ export function useTabs(book: Book, windowId: number, initial?: string) {
   const active = list.find((t) => t.active);
   const visible = active?.id === book.tab ? list.find((t) => t.id === last) : active;
   const current = visible && available(visible, book.origin) ? visible : undefined;
-  const suggested = ready && tabs.group === ungrouped && current && !needsCopy(current) && current.id !== omit ? current : undefined;
+  const suggested = ready && tabs.suggestActive && current && !needsCopy(current) ? current : undefined;
   const others = list.filter((t) => t !== suggested && !tabs.member(t) && available(t, book.origin));
-  return { tabs, shared, current, suggested, others, ready, setOmit, changed };
+  return { tabs, shared, current, suggested, others, ready, changed };
 }

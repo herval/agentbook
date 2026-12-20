@@ -4,7 +4,7 @@ import { browserAction } from "../plugin/shared/browser.ts";
 import type { BrowserRequest } from "../plugin/shared/browser.ts";
 import { hostAccess } from "./connection.ts";
 import type { Book } from "./connection.ts";
-import type { SharedTabs } from "./tabs.ts";
+import type { SharedTabs, Snapshot } from "./tabs.ts";
 import { site } from "./tabs.ts";
 
 export type Mode = "Auto" | "Manual";
@@ -35,7 +35,7 @@ interface Actions {
 
 export function listen({ book, tabs, post, mode, review, log, fail }: Actions) {
   const client = crypto.randomUUID();
-  const links = new Set<string>();
+  const links = new Map<string, Snapshot>();
   let stopped = false;
   let decline: (() => void) | undefined;
   const note = (label: string, tab?: number, blocked = false) => {
@@ -88,10 +88,13 @@ export function listen({ book, tabs, post, mode, review, log, fail }: Actions) {
       const u = site(command.url, book.origin);
       if (!u) throw new Error("Chrome can't share the URL.");
       const granted = await chrome.permissions.contains(hostAccess(u.href));
-      // A fresh URL can send information off the page. Only open an exact
-      // same-site link seen on a shared page without a review.
-      if (manual || !links.has(u.href) || !granted) await ask({ verb: "Open tab", site: u.origin, target: u.href, grant: granted ? undefined : u.href });
+      // Only a still-shared page can authorize following a link. Check again
+      // after the round trip to the server in case the tab moved or navigated.
+      const source = !manual && granted ? links.get(u.href) : undefined;
+      const automatic = source && tabs.trusted(source) && await tabs.current(source);
+      if (!automatic) await ask({ verb: "Open tab", site: u.origin, target: u.href, grant: granted ? undefined : u.href });
       await claim();
+      if (automatic) await tabs.assert(source);
       const tab = await tabs.open(u.href, active);
       note("Opened " + u.hostname, tab);
       return { tab, site: u.origin };
@@ -120,8 +123,8 @@ export function listen({ book, tabs, post, mode, review, log, fail }: Actions) {
       await tabs.assert(s);
       for (const control of result.controls || []) {
         if (control.link?.startsWith(url.origin + "/") && !control.link.includes("[redacted]")) {
-          links.add(control.link);
-          if (links.size > 250) links.delete(links.values().next().value!);
+          links.set(control.link, s);
+          if (links.size > 250) links.delete(links.keys().next().value!);
         }
       }
     }
