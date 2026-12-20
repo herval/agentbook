@@ -3,7 +3,7 @@
 // now), or on the side (a side thread). Over it, what's waiting: what its machine hasn't taken yet (WaitTray) and
 // what you queued (QueueTray); and for an ended or sleeping thread, how writing to it resumes or wakes it (ResumeNote),
 // or that its folder is gone and what puts it back.
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { drivenBy, machineOf, postOwner, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
@@ -29,6 +29,7 @@ import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { unaccepted } from "../../../plugin/shared/full-access.ts";
 import { FullAccessBox, startAcceptPath } from "../FullAccess.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
+import { ThemedThread } from "./page-ui.ts";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
 import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
@@ -704,6 +705,7 @@ function EditorBox({ s }: { s: Thread }) {
 // answers the question that's open, and goes there. `picks`: what goes with what's written to its agent (BoxPicks); a
 // slash command, or one to someone else or on the side, goes without.
 export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => void; picks?: BoxPicks | null }) {
+  const themed = useContext(ThemedThread);
   const key = `c:${s.id}`;
   const busy = useSending((x) => !!x[key]);
   const phone = useMedia("(max-width: 600px)");
@@ -764,7 +766,8 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const q = !fresh && receivers.some(queues);
   const gone = (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
-  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
+  const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
+  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {

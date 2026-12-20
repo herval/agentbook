@@ -1,6 +1,4 @@
-// The sections of a thread's page that come from its steps: Steps (newest last, its latest few unless you ask for
-// all) and Where the time went, cards in its side column; Images (the pictures its agent saw), between its text and
-// its conversation; and the line that says its machine is off.
+// Steps and Time appear in the side column. Images and the machine's offline status appear above the conversation.
 import { clock, plural } from "../../lib/format.ts";
 import { timelineOf } from "../../lib/visual.ts";
 import { openShot, shotsOf } from "../../lib/viewer.ts";
@@ -100,7 +98,7 @@ export function TimeSection({ s, steps }: { s: ThreadDetail; steps: Step[] }) {
   const clockOf = (t: string | number) => new Date(t).toTimeString().slice(0, 5);
   if (!timelineOf({ steps, workers, you, waits, now, clock: clockOf })) return null;
   return (
-    <Sec k="time" label="Where the time went">
+    <Sec k="time" label="Time">
       <Timeline steps={steps} workers={workers} you={you} waits={waits} now={now} clock={clockOf} />
     </Sec>
   );

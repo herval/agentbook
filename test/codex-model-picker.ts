@@ -77,7 +77,7 @@ try {
   const [name, ...value] = cookie.split("=");
   await cdp("Network.setCookie", { url, name, value: value.join("=") });
   await cdp("Page.navigate", { url: `${url}/#/threads/th-live` });
-  check(await until(() => js('document.body.textContent.includes("About this thread")')), "the Codex thread opens while its catalog is unavailable");
+  check(await until(() => js('!!document.querySelector(".thread-page .sess-side .kv")')), "the Codex thread opens while its catalog is unavailable");
   const selector = 'document.querySelector("select[data-model-pick=th-live]")';
   check(!(await js(`!!${selector}`)), "the unavailable catalog reproduces the missing selector");
   await js('localStorage.setItem("agentbook.compose", JSON.stringify({ agentPick: "codex" }))');
