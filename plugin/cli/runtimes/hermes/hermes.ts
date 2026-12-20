@@ -3,8 +3,10 @@
 // Hermes's Agent Client Protocol server (kit/acp.ts), run as a child.
 //
 // - Hermes is a profile ("hermes"), and each session people have with it a thread: from its terminal app, its
-//   desktop app, ACP clients and chat channels (Telegram, Discord…). Subagent, tool, cron and one-shot runs stay
-//   off. A conversation Hermes compressed into a new session stays one thread.
+//   desktop app, ACP clients, chat channels (Telegram, Discord…) and each run of its cron jobs since agentbook has had
+//   them (its jobs' lists have the ones before). Subagent, tool and one-shot runs stay off, but a one-shot run whose
+//   agent uses agentbook's tools (runsIn) is a thread from then on. A conversation Hermes compressed into a new session
+//   stays one thread.
 // - New message rows are the thread's conversation and steps: tool calls are steps, the tool rows their results.
 //   A session holding a turn lease is working.
 // - Starting a thread on Hermes's wall starts an ACP session in the folder picked. Writing on a thread sends a
@@ -27,9 +29,12 @@
 //   switched between turns: Hermes switches an idle session's only, so a switch asked mid-turn waits for its end.
 // - What you write while an ACP turn of agentbook's runs steers it (Hermes's /steer). Mid-turn in any other session
 //   (a terminal's, or one working in Hermes elsewhere) it waits for the turn to end.
+// - With `openai_runtime: codex_app_server`, each conversation runs in a Codex thread Hermes opens, which agentbook's
+//   Codex keeps off (codex.ts's APPS). Its agent has agentbook's tools from Codex's settings, so their calls name that
+//   Codex thread: runsIn says which conversation's it is.
 // - Its workspace is its own files in its home: SOUL.md, memories/ and skills/ (workspace.ts).
 
-import { agentDirectory, currentAgentConfig } from "../../agent-context.ts";
+import { currentAgentConfig, defaultAgentDirectory } from "../../agent-context.ts";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -46,7 +51,7 @@ import { runtimeProviders } from "../../runtime-providers.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
-import type { PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
+import type { Hosted, PastSession, Runtime, RuntimeContext, SlashCommand, SlashCommands, StartRequest } from "../runtime.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
 import { agentDataHome } from "../../agent-context.ts";
 import { hermesHomeLive, hermesProfileArgs, hermesProfiles } from "./profile.ts";
@@ -54,10 +59,15 @@ import { hermesRoutines } from "./cron.ts";
 import { hermesWorkspace } from "./workspace.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 
-const HOME_DIR = () => agentDirectory("hermes");
 const DAYS = Number(process.env.AGENTBOOK_HERMES_DAYS || 14);
-const HIDDEN_SOURCES = new Set(["subagent", "tool", "cron", "oneshot", "kanban", "batch"]);
+const HIDDEN_SOURCES = new Set(["subagent", "tool", "oneshot", "kanban", "batch"]);
 const CHANNELS = new Set(["telegram", "discord", "slack", "whatsapp", "signal", "matrix", "email", "sms", "api_server", "homeassistant"]);
+// What a cron job's run answers when there's nothing to report, alone or on the first or last line of its reply
+// (gateway/response_filters.py): Hermes delivers none of that reply.
+const nothingNew = (text: string) => {
+  const lines = text.trim().split("\n");
+  return /^\[\s*SILENT\s*\]/i.test(lines[0]) || [lines[0], lines.at(-1)].some((l) => /^[\s*`.]*(\[\s*SILENT\s*\]|SILENT|NO[_ ]REPLY)[\s*`.]*$/i.test(l));
+};
 const sourceOf = (row) => (row.source === "local" && row.created_source === "acp" ? "acp" : row.source);
 // Those agentbook won't send, and why: what you write mid-turn steers the turn already, and it sends commands only
 // between turns.
@@ -126,6 +136,15 @@ const parse = (s) => {
   }
 };
 
+// Codex resolves links in a folder's path, and Hermes keeps it as it was given. One Hermes has none for fits any.
+const sameFolder = (mine: string, codexs: string) => {
+  try {
+    return !mine || fs.realpathSync(mine) === fs.realpathSync(codexs);
+  } catch {
+    return mine === codexs;
+  }
+};
+
 // A conversation: the message rows read of each of its sessions, its steps, whether it works, where it's from, and
 // its sessions (one, unless Hermes compressed it into more).
 interface Conv {
@@ -144,6 +163,8 @@ export function createHermes(): Runtime {
   const config = currentAgentConfig();
   const AGENT = config?.id || "hermes";
   const NAME = config?.name || "Hermes";
+  // Its own home, whichever agent's code asks: the main Hermes is asked from a profile's too.
+  const HOME_DIR = () => config?.configDir || defaultAgentDirectory("hermes");
   let ctx: RuntimeContext = null;
   const log = (line: string) => ctx?.log(line);
   const bin = () => process.env.AGENTBOOK_HERMES_BIN || "hermes";
@@ -152,6 +173,8 @@ export function createHermes(): Runtime {
   let lastError = null;
   const posts = new Map<string, Conv>(); // thread id (a conversation's first session)
   const rootOf = new Map<string, string>(); // session id -> its thread id
+  const called = new Set<string>(); // one-shot sessions whose agent used agentbook's tools
+  let jobsFrom: number | null = null; // its jobs' runs since then are threads (s)
   const running = new Map(); // thread id -> a `hermes chat` child agentbook runs
   let workers = new Map<string, Worker[]>(); // thread id -> its subagents, as workers (noteWorkers)
   let commands: SlashCommands | null = null;
@@ -227,17 +250,30 @@ export function createHermes(): Runtime {
     for (const m of rows) {
       c.last.set(session, Math.max(c.last.get(session) || 0, m.id));
       if (m.display_kind === "hidden") continue;
-      const { text, calls } = fold(c.digest, m, post(id)?.cwd);
+      const cron = c.source === "cron";
+      const { text, calls } = fold(c.digest, cron && m.role === "assistant" && nothingNew(textOf(m.content)) ? { ...m, content: "" } : m, post(id)?.cwd);
       if (m.role === "user") {
-        if (live && text) ctx.emit({ e: "message", thread: id, from: "human", via: c.source && c.source !== "acp" ? c.source : "terminal", text });
+        // What a cron job's run is told is Hermes's words: the job's are on its thread already (ranFor).
+        if (live && text && !cron) ctx.emit({ e: "message", thread: id, from: "human", via: c.source && c.source !== "acp" ? c.source : "terminal", text });
       }
       if (m.role !== "assistant" || !text) continue;
       // All Hermes keeps of a turn that failed is that it wasn't processed. Over ACP it said why too (whyStopped).
       const failed = m.display_kind === "failed_turn";
       if (!failed) c.replied = text;
       // A reply with no tools to run ends the turn: it's what Hermes says on the thread.
-      if (live && !calls.length && !(failed && acpTurns.has(id))) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text });
+      if (live && !calls.length && !(failed && acpTurns.has(id))) ctx.emit({ e: "message", thread: id, from: "agent", via: "dash", text, ...(cron ? { when: iso(m.timestamp) || undefined } : {}) });
     }
+  }
+  // A cron job's run, on its thread: called as its job is until Hermes names the run, starting with the job's prompt,
+  // and with what the run said, however soon it was over. One whose job is gone has its prompt as Hermes gave it.
+  function ranFor(id, row, rows) {
+    const job = routines.jobOf(row.id);
+    if (job) conv(id).digest.ai_title ||= short(job.name, 120);
+    const told = textOf(rows.find((m) => m.role === "user")?.content);
+    ensurePost(id, row, { prompt: job ? undefined : told.replace(/^\[IMPORTANT: You are running as a scheduled cron job[\s\S]*?\n\n\[CURRENT RUN TIME:[^\n]*\n\n/, "") });
+    if (job && post(id)) ctx.emit({ e: "message", thread: id, from: "human", via: "routine", text: job.prompt || job.name, routine: { id: job.id, name: short(job.name, 200), why: "cron" }, when: iso(row.started_at) || undefined });
+    take(id, row.id, rows, !!post(id));
+    ctx.emit({ e: "changed", thread: id, save: true });
   }
   // A message row on a digest: a turn begun, what it said and the tools it called, or how one of them went.
   function fold(d, m, cwd) {
@@ -267,7 +303,7 @@ export function createHermes(): Runtime {
   async function pastList(): Promise<PastSession[]> {
     if (!enabled || !open()) return [];
     return all("SELECT id, source, started_at, last_activity_at, cwd FROM sessions WHERE hidden = 0 AND parent_session_id IS NULL")
-      .filter((r) => !HIDDEN_SOURCES.has(r.source))
+      .filter((r) => !HIDDEN_SOURCES.has(r.source) && r.source !== "cron")
       .map((r) => ({ id: r.id, at: (r.last_activity_at || r.started_at) * 1000, cwd: r.cwd || null }));
   }
 
@@ -281,23 +317,31 @@ export function createHermes(): Runtime {
       const leased = new Set(all("SELECT conversation_id FROM session_turn_leases WHERE expires_at > ?", Date.now() / 1000).map((r) => r.conversation_id));
       const busy = new Map(); // thread -> working
       const subs = [];
+      // From when agentbook started, or from the last run it has: those that ran while it was stopped come on too.
+      jobsFrom ??= rows.filter((r) => r.source === "cron" && post(r.id)).at(-1)?.started_at ?? BOOT;
       for (const row of rows) {
         if (row.source === "subagent") subs.push(row);
-        if (HIDDEN_SOURCES.has(row.source)) continue;
+        const off = row.source === "cron" ? row.started_at < jobsFrom && !leased.has(row.id) : HIDDEN_SOURCES.has(row.source) && !called.has(row.id);
+        if (off && !post(row.id)) continue;
         const id = rootId(row, byId);
         rootOf.set(row.id, id);
         const c = conv(id);
         c.sessions.add(row.id);
+        c.source = row.source || c.source;
         // A session's first read is its history, unless it started since agentbook did.
         const read = c.last.has(row.id);
         const rowsNew = all(MESSAGES, row.id, c.last.get(row.id) || 0);
         if (!read) c.last.set(row.id, 0);
         if (!post(id)) {
-          if (!rowsNew.length && !leased.has(row.id)) continue; // nothing in it yet
+          const cron = row.source === "cron";
+          if (!rowsNew.length && (cron || !leased.has(row.id))) continue; // nothing in it yet
           if (ctx.pastOut?.("hermes", row.cwd, (row.last_activity_at || row.started_at) * 1000)) continue;
           const first = rowsNew.find((m) => m.role === "user");
-          take(id, row.id, rowsNew, false);
-          ensurePost(id, byId.get(id) || row, { prompt: first ? textOf(first.content) : undefined });
+          if (cron) ranFor(id, row, rowsNew);
+          else {
+            take(id, row.id, rowsNew, false);
+            ensurePost(id, byId.get(id) || row, { prompt: first ? textOf(first.content) : undefined });
+          }
         } else {
           ensurePost(id, byId.get(id) || row);
           if (rowsNew.length) {
@@ -365,6 +409,36 @@ export function createHermes(): Runtime {
     const m = all("SELECT tool_calls, timestamp FROM messages WHERE session_id = ? AND active = 1 AND role = 'assistant' AND tool_calls IS NOT NULL ORDER BY id DESC LIMIT 1", session)[0];
     const call = (parse(m?.tool_calls) || []).at(-1);
     return call ? { title: toolTitle(call.function?.name || call.name, call.function?.arguments ?? call.arguments, post(id)?.cwd), at: iso(m.timestamp) } : null;
+  }
+
+  // Whose Codex thread this is, as far as Hermes's database says. Hermes saves that on the session as the first turn
+  // there ends. During that turn, it's a working session in the same folder whose last message, as the thread was
+  // opened, is the one it began with (a spoken one has a note for the agent after it). A one-shot run comes on as it's
+  // found, as `claude -p` does.
+  function runsIn(h: Hosted): string[] {
+    if (!enabled) return [];
+    sync();
+    try {
+      let found = all("SELECT id, source FROM sessions WHERE json_valid(model_config) AND json_extract(model_config, '$.codex_thread_id') = ?", h.id);
+      if (!found.length) {
+        const working = new Set<string>([...all("SELECT conversation_id AS id FROM session_turn_leases WHERE expires_at > ?", Date.now() / 1000).map((r) => r.id), ...[...posts.keys()].filter((id) => conv(id).busy).map(newest)]);
+        found = all(`SELECT id, source, cwd FROM sessions WHERE id IN (${[...working].map(() => "?").join()})`, ...working).filter((r) => {
+          // Codex gives the time in whole seconds.
+          const m = all("SELECT content FROM messages WHERE session_id = ? AND role = 'user' AND active = 1 AND timestamp < ? ORDER BY id DESC LIMIT 1", r.id, h.at + 1)[0];
+          const text = textOf(m?.content).trim();
+          return !!text && (h.prompt.trim() === text || h.prompt.startsWith(`${text}\n\n`)) && sameFolder(r.cwd, h.cwd);
+        });
+      }
+      const ids = [...new Set<string>(found.map((r) => rootOf.get(r.id) || r.id))];
+      if (ids.length === 1 && !post(ids[0]) && found[0].source === "oneshot") {
+        called.add(ids[0]);
+        sync();
+      }
+      return ids;
+    } catch (e) {
+      log(`hermes: couldn't tell whose Codex thread ${h.id} is: ${e.message}`);
+      return [];
+    }
   }
 
   function setBusy(id, busy) {
@@ -542,10 +616,11 @@ export function createHermes(): Runtime {
       });
   }
 
-  // A terminal session continues with `hermes chat --resume`, without approvals (Hermes denies them).
+  // A terminal session continues with `hermes chat --resume`, without approvals (Hermes denies them). Hermes refuses a
+  // source other than the one a session started with.
   function chatResume(id, sessionId, text) {
     return new Promise<void>((resolve, reject) => {
-      const child = spawn(bin(), ["chat", "--resume", sessionId, "--query-file", "-", "-Q", "--format", "stream-json", "--source", "cli", ...hermesProfileArgs()], { env: runtimeProviders.env("hermes"), cwd: post(id)?.cwd && fs.existsSync(post(id).cwd) ? post(id).cwd : os.homedir(), stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(bin(), ["chat", "--resume", sessionId, "--query-file", "-", "-Q", "--format", "stream-json", ...(conv(id).source === "oneshot" ? [] : ["--source", "cli"]), ...hermesProfileArgs()], { env: runtimeProviders.env("hermes"), cwd: post(id)?.cwd && fs.existsSync(post(id).cwd) ? post(id).cwd : os.homedir(), stdio: ["pipe", "pipe", "pipe"] });
       let err = "";
       child.stderr.on("data", (d) => (err += d));
       child.on("error", (e: NodeJS.ErrnoException) => reject(new Error(e.code === "ENOENT" ? "Hermes isn't installed here." : e.message)));
@@ -565,8 +640,16 @@ export function createHermes(): Runtime {
   }
 
   const newest = (id) => [...conv(id).sessions].at(-1) || id;
+  // Why a conversation takes no messages from here, if it doesn't.
+  function blocked(id: string) {
+    const src = posts.get(id)?.source;
+    if (src === "cron") return "Hermes takes no messages in a scheduled job's run.";
+    return CHANNELS.has(src) ? `This conversation is on ${src[0].toUpperCase()}${src.slice(1)}: write to Hermes there.` : null;
+  }
   async function send(id: string, text: string, command?: string) {
     const c = conv(id);
+    // An answer to what the run asked, after the run ended.
+    if (c.source === "cron") throw new Error(blocked(id));
     if (c.source === "acp" || acp.current()?.open.has(newest(id))) return acpPrompt(id, newest(id), text, command);
     return chatResume(id, newest(id), text);
   }
@@ -590,6 +673,8 @@ export function createHermes(): Runtime {
     acpPrompt(id, id, prompt);
     return { id };
   }
+
+  const routines = hermesRoutines({ agent: AGENT, home: HOME_DIR, all, steps: runSteps, thread: (session) => !!post(session), bin, env: () => runtimeProviders.env("hermes"), args: () => hermesProfileArgs(), log });
 
   async function interrupt(id: string) {
     if (acpTurns.has(id)) return acp.cancel(newest(id));
@@ -628,6 +713,7 @@ export function createHermes(): Runtime {
       );
     },
     health: () => ({ enabled, connected: !!db, error: lastError }),
+    runsIn,
     providerChanged: () => acp.reset(),
     // Its row on Add agents: found once its database is here.
     row: () =>
@@ -658,14 +744,11 @@ export function createHermes(): Runtime {
     // Its MCP servers: agentbook's only, as its threads skip the ones its settings have (HERMES_ACP_SKIP_CONFIGURED_MCP).
     mcps: (id) => handedMcps(ctx, id),
     working: (id) => !!posts.get(id)?.busy,
-    blocked: (s) => {
-      const src = posts.get(s.id)?.source;
-      return CHANNELS.has(src) ? `This conversation is on ${src[0].toUpperCase()}${src.slice(1)}: write to Hermes there.` : null;
-    },
-    resumeCommand: (s) => `hermes --resume ${s.session_id}`,
+    blocked: (s) => blocked(s.id),
+    resumeCommand: (s) => (posts.get(s.id)?.source === "cron" ? null : `hermes --resume ${s.session_id}`),
     workers: { list: (id) => workers.get(id) || [], steps: async (id, worker) => workerSteps(id, worker) },
     workspace: hermesWorkspace({ agent: AGENT, home: HOME_DIR }),
     // Its cron jobs (`hermes cron`), a profile's its own.
-    routines: hermesRoutines({ agent: AGENT, home: HOME_DIR, all, steps: runSteps, bin, env: () => runtimeProviders.env("hermes"), args: () => hermesProfileArgs(), log }),
+    routines,
   };
 }

@@ -20,6 +20,9 @@
 // Threads that run in a standalone `codex` (not through the daemon) are listed, but their progress only
 // shows when they're loaded in the daemon.
 //
+// A thread another agent's app opened to run its own conversation in stays off agentbook: it's on that agent's thread
+// already (APPS). What calls agentbook's tools from there writes to that one (`hosted`, and the app's `runsIn`).
+//
 // Its routines are the ChatGPT app's Codex automations (automations.ts). The threads their runs start
 // stay off the feed: they're on their routine, and open there.
 //
@@ -59,7 +62,7 @@ import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, settingsOf, s
 import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
 import type { AnswerEvent, McpServerSeen, McpState, OutboxEvent, PermissionEvent, Session } from "../../../shared/types.ts";
 import type { Worker } from "../../workers.ts";
-import type { PastSession, Runtime, RuntimeContext, SideRequest, StartRequest } from "../runtime.ts";
+import type { Hosted, PastSession, Runtime, RuntimeContext, RuntimeId, SideRequest, StartRequest } from "../runtime.ts";
 
 const DAYS = Number(process.env.AGENTBOOK_CODEX_DAYS || 14);
 // How many pages of 100 threads the welcome card's list reads, at most.
@@ -70,7 +73,11 @@ const SOURCES = new Set(["cli", "vscode", "appServer", ...(process.env.AGENTBOOK
 const QUIET_S = Number(process.env.AGENTBOOK_CODEX_QUIET_S || 3600); // an idle thread untouched this long is over
 const CALL_MS = 30e3;
 
-const userFacing = (t: CodexThread) => (typeof t.source === "string" ? SOURCES.has(t.source) : !!t.source?.custom) && !t.ephemeral && t.threadSource !== "automation";
+// Agents whose app can run its conversations in Codex, by the name it gives Codex, which is the thread's originator:
+// Hermes with `openai_runtime: codex_app_server`, OpenClaw's Codex plugin with `appServer.homeScope: "user"`.
+const APPS = new Map<string, RuntimeId>([["hermes", "hermes"], ["openclaw", "openclaw"]]);
+
+const userFacing = (t: CodexThread) => (typeof t.source === "string" ? SOURCES.has(t.source) : !!t.source?.custom) && !t.ephemeral && t.threadSource !== "automation" && !APPS.has(t.originator);
 
 // A thread's digest: its steps and stats (kit/steps.ts), and the items already counted in its edits and commits
 // (`noted`).
@@ -227,6 +234,20 @@ export function createCodex(): Runtime {
         return at;
       }
     return id;
+  }
+  // The conversation another agent's app runs in this thread, or null for a thread of Codex's own. Codex is asked once
+  // for each: who opened a thread, and its first message, never change.
+  const hosting = new Map<string, Hosted | null>();
+  async function hosted(id: string): Promise<Hosted | null> {
+    if (!hosting.has(id)) {
+      const t = (await call<CodexThreadReply>("thread/read", { threadId: id }).catch(() => null))?.thread;
+      if (!t) return null;
+      const app = APPS.get(t.originator);
+      const h = app ? { app, id, cwd: cwdOf(t), prompt: t.preview || "", at: t.createdAt || 0 } : null;
+      if (h && !h.prompt) return h;
+      hosting.set(id, h);
+    }
+    return hosting.get(id);
   }
   const thread = (id: string) => {
     if (!threads.has(id)) threads.set(id, { cwd: "", subscribed: false, turn: null, turnsHeard: 0, sent: new Set(), lastSay: null, digest: blank(), read: 0 });
@@ -998,6 +1019,7 @@ export function createCodex(): Runtime {
     routines,
     limits: { read: (agent) => (agent === AGENT && enabled && !missing ? limits() : null) },
     threadOf: postOf,
+    hosted,
     update: {
       pkg: "@openai/codex",
       version: () => version,

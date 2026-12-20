@@ -123,6 +123,11 @@ if (args[0] === "config") {
   }
 } else if (args[0] === "chat") {
   const sid = args[args.indexOf("--resume") + 1];
+  const source = args.includes("--source") && args[args.indexOf("--source") + 1];
+  if (source && source !== db.prepare("SELECT source FROM sessions WHERE id = ?").get(sid)?.source) {
+    console.error(`Error: Resume retains gateway session policy; creation overrides are unsupported on resume. --source differs from this session's launch: resume without it, or start a new session to use it.\n\nsession_id: `);
+    process.exit(2);
+  }
   let text = "";
   process.stdin.on("data", (d) => (text += d));
   process.stdin.on("end", () => {

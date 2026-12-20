@@ -285,6 +285,16 @@ export interface PastSession {
   cwd?: string | null;
 }
 
+// A conversation of one agent's app that runs in another's thread (Hermes's, in Codex): the app, the thread it runs in,
+// and that thread's folder, first message, and when it was opened (seconds).
+export interface Hosted {
+  app: RuntimeId;
+  id: string;
+  cwd: string;
+  prompt: string;
+  at: number;
+}
+
 export interface Runtime {
   id: RuntimeId;
   // Its entry in plugin/shared/runtimes.ts: its name, its threads' procs, its caps.
@@ -426,6 +436,10 @@ export interface Runtime {
   };
   // The thread a session of it is on: a subagent's is its parent's.
   threadOf?(session: string): string;
+  // The conversation of another agent's app that runs in a thread of its, which stays off agentbook, or null.
+  hosted?(session: string): Promise<Hosted | null>;
+  // The threads whose conversation that may be: one, once it can tell.
+  runsIn?(h: Hosted): string[];
   // When a shared ACP process sends a tool call to another session's MCP endpoint, the thread that actually made it.
   caller?(thread: string, name: string, args: Record<string, unknown>): string | null;
   // A WebSocket from its own app (dsh's plugin, at /api/dsh/ws).

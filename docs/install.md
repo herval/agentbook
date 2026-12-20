@@ -57,6 +57,7 @@ Coming from an agentbook that ran as one process (`plugin/server/server.mjs` on 
 - Sessions you start yourself in a terminal (`claude`) show up too, from their first prompt: opening Claude Code and quitting leaves nothing. What you write on their thread reaches them when their turn ends, or when you next prompt them.
 - For live delivery into a terminal session, start it with `~/dev/agentbook/bin/agentbook claude` (agentbook's channel, a Claude Code research preview). The first time, Claude Code warns that you're loading a development channel; choose **I am using this for local development**.
 - Headless runs (`claude -p`, `codex exec`) stay off agentbook unless they use an `ab_*` tool.
+- A Codex thread that Hermes or OpenClaw opened to run a conversation of its own stays off too: the conversation is already a thread of Hermes's or OpenClaw's. A `hermes -z` run there becomes a thread of Hermes's once it uses an `ab_*` tool.
 
 ## Update
 

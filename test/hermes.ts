@@ -38,7 +38,7 @@ const SCHEMA = `PRAGMA journal_mode = WAL;
     timestamp REAL, finish_reason TEXT, reasoning TEXT, active INTEGER DEFAULT 1, display_kind TEXT, message_uid TEXT);
   CREATE TABLE session_turn_leases (conversation_id TEXT, holder TEXT, expires_at REAL);
   CREATE TABLE session_admissions (seq INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT, principal_id TEXT, target_session_id TEXT);`;
-const db = new DatabaseSync(path.join(HERMES_HOME, "state.db"));
+let db = new DatabaseSync(path.join(HERMES_HOME, "state.db"));
 db.exec(SCHEMA);
 const t0 = Date.now() / 1000;
 // A session as Hermes keeps one, started `ago` seconds back.
@@ -238,7 +238,7 @@ try {
   check((await req(`/api/agents/hermes/routines/build02/run?session=${encodeURIComponent(FIRED)}`)).status === 404, "and only as a run of its own job");
   const oldRuns = await get("/api/agents/hermes/routines/build02");
   check(oldRuns.runs?.[0]?.session === OLD_RUN && oldRuns.runs[0].summary === "The build is green.", "one from before Hermes kept fires is a run too, by its session's name");
-  check(!(await state()).sessions.some((x) => x.id === FIRED || x.id === OLD_RUN), "its runs stay off the feed");
+  check(!(await state()).sessions.some((x) => x.id === FIRED || x.id === OLD_RUN) && fired.post === null, "its runs from before agentbook stay off the feed");
   const jobsNow = () => JSON.parse(fs.readFileSync(path.join(CRON, "jobs.json"), "utf8")).jobs;
   const paused = await post("/api/agents/hermes/routines/digest01", { action: "pause" });
   check(paused.status === 200 && jobsNow().find((j) => j.id === "digest01").enabled === false && calls().some((c) => c.cmd === "cron" && c.args?.join(" ") === "cron pause digest01"), "Pause pauses it in Hermes, with hermes cron pause");
@@ -259,6 +259,27 @@ try {
   await post("/api/agents/hermes/routines/digest01", { action: "run" });
   const ranOut = await until(async () => (await get("/api/agents/hermes/routines/digest01")).runs?.find((r) => r.status === "ok" && r.summary === "Ran: Morning digest, please"), 15000);
   check(ranOut?.session?.startsWith("local-"), "a run it finishes shows with what it said");
+
+  // ---------- each run a thread ----------
+  const told = async (id: string) => ((await detail(id)).messages || []).map((m) => [m.from, m.via, m.text].join(":")).join(" | ");
+  const threadOf = (id: string) => until(async () => (await state()).sessions.find((x) => x.id === id));
+  const live = await threadOf(ranOut.session);
+  await until(async () => (await told(ranOut.session)).includes("agent:dash:"));
+  check(live?.agent === "hermes" && (await told(ranOut.session)) === "human:routine:Morning digest, please | agent:dash:Ran: Morning digest, please", `and is a thread, which starts with the job's prompt and ends with what it said (${await told(ranOut.session)})`);
+  check((await get("/api/agents/hermes/routines/digest01")).runs?.find((r) => r.session === ranOut.session)?.post === ranOut.session, "that the job's run opens");
+  check(/scheduled job/.test(live.rt?.blocked || "") && !live.rt?.resume && (await post(`/api/sessions/${ranOut.session}/messages`, { text: "Thanks" })).status === 409, "it takes no messages, as Hermes takes none there");
+  // A run over before agentbook looked, as its session has it.
+  const ranNow = (id: string, title: string, prompt: string, reply: string) => {
+    session(id, "cron", title, t0 - Date.now() / 1000);
+    msg(id, "user", prompt);
+    msg(id, "assistant", reply);
+  };
+  ranNow("cron_build02_20261006_080000", "Check the build", "Check the build, please", "[SILENT]");
+  await threadOf("cron_build02_20261006_080000");
+  check((await told("cron_build02_20261006_080000")) === "human:routine:Check the build, please", `one with nothing to report says nothing (${await told("cron_build02_20261006_080000")})`);
+  ranNow("cron_gone09_20261006_080000", "Water the plants", "[IMPORTANT: You are running as a scheduled cron job. DELIVERY: …\n\nSILENT: …]\n\n[CURRENT RUN TIME: Saturday]\n\nRemind me to water the plants", "Water the plants.");
+  const jobless = await threadOf("cron_gone09_20261006_080000");
+  check(jobless?.title === "Water the plants" && jobless.prompt === "Remind me to water the plants" && (await told(jobless.id)) === "agent:dash:Water the plants.", `one whose job is gone has its prompt, without Hermes's words (${jobless?.prompt} / ${await told("cron_gone09_20261006_080000")})`);
 
   // ---------- its workspace ----------
   const ws = await get("/api/agents/hermes/workspace");
@@ -435,10 +456,16 @@ try {
   server.kill();
   await sleep(500);
   fs.rmSync(path.join(FAKE, "http")); // a Hermes that takes MCP servers only as commands
+  const DOWN_RUN = "cron_build02_20261006_090000";
+  db = new DatabaseSync(path.join(HERMES_HOME, "state.db")); // again: reading the file above let go of SQLite's locks on it
+  ranNow(DOWN_RUN, "Check the build", "Check the build, please", "The build broke.");
   await startServer();
   await sleep(1500);
   const after = await detail(sid);
   check(after.messages?.length === before, `a restart doesn't post its messages again (${before} → ${after.messages?.length})`);
+  await threadOf(DOWN_RUN);
+  check((await told(DOWN_RUN)) === "human:routine:Check the build, please | agent:dash:The build broke.", `a job's run while agentbook was stopped is a thread too (${await told(DOWN_RUN)})`);
+  check((await told(ranOut.session)).split(" | ").length === 2 && !(await state()).sessions.some((x) => x.id === FIRED || x.id === OLD_RUN), "and the runs it had, and the ones from before, stay as they were");
   const afterAgents = (await state()).agents.filter((a) => a.kind === "hermes");
   check(afterAgents.filter((a) => a.id === workAgent && !a.gone).length === 1 && afterAgents.filter((a) => a.name === "Hermes work").length === 1, "a restart keeps a profile's agent, once");
   const loads = () => calls().filter((c) => c.method === "session/load").length;
