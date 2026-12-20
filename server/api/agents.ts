@@ -166,6 +166,15 @@ route("POST", "/api/acp/update", async (req, res, { query }) => {
   await steer(req, res, D, "acp.update", { agent }, { wait: 180e3 });
 });
 
+// The machine checks again that the app is missing and marks just this profile gone.
+route("POST", "/api/agents/:id/remove", async (req, res, { params }) => {
+  const a = agentRef(params.id);
+  if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
+  if (!isOwner(req, a.D)) return fail(res, 403, "Only the owner can remove an agent.");
+  if (!INSTALLABLE.some((kind) => kind === a.a.kind)) return fail(res, 400, "Only uninstalled local agents can be removed.");
+  if (!relay.online(a.D)) return fail(res, 503, `${a.D.name} is offline. Try again when the machine reconnects.`);
+  await steer(req, res, a.D, "agent.dismiss", { agent: a.local });
+});
 // Deactivated: off its owner's sidebar and feed, and no new threads. Existing threads and requests continue.
 route("POST", "/api/agents/:id/hidden", async (req, res, { params }) => {
   const b = await readBody<{ hidden?: boolean }>(req);

@@ -591,6 +591,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "bot.tell": { steer: true, expires: 7 * 86400e3, fields: { agent: ID, post: S(200), title: S(300), text: S(20000), "own?": S(20000), "on?": { type: "string", enum: ["page", "note"] }, "comment?": S(80), "quote?": S(2000) } },
   "bot.address": { steer: true, now: true, expires: 120e3, fields: { on: B } },
   "agent.create": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: ["claude-code", "codex", "hermes", "dsh"] }, name: S(80), "config_dir?": S(4096) } },
+  "agent.dismiss": { steer: true, now: true, expires: 60e3, fields: { agent: ID } },
   "runtime.install": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: INSTALLABLE } } },
   // A runtime's app updated by its own update command (plugin/cli/runtime-update.ts): only its name crosses.
   "runtime.update": { steer: true, now: true, expires: 60e3, fields: { kind: { type: "string", enum: UPDATABLE } } },

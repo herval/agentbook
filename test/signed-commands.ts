@@ -199,6 +199,9 @@ try {
   // sign it, so its guest is that launch, not one of the signed request's own, which never starts (it showed Starting
   // forever, beside the thread the start became, which wasn't in it).
   const host = await get("/api/sessions/sig-1");
+  const removal = await signedPost(`/api/agents/${encodeURIComponent(host.agent)}/remove`, {}, phone);
+  check(removal.first.status === 428 && removal.first.sign?.kind === "agent.dismiss" && Object.keys(removal.first.sign.args).join() === "agent", "the owner signs removal for a single agent on the selected machine");
+  check(removal.final.status === 409 && /uninstalled/.test(removal.final.error || ""), "the machine refuses removal of an installed agent even when signed");
   const brought = await signedPost("/api/sessions/sig-1/guests", { agent: host.agent, text: "your take?" }, phone);
   const signedLid = brought.first.sign?.args?.lid;
   const guests = (await get("/api/sessions/sig-1")).guests || [];

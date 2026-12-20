@@ -54,6 +54,12 @@ try {
   assert((await relay.command(other, "post.start", start("other-machine"))).queued);
   pass("deactivation cancels queued starts and blocks starts, forks, imports and routine starts without touching messages, stops or other agents and machines");
 
+  other.store.commit({ t: "agent.gone", agent: "claude", gone: true });
+  assert(!relay.waiting(other).some((c) => c.kind === "post.start"));
+  assert.equal((await relay.command(other, "post.start", start("after-removal"))).status, 409);
+  assert(other.store.state.sessions.existing);
+  pass("removing a missing agent rejects queued and new starts and keeps its history");
+
   const signed = { envelope: { v: 1, machine: "tower", cid: "sActivation001", kind: "post.start", args: start("signed"), by: "owner", at: new Date().toISOString(), expires: new Date(Date.now() + 60000).toISOString() }, sig: {} };
   assert.equal((await relay.command(D, "post.start", start("decoy", "other"), { signed })).status, 409);
   D.store.commit({ t: "agent.hidden", agent: "claude", hidden: false });
@@ -80,6 +86,11 @@ try {
   assert.equal((await relay.command(D, "post.start", start("restarted"))).status, 409);
   assert.equal(relay.view(D).agents.find((a) => a.id === "claude").inactive, true);
   pass("deactivation persists and old queued starts are refused when the server restarts");
+
+  const restarted = relay.device("d2", { name: "laptop", user_id: "owner" });
+  assert(restarted.store.state.agents.claude.gone && restarted.store.state.sessions.existing);
+  assert.equal((await relay.command(restarted, "post.start", start("after-restart"))).status, 409);
+  pass("removal and the existing thread survive restart");
 
   const home = path.join(dir, "app");
   const project = path.join(dir, "project");

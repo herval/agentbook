@@ -107,7 +107,7 @@ export function nudgedLine(s) {
 export const repeats = (l) => l.repeats !== false;
 // You post to your own agents only, ones a runtime on their machine runs, as it says (`runtime`), and Claude Code's
 // (DEFAULT_KIND) whatever it says.
-export const startable = (a) => (isRuntimeId(a.runtime) || a.kind === DEFAULT_KIND) && a.mine !== false && !inactiveAgent(a);
+export const startable = (a) => (isRuntimeId(a.runtime) || a.kind === DEFAULT_KIND) && a.mine !== false && !a.gone && !inactiveAgent(a);
 // The runtime that drives a thread of yours on a machine, as its machine says it runs now (its `rt`): not Claude
 // Code's own sessions, nor a cloud's. agentbook hands it what you send, and stops it, through that runtime; and its
 // app is where else what it asks waits.

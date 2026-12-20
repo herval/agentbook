@@ -14,10 +14,10 @@ import { onPath } from "./runtimes/kit/spawn.ts";
 const RECIPES: Record<"claude-code" | "codex" | "hermes" | "dsh" | "antigravity" | "grok", { bin: string; env?: string; source: string; after: string }> = {
   "claude-code": { bin: "claude", env: "AGENTBOOK_CLAUDE", source: "https://code.claude.com/docs/en/setup", after: "Sign in from the first thread you start, or run claude auth login." },
   codex: { bin: "codex", env: "AGENTBOOK_CODEX_BIN", source: "https://github.com/openai/codex#installing-and-running-codex-cli", after: "Run codex login --device-auth to sign in before starting a thread." },
-  hermes: { bin: "hermes", source: "https://hermes-agent.nousresearch.com/docs/getting-started/installation", after: "Run hermes setup to choose your model provider before starting a thread." },
-  dsh: { bin: "dsh", source: "https://github.com/deepseek-ai/deepseek-harness", after: "Configure your model and API key in DeepSeek Harness before starting a thread." },
-  antigravity: { bin: "agy", source: "https://antigravity.google/product/antigravity-cli", after: "Run agy once to sign in to Google before starting a thread." },
-  grok: { bin: "grok", source: "https://docs.x.ai/build/overview", after: "Sign in to Grok from its provider setup here, or run grok login, before starting a thread." },
+  hermes: { bin: "hermes", env: "AGENTBOOK_HERMES_BIN", source: "https://hermes-agent.nousresearch.com/docs/getting-started/installation", after: "Run hermes setup to choose your model provider before starting a thread." },
+  dsh: { bin: "dsh", env: "AGENTBOOK_DSH_BIN", source: "https://github.com/deepseek-ai/deepseek-harness", after: "Configure your model and API key in DeepSeek Harness before starting a thread." },
+  antigravity: { bin: "agy", env: "AGENTBOOK_AGY_BIN", source: "https://antigravity.google/product/antigravity-cli", after: "Run agy once to sign in to Google before starting a thread." },
+  grok: { bin: "grok", env: "AGENTBOOK_GROK_BIN", source: "https://docs.x.ai/build/overview", after: "Sign in to Grok from its provider setup here, or run grok login, before starting a thread." },
 };
 type Kind = keyof typeof RECIPES;
 type Job = Pick<RuntimeInstall, "state" | "started" | "finished" | "output" | "error">;
@@ -55,11 +55,29 @@ export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platf
   }
   let active: { kind: Kind; controller: AbortController } | null = null;
   let closed = false;
+  // Check the command the runtime would run. An old receipt or an open history database
+  // can outlive the app, as can the small launcher we wrote in runtimes/bin.
+  function present(kind: Kind) {
+    const recipe = RECIPES[kind];
+    const override = process.env[recipe.env];
+    const cmd = override || recipe.bin;
+    const file = onPath(cmd);
+    if (file && file !== path.join(bins, recipe.bin)) return true;
+    if (file) {
+      try {
+        const stat = fs.lstatSync(file);
+        if (!stat.isFile() || stat.size > 16384) return true;
+        const target = fs.readFileSync(file, "utf8").match(/\nexec '(.+)' "\$@"\n$/)?.[1];
+        if (!target || onPath(target.replaceAll(`'"'"'`, "'"))) return true;
+      } catch { return true; }
+    }
+    return kind === "grok" && !override && !!onPath(path.join(process.env.GROK_HOME || path.join(userHome, ".grok"), "bin", "grok"));
+  }
+  const missing = (kind: string) => isKind(kind) && !present(kind);
   function info(kind: string): RuntimeInstall | undefined {
     if (!supported || !isKind(kind)) return;
     const job = jobs[kind];
-    const present = !!onPath(process.env[RECIPES[kind].env] || RECIPES[kind].bin);
-    const state = job?.state === "installing" || job?.state === "failed" ? job.state : present ? "installed" : "available";
+    const state = job?.state === "installing" || job?.state === "failed" ? job.state : present(kind) ? "installed" : "available";
     return { ...job, source: RECIPES[kind].source, after: RECIPES[kind].after, state };
   }
   function start(kind: unknown) {
@@ -206,7 +224,7 @@ export function createRuntimeInstaller({ cliHome, userHome = os.homedir(), platf
     return { bin };
   }
   return {
-    info, start,
+    info, start, missing, present: (kind: string) => isKind(kind) && present(kind),
     busy: () => !!active,
     close() {
       closed = true;
