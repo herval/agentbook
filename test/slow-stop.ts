@@ -62,7 +62,16 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 5000) => {
 };
 let COOKIE = "";
 const call = (p: string, opts: Omit<RequestInit, "headers"> & { headers?: Record<string, string> } = {}) => fetch(URL + p, { ...opts, headers: { ...(opts.headers || {}), cookie: COOKIE } });
-const get = async (p: string): Promise<Json> => (await call(p)).json();
+// One that hangs is asked again: now and then this process's own connection does, for 20 seconds, which would count as
+// agentbook's time here.
+const get = async (p: string, tries = 4): Promise<Json> => {
+  try {
+    return await (await call(p, { signal: AbortSignal.timeout(1000) })).json();
+  } catch (e) {
+    if (tries <= 1) throw e;
+    return get(p, tries - 1);
+  }
+};
 const post = async (p: string, body?: unknown): Promise<Json> => {
   const r = await call(p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
   const data: Json = await r.json().catch(() => ({}));
@@ -73,9 +82,11 @@ const agents = () => JSON.parse(fs.readFileSync(path.join(FAKE, "agents.json"), 
 // Not spawnSync: while that blocks this process, the connection its requests share goes stale, and the next one hangs on it
 // for 20 seconds.
 const hook = (event, input, pid) =>
-  new Promise<void>((done, fail) => {
-    const child = spawn(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { env: { ...env, AGENTBOOK_PID: String(pid) }, stdio: ["pipe", "ignore", "ignore"], timeout: 15000 });
-    child.on("error", fail).on("exit", () => done());
+  new Promise<string>((done, fail) => {
+    const child = spawn(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { env: { ...env, AGENTBOOK_PID: String(pid) }, stdio: ["pipe", "pipe", "ignore"], timeout: 15000 });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.on("error", fail).on("close", () => done(out));
     child.stdin.end(JSON.stringify({ cwd: project, ...input }));
   });
 
@@ -111,7 +122,7 @@ try {
     const s = await thread();
     return s.effective === "working" && s;
   }, 3000);
-  check(shown?.waking && !shown.busy && !calls().slice(mark).some((c) => c.args.includes("--resume")), "it shows as working at once, while its old process is still on its way out");
+  check(shown?.waking && !shown.busy && !calls().slice(mark).some((c) => c.args.includes("--resume")), `it shows as working at once, while its old process is still on its way out (after ${Date.now() - sent} ms: ${JSON.stringify({ effective: shown?.effective, waking: shown?.waking, busy: shown?.busy, asked: calls().slice(mark).map((c) => c.args.slice(0, 2).join(" ")) })})`);
   const page = await get(`/api/q/thread/${ID}`);
   check(page.records?.[page.thread]?.effective === "working" && page.records[page.thread].waking && page.live === null, "on its own page too, with none of its last turn's steps as what it's doing");
   const resumed = await until(() => calls().slice(mark).find((c) => c.args.includes("--resume")), 10000);
@@ -139,6 +150,26 @@ try {
   check(agents().length === 1 && agents()[0].sessionId === ID && agents()[0].pid, "once its process is gone, though Claude Code listed none: no copy");
   check(!calls().some((c) => c.args[0] === "waited"), "and Claude Code was never left waiting for more on its input");
 
+  // Written to twice, the second while it starts. Its prompt shows on the thread a moment before its turn starts: held
+  // there here, as long as agentbook takes to look at what waits. Waking it for the second would stop the first's turn.
+  await hook("SessionStart", { session_id: ID, source: "resume" }, 7003);
+  await hook("UserPromptSubmit", { prompt: "The third one" }, 7003);
+  await hook("Stop", { stop_hook_active: false, last_assistant_message: "Done." }, 7003);
+  fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify([{ ...agents()[0], status: "idle" }]));
+  const twice = calls().length;
+  await post(`/api/sessions/${ID}/messages`, { text: "One more thing" });
+  await until(() => calls().slice(twice).some((c) => c.args.includes("--resume")), 15000);
+  await post(`/api/sessions/${ID}/messages`, { text: "And the changelog" });
+  await hook("SessionStart", { session_id: ID, source: "resume" }, 7004);
+  const began = calls().length;
+  await post(`/api/procs/${encodeURIComponent((await thread()).proc)}/messages`, { from: "human", via: "terminal", text: "One more thing" });
+  let lapsed = false;
+  for (const end = Date.now() + 4500; Date.now() < end; await sleep(100)) lapsed ||= (await thread()).effective !== "working";
+  check(!calls().slice(began).some((c) => c.args[0] === "stop" || c.args.includes("--resume")), "its turn about to start, the second message doesn't stop it to wake it again");
+  check(!lapsed, "and it shows as working all along");
+  check(/And the changelog/.test(await hook("UserPromptSubmit", { prompt: "One more thing" }, 7004)), "the second comes with the first's turn");
+  await hook("Stop", { stop_hook_active: false, last_assistant_message: "Done." }, 7004);
+
   // A wake that fails.
   await hook("SessionStart", { session_id: ID, source: "resume" }, 7002);
   await hook("UserPromptSubmit", { prompt: "The third one" }, 7002);
@@ -157,8 +188,8 @@ try {
   const at = new Date().toISOString();
   const launch = { id: "l1", post: ID, resume: true, at, error: null, prompt: "Go on" } as unknown as Launch;
   const of = (s: Partial<Session>, l: Partial<Launch> = {}, now = Date.now()) => wakes({ id: ID, turn_started: null, failed: null, ...s } as Session, { ...launch, ...l }, now);
-  check(of({}) && of({ turn_started: "2020-01-01T00:00:00.000Z" }), "a resume on its way wakes its thread");
-  check(!of({}, {}, Date.now() + WAKE_SHOWN_MS) && !of({ turn_started: at }) && !of({}, { mirrored: true }) && !of({}, { error: "no" }) && !of({ id: "other" }) && !of({}, { resume: false }), "not after a minute, once its turn started, nor when it failed");
+  check(of({}) && of({ turn_started: "2020-01-01T00:00:00.000Z" }) && of({}, { mirrored: true }), "a resume on its way wakes its thread, its prompt shown or not");
+  check(!of({}, {}, Date.now() + WAKE_SHOWN_MS) && !of({ turn_started: at }) && !of({}, { error: "no" }) && !of({ id: "other" }) && !of({}, { resume: false }), "not after a minute, once its turn started, nor when it failed");
   check(of({}, { prompt: "/clear" }) && !of({}, { prompt: "/clear", arrived: true } as Partial<Launch>) && of({}, { arrived: true } as Partial<Launch>), "one woken with a slash command only until its session is up, as that can start no turn");
 } finally {
   server.kill();

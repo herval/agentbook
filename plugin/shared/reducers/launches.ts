@@ -18,10 +18,10 @@ export function helloLaunch(state: Pick<State, "launches">, key: string, op: { l
 // a wake takes a second or two, and one that fails says so (launch.fail).
 export const WAKE_SHOWN_MS = 60e3;
 // Whether a resume is on its way for a thread, with what was written to it: agentbook is waking it, and its turn hasn't
-// started. It's over once its turn starts (`turn_started`, or its prompt mirrored), it fails, or its session says hello
-// for a slash command, which can start no turn.
+// started. It's over once its turn starts (`turn_started`; its prompt shows a moment before), it fails, or its session
+// says hello for a slash command, which can start no turn.
 export const wakes = (s: Pick<Session, "id" | "turn_started" | "failed">, l: Launch, now = Date.now()): boolean =>
-  !!l.resume && l.post === s.id && !l.error && !l.mirrored && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
+  !!l.resume && l.post === s.id && !l.error && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
 
 // A session takes over the launch it answers: the placeholder goes, and its files join the post. (One started in a
 // group joins it on the server, which keeps groups.)

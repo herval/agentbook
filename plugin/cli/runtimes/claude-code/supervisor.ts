@@ -254,7 +254,10 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   const commandLaunches = new Set<string>();
   // A wake its thread failed after is over too, though no session took it (blockedOnLogin: no hook ever came).
   const failedSince = (s: Session, l) => !!s.failed && Date.parse(s.failed.at) >= Date.parse(l.at);
-  const starting = (s: Session) => Object.values(state.launches).some((l) => l.resume && l.post === s.id && !l.error && !l.mirrored && !commandLaunches.has(l.id) && !failedSince(s, l) && Date.now() - Date.parse(l.at) < RESUME_WAIT_MS);
+  // A resume is on its way until its turn has started: its prompt shows on the thread a moment before that, and waking
+  // the session in between would stop the turn as it starts.
+  const begun = (s: Session, l) => !!l.mirrored && (s.turn_started || "") >= l.at;
+  const starting = (s: Session) => Object.values(state.launches).some((l) => l.resume && l.post === s.id && !l.error && !begun(s, l) && !commandLaunches.has(l.id) && !failedSince(s, l) && Date.now() - Date.parse(l.at) < RESUME_WAIT_MS);
   // One whose turn ended a moment ago is woken as soon as that moment is over, not when its outbox is next looked at.
   const soon = new Set<string>();
   async function wakeIdle(s: Session) {

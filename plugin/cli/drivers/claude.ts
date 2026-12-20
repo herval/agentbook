@@ -643,7 +643,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     const until = Date.now() + 20e3;
     const gone = a?.kind === "background" ? leaving(a.id, sessionId) : () => true;
     while (!gone()) {
-      if (Date.now() > until) throw new Error("Claude Code is still stopping it. Send that again in a moment.");
+      if (Date.now() > until) throw new Error(STILL_STOPPING);
       await new Promise((r) => setTimeout(r, 25));
     }
     if (a?.kind === "background" && a.pid && a.state !== "failed") {
@@ -651,7 +651,7 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
         await refresh();
         a = info(sessionId);
         if (!a?.pid) break;
-        if (Date.now() > until) throw new Error("Claude Code is still stopping it. Send that again in a moment.");
+        if (Date.now() > until) throw new Error(STILL_STOPPING);
         await new Promise((r) => setTimeout(r, 200));
       }
     }
@@ -769,11 +769,13 @@ function processRecord(pid: number): { sessionId?: string; kind?: string; procSt
     return null;
   }
 }
+// What a thread says when its wake gave up on the process before it.
+const STILL_STOPPING = "Claude Code hadn't stopped the last process after 20 seconds. Send again.";
 // Whether a background session that was stopped (`id`, as its supervisor calls it) is all gone, asked again and again:
 // none of its processes runs, by the records Claude Code keeps of them (sessions/<pid>.json, gone with each), and its
 // supervisor's roster (daemon/roster.json) no longer has it, the last to go. Once its processes are gone, a record left
-// behind holds it a second at most, and the roster five (a supervisor that died with it still on). A pid another program has since started later than the record says, where the
-// record says it as `ps` does.
+// behind holds it a second at most, and the roster five (a supervisor that died with it still on). A pid another
+// program has since started later than the record says, where the record says it as `ps` does.
 function leaving(id: string, sessionId: string): () => boolean {
   const records = path.join(configDir(), "sessions");
   let files: string[] = [];
