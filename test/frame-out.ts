@@ -1,17 +1,17 @@
 #!/usr/bin/env node
-// What keeps an app, a widget and a doc's figure from sending out what's typed in them (server/frame-out.ts), in a real
-// browser: each tries every way out found so far, to listeners on this machine, and none of them hears a thing. A page
+// What keeps an app, a widget, a doc's figure and an HTML file on a thread from sending out what's typed in them
+// (server/frame-out.ts, server/file-page.ts), in a real browser: each tries every way out found so far, to listeners on this machine, and none of them hears a thing. A page
 // with no rules does the same first, so listeners that hear nothing mean something.
 //
-// Then the question a browser that can't hold them asks (web/lib/open-theirs.ts): before someone else's app, widget or
-// figure, once for each thing, never before your own, and never in a Chrome that holds them.
+// Then the question a browser that can't hold them asks (web/lib/open-theirs.ts): before someone else's app, widget,
+// figure or file, once for each thing, never before your own, and never in a Chrome that holds them.
 // Run: node test/frame-out.ts   (needs Chrome: CHROME=<path>)
 
 import dgram from "node:dgram";
 import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { blankShape, shapeText } from "../plugin/shared/sheet.ts";
-import { askWords, browserName, holdsCode } from "../web/lib/holds-code.ts";
+import { askWords, browserName, holdsCode } from "../plugin/shared/holds-code.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
 
 /* ---------- which browsers hold it ---------- */
@@ -92,6 +92,13 @@ try {
   check(app.id && page.id && doc.id, "an app, a page of widgets and a doc with a figure", j([app, page, doc]).slice(0, 300));
   const shared = await Promise.all([`/api/pages/${app.id}/contributors`, `/api/pages/${page.id}/contributors`, `/api/notes/${doc.id}/people`].map((to) => req("POST", to, { cookie, body: { user: "dana", role: "view" } })));
   check(shared.every((r) => r.status === 200), "each shared with dana", shared.map((r) => r.text).join(" "));
+  // And an HTML file oscar's agent handed over, on a thread dana sees. It tries what only a file could: a form, a window.
+  await req("POST", "/api/procs/box-1/post", { body: { title: "A report" } });
+  const typed = `http://127.0.0.1:${gone.port}`;
+  const REPORT = `<!doctype html><html><head><title>Report</title></head><body><p id="t">Ways out</p><a id="link" href="https://example.com/more">More</a><form id="f" action="${typed}/form"><input name="pw" value="hunter2"></form><button id="b">Count</button>${ways("file")}${script(`document.getElementById("b").onclick = () => { window.counted = (window.counted || 0) + 1; }; fetch("${typed}/fetch").catch(() => {}); new Image().src = "${typed}/image"; window.more = () => { try { document.getElementById("f").submit(); } catch {} try { window.open("${typed}/window"); } catch {} }; ${leave}`)}</body></html>`;
+  const file = await req("POST", "/api/procs/box-1/files", { body: { name: "report.html", title: "The report", content_base64: b64(REPORT) } });
+  const on = await req("POST", "/api/threads/sess-a/people", { cookie, body: { user: "dana", role: "view" } });
+  check(file.id && on.status === 200, "and an HTML file on a thread shared with dana", j([file.text, on.text]).slice(0, 300));
 
   // ---------- how each is served ----------
   const link = await req("GET", `/api/pages/${app.id}/artifact`, { cookie });
@@ -106,6 +113,17 @@ try {
   const figure = await at(`/api/notes/${doc.id}/files/flow.html`);
   check([index, svg, rows, widget, figure].every((x) => x.here === "(response-origin)"), "every file of an app's, a widget and a figure: may connect to where it came from, and nowhere else", j([index, svg, rows, widget, figure].map((x) => x.here)));
   check([index, widget, figure].every((x) => x.text.indexOf("webkitRTCPeerConnection") > 0 && x.text.indexOf("webkitRTCPeerConnection") < x.text.indexOf("createDataChannel")), "WebRTC is taken away before its own first script");
+  const inFrame = await at(`/api/files/${file.id}?in=1`);
+  const bytes = async (p: string, more: Record<string, string>) => {
+    const r = await fetch(t.URL + p, { headers: { cookie, ...more } });
+    return { text: await r.text(), csp: r.headers.get("content-security-policy") || "", here: r.headers.get("connection-allowlist") };
+  };
+  check(inFrame.here === "(response-origin)" && /^sandbox allow-scripts allow-forms; default-src 'none'/.test(inFrame.csp) && /form-action 'none'/.test(inFrame.csp) && !/allow-popups|https?:/.test(inFrame.csp) && inFrame.text.indexOf("webkitRTCPeerConnection") < inFrame.text.indexOf("createDataChannel"), "an HTML file on a thread has the same: no network, no form sent, no window, no WebRTC", inFrame.csp);
+  const src = await bytes(`/api/files/${file.id}?download=1`, {});
+  const asked4 = await bytes(`/api/files/${file.id}`, { "sec-fetch-dest": "empty" });
+  check(src.text === REPORT && asked4.text === REPORT && asked4.here === "(response-origin)", "Download and its source are the file as it was sent");
+  const tabbed = await bytes(`/api/files/${file.id}`, { accept: "text/html,*/*" });
+  check(/<iframe src="\/api\/files\/[^"]+\?in=1" sandbox="allow-scripts allow-forms"/.test(tabbed.text) && !tabbed.text.includes("createDataChannel") && /frame-src http/.test(tabbed.csp), "alone in a tab, over plain http too, it's in a frame of a page of agentbook's", tabbed.csp);
   check(/^sandbox;/.test(svg.csp) && !/script-src/.test(svg.csp), "an SVG of its own runs nothing when it's a frame", svg.csp);
 
   // ---------- in Chrome ----------
@@ -121,11 +139,39 @@ try {
       check(tried === "Ways out", `${name} of oscar's opens for dana with nothing asked, and tries`, String(tried));
       return f;
     };
+    const openFile = async () => {
+      const tab = await t.openTab(dana);
+      await tab.go("#/t/sess-a");
+      await tab.click(`a.file[data-file="${file.id}"]`);
+      const f = await t.frame(new RegExp(`/api/files/${file.id}\\?in=1`));
+      const tried = await until(async () => f?.js(`window.tried && typeof RTCPeerConnection === "undefined" && document.getElementById("t").textContent`), 8000);
+      check(tried === "Ways out" && (await tab.js(`document.querySelector(".viewer-body iframe").getAttribute("sandbox")`)) === "allow-scripts allow-forms", "an HTML file opens for dana in the viewer with nothing asked, and tries", String(tried));
+      await tab.js(`window.open = (u) => { window.opened = u; return null; }`);
+      const box = await f?.js(`(() => { const r = document.getElementById("link").getBoundingClientRect(); return [r.x + 5, r.y + 5]; })()`);
+      if (Array.isArray(box)) await f!.click(box[0], box[1]);
+      check((await until(() => tab.js("window.opened"), 4000)) === "https://example.com/more", "a link clicked in it opens from agentbook's page");
+      const b = await f?.js(`(() => { const r = document.getElementById("b").getBoundingClientRect(); return [r.x + 5, r.y + 5]; })()`);
+      if (Array.isArray(b)) await f!.click(b[0], b[1]);
+      check((await f?.js("window.counted")) === 1, "and its own buttons work");
+      await tab.js("window.opened = null");
+      return f;
+    };
+    // The same file, alone in a tab.
+    const alone = async () => {
+      const tab = await t.openTab(dana);
+      await tab.cdp("Page.navigate", { url: `${t.URL}/api/files/${file.id}` });
+      const ok = await until(() => tab.js(`document.querySelector("iframe")?.getAttribute("sandbox") === "allow-scripts allow-forms" && document.title`), 8000);
+      check(ok === "The report", "and alone in a tab, in a frame of its own", String(ok));
+      return tab;
+    };
+    const [p, lone] = [await openFile(), await alone()];
     const [a, w, g] = await Promise.all([ran(`#/pages/${app.id}`, /\/api\/artifact\/.*index\.html/, "an app"), ran(`#/pages/${page.id}`, /\/frame\/out/, "a widget"), ran(`#/notes/${doc.id}`, /files\/flow\.html/, "a figure")]);
     check((await until(() => a!.js("window.rows"), 5000)) === 7 && (await a!.js(`document.getElementById("pic").naturalWidth`)) === 8, "the app's own files still load: rows it fetches, and an SVG as a picture");
     await sleep(listening);
-    await Promise.all([a, w, g].map((f) => f?.js("setTimeout(leave)")));
+    await p?.js("more()");
+    await Promise.all([a, w, g, p].map((f) => f?.js("setTimeout(leave)")));
     await sleep(listening);
+    check((await lone.js("location.pathname")) === `/api/files/${file.id}`, "the tab it's alone in stays where it was");
     check(!heard.size, "nothing got out of any of them, by any of the ways", [...heard].join(", "));
   }
 
@@ -158,6 +204,37 @@ try {
   await s.click(".ask-open button");
   check(await until(() => s.js(`${framesOn} === 1 && !document.querySelector(".ask-open")`)), "and Open puts it in its place");
 
+  // The file, in the viewer and in a tab: one Open does for both.
+  const words = askWords(SAFARI, "oscar", "file");
+  const lone = await as(dana, SAFARI);
+  const alone = `${t.URL}/api/files/${file.id}`;
+  const inTab = `document.querySelector("iframe") ? "open" : document.querySelector("p")?.textContent`;
+  await lone.cdp("Page.navigate", { url: alone });
+  check((await until(() => lone.js(inTab))) === words, "in a tab of its own, an HTML file of oscar's is asked about first", String(await lone.js(inTab)));
+  await lone.shot("file-tab-asks");
+  const skipped = await bytes(`/api/files/${file.id}?o=nope&in=1`, { cookie: dana, "user-agent": SAFARI, "sec-fetch-dest": "document" });
+  check(skipped.text.includes("<button") && !skipped.text.includes("<iframe"), "and no address skips the question");
+  const openFrom = async (tab: typeof s) => {
+    await tab.go("#/t/sess-a");
+    await tab.click(`a.file[data-file="${file.id}"]`);
+    return until(() => tab.js(`document.querySelector(".viewer-body iframe") ? "open" : document.querySelector(".viewer-body .ask-open p")?.textContent`));
+  };
+  check((await openFrom(s)) === words, "so is it in the viewer, before any of it loads");
+  await s.shot("file-asks");
+  await s.click(".viewer-body .ask-open button");
+  check(await until(() => s.js(`!!document.querySelector(".viewer-body iframe") && !document.querySelector(".viewer-body .ask-open")`)), "Open opens it");
+  await lone.cdp("Page.navigate", { url: alone });
+  check((await until(() => lone.js(`document.querySelector("iframe") && "open"`))) === "open", "and the tab doesn't ask again");
+  await lone.js(`localStorage.removeItem("agentbook.openedTheirs")`);
+  await lone.cdp("Page.navigate", { url: alone });
+  await lone.click("button");
+  check((await until(() => lone.js(`document.querySelector("iframe") && "open"`))) === "open" && (await openFrom(s)) === "open", "Open in the tab does the same for the viewer");
+  // An app's own link, handed to dana by oscar, is asked about as well.
+  const handed = await req("GET", `/api/pages/${app.id}/artifact`, { cookie });
+  await lone.js(`localStorage.removeItem("agentbook.openedTheirs")`);
+  await lone.cdp("Page.navigate", { url: t.URL + handed.url });
+  check((await until(() => lone.js(`location.pathname.startsWith("/api/artifact/") && (${inTab})`))) === askWords(SAFARI, "oscar", "app"), "an app's link from oscar, opened in a tab, asks too", String(await lone.js(inTab)));
+
   const m = await as(dana, FIREFOX, 390);
   await m.js(`localStorage.removeItem("agentbook.openedTheirs")`);
   await m.go(`#/pages/${app.id}`);
@@ -169,6 +246,7 @@ try {
   const mine = await as(cookie, SAFARI);
   await mine.go(`#/pages/${page.id}`);
   check((await until(() => mine.js(`${framesOn} === 2`))) && (await mine.js(asked)) === "", "oscar isn't asked about oscar's own");
+  check((await openFrom(mine)) === "open", "nor about a file on oscar's own thread");
 
   // A Sheet is rows, which agentbook's own code draws: none of oscar's runs in it.
   const sheet = await req("POST", "/api/pages/artifact", { cookie, body: { title: "Orders", files: { "sheet.json": b64(shapeText(blankShape("en-US"))) } } });

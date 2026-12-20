@@ -9,7 +9,8 @@ import { openFile } from "../../lib/viewer.ts";
 // A copy of a claude.ai artifact, which its agent put on the thread (ab_artifact).
 const artifactOf = (f: FileRecord) => (/^https:\/\/(?:preview\.)?claude\.ai\/(?:code\/)?artifact\/[\w-]+$/.test(f?.artifact || "") && /\.html?$/i.test(f.name || "") ? f.artifact : null);
 
-export function FileChip({ file: f, set = [] }: { file: FileRecord; set?: FileRecord[] }) {
+// `theirs`: whose agent it is, when that's someone else.
+export function FileChip({ file: f, set = [], theirs = null }: { file: FileRecord; set?: FileRecord[]; theirs?: string | null }) {
   const url = `/api/files/${encodeURIComponent(f.id)}`;
   return (
     <a
@@ -21,7 +22,7 @@ export function FileChip({ file: f, set = [] }: { file: FileRecord; set?: FileRe
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        openFile(f, set.length ? set : [f]);
+        openFile(f, (set.length ? set : [f]).map((x) => (theirs === null ? x : { ...x, mine: false, who: theirs })));
       }}
     >
       {isImage(f.name) ? <img className="ext" src={url} alt="" /> : <span className="ext">{ext(f.name)}</span>}

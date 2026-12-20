@@ -8,7 +8,7 @@ const REMOTE_MAX = 50 * 1024 * 1024;
 
 export default tool({
   name: "ab_file",
-  description: "Hand the person a file you made (report, export, screenshot, diff). It shows on your thread, ready to download.",
+  description: "Hand the person a file you made (report, export, screenshot, diff). It shows on your thread, ready to download. An HTML file opens there as a page with no network: put its scripts, styles, fonts and pictures in the file.",
   inputSchema: {
     type: "object",
     properties: { path: { type: "string", description: "Path to a local file, absolute or relative to your working folder. Up to 2 GB (50 MB from a sandbox)." }, title: { type: "string" }, draft: { type: "boolean", description: "Mark it as a draft that still needs their eyes." } },

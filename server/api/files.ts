@@ -9,10 +9,10 @@ import type { Req, Res } from "../core/http.ts";
 import type { Answer, MediaAnswer, SignedBody } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import type { FileRecord } from "../../plugin/shared/types.ts";
-import { isOwner, postRef, viewerName } from "../core/refs.ts";
+import { isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { postOr404, seesWork } from "../core/follows.ts";
 import { signedFrom, signingOf, toSign, toSignFor } from "../core/commands.ts";
-import { PEEK_CSP } from "./queries.ts";
+import { FILE_HEADERS, aloneDocument, askDocument, asksFirst, fileDocument, openToken, saidOpen, shownIn } from "../file-page.ts";
 import { talkSeen } from "./talks.ts";
 
 // Files you send: to a post (?post=), as the answer to a file question (?question=), or attached to a message or a
@@ -69,11 +69,10 @@ export const MIME = {
 };
 // A post's file: kept here when its bytes came up (or were sent from here), else asked of its machine, a piece at
 // a time for one too big to send whole. Others see a file only on a post they see.
-// An agent's HTML file opens under the previews' name when there is one (AGENTBOOK_PREVIEW_URL), never under the
-// page's own: there, a page made to look like agentbook's sign-in would sit under agentbook's address, and the
-// sandbox doesn't stop a form from sending what's typed into it elsewhere. The link there carries a token in place
-// of the viewer's sign-in, as a peek link does: made for whoever may see the file, good for an hour. Without a
-// previews' name (a server on your own machine), it opens here, sandboxed, as before.
+// An HTML file opens as a page that can send nothing out (../file-page.ts): under the previews' name when there is one
+// (AGENTBOOK_PREVIEW_URL), never under the page's own, where one made to look like agentbook's sign-in would sit under
+// agentbook's address. The link there carries a token in place of the viewer's sign-in, as a peek link does: made for
+// whoever may see the file, good for an hour. Without a previews' name (a server on your own machine), it opens here.
 const fileLinks = new Map();
 function fileLink(id: string) {
   const now = Date.now();
@@ -91,6 +90,10 @@ route("GET", "/api/files/:id", async (req, res, { params, query }) => {
   const f = r && fileOf(r.D.store.state, r.local);
   // One you sent that its machine hasn't taken yet (it's off): yours, from here.
   const up = !f && blobs.uploadOf(params.id);
+  const name = f?.name || up?.name || "";
+  // What it's asked for as, when it's a page (../file-page.ts): its bytes, or the page.
+  const page = inline && isPage(name) ? shownIn(req, query) : "bytes";
+  const here = `/api/files/${encodeURIComponent(params.id)}`;
   if (onPreviewName(req)) {
     const l = fileLinks.get(String(query.get("t") || ""));
     if (!l || l.id !== params.id || l.until < Date.now()) return fail(res, 404, "This link has run out. Open the file again.");
@@ -100,12 +103,30 @@ route("GET", "/api/files/:id", async (req, res, { params, query }) => {
     const inTalk = (fid: string) => Object.values(state.talks || {}).some((t) => talkSeen(req, t) && t.messages.some((m) => (m.files || []).some((x) => x.id === fid)));
     const may = up ? up.owner === req.user.id || inTalk(params.id) : f && (isOwner(req, r.D) || (fp && seesWork(req, postRef(relay.idOf(r.D, f.post)))));
     if (!may) return fail(res, 404, "Unknown file");
-    if (PREVIEW_HOST && inline && isPage(f?.name || up?.name)) {
-      res.writeHead(302, { location: `${PREVIEW_URL}/api/files/${encodeURIComponent(params.id)}?t=${fileLink(params.id)}`, "cache-control": "no-store" });
+    // Someone else's, alone in a tab of a browser that can't keep its code from sending out what's typed in it.
+    const theirs = up ? up.owner !== req.user.id : !isOwner(req, r!.D);
+    if (page === "tab" && theirs && asksFirst(req) && !saidOpen(query.get("o"), params.id, req.user.id)) {
+      const who = up ? Object.values(state.talks || {}).find((t) => t.messages.some((m) => (m.files || []).some((x) => x.id === params.id)))?.by : ownerOf(r!.D)?.username;
+      const ask = askDocument(req, { title: f?.title || name, who: who || null, what: "file", key: `file:${params.id}`, me: viewerName(req) || "", to: `${here}?o=${openToken(params.id, req.user.id)}` });
+      res.writeHead(200, ask.headers);
+      return res.end(ask.html);
+    }
+    if (PREVIEW_HOST && inline && isPage(name)) {
+      res.writeHead(302, { location: `${PREVIEW_URL}${here}?t=${fileLink(params.id)}${page === "frame" ? "&in=1" : ""}`, "cache-control": "no-store" });
       return res.end();
     }
   }
-  if (up) return blobs.has(up.sha) ? sendBytes(req, res, { name: up.name }, blobs.file(up.sha), inline) : fail(res, 404, "Unknown file");
+  if (page === "tab") {
+    const t = onPreviewName(req) ? `&t=${encodeURIComponent(String(query.get("t")))}` : "";
+    const alone = aloneDocument(f?.title || name, `${here}?in=1${t}`, String(req.headers.host || ""));
+    res.writeHead(200, alone.headers);
+    return res.end(alone.html);
+  }
+  if (up) return !blobs.has(up.sha) ? fail(res, 404, "Unknown file") : page === "frame" ? sendPage(res, name, blobs.read(up.sha)) : sendBytes(req, res, { name }, blobs.file(up.sha), inline);
+  if (page === "frame") {
+    const got = await fileBytes(r!.D, f);
+    return "error" in got ? fail(res, got.status, got.error) : sendPage(res, name, got.buf);
+  }
   if (f.blob && blobs.has(f.blob)) return sendBytes(req, res, f, blobs.file(f.blob), inline);
   const mine = f.stored && r.D.store.files.path(f.stored);
   if (mine && fs.existsSync(mine)) return sendBytes(req, res, f, mine, inline);
@@ -135,6 +156,12 @@ export async function fileBytes(D: Device, f: FileRecord): Promise<{ buf: Buffer
   keepWhole(D, f, got, buf);
   return { buf };
 }
+// An HTML file, as the page it is, in a frame.
+function sendPage(res: Res, name: string, buf: Buffer) {
+  const html = Buffer.from(fileDocument(buf.toString("utf8")), "utf8");
+  res.writeHead(200, { ...fileHeaders({ name }, true), "content-length": html.length });
+  res.end(html);
+}
 // A file on disk here: whole, or the piece a video or a sound asks for (Safari won't play one without).
 function sendBytes(req: Req, res: Res, f, p, inline) {
   const size = fs.statSync(p).size;
@@ -158,14 +185,14 @@ function sendBytes(req: Req, res: Res, f, p, inline) {
   fs.createReadStream(p, { start, end }).pipe(res);
 }
 // Files come from agents: never let one run scripts on agentbook's origin. A page (an agent's mockup) opens as
-// itself, sandboxed like a peek link's: its scripts run, but in a frame that belongs to no site.
+// itself: its scripts run, but in a frame that belongs to no site and reaches none (../file-page.ts).
 export const fileHeaders = (f, inline) => {
   const page = inline && /\.html?$/i.test(f.name);
   return {
     "content-type": page ? "text/html; charset=utf-8" : MIME[path.extname(f.name).toLowerCase()] || "application/octet-stream",
     "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
     "x-content-type-options": "nosniff",
-    "content-security-policy": page ? PEEK_CSP : "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'",
+    ...(page ? FILE_HEADERS : { "content-security-policy": "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'" }),
   };
 };
 route("POST", "/api/files/:id/delete", (req, res, { params }) => {

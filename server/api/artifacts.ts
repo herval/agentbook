@@ -37,11 +37,13 @@ import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import { PREVIEW_URL, PUBLIC_URL } from "../config.ts";
 import { searchArtifactsBy } from "../search.ts";
-import { blobs, commit, state } from "../core/state.ts";
+import { accounts, blobs, commit, state } from "../core/state.ts";
 import { PREVIEW_HOST, fail, ok, readBody, route, str } from "../core/http.ts";
+import { cookieToken } from "./people.ts";
 import { viewerName } from "../core/refs.ts";
 import { takeInWeb } from "../artifact-web.ts";
 import { withArtifactBridge } from "../page-frame.ts";
+import { askDocument, asksFirst, openToken, saidOpen } from "../file-page.ts";
 import { ONLY_HERE, STILL_CSP, isOtherDocument } from "../frame-out.ts";
 import { dashAsset, dashDocument } from "../dash-frame.ts";
 import { deckAlone, deckAsset, deckDocument } from "../deck-frame.ts";
@@ -58,7 +60,7 @@ import { machineName, recordMachine } from "../core/machines.ts";
 import { xlsxOf } from "../sheet-xlsx.ts";
 import { boardBytes, boardHome, boardRead, boardSaid, boardWrite, isBoard, keptOfTheirs as boardOfTheirs, pictureAt, wordsOnBoard } from "./boards.ts";
 import { bookRead, homeOf, isSheet, keptOfTheirs, sheetAt, sheetRows, sheetWords, sheetWrite } from "./sheets.ts";
-import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageReachable, pageSees, versionBy } from "./pages.ts";
+import { notKept, pageForAgent, pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageSees, versionBy } from "./pages.ts";
 import { notThere, notThereYet } from "../core/may.ts";
 import { pageRowFor } from "./views.ts";
 
@@ -436,6 +438,16 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   const dash = path === ARTIFACT_INDEX && type === "dashboard" ? files[DASH_JSON] : null;
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
     const theme = query.get("theme");
+    // Its link is all it takes to open, so whoever made it could hand you one: someone else's is asked about here too, in
+    // a browser that can't keep its code from sending out what you type. Under the previews' name there's no telling whose.
+    const me = accounts.sessionUser(cookieToken(req));
+    const key = p ? `page:${p.id}` : "";
+    if (p && req.headers.host !== PREVIEW_HOST && !isItsRows(p) && pageOwner(p) !== me?.id && asksFirst(req) && !saidOpen(query.get("o"), key, me?.id || "")) {
+      const to = `${artifactBase(params.token)}${path}?o=${openToken(key, me?.id || "")}${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`;
+      const ask = askDocument(req, { title, who: pageOwnerName(p) || null, what: "app", key, me: me?.username || "", to });
+      res.writeHead(200, ask.headers);
+      return res.end(ask.html);
+    }
     const w = wrapper(title, `${artifactBase(params.token)}${path}?alone=1${theme === "light" || theme === "dark" ? `&theme=${theme}` : ""}`, base, deck);
     res.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": w.csp });
     return res.end(w.html);
