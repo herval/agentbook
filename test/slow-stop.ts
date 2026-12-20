@@ -3,6 +3,7 @@
 // session as stopped while its process is still on its way out, and a resume meanwhile starts a copy (a conversation
 // and a thread of its own, with your message, and both carrying on in the same folder). agentbook waits for the
 // process to be gone, so the session continues as itself.
+// From the moment you send it, its thread shows as working, until that turn starts or the wake fails.
 // Run: node test/slow-stop.ts
 
 import { spawn } from "node:child_process";
@@ -13,6 +14,8 @@ import { fileURLToPath } from "node:url";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { WAKE_SHOWN_MS, wakes } from "../plugin/shared/reducers/launches.ts";
+import type { Launch, Session } from "../plugin/shared/types.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(TEST, "..", "plugin");
@@ -78,6 +81,7 @@ const hook = (event, input, pid) =>
 
 // One background session, idle between turns, the way `claude agents` lists it.
 const ID = "bg-slow";
+const thread = async () => (await stateOf(get)).sessions.find((s) => s.id === ID);
 fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify([{ id: ID, sessionId: ID, kind: "background", state: "working", status: "idle", cwd: project, pid: 5000, name: ID }]));
 fs.mkdirSync(path.join(HOME, "claude", "jobs", ID), { recursive: true });
 fs.writeFileSync(path.join(HOME, "claude", "jobs", ID, "state.json"), JSON.stringify({ state: "working", tempo: "idle", respawnFlags: [], sessionId: ID, inFlight: { tasks: 0, queued: 0, kinds: [] }, fan: [] }));
@@ -103,6 +107,13 @@ try {
   const mark = calls().length;
   const sent = Date.now();
   check((await post(`/api/sessions/${ID}/messages`, { text: "The second one" })).status < 300, "you write to it");
+  const shown = await until(async () => {
+    const s = await thread();
+    return s.effective === "working" && s;
+  }, 3000);
+  check(shown?.waking && !shown.busy && !calls().slice(mark).some((c) => c.args.includes("--resume")), "it shows as working at once, while its old process is still on its way out");
+  const page = await get(`/api/q/thread/${ID}`);
+  check(page.records?.[page.thread]?.effective === "working" && page.records[page.thread].waking && page.live === null, "on its own page too, with none of its last turn's steps as what it's doing");
   const resumed = await until(() => calls().slice(mark).find((c) => c.args.includes("--resume")), 10000);
   check(resumed?.args[0] === "The second one" && resumed.args[resumed.args.indexOf("--resume") + 1] === ID, "it's resumed with what you wrote");
   check(calls().slice(mark).findIndex((c) => c.args[0] === "stop" && c.args[1] === ID) >= 0, "its idle process stopped first");
@@ -112,7 +123,10 @@ try {
 
   // Claude Code can list it without a process a moment before that process is gone.
   await hook("SessionStart", { session_id: ID, source: "resume" }, 7001);
+  check((await thread()).effective === "working", "still working as its session starts, before its turn does");
   await hook("UserPromptSubmit", { prompt: "The second one" }, 7001);
+  const on = await thread();
+  check(on.busy && on.effective === "working" && !on.waking, "then on its turn, as any other");
   await hook("Stop", { stop_hook_active: false, last_assistant_message: "Done. And now?" }, 7001);
   fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify([{ ...agents()[0], status: "idle" }]));
   fs.writeFileSync(path.join(FAKE, "slow-exit.txt"), "1500");
@@ -124,6 +138,28 @@ try {
   await sleep(500);
   check(agents().length === 1 && agents()[0].sessionId === ID && agents()[0].pid, "once its process is gone, though Claude Code listed none: no copy");
   check(!calls().some((c) => c.args[0] === "waited"), "and Claude Code was never left waiting for more on its input");
+
+  // A wake that fails.
+  await hook("SessionStart", { session_id: ID, source: "resume" }, 7002);
+  await hook("UserPromptSubmit", { prompt: "The third one" }, 7002);
+  await hook("Stop", { stop_hook_active: false, last_assistant_message: "Done." }, 7002);
+  check((await thread()).effective === "idle", "its turn over, it's idle");
+  fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify([{ ...agents()[0], status: "idle" }]));
+  fs.writeFileSync(path.join(FAKE, "start-fails"), "Claude Code says no");
+  await post(`/api/sessions/${ID}/messages`, { text: "The fourth one" });
+  const failed = await until(async () => {
+    const s = await thread();
+    return s.last_messages?.some((m) => m.failed && m.text === "The fourth one") && s;
+  }, 10000);
+  check(failed && failed.effective !== "working" && !failed.waking, "one Claude Code can't wake says so, and no longer shows as working");
+
+  // And one nothing more is heard of, or that isn't this thread's.
+  const at = new Date().toISOString();
+  const launch = { id: "l1", post: ID, resume: true, at, error: null, prompt: "Go on" } as unknown as Launch;
+  const of = (s: Partial<Session>, l: Partial<Launch> = {}, now = Date.now()) => wakes({ id: ID, turn_started: null, failed: null, ...s } as Session, { ...launch, ...l }, now);
+  check(of({}) && of({ turn_started: "2020-01-01T00:00:00.000Z" }), "a resume on its way wakes its thread");
+  check(!of({}, {}, Date.now() + WAKE_SHOWN_MS) && !of({ turn_started: at }) && !of({}, { mirrored: true }) && !of({}, { error: "no" }) && !of({ id: "other" }) && !of({}, { resume: false }), "not after a minute, once its turn started, nor when it failed");
+  check(of({}, { prompt: "/clear" }) && !of({}, { prompt: "/clear", arrived: true } as Partial<Launch>) && of({}, { arrived: true } as Partial<Launch>), "one woken with a slash command only until its session is up, as that can start no turn");
 } finally {
   server.kill();
 }

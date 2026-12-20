@@ -33,7 +33,7 @@ import { uuidv7 } from "./ids.ts";
 import { presetName } from "./presets.ts";
 import { applyAgent } from "./reducers/agents.ts";
 import { applyFollow } from "./reducers/follows.ts";
-import { applyLaunch, helloLaunch } from "./reducers/launches.ts";
+import { applyLaunch, helloLaunch, wakes } from "./reducers/launches.ts";
 import { applyMessage } from "./reducers/messages.ts";
 import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
@@ -41,7 +41,7 @@ import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } fr
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
-import type { FeedSummary, FileRecord, HistoryPart, Iso, Message, OutboxEntry, Page, Question, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
+import type { FeedSummary, FileRecord, HistoryPart, Iso, Launch, Message, OutboxEntry, Page, Question, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
 
 // The data folder, and where files are kept in it (or elsewhere, e.g. on a bigger disk).
 export { HOME, foldedInto, helloLaunch, keepsNothing };
@@ -870,9 +870,11 @@ export function endedDone(said: Message[] | null | undefined): boolean {
 // rests, is done too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
-// endedAsking), until you write to it, dismiss it or archive it.
+// endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent is working on that
+// (`waking`), though its turn starts a moment later.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
-export function effective(s: Progress, open: number, going = 0, asking: unknown = null): "done" | "needs" | "working" | "idle" {
+export function effective(s: Progress, open: number, going = 0, asking: unknown = null, waking = false): "done" | "needs" | "working" | "idle" {
+  if (waking && !open && s.state !== "waiting") return "working";
   if (s.state === "done" && !s.rests) return "done";
   if (open || s.state === "waiting") return "needs";
   // It can't go on until you do.
@@ -883,11 +885,14 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 }
 // Its state (`effective`), when it isn't a question or a prompt that makes it need you what does (`asking`, for the
 // bell to list with the questions: the error that stopped it or its last turn's verdict), and whether the planned work
-// is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived).
-export function stateOf(s: Session, open: number, going: number, said: Message[]): { effective: ReturnType<typeof effective>; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
+// is fully done (`finished`: agent declared stage "done" and nothing is running, asking, or archived). `waking`: it's
+// working, but its turn hasn't started: there's nothing to stop or to wait for yet.
+export function stateOf(s: Session, open: number, going: number, said: Message[], launches: Launch[] = []): { effective: ReturnType<typeof effective>; waking?: true; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
   const ended = endedAsking(said);
   const asking = ended && !dismissed(s, ended.at) ? ended : null;
-  const e = effective(s, open, going, asking);
+  const waking = !s.busy && launches.some((l) => wakes(s, l));
+  const e = effective(s, open, going, asking, waking);
+  if (waking && e === "working") return { effective: e, waking: true };
   if (e === "needs") {
     if (open || s.state === "waiting") return { effective: e };
     return { effective: e, asking: stopped(s) ? { kind: "stopped", line: stopLine(s.failed), at: s.failed.at } : asking };
@@ -918,6 +923,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
   const filesBy: Record<string, FileRecord[]> = {};
   for (const f of state.files) if (!f.embedded && !f.pending && f.post) (filesBy[f.post] ||= []).push(f);
   const pageOf = postPages(state);
+  const resumes = Object.values(state.launches).filter((l) => l.resume && l.post && !l.error);
   const sessions = Object.values(state.sessions).map((s) => {
     // One whose history is out of memory: as kept when it went (feedOf).
     const out = state.cold?.summary(s.id);
@@ -927,7 +933,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
     const { skills, skill_uses, mcps, mcp_uses, runs, ...rest } = s;
     const work = s.state !== "done" && !s.asleep ? going(s) : null;
     const said = out ? out.last_messages : latestSaid(msgs, filesBy[s.id] || []);
-    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs);
+    const how = stateOf(s, open[s.id], work?.length, out ? said : msgs, resumes);
     return {
       ...rest,
       title: titleOf(s, state.pages),
@@ -992,7 +998,7 @@ export function sessionDetail(state: State, key: string, { going = () => null }:
     title: titleOf(s, state.pages),
     own_title: s.title,
     open_questions: open,
-    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued)),
+    ...stateOf(s, open, work?.length, messages.filter((m) => !m.queued), Object.values(state.launches)),
     ...(work?.length ? { going: work } : {}),
     messages,
     files,

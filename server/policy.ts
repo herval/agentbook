@@ -41,6 +41,7 @@ export interface PostView extends Partial<Omit<Session, "runs">> {
   id: string;
   own_title?: string | null;
   effective?: string;
+  waking?: boolean;
   finished?: boolean;
   open_questions?: number;
   messages?: Message[] | number;
@@ -122,7 +123,7 @@ function pick<T extends object, K extends keyof T>(o: T | null | undefined, keys
 // Of a post: what it is, how it's going, its results and its conversation. Not where it runs on its owner's
 // machine or how to reach it there (its folder, transcript, process, session id, launch, link, host), what
 // it's doing this moment, or its questions.
-const POST: (keyof PostView)[] = ["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "finished", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "show_work", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "life"];
+const POST: (keyof PostView)[] = ["id", "agent", "label", "title", "own_title", "ai_title", "text", "prompt", "started", "updated", "rev", "state", "effective", "waking", "finished", "busy", "ended", "end_reason", "asleep", "slept", "sleep_reason", "turn_started", "turn_ended", "archived", "archived_at", "show_work", "repo", "branch", "cloud", "model", "stats", "context", "updates", "attachments", "prs", "messages", "last_messages", "machine", "offline", "pinned", "pinned_at", "life"];
 // And its work, for whoever sees it: with the code blocks of its messages its owner ran, and what they printed.
 const WORK: (keyof PostView)[] = ["plan", "files", "last_files", "pictures", "last_pictures", "runs"];
 const MESSAGE = ["id", "post", "from", "via", "text", "file_id", "files", "at", "shape", "user"] as const satisfies readonly (keyof Message)[];

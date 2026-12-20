@@ -916,7 +916,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     const folders = info.folders || {};
     const live: Record<string, unknown> = {};
     // What a post is doing this moment, while its machine is there to say.
-    if (online(D)) for (const s of v.sessions) if (s.state !== "done" && posts(s.id)?.live) live[s.id] = posts(s.id).live;
+    if (online(D)) for (const s of v.sessions) if (s.state !== "done" && !s.waking && posts(s.id)?.live) live[s.id] = posts(s.id).live;
     return { ...v, agents, folders: folders.folders || v.folders.map((f) => ({ ...f, machine: D.name })), cloning: folders.cloning || [], live, machine: D.name, home: m.home || null, clone_dir: m.clone_dir || null, drivers: m.drivers || {} };
   }
 

@@ -1,5 +1,5 @@
 import type { LaunchOp } from "../ops.ts";
-import type { Iso, Launch, State } from "../types.ts";
+import type { Iso, Launch, Session, State } from "../types.ts";
 import { linkPost } from "./tasks.ts";
 
 // The post-in-waiting (launch) a session saying hello answers (`key`: its post's id): a resume of this post, or a new
@@ -13,6 +13,15 @@ export function helloLaunch(state: Pick<State, "launches">, key: string, op: { l
   const told = op.launch && state.launches[op.launch];
   return resumed || Object.values(state.launches).find((l) => l.session && !l.post && !l.error && String(key).startsWith(l.session)) || (told && !told.named && !told.resume && !told.post ? told : null);
 }
+
+// How long a thread picked up with what you sent shows as working before its turn starts, when nothing more is heard:
+// a wake takes a second or two, and one that fails says so (launch.fail).
+export const WAKE_SHOWN_MS = 60e3;
+// Whether a resume is on its way for a thread, with what was written to it: agentbook is waking it, and its turn hasn't
+// started. It's over once its turn starts (`turn_started`, or its prompt mirrored), it fails, or its session says hello
+// for a slash command, which can start no turn.
+export const wakes = (s: Pick<Session, "id" | "turn_started" | "failed">, l: Launch, now = Date.now()): boolean =>
+  !!l.resume && l.post === s.id && !l.error && !l.mirrored && !(l.arrived && l.prompt?.startsWith("/")) && !((s.turn_started || "") >= l.at) && !((s.failed?.at || "") >= l.at) && now - Date.parse(l.at) < WAKE_SHOWN_MS;
 
 // A session takes over the launch it answers: the placeholder goes, and its files join the post. (One started in a
 // group joins it on the server, which keeps groups.)
