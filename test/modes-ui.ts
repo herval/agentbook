@@ -74,6 +74,13 @@ await on(`document.querySelector(".ag-head") && document.querySelector('.prof-bo
 await pick("compact");
 await pick("workbench");
 await on(`/^#\\/agents\\/claude\\?open=/.test(location.hash) && document.querySelector(".is-slim") && document.querySelector(".wb-mid .wb-title")`, "Workbench, on an agent, opens one of the agent's threads");
+await pick("inbox");
+await on(`${at("#/agents/claude")} && document.querySelector(".inbox-deck")`, "Inbox goes back to the agent's, with no thread open");
+await pick("pictures");
+await on(`${at("#/agents/claude")} && document.querySelector(".mp-now b").textContent === "Pictures"`, "and Pictures stays on the agent too");
+
+// New thread is said once: over the list of threads where there is one.
+await pick("workbench");
 const inHead = `[...document.querySelectorAll(".ag-head .prof-acts button")].some((b) => b.textContent.trim() === "New thread")`;
 await on(`!${inHead} && [...document.querySelectorAll(".wb-rail button, .wb-railbox button")].some((b) => b.textContent.trim() === "New thread")`, "New thread is over the list of threads there, not in the agent's head too");
 await to("#/agents/claude/skills");
@@ -84,10 +91,7 @@ await pick("chat");
 await on(`!${inHead} && document.querySelector("[data-chat-new]")`, "Chat has the pencil over the list, and none in the head");
 await to("#/agents/claude?open=lark-0001");
 await on(`(() => { const bg = (s) => { const e = document.querySelector(s); return e && getComputedStyle(e).backgroundColor; }; const open = bg(".cm-row.is-on"); return open && open !== bg(".cm-list") && open !== bg(".cm-row:not(.is-on)") && !/, 0\\)$|\\/ 0\\)$/.test(open); })()`, "and shades the row of the thread that's open");
-await pick("inbox");
-await on(`${at("#/agents/claude")} && document.querySelector(".inbox-deck")`, "Inbox goes back to the agent's, with no thread open");
-await pick("pictures");
-await on(`${at("#/agents/claude")} && document.querySelector(".mp-now b").textContent === "Pictures"`, "and Pictures stays on the agent too");
+await to("#/agents/claude");
 
 // A thread's address opens it in the mode from any screen; its own page is a link away.
 await pick("chat");
