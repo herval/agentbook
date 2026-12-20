@@ -7,6 +7,7 @@ import { post } from "../../lib/api.ts";
 import { agoText, dur } from "../../lib/format.ts";
 import { mdActions } from "../../lib/markdown.ts";
 import type { CodeRunAt } from "../../lib/markdown.ts";
+import { openOn } from "../../lib/route.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { resumeTerminal } from "../../lib/terminal.ts";
 import type { RunSeen, Thread } from "../../lib/types.ts";
@@ -53,7 +54,7 @@ async function runCode(at: CodeRunAt) {
   // It runs in the thread's terminal: on its page, that shows, so what it asks for can be answered there (in the
   // Workbench, its right pane's Terminal tab).
   const { route, open } = getApp();
-  const shown = route.name === "session" ? route.id : route.name === "feed" ? route.open : null;
+  const shown = route.name === "session" ? route.id : openOn(route);
   if (res.ok && !stop && res.data.terminal && shown === at.post && open?.detail) resumeTerminal(open.detail, { show: true });
 }
 

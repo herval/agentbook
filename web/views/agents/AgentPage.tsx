@@ -8,7 +8,8 @@ import type { ReactNode } from "react";
 import { agentName, DEFAULT_KIND, inactiveAgent, kindCaps, presence, startable } from "../../lib/agents.ts";
 import { hueVars, model, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { agentHref, go, machineHref, personHref, replaceHash, setupHref, useRoute } from "../../lib/route.ts";
+import { opensHere } from "../../lib/app-mode.ts";
+import { agentHref, go, machineHref, openHref, personHref, pushHash, replaceHash, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import type { AgentView, CronJobs } from "../../lib/types.ts";
 import { Avatar } from "../../components/Avatar.tsx";
@@ -32,6 +33,7 @@ import { McpTab } from "../../components/agents/AgentMcps.tsx";
 import type { AgentRow } from "../../components/agents/types.ts";
 import { useWorld } from "../../components/worktrees/wips.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
+import { HereShell, useHereView } from "../../components/HereShell.tsx";
 
 const enc = encodeURIComponent;
 export const skillHref = (agentId: string, name: string) => `#/agents/${agentId}/skills/${enc(name)}`;
@@ -129,6 +131,10 @@ export function AgentPage() {
     replaceHash(agentHref(id));
   }, [gone, id]);
   const tab = gone ? "threads" : route.tab || "threads";
+  // In the modes that take the window's width its threads have the page, under one row of its head.
+  const shows = useHereView("agent");
+  const boxed = shows === "workbench" || shows === "chat";
+  const slim = opensHere(shows) && tab === "threads";
 
   if (!a)
     return (
@@ -155,12 +161,13 @@ export function AgentPage() {
   );
   const newThread = (e: React.MouseEvent) => {
     e.preventDefault();
-    // The composer lives on the Threads tab.
+    // The composer lives on the Threads tab; the Workbench and the Chat have their own.
+    if (boxed) return pushHash(openHref({ name: "agent", id, tab: "threads" }, "new"));
     if (tab !== "threads") go(agentHref(id));
     focusComposer();
   };
   const head = (
-    <section className="profile-top" style={hueVars(id)}>
+    <section className={`profile-top${slim ? " is-slim" : ""}`} style={hueVars(id)}>
       <div className="profile-in">
         <div className="prof-head ag-head">
           {mine ? <AgentAvatarPicker agent={a} on={on} /> : <Avatar agent={id} size="av--hero" on={on} />}
@@ -192,7 +199,8 @@ export function AgentPage() {
                 {a.hidden ? "Activate" : "Deactivate"}
               </button>
               <AgentShare a={a} signed={view.data?.agent?.waits_signed} />
-              {startable(a) && (
+              {/* Beside the list of threads in the Workbench and the Chat, that list has the button. */}
+              {startable(a) && !(slim && boxed) && (
                 <button className="btn btn--dark" type="button" onClick={newThread}>
                   <Icon name="plus" />
                   New thread
@@ -394,20 +402,26 @@ export function AgentPage() {
     main = (
       <>
         <div>{mine && a.bot ? <BotCard agent={a} setup /> : null}</div>
-        <div>{startable(a) ? <Composer agent={id} /> : null}</div>
+        {boxed ? null : <div>{startable(a) ? <Composer agent={id} /> : null}</div>}
         {/* Its threads as the server lists them (q/feed, narrowed to it, and as its bar narrows them: by workspace, by
             status), as every feed shows: threads it's still starting on top. */}
-        <FeedStream name="agent" id={id} always empty={(F) => <HereNone name="agent" feed={F} count={0} />} />
+        <FeedStream name="agent" id={id} compose={startable(a) ? { agent: id } : null} always empty={(F) => <HereNone name="agent" feed={F} count={0} />} />
       </>
     );
 
   return (
     <>
       {head}
-      <div className="prof-body" style={hueVars(id)} data-tab={tab}>
-        <div className="prof-col">{about}</div>
-        <div className="prof-col">{main}</div>
-      </div>
+      {slim ? (
+        <HereShell view={shows} style={hueVars(id)}>
+          {main}
+        </HereShell>
+      ) : (
+        <div className="prof-body" style={hueVars(id)} data-tab={tab}>
+          <div className="prof-col">{about}</div>
+          <div className="prof-col">{main}</div>
+        </div>
+      )}
     </>
   );
 }

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { ThingFace } from "../../components/Avatar.tsx";
 import { ThingFacePicker } from "../../components/agents/AvatarPicker.tsx";
 import { Icon } from "../../components/Icon.tsx";
-import { LeftNav } from "../../components/LeftNav.tsx";
+import { SideColumn, useSideThreads } from "../../components/SideColumn.tsx";
 import { Loading } from "../../components/Loading.tsx";
 import { post } from "../../lib/api.ts";
 import { useSided } from "../../components/Shell.tsx";
@@ -41,7 +41,8 @@ export function NotePage() {
     if (draft) setFull(false);
   }, [draft]);
   const sided = !useMedia(MENU);
-  useSided(sided);
+  const threads = useSideThreads();
+  useSided(sided && !threads);
 
   // Opening it: nothing of the last note's, then this one. Leaving it: what you typed is saved now, not in a second.
   useEffect(() => {
@@ -82,7 +83,7 @@ export function NotePage() {
   const ro = noteRo(n);
   return (
     <div className={`shell note-shell${ro ? " is-ro" : ""}`} data-width={n.look?.width}>
-      <aside className="col-side">{sided && <LeftNav />}</aside>
+      <aside className={`col-side${sided && threads ? " col-side--threads" : ""}`}>{sided && <SideColumn />}</aside>
       <main className="note-main">
         <NoteCrumbs n={n} />
         <NoteTabs n={n} ro={ro} />
