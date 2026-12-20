@@ -20,6 +20,7 @@
 // While FAKE_CLAUDE_DIR/logged-out is there, Claude Code has no login: a background session it starts or resumes stops
 // before its turn, listed as blocked and saved as "Login expired", and runs no hook.
 
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -178,7 +179,26 @@ if (args[0] === "stop") {
   // Like Claude Code: a stopped session is listed as done, without a process. FAKE_CLAUDE_DIR/slow-stop.txt: how
   // long its process takes to exit (ms), once: until then it's listed as stopped with its process, and resuming it
   // starts a copy.
+  // FAKE_CLAUDE_DIR/slow-exit.txt: how long its process outlives that (ms), once: it's listed without one at once, but
+  // its record ($CLAUDE_CONFIG_DIR/sessions/<pid>.json) names one that still runs, and its supervisor's roster
+  // ($CLAUDE_CONFIG_DIR/daemon/roster.json) has it a little longer, and resuming it starts a copy.
   const slow = path.join(dir, "slow-stop.txt");
+  const late = path.join(dir, "slow-exit.txt");
+  if (fs.existsSync(late)) {
+    const records = path.join(process.env.CLAUDE_CONFIG_DIR || dir, "sessions");
+    fs.mkdirSync(records, { recursive: true });
+    const s = Number(fs.readFileSync(late, "utf8")) / 1000;
+    const left = spawn("sleep", [String(s)], { detached: true, stdio: "ignore" });
+    const record = path.join(records, `${left.pid}.json`);
+    fs.writeFileSync(record, JSON.stringify({ pid: left.pid, sessionId: a.sessionId, kind: "bg" }));
+    left.unref();
+    // Its supervisor lets go of it after that.
+    const roster = path.join(process.env.CLAUDE_CONFIG_DIR || dir, "daemon", "roster.json");
+    fs.mkdirSync(path.dirname(roster), { recursive: true });
+    fs.writeFileSync(roster, JSON.stringify({ workers: { [a.id]: { pid: left.pid } } }));
+    spawn("sh", ["-c", `sleep ${s}; rm -f "$0"; sleep 0.4; echo '{"workers":{}}' > "$1"`, record, roster], { detached: true, stdio: "ignore" }).unref();
+    fs.rmSync(late, { force: true });
+  }
   if (fs.existsSync(slow)) {
     Object.assign(a, { state: "stopped", status: "idle", exitAt: Date.now() + Number(fs.readFileSync(slow, "utf8")) });
     fs.rmSync(slow, { force: true });
@@ -216,6 +236,9 @@ if (args[0] === "attach") {
   process.stdin.on("end", () => process.exit(0));
   process.on("SIGHUP", () => process.exit(0));
 } else if (args.includes("--bg")) {
+  // Like Claude Code, it reads a prompt piped to it, and gives one 3 seconds to come while its input stays open (logged
+  // as a "waited" call).
+  if (!(await Promise.race([new Promise((r) => process.stdin.on("end", () => r(true)).on("error", () => r(true)).resume()), new Promise((r) => setTimeout(() => r(false), 3000))]))) fs.appendFileSync(path.join(dir, "calls.jsonl"), JSON.stringify({ args: ["waited", "for its input"] }) + "\n");
   const trusted = (at = process.cwd()) => {
     try {
       return JSON.parse(fs.readFileSync(path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8")).projects[at].hasTrustDialogAccepted === true;
@@ -303,7 +326,9 @@ if (args[0] === "attach") {
     // FAKE_CLAUDE_DIR/copy.txt: the next resume starts a copy whatever agentbook did (Claude Code has it open in
     // another process, say).
     const anyway = path.join(dir, "copy.txt");
-    if (a?.pid || (a && flags.some((f) => f !== "--plugin-dir" && f.startsWith("--"))) || (a && fs.existsSync(anyway))) {
+    const roster = path.join(process.env.CLAUDE_CONFIG_DIR || dir, "daemon", "roster.json");
+    const leaving = !!a && fs.existsSync(roster) && a.id in JSON.parse(fs.readFileSync(roster, "utf8")).workers;
+    if (a?.pid || leaving || (a && flags.some((f) => f !== "--plugin-dir" && f.startsWith("--"))) || (a && fs.existsSync(anyway))) {
       fs.rmSync(anyway, { force: true });
       const copy = crypto.randomUUID();
       add(copy);

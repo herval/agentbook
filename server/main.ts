@@ -21,7 +21,7 @@ import { PREVIEW_HOST, PUBLIC_ORIGIN, fail, ok, route, routes } from "./core/htt
 import { hostOk } from "../plugin/shared/hosts.ts";
 import type { Req } from "./core/http.ts";
 import { contactsFromFollows } from "./core/follows.ts";
-import { cloud, dashboards, live, news, phonePush, pushLive, search } from "./core/services.ts";
+import { cloud, dashboards, live, news, phonePush, pushLive, pushSteps, search } from "./core/services.ts";
 import { liveHeard } from "./api/views.ts";
 import { machineOf } from "./api/cli.ts";
 import { cookieToken } from "./api/people.ts";
@@ -129,6 +129,7 @@ whenRelay({
     liveHeard(D, op, info);
     if (info?.includes("machine")) hubsHeard(D);
     search.hearDevice(D, op);
+    if (op?.t === "post.steps") pushSteps();
     pushLive({ steps, all: false });
     startHear(D, op);
     groupsHear(D, op);

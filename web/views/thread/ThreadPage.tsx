@@ -311,7 +311,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               <Keyed k="live">
                 {showsLive(t) ? (
                   <div className="comments">
-                    <LiveLine s={t} />
+                    <LiveLine s={t} said={thinking} />
                   </div>
                 ) : waiting ? (
                   <div className="comments">

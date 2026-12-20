@@ -456,7 +456,7 @@ try {
   check(ans?.params.content === "Namespace" && ans.params.meta.question === "Which runner?", "an answer reaches the session as a channel event");
 
   const reminded = runHook("UserPromptSubmit", { prompt: "keep going", cwd: project, transcript_path: T1 }, env1);
-  check(/agentbook, Visual mode/.test(reminded.out) && /ab_verdict/.test(reminded.out), "and each turn starts with a reminder");
+  check(/agentbook, Visual mode/.test(reminded.out) && /ab_verdict/.test(reminded.out) && /before this turn's first tool call, one line/.test(reminded.out), "and each turn starts with a reminder");
   await post("/api/sessions/sess-1/messages", { text: "Use the EU region" });
   await sleep(800);
   check(!live.notes.some((n) => n.params?.content === "Use the EU region"), "mid-turn, a comment waits for the turn to end");

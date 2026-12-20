@@ -308,6 +308,13 @@ await click(gbox);
 await cdp("Input.insertText", { text: "Split it into its own migration" });
 await enter();
 check(await got(PIPER, "Split it into its own migration"), "what you write there goes to piper itself");
+// agentbook wakes piper with it, and piper is working from then on. Claude Code would start its turn (this stand-in
+// doesn't): it starts, and ends.
+const piperIs = (cond: string) => `fetch('/api/q/thread/${PIPER}?n=1').then((r) => r.json()).then((q) => { const t = q.records[q.thread]; return ${cond}; })`;
+check(await until(piperIs(`t.waking === true && t.effective === "working"`)), "agentbook wakes piper with it, and piper shows it's working");
+await api("/api/procs/demo-piper/status", { state: "working", turn: "start" });
+await api("/api/procs/demo-piper/status", { state: "idle", turn: "end" });
+check(await until(piperIs(`!t.waking && t.effective === "idle"`)), "until its turn is over");
 await shot(process.env.SHOT);
 
 // It asks you something: its tab says so, is the first, and opens by itself the next time you open egret.

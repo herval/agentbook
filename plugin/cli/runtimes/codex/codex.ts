@@ -99,6 +99,8 @@ interface ThreadState {
   turnsHeard: number;
   sent: Set<string>;
   lastSay: string | null;
+  // The message it's writing now, as far as it got.
+  saying?: { id: string; text: string } | null;
   digest: CodexDigest;
   read: number;
   settings?: CodexSettings | null;
@@ -413,8 +415,7 @@ export function createCodex(): Runtime {
         th.endedByPoll = th.turn;
         th.turn = null;
         th.turnsHeard++;
-        if (th.lastSay) say(id, th.lastSay);
-        th.lastSay = null;
+        sayLast(id, th);
       }
       ctx.emit({ e: "turn.end", thread: id });
     } else if (status.type === "notLoaded" || status.type === "systemError") {
@@ -579,7 +580,7 @@ export function createCodex(): Runtime {
       case "turn/started":
         th.turn = p.turn?.id || null;
         th.turnsHeard++;
-        th.lastSay = null;
+        th.lastSay = th.saying = null;
         ctx.emit({ e: "turn.start", thread: id });
         return changed(id);
       case "turn/completed": {
@@ -590,8 +591,8 @@ export function createCodex(): Runtime {
         th.turn = null;
         th.turnsHeard++;
         if (p.turn?.error?.message) say(id, `Stopped: ${codexWhy(p.turn.error.message, ctx.machine)}`);
-        else if (th.lastSay) say(id, th.lastSay);
-        th.lastSay = null;
+        else sayLast(id, th);
+        th.lastSay = th.saying = null;
         if (post(id).busy) ctx.emit({ e: "turn.end", thread: id, text: p.turn?.status === "interrupted" ? "Stopped" : "Finished, waiting for your next message" });
         return snapshot(id);
       }
@@ -609,6 +610,13 @@ export function createCodex(): Runtime {
       // Deprecated for the contextCompaction item, which a Codex that sends both sends too: whichever comes first.
       case "thread/compacted":
         return commands.compacted(id, th);
+      // What it's writing, a few letters at a time.
+      case "item/agentMessage/delta":
+        if (th.saying?.id !== p.itemId) th.saying = { id: p.itemId, text: "" };
+        th.saying.text += p.delta || "";
+        if (!th.saying.text.trim()) return;
+        saying(d, p.itemId, new Date().toISOString(), th.saying.text);
+        return changed(id);
       case "item/started":
         take(id, p.item, p.startedAtMs, false);
         return changed(id);
@@ -616,6 +624,22 @@ export function createCodex(): Runtime {
         take(id, p.item, p.completedAtMs, true);
         return changed(id);
     }
+  }
+
+  // What it said last in a turn that's over, which is its reply: one it was still writing as it was stopped, as far as
+  // it got.
+  function sayLast(id: string, th: ThreadState) {
+    const text = th.saying?.text.trim() ? th.saying.text : th.lastSay;
+    if (text) say(id, text);
+    th.lastSay = th.saying = null;
+  }
+  // A step of what it says: one it's still writing grows.
+  function saying(d: CodexDigest, itemId: string, at: string, text: string) {
+    const step = d.byId.get(itemId);
+    if (step) return void (step.text = said(text));
+    const now: Step = { id: itemId, turn: d.turn, at, kind: "say", text: said(text) };
+    d.steps.push(now);
+    d.byId.set(itemId, now);
   }
 
   // Fold an item into a thread's steps. `live`: it happened now (mirror what someone typed elsewhere).
@@ -638,8 +662,9 @@ export function createCodex(): Runtime {
     if (item.type === "agentMessage" || item.type === "exitedReviewMode") {
       const text = (item.type === "agentMessage" ? item.text : item.review) as string;
       if (!completed || !text?.trim()) return;
-      d.steps.push({ id: item.id, turn: d.turn, at, kind: "say", text: said(text) });
+      saying(d, item.id, at, text);
       if (live) th.lastSay = text;
+      if (th.saying?.id === item.id) th.saying = null;
     } else {
       if (item.type === "contextCompaction" && completed && live) commands.compacted(id, th);
       noteAgents(id, item, at);

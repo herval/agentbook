@@ -53,6 +53,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   names?: Record<string, NameRef>;
   questions?: (Question & { at?: string })[];
   effective?: string;
+  // Being woken with what you sent: it shows as working, though its turn hasn't started (store.ts, stateOf).
+  waking?: boolean;
   // Planned work is completely finished (ab_verdict stage: "done", with no open thread to-dos or pending choices).
   finished?: boolean;
   own_title?: string | null;

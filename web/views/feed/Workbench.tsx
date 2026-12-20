@@ -47,7 +47,7 @@ import "../../components/thread/card-parts.tsx";
 import { ArchiveIcon, archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { Bubble } from "../../components/thread/Bubble.tsx";
 import { ChangesSection, EditFold } from "../../components/thread/Changes.tsx";
-import { Convo, ConvoOpts } from "../../components/thread/Convo.tsx";
+import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
@@ -756,6 +756,7 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
 // `first`: the start it shows until its session has your first
 // message.
 export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; first?: Launch | null }) {
+  const [thinking] = useThinking();
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const questions = useApp((st) => st.data?.questions);
   const said = detail.messages || [];
@@ -813,7 +814,7 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
               )}
               {showsLive(t) ? (
                 <div className="comments">
-                  <LiveLine s={t} />
+                  <LiveLine s={t} said={thinking} />
                 </div>
               ) : waiting ? (
                 <div className="comments">

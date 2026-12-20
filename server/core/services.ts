@@ -19,7 +19,7 @@ import { HOME as AGENTBOOK_HOME } from "../../plugin/shared/home.ts";
 import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
 import { keptOff, ownerOf } from "./refs.ts";
-import { feedSeen, sideOnce, signedInNow, threadSeen } from "../api/views.ts";
+import { feedSeen, sideOnce, signedInNow, threadSeen, workSeen } from "../api/views.ts";
 import { postSeenBy } from "../api/feed-posts.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
 import { pageOwner } from "../api/pages.ts";
@@ -32,8 +32,9 @@ export let imagesOf: typeof images.summary | null = null; // images.summary, onc
 export let news: ReturnType<typeof createNews> | null = null; // threads' news for the bell (news.ts), made further down
 export let phonePush: ReturnType<typeof createPhonePush> | null = null; // notifications on your phones, made further down
 
-// What changed goes to the open pages (live.ts) 80 ms later; what's only what threads are doing this moment (a
-// step, which machines send all the time while their agents work) at most once a second. `all`: what changed isn't
+// What changed goes to the open pages (live.ts) 80 ms later; what's only what threads are doing this moment (which
+// machines send all the time while their agents work) at most once a second, and the steps themselves to the pages with
+// their thread open several times a second (pushSteps). `all`: what changed isn't
 // a machine's (the relay says which of its things changed: liveHeard), so the pages look again at all they show.
 // A push waits twice as long as the last one took after it ended, so pushes take at most a third of the server's
 // time however busy it gets (with thousands of threads one takes tens of milliseconds, and machines report several
@@ -64,6 +65,23 @@ export function pushLive({ steps = false, all = true } = {}) {
     }
   }, due - Date.now());
 }
+// The steps that just came, to the pages with their thread open: as they come, then this long apart. They wait as a push
+// does when the last one took long.
+const STEPS_APART_MS = 150;
+let stepsTimer: NodeJS.Timeout | null = null;
+let stepsFree = 0; // when the next may go
+export function pushSteps() {
+  if (stepsTimer || !live.size) return;
+  stepsTimer = setTimeout(() => {
+    stepsTimer = null;
+    const t = performance.now();
+    try {
+      live.flushSteps();
+    } finally {
+      stepsFree = Date.now() + Math.max(STEPS_APART_MS, 2 * (performance.now() - t));
+    }
+  }, Math.max(10, stepsFree - Date.now()));
+}
 // Full-text search index over server entities and device transcripts (search.db).
 export const search = createSearch({ file: path.join(SERVER_HOME, "search.db"), relay, state, log });
 // Stopping (a reload on a new commit) flushes it, so starting again doesn't index everything over.
@@ -75,7 +93,7 @@ store.onChange((op) => {
 });
 
 // Each open page's own stream of what changed in what it shows.
-export const live = createLive({ threadOf: threadSeen, deviceOf: (id) => relay.resolve(id)?.D.id || null, feedOf: feedSeen, sideOf: sideOnce, postOf: postSeenBy, whoIs: signedInNow });
+export const live = createLive({ threadOf: threadSeen, worksOf: workSeen, deviceOf: (id) => relay.resolve(id)?.D.id || null, feedOf: feedSeen, sideOf: sideOnce, postOf: postSeenBy, whoIs: signedInNow });
 
 // Connectors (Linear, …) fill their owner's Tasks. Each is one person's own, with their own API key, and everyone's
 // are kept in the database, their keys sealed with AGENTBOOK_SECRET_KEY; see connectors.ts and secrets.ts.

@@ -278,6 +278,7 @@ check(how().effective === "done" && how().finished === true, "an ended thread th
 const on = contextText({ kind: "claude-code", agent: "Claude", person: "oscar" });
 const off = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", visual: false });
 check(/Visual mode is on: oscar reads your reply/.test(on) && /answer in the first sentence/.test(on) && /Under 120 words/.test(on) && /under a line with only --- on it, which agentbook folds/.test(on) && /ab_verdict/.test(on) && /ab_suggest/.test(on) && /only when text can't do the job/.test(on) && /ab_compare/.test(on), "Visual mode: the session is told how to write the reply that ends a turn (the answer first, dense, under 120 words, details under a `---` that folds), the two tools that go with it, and that the rest are by exception");
+check(/Before a turn's first tool call, write one line of plain text saying what you're about to do/.test(on), "and to say in a line what it's about to do before a turn's first tool, which shows while it works");
 check(/Visual mode is on/.test(off), "for every agent: there's no turning it off");
 store.commit({ t: "agent.hello", agent: "claude", agent_name: "Claude", kind: "claude-code" });
 store.commit({ t: "agent.visual", agent: "claude", visual: false });
