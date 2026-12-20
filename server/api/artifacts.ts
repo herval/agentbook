@@ -42,6 +42,7 @@ import { PREVIEW_HOST, fail, ok, readBody, route, str } from "../core/http.ts";
 import { viewerName } from "../core/refs.ts";
 import { takeInWeb } from "../artifact-web.ts";
 import { withArtifactBridge } from "../page-frame.ts";
+import { ONLY_HERE, STILL_CSP, isOtherDocument } from "../frame-out.ts";
 import { dashAsset, dashDocument } from "../dash-frame.ts";
 import { deckAlone, deckAsset, deckDocument } from "../deck-frame.ts";
 import { BOARD_DATA, boardAsset, boardDocument } from "../board-frame.ts";
@@ -335,8 +336,8 @@ export function theirArtifactLink(viewer: Viewer, a: { title: string; files: { p
 
 // What its files may do, as each is served (`base`: where they are, each as a URL's start, scheme and all). Scripts run, but in a frame that belongs to no site: no cookies, no storage of agentbook's.
 // They load and fetch only its own files and data: and blob: URLs, and nothing from elsewhere; no forms or popups. It
-// may frame its own HTML files (a canvas does its screens), each served with these same rules, sandbox and all. So it
-// can't send anything anywhere, or tell anyone who's looking.
+// may frame its own HTML files (a canvas does its screens), each served with these same rules, sandbox and all. What
+// these rules don't cover, WebRTC first, ../frame-out.ts does: wholly in Chrome, in part in Safari and Firefox.
 // `deck`: the page is a deck's viewer, which prints (allow-modals): its code is ours, and its slides run none.
 export function artifactCsp(base: string, deck = false): string {
   return [
@@ -430,7 +431,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   const base = `http://${at} https://${at}`;
   // The frame has no origin (sandboxed), so its own loads and fetches are cross-origin ones: its files are anyone's
   // who has the link (the token is all that guards them), as a fetch from it sees them.
-  const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*" };
+  const common = { "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "cross-origin-resource-policy": "cross-origin", "access-control-allow-origin": "*", ...ONLY_HERE };
   const deck = path === ARTIFACT_INDEX && type === "slides";
   const dash = path === ARTIFACT_INDEX && type === "dashboard" ? files[DASH_JSON] : null;
   if (/^text\/html/.test(f.type) && req.headers["sec-fetch-dest"] === "document") {
@@ -456,7 +457,7 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
     return json ? dashDocument(html, json.toString("utf8"), title) : html;
   };
   const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(page(), !!l.look), "utf8") : kept;
-  res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": artifactCsp(base, deck) });
+  res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": isOtherDocument(f.type) ? STILL_CSP : artifactCsp(base, deck) });
   res.end(buf);
 });
 

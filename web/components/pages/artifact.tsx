@@ -8,6 +8,7 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { fileSize, plural } from "../../lib/format.ts";
 import { openWeb } from "../../lib/links.ts";
+import { theirsOn, useMayOpen } from "../../lib/open-theirs.ts";
 import { pageHref } from "../../lib/route.ts";
 import { heardMade } from "../../lib/side.ts";
 import { useApp } from "../../lib/store.ts";
@@ -15,12 +16,13 @@ import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import { toast } from "../../lib/toast.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { isFull, setFull } from "../../lib/full.ts";
+import { AskToOpen } from "../AskToOpen.tsx";
 import { Icon } from "../Icon.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
 import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
 import { BOARD_JSON, blankBoard, boardFiles, boardText } from "../../../plugin/shared/board.ts";
-import { typeOfFiles, typeOfPage } from "../../../plugin/shared/artifact-type.ts";
+import { isItsRows, typeOfFiles, typeOfPage } from "../../../plugin/shared/artifact-type.ts";
 import { READ_FILES, bringIn } from "../../../plugin/shared/canvas.ts";
 import { SHEET_FILE, SHEET_JSON, blankShape, shapeText } from "../../../plugin/shared/sheet.ts";
 import { unzip } from "../../../plugin/shared/unzip.ts";
@@ -38,7 +40,10 @@ export const isDashPage = (p: PageRec) => isArtifact(p) && typeOfPage(p) === "da
 // Slides: its frame runs agentbook's viewer (web/deck/), which prints and takes the whole screen.
 const isDeck = (p: PageRec) => typeOfPage(p) === "slides";
 // A Sheet or a whiteboard: its frame hears of every change to its rows, so it loads once (web/sheet/, web/board/).
-const hearsAll = (p: PageRec) => ["sheet", "whiteboard"].includes(typeOfPage(p));
+const hearsAll = isItsRows;
+// What an artifact is on as someone else's code (lib/open-theirs.ts): null for yours, and for rows, which agentbook's
+// own code draws.
+const theirCode = (p: PageRec) => (isItsRows(p) ? null : theirsOn("page", p));
 export const artifactSize = (p: PageRec) => Object.values(p.files || {}).reduce((n, f) => n + f.size, 0);
 
 // Its link for a version (0: as it is now), asked for again when it gets a new one, so a frame open on it shows what an
@@ -64,7 +69,11 @@ function useArtifactLink(p: PageRec, v: number): { url: string | null; error: st
 // told of each change of theme; a #name it goes to goes in the address, so a link to the page opens it there.
 // When it saves some of its own files (claude.use("artifact"), app-use.ts) it stays as it is, on the version it loaded:
 // its page has what it saved. So it does while it says there's something in it not saved yet (a deck being changed).
-export function ArtifactFrame({ p, v = null }: { p: PageRec; v?: number | null }) {
+export function ArtifactFrame(x: { p: PageRec; v?: number | null }) {
+  const on = theirCode(x.p);
+  return useMayOpen(on) ? <OpenArtifact {...x} /> : <AskToOpen on={on!} who={x.p.owner} what="app" />;
+}
+function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
   // The version its files last changed in: one of its rows since has nothing new to load.
   const at = p.files_v ?? p.version;
   const own = useRef({ page: p.id, loaded: at, saving: false, held: false, saved: 0 });
@@ -212,6 +221,7 @@ async function query(f: HTMLIFrameElement, p: PageRec, v: number | null, m: { id
 // Open (alone in a tab: the server frames it there too) and Download, in its head; Upload new files for its keepers.
 export function ArtifactActs({ p }: { p: PageRec }) {
   const [busy, setBusy] = useState(false);
+  const may = useMayOpen(theirCode(p));
   const open = async () => {
     const r = await getJSON<{ url: string }>(`/api/pages/${enc(p.id)}/artifact`);
     if (r?.url) window.open(r.url, "_blank", "noopener,noreferrer");
@@ -226,9 +236,11 @@ export function ArtifactActs({ p }: { p: PageRec }) {
     });
   return (
     <>
-      <button className="icon-btn pg-act" type="button" aria-label="Open in a new tab" title="Open in a new tab" onClick={open}>
-        <Icon name="external" />
-      </button>
+      {may ? (
+        <button className="icon-btn pg-act" type="button" aria-label="Open in a new tab" title="Open in a new tab" onClick={open}>
+          <Icon name="external" />
+        </button>
+      ) : null}
       <a className="icon-btn pg-act" href={`/api/pages/${enc(p.id)}/download`} download aria-label="Download" title="Download">
         <Icon name="download" />
       </a>

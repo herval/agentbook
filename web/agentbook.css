@@ -4629,6 +4629,10 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .art-frame { display: block; width: 100%; height: max(480px, calc(100dvh - 210px)); border: 0; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .pg-main .art-frame { height: max(480px, calc(100dvh - 190px)); }
 .art-wait { padding: 40px 0; text-align: center; }
+/* someone else's app, widget or figure, in a browser that can't keep it from sending out what you type (AskToOpen.tsx) */
+.ask-open, .nb-fig.ask-open { display: grid; place-content: center; justify-items: center; gap: 12px; min-height: 120px; padding: 20px; border-radius: 12px; background: var(--well); color: var(--ink-2); font-size: 0.875rem; line-height: 1.45; text-align: center; }
+.ask-open p { max-width: 44ch; margin: 0; text-wrap: balance; }
+.ask-open.is-app { min-height: max(320px, 50dvh); }
 /* A dashboard with a layout of its own: a strip over its frame, and Sources beside it, or over it on a phone. */
 .ds { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px 14px; }
 .ds.is-open { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px); }

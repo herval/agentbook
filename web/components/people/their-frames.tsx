@@ -4,18 +4,32 @@
 //
 // Their bridge reaches nothing of theirs here: a question for their agents, a query of their live routine, a filter
 // of their page do nothing. A link opens a web page in a new tab, after a click, as one of yours does.
+//
+// In a browser that can't keep their code from sending out what you type (lib/open-theirs.ts), each asks first: once for
+// an app, and once for a page with all of its widgets. Nothing is fetched before that.
 
 import { useEffect, useRef, useState } from "react";
 import { useLoad } from "../../lib/hooks.ts";
 import { effectiveTheme } from "../../lib/theme.ts";
 import { useKept } from "../../lib/frame-store.ts";
 import { answerFrame, heightOf, liveFrame, tellFrame, themed } from "../../lib/live-frames.ts";
+import { useMayOpen } from "../../lib/open-theirs.ts";
+import { AskToOpen } from "../AskToOpen.tsx";
 
 const enc = encodeURIComponent;
 const NOT_YOURS = "This is someone else's: it asks nothing of theirs here.";
 // An html widget of theirs: its code made into a document by this agentbook, with the data their page sent. What you set
 // in it is for yourself, while it's open.
-export function TheirWidgetFrame({ username, page, w }: { username: string; page: string; w: { id: string; title?: string | null; data?: unknown } }) {
+interface TheirWidgetProps {
+  username: string;
+  page: string;
+  w: { id: string; title?: string | null; data?: unknown };
+}
+export function TheirWidgetFrame(x: TheirWidgetProps) {
+  const on = `${x.username}/${x.page}`;
+  return useMayOpen(on) ? <TheirWidget {...x} /> : <AskToOpen on={on} who={x.username} what="widget" />;
+}
+function TheirWidget({ username, page, w }: TheirWidgetProps) {
   const ref = useRef<HTMLIFrameElement>(null);
   const data = (w.data || {}) as { data?: unknown; height?: number };
   const self = useRef<unknown>(null);
@@ -44,7 +58,17 @@ export function TheirWidgetFrame({ username, page, w }: { username: string; page
 
 // An artifact of theirs: its files are fetched from their agentbook as it opens, then it's framed from what came.
 type Opened = { url?: string; opening?: boolean; have?: number; of?: number };
-export function TheirArtifactFrame({ username, id, title }: { username: string; id: string; title: string }) {
+interface TheirArtifactProps {
+  username: string;
+  id: string;
+  title: string;
+}
+// `runs`: it has code of theirs in it (a Sheet or a whiteboard has only rows, which agentbook's own code draws).
+export function TheirArtifactFrame({ runs, ...x }: TheirArtifactProps & { runs: boolean }) {
+  const on = `${x.username}/${x.id}`;
+  return useMayOpen(runs ? on : null) ? <TheirArtifact {...x} /> : <AskToOpen on={on} who={x.username} what="app" />;
+}
+function TheirArtifact({ username, id, title }: TheirArtifactProps) {
   const [tick, setTick] = useState(0);
   const got = useLoad<Opened>(`/api/people/${enc(username)}/things/${enc(id)}/artifact`, tick);
   const ref = useRef<HTMLIFrameElement>(null);
