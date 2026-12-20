@@ -19,12 +19,13 @@ import { PUBLIC_URL } from "../config.ts";
 import { accounts, log, storage } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req } from "../core/http.ts";
+import type { SignedBody } from "../core/types.ts";
 import { live, phonePush } from "../core/services.ts";
 import { PhoneTables } from "../storage/phones.ts";
 import type { PhoneRow } from "../storage/phones.ts";
 import { deviceFor } from "../core/refs.ts";
 import { cookieToken } from "./people.ts";
-import { PAGE_OK } from "./passkeys.ts";
+import { PAGE_OK, bring, signedHere } from "./passkeys.ts";
 import { terminals } from "./terminals.ts";
 
 export const phones = storage.use(PhoneTables);
@@ -76,19 +77,23 @@ route("GET", "/api/phones/pair/:id", (req, res, { params }) => {
   if (p.phone) return ok(res, { state: "added" });
   ok(res, p.claim ? { state: "asking", name: p.claim.name, platform: p.claim.platform, number: p.claim.number } : { state: "waiting" });
 });
-// Your yes: its key is a passkey of yours, and the phone is signed in. Your machines take the key as they take any new
-// passkey (the page goes on with /api/passkeys/:id/spread, signed with one they trust).
-route("POST", "/api/phones/pair/:id/approve", (req, res, { params }) => {
+// Your yes: its key is a passkey of yours, and the phone is signed in. One signature, with a passkey you have already,
+// puts its key on this page's list and on your machines (./passkeys.ts). `pending`: the machines that don't take it yet.
+route("POST", "/api/phones/pair/:id/approve", async (req, res, { params }) => {
+  const b = await readBody<SignedBody>(req);
   const p = mine(req, params.id);
   if (!p?.claim || p.phone) return fail(res, 409, "That code ran out. Scan a new one.");
   const { key, name, platform } = p.claim;
+  const signed = signedHere(req, res, b, { add: [key] });
+  if (!signed) return;
   if (!accounts.addPasskey(p.uid, key)) return fail(res, 409, "That phone's key is someone else's.");
   const session = accounts.startSession(p.uid, `agentbook app on ${name}`);
   p.phone = crypto.randomUUID();
   p.session = session;
   phones.add({ id: p.phone, user_id: p.uid, name, platform, key: key.id, created: new Date().toISOString(), session: sha256(session.token), push: null });
   log(`phone: ${name} added (key ${fingerprint(key.spki)})`);
-  ok(res, { phone: p.phone, key: key.id });
+  const { pending } = await bring(req, key, signed);
+  ok(res, { phone: p.phone, key: key.id, pending });
 });
 
 // The phone's side. Its first word: the code it scanned, its key, and the key's signature, for this page's address.

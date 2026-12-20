@@ -31,8 +31,9 @@ const HOST = os.hostname().split(".")[0];
 const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
 spawnSync("git", ["-C", project, "init", "-q", "-b", "main"]);
-// Where the page is, as the passkey's signatures say: a site of its own, on https.
-const site = { origin: "https://agentbook.test", rpId: "agentbook.test" };
+// Where the page is, as the passkey's signatures say, and as the browser's requests do.
+const site = { origin: `http://localhost:${HUB_PORT}`, rpId: "localhost" };
+const SERVER = path.resolve(TEST, "..", "bin", "agentbook-server");
 
 const common = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
 for (const k of Object.keys(common)) if (/^AGENTBOOK_(PLUGIN_DIR|CHANNEL|HUB|HUB_TOKEN|SERVER|SERVER_TOKEN|TOKEN|URL|OWNER|LAUNCH_ID)$/.test(k)) delete common[k];
@@ -54,7 +55,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 10000) => {
 };
 let COOKIE = "";
 const call = async (method: string, p: string, body?: unknown): Promise<Json> => {
-  const r = await fetch(HUB + p, { method, headers: { ...(COOKIE ? { cookie: COOKIE } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(site.origin + p, { method, headers: { origin: site.origin, ...(COOKIE ? { cookie: COOKIE } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
   const data: Json = await r.json().catch(() => ({}));
   return { status: r.status, ...data };
 };
@@ -225,14 +226,21 @@ try {
   // ---------- a second passkey, and taking it off ----------
   const laptopKey = makePasskey(-257, "Windows Hello");
   const second = await made(laptopKey, "Windows Hello");
-  check(second.status === 200 && second.spread?.includes("laptop"), "a second passkey is one the laptop doesn't keep yet");
+  check(second.status === 200 && second.passkey.waiting === true && second.spread?.includes("laptop"), "a second passkey waits for the first, and the laptop doesn't keep it yet");
   const spreadPath = `/api/passkeys/${encodeURIComponent(laptopKey.record.id)}/spread`;
+  const joined = await signedPost(spreadPath, {}, phone);
+  check(joined.first.status === 428 && joined.first.sign?.kind === "keys.change" && joined.first.sign.machine === undefined && joined.first.keys?.join() === phone.record.id, "signing it in asks the passkey you have");
+  check(joined.final.status === 200 && joined.final.sent?.includes("laptop"), `one signature puts it on the page and on the laptop (${joined.final.error || joined.final.sent})`);
+  check(await until(() => gateOf().keys?.length === 2, 10000), "which keeps both now");
+  // Taken off at the laptop, and still on the page: one machine takes it again.
+  const offThere = cli(["keys", "remove", second.passkey.fingerprint]);
+  check((await offThere.done) === 0 && (await until(async () => !(await get("/api/passkeys")).machines?.find((m) => m.name === "laptop")?.keys.includes(second.passkey.fingerprint), 15000)), `it's taken off on the laptop alone (${offThere.out.text.trim()})`);
   const unknown = await post(spreadPath, { machine: "not-a-machine" });
   check(unknown.status === 404, "approval is scoped to an enrolled machine of this account");
   const spread = await signedPost(spreadPath, { machine: "laptop" }, phone);
   check(spread.first.status === 428 && spread.first.sign?.kind === "keys.change" && !!spread.first.sign.machine && !spread.first.keys?.includes(laptopKey.record.id), "having it take it asks a passkey it keeps already to sign the change");
   check(spread.final.status === 200 && spread.final.sent?.includes("laptop"), `signed, it goes to the laptop (${spread.final.error || spread.final.sent})`);
-  check(await until(() => gateOf().keys?.length === 2, 10000), "which keeps both now");
+  check(await until(() => gateOf().keys?.length === 2, 10000), "which keeps both again");
   const byNew = await signedPost("/api/sessions/sig-1/messages", { text: "signed on the other one", files: [] }, laptopKey);
   check(byNew.final.status === 200 && (await until(async () => (await messages()).some((m) => m.text === "signed on the other one"), 10000)), "and takes what the new one signs");
   const removed = await signedPost(`/api/passkeys/${encodeURIComponent(laptopKey.record.id)}/remove`, {}, phone);
@@ -241,6 +249,13 @@ try {
 
   const replacement = makePasskey(-7, "replacement");
   const registered = await made(replacement, "replacement");
+  // With none of your passkeys to sign it in: first on the machine the page runs on, then on the laptop.
+  const early = cli(["keys", "recover", "primary", registered.passkey.fingerprint]);
+  check((await early.done) !== 0 && gateOf().keys.length === 1, "a machine takes none that still waits on the page");
+  const onPage = (fp: string) => spawnSync(SERVER, ["passkey", fp], { env: { ...hubEnv, AGENTBOOK_SERVER_HOME: path.join(BASE, "hub", "server") }, encoding: "utf8", timeout: 30e3 });
+  check(registered.passkey.recover?.command === `agentbook-server passkey ${registered.passkey.fingerprint}` && onPage("wrong_key_01").status !== 0, `Settings has the command that puts it on the page (${registered.passkey.recover?.command})`);
+  const putOn = onPage(registered.passkey.fingerprint);
+  check(putOn.status === 0 && (await get("/api/passkeys")).passkeys.some((k) => k.fingerprint === registered.passkey.fingerprint && !k.waiting), `run there, it's on the list (${(putOn.stdout + putOn.stderr).trim().split("\n")[0]})`);
   const recovery = cli(["keys", "recover", "primary", registered.passkey.fingerprint]);
   check(await recovery.done === 0 && gateOf().keys.some(k => k.id === replacement.record.id), `a directly paired machine recovers one registered passkey using its own login (${recovery.out.text.trim()})`);
   const replacementReported = await until(async () => (await get("/api/passkeys")).machines?.find(m => m.name === "laptop")?.keys.includes(registered.passkey.fingerprint), 10000);

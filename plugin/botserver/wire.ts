@@ -10,14 +10,10 @@ export const CALL_MAX = 128 * 1024;
 export const FILE_MAX = 25 * 1024 * 1024;
 // Calls a minute for one key.
 export const CALLS_A_MINUTE = 60;
-// How many one bot may have going at once, and how many of them files; how long it has to send a call.
+// How many one bot may have going at once, and how many of them files.
 export const AT_ONCE = 8;
 export const FILES_AT_ONCE = 2;
 export const OUT_AT_ONCE = 4;
-export const SEND_MS = 30e3;
-// How long an answer, or a file, waits for a bot that isn't taking it: up to twice this, as Node counts one that took
-// some of it as still going the first time.
-export const TAKE_MS = 15e3;
 // How long agentbook-cli has to answer a call before its bot hears that it didn't.
 export const ANSWER_MS = 45e3;
 // How long a file you sent a bot can be fetched at its address.

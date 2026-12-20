@@ -14,8 +14,8 @@
 # agentbook login [--no-wait]    put this machine on your account, with no page (agentbook webui serves one)
 # agentbook cli [COMMAND ...]    everything else, from the command line: agentbook-cli's commands (status, the
 #                                default; login, logout, up, down, gate, allow, deny, approve, log, keys, update, …)
-#                                and the page's (backup, import, secret-key, cli-latest). `agentbook cli help`
-#                                lists the first.
+#                                and the page's (backup, import, secret-key, passkey, cli-latest). `agentbook cli
+#                                help` lists the first.
 # agentbook unlink <machine>     take one of your machines off your agentbook: none of your pages gets its threads
 #                                or sends it commands after (every machine you log in to links to the others by itself)
 # agentbook stop                 stop it (the page and the sessions both), e.g. after changing its code; the next
@@ -25,7 +25,7 @@
 # What came before agentbook webui and agentbook cli still works: agentbook [up], connect SERVER, disconnect, and
 # agentbook-cli's and agentbook-server's commands named straight after agentbook.
 here="$(cd "$(dirname "$0")/.." && pwd)"
-SERVER_COMMANDS="import backup secret-key cli-latest"
+SERVER_COMMANDS="import backup secret-key passkey cli-latest"
 is_server_command() {
   for c in $SERVER_COMMANDS; do [ "$c" = "$1" ] && return 0; done
   return 1

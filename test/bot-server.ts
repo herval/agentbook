@@ -12,9 +12,11 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { atMost, botScript, botServerArgs, spawnBotServer } from "../plugin/botserver/spawn.ts";
+import { TAKE_MS } from "../plugin/apart/serve.ts";
+import { atMost } from "../plugin/apart/spawn.ts";
+import { botScript, botServerArgs, spawnBotServer } from "../plugin/botserver/spawn.ts";
 import { BOT_TOOLS, INSTRUCTIONS } from "../plugin/botserver/tools.ts";
-import { AT_ONCE, CALLS_A_MINUTE, hashKey, OUT_AT_ONCE, TAKE_MS } from "../plugin/botserver/wire.ts";
+import { AT_ONCE, CALLS_A_MINUTE, hashKey, OUT_AT_ONCE } from "../plugin/botserver/wire.ts";
 import type { FromBotServer } from "../plugin/botserver/wire.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -145,7 +147,7 @@ try {
   for (let i = 0; i < 60 && odd.some((c) => !c.closed); i++) await sleep(50);
   check(odd.some((c) => /^HTTP\/1\.1 404/.test(c.got)) && !odd.some((c) => /^HTTP\/1\.1 500/.test(c.got)) && !lines.some((l) => /GET/.test(l)), "an address that isn't one is a 404, and says nothing in the log", [odd.find((c) => c.got)?.got.slice(0, 80), lines.slice(0, 3)]);
   const kept: string[] = [];
-  const log = atMost((l) => void kept.push(l), 5);
+  const log = atMost("bots", (l) => void kept.push(l), 5);
   for (let i = 0; i < 1000; i++) log("x");
   check(kept.length === 5, "and the log takes only so many of its lines a minute");
   const n2 = calls.length;
@@ -212,7 +214,7 @@ try {
   check(may.read === "denied" && may.write === "denied", "it can't read or write outside its folder", p.stdout + p.stderr);
   check(may.spawn === "denied" && may.worker === "denied" && may.eval === "denied", "or start a program or a worker, or make code from a string", may);
   check(may.own === "allowed", "only use its own folder");
-  const src = fs.readFileSync(path.join(REPO, "plugin", "botserver", "spawn.ts"), "utf8");
+  const src = fs.readFileSync(path.join(REPO, "plugin", "apart", "spawn.ts"), "utf8");
   check(/env: NodeJS\.ProcessEnv = \{ PATH: process\.env\.PATH, TMPDIR: process\.env\.TMPDIR, LANG: process\.env\.LANG \}/.test(src), "and it's started with nothing of agentbook's environment");
   // What it doesn't take is dropped, and its place is free again.
   await sleep(Math.max(0, opened + 2 * TAKE_MS + 1500 - Date.now()));

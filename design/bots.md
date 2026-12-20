@@ -50,7 +50,7 @@ While agentbook is stopped the address stays open and leads to a closed port (43
 
 ## 1. The bot server
 
-**A separate program**, `plugin/botserver/`, started by agentbook-cli the way your contacts connection is (`plugin/contacts-connection/spawn.ts`): under Node's permission model, with no child processes and nothing in its environment, and able to read only its own code and its own folder. It listens on `127.0.0.1:4311`. It shares no code with the server's routes, so there's nothing to forget to block.
+**A separate program**, `plugin/botserver/`, started by agentbook-cli the way your contacts connection is (`plugin/apart/spawn.ts`, which the app server for [connected apps](connected-apps.md) uses too): under Node's permission model, with no child processes and nothing in its environment, and able to read only its own code and its own folder. It listens on `127.0.0.1:4311`. It shares no code with the server's routes, so there's nothing to forget to block.
 
 **Everything it answers:**
 

@@ -69,7 +69,7 @@ const APP = "agentbook-app/1 (iPhone)";
 function client(agent = "Mozilla/5.0") {
   const me = { cookie: "" };
   const call = async (method: string, p: string, body?: unknown): Promise<Json> => {
-    const r = await fetch(site.origin + p, { method, headers: { "user-agent": agent, ...(me.cookie ? { cookie: me.cookie } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(site.origin + p, { method, headers: { "user-agent": agent, origin: site.origin, ...(me.cookie ? { cookie: me.cookie } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
     const data: Json = await r.json().catch(() => ({}));
     const set = r.headers.get("set-cookie");
     if (set) me.cookie = set.split(";")[0];
@@ -156,8 +156,11 @@ try {
   const asking = await browser.get(`/api/phones/pair/${pair.id}`);
   check(asking.state === "asking" && asking.name === "iPhone" && asking.number === claimed.number, "the page shows the phone and the same number");
   check((await app.post("/api/auth/phone/poll", { poll: claimed.poll })).state === "waiting" && (await app.get("/api/phones")).status === 401, "until you say yes, the phone is signed in to nothing");
-  const yes = await browser.post(`/api/phones/pair/${pair.id}/approve`);
-  check(yes.status === 200 && yes.key === key.record.id, `you say yes (${yes.error || "added"})`);
+  // Someone with your session and no passkey of yours could pair a phone of theirs, if a click were enough.
+  const theirs = await signed(browser, `/api/phones/pair/${pair.id}/approve`, {}, (e) => signPayload(key, e, site));
+  check(theirs.first.status === 428 && theirs.first.sign?.add?.[0]?.id === key.record.id && theirs.final.status === 403 && (await app.post("/api/auth/phone/poll", { poll: claimed.poll })).state === "waiting", `a click isn't enough, nor is the phone's own key: your passkey signs it in (${theirs.final.error})`);
+  const { final: yes } = await signed(browser, `/api/phones/pair/${pair.id}/approve`, {}, (e) => signPayload(mine, e, site));
+  check(yes.status === 200 && yes.key === key.record.id && !yes.pending?.length, `you say yes, signed (${yes.error || "added"})`);
   const added = await app.post("/api/auth/phone/poll", { poll: claimed.poll });
   check(added.state === "added" && added.user?.name === "Oscar" && !!added.session?.token, "and the phone hears who it's signed in as");
   check((await app.post("/api/auth/phone/poll", { poll: claimed.poll })).state === "over", "its sign-in is handed over once");
@@ -166,10 +169,8 @@ try {
   check(list?.length === 1 && list[0].here && !list[0].notifies && list[0].fingerprint?.length === 12, "it's the one phone in Settings");
 
   // ---------- its key, on the laptop ----------
-  const before = await app.post("/api/sessions/s-1/messages", { text: "hi from the phone", files: [] });
-  check(before.status === 428 && !before.keys.includes(key.record.id), "the laptop doesn't take its key yet");
-  const spread = await signed(browser, `/api/passkeys/${encodeURIComponent(key.record.id)}/spread`, {}, (e) => signPayload(mine, e, site));
-  check(spread.first.status === 428 && spread.first.sign?.kind === "keys.change" && spread.final.sent?.includes("laptop"), `until your browser's passkey signs it in (${spread.final.error || JSON.stringify(spread.final.sent)})`);
+  const spread = await browser.post(`/api/passkeys/${encodeURIComponent(key.record.id)}/spread`);
+  check(spread.status === 200 && spread.sent?.includes("laptop"), `the laptop took its key with the same signature (${spread.error || JSON.stringify(spread.sent)})`);
   const messages = async () => (await browser.get("/api/sessions/s-1")).messages || [];
   const heard = (text: string) => until(async () => (await messages()).some((m) => m.text === text));
   const sent = await signed(app, "/api/sessions/s-1/messages", { text: "hi from the phone", files: [] }, (e) => key.sign(e, site));
@@ -250,7 +251,7 @@ try {
   const again = await browser.post("/api/phones/pair", { origin: site.origin });
   const tablet = client(APP);
   const claim2 = await tablet.post("/api/auth/phone/claim", claimWith(second, linkOf(again.link).c));
-  await browser.post(`/api/phones/pair/${again.id}/approve`);
+  await signed(browser, `/api/phones/pair/${again.id}/approve`, {}, (e) => signPayload(mine, e, site));
   tablet.cookie = `agentbook_session=${(await tablet.post("/api/auth/phone/poll", { poll: claim2.poll })).session.token}`;
   check((await tablet.get("/api/phones")).phones?.map((p: Json) => p.name).join() === "iPhone,iPhone 2", "a second phone is told from the first by its name");
   const keyOff = await signed(browser, `/api/passkeys/${encodeURIComponent(second.record.id)}/remove`, {}, (e) => signPayload(mine, e, site));

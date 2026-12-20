@@ -115,13 +115,14 @@ export function untilText(iso) {
   if (d.toDateString() === new Date().toDateString()) return hm;
   return d.toDateString() === new Date(Date.now() + 86400e3).toDateString() ? `tomorrow at ${hm}` : `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} at ${hm}`;
 }
-// Register the credential on this page. Settings shows which machines still need to approve it. `quiet`: no toast once
-// it's saved, for one who says what comes of it themselves (PasskeyAsk).
-export async function makePasskey({ quiet = false } = {}) {
+// Register the credential on this page. One you have already signs it in here, and on your machines with the same
+// signature; Settings shows which still need to approve it. `quiet`: no toast once it's saved, for one who says what
+// comes of it themselves (PasskeyAsk). -> the passkey, `waiting` when none of yours signed it in; null when none was made.
+export async function makePasskey({ quiet = false } = {}): Promise<{ id: string; waiting: boolean } | null> {
   const off = passkeysOff();
-  if (off) return toast(off), false;
+  if (off) return toast(off), null;
   const o = await post<{ challenge: string; user: { id: string; name: string; displayName: string }; exclude?: string[] }>("/api/passkeys/options", {});
-  if (!o.ok) return false;
+  if (!o.ok) return null;
   const opts = o.data;
   let cred;
   try {
@@ -138,24 +139,31 @@ export async function makePasskey({ quiet = false } = {}) {
     });
   } catch (e) {
     toast(e?.name === "NotAllowedError" ? "No passkey made: the prompt closed." : e?.name === "InvalidStateError" ? "This device has a passkey for agentbook already." : `No passkey made: ${e?.message || e}`);
-    return false;
+    return null;
   }
   const r = cred.response;
   const spki = r.getPublicKey?.();
-  if (!spki) return toast("This browser doesn't hand over a passkey's public key, so agentbook can't use it. Try another browser."), false;
+  if (!spki) return toast("This browser doesn't hand over a passkey's public key. Try another browser."), null;
   const ua = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform || (/iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : /Mac/.test(navigator.userAgent) ? "Mac" : /Windows/.test(navigator.userAgent) ? "Windows" : "this device");
-  const made = await post<{ spread?: string[] }>("/api/passkeys", { id: cred.id, alg: r.getPublicKeyAlgorithm?.(), spki: b64u(spki), name: `Passkey on ${ua}`, clientDataJSON: b64u(r.clientDataJSON) });
-  if (!made.ok) return false;
-  if (quiet) return true;
-  toast(made.data.spread?.length ? "Passkey saved. In Settings → Passkeys, approve it for each machine that still needs it." : "Passkey saved.");
-  return true;
+  const made = await post<{ passkey: { waiting?: boolean }; spread?: string[] }>("/api/passkeys", { id: cred.id, alg: r.getPublicKeyAlgorithm?.(), spki: b64u(spki), name: `Passkey on ${ua}`, clientDataJSON: b64u(r.clientDataJSON) });
+  if (!made.ok) return null;
+  let left = made.data.spread || [];
+  if (made.data.passkey.waiting) {
+    const r = await post<{ pending?: { machine: string }[] }>(`/api/passkeys/${encodeURIComponent(cred.id)}/spread`, {});
+    if (!r.ok) return { id: cred.id, waiting: true };
+    left = (r.data.pending || []).map((p) => p.machine);
+  }
+  if (!quiet) toast(left.length ? `Passkey added. ${left.join(", ")} still ${left.length === 1 ? "needs" : "need"} your approval.` : "Passkey added.");
+  return { id: cred.id, waiting: false };
 }
 // Signing needs a passkey of yours: the one you have, or one made here now. True once you have one.
 export async function ensurePasskey() {
   const off = passkeysOff();
   if (off) return toast(off), false;
   const have = await getJSON<Passkeys>("/api/passkeys");
-  return have?.passkeys?.some(k => !k.removing) ? true : makePasskey();
+  if (have?.passkeys?.some(k => !k.removing && !k.waiting)) return true;
+  const made = await makePasskey();
+  return !!made && !made.waiting;
 }
 // Signing for a machine of yours that keeps none of your passkeys yet: it gets them (made here first when you have
 // none), and takes what can run something only when you sign it. There's no off.

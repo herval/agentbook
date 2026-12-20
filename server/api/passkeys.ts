@@ -1,18 +1,27 @@
-// Passkeys: what you sign commands with.
+// Passkeys: what you sign commands with, and confirm here what costs money or makes or deletes a machine (./images.ts).
+//
+// Your list of them here changes only with one that's on it: a sign-in alone adds none and takes none off, or whoever
+// took one could put a passkey of their own on it and confirm with that. One made while you have another waits, apart
+// from the list, until you sign it in (spread), here or on any device with one of yours. Lost them all: agentbook keys
+// recover, on the machine this page runs on, puts one that waits on the list. The first one has nothing to be signed
+// with, so it's taken as it comes.
 
 import crypto from "node:crypto";
 import { assertionRefusal, canonical, fingerprint, isKey } from "../../plugin/shared/signed.ts";
+import type { PasskeyKey } from "../../plugin/shared/signed.ts";
 import { PAGE_MACHINE_ID } from "../config.ts";
 import type { Device } from "../relay.ts";
-import { accounts, relay, storage } from "../core/state.ts";
+import { accounts, EMBEDDED, log, relay, storage } from "../core/state.ts";
 import { PeerTables } from "../../plugin/shared/storage/peers.ts";
 import { PhoneTables } from "../storage/phones.ts";
 import { live } from "../core/services.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { Answer, PinBody, SignedBody } from "../core/types.ts";
+import { machineName } from "../core/machines.ts";
 import { deviceFor, viewerName } from "../core/refs.ts";
-import { keysOf, linkedHere, needsKeys, signingOf, takesNot } from "../core/commands.ts";
+import { linkedHere, needsKeys, signingOf, takesNot } from "../core/commands.ts";
+import { unconfirmed } from "./images.ts";
 
 // A page passkeys sign on, as a machine checks it (plugin/cli/signatures.ts): https anywhere, or http at localhost.
 export const PAGE_OK = /^(https:\/\/[^/\s]+|http:\/\/localhost(:\d+)?)$/;
@@ -51,6 +60,12 @@ route("POST", "/api/machines/:name/signing", async (req, res, { params }) => {
 });
 // Machine reports identify trusted public keys by fingerprint.
 const keyView = (k) => ({ id: k.id, alg: k.alg, name: k.name || null, created: k.created, removing: !!k.removing, fingerprint: fingerprint(k.spki) });
+// One that waits to be signed in, with what puts it on the list without a passkey: a command, on the machine this page
+// runs on (recoverPasskey in plugin/cli/commands.ts; server/admin.ts, for a server that runs on its own).
+const waitingView = (k) => {
+  const fp = fingerprint(k.spki);
+  return { ...keyView(k), waiting: true, recover: { machine: machineName(PAGE_MACHINE_ID), command: EMBEDDED ? `agentbook keys recover primary ${fp}` : `agentbook-server passkey ${fp}` } };
+};
 const machinesFor = (uid: string) => accounts.devices(uid).map(d => relay.devices.get(d.id)).filter(d => d && (linkedHere(d) || signingOf(d) || needsKeys(d)));
 const trustedKeys = (D: Device): string[] => (signingOf(D)?.keys || []).map(k => k.fingerprint);
 const keepers = (uid: string) => machinesFor(uid).map(D => ({
@@ -73,7 +88,7 @@ route("GET", "/api/passkeys", (req, res) => {
     accounts.removePasskey(uid, k.id);
     return false;
   });
-  ok(res, { passkeys: passkeys.map(keyView), machines: keepers(uid) });
+  ok(res, { passkeys: [...passkeys.map(keyView), ...accounts.waitingPasskeys(uid).map(waitingView)], machines: keepers(uid) });
 });
 // Making one: a challenge for the browser, and what it should make.
 route("POST", "/api/passkeys/options", (req, res) => {
@@ -81,10 +96,10 @@ route("POST", "/api/passkeys/options", (req, res) => {
   for (const [id, entry] of passkeyChallenges) if (entry.expires <= Date.now()) passkeyChallenges.delete(id);
   passkeyChallenges.set(challenge, { uid: req.user.id, expires: Date.now() + 5 * 60e3 });
   const u = accounts.byId(req.user.id);
-  ok(res, { challenge, user: { id: Buffer.from(req.user.id).toString("base64url"), name: u.username, displayName: u.display_name || u.username }, exclude: keysOf(req.user.id) });
+  ok(res, { challenge, user: { id: Buffer.from(req.user.id).toString("base64url"), name: u.username, displayName: u.display_name || u.username }, exclude: [...accounts.passkeys(req.user.id), ...accounts.waitingPasskeys(req.user.id)].map((k) => k.id) });
 });
-// The one the browser made: its public half, kept for the machines to pin. A machine that keeps your keys already
-// takes it once one of them signs it in (spread).
+// The one the browser made: its public half, kept for the machines to pin. While you have another, it waits for that
+// one to sign it in (spread), as a machine that keeps your keys already does.
 route("POST", "/api/passkeys", async (req, res) => {
   const b = await readBody<{ clientDataJSON?: string; id?: string; alg?: number; spki?: string; name?: string }>(req);
   let client = null;
@@ -97,11 +112,15 @@ route("POST", "/api/passkeys", async (req, res) => {
   passkeyChallenges.delete(client.challenge);
   const key = { id: str(b.id, 1400), alg: Number(b.alg), spki: str(b.spki, 2000), name: str(b.name, 80) || "A passkey" };
   if (!isKey(key)) return fail(res, 400, "agentbook takes passkeys that sign with ES256, Ed25519 or RS256.");
-  const existing = accounts.passkeys(req.user.id, true).find(k => k.id === key.id);
+  const uid = req.user.id;
+  const listed = accounts.passkeys(uid, true).find(k => k.id === key.id);
+  const existing = listed || accounts.waitingPasskeys(uid).find(k => k.id === key.id);
   if (existing && (existing.removing || existing.alg !== key.alg || existing.spki !== key.spki)) return fail(res, 409, "This credential ID is already registered. Create a new passkey.");
-  if (!accounts.addPasskey(req.user.id, key)) return fail(res, 409, "That passkey is someone else's.");
+  const waits = !listed && accounts.passkeys(uid).length > 0;
+  if (!(waits ? accounts.addWaitingPasskey(uid, key) : accounts.addPasskey(uid, key))) return fail(res, 409, "That passkey is someone else's.");
   const fp = fingerprint(key.spki);
-  ok(res, { passkey: keyView({ ...key, created: new Date().toISOString() }), spread: keepers(req.user.id).filter((m) => !m.keys.includes(fp)).map((m) => m.name) });
+  const made = { ...key, created: new Date().toISOString() };
+  ok(res, { passkey: waits ? waitingView(made) : keyView(made), spread: keepers(uid).filter((m) => !m.keys.includes(fp)).map((m) => m.name) });
 });
 route("POST", "/api/passkeys/:id/rename", async (req, res, { params }) => {
   const { name } = await readBody<{ name?: string }>(req);
@@ -121,11 +140,56 @@ async function deliver(machines: Device[], fp: string, adding: boolean, command:
   }));
   return { sent: results.filter(r => !r.reason).map(r => r.machine), pending: results.filter(r => r.reason) };
 }
+// A change to your list here, signed by a passkey on it. What's signed is the change your machines check (keys.change),
+// naming no machine, so one signature does for this page and for each of them. -> what was signed ("first" with none on
+// the list to sign with); null when it has answered.
+type Signed = SignedBody["signed"];
+export function signedHere(req: Req, res: Res, b: SignedBody, change: { add?: PasskeyKey[]; remove?: string[] }): Signed | "first" | null {
+  const keys = accounts.passkeys(req.user.id);
+  if (!keys.length) return "first";
+  const add = (change.add || []).map(added);
+  const remove = change.remove || [];
+  const no = (status: number, why: string, more: object = {}) => (fail(res, status, why, more), null);
+  if (!b.signed?.sig) return no(428, "Approve with a passkey you have already.", { sign: { v: 1, kind: "keys.change", add, remove, at: new Date().toISOString() }, keys: keys.map((k) => k.id) });
+  const e = b.signed.envelope;
+  if (e?.v !== 1 || e.kind !== "keys.change" || e.machine !== undefined || canonical(e.add) !== canonical(add) || canonical(e.remove) !== canonical(remove)) return no(409, "The signed change does not match this request. Try again.");
+  const why = unconfirmed(req, b.signed, keys);
+  return why ? no(403, why) : b.signed;
+}
+const added = ({ id, alg, spki, name }: PasskeyKey) => ({ id, alg, spki, ...(name ? { name } : {}) });
+// A signed change of one key, to each of `machines` that keeps the passkey that signed it.
+const carry = (req: Req, machines: Device[], key: PasskeyKey, adding: boolean, signed: Signed) => {
+  const signer = accounts.passkeys(req.user.id, true).find((k) => k.id === signed.sig.key);
+  return deliver(machines, fingerprint(key.spki), adding, async d => {
+    if (!signer || !trustedKeys(d).includes(fingerprint(signer.spki))) return { error: "Approve with a passkey this machine trusts." };
+    // A queued addition could restore a key after its owner removed it on this page.
+    if (adding && !relay.online(d)) return { error: "Offline. Retry approval when this machine is back online." };
+    return relay.command(d, "keys.change", { change: signed }, { by: viewerName(req), wait: 15e3 });
+  });
+};
+// A passkey signedHere put on the list, to your machines that keep your passkeys already.
+export async function bring(req: Req, key: PasskeyKey, signed: Signed | "first"): Promise<ChangeResult> {
+  const fp = fingerprint(key.spki);
+  const machines = machinesFor(req.user.id).filter(d => trustedKeys(d).length && !trustedKeys(d).includes(fp));
+  if (signed !== "first") return carry(req, machines, key, true, signed);
+  return { sent: [], pending: machines.map(d => ({ machine: d.name, reason: "Approve with a passkey this machine trusts." })) };
+}
+// On the machine this page runs on, its person puts one that waits on the list with no passkey (agentbook keys recover):
+// whoever runs commands there has this page's data anyway. -> its name, or null when none with that fingerprint waits.
+export function approvePasskey(fp: string): { name: string } | null {
+  const found = accounts.waitingPasskeys().filter((k) => fingerprint(k.spki) === fp);
+  if (found.length !== 1) return null;
+  const [key] = found;
+  accounts.addPasskey(key.user_id, key);
+  log(`passkeys: ${key.name || "a passkey"} (${fp}) approved on this machine`);
+  live.check();
+  return { name: key.name || "your passkey" };
+}
 
 async function signedChange(req: Req, res: Res, machines: Device[], key: ReturnType<typeof accounts.passkeys>[number], adding: boolean, b: SignedBody & { machine?: string }) {
   const fp = fingerprint(key.spki);
-  const { id, alg, spki, name } = key;
-  const add = adding ? [{ id, alg, spki, ...(name ? { name } : {}) }] : [];
+  const { id } = key;
+  const add = adding ? [added(key)] : [];
   const remove = adding ? [] : [id];
   const changes = machines.filter(d => trustedKeys(d).includes(fp) !== adding);
   if (!changes.length) return { sent: machines.map(d => d.name), pending: [] };
@@ -151,15 +215,20 @@ async function signedChange(req: Req, res: Res, machines: Device[], key: ReturnT
     if (!valid) return void fail(res, 403, "Could not verify the passkey that approved this removal.");
     accounts.markRemoving(req.user.id, id);
   }
-  return deliver(changes, fp, adding, async d => {
-    if (!trustedKeys(d).includes(fingerprint(signer.spki))) return { error: "Approve with a passkey this machine trusts." };
-    // A queued addition could restore a key after its owner removed it on this page.
-    if (adding && !relay.online(d)) return { error: "Offline. Retry approval when this machine is back online." };
-    return relay.command(d, "keys.change", { change: { envelope, sig } }, { by: viewerName(req), wait: 15e3 });
-  });
+  return carry(req, changes, key, adding, { envelope, sig });
 }
+// Signed in: one that waits joins your list here and goes to your machines; one on the list goes to those that don't
+// keep it yet, or to `machine`.
 route("POST", "/api/passkeys/:id/spread", async (req, res, { params }) => {
   const b = await readBody<SignedBody & { machine?: string }>(req);
+  const waits = accounts.waitingPasskeys(req.user.id).find(k => k.id === params.id);
+  if (waits) {
+    const signed = signedHere(req, res, b, { add: [waits] });
+    if (!signed) return;
+    accounts.addPasskey(req.user.id, waits);
+    log(`passkeys: ${waits.name || "a passkey"} (${fingerprint(waits.spki)}) ${signed === "first" ? "added" : "signed in"}`);
+    return ok(res, await bring(req, waits, signed));
+  }
   const key = accounts.passkeys(req.user.id).find(k => k.id === params.id);
   if (!key) return fail(res, 404, "No such passkey of yours.");
   const machines = machinesFor(req.user.id).filter(d => b.machine === undefined || b.machine === d.name);
@@ -169,6 +238,8 @@ route("POST", "/api/passkeys/:id/spread", async (req, res, { params }) => {
 });
 route("POST", "/api/passkeys/:id/remove", async (req, res, { params }) => {
   const b = await readBody<SignedBody>(req);
+  // One that waits signs nothing yet, so taking it off changes nothing.
+  if (accounts.removeWaitingPasskey(req.user.id, params.id)) return ok(res, { removed: true, sent: [], pending: [] });
   const key = accounts.passkeys(req.user.id, true).find(k => k.id === params.id);
   if (!key) return fail(res, 404, "No such passkey of yours.");
   const fp = fingerprint(key.spki);
@@ -180,7 +251,12 @@ route("POST", "/api/passkeys/:id/remove", async (req, res, { params }) => {
   const alternatives = new Set(accounts.passkeys(req.user.id).filter(k => k.id !== key.id).map(k => fingerprint(k.spki)));
   const alone = primary.filter(d => !trustedKeys(d).some(f => alternatives.has(f))).map(d => d.name);
   if (alone.length) return fail(res, 409, `${alone.join(", ")} ${alone.length === 1 ? "keeps" : "keep"} only this passkey. Approve another passkey there first.`);
-  if (!primary.length) accounts.markRemoving(req.user.id, key.id);
+  // With no machine of this page's own to check who takes it off, this page does: once, as what's left is telling your
+  // other machines.
+  if (!primary.length && !key.removing) {
+    if (!signedHere(req, res, b, { remove: [key.id] })) return;
+    accounts.markRemoving(req.user.id, key.id);
+  }
   const result = await signedChange(req, res, primary, key, false, b);
   if (!result) return;
   // A phone's key (./phones.ts): the phone is off with it.

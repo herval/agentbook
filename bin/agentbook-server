@@ -8,6 +8,7 @@
 # agentbook-server import FOLDER [--server URL]  take in an agentbook data folder from before the split, stopped
 # agentbook-server backup FOLDER            a copy of its data, while it runs
 # agentbook-server secret-key               a new key for AGENTBOOK_SECRET_KEY (encrypts the API keys it keeps)
+# agentbook-server passkey FINGERPRINT       trust a new passkey that waits in Settings, when you lost the others
 # agentbook-server cli-latest [VERSION|none] the newest agentbook-cli its machines are told of, with no restart
 # Settings it takes from the environment can be in .env at the top of this folder (AGENTBOOK_SECRET_KEY=…), kept
 # out of git, so whatever starts it (agentbook up, agentbook-cli bringing it back, an agent's restart) has them. What
@@ -40,7 +41,7 @@ data="${AGENTBOOK_SERVER_HOME:-${AGENTBOOK_HOME:-$HOME/.agentbook}/server}"
 env_file="$here/.env"
 [ -f "$env_file" ] || env_file=""
 case "$1" in
-  link|import|backup|secret-key|cli-latest)
+  link|import|backup|secret-key|passkey|cli-latest)
     exec "$node_bin" ${env_file:+"--env-file=$env_file"} "$here/server/admin.ts" "$@" ;;
   *)
     mkdir -p "$data" && data="$(cd "$data" && pwd -P)"

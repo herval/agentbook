@@ -135,8 +135,10 @@ const get = async (base: string, p: string): Promise<Json> => {
   const r = await call(base, p).catch(() => null);
   return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };
 };
+// As a browser on that page does: at localhost, where a passkey signs, and saying so.
 const post = async (base: string, p: string, body: unknown): Promise<Json> => {
-  const r = await call(base, p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+  const origin = base.replace("127.0.0.1", "localhost");
+  const r = await fetch(origin + p, { method: "POST", headers: { ...(jar[base] ? { cookie: jar[base] } : {}), "content-type": "application/json", origin }, body: JSON.stringify(body), signal: AbortSignal.timeout(40e3) }).catch(() => null);
   return r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 };
 };
 const healthy = (base: string) => until(async () => (await fetch(base + "/api/health").catch(() => null))?.ok, 20e3);
@@ -328,22 +330,28 @@ try {
   check(spreadAsk.status === 428 && spreadAsk.sign?.kind === "keys.change" && spread.status === 200 && spread.sent?.includes("beta"), `signed by the passkey beta takes for alpha's page, the new one goes to beta (${spread.status} ${spread.error || JSON.stringify(spread.sent)})`);
   const byLaptop = await signedSend(A, "/api/sessions/beta-1/messages", { text: "from the laptop" }, laptopA, onA);
   check(byLaptop.final?.status === 200, `and what it signs on alpha's page steers beta (${byLaptop.final?.status} ${byLaptop.final?.error || ""})`);
-  const gone = await post(A, `/api/passkeys/${encodeURIComponent(phoneA.record.id)}/remove`, {});
-  check(gone.status === 200 && gone.sent?.includes("beta"), `a passkey taken off on alpha's page is taken off beta too, with no signature (a lost phone can't sign) (${gone.status} ${gone.error || JSON.stringify(gone.sent)})`);
+  // Taken off on alpha's page: signed there by one that's left (a lost phone can't sign), and beta asks for nothing more.
+  const takeOff = async (pk: Passkey, by: Passkey) => {
+    const p = `/api/passkeys/${encodeURIComponent(pk.record.id)}/remove`;
+    const ask = await post(A, p, {});
+    return { ask, final: ask.status === 428 ? await post(A, p, { signed: { envelope: ask.sign, sig: signPayload(by, ask.sign, onA) } }) : ask };
+  };
+  const { ask: goneAsk, final: gone } = await takeOff(phoneA, laptopA);
+  check(goneAsk.status === 428 && gone.status === 200 && gone.sent?.includes("beta"), `a passkey taken off on alpha's page is taken off beta too, signed by the one that's left (${gone.status} ${gone.error || JSON.stringify(gone.sent)})`);
   const lost = await until(async () => {
     const r = await signedSend(A, "/api/sessions/beta-1/messages", { text: "from the lost phone" }, phoneA, onA);
     return /doesn't keep/.test(String(r.final?.error)) && r;
   });
   check(lost && lost.final.status === 403, `then what it signs is refused on beta (${lost?.final?.status} ${lost?.final?.error})`);
   check((await signedSend(A, "/api/sessions/beta-1/messages", { text: "laptop still" }, laptopA, onA)).final?.status === 200, "while the passkey still on alpha's page steers it");
-  const lastGone = await post(A, `/api/passkeys/${encodeURIComponent(laptopA.record.id)}/remove`, {});
-  check(lastGone.status === 200 && lastGone.sent?.includes("beta"), `the last one taken off goes to beta too, as alpha's page heard beta keep it (${lastGone.status} ${JSON.stringify(lastGone.sent)})`);
+  const { ask: lastAsk, final: lastGone } = await takeOff(laptopA, laptopA);
+  check(lastAsk.status === 428 && lastGone.status === 200 && lastGone.sent?.includes("beta"), `the last one taken off goes to beta too, as alpha's page heard beta keep it (${lastGone.status} ${JSON.stringify(lastGone.sent)})`);
   const noneLeft = await until(async () => {
     const r = await post(A, "/api/sessions/beta-1/messages", { text: "anyone?" });
     return r.status === 409 && r;
   });
   check(/no passkey on alpha's page/.test(String(noneLeft?.error)), `with the last one taken off, beta takes nothing signed on alpha's page (${noneLeft?.status} ${noneLeft?.error})`);
-  // A sign-in stolen on alpha's page could take its passkeys off and make its own: beta doesn't take that one.
+  // With none on alpha's page, a sign-in stolen there could make the first: beta doesn't take that one.
   const thief = makePasskey(-7, "a new one on alpha");
   check((await madeOn(A, thief, onA)).status === 200, "then a new passkey on alpha's page");
   const refused = await until(async () => {
@@ -358,6 +366,19 @@ try {
   const againSigned = again.status === 428 ? await vouch(B, "alpha", { signed: { envelope: again.sign, sig: signPayload(phoneB, again.sign, onB) } }) : again;
   check(again.status === 428 && again.sign?.kind === "keys.vouch" && againSigned.status === 200 && againSigned.takes === onA.origin, `Sign once on beta's page, signed by beta's own passkey, has beta take them again (${againSigned.status} ${againSigned.error || ""})`);
   check((await signedSend(A, "/api/sessions/beta-1/messages", { text: "back" }, thief, onA)).final?.status === 200, "and then what the new one signs on alpha's page steers beta");
+
+  // On beta, which keeps its own page's passkey: with that one lost, one command there trusts a new one on both.
+  const next = makePasskey(-7, "next on beta");
+  const waits = await madeOn(B, next, onB);
+  const before = await post(B, "/api/sessions/beta-1/messages", { text: "with the next one" });
+  check(waits.passkey?.waiting && before.status === 428 && !before.keys.includes(next.record.id), `a second passkey on beta's page waits, and signs nothing for beta (${waits.status} ${JSON.stringify(before.keys)})`);
+  const recovered = spawnSync(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "keys", "recover", "primary", waits.passkey?.fingerprint], { env: envB, encoding: "utf8", timeout: 30e3 });
+  check(recovered.status === 0 && /^This machine and your page trust next on beta/.test(recovered.stdout), `agentbook keys recover on beta has its page and beta take it (${(recovered.stdout + recovered.stderr).trim().split("\n")[0]})`);
+  const byNext = await until(async () => {
+    const r = await signedSend(B, "/api/sessions/beta-1/messages", { text: "with the next one" }, next, onB);
+    return r.ask?.keys?.includes(next.record.id) && r;
+  });
+  check(byNext && byNext.final?.status === 200, `then what it signs steers beta (${byNext?.final?.status} ${byNext?.final?.error || ""})`);
 
   // A second thread on alpha, which beta never opens.
   turn(envA, "alpha-2", "960003", "and the build");

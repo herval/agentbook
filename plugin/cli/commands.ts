@@ -749,11 +749,17 @@ async function openclawCommand([sub, ...args]: string[]) {
 }
 
 // Local OS access authorizes one fingerprint. The public key comes from the machine's existing page connection.
+// On the machine that page runs on, one that waits there for a passkey you have is put on the page's list first.
 async function recoverPasskey(gate: ReturnType<typeof createGate>, args: string[]) {
   const [source, fp] = args;
   if (args.length !== 2 || !/^[A-Za-z0-9_-]+$/.test(source || "") || !/^[A-Za-z0-9_-]{12}$/.test(fp || "")) throw new Error("Copy the recovery command for this passkey from Settings → Passkeys.");
   type RecoverySite = PageKeys & { peer?: string };
   let site: RecoverySite;
+  const here = source === "primary" ? await daemon<{ name?: string | null; error?: string }>("POST", "/local/passkey", { fingerprint: fp }) : null;
+  // 404: an agentbook-cli from before this one. The page says below whether the passkey is on its list.
+  if (here?.error && here.status !== 404) throw new Error(here.error);
+  // This machine keeps no passkeys: nothing here asks for one, so there's none to add to.
+  if (here?.name && !gate.settings().keys.length) return `Your page trusts ${here.name} (${fp}).\nRefresh Passkeys on that page.`;
   if (source === "primary") {
     const link = saved();
     if (!link?.token) throw new Error("This machine has no direct page login.");
@@ -784,7 +790,7 @@ async function recoverPasskey(gate: ReturnType<typeof createGate>, args: string[
       gate.vouch({ envelope: { site: { ...pin, keys }, name: site.peer, at: new Date().toISOString() } });
     } else gate.importKeys({ ...pin, keys: [key] });
   }
-  return `This machine trusts ${key.name || "your passkey"} (${fp}) on ${pin.origin}.
+  return `This machine ${here?.name ? "and your page trust" : "trusts"} ${key.name || "your passkey"} (${fp}) on ${pin.origin}.
 Refresh Passkeys on that page.`;
 }
 

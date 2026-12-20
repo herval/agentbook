@@ -47,9 +47,10 @@ export interface CleanBranch {
 export interface AuthMe extends AuthInfo {
   user: Me | null;
 }
-// Your passkeys, and the machines of yours that keep them.
+// Your passkeys, and the machines of yours that keep them. `waiting`: made while you had another, which signs it in;
+// `recover` is what does without one, run on the machine this page runs on.
 export interface Passkeys {
-  passkeys: { id: string; name: string; created: string; fingerprint: string; removing?: boolean }[];
+  passkeys: { id: string; name: string; created: string; fingerprint: string; removing?: boolean; waiting?: boolean; recover?: { machine: string | null; command: string } }[];
   machines?: { name: string; keys: string[]; online: boolean; source: string | null }[];
 }
 export interface RemoteInfo {
