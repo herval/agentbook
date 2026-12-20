@@ -3,6 +3,7 @@
 // from its thread's folder (a folder lists what's in it; Back goes up the trail). It's emptied on close, so a video
 // stops playing.
 import { useEffect, useRef, useState } from "react";
+import { FilePage } from "./FilePage.tsx";
 import { Icon } from "./Icon.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { MarksBody, MarksPop, closeMarks, markEscAt, markable } from "./thread/viewer-marks.tsx";
@@ -19,7 +20,7 @@ import type { PeekFile, ViewerFile } from "../lib/viewer.ts";
 setStagedApi({ files: stagedOf, orig: (f) => stagedMarks.get(f)?.orig || f, url: stagedPic, isPic: isPicFile });
 whenUnstaged((orig) => marks.delete(stagedPic(orig)));
 
-// A page opens as itself, in a frame sandboxed like a named one's (its source a switch away).
+// A page opens as itself (./FilePage.tsx), its source a switch away.
 const isPage = (name: string | null | undefined) => /\.html?$/i.test(name || "");
 const isMarkdown = (name: string) => /\.(md|markdown|mdx)$/i.test(name);
 // A markdown file's links go from its own folder: [the mockup](../designs/tasks.html).
@@ -118,9 +119,10 @@ function Preview({ f, url, source }: { f: ViewerFile; url: string; source: boole
   if (/\.(mp4|mov|m4v|webm)$/i.test(f.name)) return <Media f={f} url={url} video />;
   if (/\.(mp3|wav|m4a|ogg)$/i.test(f.name)) return <Media f={f} url={url} video={false} />;
   if (/\.pdf$/i.test(f.name)) return <iframe src={url} title={f.title} />;
-  if (isPage(f.name) && !source) return <iframe sandbox="allow-scripts allow-forms allow-popups" src={url} title={f.title} />;
+  if (isPage(f.name) && !source) return <FilePage f={f} title={f.title} />;
   if (f.size > PREVIEW_MAX) return <NoPreview f={f} url={url} why="Too big to show here." />;
-  return <ViewerText f={f} url={url} />;
+  // A page's source is its bytes as they were sent, which Download has.
+  return <ViewerText f={f} url={isPage(f.name) && !f.url ? `${url}?download=1` : url} />;
 }
 
 // A file of a set: its title and where it is in the set; Page or Source for a page; its arrows; a new tab, Download

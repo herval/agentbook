@@ -130,7 +130,7 @@ Its rows have versions too. A minute after the last change to them (ten minutes 
 
 ## Live blocks
 
-A calculator, a map or a chart with a slider can run as a Doc figure or an HTML dashboard widget. Each runs in a sandboxed frame with no network, using agentbook's light or dark theme. A dashboard widget can draw saved data or the answer to a connector query.
+A calculator, a map or a chart with a slider can run as a Doc figure or an HTML dashboard widget. Each runs in a sandboxed frame with no network, using agentbook's light or dark theme. In Safari, Firefox or a Chrome before 152, agentbook asks before it opens an app, a widget or a figure someone else made, since those browsers can't be sure to keep what you type in it from going out ([why](people-and-privacy.md#who-sees-what)). A dashboard widget can draw saved data or the answer to a connector query.
 
 Editors can share a selection with everyone who has the dashboard or Doc open. Readers can try changes locally. Shared state is independent of versions and feed updates.
 

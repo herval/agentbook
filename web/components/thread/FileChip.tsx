@@ -5,6 +5,7 @@ import { ext } from "../../lib/format.ts";
 import { isImage } from "../../lib/markdown.ts";
 import type { FileRecord } from "../../lib/types.ts";
 import { openFileFrom } from "../../lib/viewer.ts";
+import { FilePage } from "../FilePage.tsx";
 import { isPicFile } from "./staged.tsx";
 
 export { isPicFile };
@@ -38,7 +39,7 @@ export function FileChip({ f }: { f: FileLike }) {
 
 // A copy of a claude.ai artifact, which its agent put on the thread (ab_artifact): claude.ai won't be framed by
 // another site, so its link alone could only open it. On its thread's page the copy shows as the page it is, in the
-// conversation, sandboxed as any agent's HTML file is (it belongs to no site, so never to agentbook's). Its name
+// conversation, in the frame any HTML file on a thread has (../FilePage.tsx). Its name
 // opens it larger, in the viewer; "claude.ai" opens the artifact itself. -> its link, if `f` is one.
 export const artifactOf = (f: { artifact?: string; name?: string } | null | undefined): string | null => (/^https:\/\/(?:preview\.)?claude\.ai\/(?:code\/)?artifact\/[\w-]+$/.test(f?.artifact || "") && isPage(f.name) ? f.artifact : null);
 // React keeps the frame as the conversation draws again, so it doesn't load again.
@@ -55,7 +56,7 @@ export function ArtifactFrame({ f }: { f: FileLike }) {
           claude.ai ↗
         </a>
       </div>
-      <iframe className="artf-frame" sandbox="allow-scripts allow-forms allow-popups" src={url} title={title} key={f.id} />
+      <FilePage f={f} className="artf-frame" title={title} key={f.id} />
     </div>
   );
 }

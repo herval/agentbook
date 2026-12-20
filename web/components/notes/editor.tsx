@@ -32,6 +32,8 @@ import { Tex, texHtml } from "../visual/Tex.tsx";
 import { NOTE_FILE_MAX } from "../../../plugin/shared/notes.ts";
 import { readKept } from "../../lib/frame-store.ts";
 import { answerFrame, liveFrame, tellStates, themed } from "../../lib/live-frames.ts";
+import { askWords } from "../../../plugin/shared/holds-code.ts";
+import { mayOpen, openTheirs, theirsOn } from "../../lib/open-theirs.ts";
 import { getNote, loadNote, noteById, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, onTake, openSugg, setNote, overKey } from "./store.ts";
 import type { NoteComment, NoteFull, PopCtx, PopItem } from "./store.ts";
 import { esc, fileSize, hueCss } from "../../lib/format.ts";
@@ -600,7 +602,8 @@ function drawBlocks(doc: HTMLElement, html: string[], still: { i: number; el: HT
   }
 }
 // Each figure's frame, put in its place once what it keeps in this browser is read: it's a live block (lib/live-frames.ts),
-// whose state is the doc's, and a question it asks is a comment beside it.
+// whose state is the doc's, and a question it asks is a comment beside it. In someone else's doc, a browser that can't
+// keep a figure from sending out what you type asks first, once for the doc (lib/open-theirs.ts).
 const figuresOff = new Map<HTMLIFrameElement, () => void>();
 function figuresOn(doc: HTMLElement) {
   for (const [f, off] of figuresOff) {
@@ -609,6 +612,18 @@ function figuresOn(doc: HTMLElement) {
     figuresOff.delete(f);
   }
   const id = NE.id!;
+  const theirs = theirsOn("note", noteNow());
+  if (theirs && !mayOpen(theirs)) {
+    for (const slot of $$("div.nb-fig[data-fig]", doc)) {
+      slot.classList.add("ask-open");
+      slot.innerHTML = `<p>${esc(askWords(navigator.userAgent, noteNow()?.owner_name, "figure"))}</p><button class="btn btn--sm btn--dark" type="button">Open</button>`;
+      slot.querySelector("button")!.onclick = () => {
+        openTheirs(theirs);
+        figuresOn(doc);
+      };
+    }
+    return;
+  }
   for (const slot of $$("div.nb-fig[data-fig]", doc)) {
     const file = slot.dataset.fig!;
     const key = figureKey(id, file);

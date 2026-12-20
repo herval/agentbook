@@ -25,6 +25,7 @@ import { spawnSync } from "node:child_process";
 import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
+import { NO_RTC_JS } from "../server/frame-out.ts";
 import type { Json } from "./harness-types.ts";
 
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-artifacts-"));
@@ -287,7 +288,9 @@ try {
   check(js.status === 200 && js.headers["content-type"]?.startsWith("text/javascript") && js.body.includes("Hello from app.js") && css.status === 200 && css.headers["content-type"]?.startsWith("text/css"), "its files load by their relative path, each as its type");
   check((await req("GET", `/api/artifact/${token}/.env`)).status === 404 && (await req("GET", `/api/artifact/${token}/nope.js`)).status === 404 && (await raw(`/api/artifact/${token}/../index.html`)) === 404 && (await raw(`/api/artifact/${token}/%2e%2e/index.html`)) === 404 && (await raw(`/api/artifact/${token}/css/..%2findex.html`)) === 404 && (await raw(`/api/artifact/${token}/index.html`)) === 200, "a file it hasn't, a hidden one or a path that climbs out isn't there");
   check((await req("GET", `/api/artifact/${"0".repeat(32)}/index.html`)).status === 404 && (await req("GET", "/api/artifact/x/index.html")).status === 404, "a token that isn't one serves nothing");
-  const alone = await req("GET", link.url, { headers: { "sec-fetch-dest": "document" } });
+  const alone = await req("GET", link.url, { headers: { "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36" } });
+  const inSafari = await req("GET", link.url, { headers: { "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15" } });
+  check(inSafari.status === 200 && inSafari.body.includes("Safari can&#39;t stop @oscar&#39;s app") && !inSafari.body.includes("<iframe"), "in a browser that can't hold its code, someone who isn't its owner is asked first, signed in or not", inSafari.body.slice(0, 200));
   const aloneCsp = alone.headers["content-security-policy"] || "";
   check(alone.status === 200 && /<iframe src="\/api\/artifact\/[0-9a-f]{32}\/index\.html\?alone=1" sandbox="allow-scripts"/.test(alone.body) && aloneCsp.includes(`frame-src ${base}`) && /default-src 'none'/.test(aloneCsp) && !/script-src/.test(aloneCsp), "opened alone in a tab, it's put in a frame of its own first, so its code can't take the tab elsewhere", alone.body.slice(0, 200));
   const old = await oscar.get("/api/pages/demo/artifact?v=2");
@@ -428,7 +431,7 @@ try {
   const gserved = await atPreview(glink.url, `127.0.0.1:${PORT}`);
   const libAt = gsrc.match(/src="(_web\/[^"]+-lib\.js)"/)?.[1];
   const libServed = await atPreview(glink.url.replace("index.html", libAt || "x"), `127.0.0.1:${PORT}`);
-  check(gserved.body.startsWith("<!doctype html><html><head><script>(() => {") && gserved.body.includes("window.agentbook = Object.freeze(") && !gsrc.includes("window.agentbook") && libServed.body === LIB, "served, its HTML has agentbook's bridge first (Source and Download have it as it is), and its pieces come from its own files", gserved.body.slice(0, 120));
+  check(gserved.body.startsWith(`<!doctype html><html><head><script>${NO_RTC_JS} (() => {`) && gserved.body.includes("window.agentbook = Object.freeze(") && !gsrc.includes("window.agentbook") && libServed.body === LIB, "served, its HTML has agentbook's bridge first (Source and Download have it as it is), and its pieces come from its own files", gserved.body.slice(0, 120));
 
   // Source, by hand: a text file changed, added or removed, as a version; refused when it changed since it was opened.
   const gv = (await page("gadget")).version;

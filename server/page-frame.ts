@@ -2,6 +2,7 @@
 // A page's widget and a doc's figure are live blocks, whose document is ./live-block.ts's.
 
 import { CLAUDE_BRIDGE_JS } from "./app-bridge.ts";
+import { NO_RTC_JS } from "./frame-out.ts";
 import { STORE_JS } from "./frame-store.ts";
 
 // An artifact is a whole document of its own, so its part has only what an artifact can use.
@@ -72,7 +73,7 @@ const ARTIFACT_BRIDGE_JS = `(() => {
 // An artifact's HTML file with its part first: after <head> when it has one, else after <html> or its doctype.
 // On one line (it has no comments, and each statement ends itself), so a line an error names in the artifact's HTML is
 // that line as it was written.
-const ARTIFACT_BRIDGE_LINE = `${STORE_JS} ${ARTIFACT_BRIDGE_JS} ${CLAUDE_BRIDGE_JS}`.replace(/\n\s*/g, " ");
+const ARTIFACT_BRIDGE_LINE = `${NO_RTC_JS} ${STORE_JS} ${ARTIFACT_BRIDGE_JS} ${CLAUDE_BRIDGE_JS}`.replace(/\n\s*/g, " ");
 // For a look at it (ab_artifact_check), which asks the server for its rows itself.
 const LOOK_LINE = ARTIFACT_BRIDGE_LINE.replace("const look = false;", "const look = true;");
 export function withArtifactBridge(html: string, look = false): string {

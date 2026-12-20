@@ -4,13 +4,14 @@
 //
 // It's served sandboxed (WIDGET_CSP): its scripts run, but in a frame that belongs to no site, so it has no cookies and
 // nothing of agentbook's. It has no network either: no fetch, no pictures or scripts from elsewhere, no forms, no
-// popups. So it can't send anything anywhere, or tell anyone who's looking. The one exception is agentbook's own
-// fonts, from this server (ui/fonts), as the page has them.
+// popups, and what a CSP doesn't cover is closed beside it (./frame-out.ts: wholly in Chrome, in part in Safari and
+// Firefox). The one exception is agentbook's own fonts, from this server (ui/fonts), as the page has them.
 //
 // What a reader sets in it (which plan is picked, where a slider is) is its state: one JSON value, up to 16 KB, kept on
 // the page or the doc it's in (server/api/live-state.ts), so it's there the next time, for everyone who sees it, on each
 // of your agentbooks, and for agents. People who only see it move it for themselves.
 
+import { NO_RTC_JS, ONLY_HERE } from "./frame-out.ts";
 import { STORE_JS } from "./frame-store.ts";
 
 export const WIDGET_CSP = [
@@ -31,6 +32,7 @@ export const WIDGET_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "content-security-policy": WIDGET_CSP,
+  ...ONLY_HERE,
 };
 
 // The page's fonts, from this server (ui/fonts/fonts.css says the same): inline, since the frame loads no stylesheet.
@@ -218,7 +220,7 @@ const LIVE_JS = `(() => {
   addEventListener("pagehide", () => post({ type: "leaving" }));
   post({ type: "ready" });
 })();`;
-const LIVE_LINE = `${STORE_JS} ${LIVE_JS}`.replace(/\n\s*/g, " ");
+const LIVE_LINE = `${NO_RTC_JS} ${STORE_JS} ${LIVE_JS}`.replace(/\n\s*/g, " ");
 
 /* ---------- its document ---------- */
 

@@ -5,7 +5,7 @@
 // has whether it's in your feed instead.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { agentName, DEFAULT_KIND, inactiveAgent, kindCaps, presence, startable } from "../../lib/agents.ts";
+import { agentName, DEFAULT_KIND, inactiveAgent, kindCaps, ownerOf, presence, startable } from "../../lib/agents.ts";
 import { hueVars, model, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { opensHere } from "../../lib/app-mode.ts";
@@ -302,7 +302,7 @@ export function AgentPage() {
               </h3>
               <div className="files-col">
                 {files.slice(0, 6).map((f) => (
-                  <FileChip key={f.id} file={f} set={files.slice(0, 6)} />
+                  <FileChip key={f.id} file={f} set={files.slice(0, 6)} theirs={mine ? null : ownerOf(a.id) || ""} />
                 ))}
               </div>
             </section>
@@ -387,7 +387,7 @@ export function AgentPage() {
               {files.length ? (
                 <div className="files-grid-real">
                   {files.map((f) => (
-                    <FileChip key={f.id} file={f} set={files} />
+                    <FileChip key={f.id} file={f} set={files} theirs={mine ? null : ownerOf(a.id) || ""} />
                   ))}
                 </div>
               ) : (
