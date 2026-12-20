@@ -39,6 +39,7 @@ import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
+import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
 import type { FeedSummary, FileRecord, HistoryPart, Iso, Launch, Message, OutboxEntry, Page, Question, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
@@ -864,6 +865,15 @@ export function endedDone(said: Message[] | null | undefined): boolean {
   if (ASKING.has(v.kind) || v.kind === "partly") return false;
   if (sh.drafts?.length || sh.cards?.length || sh.slots || sh.compare?.kind === "options") return false;
   return true;
+}
+
+// What its machine last said a thread is doing (`live`), as it stands: nothing while agentbook wakes it, and not the last
+// thing its turn before did once another has started, until its machine says what this one does.
+export function liveNow(s: Pick<Session, "state" | "turn_started">, live: LiveLine | null | undefined, waking = false): LiveLine | null {
+  if (!live || s.state === "done" || waking) return null;
+  const st = live.step;
+  const over = !!st && (st.kind !== "tool" || !!st.done) && (st.done || st.at || "") < (s.turn_started || "");
+  return over ? { ...live, step: null, turn_steps: 0, turn_start: s.turn_started } : live;
 }
 
 // A session's state in a word: done, needs (you), working, or idle between turns. One that's asleep, or that ended and

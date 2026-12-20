@@ -27,7 +27,7 @@ import path from "node:path";
 import { COMMANDS, INFO, MIN_PROTOCOL, READS, check, infoKind, opFrom, OPS, PROTOCOL, stateFrom } from "../plugin/shared/protocol.ts";
 import { machineName } from "../plugin/shared/ids.ts";
 import { cloudSessionId, codexTaskId } from "../plugin/shared/cloud-refs.ts";
-import { createStore, FAILED_START_KEPT_MS, publicState, type Store } from "../plugin/shared/store.ts";
+import { createStore, FAILED_START_KEPT_MS, liveNow, publicState, type Store } from "../plugin/shared/store.ts";
 import type { MachineState, OpSpec } from "../plugin/shared/protocol.ts";
 import type { Avatar, CodeRun, Iso, Loop, RoutineRef } from "../plugin/shared/types.ts";
 import type { OpKind, OpOf } from "../plugin/shared/ops.ts";
@@ -916,7 +916,12 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
     const folders = info.folders || {};
     const live: Record<string, unknown> = {};
     // What a post is doing this moment, while its machine is there to say.
-    if (online(D)) for (const s of v.sessions) if (s.state !== "done" && !s.waking && posts(s.id)?.live) live[s.id] = posts(s.id).live;
+    if (online(D)) {
+      for (const s of v.sessions) {
+        const now = liveNow(D.store.state.sessions[s.id] || s, posts(s.id)?.live, s.waking);
+        if (now) live[s.id] = now;
+      }
+    }
     return { ...v, agents, folders: folders.folders || v.folders.map((f) => ({ ...f, machine: D.name })), cloning: folders.cloning || [], live, machine: D.name, home: m.home || null, clone_dir: m.clone_dir || null, drivers: m.drivers || {} };
   }
 

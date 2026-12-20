@@ -211,6 +211,25 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     broadcast("thread/compacted", { threadId: t.id, turnId });
     say = null;
   }
+  // "write it out": its reply a word at a time, as Codex streams one. "write half": stopped before its end, so its
+  // message never completes.
+  if (/write (it out|half)/.test(text)) {
+    const words = "Here is the plan.\n\nFirst the schema, then the import, and last the page that shows it all.".match(/\S+\s*/g) || [];
+    say = words.join("");
+    const half = /write half/.test(text);
+    broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { type: "agentMessage", id: `a-${turnId}`, text: "", phase: null } });
+    for (const delta of half ? words.slice(0, 7) : words) {
+      log({ delta, at: Date.now() });
+      broadcast("item/agentMessage/delta", { threadId: t.id, turnId, itemId: `a-${turnId}`, delta });
+      await sleep(120);
+    }
+    if (half) {
+      await new Promise<void>((resolve) => turns.set(t.id, { id: turnId, interrupt: resolve }));
+      turns.delete(t.id);
+      status = "interrupted";
+      say = null;
+    }
+  }
   if (say) broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { type: "agentMessage", id: `a-${turnId}`, text: say, phase: null, delivery: null, memoryCitation: null, questions: null } });
   t.updatedAt = now();
   // Codex can announce idle before finishing the turn. Widen the gap so

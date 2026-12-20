@@ -90,7 +90,7 @@ import { cleanPath } from "../shared/groups.ts";
 import { ATTACHABLE, cleanData, noteLines } from "../shared/widgets.ts";
 import { LIMITS as SHAPE_LIMITS, localPictures, shapeOf, withDraft } from "../shared/shapes.ts";
 import { reachOf } from "./reach.ts";
-import { createWork } from "./work.ts";
+import { createWork, WORK_OPS } from "./work.ts";
 import { createHistory, outOf } from "./history.ts";
 import { createHold, IDLE_MIN } from "./hold.ts";
 import { onSprite, whereHere } from "../shared/where.ts";
@@ -236,7 +236,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const changes = createChanges({ load: transcripts.load });
   let uplink = null; // set once the server is known (setUplink)
   // Your other machines' pages it sends its threads to as well (main.ts keepPeers): what changes goes to them too.
-  type PeerUplink = { infoChanged(): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; blob?(ref: { id: string; name: string }): Promise<Buffer>; status?(): { peer?: string; bytes_whole?: boolean } };
+  type PeerUplink = { infoChanged(o?: { live?: boolean }): void; flush(ms?: number): Promise<void>; blobPut?(buf: Bytes, type?: string): Promise<string>; blob?(ref: { id: string; name: string }): Promise<Buffer>; status?(): { peer?: string; bytes_whole?: boolean } };
   let peerUplinks: () => PeerUplink[] = () => [];
   // The one to a linked machine's page, by that machine's name: where a command from that page came down.
   let peerUplinkOf: (name: string) => PeerUplink | null = () => null;
@@ -439,7 +439,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       commit,
       settle: (post) => settlePermissions(post, "terminal"),
       changed: (id, save) => {
-        pageChanged();
+        pageChanged({ live: !!id && !save });
         if (save) saveSnapshot(state.sessions[id]);
         if (id) work.touch(id, { changes: !!save });
       },
@@ -529,9 +529,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   const codeRuns = createRuns({ state, commit, changed: () => (pageChanged(), uplink?.push()), machine: MACHINE, refused: (dir, post) => gate.pathRefusal(dir, { post }), terminals: () => (gate.settings().commands.term !== false ? terminals : null), opens: () => !(gate.settings().keys.length && gate.settings().signed.includes("term.open")), log });
 
   // Something the page shows changed: what the machine knows goes up again.
-  function pageChanged() {
-    uplink?.infoChanged();
-    for (const u of peerUplinks()) u.infoChanged();
+  // `live`: only what a thread is doing this moment.
+  function pageChanged(o: { live?: boolean } = {}) {
+    uplink?.infoChanged(o);
+    for (const u of peerUplinks()) u.infoChanged(o);
   }
 
   /* ---------- helpers ---------- */
@@ -1222,6 +1223,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
 
   store.onChange((op) => {
+    // Its work changes nothing of what the machine says of itself.
+    if (WORK_OPS.includes(op.t)) return;
     pageChanged();
     for (const o of state.outbox) if (queued(o)) wake(o.post);
     if (op.t === "session.hello") waking.delete(state.procs[op.proc]);

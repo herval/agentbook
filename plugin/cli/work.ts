@@ -6,6 +6,10 @@
 // from the first one that differs, pictures not sent yet (their bytes as blobs, once each), and the scopes of
 // its changes whose content changed. What was sent is remembered in its store's storage (storage/work.ts), so a
 // restart doesn't send it all again.
+//
+// A post that changes is looked at twice. At once, its latest steps alone (TAIL of them), STEP_MS apart while it keeps
+// changing: that's the page showing a step as it starts and a reply as it's written. Once it pauses, or every few
+// seconds, all of it: every step (an earlier one can end long after it started), its pictures and its changes.
 
 import crypto from "node:crypto";
 import { WorkTables, type WorkSent } from "../shared/storage/work.ts";
@@ -16,7 +20,9 @@ import type { Step } from "./runtimes/kit/steps.ts";
 const hash = (v) => crypto.createHash("sha1").update(JSON.stringify(v ?? null)).digest("base64url").slice(0, 16);
 const BACKFILL_DAYS = 14;
 const AT_ONCE = 2; // posts worked out at the same time
-const QUIET_MS = 800; // a post that keeps changing is looked at once it pauses, or every few seconds
+const QUIET_MS = 800; // all of a post that keeps changing is looked at once it pauses, or every few seconds
+const STEP_MS = 200; // its latest steps, this long apart
+const TAIL = 40; // how many of its steps are its latest
 const STEPS_BYTES = 512 * 1024; // the steps one op holds, so a long thread's go behind a proxy that takes 1 MB (with its plan and one more step)
 
 // `stepsOf(s)`: { steps, plan, turn } for a post, or null. `imagesOf(s, step)`: [{ type, data (base64) }].
@@ -42,12 +48,14 @@ interface WorkOpts {
   historyFrom?: () => number;
   log?: (line: string) => void;
 }
-// A post due to be looked at: when, and whether for what it changed too. `first`: when it was first due.
+// A post due to be looked at, all of it: when, and whether for what it changed too. `first`: when it was first due.
 interface Due {
   at: number;
   changes: boolean;
   first: number;
 }
+// A post's steps, plan and turn as they were sent: a hash of each.
+type Sent = Pick<WorkSent, "steps" | "plan" | "turn">;
 
 function parts(steps: Step[], from: number) {
   const out: { from: number; steps: Step[] }[] = [{ from, steps: [] }];
@@ -73,6 +81,46 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
   const due = new Map<string, Due>(); // post -> { at, changes }: posts to look at
   let running = 0;
   let timer = null;
+  // The posts whose latest steps go at once: what was sent of each, which the look at all of it keeps in its storage.
+  const quick = new Map<string, { sent: Sent | null; at: number; timer: NodeJS.Timeout | null; going: boolean }>();
+  function touchSteps(post: string) {
+    if (!quick.has(post)) quick.set(post, { sent: null, at: 0, timer: null, going: false });
+    const q = quick.get(post);
+    if (q.timer) return;
+    q.timer = setTimeout(() => {
+      q.timer = null;
+      if (q.going) return touchSteps(post);
+      q.at = Date.now();
+      q.going = true;
+      sendLatest(post)
+        .catch((e) => log(`work ${post}: ${e.message}`))
+        .finally(() => (q.going = false));
+    }, Math.max(20, q.at + STEP_MS - Date.now()));
+    q.timer.unref?.();
+  }
+  async function sendLatest(post: string) {
+    const s = state.sessions[post];
+    if (!s || s.cloud || s.off) return;
+    const d = await stepsOf(s);
+    const q = quick.get(post);
+    if (!d || !q) return;
+    q.sent ||= sentOf(post);
+    // One never sent, or whose steps went down, is for the look at all of it.
+    if (!q.sent.steps.length ? d.steps.length > TAIL : d.steps.length < q.sent.steps.length) return;
+    sendSteps(post, d, q.sent, Math.max(0, q.sent.steps.length - TAIL));
+  }
+  // Its steps from the first one that isn't what was sent (`sent`, which then says what is), with the plan and the turn.
+  // `after`: the ones before it are taken as sent.
+  function sendSteps(post: string, d: WorkSteps, sent: Sent, after = 0) {
+    const hashes = [...sent.steps.slice(0, after), ...d.steps.slice(after).map(hash)];
+    let from = after;
+    while (from < hashes.length && from < sent.steps.length && hashes[from] === sent.steps[from]) from++;
+    const plan = hash(d.plan);
+    if (from >= hashes.length && hashes.length >= sent.steps.length && plan === sent.plan && d.turn === sent.turn) return;
+    // In parts, each from where the last one ended, which is how the server reads them.
+    for (const part of parts(d.steps, from)) commit({ t: "post.steps", post, from: part.from, steps: part.steps, total: d.steps.length, plan: d.plan ?? null, turn: d.turn ?? 0 });
+    Object.assign(sent, { steps: hashes, plan, turn: d.turn });
+  }
 
   // Look at a post again soon: its steps, and with `changes`, what it changed.
   function touch(post, { changes = false, now = false } = {}) {
@@ -83,6 +131,7 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
     d.changes ||= changes;
     due.set(post, d);
     schedule();
+    if (!now) touchSteps(post);
   }
   function schedule() {
     if (timer) return;
@@ -118,16 +167,12 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
     let later = false; // a picture couldn't go up: looked at again in a while
     const d = await stepsOf(s);
     if (d) {
-      // The steps from the first one that isn't what was sent, with the plan and the turn.
-      const hashes = d.steps.map(hash);
-      let from = 0;
-      while (from < hashes.length && from < sent.steps.length && hashes[from] === sent.steps[from]) from++;
-      const plan = hash(d.plan);
-      if (from < hashes.length || hashes.length < sent.steps.length || plan !== sent.plan || d.turn !== sent.turn) {
-        // In parts, each from where the last one ended, which is how the server reads them.
-        for (const part of parts(d.steps, from)) commit({ t: "post.steps", post, from: part.from, steps: part.steps, total: d.steps.length, plan: d.plan ?? null, turn: d.turn ?? 0 });
-        Object.assign(sent, { steps: hashes, plan, turn: d.turn });
-      }
+      // What went at once since (sendLatest) was sent too, and what goes now is what it goes on from. Nothing here
+      // waits between the two.
+      const q = quick.get(post);
+      if (q?.sent) Object.assign(sent, q.sent);
+      sendSteps(post, d, sent);
+      if (q) q.sent = { steps: sent.steps, plan: sent.plan, turn: sent.turn };
       // Pictures its agent saw, by step: the ones not sent yet.
       for (const step of d.steps) {
         const n = step.images || 0;
@@ -166,7 +211,11 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
         sent.changesAt = new Date().toISOString();
       }
     }
+    // Its steps as they were last sent, which may be while this waited for its changes.
+    const q = quick.get(post);
+    if (q?.sent) Object.assign(sent, q.sent);
     tables.keepSent(post, sent);
+    if (q && !due.has(post) && !q.timer && !q.going) quick.delete(post);
     if (later) setTimeout(() => touch(post), 30e3).unref?.();
   }
 
@@ -183,8 +232,15 @@ export function createWork({ store, stepsOf, imagesOf, changesOf, blobPut, histo
   }
 
   // A server that has none of it: everything is to be sent again.
-  const reset = () => tables.forgetSent();
-  return { touch, backfill, reset, forget: (post) => tables.forgetSent(post) };
+  const reset = () => {
+    for (const q of quick.values()) q.sent = null;
+    tables.forgetSent();
+  };
+  const forget = (post: string) => {
+    if (quick.has(post)) quick.get(post).sent = null;
+    tables.forgetSent(post);
+  };
+  return { touch, backfill, reset, forget };
 }
 
 // The kinds of op that carry a post's work: what the CLI no longer needs once its server has them.

@@ -21,7 +21,7 @@ import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
 import { WAKE_SHOWN_MS } from "../../plugin/shared/reducers/launches.ts";
-import { sessionDetail } from "../../plugin/shared/store.ts";
+import { liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
 import type { FeedQ, LiveLine, PageData, TheirCard, Thread, ThreadCard, ThreadSnapshot, Through } from "../../plugin/shared/api.ts";
@@ -713,7 +713,7 @@ export function threadDetail(req: Viewer, id: string) {
   const follow = mine ? {} : { named: seesAgent(req, agentOfPost(p)) };
   // What its agent set running on its own: what runs on its machine, with its command line, so its owner's only.
   const left = mine && relay.online(p.D) && info.left?.length ? { left: info.left } : {};
-  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: s.state !== "done" && !s.waking ? info.live || null : null, runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, mine, ownerName(p.D), seesWork(req, p), follow);
+  const d = detailFor({ ...s, rt: info.rt || null, loops: info.loops || undefined, workers: (relay.online(p.D) && info.workers) || undefined, live: liveNow(s, info.live, s.waking), runs: runsSeen(p.D, s.runs, relay.online(p.D) ? info.runs : null), ...(pickup ? { pickup } : {}), ...left }, mine, ownerName(p.D), seesWork(req, p), follow);
   const onPage = threadPages()[p.id];
   // Whether its person pinned it (pins are each person's own), as its row in the feed has it, so its Pin button says so.
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
@@ -774,6 +774,11 @@ export function threadSeen(req: Viewer, id: string): ThreadSnapshot | null {
   const unread = unreadForThread(req, { ...record, last_messages: (messages || []).slice(-6) }, record.questions || []);
   if (unread) Object.assign(record, unread);
   return { record, messages: messages || [], live: now ?? null, runs: runs || null, work: seesWork(req, t.p) };
+}
+// Whether a person may see a thread's work (threadSeen's `work`), without making the thread.
+export function workSeen(req: Viewer, id: string): boolean {
+  const p = postRef(id);
+  return !!p && seesPost(req, p) && seesWork(req, p);
 }
 // What a thread's page shows around it, from the threads its person may see: every thread named around it (names.ts),
 // the workspaces it's in, its agent's other latest threads, the thread it was started from and the ones it started

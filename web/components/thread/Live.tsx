@@ -1,7 +1,7 @@
 // What a thread is doing right now, at the end of its conversation by the reply box (its live line, Stop, its latest
 // steps over it once opened), and what a subthread's page reads from its machine: a subagent's steps, the end of what
 // a command printed (Subs.tsx has the rows).
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { drivenBy, waits } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -10,7 +10,7 @@ import { clock, plural } from "../../lib/format.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
-import type { LiveLine as Live, Printed, Step, StepsRead, Thread, Worker } from "../../lib/types.ts";
+import type { LiveLine as Live, Printed, Step, Steps, StepsRead, Thread, Worker } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Since } from "../Time.tsx";
@@ -44,6 +44,15 @@ const putIn = <K extends "gout" | "wsteps" | "lsteps">(k: K, key: string, v: Liv
 // What a thread is doing now, as the page has it: a card's on the list on screen, the open thread's.
 export const nowOf = (id: string, s = getApp()): Live | null => (s.feed?.records[`thread:${id}`] ? s.feed.live[id] || null : s.open?.detail?.id === id ? s.open.detail.live || null : null);
 const useNowOf = (id: string) => useApp((s) => nowOf(id, s));
+// The same for the open thread, by its steps: those come as they happen, what its machine says of it once a second. The
+// step it's on, as its machine picks it (liveOf): a tool still running, or the last of its turn.
+export function stepNow(live: Live | null, got: Pick<Steps, "steps" | "turn"> | null): Live | null {
+  if (!live || !got?.steps?.length) return live;
+  const turn = got.steps.filter((x) => x.turn === got.turn);
+  const step = turn.findLast((x) => x.kind === "tool" && !x.done) || turn.at(-1);
+  if (!step || (live.step ? (step.at || "") < (live.step.at || "") : live.turn_start && live.turn_start > (step.at || ""))) return live;
+  return { ...live, step, steps: Math.max(live.steps || 0, got.steps.filter((x) => x.kind === "tool").length) };
+}
 
 // Who can stop it from here, and how: a background session stops through Claude Code, a driver's through its driver.
 // While the live line shows, Stop sits on it, next to the step it stops.
@@ -228,8 +237,11 @@ function LiveSteps({ s }: { s: Thread }) {
   );
 }
 
-export function LiveLine({ s }: { s: Thread }) {
-  const live = useNowOf(s.id);
+// `said`: what it says as it works is in its conversation, over this.
+export function LiveLine({ s, said = false }: { s: Thread; said?: boolean }) {
+  const now = useNowOf(s.id);
+  const got = useApp((st) => (st.open?.id === s.id ? st.open.steps : null));
+  const live = useMemo(() => stepNow(now, got), [now, got]);
   const open = useIsOpen(`l:${s.id}`);
   if (!showsLive(s)) return null;
   const stop = stoppable(s) ? (
@@ -250,7 +262,7 @@ export function LiveLine({ s }: { s: Thread }) {
     );
   } else {
     const st = live.step;
-    const text = st.kind === "say" ? st.text.split("\n")[0] : <StepWords thread={s.id} st={st} plain />;
+    const text = st.kind === "say" ? said ? "Working" : st.text.trim().split("\n")[0].slice(0, 300) : <StepWords thread={s.id} st={st} plain />;
     // A click opens it to its latest steps, over it, as they come.
     line = (
       <div className="live">

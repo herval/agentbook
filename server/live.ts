@@ -53,7 +53,7 @@ import type { Iso } from "../plugin/shared/types.ts";
 
 const CLOCKS = 60e3; // how far a machine's clock may be from this one's, for when a thread it says started
 
-const BUFFER = 200;
+const BUFFER = 500;
 const KEEP_MS = 120e3;
 const MAX_PER_USER = 50; // most live connections one person may hold at once, so one account can't pile them up
 const runKey = (r: LiveRun) => `${r.message}:${r.block}`;
@@ -86,6 +86,7 @@ export interface LiveFeed extends Pick<Feed, "list" | "counts" | "menus"> {
 type StepsOp = Extract<WorkSent, { t: "post.steps" }>;
 export interface LiveOptions<R extends LiveReq, C extends object> {
   threadOf: (req: R, id: string) => LiveThread | null;
+  worksOf?: (req: R, id: string) => boolean;
   deviceOf?: (id: string) => string | null;
   feedOf?: ((req: R, params: FeedParams, ctx: C) => LiveFeed) | null;
   sideOf?: ((req: R, ctx: C) => Side) | null;
@@ -202,12 +203,13 @@ interface FeedShown {
 }
 
 // `threadOf(req, id)`: a thread as req's person sees it on its page, { record, messages, live, runs, work }, or null.
+// `worksOf(req, id)`: its `work` alone, without making the rest.
 // `deviceOf(id)`: the id of the machine a thread is on, or null. `feedOf(req, params, ctx)`: the feed as req's person
 // sees it, { list: [{ key, kind, sort }], counts, menus, record(key), live(id) } (`ctx`: what flush was given, the same
 // for every page of one push). `sideOf(req, ctx)`: the chrome as req's person sees it ({ records, order, data },
 // side.ts). `postOf(req, id)`: a feed post as req's person sees it, or null. `whoIs(req, ctx)`: the person req's sign-in is now, or null when it isn't any more.
 export type Live = ReturnType<typeof createLive>;
-export function createLive<R extends LiveReq, C extends object = object>({ threadOf, deviceOf = () => null, feedOf = null, sideOf = null, postOf = null, whoIs = null }: LiveOptions<R, C>) {
+export function createLive<R extends LiveReq, C extends object = object>({ threadOf, worksOf = (req, id) => !!threadOf(req, id)?.work, deviceOf = () => null, feedOf = null, sideOf = null, postOf = null, whoIs = null }: LiveOptions<R, C>) {
   const pages = new Map<string, LivePage<R>>(); // live id -> { id, uid, req, out, seq, buffer, slots, gone }
   let asked = 0; // each time a page asks for a feed, so it can tell what's about which
   let dirty = fresh();
@@ -450,9 +452,30 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
       s.runs = runs;
       if (changed.length || gone.length) send(p, "runs", { thread: s.id, put: changed, del: gone });
       if (!t.work) continue;
-      for (const op of d.steps.get(s.id) || []) send(p, "steps", { thread: s.id, from: op.from ?? 0, steps: op.steps || [], total: op.total ?? null, plan: op.plan ?? null, turn: op.turn ?? 0 });
+      sendSteps(p, s.id, d.steps.get(s.id) || []);
       for (const scope of d.changes.get(s.id) || []) send(p, "changes", { thread: s.id, scope });
     }
+  }
+
+  // Only the steps that came since the last push, to the pages with their thread open: what an agent does as it does it,
+  // and its reply as it's written. The rest of what changed waits for `flush`.
+  function flushSteps() {
+    if (!dirty.steps.size) return;
+    const { steps } = dirty;
+    dirty.steps = new Map();
+    check();
+    for (const p of pages.values()) {
+      const s = p.slots.get("open");
+      const ops = s && steps.get(s.id);
+      // Who may see it, and its work, can have changed since: as `flush` asks it.
+      if (ops && worksOf(p.req, s.id)) sendSteps(p, s.id, ops);
+    }
+  }
+  function sendSteps(p: LivePage<R>, thread: string, ops: StepsOp[]) {
+    // Those that came together, as one: each goes on from where it starts, so a later one that starts no further on
+    // says all an earlier one did.
+    const last = ops.filter((op, i) => !ops.slice(i + 1).some((x) => (x.from ?? 0) <= (op.from ?? 0)));
+    for (const op of last) send(p, "steps", { thread, from: op.from ?? 0, steps: op.steps || [], total: op.total ?? null, plan: op.plan ?? null, turn: op.turn ?? 0 });
   }
 
   // The post a page shows, made again: sent whole when it's different from what the page has.
@@ -558,6 +581,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     unwatch,
     mark,
     flush,
+    flushSteps,
     check,
     pageOf,
     tell,
