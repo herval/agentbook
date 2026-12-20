@@ -51,22 +51,22 @@ export async function sendTalk(id: string, mid: string, to: string[], how?: { mo
 
 // The composer, with You picked: a thread of yours, and the agents its text names join it. `files`: what's attached
 // to the box (uploaded here); `workspace`, `people`: the composer's picks. The composer clears its box first, and
-// puts what was in it back when this says it didn't start (false).
-export async function startTalk(text: string, files: File[] = [], { workspace, people }: { workspace?: string; people?: { user: string; role: string }[] } = {}): Promise<boolean> {
+// puts what was in it back when this says it didn't start (""). -> its id.
+export async function startTalk(text: string, files: File[] = [], { workspace, people }: { workspace?: string; people?: { user: string; role: string }[] } = {}): Promise<string> {
   text = text.trim();
-  if (!text) return false;
+  if (!text) return "";
   const to = talkNamed(text, null);
   try {
     const ids = await sendStaged(files, null);
     const r = await post("/api/talks", { text: saidWith(text, files), workspace: workspace || undefined, people, files: ids });
-    if (!r.ok) return false;
+    if (!r.ok) return "";
     const names = to.map(targetName);
     const went = await sendTalk(r.data.id, r.data.mid, to);
     if (went.ok) toast(names.length ? `Started with ${names.join(" and ")}.` : "Started.");
-    return true;
+    return r.data.id;
   } catch (err) {
     toast(err.message);
-    return false;
+    return "";
   }
 }
 
@@ -97,8 +97,7 @@ export async function replyTalk(id: string, text: string): Promise<boolean> {
       const asIs = to.filter((t) => t.startsWith("join:")).map(targetName);
       const went = await sendTalk(id, r.data.mid, to);
       if (went.ok && (joins.length || asIs.length)) toast([joins.length ? `${joins.join(" and ")} ${joins.length > 1 ? "join" : "joins"} this thread, in a thread of ${joins.length > 1 ? "their" : "its"} own.` : "", asIs.length ? `${asIs.join(" and ")} ${asIs.length > 1 ? "join" : "joins"} this thread, as ${asIs.length > 1 ? "they are" : "it is"}.` : ""].filter(Boolean).join(" "));
-      const route = getApp().route;
-      if (route.name === "session" && route.id === id) reloadThread();
+      if (getApp().open?.id === id) reloadThread();
       // Contacts it names who can't see it: the bar over the box offers to share it with them.
       void askToShare(id, text);
     }

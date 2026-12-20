@@ -4,7 +4,7 @@
 // Run: node test/chat.ts
 
 import assert from "node:assert/strict";
-import { answersBy, birdHue, chatLines, drawnFor, exchangeOf, filtersOf, firstOpen, inOrder, lastLine, placeOf, plainLine, saysOf } from "../web/lib/chat.ts";
+import { answersBy, atWork, chatLines, exchangeOf, filtersOf, firstOpen, hasParts, inOrder, lastLine, placeOf, plainLine, saysOf } from "../web/lib/chat.ts";
 import type { ChatPlace, LastLine } from "../web/lib/chat.ts";
 import type { Sub } from "../web/lib/subs.ts";
 import type { Message, Question, Scope, Thread } from "../web/lib/types.ts";
@@ -63,7 +63,16 @@ assert.equal(last([], ask("x", "2026-12-01T11:00:00Z", { kind: "permission", too
 assert.equal(last([msg("1", "human", "Run the digest", { routine: { id: "r" } })]), "- Run the digest", "a routine's run isn't you");
 assert.equal(last([msg("1", "human", 'This is a run of the routine "Digest" on agentbook (http://x). It is 8:00.\n\nWrite it.')]), "- Digest ran", "nor is the header its agent gets");
 assert.equal(last([], null, { prompt: "Add a health check" }), "you Add a health check", "before its messages are here, what it was started with");
+// One of your own, with the agents you named in it: what they say is said in it, each by name.
+const own = { talk: true, agent: null, text: "The dashboard says -18%.", guests: [{ id: "g", agent: "claude", label: "wren" }] } as unknown as Partial<Thread>;
+const looked = msg("2", "agent", "The deploy did it.", { guest: "g" });
+assert.equal(last([looked], null, own), "agent wren: The deploy did it.", "an agent in it, by name");
+assert.equal(last([looked], ask("Drop the pattern?", "2026-12-01T11:00:00Z", { post: "g" }), own), "agent wren: Drop the pattern?", "and what one asks");
+assert.equal(last([looked, msg("3", "human", "And on Android?")], null, own), "you And on Android?");
+assert.equal(last([], null, own), "you The dashboard says -18%.", "before anyone answers, what you wrote");
+assert.equal(last([], null, { ...own, text: "" }), "- ", "with only a title, nothing more");
 assert.equal(plainLine("\n```ts\nconst x = 1\n```"), "const x = 1");
+assert.equal(plainLine("It's up: <https://x.y/1>"), "It's up: https://x.y/1", "a bare link is its address");
 assert.equal(plainLine(""), "");
 
 // The list: pinned ones, then the latest said on top.
@@ -72,6 +81,17 @@ assert.deepEqual(inOrder([row("old", "2026-12-01"), row("new", "2026-12-03"), ro
 
 // The open thread: everything said in it in order, each by who said it.
 const sub = (id: string, kind: Sub["kind"], state: Sub["state"], started: string, extra: Partial<Sub> = {}): Sub => ({ id, kind, name: id, title: id, state, started, at: started, can: { open: null, stop: false, say: null, back: false }, ...extra });
+// The subagents at work under it, the oldest first: none that ended, and nothing else left running.
+assert.deepEqual(
+  atWork([
+    sub("w:late", "subagent", "running", "2026-12-01T10:05:00Z"),
+    sub("w:done", "subagent", "done", "2026-12-01T10:00:00Z"),
+    sub("w:early", "subagent", "starting", "2026-12-01T10:01:00Z"),
+    sub("g:1", "command", "running", "2026-12-01T10:02:00Z"),
+    sub("side", "side", "running", "2026-12-01T10:03:00Z"),
+  ]).map((x) => x.id),
+  ["w:early", "w:late"],
+);
 const noon = (min: number, day = 1) => `2026-12-0${day}T12:${String(min).padStart(2, "0")}:00Z`;
 const line = (id: string, from: Message["from"], when: string, extra: object = {}): Message => ({ ...msg("1", from, id), id, at: when, ...extra }) as Message;
 const chat = (x: Partial<Parameters<typeof chatLines>[0]>) => chatLines({ id: "t", messages: [], at: (q) => q.asked, whoOf: (m) => (m.routine ? null : m.from === "human" ? "you" : ""), ...x });
@@ -102,11 +122,11 @@ assert.equal(firstOpen([]), null);
 const by = (kind: Question["kind"], other = false) => Object.entries(answersBy({ kind, other } as Question)).filter(([, on]) => on).map(([k]) => k).join();
 assert.deepEqual([by("permission"), by("approve"), by("choice"), by("choice", true), by("text"), by("multi"), by("file"), by("secret")], ["picks", "picks", "picks", "picks,words", "words", "", "", ""], "with a press, in the box, or on a card of its own");
 
-assert.deepEqual(drawnFor({}), []);
-assert.deepEqual(drawnFor({ shape: { verdict: { kind: "done", line: "Fixed" }, replies: ["Merge it"], checks: [{ status: "passed", label: "tests" }] } }), [], "its line is in the chat, and what it suggests or what passed isn't worth a link");
-assert.deepEqual(drawnFor({ shape: { verdict: { kind: "found", line: "x", open: [{ text: "Merge", whose: "you" }] }, checks: [{ status: "failed", label: "lint" }], cards: [{ title: "a" }] } }), ["what's next", "options to pick", "checks"]);
-
-assert.equal(birdHue("finch"), birdHue("finch"));
-assert.ok(new Set(["finch", "egret", "heron", "quail", "osprey", "wren", "kite", "tern"].map(birdHue)).size > 3, "birds in a list are told apart");
+// What a reply has besides its words.
+assert.equal(hasParts({}), false);
+assert.equal(hasParts({ shape: { verdict: { kind: "done", line: "Fixed" }, replies: ["Merge it"], checks: [{ status: "passed", label: "tests" }] } }), false, "its line is over its words, what it suggests is over the box, and what passed isn't said");
+assert.equal(hasParts({ shape: { verdict: { kind: "found", line: "x", open: [{ text: "Merge", whose: "you" }] } } }), true);
+assert.equal(hasParts({ shape: { checks: [{ status: "failed", label: "lint" }] } }), true);
+assert.equal(hasParts({ shape: { compare: { kind: "numbers", numbers: [] } } as never }), true);
 
 console.log("ok  the chat: its chips are the Feed's filters, its list is by what was last said, and an open thread is who said what");

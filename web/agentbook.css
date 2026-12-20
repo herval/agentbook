@@ -7656,13 +7656,12 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 /* ---------- the Feed as a chat (views/feed/Chat.tsx) ---------- */
 /* As a messages app: the threads, and one conversation beside them. The window's height, as the Workbench is
    (.feed-shell--wb, whose reply box it has too), and what scrolls is each of the two. Below 860px there's one at a time
-   (.cm--one). --h: a bird's colour, as a face. */
+   (.cm--one). */
 /* only a div: a doc's commented words are span.cm */
 :where(div).cm { display: flex; flex: 1; min-height: 0; overflow: hidden; background: var(--card); --cm-bub: light-dark(#eceef2, #2a3441); }
 .cm-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-n { display: inline-grid; flex: none; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--sun); color: var(--on-sun); font-size: 0.75rem; font-style: normal; font-weight: 700; line-height: 1; }
 .cm-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--unread); }
-.cm-bird { background: light-dark(hsl(var(--h) 62% 88%), hsl(var(--h) 32% 27%)); color: light-dark(hsl(var(--h) 58% 34%), hsl(var(--h) 62% 76%)); font-weight: 650; }
 .cm-dots { display: inline-flex; flex: none; gap: 3px; }
 .cm-dots i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: cm-dots 1.2s infinite ease-in-out; }
 .cm-dots i:nth-child(2) { animation-delay: 0.15s; }
@@ -7712,6 +7711,12 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-acts { display: flex; flex: none; gap: 2px; }
 .cm-head .icon-btn { width: 36px; height: 36px; color: var(--ink-2); }
 .cm-head .icon-btn:hover { color: var(--ink); }
+.cm-head .share-btn { min-width: 36px; height: 36px; color: var(--ink-2); }
+/* Pin, Mark unread and Copy link, as its other buttons are */
+.cm-menu { position: relative; display: inline-flex; }
+.cm-menu > .menu-btn-x { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--ink-2); cursor: pointer; }
+.cm-menu > .menu-btn-x:is(:hover, [aria-expanded="true"]) { background: var(--well); color: var(--ink); }
+.cm-menu > .fb-menu { right: 0; left: auto; width: max-content; min-width: 176px; }
 .cm-back { margin: 0 -6px 0 -8px; }
 .cm-convo { flex: 1; min-height: 0; padding: 14px 20px 8px; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 .cm-in { display: flex; flex-direction: column; justify-content: flex-end; min-height: 100%; max-width: 820px; margin: 0 auto; }
@@ -7728,7 +7733,7 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .is-you > .cm-bub code { background: color-mix(in srgb, var(--on-ink) 16%, transparent); }
 .cm-bub p { margin: 0; }
 .cm-bub .plain { white-space: pre-wrap; }
-.cm-by { margin: 0 0 3px 14px; color: var(--ink-3); font-size: 0.8125rem; font-weight: 550; }
+.cm-by { display: flex; align-items: center; gap: 6px; margin: 0 0 4px 6px; color: var(--ink-3); font-size: 0.8125rem; font-weight: 550; }
 .cm-words, .cm-words .md { min-width: 0; font-size: inherit; line-height: inherit; }
 .cm-words .plain + .plain { margin-top: 4px; }
 .cm-words > .cm-line { margin: 0; font-weight: 620; }
@@ -7736,17 +7741,65 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-words :is(.file, .att-note) { max-width: 420px; background: var(--card); color: var(--ink); }
 .cm-words .md :is(pre, .tbl, table) { max-width: 100%; overflow-x: auto; }
 .cm-words .md :not(pre) > code { background: color-mix(in srgb, currentColor 9%, transparent); }
-.cm-words .cmt-failed { margin-top: 4px; }
+/* under a message that didn't get to its agent, on the side it's on */
+.cm-failed { display: flex; }
+.cm-failed.is-you { justify-content: flex-end; }
+.cm-failed > .err-box { flex: 0 1 auto; max-width: min(88%, 560px); margin: 5px 0 0; }
 .cm-words ul { margin: 6px 0 0; padding-left: 1.2em; }
 .cm-words .cmd { margin: 7px 0 0; max-height: 220px; overflow: auto; }
 .cm-asks { box-shadow: inset 0 0 0 2px var(--sun); }
-.cm-aside, .cm-drawn { margin: 4px 0 0 14px; color: var(--ink-3); font-size: 0.8125rem; }
-.cm-drawn:hover { color: var(--ink); }
+.cm-aside { margin: 4px 0 0 14px; color: var(--ink-3); font-size: 0.8125rem; }
+/* what a reply has besides its words, each a message under it (ChatShape.tsx): its parts are the thread page's, whose
+   boxes the bubble is here */
+.cm-wide { width: min(88%, 640px); }
+.cm-part-h, .cm-part .rs-cmp-h, .cm-part :is(.sh h4, .rs-block-h, .rc-led h4) { margin: 0 0 5px; color: var(--ink-3); font-size: 0.78125rem; font-weight: 650; }
+.cm-part > :is(.sh, .rs-block, .rs-ex, .rc-led), .cm-part > .rc-led > div { padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: inherit; }
+.cm-part > .rc-led > div.yours { background: none; }
+.cm-part > :is(.vz-ba, .vz-opts, .vz-dev, .vz-moved, .rs-opts) { margin-top: 0; }
+.cm-part > .rs-card { margin: 0 -8px; }
+.cm-part > .rs-card:first-child { margin-top: -3px; }
+.cm-part > .rs-card:last-child { margin-bottom: -3px; }
+.cm-pic { min-width: 120px; padding: 0; overflow: hidden; }
+.cm-pic > :not(.vz-ba) { contain: inline-size; } /* as wide as the picture, whatever the title's length */
+.cm-pic > .rs-cmp-h { margin: 8px 14px 7px; }
+.cm-pic > .vz-ba { border-radius: 0; box-shadow: none; }
+.cm-pic > .vz-ba img:not(.b) { max-height: 300px; }
+/* what it decided, with the other ways beside each, and what's next: lines to tick, on the same bubble */
+.cm-next { max-width: min(88%, 640px); }
+.cm-next.has-keys { width: min(88%, 640px); border-bottom-right-radius: 6px; }
+.cm-next .cm-part-h:not(:first-child) { margin-top: 11px; }
+.cm-line-w { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; }
+.cm-line-w + .cm-line-w, :is(.cm-line-w, .cm-yours) + .cm-yours { margin-top: 8px; }
+.cm-line-w > span { min-width: 0; }
+.cm-next b, .cm-keys b { font-weight: 620; }
+.cm-line-w.is-off .cm-chose { color: var(--ink-3); text-decoration: line-through; }
+.cm-way { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-height: 30px; padding: 3px 12px; border: 0; border-radius: 15px; background: var(--card); color: var(--ink); font: inherit; font-size: 0.84375rem; font-weight: 550; line-height: 1.3; text-align: left; cursor: pointer; }
+.cm-way:hover { background: color-mix(in srgb, var(--ink) 7%, var(--card)); }
+.cm-way[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+.cm-way svg.i { flex: none; width: 14px; height: 14px; stroke-width: 2.4; }
+.cm-yours { display: flex; align-items: flex-start; gap: 8px; }
+.cm-yours svg.i { flex: none; width: 17px; height: 17px; margin-top: 3px; color: var(--sun-ink); }
+.cm-keys { display: grid; gap: 2px; width: min(88%, 640px); }
+.cm-next + .cm-keys { margin-top: 2px; }
+.cm-keys label { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 6px; background: var(--cm-bub); font-size: 0.9375rem; line-height: 1.4; overflow-wrap: anywhere; cursor: pointer; }
+.cm-keys label:hover { background: color-mix(in srgb, var(--ink) 5%, var(--cm-bub)); }
+.cm-keys label:first-child { border-radius: 19px 19px 6px 6px; }
+.cm-next + .cm-keys label:first-child { border-radius: 6px; }
+.cm-keys label:last-child { border-bottom-right-radius: 19px; }
+.cm-keys label:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
+.cm-keys label > span { flex: 1; min-width: 0; }
+.cm-keys input { display: grid; flex: none; place-items: center; width: 21px; height: 21px; margin: 0; border: 2px solid var(--ink-3); border-radius: 50%; appearance: none; outline: none; cursor: inherit; }
+.cm-keys input:checked { border-color: var(--ink); background: var(--ink); }
+.cm-keys input:checked::after { content: ""; width: 5px; height: 9px; margin-top: -2px; border: solid var(--on-ink); border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .cm-card { align-items: stretch; width: 100%; max-width: 640px; }
 .cm-card .ask { box-shadow: none; }
 /* someone typing */
 .cm-typing { flex-direction: row; align-items: center; gap: 4px; }
 .cm-typing > .cm-bub { display: flex; align-items: center; gap: 10px; color: var(--ink-2); }
+/* one of several: its name over the bubble, as over what it says */
+.cm-typing:has(> .cm-by) { flex-wrap: wrap; }
+.cm-typing > .cm-by { flex: 0 0 calc(100% - 6px); margin-bottom: 0; }
+.cm-typing > .cm-by + .cm-bub { max-width: min(640px, 100% - 72px); }
 .cm-stop { flex: none; padding: 5px 10px; border: 0; border-radius: 14px; background: none; color: var(--ink-2); font: inherit; font-size: 0.8125rem; font-weight: 600; cursor: pointer; }
 .cm-stop:hover { background: var(--cm-bub); color: var(--ink); }
 /* what isn't anyone's words here: another thread, a routine's run */
@@ -7757,15 +7810,33 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm-note--thread { padding: 5px 12px 5px 6px; border: 1px solid var(--line-2); border-radius: 18px; }
 .cm-note--thread:hover { color: var(--ink); text-decoration: none; }
 .cm-note .cm-dots { color: var(--green); }
+/* the subagents at work: one box as wide whatever each is on, so none moves as their steps change */
+.cm-helpers { align-self: center; width: min(100%, 560px); margin: 12px 0 0; padding: 4px; border: 1px solid var(--line-2); border-radius: 18px; list-style: none; }
+.cm-helpers button { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; padding: 5px 10px 5px 8px; border: 0; border-radius: 13px; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; line-height: 1.4; text-align: left; cursor: pointer; }
+.cm-helpers button:hover { background: var(--cm-bub); color: var(--ink); }
+.cm-helpers svg.i { flex: none; width: 15px; height: 15px; }
+.cm-helpers b, .cm-helpers small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-helpers b { flex: 0 1 auto; max-width: 70%; color: var(--ink-2); font-weight: 600; }
+.cm-helpers small { flex: 1 1 0; font-size: inherit; }
+.cm-helpers .cm-dots { flex: none; margin-left: auto; color: var(--green); }
 .cm-trays { margin-top: 10px; }
 .cm-trays .cmt-queued .cmt-bub { padding: 6.5px 10.5px; }
 /* a question's answers, or the replies its agent suggests: one row over the box, at your side of it */
 .cm-thread > .quick-row { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; width: 100%; max-width: 860px; margin: 0 auto; padding: 6px 20px 8px; }
 .cm-thread > .quick-row .quick { max-width: 100%; min-height: 36px; padding: 6px 15px; border-radius: 18px; background: none; color: var(--ink); font-size: 0.90625rem; font-weight: 550; box-shadow: inset 0 0 0 1.5px var(--ink); }
 .cm-thread > .quick-row .quick:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); filter: none; }
+/* picked, to go with the rest; and what sends all of that */
+.cm-thread > .quick-row .quick[aria-pressed="true"] { background: var(--cm-bub); color: var(--ink); }
+.cm-thread > .quick-row .quick svg.i { width: 15px; height: 15px; margin: 0 5px 0 -3px; stroke-width: 2.4; vertical-align: -2px; }
+.cm-thread > .quick-row .quick--send { position: sticky; right: 0; background: var(--ink); color: var(--on-ink); }
 .cm-reply { flex: none; width: 100%; max-width: 860px; margin: 0 auto; padding: 0 16px 14px; }
 .cm-reply .wb-replycard { max-width: none; padding: 2px 5px 2px 4px; border-radius: 25px; box-shadow: none; }
 .cm-reply .wb-replycard .text-box :is(textarea, ab-box) { min-height: 42px; padding-top: 10px; padding-left: 14px; font-size: 1rem; }
+/* a thread you can't write to: why, or nothing at all */
+.cm-reply .wb-replycard:empty:not(.cm-nobox) { display: none; }
+.cm-reply .ended { margin: 0; padding: 11px 16px; }
+/* who it goes to, with several agents */
+.cm-reply .to-row { margin: 8px 12px 0 14px; }
 .cm-reply .cm-nobox { height: 48px; background: var(--cm-bub); border-color: transparent; }
 /* a new thread's, the same box, with who and where under it */
 .cm-reply .compose { padding: 2px 5px 8px 4px; border: 1px solid var(--line-2); border-radius: 25px; background: var(--card); box-shadow: none; }
@@ -7779,12 +7850,15 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .cm--one .cm-head { gap: 10px; padding: 8px 8px 8px 14px; }
 .cm--one .cm-convo { padding: 10px 12px 6px; }
 .cm--one .cm-bub { max-width: 90%; }
+.cm--one :is(.cm-wide, .cm-next.has-keys, .cm-keys) { width: 90%; }
 .cm--one .is-you > .cm-bub { max-width: 84%; }
 .cm--one .cm-thread > .quick-row { padding: 6px 12px 8px; }
 /* the replies it suggests are one row there, which scrolls sideways; a question's answers are all in view */
 .cm--one .cm-thread > .quick-row:not([data-chat-answers]) { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .cm--one .cm-thread > .quick-row:not([data-chat-answers]) .quick { flex: none; max-width: 270px; }
 .cm--one .cm-thread > .quick-row:not([data-chat-answers]) .quick:first-child { margin-left: auto; }
+/* what sends the picks stays in view at the end, over those that scroll */
+.cm--one .cm-thread > .quick-row .quick--send { box-shadow: 0 0 0 5px var(--card); }
 .cm--one .cm-reply { padding: 0 8px max(8px, env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: reduce) { .cm-dots i { animation: none; } }
 

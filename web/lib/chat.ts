@@ -5,7 +5,7 @@
 // A chip is the Feed's own filters, said another way, so the address and the composer follow it as they follow any
 // filter: a workspace's is the Feed narrowed to that workspace, a group's to the group, an agent's to one that has no
 // workspace to pick, "needs you" is that status, and "all" is none of them.
-import { inTabs, runs } from "./subs.ts";
+import { backgroundOf, inTabs, runs } from "./subs.ts";
 import type { Sub } from "./subs.ts";
 import { splitReply } from "../components/thread/reply-split.ts";
 import type { FPostRow, Message, Question, Scope, Thread } from "./types.ts";
@@ -34,14 +34,14 @@ export function filtersOf(p: ChatPlace): { scope: Scope; status: string } {
 
 // A thread's latest exchange: what you said (`ask`), and what its agent said back (`reply`). While your latest waits for
 // its answer there's no reply: the one before answered something else. What its subthreads said is in their own
-// threads, and a command's output or a file isn't a reply.
+// threads, and a command's output or a file isn't a reply. A thread with several agents has their words in it.
 export interface Exchange {
   ask: Message | null;
   reply: Message | null;
 }
 export function exchangeOf(t: Thread, subs: Sub[] = []): Exchange {
   const theirs = inTabs(subs);
-  const msgs = (t.last_messages || []).filter((m) => !theirs.has(m.id) && !m.queued && !(m as { guest?: string }).guest);
+  const msgs = (t.last_messages || []).filter((m) => !theirs.has(m.id) && !m.queued && (t.talk || !(m as { guest?: string }).guest));
   const i = msgs.findLastIndex((m) => m.from === "human" && !m.command);
   const after = msgs.slice(i + 1).filter((m) => m.from !== "human" && !m.command && !m.file_id && (m.text || m.shape?.verdict));
   return { ask: i >= 0 ? msgs[i] : null, reply: after.at(-1) || null };
@@ -68,6 +68,7 @@ export const plainLine = (text: string): string =>
   (text.split("\n").find((l) => l.trim() && !/^\s*(```|~~~|---+\s*$)/.test(l)) || "")
     .replace(/^\s*(#{1,6}|>|[-*+]|\d+[.)])\s+/, "")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/<(https?:\/\/[^\s>]+)>/g, "$1")
     .replace(/\*\*|__|`/g, "")
     .trim();
 // What a question says in the chat: a permission's is what it would do.
@@ -75,25 +76,22 @@ export const askWords = (q: Pick<Question, "kind" | "title" | "tool_name">): str
 // The routine a message is a run of, by the header agentbook gives its agent (server/api/routines.ts).
 export const routineRun = (text: string | null | undefined): string => /^This is a run of the routine "([^"]*)" on agentbook/.exec(text || "")?.[1] || "";
 export function lastLine(t: Thread, open: Question | null = null, subs: Sub[] = []): LastLine {
-  if (open) return { who: "agent", text: plainLine(askWords(open)), at: open.asked };
+  // With several agents in it, which one says it.
+  const named = (id: string | undefined, text: string) => {
+    const label = t.talk ? (t.guests || []).find((g) => g.id === id)?.label : null;
+    return label ? `${label}: ${text}` : text;
+  };
+  if (open) return { who: "agent", text: named(open.post, plainLine(askWords(open))), at: open.asked };
   const { ask, reply } = exchangeOf(t, subs);
-  if (reply) return { who: "agent", text: plainLine(saysOf(reply).line || saysOf(reply).text), at: reply.at };
+  if (reply) return { who: "agent", text: named((reply as { guest?: string }).guest, plainLine(saysOf(reply).line || saysOf(reply).text)), at: reply.at };
   if (ask?.poll) return { who: "", text: `${ask.poll.what === "result" ? "Poll closed" : "Asked to vote"}: ${ask.poll.title || "a poll"}`, at: ask.at };
   const ran = routineRun(ask ? ask.text : t.prompt);
   if (ran) return { who: "", text: `${ran} ran`, at: ask?.at || t.started || t.updated || "" };
   if (ask) return { who: ask.routine || ask.ping || ask.hook ? "" : "you", text: plainLine(ask.text || ""), at: ask.at };
-  return { who: t.prompt ? "you" : "", text: plainLine(t.prompt || t.text || ""), at: t.started || t.updated || "" };
+  return { who: t.prompt || (t.talk && t.text) ? "you" : "", text: plainLine(t.prompt || t.text || ""), at: t.started || t.updated || "" };
 }
 // The list: pinned ones first, then by when each last had something said in it, the latest on top.
 export const inOrder = <T extends { t: Pick<Thread, "id" | "pinned">; last: LastLine }>(rows: T[]): T[] => [...rows].sort((a, b) => Number(!!b.t.pinned) - Number(!!a.t.pinned) || b.last.at.localeCompare(a.last.at) || a.t.id.localeCompare(b.t.id));
-
-// A thread's colour, from its bird: a list full of Claudes is told apart by it.
-const HUES = [252, 205, 165, 130, 28, 345, 300, 95, 12, 185, 225, 50];
-export function birdHue(label: string | null | undefined): number {
-  let h = 0;
-  for (const c of String(label || "")) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return HUES[h % HUES.length];
-}
 
 // The open thread as a chat (views/feed/ChatConvo.tsx): everything said in it, in the order it was said, each a bubble.
 // What isn't said in it but is someone's is a note, one line: another thread under it (an agent you brought in, a side
@@ -144,30 +142,20 @@ export function chatLines({ id, messages, questions = [], subs = [], polls = [],
   }
   return out;
 }
+// The subagents its agent has at work now, the oldest first. What else it left running (a command, a monitor, a process)
+// is the Workbench's alone.
+export const atWork = (subs: Sub[]): Sub[] => backgroundOf(subs).filter((x) => x.kind === "subagent");
 // The question to answer now: the first one still open.
 export const firstOpen = (qs: Question[]): Question | null => qs.filter((q) => !q.answered).sort((a, b) => a.asked.localeCompare(b.asked))[0] || null;
 // How it's answered in the chat: with a press over the box (`picks`), in the box itself (`words`), or neither: one that
 // takes several, a file or a key has a card of its own.
 export const answersBy = (q: Pick<Question, "kind" | "other">): { picks: boolean; words: boolean } => ({ picks: ["permission", "approve", "choice"].includes(q.kind), words: q.kind === "text" || (q.kind === "choice" && !!q.other) });
 
-// What agentbook draws for a reply that its words don't say, named: the chat has only the words, and says what the
-// Workbench has besides. Not its line, which the chat shows, nor the replies it suggests.
-export function drawnFor(m: Pick<Message, "shape">): string[] {
+// Whether a reply has more than its words and its line, which the chat draws as bubbles under them (ChatShape.tsx): not
+// the replies it suggests, which go over the box, nor a check that passed.
+export function hasParts(m: Pick<Message, "shape">): boolean {
   const s = m.shape;
-  if (!s) return [];
+  if (!s) return false;
   const some = (x: unknown) => Array.isArray(x) && x.length > 0;
-  const has: [boolean, string][] = [
-    [!!s.move, "steps for you"],
-    [some(s.verdict?.calls), "what it decided"],
-    [some(s.verdict?.open), "what's next"],
-    [some(s.drafts), s.drafts?.length === 1 ? "a draft" : "drafts"],
-    [some(s.cards) || !!s.slots, "options to pick"],
-    [some(s.checks?.filter((c) => c.status !== "passed")), "checks"],
-    [!!s.diagram || !!s.flow || !!s.path, "a diagram"],
-    [!!s.chart || !!s.parts, "a chart"],
-    [!!s.compare || !!s.cases || !!s.wording, "a comparison"],
-    [!!s.excerpts, "excerpts"],
-    [!!s.clip, "a recording"],
-  ];
-  return has.filter(([on]) => on).map(([, word]) => word);
+  return some(s.verdict?.calls) || some(s.verdict?.open) || some(s.drafts) || some(s.cards) || some(s.checks?.filter((c) => c.status !== "passed")) || [s.move, s.slots, s.compare, s.flow, s.cases, s.parts, s.wording, s.clip, s.diagram, s.chart, s.path, s.excerpts].some(Boolean);
 }

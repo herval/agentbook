@@ -41,6 +41,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .top :is(.me, .top-you) .you { --hue: var(--ab-top); --tint: var(--ab-logo); }
 :root[data-edition] .top .me-badge, :root[data-edition] .round .badge { box-shadow: 0 0 0 2px var(--ab-top); }
 :root[data-edition] .you { --hue: var(--ab-a); --tint: var(--ab-active); }
+:root[data-edition="cutout"] .you { --tint: var(--line); } /* its active is its card's white: no disc behind your initial */
 :root[data-edition] .pm-me .you { --hue: var(--bg); --tint: var(--ink); }
 :root[data-edition] .top-dot { box-shadow: 0 0 0 2px var(--ab-top); }
 :root[data-edition] .top :is(.top-you, .top-back, .top-thread) { color: var(--ab-logo); }
@@ -152,6 +153,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 
 /* Threads and composers. */
 :root[data-edition] .cmt-bub { border-radius: var(--ab-mini); font-size: .91875rem; line-height: 1.45; }
+:root[data-edition] .cm { --cm-bub: var(--hover); } /* the chat's bubbles and chips (views/feed/Chat.tsx) */
 :root[data-edition] .cmt-agent:not(.cmt-say) .cmt-bub { background: color-mix(in srgb, var(--ab-active) 82%, var(--card)); }
 :root[data-edition] .cmt-in .text-box, :root[data-edition] .compose--rail .text-box, :root[data-edition] .bgt { border-radius: var(--ab-shape); }
 :root[data-edition] .bgt-t { border-radius: calc(var(--ab-shape) - 3px); }

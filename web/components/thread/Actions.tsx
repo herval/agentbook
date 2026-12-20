@@ -97,6 +97,9 @@ async function setFlag(id: string, flag: string, on: boolean, undo = false): Pro
 }
 // Archive it or put it back, as its Archive button does: the Workbench's rail rows and the Board's cards have one too.
 export const archiveThread = (id: string, on: boolean, undo = false) => setFlag(id, "archived", on, undo);
+// Pin it or take its pin off, as its Pin button does: the chat's menu has one too.
+export const pinnable = (s: Thread) => !s.archived || !!s.pinned;
+export const pinThread = (id: string, on: boolean) => setFlag(id, "pinned", on);
 // Whether it has Archive (yours, or one you're an Owner of; one you stopped following comes back by following it again).
 export const archivable = (s: Thread) => isOwner(s) && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and
@@ -185,7 +188,7 @@ export function Actions({ thread: s, watch = true, opts }: { thread: Thread; wat
   const row = opts ? "post-acts post-acts--opts" : "post-acts";
   const stop = !s.talk && stoppable(s) && !showsLive(s) ? <StopButton s={s} className="" /> : null;
   // An archived thread isn't pinned (archiving unpins it), so it has no Pin, as it has no Hide.
-  const pin = s.archived && !s.pinned ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
+  const pin = !pinnable(s) ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.
   const archive = !archivable(s) ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={s.archived ? "Unarchive" : "Archive"} icon="archive" />;
   const hide = s.talk || s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;

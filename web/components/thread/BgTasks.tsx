@@ -26,6 +26,11 @@ export function useBgOpen(thread: string, x: Sub): [boolean, () => void] {
   return [open, () => setOpen(key, !open)];
 }
 
+// From the chat, which has a subagent but none of its steps: its row in the Workbench, open.
+export const openBg = (thread: string, x: Sub) => {
+  if (x.can.open) setOpen(keyOf(thread, x), true);
+};
+
 // From a row in the side column: its line in the conversation, opened, in view. False when that isn't on screen, for the
 // row to open its page instead.
 export function openInConvo(thread: string, x: Sub): boolean {
@@ -41,20 +46,24 @@ export function openInConvo(thread: string, x: Sub): boolean {
 // More than MOST at once, the oldest few and how many more.
 const MOST = 5;
 const FEW = 4;
+export function useFew(on: Sub[]): { shown: Sub[]; more: number; showAll: () => void } {
+  const [all, setAll] = useState(false);
+  const shown = all || on.length <= MOST ? on : on.slice(0, FEW);
+  return { shown, more: on.length - shown.length, showAll: () => setAll(true) };
+}
 export function BgTasks({ s }: { s: Thread }) {
   const on = backgroundOf(useSubs(s));
-  const [all, setAll] = useState(false);
+  const { shown, more, showAll } = useFew(on);
   if (!on.length) return null;
-  const shown = all || on.length <= MOST ? on : on.slice(0, FEW);
   return (
     <ul className="bgt" aria-label="Background tasks" data-bg={s.id} style={hueVars(s.agent)}>
       {shown.map((x) => (
         <BgTask key={x.id} s={s} x={x} />
       ))}
-      {shown.length < on.length && (
+      {more > 0 && (
         <li>
-          <button className="bgt-more" type="button" data-bg-more onClick={() => setAll(true)}>
-            {on.length - shown.length} more
+          <button className="bgt-more" type="button" data-bg-more onClick={showAll}>
+            {more} more
           </button>
         </li>
       )}

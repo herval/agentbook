@@ -78,8 +78,15 @@ export const untrustedIn = (error: string | null | undefined) => /Workspace not 
 // A message of yours that couldn't be delivered: it says so, and why, and its owner can send it again or delete it.
 // One that couldn't wake its session because Claude Code doesn't trust its folder: agentbook can trust it, as Claude
 // Code's trust prompt there would, and send it again.
-function Undelivered({ m, s }: { m: Message; s: Thread }) {
+// `boxed`: the box alone, which says so too (the chat's: views/feed/ChatConvo.tsx).
+export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; boxed?: boolean }) {
   if (!m.failed) return null;
+  const mark = boxed ? null : (
+    <span className="cmt-failed">
+      <Icon name="alert" />
+      Not delivered
+    </span>
+  );
   const raw = String(m.failed.error || "").trim();
   const dir = untrustedIn(raw);
   const act = (verb: "retry" | "trust" | "delete") => async (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -93,10 +100,7 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
   if (dir)
     return (
       <>
-        <span className="cmt-failed">
-          <Icon name="alert" />
-          Not delivered
-        </span>
+        {mark}
         <ErrorBox
           icon="lock"
           title="Folder isn't trusted in Claude Code"
@@ -124,10 +128,7 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
   if (unaccepted(raw))
     return (
       <>
-        <span className="cmt-failed">
-          <Icon name="alert" />
-          Not delivered
-        </span>
+        {mark}
         <FullAccessBox
           agent={s.agent}
           accept={mayAct ? `/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/accept` : undefined}
@@ -143,10 +144,7 @@ function Undelivered({ m, s }: { m: Message; s: Thread }) {
     );
   return (
     <>
-      <span className="cmt-failed">
-        <Icon name="alert" />
-        Not delivered
-      </span>
+      {mark}
       <ErrorBox
         title="Message wasn't delivered"
         text={raw ? raw[0].toUpperCase() + raw.slice(1) : undefined}
@@ -407,6 +405,12 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
     );
   if (m.ping) {
     const text = String(m.text || "").replace(PING_HEAD, "");
+    if (chat)
+      return (
+        <div data-msg={m.id} className="cm-words">
+          <p className="plain">{plainParts(text, { from: s.id })}</p>
+        </div>
+      );
     const targetG = m.guest ? (s.guests || []).find((x) => x.id === m.guest) : null;
     const targetLabel = targetG ? (targetG.label ? threadName(targetG) : agentName(targetG.agent)) : threadName(s);
     const fromPeer = together(t).find((x) => x.id === m.ping.from_post);
@@ -570,7 +574,6 @@ export function Bubble({ m: msg, s, last = false, quick = false, raw: asWritten 
         {marked && files}
         {body}
         {!marked && files}
-        <Undelivered m={m} s={t} />
       </div>
     );
   // One with its turn's shape folds in it (ShapedBody), so what it made stays in view; a long one without, as before,

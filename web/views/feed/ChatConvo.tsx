@@ -1,52 +1,69 @@
 // The thread open in the chat (Chat.tsx): one conversation, as a messages app has it (lib/chat.ts chatLines). What you
 // said is in bubbles on the right, what its agent said on the left, whole and as it wrote it: nothing folds and nothing
 // is drawn as a card, whatever Raw output says. A long reply is two bubbles, cut where its agent would have folded it.
-// Anyone else who speaks in it has their name over theirs. The one box under it writes to its agent.
+// Anyone else who speaks in it has their face and name over theirs. The one box under it writes to its agent.
 //
 // What its agent asks you is a bubble too, with its answers as buttons over the box, where the replies it suggests go
 // when nothing's asked; one to answer in your own words, you answer in the box. Only a question with more to it than
 // that (several to tick, a file, a key) keeps its card.
 //
-// Nothing here is about the work: its steps, changes, branch, pull request, subagents and what it ran are in the
-// Workbench, a button away. A reply agentbook draws more for (checks, a chart) has a link there that says which.
+// A thread with several agents (views/thread/TalkPage.tsx) is one conversation too: each of them in it by name, what you
+// say to one of several says who it went to, and the box writes to the one you're answering.
+//
+// Nothing here is about the work: its steps, changes, branch, pull request and what it ran are in the Workbench, a button
+// away. What a reply has besides its words (a picture, what it decided, what's next) is more messages under it
+// (ChatShape.tsx). The subagents it has at work are named at the end while they are, and open there.
 import { useState } from "react";
 import type { ReactNode } from "react";
 import { pingFrom, threadName, workspaces } from "../../lib/agents.ts";
-import { answersBy, askWords, chatLines, drawnFor, firstOpen, routineRun, saysOf } from "../../lib/chat.ts";
+import { answersBy, askWords, atWork, chatLines, firstOpen, hasParts, routineRun, saysOf } from "../../lib/chat.ts";
 import type { ChatLine } from "../../lib/chat.ts";
 import { openInWorkbench } from "../../lib/feed-view.ts";
-import { clock, plural } from "../../lib/format.ts";
+import { clock, hhmm, listText } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { threadHref, toPage } from "../../lib/route.ts";
-import { agentOf, useApp } from "../../lib/store.ts";
+import { agentOf, threadRow, useApp } from "../../lib/store.ts";
 import { hrefOf, inTabs, runs } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import { loadOlder } from "../../lib/thread.ts";
 import type { FPostRow, Message, Question, Thread, ThreadDetail } from "../../lib/types.ts";
 import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
+import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
 import { answerQ, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
-import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, writerOf } from "../../components/thread/Bubble.tsx";
+import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, writerOf } from "../../components/thread/Bubble.tsx";
+import { openBg, useFew } from "../../components/thread/BgTasks.tsx";
 import { closedBy } from "../../components/thread/guest-convo.tsx";
-import { showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
+import { guestsOn } from "../../components/thread/Guests.tsx";
+import { goingNow, showsLive, stoppable, StopButton } from "../../components/thread/Live.tsx";
 import { foldPics, knownFiles } from "../../components/thread/msg-pics.ts";
 import { QueueTray, ReplyBox, WaitTray } from "../../components/thread/ReplyBox.tsx";
 import { splitReply } from "../../components/thread/reply-split.ts";
-import { QuickRow } from "../../components/thread/ReplyShape.tsx";
+import { hasShape, useShape } from "../../components/thread/ReplyShape.tsx";
+import { clearReplyPicks, markActed } from "../../components/thread/reply-state.ts";
 import { KIND_ICON, useSubs } from "../../components/thread/Subs.tsx";
 import type { SaidMsg, ThreadX } from "../../components/thread/types.ts";
+import { TalkReplyBox, TalkSentTo } from "../thread/TalkPage.tsx";
+import { ChatParts, ChatPicks } from "./ChatShape.tsx";
 import { dayName, DoingNow, Dots, Face, useKeptAtEnd } from "./chat-parts.tsx";
 
 const NONE: Question[] = [];
 const firstLine = (text: string) => text.split("\n").find((l) => l.trim())?.trim() || "";
 const isNote = (m: Message, t: Thread) => !!m.hook || !!m.poll || !!routineOfMsg(m, t) || (m.from === "human" && !!routineRun(m.text));
 // Nothing to say: a reply that's only the replies it suggests.
-const isEmpty = (m: Message) => !m.text?.trim() && !m.file_id && !m.files?.length && !m.failed && !m.shape?.verdict?.line && !drawnFor(m).length;
-// Where it is, under its name: its agent, and its workspace.
+const isEmpty = (m: Message) => !m.text?.trim() && !m.file_id && !m.files?.length && !m.failed && !m.shape?.verdict?.line && !hasParts(m);
+// How a question is answered here. With several agents the box may write to another than the one asking, so one to
+// answer in your own words keeps its card.
+const waysTo = (q: Question, t: Thread) => {
+  const by = answersBy(q);
+  return t.talk && by.words ? { picks: false, words: false } : by;
+};
+// Where it is, under its name: its agent, and its workspace; or the several agents in it.
 export function whereIs(t: Thread): string {
+  if (t.talk) return listText(guestsOn(t).map((g) => threadName(g))) || "No agents";
   const names = new Map(workspaces().map((w) => [w.id, w.name]));
   const ws = (t.workspaces || []).map((id) => names.get(id)).find(Boolean);
   const who = t.label ? `${t.label}, ${agentOf(t.agent).name}` : agentOf(t.agent).name;
@@ -57,13 +74,15 @@ export function whereIs(t: Thread): string {
 export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?: string }) {
   const all = useApp((st) => st.data?.questions) || NONE;
   const me = useApp((st) => st.me?.username);
-  const said = detail.messages || [];
+  // What you started one with several agents with comes apart from the rest.
+  const said = detail.talk && detail.first ? [detail.first, ...(detail.messages || [])] : detail.messages || [];
   const s: ThreadDetail = { ...detail, messages: said.filter((m) => !m.queued), files: detail.files || [] };
   const t = s as unknown as ThreadX;
-  const queue = said.filter((m) => m.queued);
+  const queue = t.talk ? [] : said.filter((m) => m.queued);
   const subs = useSubs(t);
   // A guest's question, here only while it waits for you: once answered, it's in its own thread with the rest it said.
-  const qs = threadQs(t, all).filter((q) => q.post === s.id || !q.answered);
+  // With several agents, what each said is here.
+  const qs = threadQs(t, all).filter((q) => t.talk || q.post === s.id || !q.answered);
   const open = firstOpen(qs);
   // What's another thread's, a guest's or what started a side thread, is in that thread, which has a line here. What a
   // person elsewhere wrote that you sent on is this one's own.
@@ -80,14 +99,18 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
     return w.you ? `you${w.sender ? `@${w.sender}` : ""}` : w.g ? w.g.id : "";
   };
   const lines = chatLines({ id: s.id, messages, questions: qs, subs, polls, at: (q) => askSpot(q, own), whoOf });
-  const { scroller, inner, onScroll } = useKeptAtEnd(s.id, messages[0]?.id || "");
+  // While its turn is over and only these go on, they say so, not a typing bubble.
+  const helpers = atWork(subs);
+  const said1 = lines.findLast((l) => l.who !== null);
+  const { scroller, inner, onScroll } = useKeptAtEnd(s.id, messages[0]?.id || "", !said1 || said1.who.startsWith("you") ? null : said1.key);
   // What its latest reply suggests you say, even one that's nothing else.
   const latest = shown.at(-1) as SaidMsg | undefined;
-  const replies = (!open && latest && quickOk(latest, t) && latest.shape?.replies) || [];
-  // The to-dos it left you are in the Workbench too: its latest reply says so while any is open.
-  const todos = useApp((st) => (st.data?.todos || []).filter((x) => x.from === detail.id && !x.done && !x.removed).length);
-  const reply = messages.findLast((m) => m.from !== "human")?.id;
-  const by = open ? answersBy(open) : null;
+  const act = !open && !!latest && quickOk(latest, t);
+  const replies = (act && latest.shape?.replies) || [];
+  // What you've picked of it goes with Send over the box, or with what you write in the box.
+  const { cx, plan } = useShape({ m: latest, s: t, act, replies });
+  const picks = plan.batch && plan.picked.length ? { text: plan.text, went: () => (markActed(plan.keys.map((k) => `${latest.id}:${k}`), true), clearReplyPicks(latest.id)) } : null;
+  const by = open ? waysTo(open, t) : null;
   return (
     <>
       <div className="cm-convo" ref={scroller} onScroll={onScroll}>
@@ -97,12 +120,14 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
               Show earlier messages
             </button>
           ) : null}
-          {lines.length ? lines.map((l) => <Line key={l.key} l={l} s={s} todos={l.m?.id === reply ? todos : 0} />) : s.rt?.syncing ? <p className="cm-when">Copying the conversation from {s.rt.name}</p> : first || t.prompt ? <Said who="you">{plainMentions(first || t.prompt)}</Said> : null}
-          {showsLive(t) ? (
+          {lines.length ? lines.map((l) => <Line key={l.key} l={l} s={s} last={!!l.m && l.m.id === latest?.id} act={act} />) : s.rt?.syncing ? <p className="cm-when">Copying the conversation from {s.rt.name}</p> : first || t.prompt ? <Said who={t.mine === false && t.owner ? { name: `@${t.owner}`, user: t.owner } : "you"}>{plainMentions(first || t.prompt)}</Said> : showsLive(t) || queue.length || s.waiting?.length ? null : <p className="cm-when">No messages yet.</p>}
+          {t.talk ? (
+            <AtWork t={t} said={messages} />
+          ) : showsLive(t) && !(goingNow(t) && helpers.length) ? (
             <div className="cm-say cm-typing" data-chat-typing="">
               <span className="cm-bub">
                 <Dots />
-                <DoingNow t={t} />
+                <DoingNow t={t} said={messages.at(-1)?.text} />
               </span>
               {stoppable(t) ? <StopButton s={t} className="cm-stop" /> : null}
             </div>
@@ -117,21 +142,77 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
               <QueueTray s={t} queue={queue} />
             </div>
           ) : null}
+          <Helpers t={t} on={helpers} />
         </div>
       </div>
-      {open && by.picks ? <Answers key={open.id} q={open} /> : latest && replies.length ? <QuickRow s={t} m={latest} picks={replies} /> : null}
+      {open && by.picks ? <Answers key={open.id} q={open} /> : act ? <ChatPicks cx={cx} plan={plan} replies={replies} /> : null}
       <div className="cm-reply">
         <div className="wb-replycard comments">
-          <ReplyBox s={t} plain onWords={open && by.words ? (text) => void answerQ(open.id, { value: text }) : undefined} />
+          {t.talk ? <TalkReplyBox s={s} msgs={s.messages} plain /> : <ReplyBox s={t} plain onWords={open && by.words ? (text) => void answerQ(open.id, { value: text }) : undefined} picks={picks} />}
         </div>
       </div>
     </>
   );
 }
 
-// A bubble of plain words, before the thread has its messages.
-export const Said = ({ who, children }: { who: "you" | "agent"; children: ReactNode }) => (
+// The subagents its agent has at work: what each is for and what it's on now, gone once it ends. Their steps and Stop are
+// in the Workbench, where a click opens the one you picked.
+function Helpers({ t, on }: { t: ThreadX; on: Sub[] }) {
+  const { shown, more, showAll } = useFew(on);
+  if (!on.length) return null;
+  return (
+    <ul className="cm-helpers" aria-label="Subagents">
+      {shown.map((x) => (
+        <li key={x.id}>
+          <button
+            type="button"
+            data-chat-helper={x.id}
+            title={x.title}
+            onClick={() => {
+              openBg(t.id, x);
+              openInWorkbench(t.id);
+            }}
+          >
+            <Icon name={KIND_ICON.subagent} />
+            <b>{x.title}</b>
+            {x.state === "starting" ? <small>Starting</small> : x.now && x.now !== x.title ? <small>{x.now}</small> : null}
+            <Dots />
+          </button>
+        </li>
+      ))}
+      {more > 0 ? (
+        <li>
+          <button type="button" data-chat-more="" onClick={showAll}>
+            {more} more
+          </button>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
+// With several agents: each one at work, typing.
+function AtWork({ t, said }: { t: ThreadX; said: Message[] }) {
+  const going = guestsOn(t).filter((g) => g.effective === "working" || g.effective === "starting");
+  return going.map((g) => {
+    const row = threadRow(g.id);
+    return (
+      <div className="cm-say cm-typing" data-chat-typing={g.id} key={g.id}>
+        <By by={tellerOf(g)} />
+        <span className="cm-bub">
+          <Dots />
+          {g.effective === "starting" ? "Starting" : <DoingNow t={g} live={g.live} said={said.findLast((m) => (m as SaidMsg).guest === g.id)?.text} />}
+        </span>
+        {row && stoppable(row) ? <StopButton s={row} className="cm-stop" /> : null}
+      </div>
+    );
+  });
+}
+
+// A bubble of plain words, before the thread has its messages: yours, or its owner's.
+export const Said = ({ who, children }: { who: "you" | Teller; children: ReactNode }) => (
   <div className={`cm-say${who === "you" ? " is-you" : ""}`}>
+    {who === "you" ? null : <By by={who} />}
     <div className="cm-bub">
       <p className="plain">{children}</p>
     </div>
@@ -161,35 +242,52 @@ function Answers({ q }: { q: Question }) {
   );
 }
 
-// What isn't anyone's words, in a line.
-const Note = ({ icon, children }: { icon: IconName; children: ReactNode }) => (
+// What isn't anyone's words, in a line. `face`: whose it is, in its icon's place.
+const Note = ({ icon, face, children }: { icon: IconName; face?: ReactNode; children: ReactNode }) => (
   <p className="cm-note">
-    <Icon name={icon} />
+    {face || <Icon name={icon} />}
     <span>{children}</span>
   </p>
 );
 
-function Line({ l, s, todos }: { l: ChatLine; s: ThreadDetail; todos: number }) {
+// `last`: the latest message. `act`: that one can be answered now.
+function Line({ l, s, last, act }: { l: ChatLine; s: ThreadDetail; last: boolean; act: boolean }) {
   const t = s as unknown as ThreadX;
   return (
     <>
       {l.when ? (
         <p className="cm-when">
           <time dateTime={l.at}>
-            {dayName(l.at)} {clock(l.at)}
+            {dayName(l.at)} {hhmm(l.at)}
           </time>
         </p>
       ) : null}
-      {l.poll ? <PollCard p={l.poll} on={s.id} /> : l.sub ? <SubNote t={t} x={l.sub} /> : l.q ? <Asked l={l} q={l.q} t={t} /> : l.m ? <MessageLine l={l} m={l.m} s={s} todos={todos} /> : null}
+      {l.poll ? <PollCard p={l.poll} on={s.id} /> : l.sub ? <SubNote t={t} x={l.sub} /> : l.q ? <Asked l={l} q={l.q} t={t} /> : l.m ? <MessageLine l={l} m={l.m} s={s} last={last} act={act && last} /> : null}
     </>
   );
 }
 
-// A bubble, on the side of who says it. `name`: over it, where that's neither you nor its agent.
-function Bub({ l, you, name, children, under, cls = "" }: { l: ChatLine; you: boolean; name?: ReactNode; children: ReactNode; under?: ReactNode; cls?: string }) {
+// Who says it, over what's said, where that's neither you nor its agent: their face (none for an agent the page doesn't
+// know) and their name.
+interface Teller {
+  name: string;
+  agent?: string | null;
+  user?: string | null;
+  you?: boolean;
+}
+const By = ({ by }: { by: Teller }) => (
+  <p className="cm-by">
+    {by.you ? <YouAvatar size="av--xs" /> : by.user ? <PersonAvatar who={by.user} size="av--xs" /> : by.agent !== undefined ? <Avatar agent={by.agent} size="av--xs" /> : null}
+    {by.name}
+  </p>
+);
+const tellerOf = (g: Thread | null | undefined): Teller | null => (g ? { name: threadName(g), agent: g.agent } : null);
+
+// A bubble, on the side of who says it.
+function Bub({ l, you, by, children, under, cls = "" }: { l: ChatLine; you: boolean; by?: Teller | null; children: ReactNode; under?: ReactNode; cls?: string }) {
   return (
     <div className={`cm-say${you ? " is-you" : ""}${l.more ? " is-more" : ""}`} data-chat-said={l.key}>
-      {name && !l.more ? <p className="cm-by">{name}</p> : null}
+      {by && !l.more ? <By by={by} /> : null}
       <div className={`cm-bub ${cls}`} title={new Date(l.at).toLocaleString()}>
         {children}
       </div>
@@ -201,7 +299,7 @@ function Bub({ l, you, name, children, under, cls = "" }: { l: ChatLine; you: bo
 // A poll asked in it: who asked (not its own agent, `on`'s), what, and its options.
 const PollCard = ({ p, on }: { p: FPostRow; on: string }) => (
   <div className="cm-say cm-card">
-    {p.poster.thread === on ? null : <p className="cm-by">{p.poster.user && p.mine ? "You" : p.poster.label ? threadName({ agent: p.poster.agent, label: p.poster.label }) : p.poster.name}</p>}
+    {p.poster.thread === on ? null : <By by={p.poster.user && p.mine ? { name: "You", you: true } : { name: p.poster.label ? threadName({ agent: p.poster.agent, label: p.poster.label }) : p.poster.name, agent: p.poster.agent ?? undefined, user: p.poster.agent ? null : p.poster.user }} />}
     <div className="cm-bub cm-poll">
       <p>{p.title}</p>
       <Poll id={p.id} poll={p.poll} />
@@ -209,7 +307,20 @@ const PollCard = ({ p, on }: { p: FPostRow; on: string }) => (
   </div>
 );
 
-function MessageLine({ l, m, s, todos }: { l: ChatLine; m: SaidMsg; s: ThreadDetail; todos: number }) {
+// A message, and under it why it didn't get to its agent, if it didn't.
+function MessageLine(x: { l: ChatLine; m: SaidMsg; s: ThreadDetail; last: boolean; act: boolean }) {
+  return (
+    <>
+      <MessageSaid {...x} />
+      {x.m.failed ? (
+        <div className={`cm-failed${x.l.who === "you" ? " is-you" : ""}`}>
+          <Undelivered m={x.m} s={x.s as unknown as ThreadX} boxed />
+        </div>
+      ) : null}
+    </>
+  );
+}
+function MessageSaid({ l, m, s, last, act }: { l: ChatLine; m: SaidMsg; s: ThreadDetail; last: boolean; act: boolean }) {
   const t = s as unknown as ThreadX;
   const me = useApp((st) => st.me?.username);
   // A run of a routine, or a hook of its own that woke it: not anyone's words to it.
@@ -233,39 +344,40 @@ function MessageLine({ l, m, s, todos }: { l: ChatLine; m: SaidMsg; s: ThreadDet
         {m.hook.expired ? "Timed out waiting" : "Done waiting"}: {plainMentions(firstLine(m.text.replace(HOOK_HEADER, "")))}
       </Note>
     );
-  const { by, you, g, sender } = writerOf(m, s, me);
-  const mine = you && !m.ping && !sender && !by;
-  const name = m.ping ? pingFrom(m.ping) : by ? threadName(by) : sender ? `@${sender}` : !you && g ? threadName(g as Thread) : "";
-  const drawn = you ? [] : [...(todos ? [`${plural(todos, "to-do")} for you`] : []), ...drawnFor(m)];
-  const on = g && !you ? g.id : s.id;
-  const link = drawn.length ? (
-    <a
-      className="cm-drawn"
-      href={threadHref(on)}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        openInWorkbench(on);
-      }}
-    >
-      See {drawn.join(", ")}
-    </a>
+  const { by: from, you, g, sender } = writerOf(m, s, me);
+  const mine = you && !m.ping && !sender && !from;
+  const by: Teller | null = m.ping ? { name: pingFrom(m.ping), agent: threadRow(m.ping.from_post)?.agent } : from ? tellerOf(from) : sender ? { name: `@${sender}`, user: sender } : !you && g ? tellerOf(g as Thread) : null;
+  const parts = you || m.command || !hasShape(m) ? null : <ChatParts m={m} s={t} act={act} last={last} />;
+  // Who yours went to, where that could be more than one, or was no one.
+  const guests = t.talk ? t.guests || [] : [];
+  const went = you && !g && m.to && (guests.length > 1 || (guests.length && !m.to.length)) ? (
+    <p className="cm-aside">
+      <TalkSentTo m={m} s={t} />
+    </p>
   ) : null;
   const cut = you || m.command ? null : splitReply(m.text || "");
+  // A reply that's only what's drawn for it has no bubble of words.
+  const wordless = !!parts && !m.text?.trim() && !m.file_id && !m.files?.length && !m.shape.verdict?.line;
   if (!cut)
     return (
-      <Bub l={l} you={mine} name={name} under={link}>
-        <Bubble m={m} s={s} chat />
-      </Bub>
+      <>
+        {wordless ? null : (
+          <Bub l={l} you={mine} by={by} under={went}>
+            <Bubble m={m} s={s} chat />
+          </Bub>
+        )}
+        {parts}
+      </>
     );
   return (
     <>
-      <Bub l={l} you={mine} name={name}>
+      <Bub l={l} you={mine} by={by}>
         <Bubble m={{ ...m, text: cut.lead }} s={s} chat />
       </Bub>
-      <Bub l={{ ...l, key: `${l.key}:more`, more: true }} you={mine} under={link}>
+      <Bub l={{ ...l, key: `${l.key}:more`, more: true }} you={mine}>
         <Bubble m={{ ...m, id: `${m.id}:more`, text: cut.more, shape: undefined, files: undefined, failed: undefined }} s={s} chat />
       </Bub>
+      {parts}
     </>
   );
 }
@@ -279,12 +391,12 @@ function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
       </Bub>
     );
   const guest = q.post === t.id ? null : (t.guests || []).find((g) => g.id === q.post);
-  const name = guest ? threadName(guest as Thread) : "";
-  const by = answersBy(q);
+  const from = tellerOf(guest as Thread | null);
+  const by = waysTo(q, t);
   if (!q.answered && !by.picks && !by.words)
     return (
       <div className="cm-say cm-card" data-chat-said={l.key}>
-        {name ? <p className="cm-by">{name}</p> : null}
+        {from ? <By by={from} /> : null}
         <AskBlock q={q} />
       </div>
     );
@@ -293,7 +405,7 @@ function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
     <Bub
       l={l}
       you={false}
-      name={name}
+      by={from}
       cls={q.answered ? "" : "cm-asks"}
       under={q.answered && q.value == null ? <p className="cm-aside">{closedBy(q, askerOf(q, t))}</p> : q.by === "default" ? <p className="cm-aside">Went with “{q.value}” when time ran out</p> : !q.answered && q.default && q.until ? <p className="cm-aside">“{q.default}” at {clock(q.until)} without an answer</p> : null}
     >
@@ -335,7 +447,7 @@ function SubNote({ t, x }: { t: ThreadX; x: Sub }) {
   }
   if (x.kind === "person")
     return (
-      <Note icon={KIND_ICON.person}>
+      <Note icon={KIND_ICON.person} face={x.person ? <PersonAvatar who={x.person.who} size="av--xs" /> : null}>
         <a href={threadHref(t.id)} onClick={() => toPage()}>
           {x.name} wrote here
         </a>

@@ -87,6 +87,8 @@ export interface ComposerProps {
   // pushes a box inside it off screen.
   sheet?: boolean;
   onStarted?: (lid?: string) => void;
+  // Told once a thread of your own starts from it (You picked), with its id.
+  onOwn?: (id: string) => void;
 }
 
 const ADD_WS = "~add"; // the workspace picker's last row
@@ -172,7 +174,7 @@ export function Composer(props: ComposerProps) {
   if (!data) return null;
   const m = composeModel(props, data, route, picks, lists);
   if (m.kind === "empty") return <>{m.empty}</>;
-  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} onStarted={props.onStarted} onPoll={props.onPoll} />;
+  return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} onStarted={props.onStarted} onOwn={props.onOwn} onPoll={props.onPoll} />;
 }
 
 // Everything the composer shows, and what starting a thread from it sends: a port of the old composer(), with what
@@ -401,7 +403,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
-function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void; onPoll?: () => void }) {
+function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void; onOwn?: (id: string) => void; onPoll?: () => void }) {
   const { agentId, bar, dash, art, canvas, slides, take, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
@@ -573,11 +575,13 @@ function ComposeForm({ m, sheet = false, onStarted, onPoll }: { m: Model; sheet?
     sheetSent();
     let ok = false;
     try {
-      ok = await startTalk(typed, staged, { workspace, people });
+      const id = await startTalk(typed, staged, { workspace, people });
+      ok = !!id;
       if (ok) {
         useStartWith.setState({ [pick]: undefined });
         blurIfEmpty();
         setCompose(workspace != null ? { wsPick: workspace } : {});
+        onOwn?.(id);
       }
     } finally {
       sending(draft, false);

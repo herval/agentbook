@@ -11,7 +11,7 @@
 // follows them. What's open is in the address too (&open=<thread>, launch:<id> while it starts, or new), and while the
 // chat shows, a thread's address opens it here (route.ts followHash). Opening one reads it.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import type { MouseEvent, UIEvent } from "react";
+import type { ReactNode, UIEvent } from "react";
 import { hiddenAgent, threadName, workspaces } from "../../lib/agents.ts";
 import { filtersOf, firstOpen, inOrder, lastLine, placeOf, samePlace } from "../../lib/chat.ts";
 import type { ChatPlace, LastLine } from "../../lib/chat.ts";
@@ -20,25 +20,30 @@ import { feedMore, feedMoreBusy } from "../../lib/feed.ts";
 import { openInWorkbench } from "../../lib/feed-view.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
-import { useReadInView } from "../../lib/read.ts";
-import { NO_SCOPE, pushHash, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
+import { copyShareLink } from "../../lib/links.ts";
+import { markUnread, useReadInView } from "../../lib/read.ts";
+import { go, NO_SCOPE, pushHash, replaceHash, scopeHref, threadHref, threadsOpenInWorkbench, toPage, useRoute } from "../../lib/route.ts";
 import { agentOf, getApp, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import { subsOf } from "../../lib/subs.ts";
 import { useOpenThread } from "../../lib/thread.ts";
+import { toast } from "../../lib/toast.ts";
 import type { AgentRow, FeedList, LaunchRow as Launch, Question, Scope, Thread } from "../../lib/types.ts";
 import { Avatar, ThingFace } from "../../components/Avatar.tsx";
 import { ComposeFab, Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
+import type { IconName } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
+import { Menu } from "../../components/Menu.tsx";
 import { FeedViewOnly, useBarSet } from "../../components/ScopeBar.tsx";
 import { LaunchState } from "../../components/ThreadCard.tsx";
 import { Ago } from "../../components/Time.tsx";
 import { fixedAgent } from "../../components/bar/presets.tsx";
+import { ThreadShare } from "../../components/people/Share.tsx";
 import { threadQs } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
-import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
+import { archivable, archiveThread, pinnable, pinThread } from "../../components/thread/Actions.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
 import { DoingNow, Dots, Face } from "./chat-parts.tsx";
 import { ChatConvo, Said, whereIs } from "./ChatConvo.tsx";
@@ -79,13 +84,20 @@ export function Chat({ feed: F }: { feed: FeedList | null }) {
   // Esc shuts what's open, when you aren't typing and no menu is open.
   useEffect(() => {
     if (!open) return;
+    // Looked for before anyone hears the key: an open menu is gone by the time it gets here.
+    let menu = false;
+    const before = () => void (menu = !!document.querySelector(".fb-menu, .pk-menu, [role=dialog]"));
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable], ab-box, [role=menu], [role=dialog]") || document.querySelector(".fb-menu, .pk-menu, [role=dialog]")) return;
+      if (e.key !== "Escape" || e.defaultPrevented || menu) return;
+      if ((e.target as HTMLElement | null)?.closest("input, textarea, select, [contenteditable], ab-box, [role=menu], [role=dialog]")) return;
       close();
     };
+    window.addEventListener("keydown", before, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", before, true);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
   return (
     <div className={`cm${narrow ? " cm--one" : ""}`}>
@@ -232,8 +244,6 @@ const Row = memo(function Row({ t, who, text, at, on }: { t: Thread; who: LastLi
       data-chat-thread={t.id}
       data-chat-at={at}
       aria-current={on ? "true" : undefined}
-      // One with several agents has only its own page.
-      onClick={t.talk ? (e: MouseEvent) => void (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && toPage()) : undefined}
     >
       <Face t={t} />
       <span className="cm-row-t">
@@ -324,7 +334,7 @@ function NewThread({ asked }: { asked: boolean }) {
       </header>
       <div className="cm-convo" />
       <div className="cm-reply">
-        <Composer box="New message" onStarted={(lid) => openHere(lid ? `launch:${lid}` : "", true)} />
+        <Composer box="New message" onStarted={(lid) => openHere(lid ? `launch:${lid}` : "", true)} onOwn={(id) => openHere(id, true)} />
       </div>
     </section>
   );
@@ -387,6 +397,71 @@ function ChatLaunch({ id, feed: F }: { id: string; feed: FeedList | null }) {
   );
 }
 
+// What else a conversation's head does: Pin, Mark unread and Copy link, in a menu. On a phone its other buttons are in
+// there too, so its title has the room.
+function HeadMenu({ t, children }: { t: Thread; children?: ReactNode }) {
+  const pin = async () => {
+    const on = !t.pinned;
+    if (await pinThread(t.id, on)) toast(on ? "Pinned." : "Unpinned.");
+  };
+  // It shows as unread in the list, so that's where this goes.
+  const unread = async () => {
+    if (await markUnread(t.id, { label: t.title || undefined })) close();
+  };
+  return (
+    <Menu className="cm-menu" label="More" title="More" button={<Icon name="dots" />}>
+      {(shut) => (
+        <div onClick={shut}>
+          {pinnable(t) ? <HeadItem icon="pin" name={t.pinned ? "Unpin" : "Pin"} id="pin" run={() => void pin()} /> : null}
+          {t.archived || t.hidden ? null : <HeadItem icon="mail" name="Mark unread" id="unread" run={() => void unread()} />}
+          <HeadItem icon="link" name="Copy link" id="link" run={() => void copyShareLink("thread", t.id)} />
+          {children}
+        </div>
+      )}
+    </Menu>
+  );
+}
+const HeadItem = ({ icon, name, id, run }: { icon: IconName; name: string; id: string; run: () => void }) => (
+  <button className="fb-row" type="button" role="menuitem" data-chat-do={id} onClick={run}>
+    <Icon name={icon} />
+    <span className="fb-nm">{name}</span>
+  </button>
+);
+// A conversation's buttons. One with several agents isn't in the Workbench: who's in it is on its page.
+function HeadActs({ t }: { t: Thread }) {
+  const narrow = useMedia(NARROW);
+  const archive = async () => {
+    if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
+  };
+  const acts: { icon: IconName; name: string; id: string; run: () => void }[] = [
+    t.talk
+      ? {
+          icon: "maximize",
+          name: "Open page",
+          id: "page",
+          run: () => {
+            toPage();
+            go(threadHref(t.id));
+          },
+        }
+      : { icon: "split", name: "Open in Workbench", id: "workbench", run: () => openInWorkbench(t.id) },
+    ...(archivable(t) ? [{ icon: "archive" as const, name: t.archived ? "Unarchive" : "Archive", id: "archive", run: () => void archive() }] : []),
+  ];
+  return (
+    <span className="cm-acts">
+      <ThreadShare s={t} small />
+      {narrow
+        ? null
+        : acts.map((a) => (
+            <button key={a.id} className="icon-btn" type="button" title={a.name} aria-label={a.name} data-chat-do={a.id} onClick={a.run}>
+              <Icon name={a.icon} />
+            </button>
+          ))}
+      <HeadMenu t={t}>{narrow ? acts.map((a) => <HeadItem key={a.id} {...a} />) : null}</HeadMenu>
+    </span>
+  );
+}
+
 function ChatThread({ id }: { id: string }) {
   const o = useOpenThread(id);
   const detail = o?.detail || null;
@@ -402,9 +477,6 @@ function ChatThread({ id }: { id: string }) {
     );
   // Until its session has your first message, what you started it with is its title too.
   const first = t && start && !(detail.messages || []).length ? start : null;
-  const archive = async () => {
-    if ((await archiveThread(t.id, !t.archived, true)) && !t.archived) close();
-  };
   return (
     <section className="cm-pane cm-thread" aria-label="Thread">
       <header className="cm-head">
@@ -414,32 +486,11 @@ function ChatThread({ id }: { id: string }) {
           <h2 className="cm-cut" title={t?.title || undefined}>
             {first ? firstLine(first) : t ? <Hl text={t.title || threadName(t)} /> : o?.gone ? "Thread deleted" : null}
           </h2>
-          {t && !t.talk ? <p className="cm-cut">{whereIs(t)}</p> : null}
+          {t ? <p className="cm-cut">{whereIs(t)}</p> : null}
         </div>
-        {t && !t.talk ? (
-          <span className="cm-acts">
-            <button className="icon-btn" type="button" title="Open in Workbench" aria-label="Open in Workbench" data-chat-workbench="" onClick={() => openInWorkbench(id)}>
-              <Icon name="split" />
-            </button>
-            {archivable(t) ? (
-              <button className="icon-btn" type="button" title={t.archived ? "Unarchive" : "Archive"} aria-label={t.archived ? "Unarchive" : "Archive"} data-chat-archive="" onClick={() => void archive()}>
-                <Icon name="archive" />
-              </button>
-            ) : null}
-          </span>
-        ) : null}
+        {t ? <HeadActs t={t} /> : null}
       </header>
-      {!t ? (
-        o?.gone ? null : <Loading />
-      ) : t.talk ? (
-        <p className="cm-none">
-          <a href={threadHref(id)} onClick={() => toPage()}>
-            Open this thread with several agents
-          </a>
-        </p>
-      ) : (
-        <ChatConvo key={id} detail={detail} first={first?.prompt || ""} />
-      )}
+      {t ? <ChatConvo key={id} detail={detail} first={first?.prompt || ""} /> : o?.gone ? null : <Loading />}
     </section>
   );
 }

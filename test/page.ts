@@ -1781,29 +1781,35 @@ const chatOpen = chat1.rows[0] || "";
 await desktop.click(`[data-chat-thread="${chatOpen}"]`);
 const chat2 = await chatWait(desktop, (v) => !!v.thread && v.thread !== "Loading…");
 check(chat2.hash === `#/?workspace=${chatWs.slice(3)}&open=${encodeURIComponent(chatOpen)}` && chat2.thread === chat1.names[0] && chat2.list && chat2.boxes === 1 && !chat2.work.length, `a row opens its thread beside the list, with one box and nothing about the work (${chatSaid(chat2)})`);
+const chatFaces = await desktop.js<{ bare: number; head: string; box: string }>(`({
+  bare: [...document.querySelectorAll('.cm-row > .av:not(.you)')].filter((el) => !el.querySelector('img, .em')).length,
+  head: document.querySelector('.cm-head > .av img')?.src || '',
+  box: document.querySelector('.cm-reply .av img')?.src || '',
+})`);
+check(!chatFaces.bare && !!chatFaces.head && chatFaces.head === chatFaces.box, `each thread has its agent's avatar, the one its box has (${chatFaces.bare} without; ${chatFaces.head.slice(0, 40)} ${chatFaces.box.slice(0, 40)})`);
 await desktop.js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 const chat3 = await chatWait(desktop, (v) => !v.thread);
 check(!chat3.thread && chat3.fresh && chat3.hash === `#/?workspace=${chatWs.slice(3)}`, `Esc shuts it, and the chip stays (${chatSaid(chat3)})`);
 // The open thread: yours on one side and its agent's on the other, with no card or fold. What its agent suggests you
 // say is over the box, out of what scrolls.
-const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; drawn: string[]; picks: string[]; asks: string; row: boolean; box: string }>(`(async () => {
+const chatTalk = (id: string, to = desktop) => to.js<{ you: string[]; said: string[]; side: boolean; folds: number; under: string[]; parts: string[]; picks: string[]; asks: string; row: boolean; box: string }>(`(async () => {
   location.hash = '#/?open=${id}';
   const q = (sel) => [...document.querySelectorAll('.cm-convo ' + sel)];
   for (let i = 0; i < 60 && !(location.hash.includes('${id}') && q('[data-chat-said]').length); i++) await new Promise((r) => setTimeout(r, 100));
   await new Promise((r) => setTimeout(r, 300));
   const text = (el) => el.textContent.trim();
-  const mine = q('.cm-say.is-you > .cm-bub'), theirs = q('.cm-say:not(.is-you) > .cm-bub');
+  const mine = q('.cm-say.is-you > .cm-bub'), theirs = q('.cm-say:not(.is-you):not([data-chat-part]) > .cm-bub');
   return {
     you: mine.map(text),
     said: theirs.map(text),
     side: !!mine.length && !!theirs.length && mine[0].getBoundingClientRect().right > theirs[0].getBoundingClientRect().right,
-    folds: q(':is(button, summary, .cmt)').filter((el) => !el.closest('.ask, .cm-trays, .md, .cm-typing')).length,
+    folds: q(':is(button, summary, .cmt)').filter((el) => !el.closest('.ask, .cm-trays, .md, .cm-typing, [data-chat-part]')).length,
     under: q('[data-chat-under]').map((el) => el.getAttribute('data-chat-under')),
-    drawn: q('.cm-drawn').map(text),
+    parts: q('[data-chat-part]').map((el) => el.getAttribute('data-chat-part')),
     picks: [...document.querySelectorAll('.cm-thread > .quick-row .quick')].map(text),
     asks: document.querySelector('[data-chat-answers]')?.getAttribute('data-chat-answers') || '',
     row: !!document.querySelector('.cm-convo + .quick-row + .cm-reply'),
-    box: document.querySelector('.cm-reply [data-draft]')?.getAttribute('placeholder') || document.querySelector('.cm-reply [data-placeholder]')?.getAttribute('data-placeholder') || '',
+    box: document.querySelector('.cm-reply [data-draft]')?.getAttribute('data-ph') || '',
   };
 })()`);
 const DUNLIN = "dunlin-0000-4000-8000-demo-dunlin";
@@ -1812,7 +1818,7 @@ const HERON = "heron-0000-4000-8000-demo-heron";
 const chatGuest = `fetch('/api/sessions/${DUNLIN}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(%) }).then((r) => r.status)`;
 const chatBrought = await desktop.js<number>(chatGuest.replace("%", JSON.stringify({ thread: "th-live", text: "Is the notice period in there too?" })));
 const talk1 = await chatTalk(DUNLIN);
-check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.drawn.length === 1 && talk1.drawn[0].startsWith("See "), `the open thread has yours on the right and its agent's on the left, with no card or fold, and a link to what the Workbench draws for a reply (${JSON.stringify(talk1)})`);
+check(talk1.you[0]?.startsWith("before i renew ledgerly") && talk1.said.length > 0 && talk1.side && !talk1.folds && talk1.parts.join() === "excerpts", `the open thread has yours on the right and its agent's on the left, with no card or fold, and what else a reply has is a message under it (${JSON.stringify(talk1)})`);
 check(chatBrought === 200 && talk1.under.includes("th-live") && ![...talk1.you, ...talk1.said].join(" ").includes("notice period"), `an agent you brought in has a line there, its words in its own thread (${JSON.stringify(talk1)})`);
 await desktop.js(chatGuest.replace("%", JSON.stringify({ remove: "th-live" })));
 const talk2 = await chatTalk(SANDPIPER);
@@ -1822,6 +1828,48 @@ await desktop.click(".cm-thread .quick:last-child");
 let talk3 = await chatTalk(SANDPIPER);
 for (let i = 0; i < 30 && talk3.picks.length; i++) talk3 = await chatTalk(SANDPIPER);
 check(!talk3.picks.length && talk3.you.at(-1) === talk2.picks.at(-1), `a click sends one as your message, and the row goes (${JSON.stringify({ picks: talk3.picks, you: talk3.you })})`);
+// What a reply decided and what's next are under it. What you pick of that, and of the replies it suggests, waits for Send
+// over the box, which sends all of it as one message; after that there's nothing left to pick.
+const BARBET = "barbet-0000-4000-8000-demo-barbet";
+const chatNext = () => desktop.js<{ ways: string[]; keys: number; on: number; send: string; row: string[]; words: string }>(`(() => {
+  const part = [...document.querySelectorAll('[data-chat-part="next"]')].at(-1);
+  const q = (sel) => [...(part?.querySelectorAll(sel) || [])];
+  return {
+    ways: q('.cm-way').map((el) => el.textContent.trim()),
+    keys: q('.cm-keys input').length,
+    on: q('.cm-way[aria-pressed="true"], .cm-keys input:checked').length,
+    send: document.querySelector('[data-chat-send]')?.textContent.trim() || '',
+    row: [...document.querySelectorAll('.cm-thread > .quick-row .quick')].map((el) => el.textContent.trim()),
+    words: part?.textContent || '',
+  };
+})()`);
+const pickA = await chatTalk(BARBET);
+const pick0 = await chatNext();
+check(pickA.parts.at(-1) === "next" && pick0.ways.includes("Ask me instead") && pick0.keys === 1 && !pick0.on && !pick0.send && pick0.words.includes("Decided"), `a reply says what its agent decided, with the other ways beside each, and what's next (${JSON.stringify(pick0)})`);
+const pickTop = () => desktop.js<number>(`document.querySelector('.cm-convo').scrollTop`);
+const pickWas = await pickTop();
+await desktop.click('[data-chat-part="next"] .cm-way');
+await desktop.click(".cm-keys input");
+await desktop.click(".cm-thread > .quick-row .quick:first-child");
+await sleep(200);
+const pick1 = await chatNext();
+const pickB = await chatTalk(BARBET);
+check(pick1.on === 2 && pick1.send === "Send 3 choices" && pickB.you.length === pickA.you.length && Math.abs((await pickTop()) - pickWas) < 2, `a press on another way, a next step or a reply only picks it, and nothing moves (${JSON.stringify({ on: pick1.on, row: pick1.row, you: pickB.you.length })})`);
+await desktop.click("[data-chat-send]");
+let pickC = await chatTalk(BARBET);
+for (let i = 0; i < 30 && pickC.you.length === pickA.you.length; i++) pickC = await chatTalk(BARBET);
+const pick2 = await chatNext();
+const pickSaid = pickC.you.at(-1) || "";
+check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes(pick0.row[0]), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
+check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
+// A day that's past has its time too.
+await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:cron:morning')`);
+let chatWhen: string[] = [];
+for (let i = 0; i < 60 && !chatWhen.length; i++) {
+  await sleep(100);
+  chatWhen = await desktop.js<string[]>(`document.querySelector('.cm-title h2')?.textContent.trim() === 'Morning briefing' ? [...document.querySelectorAll('.cm-when time')].map((el) => el.textContent.trim()) : []`);
+}
+check(chatWhen.length > 0 && chatWhen.every((x) => /^\D.* \d\d:\d\d$/.test(x) && !x.startsWith("Today")), `what was said on a day before says the day and the time (${chatWhen.join(" | ")})`);
 // A question: its answers are over the box too, and a press answers it.
 const talk4 = await chatTalk(HERON);
 check(!!talk4.asks && talk4.row && talk4.picks.includes("Outline") && talk4.said.some((x) => x.includes("Which menubar icon")), `a question is a bubble, with its answers over the box (${JSON.stringify(talk4)})`);
@@ -1829,8 +1877,86 @@ await desktop.click("[data-chat-answers] .quick:nth-child(2)");
 let talk5 = await chatTalk(HERON);
 for (let i = 0; i < 30 && talk5.asks; i++) talk5 = await chatTalk(HERON);
 check(!talk5.asks && talk5.you.includes(talk4.picks[1]), `a press answers it, as a message of yours (${JSON.stringify(talk5)})`);
+// One with several agents is a conversation there too: each of them by face and name, and the box writes to the one you're answering.
+// No workspace has one of those: All does.
+await desktop.click('[data-chat-place="all:"]');
+await chatWait(desktop, (v) => v.on === "all:" && v.names.includes("Why did signups drop Tuesday?"));
+const GROUP = chat0.rows[chat0.names.indexOf("Why did signups drop Tuesday?")] || "";
+// Its row, wherever the list has it by now.
+const chatOpens = (id: string) => desktop.js(`document.querySelector('[data-chat-thread="${id}"]')?.click()`);
+await chatOpens(GROUP);
+const group0 = await chatWait(desktop, (v) => v.thread === "Why did signups drop Tuesday?" && !!v.boxes);
+const group1 = await chatTalk(GROUP);
+const groupBy = await desktop.js<{ who: string[]; faces: number; acts: string[] }>(`({
+  who: [...new Set([...document.querySelectorAll('.cm-convo .cm-by')].map((el) => el.textContent.trim()))],
+  faces: [...document.querySelectorAll('.cm-convo .cm-by')].filter((el) => !el.querySelector('.av')).length,
+  acts: [...document.querySelectorAll('.cm-acts button')].map((el) => (el.getAttribute('aria-label') || '').split(':')[0]),
+})`);
+check(group0.list && group0.hash.includes(`open=${encodeURIComponent(GROUP)}`) && group0.where === "Claude wren" && group1.you[0]?.startsWith("Why did signups drop Tuesday?") && group1.said.some((x) => x.includes("The 14:02 deploy")) && groupBy.who.join() === "Claude wren" && !groupBy.faces, `a thread with several agents opens in the chat, with what each said by face and name (${JSON.stringify({ ...groupBy, where: group0.where, you: group1.you, said: group1.said.length })})`);
+check(group1.box === "Message wren" && !!group1.asks && group1.picks.includes("Yes, open it"), `its box writes to the one you're answering, and what one asks has its answers over the box (${JSON.stringify({ box: group1.box, picks: group1.picks })})`);
+check(groupBy.acts.join() === "Share,Open page,Archive,More", `and its head shares it, opens its page and archives it (${groupBy.acts.join()})`);
+// A conversation's head: Share, and a menu with Pin, Mark unread and Copy link. Esc shuts what's over it, not the thread.
+// On one in the list that isn't pinned, at work or waiting for you, so its dot is for being unread.
+const PLAIN = await desktop.js<string>(`[...document.querySelectorAll('[data-chat-thread*="-demo-"]')].find((el) => !el.querySelector('.cm-row-r svg, .cm-n, .is-live'))?.getAttribute('data-chat-thread') || ''`);
+await chatTalk(PLAIN);
+const chatEsc = async () => {
+  for (const type of ["keyDown", "keyUp"]) await desktop.cdp("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await sleep(150);
+};
+const chatOver = () => desktop.js<{ share: boolean; menu: string[]; open: boolean }>(`({ share: !!document.querySelector('.share-pop'), menu: [...document.querySelectorAll('.cm-menu [role=menuitem]')].map((el) => el.textContent.trim()), open: !!document.querySelector('.cm-thread .cm-title h2') })`);
+await desktop.click(".cm-acts [data-share]");
+const over1 = await chatOver();
+await chatEsc();
+const over2 = await chatOver();
+check(over1.share && !over2.share && over2.open, `Share opens from a conversation's head, and Esc shuts that alone (${JSON.stringify([over1, over2])})`);
+await desktop.click(".cm-menu > button");
+const over3 = await chatOver();
+await chatEsc();
+const over4 = await chatOver();
+check(over3.menu.join() === "Pin,Mark unread,Copy link" && !over4.menu.length && over4.open, `its menu has Pin, Mark unread and Copy link (${JSON.stringify([over3, over4])})`);
+const chatDo = async (id: string) => void ((await desktop.click(".cm-menu > button")), await desktop.click(`.cm-menu [data-chat-do="${id}"]`));
+const chatRow = async (ok: (r: { pin: boolean; dot: boolean; first: boolean; open: boolean }) => boolean) => {
+  const read = () => desktop.js<{ pin: boolean; dot: boolean; first: boolean; open: boolean }>(`(() => { const row = document.querySelector('[data-chat-thread="${PLAIN}"]'); return { pin: !!row?.querySelector('.cm-row-r svg'), dot: !!row?.querySelector('.cm-dot'), first: [...document.querySelectorAll('[data-chat-thread]')].slice(0, 2).includes(row), open: !!document.querySelector('.cm-thread') }; })()`);
+  let r = await read();
+  for (let i = 0; i < 50 && !ok(r); i++) await sleep(100).then(async () => (r = await read()));
+  return r;
+};
+await chatDo("pin");
+const pin1 = await chatRow((r) => r.pin && r.first);
+await chatDo("pin");
+const pin2 = await chatRow((r) => !r.pin);
+check(pin1.pin && pin1.first && !pin2.pin && pin2.open, `Pin puts the thread on top, and Unpin puts it back (${JSON.stringify([pin1, pin2])})`);
+await desktop.js(`navigator.clipboard.writeText = (t) => ((window.__copied = t), Promise.resolve())`);
+await chatDo("link");
+const chatLink = await desktop.js<string>(`window.__copied || ''`);
+check(chatLink.includes(encodeURIComponent(PLAIN)), `Copy link copies the thread's address (${chatLink})`);
+await chatDo("unread");
+const unread1 = await chatRow((r) => r.dot && !r.open);
+await chatOpens(PLAIN);
+await chatWait(desktop, (v) => !!v.thread && v.thread !== "Loading…");
+const unreadNow = () => desktop.js<boolean>(`fetch('/api/q/thread/${PLAIN}?n=1').then((r) => r.json()).then((d) => !!d.records['thread:${PLAIN}']?.unread)`);
+let unread2 = await unreadNow();
+for (let i = 0; i < 40 && unread2; i++) await sleep(150).then(async () => (unread2 = await unreadNow()));
+check(unread1.dot && !unread1.open && !unread2, `Mark unread goes back to the list with the thread unread, and opening reads it again (${JSON.stringify({ unread1, unread2 })})`);
+// The subagents at work are under what was said, each with what it's on: not those that ended, and no typing while its own
+// turn is over. A click opens that one in the Workbench.
+const HELPED = "egret-0000-4000-8000-demo-egret";
+await desktop.js(`location.hash = '#/?open=${HELPED}'`);
+await chatWait(desktop, (v) => v.hash.includes(HELPED) && v.thread === "Why is the orders page slow?");
+const helpers = () => desktop.js<{ rows: string[]; typing: boolean }>(`({ rows: [...document.querySelectorAll('.cm-helpers [data-chat-helper]')].map((el) => [...el.querySelectorAll('b, small')].map((x) => x.textContent.trim()).join(': ')), typing: !!document.querySelector('.cm-typing') })`);
+let help = await helpers();
+for (let i = 0; i < 50 && !help.rows.length; i++) await sleep(100).then(async () => (help = await helpers()));
+check(help.rows.length === 1 && help.rows[0].startsWith("Find N+1 queries in core-api: ") && !help.typing, `a subagent at work shows in its thread's conversation, with what it's on (${JSON.stringify(help)})`);
+await desktop.click(".cm-helpers [data-chat-helper]");
+const helpWb = await desktop.js<{ wb: boolean; open: string }>(`(async () => { const row = () => document.querySelector('.wb-mid .bgt-i.is-open'); for (let i = 0; i < 60 && !row(); i++) await new Promise((r) => setTimeout(r, 100)); return { wb: !!document.querySelector('.wb-mid .wb-title'), open: row()?.querySelector('b')?.textContent.trim() || '' }; })()`);
+await desktop.js(`history.back()`);
+const helpBack = await chatWait(desktop, (v) => v.view === "chat" && v.thread === "Why is the orders page slow?");
+check(helpWb.wb && helpWb.open === "Find N+1 queries in core-api" && helpBack.view === "chat" && helpBack.list, `a click opens the subagent in the Workbench, and Back is the chat (${JSON.stringify(helpWb)} ${helpBack.view})`);
+await desktop.click(`[data-chat-place="${chatWs}"]`);
+await chatWait(desktop, (v) => v.on === chatWs && v.rows.length > 0);
+await chatTalk(HERON);
 // The Workbench has the work: a button opens the thread there, and Back shows the chat again.
-await desktop.click("[data-chat-workbench]");
+await desktop.click('[data-chat-do="workbench"]');
 const wbFrom = await desktop.js<{ view: string | null; wb: boolean; hash: string }>(`(async () => { for (let i = 0; i < 40 && !document.querySelector('.wb-mid .wb-title'); i++) await new Promise((r) => setTimeout(r, 100)); return { view: localStorage.getItem('agentbook.feedView'), wb: !!document.querySelector('.wb-mid .wb-title'), hash: location.hash }; })()`);
 await desktop.js(`history.back()`);
 const chat4 = await chatWait(desktop, (v) => v.view === "chat" && !!v.thread && v.thread !== "Loading…");
@@ -1881,6 +2007,10 @@ check(chatP0.rows.length > 1 && chatP0.list && !chatP0.fresh && !chatP0.scrolls 
 await iphone.click(`[data-chat-thread="${chatP0.rows[1]}"]`);
 const chatP1 = await chatWait(iphone, (v) => !!v.thread && v.thread !== "Loading…");
 check(chatP1.thread === chatP0.names[1] && !chatP1.list && chatP1.boxes === 1 && !chatP1.scrolls, `a row opens its thread in the list's place (${chatSaid(chatP1)})`);
+await iphone.click(".cm-menu > button");
+const chatPM = await iphone.js<{ acts: number; menu: string[]; inside: boolean }>(`(() => { const m = document.querySelector('.cm-menu .fb-menu')?.getBoundingClientRect(); return { acts: document.querySelectorAll('.cm-acts > .icon-btn').length, menu: [...document.querySelectorAll('.cm-menu [role=menuitem]')].map((el) => el.textContent.trim()), inside: !!m && m.left >= 0 && m.right <= innerWidth }; })()`);
+check(!chatPM.acts && chatPM.inside && ["Pin", "Mark unread", "Copy link", "Archive"].every((x) => chatPM.menu.includes(x)), `a phone's menu has the head's other buttons too (${JSON.stringify(chatPM)})`);
+await iphone.click(".cm-menu > button");
 await iphone.click("[data-chat-close]");
 const chatP2 = await chatWait(iphone, (v) => v.list && !v.thread);
 // The pencil is a round button over the list's bottom right there, and not in its head; the last row scrolls clear of it.

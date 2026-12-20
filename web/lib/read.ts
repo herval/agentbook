@@ -29,6 +29,10 @@ export const clearManualKeep = (id: string) => manuallyKept.delete(id);
 // A thread on screen (its page, the one open in the Workbench or the chat): read once it's been in view a moment, unless you
 // marked it unread yourself while it was.
 export function useReadInView(id: string | null, unread: boolean) {
+  // First: one you marked unread and left is read as you open it again.
+  useEffect(() => {
+    if (id) clearManualKeep(id);
+  }, [id]);
   useEffect(() => {
     if (!id || !unread || wasManuallyKept(id)) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -49,9 +53,6 @@ export function useReadInView(id: string | null, unread: boolean) {
       document.removeEventListener("visibilitychange", onVis);
     };
   }, [id, unread]);
-  useEffect(() => {
-    if (id) clearManualKeep(id);
-  }, [id]);
 }
 
 function patchUnread(ids: string[], unread: boolean) {

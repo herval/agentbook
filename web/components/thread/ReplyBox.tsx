@@ -520,13 +520,19 @@ export function ResumeNote({ s }: { s: Thread }) {
 /* ---------- sending ---------- */
 // What the box says, sent: to its agent (held for after the turn while one runs, unless now), to the agents it names,
 // as a slash command its agent runs, or on the side.
-async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string) {
+// `picks`: what's picked of its latest reply (the chat's), which goes over what you wrote, in the same message. Those are
+// its agent's words, so only yours are said to be yours (`own`): what they name is what its agent gets to see.
+export interface BoxPicks {
+  text: string;
+  went: () => void;
+}
+async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string, picks: BoxPicks | null = null) {
   const id = s.id;
   const key = `c:${id}`;
   if (useSending.getState()[key]) return;
   const text = (typed ?? getDraft(key)).trim();
   const staged = stagedOf(key);
-  if (!text && !staged.length) return;
+  if (!text && !staged.length && !picks) return;
   // Resolve against today's thread, including a guest that may have left since this box rendered.
   const current = threadToSend(id) || s;
   // An agent or a model picked that nobody here has starts a subthread, unless the box names who it's to.
@@ -555,10 +561,12 @@ async function sendFrom(s: Thread, how: "queue" | "now" | "side", typed?: string
     const parent = named.to.length ? guestParent(current) : null;
     const files = await sendStaged(staged, parent ? (parent.talk ? null : parent.id) : id);
     // An agent it mentions further on, rather than being to it, goes as @agent:<id>: whoever gets it is told who that is.
-    const all = saidWith(command ? text : asMentions(id, text), staged);
+    const yours = saidWith(command ? text : asMentions(id, text), staged);
+    const all = picks ? [picks.text, yours].filter(Boolean).join("\n\n") : yours;
     r = command
       ? await post(`/api/sessions/${encodeURIComponent(receiver.id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), command })
-      : named.to.length ? await sendToGuests(id, named, { text: all, files, queue, now: how === "now" }) : await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}) });
+      : named.to.length ? await sendToGuests(id, named, { text: all, files, queue, now: how === "now" }) : await post(`/api/sessions/${encodeURIComponent(id)}/messages`, { text: all, files, ...(queue ? { queue: true } : {}), ...(picks ? { own: yours } : {}) });
+    if (r.ok) picks?.went();
     if (named.to.length && r.ok && getApp().route.name === "session") reloadThread();
     else if (r.ok) {
       sentToast(r, receiver.id);
@@ -693,8 +701,9 @@ function EditorBox({ s }: { s: Thread }) {
 // `wide`: one with room to say which key does what (a thread's own page, on a wide screen). `plain`: a chat's
 // (views/feed/ChatConvo.tsx), which says who it writes to and has nothing about the thread over it. `name`: who it
 // writes to, where a thread's tabs make that more than one (SubTabs.tsx). `onWords`: what's written to its agent
-// answers the question that's open, and goes there.
-export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => void }) {
+// answers the question that's open, and goes there. `picks`: what goes with what's written to its agent (BoxPicks); a
+// slash command, or one to someone else or on the side, goes without.
+export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => void; picks?: BoxPicks | null }) {
   const key = `c:${s.id}`;
   const busy = useSending((x) => !!x[key]);
   const phone = useMedia("(max-width: 600px)");
@@ -761,11 +770,12 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords }: { s:
   const go = (h: "queue" | "now" | "side", text?: string) => {
     how.current = "queue";
     const words = (text ?? getDraft(key)).trim();
-    if (onWords && words && !fresh && h !== "side" && (!picked || picked === s.id) && !stagedOf(key).length) {
+    const toIts = !fresh && h !== "side" && (!picked || picked === s.id);
+    if (onWords && words && toIts && !stagedOf(key).length) {
       setDraft(key, "");
       return onWords(words);
     }
-    sendFrom(s, h, text);
+    sendFrom(s, h, text, toIts && !words.startsWith("/") && !replyMentions(s.id, words).to.length ? picks : null);
   };
   // A poll asks the agents in the conversation, so a lone one has no button for it.
   const canPoll = !s.archived && guestsOn(s).length > 0;

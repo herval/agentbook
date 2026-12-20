@@ -8,7 +8,7 @@ import { AskPreview, choicesOf, Detail } from "../post/Ask.tsx";
 
 // Why it closed with no answer of yours.
 export const closedBy = (q: Question, s: Thread) =>
-  q.by === "skipped" ? "You skipped this" : q.by === "terminal" ? `Answered in ${typedIn(s)}` : q.by === "gone" ? "Closed when the agent finished" : q.by === "stopped" ? "Closed when you stopped it" : q.by === "archived" ? "Closed when you archived it" : q.by === "comment" ? "You wrote to it instead" : q.by === "replaced" ? "It asked again" : q.by === "expired" ? `Left to ${typedIn(s)} after a day` : "Closed";
+  q.by === "skipped" ? "You skipped this" : q.by === "terminal" ? `Answered in ${typedIn(s)}` : q.by === "gone" ? "Closed when the agent finished" : q.by === "stopped" ? "Closed when you stopped the agent" : q.by === "archived" ? "Closed when you archived the thread" : q.by === "comment" ? "You sent a message instead" : q.by === "replaced" ? "Asked again" : q.by === "expired" ? `Left to ${typedIn(s)} after a day` : "Closed";
 
 // Whether you picked this one: several at once are sent joined by ", " (AskBlock).
 export const isPicked = (q: Question, value: string) => q.value != null && (q.value === value || (q.kind === "multi" && `, ${q.value}, `.includes(`, ${value}, `)));

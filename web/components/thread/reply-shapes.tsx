@@ -18,7 +18,7 @@ import { callWays, openWays, repeats } from "./reply-choices.ts";
 import { pickWay, toggleReplyPick, useReplyPicks } from "./reply-state.ts";
 
 // A line of the agent's, its `code`, **bold** and links drawn.
-const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd text={text} peek={peekOf(cx.s)} from={cx.s.id} />;
+export const Md = ({ cx, text }: { cx: ReplyCx; text: string }) => <InlineMd text={text} peek={peekOf(cx.s)} from={cx.s.id} />;
 
 // A button that sends what it says, once; then a line that it went.
 function Act({ cx, k, a }: { cx: ReplyCx; k: string; a: ShapeAct | null | undefined }) {
