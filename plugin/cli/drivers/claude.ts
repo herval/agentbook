@@ -332,7 +332,7 @@ interface RunOpts {
 }
 function run(args: string[], { cwd, env, timeout = 30000 }: RunOpts = {}) {
   return new Promise<string>((resolve, reject) => {
-    execFile(claudeBin(), args, { cwd, env: env || cleanEnv(), timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
+    const child = execFile(claudeBin(), args, { cwd, env: env || cleanEnv(), timeout, maxBuffer: 16 << 20 }, (err, stdout, stderr) => {
       const out = plain(`${stdout}\n${stderr}`);
       if (err) {
         if (err.code === "ENOENT") return reject(goneOrMissing(cwd, "Claude Code isn't installed here (no `claude` command)."));
@@ -341,6 +341,10 @@ function run(args: string[], { cwd, env, timeout = 30000 }: RunOpts = {}) {
       }
       resolve(out);
     });
+    // Nothing more is coming on its input. Left open, Claude Code waits 3 seconds for a prompt piped to it, each time it
+    // starts, wakes or resumes a session.
+    child.stdin?.on("error", () => {});
+    child.stdin?.end();
   });
 }
 
@@ -633,10 +637,16 @@ export function createClaude({ log = () => {} }: { log?: (line: string) => void 
     if (a?.kind === "background" && running(a)) await run(["stop", a.id], { timeout: 15000 });
     // Claude Code lists it as stopped while its process is still on its way out (for seconds, at times, and a frozen
     // one takes about 5, so one that Force stop just ended is too), and a resume meanwhile starts a copy: a
-    // conversation of its own, a thread of its own, with what you sent. So it waits until Claude Code lists no
-    // process for it.
+    // conversation of its own, a thread of its own, with what you sent. So it waits until that process is gone and Claude
+    // Code's supervisor has let go of it (it can list none for it a moment before either, as with one put to sleep just
+    // now), and Claude Code lists none for it.
+    const until = Date.now() + 20e3;
+    const gone = a?.kind === "background" ? leaving(a.id, sessionId) : () => true;
+    while (!gone()) {
+      if (Date.now() > until) throw new Error("Claude Code is still stopping it. Send that again in a moment.");
+      await new Promise((r) => setTimeout(r, 25));
+    }
     if (a?.kind === "background" && a.pid && a.state !== "failed") {
-      const until = Date.now() + 20e3;
       for (;;) {
         await refresh();
         a = info(sessionId);
@@ -758,6 +768,39 @@ function processRecord(pid: number): { sessionId?: string; kind?: string; procSt
   } catch {
     return null;
   }
+}
+// Whether a background session that was stopped (`id`, as its supervisor calls it) is all gone, asked again and again:
+// none of its processes runs, by the records Claude Code keeps of them (sessions/<pid>.json, gone with each), and its
+// supervisor's roster (daemon/roster.json) no longer has it, the last to go. Once its processes are gone, a record left
+// behind holds it a second at most, and the roster five (a supervisor that died with it still on). A pid another program has since started later than the record says, where the
+// record says it as `ps` does.
+function leaving(id: string, sessionId: string): () => boolean {
+  const records = path.join(configDir(), "sessions");
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(records);
+  } catch {}
+  const pids = files
+    .map((f) => (/^\d+\.json$/.test(f) ? parseInt(f, 10) : 0))
+    .filter((pid) => {
+      const rec = pid && alive(pid) ? processRecord(pid) : null;
+      if (rec?.sessionId !== sessionId || rec.kind !== "bg") return false;
+      return !/^[A-Z][a-z]{2} /.test(rec.procStart || "") || squeeze(rec.procStart) === processStart(pid);
+    });
+  const held = () => {
+    try {
+      return id in (JSON.parse(fs.readFileSync(path.join(configDir(), "daemon", "roster.json"), "utf8")).workers || {});
+    } catch {
+      return false;
+    }
+  };
+  let died = 0;
+  return () => {
+    if (pids.some(alive)) return false;
+    died ||= Date.now();
+    if (Date.now() - died < 1000 && pids.some((pid) => fs.existsSync(path.join(records, `${pid}.json`)))) return false;
+    return Date.now() - died > 5000 || !held();
+  };
 }
 const squeeze = (s: string) => String(s).replace(/\s+/g, " ").trim();
 // When a process started, as `ps` says it in UTC ("Thu Nov 26 16:51:57 2026"), the way Claude Code's record keeps it.

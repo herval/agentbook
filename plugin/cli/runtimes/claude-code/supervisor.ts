@@ -255,8 +255,18 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   // A wake its thread failed after is over too, though no session took it (blockedOnLogin: no hook ever came).
   const failedSince = (s: Session, l) => !!s.failed && Date.parse(s.failed.at) >= Date.parse(l.at);
   const starting = (s: Session) => Object.values(state.launches).some((l) => l.resume && l.post === s.id && !l.error && !l.mirrored && !commandLaunches.has(l.id) && !failedSince(s, l) && Date.now() - Date.parse(l.at) < RESUME_WAIT_MS);
+  // One whose turn ended a moment ago is woken as soon as that moment is over, not when its outbox is next looked at.
+  const soon = new Set<string>();
   async function wakeIdle(s: Session) {
-    if (s.state === "done" || s.busy || s.state === "waiting" || waking.has(s.id) || sleeping.has(s.id) || holdMs(s.id) > 0 || starting(s)) return;
+    const hold = holdMs(s.id);
+    if (hold > 0 && hold !== Infinity && !soon.has(s.id)) {
+      soon.add(s.id);
+      setTimeout(() => {
+        soon.delete(s.id);
+        if (state.sessions[s.id]) wakeIdle(state.sessions[s.id]);
+      }, hold + 20).unref();
+    }
+    if (s.state === "done" || s.busy || s.state === "waiting" || waking.has(s.id) || sleeping.has(s.id) || hold > 0 || starting(s)) return;
     if (!s.asleep && !claude.running(claude.info(s.session_id))) return;
     const pending = store.pending(s.id).filter((o) => o.event.type !== "permission");
     if (!pending.length) return;

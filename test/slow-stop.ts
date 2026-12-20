@@ -5,7 +5,7 @@
 // process to be gone, so the session continues as itself.
 // Run: node test/slow-stop.ts
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -67,7 +67,14 @@ const post = async (p: string, body?: unknown): Promise<Json> => {
 };
 const calls = () => (fs.existsSync(path.join(FAKE, "calls.jsonl")) ? fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").split("\n").slice(0, -1).filter(Boolean).map((l) => JSON.parse(l)) : []);
 const agents = () => JSON.parse(fs.readFileSync(path.join(FAKE, "agents.json"), "utf8"));
-const hook = (event, input, pid) => spawnSync(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { input: JSON.stringify({ cwd: project, ...input }), env: { ...env, AGENTBOOK_PID: String(pid) }, encoding: "utf8", timeout: 15000 });
+// Not spawnSync: while that blocks this process, the connection its requests share goes stale, and the next one hangs on it
+// for 20 seconds.
+const hook = (event, input, pid) =>
+  new Promise<void>((done, fail) => {
+    const child = spawn(process.execPath, [path.join(ROOT, "hooks", "hook.ts"), event], { env: { ...env, AGENTBOOK_PID: String(pid) }, stdio: ["pipe", "ignore", "ignore"], timeout: 15000 });
+    child.on("error", fail).on("exit", () => done());
+    child.stdin.end(JSON.stringify({ cwd: project, ...input }));
+  });
 
 // One background session, idle between turns, the way `claude agents` lists it.
 const ID = "bg-slow";
@@ -86,9 +93,9 @@ try {
   const setup = await fetch(URL + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
 
-  hook("SessionStart", { session_id: ID, source: "startup" }, 7000);
-  hook("UserPromptSubmit", { prompt: "Work on it" }, 7000);
-  hook("Stop", { stop_hook_active: false, last_assistant_message: "Done. Which one?" }, 7000);
+  await hook("SessionStart", { session_id: ID, source: "startup" }, 7000);
+  await hook("UserPromptSubmit", { prompt: "Work on it" }, 7000);
+  await hook("Stop", { stop_hook_active: false, last_assistant_message: "Done. Which one?" }, 7000);
   check(!!(await until(async () => (await stateOf(get)).sessions.find((s) => s.id === ID && s.rt?.kind === "background" && !s.busy), 6000)), "a background session, idle between turns");
 
   // Its process takes a second and a half to exit once it's stopped.
@@ -102,6 +109,21 @@ try {
   check(Date.now() - sent >= 1500, "after its process is gone, not as soon as it's listed as stopped");
   await sleep(500);
   check(agents().length === 1 && agents()[0].sessionId === ID && agents()[0].pid, "so it continues as itself: Claude Code started no copy");
+
+  // Claude Code can list it without a process a moment before that process is gone.
+  await hook("SessionStart", { session_id: ID, source: "resume" }, 7001);
+  await hook("UserPromptSubmit", { prompt: "The second one" }, 7001);
+  await hook("Stop", { stop_hook_active: false, last_assistant_message: "Done. And now?" }, 7001);
+  fs.writeFileSync(path.join(FAKE, "agents.json"), JSON.stringify([{ ...agents()[0], status: "idle" }]));
+  fs.writeFileSync(path.join(FAKE, "slow-exit.txt"), "1500");
+  const again = calls().length;
+  await post(`/api/sessions/${ID}/messages`, { text: "The third one" });
+  const next = () => calls().slice(again);
+  const woke = await until(() => next().find((c) => c.args.includes("--resume")), 15000);
+  check(woke?.args[0] === "The third one", "you write to it again, and it's resumed");
+  await sleep(500);
+  check(agents().length === 1 && agents()[0].sessionId === ID && agents()[0].pid, "once its process is gone, though Claude Code listed none: no copy");
+  check(!calls().some((c) => c.args[0] === "waited"), "and Claude Code was never left waiting for more on its input");
 } finally {
   server.kill();
 }
