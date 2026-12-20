@@ -1894,6 +1894,13 @@ const groupBy = await desktop.js<{ who: string[]; faces: number; acts: string[] 
 check(group0.list && group0.hash.includes(`open=${encodeURIComponent(GROUP)}`) && group0.where === "Claude wren" && group1.you[0]?.startsWith("Why did signups drop Tuesday?") && group1.said.some((x) => x.includes("The 14:02 deploy")) && groupBy.who.join() === "Claude wren" && !groupBy.faces, `a thread with several agents opens in the chat, with what each said by face and name (${JSON.stringify({ ...groupBy, where: group0.where, you: group1.you, said: group1.said.length })})`);
 check(group1.box === "Message wren" && !!group1.asks && group1.picks.includes("Yes, open it"), `its box writes to the one you're answering, and what one asks has its answers over the box (${JSON.stringify({ box: group1.box, picks: group1.picks })})`);
 check(groupBy.acts.join() === "Share,Open page,Archive,More", `and its head shares it, opens its page and archives it (${groupBy.acts.join()})`);
+// From a link too, as from the list: its address opens it in the chat, not on its page.
+const groupLink = await desktop.js<string>(`(async () => {
+  location.hash = '#/threads/${GROUP}';
+  for (let i = 0; i < 40 && !location.hash.includes('open='); i++) await new Promise((r) => setTimeout(r, 100));
+  return location.hash;
+})()`);
+check(groupLink.includes(`open=${encodeURIComponent(GROUP)}`) && !groupLink.startsWith("#/threads/"), `and a link to it opens it in the chat too (${groupLink})`);
 // A conversation's head: Share, and a menu with Pin, Mark unread and Copy link. Esc shuts what's over it, not the thread.
 // On one in the list that isn't pinned, at work or waiting for you, so its dot is for being unread.
 const PLAIN = await desktop.js<string>(`[...document.querySelectorAll('[data-chat-thread*="-demo-"]')].find((el) => !el.querySelector('.cm-row-r svg, .cm-n, .is-live'))?.getAttribute('data-chat-thread') || ''`);
