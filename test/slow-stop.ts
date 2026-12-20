@@ -190,6 +190,7 @@ try {
   const of = (s: Partial<Session>, l: Partial<Launch> = {}, now = Date.now()) => wakes({ id: ID, turn_started: null, failed: null, ...s } as Session, { ...launch, ...l }, now);
   check(of({}) && of({ turn_started: "2020-01-01T00:00:00.000Z" }) && of({}, { mirrored: true }), "a resume on its way wakes its thread, its prompt shown or not");
   check(!of({}, {}, Date.now() + WAKE_SHOWN_MS) && !of({ turn_started: at }) && !of({}, { error: "no" }) && !of({ id: "other" }) && !of({}, { resume: false }), "not after a minute, once its turn started, nor when it failed");
+  check(of({ slept: "2020-01-01T00:00:00.000Z" }) && !of({ slept: at }), "nor once it's archived, which puts it to sleep, though it slept before you wrote to it too");
   check(of({}, { prompt: "/clear" }) && !of({}, { prompt: "/clear", arrived: true } as Partial<Launch>) && of({}, { arrived: true } as Partial<Launch>), "one woken with a slash command only until its session is up, as that can start no turn");
 } finally {
   server.kill();
