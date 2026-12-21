@@ -129,8 +129,9 @@ function AddPhone({ open, mac, onClose }: { open: boolean; mac: boolean; onClose
 }
 
 // A code, until a phone scans it (a new one as each runs out); then that phone, to say yes to. `mac`: a link for
-// agentbook for Mac on this computer to open.
-function Pair({ mac, done }: { mac: boolean; done: () => void }) {
+// agentbook for Mac on this computer to open. `app`: started by agentbook for Mac in its sign-in sheet (AddMac), which
+// collects the link itself with the secret this is the hash of.
+export function Pair({ mac, app, done }: { mac: boolean; app?: string; done: () => void }) {
   const [code, setCode] = useState<{ id: string; link: string } | null>(null);
   const [at, setAt] = useState<Pairing>({ state: "waiting" });
   const [no, setNo] = useState<{ error: string; at?: string } | null>(null);
@@ -138,7 +139,7 @@ function Pair({ mac, done }: { mac: boolean; done: () => void }) {
   const onPhone = isMobileSurface(useInstall((s) => s.surface));
   const alive = useRef(true);
   const fresh = async () => {
-    const r = await post<{ id: string; link: string; at?: string }>("/api/phones/pair", { origin: location.origin, ...(mac ? { mac: true } : {}) }, { quiet: true });
+    const r = await post<{ id: string; link: string; at?: string }>("/api/phones/pair", { origin: location.origin, ...(mac ? { mac: true } : {}), ...(app ? { app } : {}) }, { quiet: true });
     if (!alive.current) return;
     setAt({ state: "waiting" });
     if (r.ok) setCode({ id: r.data.id, link: r.data.link });
@@ -200,7 +201,7 @@ function Pair({ mac, done }: { mac: boolean; done: () => void }) {
       </section>
     );
   }
-  if (!code) return <section className="modal-sec phone-ask" />;
+  if (!code || app) return <section className="modal-sec phone-ask" />;
   return (
     <section className="modal-sec phone-ask">
       {mac ? (

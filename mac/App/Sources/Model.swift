@@ -116,6 +116,7 @@ final class Model {
             try store.save(hub, first: true)
             hubs = store.hubs
             signedOut = false
+            AddMac.shared.close()
             Notifier.shared.ask()
             PageWindow.shared.show(hub, at: nil)
             Task { await look() }

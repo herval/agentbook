@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { signInElsewhere, signinNote, signInWithPhone, usePhoneSignIn } from "../../lib/session.ts";
 import { shell, tellShell } from "../../lib/shell.ts";
 import { useApp } from "../../lib/store.ts";
+import { addMacHash } from "./AddMac.tsx";
 
 // What a sign-in through the relay came back with, when it didn't work (server/api/signin.ts).
 const SAID: Record<string, string> = {
@@ -48,9 +49,12 @@ function BrowserSignIn() {
   useEffect(() => button.current?.focus(), []);
   // The first sign-in, right after the machine was put on the account: the person just signed in on the relay's
   // page, so this goes straight on, with no second button to press. Once only, and never after one that didn't work.
+  // So does agentbook for Mac's sign-in sheet (AddMac.tsx), opened from the app's own Sign in.
   useEffect(() => {
-    if (!auth.first || !auth.account || signinNote || sessionStorage.getItem("agentbook.first-signin")) return;
-    sessionStorage.setItem("agentbook.first-signin", "1");
+    const mac = !!addMacHash();
+    const once = mac ? "agentbook.mac-signin" : "agentbook.first-signin";
+    if ((!auth.first && !mac) || !auth.account || signinNote || sessionStorage.getItem(once)) return;
+    sessionStorage.setItem(once, "1");
     signInElsewhere();
   }, [auth.first, auth.account]);
   return (

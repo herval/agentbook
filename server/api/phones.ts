@@ -42,9 +42,13 @@ interface Pairing {
   uid: string;
   code: string;
   origin: string;
+  link?: string;
   until: number;
   // For the Mac app on the computer showing the page, by a link, not a QR code.
   mac?: boolean;
+  // Started by the Mac app, in its sign-in sheet: the hash of a secret only the app has, which collects the link
+  // (POST /api/auth/phone/link) in place of the page opening it.
+  app?: string;
   claim?: { name: string; platform: PhoneClaim["platform"]; key: PasskeyKey; number: string };
   poll?: string;
   phone?: string;
@@ -65,7 +69,8 @@ const localOk = () => process.env.AGENTBOOK_PHONE_LOCAL === "1";
 // The page's button: a code for one phone, as a link to show as a QR code. The page's address is the one its browser
 // has, which is the one your passkeys here sign for. `mac`: for the Mac app on this computer, which opens the link.
 route("POST", "/api/phones/pair", async (req, res) => {
-  const { origin: raw, mac } = await readBody<{ origin?: string; mac?: boolean }>(req);
+  const { origin: raw, mac, app: rawApp } = await readBody<{ origin?: string; mac?: boolean; app?: string }>(req);
+  const app = mac === true && typeof rawApp === "string" && /^[\w-]{43}$/.test(rawApp) ? rawApp : undefined;
   const origin = str(raw, 300) || String(req.headers.origin || "");
   if (mac === true && /^http:\/\/127\.0\.0\.1(:\d+)?$/.test(origin)) {
     // Passkeys, which say yes to the Mac, don't work at an IP address.
@@ -77,9 +82,17 @@ route("POST", "/api/phones/pair", async (req, res) => {
     return fail(res, 409, at ? `A phone can't open ${new URL(origin || "http://localhost").host}. Open ${at} to add one.` : "A phone needs this page on https. Set up Tailscale Serve first.", at ? { at } : {});
   }
   for (const [id, p] of pairings) if (p.uid === req.user.id && !p.phone) pairings.delete(id);
-  const p: Pairing = { id: crypto.randomUUID(), uid: req.user.id, code: random(), origin, until: Date.now() + PAIR_MS, ...(mac === true ? { mac: true } : {}) };
+  const p: Pairing = { id: crypto.randomUUID(), uid: req.user.id, code: random(), origin, until: Date.now() + PAIR_MS, ...(mac === true ? { mac: true } : {}), ...(app ? { app } : {}) };
   pairings.set(p.id, p);
-  ok(res, { id: p.id, link: pairLink(origin, p.code, deviceFor(req)?.name || new URL(origin).hostname), until: new Date(p.until).toISOString() });
+  p.link = pairLink(origin, p.code, deviceFor(req)?.name || new URL(origin).hostname);
+  ok(res, { id: p.id, link: p.link, until: new Date(p.until).toISOString() });
+});
+// The Mac app's side of a pairing it started: its secret, whose hash the page sent. -> the link, until it's claimed.
+route("POST", "/api/auth/phone/link", async (req, res) => {
+  const secret = str((await readBody<{ secret?: string }>(req)).secret, 100);
+  const app = secret.length >= 43 ? crypto.createHash("sha256").update(secret).digest("base64url") : "";
+  const p = app ? open((x) => !!x.app && !x.claim && same(x.app, app)) : null;
+  ok(res, p ? { state: "ready", link: p.link } : { state: "waiting" });
 });
 const mine = (req: Req, id: string) => open((p) => p.id === id && p.uid === req.user.id);
 // How it's going, for the page that shows the code: waiting for a phone, or a phone waits for your yes.

@@ -27,6 +27,7 @@ import { viewKey } from "./lib/route.ts";
 import { applyEdition, currentEdition, currentTheme } from "./lib/theme.ts";
 import { tellShell } from "./lib/shell.ts";
 import { useApp } from "./lib/store.ts";
+import { AddMac, addMacHash } from "./views/auth/AddMac.tsx";
 import { SignIn } from "./views/auth/SignIn.tsx";
 import { VIEWS } from "./views/index.ts";
 
@@ -36,10 +37,13 @@ export function App() {
   const edition = useApp(currentEdition);
   useLayoutEffect(() => applyEdition(edition), [edition]);
   const hasData = useApp((s) => !!s.data);
+  // agentbook for Mac's sign-in sheet, where only adding the Mac shows (AddMac.tsx).
+  useApp((s) => s.route);
+  const mac = addMacHash();
   return (
     <>
       <IconSprite />
-      {!booted ? null : !me ? <SignIn /> : !hasData ? <Loading /> : <SignedIn />}
+      {!booted ? null : !me ? <SignIn /> : mac ? <AddMac app={mac} /> : !hasData ? <Loading /> : <SignedIn />}
       <Toaster />
     </>
   );

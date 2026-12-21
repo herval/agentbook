@@ -16,8 +16,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         app.run()
     }
 
+    /// Opened as you log in (Open at Login in the menu), as the Apple event that opened it says.
+    private var atLogin = false
+
+    func applicationWillFinishLaunching(_: Notification) {
+        let e = NSAppleEventManager.shared().currentAppleEvent
+        atLogin = e?.eventID == kAEOpenApplication && e?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
     func applicationDidFinishLaunching(_: Notification) {
-        Runtime.shared.changed = { MenuBar.shared.update() }
+        Runtime.shared.changed = {
+            MenuBar.shared.update()
+            PageWindow.shared.runtimeChanged()
+        }
         Model.shared.changed = { MenuBar.shared.update() }
         MenuBar.shared.start()
         Notifier.shared.start()
@@ -29,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let file = ProcessInfo.processInfo.environment["AGENTBOOK_MAC_MENU"] { MenuBar.shared.dump(to: file) }
         #endif
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Windows.closed() } }
+        // The page, as an app opens on its window. Not when the Mac opens agentbook as you log in, once it's paired.
+        if !atLogin || Model.shared.hub == nil { PageWindow.shared.open() }
         Task {
             await Runtime.shared.start()
             await Model.shared.look()
@@ -43,9 +56,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// The Dock icon, while a window is open: the page.
+    /// The Dock icon, or agentbook opened again from the Finder: the page.
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows, let hub = Model.shared.hub { PageWindow.shared.show(hub, at: nil) }
+        if !hasVisibleWindows { PageWindow.shared.open() }
         return true
     }
 

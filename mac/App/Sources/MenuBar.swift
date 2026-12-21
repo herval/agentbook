@@ -105,9 +105,9 @@ final class MenuBar: NSObject, NSMenuDelegate {
             compose.keyEquivalent = "a"
             compose.keyEquivalentModifierMask = [.command, .option, .control]
         } else {
-            // Pairing starts on the page, signed in with Google in the browser (Google signs nobody in in an app's web view).
-            let page = runtime.localPage
-            _ = add(menu, "Add This Mac", page == nil ? nil : { NSWorkspace.shared.open(page!) })
+            // Signing in and pairing, in a sheet on the window (AddMac.swift): Google signs nobody in in an app's web view.
+            _ = add(menu, "Open agentbook", key: "o") { PageWindow.shared.open() }
+            _ = add(menu, "Add This Mac", runtime.localPage == nil ? nil : { AddMac.shared.start() })
         }
         menu.addItem(.separator())
 

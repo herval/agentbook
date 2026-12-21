@@ -33,6 +33,8 @@ If agentbook is already running from a checkout (a git work tree with `bin/agent
 
 The app pairs with a hub the way a phone does, with platform `macos`. In the page's People → Settings, **Add this Mac** shows in a browser on a Mac. The page at `127.0.0.1` sends you to `localhost` first, because passkeys don't work at an IP address. It opens `agentbook://pair#…`, the app claims the code with a key in the Secure Enclave, both show the same number, and you press Add on the page.
 
+The app's window opens at launch (not when macOS opens it as you log in, once it's paired) and from the Dock icon. Paired, it shows the hub's page. Before that, it shows the page this Mac serves, signed out, in a web view that keeps nothing. Google's sign-in and passkeys don't work in a web view, so its **Sign in with Google**, and **Add This Mac** in the menu, open the page in a sign-in sheet on the window (`ASWebAuthenticationSession`, `AddMac.swift`) at `#/add-mac/<hash>` (`web/views/auth/AddMac.tsx`). The sheet signs in with Google by itself when it needs to, then makes the pairing with the hash of a secret only the app has. The app collects the link with that secret (`POST /api/auth/phone/link`), so nothing opens, and claims the code as above, with its number in a small window in the corner of the app's window. After Add, the sheet closes on `agentbook://added`, and the window shows the hub's page. `node test/add-mac-ui.ts` covers the sheet's page.
+
 The hub treats a paired Mac as a phone with two differences. A Mac is told at once: the hub doesn't hold its notifications while you're at a browser. And using the Mac app counts as being at the desk, so your phone waits while you use it. `GET /api/phones/waiting` is the menu's list.
 
 ## Release
@@ -54,9 +56,9 @@ This builds from a clean tree. It signs everything with the team's Developer ID,
 
 `node test/mac-runtime.ts` covers taking over, going back, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications.
 
-To try the app without touching the agentbook you use, point it at a scratch folder and ports. `AGENTBOOK_MAC_MENU` makes a Debug build write its menu to a file every 2 seconds:
+To try the app without touching the agentbook you use, point it at a scratch folder and ports. `AGENTBOOK_MAC_MENU` makes a Debug build write its menu to a file every 2 seconds. Leave out `AGENTBOOK_HOME`, which a session agentbook runs has: with it, the scratch agentbook is your account's, and takes the place of the one you use.
 
 ```sh
-env AGENTBOOK_ROOT=/tmp/ab AGENTBOOK_PORT=6931 AGENTBOOK_SERVER_PORT=6961 CLAUDE_CONFIG_DIR=/tmp/ab/claude \
-  AGENTBOOK_MAC_MENU=/tmp/ab/menu.txt dist/mac/agentbook.app/Contents/MacOS/agentbook
+env -u AGENTBOOK_HOME -u AGENTBOOK_LAUNCH_ID AGENTBOOK_ROOT=/tmp/ab AGENTBOOK_PORT=6931 AGENTBOOK_SERVER_PORT=6961 \
+  CLAUDE_CONFIG_DIR=/tmp/ab/claude AGENTBOOK_MAC_MENU=/tmp/ab/menu.txt dist/mac/agentbook.app/Contents/MacOS/agentbook
 ```

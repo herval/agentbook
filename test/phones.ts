@@ -247,12 +247,22 @@ try {
   // ---------- a Mac with the app ----------
   const macKey = makePasskey(-7, "mac");
   const mac = client("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 agentbook-app/1");
-  const forMac2 = await browser.post("/api/phones/pair", { origin: site.origin, mac: true });
+  // Started in the app's sign-in sheet: the page sends the hash of the app's secret, and the app collects the link.
+  const appSecret = crypto.randomBytes(32).toString("base64url");
+  const appHash = crypto.createHash("sha256").update(appSecret).digest("base64url");
+  check((await mac.post("/api/auth/phone/link", { secret: appSecret })).state === "waiting", "before the page makes the pairing, the app's secret gets nothing");
+  const forMac2 = await browser.post("/api/phones/pair", { origin: site.origin, mac: true, app: appHash });
+  const collected = await mac.post("/api/auth/phone/link", { secret: appSecret });
+  check(collected.state === "ready" && collected.link === forMac2.link, `agentbook for Mac collects the link its sheet's page made, with its secret (${collected.state})`);
+  const other = await mac.post("/api/auth/phone/link", { secret: crypto.randomBytes(32).toString("base64url") });
+  const byHash = await mac.post("/api/auth/phone/link", { secret: appHash });
+  check(!other.link && !byHash.link, "another secret, or the hash itself, gets no link");
   const macCode = linkOf(forMac2.link).c;
   const phoneTakes = await client(APP).post("/api/auth/phone/claim", claimWith(makePasskey(-7), macCode));
   check(phoneTakes.status === 400 && /Mac/.test(phoneTakes.error || ""), `a phone can't take the Mac's link (${phoneTakes.error})`);
   const macClaim = await mac.post("/api/auth/phone/claim", claimWith(macKey, macCode, { name: "", platform: "macos" }));
   check(macClaim.status === 200 && (await browser.get(`/api/phones/pair/${forMac2.id}`)).name === "Mac", `agentbook for Mac takes the link, and is called Mac (${macClaim.error || "ok"})`);
+  check(!(await mac.post("/api/auth/phone/link", { secret: appSecret })).link, "once the Mac took the link, the secret gets no more");
   await signed(browser, `/api/phones/pair/${forMac2.id}/approve`, {}, (e) => signPayload(mine, e, site));
   mac.cookie = `agentbook_session=${(await mac.post("/api/auth/phone/poll", { poll: macClaim.poll })).session?.token}`;
   const macSecret = Buffer.alloc(32, 9).toString("base64url");
