@@ -23,12 +23,14 @@ export interface ShellAsks {
   // The app's icon is the theme's (themes.ts). One with no icon in the app yet changes nothing.
   icon: { ask: { theme: ThemeId }; answer: object };
   // The app's own screens.
+  scanBrowser: { ask: object; answer: object };
   hubs: { ask: object; answer: object };
   notifications: { ask: object; answer: object };
 }
 export interface Shell {
   v: 1;
   platform: "ios" | "android";
+  scanBrowser?: boolean;
   // The phone's passkey, by its id.
   key: string;
   request<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): Promise<ShellAsks[K]["answer"]>;

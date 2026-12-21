@@ -57,6 +57,8 @@ The page works in Safari as it is. The app (the `agentbook-ios` repo) adds what 
 
 **Add the phone.** On the computer, at the HTTPS URL above, open **Settings → Phones → Add phone**, and scan the code with the app. The same number shows on both; press **Add** on the computer. Your passkey signs the phone's key in, on the page and on each of your machines. A machine that's off takes the key once you approve it under **Passkeys**.
 
+**Connect Chrome.** In the [Chrome side panel](chrome.md#connect-chrome), enter the phone’s HTTPS hub address and choose **Use phone**. On the paired iPhone, go to **Settings → Browsers → Scan code**. Check that both screens show the same six digits, tap **Approve** and confirm with Face ID or the passcode. Choose the account in Chrome. Each code lasts five minutes. To remove a profile, open **Browsers**, choose the profile and tap **Disconnect**.
+
 **Signing.** The phone makes a key in its Secure Enclave, used with Face ID or the passcode. One Face ID signs commands for 12 hours, as in a browser; a routine's OK and a change of keys ask each time.
 
 **Notifications.** What an agent asks, a thread that stopped on you, and the bell's news. Answer from the notification while the 12 hours last; after that its buttons open the app. Seen to anywhere, one goes off the phone. While you're at a browser, a notification waits 30 seconds, and doesn't come if you answered there. They're sealed between your hub and your phone: agentbook-relay and Apple pass them on and can't read them. They come from the hub you paired with, so not while that one is off.

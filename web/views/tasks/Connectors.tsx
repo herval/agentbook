@@ -12,6 +12,7 @@ import { Dialog } from "../../components/Dialog.tsx";
 import { MODAL_FORM, ModalHead } from "../../components/ModalForm.tsx";
 import { NewImage } from "../../components/machines/ImagesList.tsx";
 import { NewMachine } from "../../components/machines/NewMachine.tsx";
+import { BrowsersBox } from "../../components/people/Browsers.tsx";
 import { SetAct, SetCard, SetRow, SetRows, StateText } from "../../components/people/SetRows.tsx";
 import { ConnectorPanel, stateOf } from "../../components/tasks/ConnectorPanel.tsx";
 import { ConnectorForm } from "../../components/tasks/ConnectorForm.tsx";
@@ -143,6 +144,7 @@ export function ConnectorsPanel() {
           <Kinds x={x} conns={conns} />
         )}
       </SetCard>
+      <BrowsersBox />
       {ready && !failed ? <GithubAppBox x={x} /> : null}
 
       <Dialog open={!!(gone || form || panel || adding)} onClose={closeForm} className={MODAL_FORM} label={label}>

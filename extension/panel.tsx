@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { BrowserHome } from "../plugin/shared/browser.ts";
-import { Book, BookError, bookOrigin, grant, hostAccess } from "./connection.ts";
+import { Pairing } from "./pairing.tsx";
+import type { Connection } from "./pairing.tsx";
+import { Book, BookError, grant, hostAccess } from "./connection.ts";
 import { Answer, Approval, Brand, History, Icon, QuestionBox, Small } from "./parts.tsx";
 import type { Mode } from "./actions.ts";
 import { useTabs } from "./use-tabs.ts";
@@ -16,71 +18,8 @@ import { needsCopy, tabName } from "./tabs.ts";
 const shortcuts = ["Summarize the current page.", "Compare the shared tabs.", "Draft a reply using the shared pages."];
 const menus = ["Add context", "Tabs", "Threads", "Permissions", "Agent", "Shortcuts", "Account", "Frames"] as const;
 type Menu = typeof menus[number];
-type Connection = { book: Book; home: BrowserHome; windowId: number };
-
 function App() {
-  const [origin, setOrigin] = useState("http://127.0.0.1:4310");
-  const [busy, setBusy] = useState(true);
-  const [session, setSession] = useState<Connection>();
-  const [login, setLogin] = useState<Book>();
-  const [error, setError] = useState("");
-
-  async function connect(input: string, interactive: boolean) {
-    setBusy(true);
-    setError("");
-    setLogin(undefined);
-    try {
-      const address = bookOrigin(input.trim());
-      if (interactive ? !await grant(address) : !await chrome.permissions.contains(hostAccess(address))) {
-        if (interactive) throw new Error("Chrome denied site access.");
-        return;
-      }
-      const windowId = (await chrome.windows.getCurrent()).id!;
-      const book = await Book.connect(address, windowId);
-      setLogin(book);
-      const home = await book.home();
-      await chrome.storage.local.set({ origin: address });
-      setOrigin(address);
-      setSession({ home, book, windowId });
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  useEffect(() => {
-    void chrome.storage.local.get("origin").then(({ origin: saved }) => {
-      if (!saved || typeof saved !== "string") return setBusy(false);
-      setOrigin(saved);
-      void connect(saved, false);
-    });
-  }, []);
-
-  function disconnect(e?: Error) {
-    setSession(undefined);
-    if (e) setError(e.message);
-    else {
-      setLogin(undefined);
-      setError("");
-      void chrome.storage.local.remove("origin");
-    }
-  }
-
-  if (session) return <Panel session={session} disconnect={disconnect} />;
-  return <>
-    <Brand />
-    <main>
-      <form className="connect" onSubmit={(event) => { event.preventDefault(); void connect(origin, true); }}>
-        <label htmlFor="origin">Agentbook URL</label>
-        <input id="origin" type="url" required value={origin} disabled={busy} onChange={(e) => { setOrigin(e.target.value); setError(""); setLogin(undefined); }} placeholder="https://agentbook.example.com" />
-        {error && <div role="alert">{error}</div>}
-        <div className="buttons">
-          {login && error && <button type="button" className="outline" onClick={() => login.show()}>Open Agentbook<Icon name="open" /></button>}
-          <button className="primary" disabled={busy}>{busy ? "Connecting…" : login ? "Reconnect" : "Connect"}</button>
-        </div>
-      </form>
-    </main>
-  </>;
+  return <Pairing>{(session, disconnect) => <Panel session={session} disconnect={disconnect} />}</Pairing>;
 }
 
 function Panel({ session, disconnect }: { session: Connection; disconnect: (e?: Error) => void }) {
@@ -212,7 +151,7 @@ function Conversation({ book, data, windowId, run, updateRun, mode, setMode, age
       if (suggested) await tabs.add(suggested);
       const scope = await tabs.handoff(plan.pages, plan.docs);
       const started = await requestRun({
-        op: "run", account: { tab: book.tab, documentId: book.documentId, origin: book.origin, user: book.user! },
+        op: "run", account: { id: book.id, origin: book.origin, user: book.user },
         windowId, agent: plan.agent.id, post: t.post, text: plan.text, scope,
       });
       if (started) {

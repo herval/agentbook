@@ -1,116 +1,61 @@
 import { browserProtocol } from "../plugin/shared/browser.ts";
 import type { BrowserHome, BrowserRequest } from "../plugin/shared/browser.ts";
+import type { ChromeCall } from "../plugin/shared/chrome.ts";
 import type { ThreadQ, Said } from "../plugin/shared/api.ts";
-import type { BookReply, Call } from "./bridge.ts";
+import { BookError, fetchChrome, forget, onHub, pause, reply, result, saved, showHub } from "./account.ts";
+import type { Profile } from "./account.ts";
+export { BookError, grant, hostAccess, pause } from "./account.ts";
 
-export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-export function bookOrigin(input: string) {
-  let u: URL;
-  try {
-    u = new URL(input);
-  } catch {
-    throw new Error("Enter the Agentbook URL.");
-  }
-  if (u.username || u.password || (u.protocol !== "https:" && !(u.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname)))) {
-    throw new Error("Use HTTPS or a local Agentbook URL.");
-  }
-  return u.origin;
-}
-
-// Chrome host patterns don't include ports. Always check the exact origin too.
-export function hostAccess(url: string) {
-  const u = new URL(url);
-  return { origins: [u.protocol + "//" + u.hostname + "/*"] };
-}
-export function grant(...urls: string[]) {
-  return chrome.permissions.request({ origins: [...new Set(urls.flatMap((url) => hostAccess(url).origins))] });
-}
-
-export class BookError extends Error {
-  status: number;
-  constructor(message: string, status: number) {
-    super(message);
-    this.status = status;
-  }
-}
+const commands = { start: "post.start", say: "post.deliver", stop: "post.stop", answer: "post.answer" };
 
 export class Book {
-  origin: string;
-  tab: number;
-  documentId: string;
-  user?: string;
+  readonly origin: string;
+  readonly user: string;
+  readonly id: string;
+  readonly windowId: number;
 
-  constructor(origin: string, tab: number, id: string) {
+  constructor({ origin, user, id }: Profile, windowId: number) {
     this.origin = origin;
-    this.tab = tab;
-    this.documentId = id;
+    this.user = user;
+    this.id = id;
+    this.windowId = windowId;
   }
 
-  // Connect to the user's chosen site only. No content scripts on startup.
-  static async connect(origin: string, windowId: number) {
-    const matching = (await chrome.tabs.query({ url: hostAccess(origin).origins })).filter((tab) => {
-      if (!tab.url || tab.incognito) return false;
-      const u = new URL(tab.url);
-      return u.origin === origin && u.pathname === "/" && !tab.discarded;
-    });
-    const tab = matching.find((t) => t.windowId === windowId) || matching[0] || await chrome.tabs.create({ url: origin, active: false, windowId });
-    const id = tab.id!;
-    for (let i = 0; i < 80; i++) {
-      const t = await chrome.tabs.get(id);
-      if (t.status === "complete" && t.url?.startsWith(origin + "/")) {
-        const [frame] = await chrome.scripting.executeScript({ target: { tabId: id }, files: ["bridge.js"], world: "ISOLATED" });
-        if (frame?.documentId) return new Book(origin, id, frame.documentId);
-      }
-      await pause(125);
+  // A panel or worker from a previous connection must never use a replacement.
+  async fetch(call: ChromeCall, signed?: object, signal?: AbortSignal) {
+    const profile = await saved();
+    if (!profile || profile.id !== this.id || profile.origin !== this.origin || profile.user !== this.user) {
+      throw new BookError("Browser disconnected.", 401);
     }
-    throw new Error("Couldn't open " + origin + ".");
+    const response = await fetchChrome(profile, call, signed, signal);
+    if (response.status === 401) await forget(this.id);
+    return response;
   }
-
-  async request<T>(path: string, body?: object): Promise<T> {
-    const send = (focused = false): Promise<BookReply> => {
-      const message: Call = { path, body, user: this.user, origin: this.origin, focused };
-      return chrome.tabs.sendMessage(this.tab, message, { documentId: this.documentId }).catch(() => {
-        throw new BookError("Agentbook tab closed or reloaded.", 0);
-      });
-    };
-    let r = await send();
-    if (r?.status === 428 && body) {
-      const current = (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
-      await this.show();
-      try {
-        r = await send(true);
-      } finally {
-        if (current?.id && (await chrome.tabs.get(this.tab).catch(() => null))?.active) {
-          await chrome.tabs.update(current.id, { active: true }).catch(() => {});
-          await chrome.windows.update(current.windowId, { focused: true }).catch(() => {});
-        }
-      }
+  async request<T>(call: ChromeCall) {
+    let r = await reply(await this.fetch(call));
+    if (r.status === 428 && r.data.sign && r.data.keys && call.op in commands) {
+      const { sign, keys } = r.data;
+      if (sign.kind !== commands[call.op as keyof typeof commands]) throw new Error("Unexpected signing request.");
+      const { sig } = result<{ sig: object }>(await onHub(this.origin, this.windowId, { op: "sign", origin: this.origin, sign, keys }));
+      r = await reply(await this.fetch(call, { envelope: sign, sig }));
     }
-    if (!r || r.status < 200 || r.status >= 300) {
-      const message = r?.status === 401 ? "Sign in to Agentbook." : r?.status === 404 && path === "/api/browser" ? "Update Agentbook to connect Chrome." : r?.data?.error || "Agentbook disconnected.";
-      throw new BookError(message, r?.status || 0);
-    }
-    return r.data as T;
+    return result<T>(r);
   }
-
-  async show(post?: string) {
-    const current = await chrome.tabs.get(this.tab).catch(() => null);
-    const url = this.origin + "/" + (post ? "#/threads/" + encodeURIComponent(post) : "");
-    if (!current?.url?.startsWith(this.origin + "/")) return chrome.tabs.create({ url });
-    await chrome.windows.update(current.windowId, { focused: true });
-    return chrome.tabs.update(this.tab, { active: true, ...(post ? { url } : {}) });
+  show(post?: string) {
+    return showHub(this.origin, this.windowId, post);
   }
-
+  async disconnect() {
+    await this.request({ op: "disconnect" });
+    await forget(this.id);
+  }
   async home() {
-    const data = await this.request<BrowserHome>("/api/browser");
+    const data = await this.request<BrowserHome>({ op: "home" });
     if (data.protocol !== browserProtocol || !data.user || !Array.isArray(data.agents) || !Array.isArray(data.threads)) throw new Error("Update Agentbook to connect Chrome.");
-    if (this.user && this.user !== data.user) throw new BookError("Account changed. Reconnect Chrome.", 403);
-    this.user = data.user;
+    if (this.user !== data.user) throw new BookError("Account changed. Reconnect Chrome.", 403);
     return data;
   }
-
   async start(agent: string, prompt: string) {
-    const r = await this.request<Said>("/api/launch", { agent, prompt, browser: true, people: [] });
+    const r = await this.request<Said>({ op: "start", agent, prompt });
     if (!r.lid) throw new Error("No launch ID from Agentbook.");
     return r.lid;
   }
@@ -127,22 +72,21 @@ export class Book {
   }
 
   launch(lid: string) {
-    return this.request<{ post: string | null; waiting: string | null; error: string | null }>("/api/browser?launch=" + encodeURIComponent(lid));
+    return this.request<{ post: string | null; waiting: string | null; error: string | null }>({ op: "launch", lid });
   }
   reply(post: string, text: string) {
-    return this.request<Said>("/api/sessions/" + encodeURIComponent(post) + "/messages", { text, browser: true });
+    return this.request<Said>({ op: "say", post, text });
   }
   stop(post: string) {
-    return this.request<Said>("/api/sessions/" + encodeURIComponent(post) + "/stop", {});
+    return this.request<Said>({ op: "stop", post });
   }
-  answer(id: string, value: string) {
-    return this.request<Said>("/api/questions/" + encodeURIComponent(id) + "/answer", { value });
+  answer(question: string, value: string) {
+    return this.request<Said>({ op: "answer", question, value });
   }
-  thread(post: string, before?: string, live?: string) {
-    const query = new URLSearchParams({ n: "50", ...(before ? { before } : {}), ...(live ? { live } : {}) });
-    return this.request<ThreadQ>("/api/q/thread/" + encodeURIComponent(post) + "?" + query);
+  thread(post: string, before?: string) {
+    return this.request<ThreadQ>({ op: "thread", post, before });
   }
-  channel(post: string, client: string, op: "next" | "claim" | "refuse" | "answer" | "close", id?: string, value?: string) {
-    return this.request<{ request?: BrowserRequest }>("/api/browser/" + encodeURIComponent(post), { protocol: browserProtocol, client, op, id, value });
+  channel(post: string, client: string, action: "next" | "claim" | "refuse" | "answer" | "close", id?: string, value?: string) {
+    return this.request<{ request?: BrowserRequest }>({ op: "channel", post, client, action, id, value });
   }
 }
