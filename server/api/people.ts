@@ -3,6 +3,7 @@
 
 import { isTheme } from "../../plugin/shared/themes.ts";
 import crypto from "node:crypto";
+import { disconnectBrowsers } from "./browsers.ts";
 import { clientAddress } from "../accounts.ts";
 import { prunePictures } from "../avatars.ts";
 import { ACCOUNT, PUBLIC_URL, RELAY_PROVIDERS, SIGNIN_RELAY, TRUST_PROXY } from "../config.ts";
@@ -179,7 +180,7 @@ route("POST", "/api/me/presets", async (req, res) => {
 });
 route("POST", "/api/me/signout-everywhere", (req, res) => {
   accounts.endAllSessions(req.user.id, cookieToken(req));
-  live.check();
+  disconnectBrowsers(req.user.id);
   terminals.check();
   ok(res);
 });
@@ -223,6 +224,7 @@ function offboard(req: Viewer, res: Res, username: string) {
 function deleteAccount(u: User) {
   const r = accounts.remove(u.id);
   if (!r) return null;
+  disconnectBrowsers(u.id);
   for (const c of connectors.list(u.id).connectors) {
     try {
       connectors.remove(c.id, u.id);

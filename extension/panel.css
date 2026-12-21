@@ -58,7 +58,17 @@ main { position: relative; background: var(--panel); border-radius: 16px; flex: 
 .connect { padding: 24px; margin: auto; width: min(100%,430px); display: grid; gap: 14px; }
 .connect label, h1 { font-size: 26px; font-weight: 650; letter-spacing: -.04em; overflow-wrap: anywhere; }
 input { padding: 10px; border-radius: 10px; border: 1px solid var(--edge); background: var(--paper); }
-.connect button { min-height: 42px; }
+.connect button { min-height: 42px; overflow-wrap: anywhere; }
+.pairing { overflow: auto; }
+.connect:not(form) { text-align: center; }
+.connect > svg:not(.qr) { width: 42px; height: 42px; justify-self: center; stroke-width: 1.4; }
+.connect .address { color: var(--muted); font-weight: 450; min-height: 30px; margin-top: -8px; overflow-wrap: anywhere; }
+.connect .address svg { width: 14px; height: 14px; }
+.connect [role=alert] { color: var(--warning); overflow-wrap: anywhere; }
+.phone .qr { background: white; fill: black; stroke: none; width: min(100%, 258px); height: auto; justify-self: center; shape-rendering: crispEdges; }
+.phone output { font: 600 clamp(27px, 11vw, 44px) Geist,sans-serif; font-variant-numeric: tabular-nums; letter-spacing: .06em; }
+.expires { color: var(--muted); font-variant-numeric: tabular-nums; display: flex; justify-content: center; align-items: center; gap: 6px; }
+.expires svg { width: 16px; height: 16px; }
 .buttons { flex-wrap: wrap; gap: 7px; }
 .buttons button { flex: 1 1 auto; }
 .chat {

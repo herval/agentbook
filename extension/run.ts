@@ -5,7 +5,7 @@ import type { RunScope } from "./tabs.ts";
 // tabs, but has no command for starting, extending or broadening a run.
 export interface StartRun {
   op: "run";
-  account: { origin: string; user: string; tab: number; documentId: string };
+  account: { id: string; origin: string; user: string };
   windowId: number;
   agent: string;
   text: string;

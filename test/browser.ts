@@ -80,6 +80,24 @@ assert(b.respond("owner", "thread", "new-panel", "refuse", now.request.id, "Decl
 assert.deepEqual(await fresh, { error: "Declined", status: 403 });
 console.log("PASS  Stop releases the caller, a fresh panel handles launch races and declines");
 
+const devices = browserChannels();
+const watching = devices.next("owner", "first", "profile-a/panel");
+const waiting = devices.next("owner", "idle", "profile-a/second");
+const other = devices.next("owner", "second", "profile-b/another");
+const queued = devices.ask("owner", "first", { action: "click", tab: 2, ref: "abc" });
+const pending = await watching;
+assert("request" in pending && pending.request);
+devices.revoke("profile-a");
+assert("error" in await queued);
+assert.deepEqual(await waiting, { request: null });
+assert(!devices.respond("owner", "first", "profile-a/panel", "claim", pending.request.id));
+const kept = devices.ask("owner", "second", { action: "tabs" });
+const available = await other;
+assert("request" in available && available.request);
+assert(devices.respond("owner", "second", "profile-b/another", "refuse", available.request.id, "Declined"));
+assert.deepEqual(await kept, { error: "Declined", status: 403 });
+console.log("PASS  Disconnect releases pending polls and approvals across a profile and keeps the other profile active");
+
 const pictures = browserChannels();
 const shot = pictures.next("a", "b", "panel");
 const imageAnswer = pictures.ask("a", "b", { action: "screenshot", tab: 9 });

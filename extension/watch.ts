@@ -1,5 +1,6 @@
 import type { Message, ThreadQ } from "../plugin/shared/api.ts";
 import type { Book } from "./connection.ts";
+import { reply, result } from "./account.ts";
 
 type Frame = {
   event: "hello" | "put" | "del" | "messages" | "live";
@@ -27,61 +28,67 @@ function apply(q: ThreadQ, { event, data }: Frame): ThreadQ {
 }
 
 export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void, fail: (e: Error) => void) {
-  const port = chrome.tabs.connect(book.tab, { name: book.origin, documentId: book.documentId });
-  let q: ThreadQ | undefined;
-  let closed = false, polling = false;
-  const held: Frame[] = [];
-  let timer = setTimeout(fallback, 3000);
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer: ReturnType<typeof setTimeout>;
   function end() {
-    if (closed) return;
-    closed = true;
+    controller.abort();
     clearTimeout(timer);
-    port.disconnect();
   }
   function error(e: Error) {
-    if (closed) return;
+    if (signal.aborted) return;
     end();
     fail(e);
   }
   function publish(next: ThreadQ) {
     const t = next.records[next.thread];
     if (!t?.mine || t.people?.length || t.through?.length || t.archived || t.guest_of) throw new Error("Chrome needs a private thread.");
-    q = next;
-    show(q);
+    show(next);
   }
-  // A proxy that doesn't forward WebSockets can still show the conversation.
-  async function fallback() {
-    if (closed || polling) return;
-    polling = true;
-    port.disconnect();
-    clearTimeout(timer);
-    async function refresh() {
-      try {
-        const next = await book.thread(post);
-        if (closed) return;
-        publish(next);
-        timer = setTimeout(refresh, next.records[next.thread].busy ? 1200 : 5000);
-      } catch (e) { error(e); }
+  // Some reverse proxies buffer streamed responses. Fetch a snapshot in
+  // that case and at the end of a stream, checking authorization each time.
+  async function refresh() {
+    if (signal.aborted) return;
+    try {
+      const next = await book.thread(post);
+      if (signal.aborted) return;
+      publish(next);
+      timer = setTimeout(refresh, next.records[next.thread].busy ? 900 : 4000);
+    } catch (e) { error(e); }
+  }
+  async function read() {
+    const stream = new AbortController();
+    signal.addEventListener("abort", () => stream.abort(), { once: true });
+    timer = setTimeout(() => stream.abort(), 4000);
+    try {
+      const response = await book.fetch({ op: "watch", post }, undefined, stream.signal);
+      if (!response.ok) return result<void>(await reply(response));
+      const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+      let text = "";
+      let q: ThreadQ | undefined;
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (signal.aborted || done) break;
+        text += value;
+        const lines = text.split("\n");
+        text = lines.pop()!;
+        for (const line of lines) {
+          if (!line) continue;
+          const frame = JSON.parse(line);
+          if (frame.event === "snapshot") q = frame.data;
+          else if (q) q = apply(q, frame);
+          if (q) {
+            clearTimeout(timer);
+            publish(q);
+          }
+        }
+      }
+    } catch (e) {
+      if (!stream.signal.aborted) return error(e);
     }
+    clearTimeout(timer);
     await refresh();
   }
-  port.onDisconnect.addListener(() => {
-    void chrome.runtime.lastError;
-    void fallback();
-  });
-  port.onMessage.addListener(async (frame: Frame) => {
-    if (closed || polling) return;
-    try {
-      if (frame.event === "hello") {
-        let next = await book.thread(post, undefined, String(frame.data.live));
-        if (closed || polling) return;
-        if (!next.watching) return void fallback();
-        clearTimeout(timer);
-        for (const change of held.splice(0)) next = apply(next, change);
-        publish(next);
-      } else if (q) publish(apply(q, frame));
-      else held.push(frame);
-    } catch (e) { error(e); }
-  });
+  void read();
   return end;
 }

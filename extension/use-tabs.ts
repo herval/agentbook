@@ -18,7 +18,7 @@ export function useTabs(book: Book, windowId: number) {
       if (disposed || version !== own) return;
       setList(all);
       const active = all.find((t) => t.active);
-      if (active?.id !== undefined && active.id !== book.tab) setLast(active.id);
+      if (active?.id !== undefined && !active.url?.startsWith(book.origin + "/")) setLast(active.id);
     }
     const unobserve = tabs.observe(refresh);
     chrome.tabs.onActivated.addListener(refresh);
@@ -39,7 +39,7 @@ export function useTabs(book: Book, windowId: number) {
   // it stays the current one.
   const web = list.filter((t) => tabs.usable(t));
   const active = list.find((t) => t.active);
-  const visible = active?.id === book.tab ? list.find((t) => t.id === last) : active;
+  const visible = active?.url?.startsWith(book.origin + "/") ? list.find((t) => t.id === last) : active;
   const current = visible && tabs.usable(visible) ? visible : undefined;
   return { tabs, web, current, changed };
 }
