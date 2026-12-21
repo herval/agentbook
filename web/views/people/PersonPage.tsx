@@ -128,8 +128,17 @@ export function PersonPage() {
     };
     const sizes = new ResizeObserver(showActive);
     sizes.observe(nav);
-    for (const link of nav.children) sizes.observe(link);
-    return () => sizes.disconnect();
+    const watchLinks = () => {
+      for (const link of nav.children) sizes.observe(link);
+    };
+    watchLinks();
+    // A contact's Shared by you comes once their profile has loaded.
+    const links = new MutationObserver(watchLinks);
+    links.observe(nav, { childList: true });
+    return () => {
+      sizes.disconnect();
+      links.disconnect();
+    };
   }, [id, route.tab]);
   // Your Contacts box takes a new ask, or a yes to yours, as the bell hears it, on the page already open.
   const heard = (s.data?.added || []).filter((x) => x.kind === "contact-ask" || x.kind === "contact").map((x) => `${x.kind}:${x.id}:${x.by}:${x.at}`).join("|");

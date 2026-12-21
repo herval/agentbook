@@ -6647,11 +6647,8 @@ a.pin-open:hover { text-decoration: none; }
 .fl-box .fb-row--warn > svg.i { color: var(--red); }
 /* Your invite link, at the top of your Contacts: the one you give, over the Add box where you paste theirs. */
 .fl-invite { margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--well); }
-.fl-invite p { margin: 0 0 8px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.4; }
-.fl-invite > div { display: flex; gap: 6px; }
-.fl-invite input { flex: 1; min-width: 0; height: 1.875rem; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-3); font: inherit; font-size: 0.78125rem; text-overflow: ellipsis; }
-.fl-invite input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
 p.fl-invite--off { color: var(--ink-3); font-size: 0.8125rem; line-height: 1.4; }
+.fl-mail { display: inline-grid; place-items: center; background: var(--well); color: var(--ink-3); }
 .fl-add { position: relative; margin: 2px 0 8px; padding: 12px; border-radius: 12px; background: var(--well); }
 .fl-add form { display: flex; gap: 6px; }
 .fl-add input { flex: 1; min-width: 0; height: 2rem; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font: inherit; font-size: 0.875rem; }
@@ -7859,7 +7856,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; user-s
 .wb-ptabs > button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-3); font: inherit; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
 .wb-ptabs > button:hover { color: var(--ink-2); }
 .wb-ptabs > button.is-on { border-bottom-color: currentColor; color: var(--ink); }
-.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 16px; text-align: center; }
+.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 1rem; text-align: center; }
 .wb-pacts { display: flex; gap: 2px; margin-left: auto; }
 .wb-pacts .icon-btn { width: 26px; height: 26px; color: var(--ink-3); }
 .wb-pacts svg.i { width: 15px; height: 15px; }
