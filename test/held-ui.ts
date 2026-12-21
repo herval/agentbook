@@ -120,7 +120,7 @@ try {
   // ---------- rejected, and Undo ----------
   await press(`[data-person-reject="${first}"]`);
   check(!!(await until(async () => /Rejected · \d/.test(await text(msg(first))))), "rejected, the message stays, saying when", await text(msg(first)));
-  check(/^Rejected\. Undo$/.test(await toast()) && !!(await one(first))?.rejected, "and the toast has Undo", await toast());
+  check(!!(await until(async () => /^Rejected\. Undo$/.test(await toast()))) && !!(await one(first))?.rejected, "and the toast has Undo", await toast());
   check(await tab.js(`+getComputedStyle(document.querySelector(${JSON.stringify(`${msg(first)} .md, ${msg(first)} .subx-bub > :not(.held-done)`)})).opacity < 1`), "faded");
   await tab.shot("held-rejected");
   await press(".toast button");
@@ -139,7 +139,7 @@ try {
   check(stale.status === 409 && /rejected already/.test(stale.error || "") && !(await got()).some((x) => /@alice wrote/.test(x)), "a page that still had the rejected one in its batch sends nothing", `${stale.status} ${stale.error}`);
   await press("[data-person-pass-all]");
   check(!!(await until(async () => /Sent to Claude osprey · \d/.test(await text(msg(first))) && /Sent to Claude osprey · \d/.test(await text(msg(third))))), "Send 2: each says sent, and when", `${await text(msg(first))} | ${await text(msg(third))}`);
-  check(/^Sent 2 to Claude osprey\.$/.test(await toast()), "and so does the toast", await toast());
+  check(!!(await until(async () => /^Sent 2 to Claude osprey\.$/.test(await toast()))), "and so does the toast", await toast());
   check(!(await has("[data-person-held]")) && /Rejected/.test(await text(msg(second))), "with the batch gone, and the rejected one as it was");
   const went = (await until(async () => ((await got()).some((x) => x.includes("staging vault")) ? got() : null))) || [];
   const hers = went.filter((x) => /@alice wrote on this thread/.test(x));
@@ -161,7 +161,7 @@ try {
   await phone.js("document.querySelector('[data-person-held]').scrollIntoView({ block: 'center' })");
   await phone.shot("held-phone");
   await press("[data-person-reject-all]", phone);
-  check(!!(await until(async () => !!(await one(fourth))?.rejected && !!(await one(fifth))?.rejected)) && /^Rejected 2\. Undo$/.test(await toast(phone)), "Reject 2 rejects both, with one Undo", await toast(phone));
+  check(!!(await until(async () => !!(await one(fourth))?.rejected && !!(await one(fifth))?.rejected)) && !!(await until(async () => /^Rejected 2\. Undo$/.test(await toast(phone)))), "Reject 2 rejects both, with one Undo", await toast(phone));
   await press(".toast button", phone);
   check(!!(await until(async () => !!(await one(fourth))?.held && !!(await one(fifth))?.held)), "which holds both again");
 
