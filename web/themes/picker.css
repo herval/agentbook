@@ -87,6 +87,11 @@
   overflow-wrap: anywhere;
 }
 .edition-name .i { flex: none; width: 17px; height: 17px; stroke-width: 2.5; }
+/* Keep the mode buttons together below the label when the font or screen needs more room. */
+.set-line:has(.theme-pick) { flex-wrap: wrap; }
+.set-line:has(.theme-pick) .set-what { flex-basis: max-content; }
+.set-end:has(.theme-pick) { max-width: 100%; }
+.theme-pick { max-width: 100%; flex-wrap: wrap; }
 @media (max-width: 565px) {
   .edition-dialog { max-width: calc(100vw - 20px); width: calc(100vw - 20px); }
   .edition-dialog .viewer-h { padding: 8px 8px 2px 14px; }

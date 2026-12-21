@@ -48,6 +48,11 @@ await press("G3");
 await on(`${name} === "G3" && ${holds} === "Waits on the supplier\\nCall on Monday"`, "the cell you're at has all it holds across the top");
 await press("D5");
 await on(`${holds} === "=SUM(D2:D4)"`, "a formula's cell, its formula");
+// Changing the account theme updates the tools without reloading the grid or losing the selection.
+for (const theme of ["slip", "original", "cutout"]) {
+  await t.req("POST", "/api/me/prefs", { cookie: me, body: { theme } });
+  await on(`(document.documentElement.dataset.edition || "original") === "${theme}" && ${name} === "D5" && ${holds} === "=SUM(D2:D4)"`, `${theme} keeps the selected cell and formula`);
+}
 await key("ArrowUp");
 await key("ArrowUp", ", shiftKey: true");
 await key("ArrowUp", ", shiftKey: true");

@@ -9,6 +9,7 @@
 import { keep } from "./frame-store.ts";
 import { openWeb } from "./links.ts";
 import { effectiveTheme, onThemeChange } from "./theme.ts";
+import type { PageType } from "../../plugin/shared/artifact-type.ts";
 
 export type Said = { type?: string; id?: unknown; area?: unknown; key?: unknown; value?: unknown; [k: string]: unknown };
 export interface LiveFrame {
@@ -28,6 +29,18 @@ const frames = new Map<HTMLIFrameElement, LiveFrame>();
 export const liveFrames = () => frames.keys();
 const say = (f: HTMLIFrameElement, m: object) => f.contentWindow?.postMessage({ agentbook: 1, ...m }, "*");
 export { say as tellFrame };
+
+// Native editors draw their own toolbars, and dashboard layouts can use the app's
+// panel defaults. Update both without navigating the frame or interrupting edits.
+export function frameTheme(f: HTMLIFrameElement) {
+  const edition = f.hasAttribute("data-editor") ? document.documentElement.dataset.edition ?? "original" : undefined;
+  say(f, { type: "theme", theme: effectiveTheme(), ...(edition && { edition }) });
+}
+export function editorProps(kind: PageType) {
+  if (kind !== "sheet" && kind !== "whiteboard" && kind !== "slides" && kind !== "dashboard") return {};
+  return { "data-editor": kind, onLoad: (e: { currentTarget: HTMLIFrameElement }) => frameTheme(e.currentTarget) };
+}
+
 export const answerFrame = (f: HTMLIFrameElement, m: Said, x: { data?: unknown; error?: string; [k: string]: unknown }) => say(f, { type: "answer", id: m.id, ...x });
 
 // How tall each last said it is, so one drawn again opens at that height.
@@ -121,5 +134,5 @@ addEventListener("message", (e) => {
   it.hear?.(m, f);
 });
 onThemeChange(() => {
-  for (const f of frames.keys()) say(f, { type: "theme", theme: effectiveTheme() });
+  for (const f of frames.keys()) frameTheme(f);
 });

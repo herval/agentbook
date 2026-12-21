@@ -420,10 +420,40 @@ const editionOn = (t: typeof desktop, theme: string) => t.js<boolean>(`(async ()
 })()`);
 check(await desktop.js(`document.querySelector('#set-appearance .theme-tiles button[aria-pressed=true]')?.value === "cutout"`), "Appearance shows Cutout before any theme has been saved");
 check(await desktop.js(`Array.from(document.querySelectorAll('#set-appearance .theme-tiles button'), b => b.value).join() === "getaway,cutout,slip,courier,longhand,original"`), "Appearance offers exactly six themes");
-await desktop.click('#set-appearance .theme-tiles button[value="getaway"]');
-check(await editionOn(iphone, "getaway"), "an open phone page hears the desktop's new theme");
+// Feed cards, a dialog rendered outside the feed, and Settings should all change on the same pick.
+await iphone.load(`${BASE}/#/`);
+await iphone.click(".top .search-btn");
+const surface = (selector: string) => `(() => {
+  const box = document.querySelector('${selector}');
+  if (!box) return null;
+  const css = getComputedStyle(box);
+  return [css.borderTopRightRadius, css.backgroundColor].join('/');
+})()`;
+const looks = new Set<string>();
+for (const theme of ["cutout", "slip", "courier", "longhand", "getaway"]) {
+  await desktop.click(`#set-appearance .theme-tiles button[value="${theme}"]`);
+  const changed = await editionOn(iphone, theme);
+  const post = await iphone.js<string>(surface(".feed .card.post:not(.post--ask)"));
+  const dialog = await iphone.js<string>(surface("dialog.goto[open]"));
+  const settings = await desktop.js<string>(surface("#set-appearance"));
+  const heading = await iphone.js<string>(`getComputedStyle(document.querySelector('.feed .post-title')).fontFamily`);
+  const title = await desktop.js<string>(`getComputedStyle(document.querySelector('#set-appearance h3')).fontFamily`);
+  check(changed && !!post && post === settings && dialog === settings && heading === title && !looks.has(post), `${theme} follows the account across the mobile feed, open search and desktop settings (${post}, ${dialog}, ${settings})`);
+  looks.add(post);
+}
 await iphone.load(`${BASE}/#/people/demo/settings`);
 check(await editionOn(iphone, "getaway") && await iphone.js(`document.querySelector('link[rel="icon"]').href.endsWith('/themes/tabs/getaway.svg')`), "the theme and tab icon survive a reload");
+check(await iphone.js(`(async () => {
+  const root = document.documentElement;
+  root.style.fontSize = '175%';
+  await document.fonts.ready;
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const tab = document.querySelector('.tabs a.is-on');
+  const link = tab.getBoundingClientRect(), strip = tab.parentElement.getBoundingClientRect();
+  const fits = root.scrollWidth <= innerWidth && link.left >= strip.left - 1 && link.right <= strip.right + 1;
+  root.style.fontSize = '';
+  return fits;
+})()`), "the phone's selected tab and actions stay in view after the text grows");
 await iphone.click('#set-appearance .theme-tiles button[value="original"]');
 check(await editionOn(desktop, "original") && await desktop.js(`document.querySelector('link[rel="icon"]').href.endsWith('/favicon.ico')`), "Original on the phone restores the desktop's duck icon");
 await desktop.load(`${BASE}/#/people/demo/settings`);

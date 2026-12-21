@@ -15,6 +15,7 @@
 //
 // agentbook's page beside it lists the datasets (Sources): it's told of each as it changes, and asks for rows.
 
+import "../themes/editor.ts";
 import * as d3 from "d3";
 import { dashSays } from "../../plugin/shared/dash-page.ts";
 import type { DashSays, Dataset } from "../../plugin/shared/dash-page.ts";

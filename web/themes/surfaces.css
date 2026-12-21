@@ -1,0 +1,270 @@
+/* Shared by the app shell, overlays mounted on body, and the thread page.
+   Leave the geometry of a control (split buttons, switches, drag targets) to the component. */
+:root[data-edition] {
+  --surface: var(--ab-corner);
+  --accent: var(--ab-cta);
+  --floating: 0 0 0 1px var(--line-2), 0 12px 38px rgb(18 24 33 / 19%);
+  --title-tracking: -.035em;
+  --title-style: normal;
+
+  /* Page and section headings, including headers in the compact views. */
+  :is(.page-h, .prof-name h1, .pg-title h1, .box > h3, .card > h2, .viewer-t, .wip-title, .wip-threads-h, .tk-h,
+      .board-h, .cm-title h2, .wb-title, .machine-card h2, .pin-words > b, .tk-name, .nh-title, .myrt-head h1, .wg-h h3,
+      .rail-h, .lh-h, .fb-title .fb-opt, .post-title, .auth-card h1, .ob-title, .drawer-title, h2.cm-title, .pin-t, .sec-h > h2) {
+    font-family: var(--ab-head);
+    font-weight: var(--ab-weight);
+    font-style: var(--title-style);
+    letter-spacing: var(--title-tracking);
+    color: var(--accent);
+  }
+  :is(.prof-name h1, .page-h, .box > h3, .post-title) { text-wrap: pretty; }
+  :is(.post-title, .rail-h, .box > h3, .board-h, .tk-h, .wg-h, .wip-threads-h) :is(button, .btn, small, .badge, .chip, .n) {
+    font-family: var(--font); font-style: normal; letter-spacing: normal;
+  }
+
+  /* Lists, collections, workspaces and app-owned previews. */
+  :is(.card, .pg-tile, .pin-cover, .inbox-card, .tl-card, .ob-card, .wb-replycard) { border-radius: var(--surface); }
+  .card > .list-head:not(.list-head--bare) { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+  :is(.board-col, .pipe-node, .gate, .cn-repos, .machine-archived-panel, .acp-catalog-list, body:not(.is-full) .art-frame,
+      .ask, .rs-card, .rs-ex, .rs-block, .rs-tile, .rs-confirm, .rc-fail, .pr, .prl, .peek-doc, .peek-t, .att, .todo-list, .err-box,
+      .rt-prompt, .cmd, .wp-parts, .ct-row, .wg-tools, .pg-ref, .wip-threads--in, .inbox-asking-note, .post-hit, .wk-out-box,
+      .thread, .artf, .subx, .set-needs, .rt-change, .rtf, .myrt-fixing, .vz-tile, .art-peek ul, .ver-banner) {
+    border-radius: var(--ab-mini);
+  }
+  .board-col:not(.is-over) { background: color-mix(in srgb, var(--bg) 48%, var(--card)); }
+  .bcard, .fcard[data-thread] a.bcard-t::after, .bcard-ask { border-radius: var(--ab-mini); }
+  :is(.bcard-t, .prl-t, .ask-q, .pg-tile b, .feed-rows .act-row b, .cm-row-t > b) {
+    font-family: var(--ab-head); letter-spacing: var(--title-tracking); font-style: var(--title-style);
+  }
+  .post:not(.post--full) .post-meta .chip:not([class*="chip--"]) { background: var(--soft); }
+
+  /* Inputs in forms use their own background and focus ring. Bare inputs inside an editor
+     or a search field rely on the surrounding control for their shape. */
+  :is(.field, .set-form, .prof-edit, .modal-form, .task-edit, .rtf, .pipe-form, .pk-rename, .pipe-list-head, .pipe-group,
+      .ask-form, .wp-rename, .prl-link, .goto-q)
+    :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, select),
+  :is(.fb-find, .at-find, .cn-repos-search, .rtf-prompt, .editor-box textarea, .mark-pop textarea, .wch-in, .vk-env, .art-edit, .rp-form ab-box) {
+    border-radius: var(--ab-mini);
+    border-color: var(--stroke);
+  }
+  :is(.mp-now, .mp-list button, .mp-row, .set-nav a, .set-act, .fb-opt, .av-opt, .seg button, .nav-more, .act-row,
+      .goto-row, .theme-pick, .theme-pick button, .cm-row, .cm-chip, .wb-row, .wb-newbtn, .cm-acts button,
+      .triage-btn, .quick, .rs-opt, .rs-opt button, .ask-skip, .share-btn, .read-toggle,
+      .feed-more, .task-more, .tabs a, .fb-row, .poll-opt, .ob-pick, .opt-pair, .opt--static, .compose-sheet-picks .opt) {
+    border-radius: var(--ab-mini);
+  }
+  :is(.rail-need-row, .rail-h-act, .sr-btn, .wb-tabs button, .wb-gh, .fcol-more, .nl-pills button, .sec-fold,
+      .pm-counts > *, .bar-row, .bar-two button, .talk-in li > a, .rt-mini a, .rl-soon a, .ag-name, .ws-name,
+      .put-add, .put-x, .wp-h-btn, .wf-btn, .wg-talk, .rs-slot, .blk-add, .blk-grip, .text-box .icon-btn) {
+    border-radius: var(--ab-mini);
+  }
+  :is(.to-chip, .st-pill, .mchip, .wst, .task-sun, .rs-badge, .wb-pr, .wg-live, .wp-lane, .rl-link, .machine-update-pill) {
+    border-radius: var(--ab-mini);
+  }
+  .search-trigger { border-radius: inherit; }
+  .mp-now { box-shadow: inset 0 0 0 1px var(--stroke); }
+  :is(.btn--dark, .compose-send, .cm-chip.is-on, .seg button.is-on, .theme-pick button.is-on) {
+    background-color: var(--ab-cta); color: var(--ab-label);
+  }
+  .btn--line { box-shadow: inset 0 0 0 1px var(--stroke); }
+  :is(.nav, .set-nav) :is(a, .nav-head).is-on, :is(.wb-row, .cm-row, .goto-row).is-on {
+    background: var(--soft); color: var(--accent);
+  }
+  .tabs a.is-on::after { background: var(--accent); }
+  .text-box, .wb-chat .cmt:has(> .av.you) .cmt-bub { border-radius: var(--ab-mini); }
+  .wb-replycard:focus-within, .field :is(input, select, textarea):focus { border-color: var(--accent); }
+  .cm-say > .cm-bub { border-radius: var(--ab-mini); }
+  .cm-say:not(.is-you) > .cm-bub { border-end-start-radius: min(5px, var(--ab-mini)); }
+  .cm-say.is-you > .cm-bub { border-end-end-radius: min(5px, var(--ab-mini)); }
+
+  /* Popovers can live outside #root. The phone's bottom sheet contains flat lists. */
+  :is(.viewer, .edition-dialog, .av-menu, .share-pop, .mark-pop, .nb-pop, .bmodal,
+      .fb-menu:not(.sheet *), .mp-list, .compose--sheet) { border-radius: var(--surface); box-shadow: var(--floating); }
+  .sheet, .compose.card.compose--sheet { border-radius: var(--ab-corner) var(--ab-corner) 0 0; }
+  .sheet .fb-menu { border-radius: 0; box-shadow: none; }
+
+  /* Keep actions reachable when larger type takes the rest of a row. */
+  .prof-now .chip, .post-meta:not(.post-meta--short) .chip {
+    max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  }
+  .person-top .prof-acts, .feed-rows div.act-row:has(> .btn) { flex-wrap: wrap; }
+  .feed-rows div.act-row:has(> .btn) > span:not(.av, .chip) { flex-basis: min(7rem, 60%); }
+  .post-who:has(> .post-meta--short) { container-type: inline-size; }
+  @container (max-width: 11rem) {
+    .post-meta--short { flex-wrap: wrap; }
+  }
+}
+@media (max-width: 860px) {
+  :root[data-edition] .drawer--left .mp-list { border-radius: 0; box-shadow: none; }
+  :root[data-edition] .bmodal { border-radius: 0; }
+}
+@media (max-width: 560px) {
+  :root[data-edition] .wb-head { height: auto; min-height: 48px; flex-wrap: wrap; padding-block: 5px; }
+  :root[data-edition] .wb-head .wb-title { flex: 1 1 3rem; }
+}
+
+/* Slip — printed labels, perforations between sections, a torn edge on each post. */
+:root[data-edition=slip] {
+  --soft: light-dark(#f7eed9, #3a2f25);
+  --stroke: light-dark(#cdbb98, #725839);
+  --title-tracking: -.055em;
+  --floating: 0 0 0 1px var(--ink-2), 0 6px 0 #29140025, 0 12px 22px #24140017;
+  body {
+    --ink-2: light-dark(#5b4a30, #edd2a5); --ink-3: var(--ink-2);
+    --well: light-dark(#f4efe4, #39312c);
+    --shadow: 0 2px 4px rgb(43 28 5 / 8%);
+  }
+  .top { box-shadow: 0 1px var(--ink-2); }
+  :is(.mp-now b, .btn, .post-who b, .post-meta, .post-meta .chip, .wb-gh, .cm-by, .cm-when,
+      .compose-send, .cmt-bub > b, .set-act, .board-h, .rail-h, .prl-t) {
+    font-family: var(--mono); letter-spacing: -.04em;
+  }
+  :is(.btn, .compose-send, .set-act) { font-weight: 600; }
+  :is(.feed .rail-h, .rail .rail-h, .box.set > h3, .board-h, .modal .viewer-h, .cm-head, .wb-head, .prof-head) {
+    border-bottom: 1px dashed var(--stroke); padding-bottom: 8px;
+  }
+  .card.post {
+    position: relative;
+    padding-bottom: 11px;
+    --paper: var(--card);
+    &.post--ask { --paper: var(--sun-card); }
+    &::after {
+      content: ""; position: absolute; inset: calc(100% - .5px) 0 auto; height: 5px; pointer-events: none;
+      background: conic-gradient(from -45deg at 50% 100%, var(--paper) 90deg, transparent 0) center bottom / 10px 5px repeat-x;
+    }
+  }
+  .feed-rows > div + div { border-top-style: dashed; }
+  .post-acts { border-block: 1px dashed var(--stroke); padding-block: 5px; }
+  :is(.post-acts > button, .post-acts > a) { font-family: var(--mono); letter-spacing: -.045em; }
+  .prl--sm { background: var(--soft); border-block: 1px dashed var(--stroke); }
+  .board-col:not(.is-over) { border-top: 2px solid var(--ink); }
+  .bcard:not(.is-needs, .is-over-top, .is-over-bottom) { box-shadow: var(--shadow); }
+  .cmt-in:not(.wb-replycard *) .text-box:not(:focus-within), .compose--rail .text-box:not(:focus-within) {
+    background: none; box-shadow: inset 0 0 0 1px var(--ink-2);
+  }
+  .cm-say:not(.is-you) > .cm-bub { background: var(--soft); }
+  :is(.cm-list, .wb-railbox) { border-right: 1px dashed var(--ink-2); }
+  :is(.nav, .set-nav) a.is-on, :is(.cm-row, .wb-row).is-on { background: var(--card); box-shadow: inset 3px 0 var(--ab-badge); }
+}
+
+/* Longhand — blue ink on ivory, a margin on the left and one stroke under each headline. */
+:root[data-edition=longhand] {
+  --pen: var(--ab-cta);
+  --stroke: light-dark(#c6d6f7, #435d89);
+  --soft: light-dark(#ecf3ff, #243d64);
+  --margin-line: light-dark(#b8cdf7, #5774a2);
+  --surface: 3px 19px 19px 3px;
+  --title-style: italic; --title-tracking: -.04em;
+  --floating: 0 0 0 1px var(--stroke), 0 12px 32px rgb(0 29 88 / 20%);
+  body {
+    --ink-2: light-dark(#394e75, #c2d5f6); --ink-3: light-dark(#506080, #a1bce6);
+    --well: var(--soft); --line: var(--stroke);
+    --shadow: 0 2px 4px #0e347f0e, 0 0 0 1px #0e347f1a;
+  }
+  :is(.card.post, .card.box, .machine-card, .card.rail-card, .card.note-card, .card.wip-page) {
+    background-image: linear-gradient(var(--margin-line), var(--margin-line));
+    background-position: 9px 0; background-size: 1px 100%; background-repeat: no-repeat;
+  }
+  .card.post { padding-left: 7px; }
+  .post-title {
+    position: relative;
+    padding-bottom: 6px;
+    &::after {
+      content: ""; width: min(43%, 126px); height: 5px; position: absolute; bottom: 0; left: 0; background: var(--pen); opacity: .69;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5C33 1 144 0 176 3Q184 5 175 5C137 4 72 4 31 6L4 8Q0 8 2 5Z'/%3E%3C/svg%3E") center/100% 100% no-repeat;
+    }
+  }
+  :is(.post-who b, .cmt-bub > b, .text-box .icon-btn, .mp-now b, .bcard-t, .prl-t, .tabs a.is-on) { color: var(--pen); }
+  :is(.wb-row, .cm-row, .set-nav a, .nav a).is-on, .prl--sm { box-shadow: inset 3px 0 var(--pen); }
+  :is(.bcard, .prl, .cmt-bub, .cm-say > .cm-bub) { border-radius: 2px 13px 13px 2px; }
+  .bcard:not(.is-needs, .is-over-top, .is-over-bottom) { box-shadow: inset 2px 0 var(--margin-line), var(--shadow); }
+  :is(.cm-list, .wb-railbox) { border-color: var(--margin-line); }
+  .wb-replycard { border-color: var(--margin-line); }
+  .cm-say:not(.is-you) > .cm-bub { background: var(--soft); }
+}
+
+/* Cutout — firm edges, flat panels and solid selections. */
+:root[data-edition=cutout] {
+  --soft: light-dark(#f4f4f2, #28282a); --stroke: light-dark(#a7a7a8, #79797e);
+  --floating: 0 0 0 1.5px var(--ink), 4px 4px 0 1px var(--ink);
+  --title-tracking: -.052em;
+  body { --ab-rule: var(--ink); }
+  .top svg.i { stroke-width: 2.15; }
+  :is(.compose.card, .post.card, .wb-replycard, .pg-tile) { box-shadow: 0 0 0 1.5px var(--ink); }
+  :is(.mp-now, .compose--rail .text-box, .btn--line, .ask, .prl--sm, .rs-card) { box-shadow: inset 0 0 0 1px var(--ink); }
+  :is(.nav, .set-nav) :is(a, .nav-head).is-on, .cm-chip.is-on, .seg button.is-on {
+    color: var(--on-ink); background: var(--ink);
+  }
+  :is(.nav, .set-nav) :is(a, .nav-head).is-on :is(.ico, svg.i) { color: inherit; }
+  :is(.wb-row, .cm-row).is-on { box-shadow: inset 3px 0 var(--ink); background: var(--hover); }
+  :is(.cm-head, .cm-list, .wb-railbox, .wb-side, .wb-head, .prof-head, .post-acts) { border-color: var(--ink); }
+  .cm-say:not(.is-you) > .cm-bub { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
+  :is(.rail-h, .box > h3, .board-h) { font-weight: 715; }
+  .bcard-t { font-weight: 700; letter-spacing: -.025em; }
+  .sheet { box-shadow: 0 0 0 1.5px var(--ink); }
+}
+
+/* Getaway — pink paper, cream cards and olive type. */
+:root[data-edition=getaway] {
+  --jacket: var(--ab-cta);
+  --olive: light-dark(#e8eecf, #40472f);
+  --blush: light-dark(#ffb1bf, #f7a8bb);
+  --soft: light-dark(#ffe9e9, #4a2d3e); --stroke: light-dark(#e8c8ca, #695066);
+  --floating: 0 0 0 1.3px var(--ink), 0 4px 0 1px var(--blush), 0 12px 32px rgb(64 25 44 / 23%);
+  body {
+    --ink-2: light-dark(#464054, #dfd2e4); --ink-3: light-dark(#655869, #c6bac9);
+    --well: var(--soft); --line: var(--stroke);
+  }
+  .top { box-shadow: 0 1px var(--stroke); }
+  .top .round { background: var(--card); color: var(--ink); }
+  .post.card { box-shadow: 0 0 0 1.3px var(--ink), 0 4px 0 1px var(--blush); }
+  :is(.card.compose, .card.box, .card.feed-rows, .card.ls, .machine-card, .pg-tile, .wb-replycard) {
+    box-shadow: 0 0 0 1px var(--ink), 0 3px 0 var(--blush);
+  }
+  :is(.nav, .set-nav) a.is-on, :is(.wb-row, .cm-row).is-on, .prl--sm { background: var(--olive); color: var(--ink); }
+  :is(.tabs a.is-on, .mp-now b, .post-acts button, .post-acts a, .bcard-t, .prl-t) { color: var(--jacket); font-weight: 730; }
+  :is(.mp-now, .bcard, .prl--sm, .poll-opt, .ask, .cmt-bub) { border-radius: 5px 17px 17px; }
+  .board-col:not(.is-over) { border-radius: 22px; background: var(--soft); }
+  .cm-say:not(.is-you) > .cm-bub, .cmt-agent:not(.cmt-say) .cmt-bub { background: light-dark(#ffdee3, #542d44); }
+  .cm-say.is-you > .cm-bub { background: var(--olive); color: var(--ink); }
+  :is(.cmt-in, .compose--rail) .text-box { border-radius: 21px; }
+  .profile-top { border-bottom: 1px solid var(--ink); }
+  .btn--line { color: var(--jacket); background: var(--olive); box-shadow: none; }
+}
+
+/* Courier — columns separated by rules, bold serif headlines, red bylines. */
+:root[data-edition=courier] {
+  --soft: light-dark(#f0e3c9, #382f26);
+  --stroke: light-dark(#b4a98f, #756550); --press-red: light-dark(#933d24, #ffa98a);
+  --title-tracking: -.043em;
+  --floating: 0 0 0 1px var(--ink), 0 8px 21px rgb(32 16 8 / 22%);
+  body {
+    --well: light-dark(#e9dcc3, #423d34);
+    --ink-2: light-dark(#574939, #e8d6b8); --ink-3: light-dark(#665642, #c9bba1);
+    --line: var(--stroke);
+  }
+  .top { box-shadow: 0 1px 0 var(--ink); }
+  /* Inset rules keep both edges visible when a sticky column scrolls to the last card. */
+  .card:not(.post--ask), .pg-tile { box-shadow: inset 0 2px var(--ink), inset 0 -1px var(--stroke); }
+  :is(.post-title, .prof-head) { border-color: var(--ink); }
+  :is(.post-who b, .cmt-bub > b, .board-h, .cm-by, .wb-gh) {
+    color: var(--press-red); font-weight: 700; letter-spacing: .055em; text-transform: uppercase;
+  }
+  :is(.post-meta, .post-meta .chip:not(.chip--sun), .cmt-meta, .prl-branch, .cm-when) { font-family: var(--mono); }
+  :is(.post-text, .cm-bub, .cmt-bub .md) { font-family: var(--ab-head); font-size: 1.027rem; }
+  :is(.board-col:not(.is-over), .bcard:not(.is-needs, .is-over-top, .is-over-bottom)) {
+    border-top: 1px solid var(--ink); background: var(--card); box-shadow: none;
+  }
+  .board-col:not(.is-over) { border-top: 4px double var(--ink); }
+  .bcard-t { font-weight: 670; font-size: 1rem; }
+  :is(.wb-replycard, .compose.card, .mp-now, .btn--line, .cm-say:not(.is-you) > .cm-bub, .sheet) {
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+  .compose--rail .text-box:not(:focus-within) { background: none; box-shadow: inset 0 -1px var(--stroke); }
+  :is(.nav, .set-nav) a.is-on, :is(.cm-row, .wb-row, .goto-row).is-on {
+    background: var(--soft); box-shadow: inset 3px 0 var(--press-red);
+  }
+  :is(.rail-h, .tabs a.is-on, .mp-now b, .btn--line, .rail-h button) { color: var(--press-red); }
+  :is(.wb-side, .wb-railbox, .cm-list, .cm-head) { border-color: var(--ink); }
+  .prl--sm { background: none; border-block: 1px solid var(--ink); }
+}

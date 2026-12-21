@@ -16,6 +16,7 @@ import { applyTheme, readTheme } from "./lib/theme.ts";
 // @mentions in any text become chips, wherever Markdown draws it (it registers them).
 import "./lib/mentions.tsx";
 import "./themes/editions.css";
+import "./themes/surfaces.css";
 import "./themes/thread.css";
 
 initInstall();

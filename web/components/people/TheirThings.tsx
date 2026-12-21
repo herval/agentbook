@@ -535,7 +535,7 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
         </h2>
         {b.about ? <Text text={b.about} /> : null}
         <Names t={t} />
-        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} runs={!isItsRows(b)} />
+        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} runs={!isItsRows(b)} kind={typeOfFiles(b.files)} />
         {sharing}
       </section>
     );

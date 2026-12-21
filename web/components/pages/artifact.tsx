@@ -13,6 +13,7 @@ import { pageHref } from "../../lib/route.ts";
 import { heardMade } from "../../lib/side.ts";
 import { useApp } from "../../lib/store.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
+import { editorProps, frameTheme } from "../../lib/live-frames.ts";
 import { toast } from "../../lib/toast.ts";
 import { useChrome } from "../../lib/chrome.ts";
 import { isFull, setFull } from "../../lib/full.ts";
@@ -101,7 +102,7 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
     },
     hear: dash.hear,
   });
-  useEffect(() => onThemeChange(() => ref.current?.contentWindow?.postMessage({ agentbook: 1, type: "theme", theme: effectiveTheme() }, "*")), []);
+  useEffect(() => onThemeChange(() => { if (ref.current) frameTheme(ref.current); }), []);
   // Where it opens is fixed when its link comes: a later #name of its own is its frame's, not a new load.
   const kept = useKept(p.id);
   const src = useRef<{ url: string; src: string; name: string } | null>(null);
@@ -116,7 +117,7 @@ function OpenArtifact({ p, v = null }: { p: PageRec; v?: number | null }) {
       </p>
     );
   if (!url || !src.current) return <p className="muted art-wait">Opening…</p>;
-  const frame = <iframe ref={ref} className="art-frame" name={src.current.name} src={src.current.src} sandbox={isDeck(p) ? "allow-scripts allow-modals" : "allow-scripts"} allow={isDeck(p) ? "fullscreen" : undefined} title={p.title} referrerPolicy="no-referrer" />;
+  const frame = <iframe ref={ref} {...editorProps(typeOfPage(p))} className="art-frame" name={src.current.name} src={src.current.src} sandbox={isDeck(p) ? "allow-scripts allow-modals" : "allow-scripts"} allow={isDeck(p) ? "fullscreen" : undefined} title={p.title} referrerPolicy="no-referrer" />;
   if (!isDashPage(p)) return frame;
   return (
     <div className={`ds${dash.d.open ? " is-open" : ""}`}>

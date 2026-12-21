@@ -51,6 +51,8 @@ await on(`document.querySelector(".can-edit") && ${text("A2")} === "Blue kayak"`
 await at("A3");
 await f.type("Long paddle");
 await on(`document.activeElement.id === "edit" && document.activeElement.value === "Long paddle" && document.querySelector("#type").value === "Long paddle"`, "a letter starts a cell over, in its box and in the bar");
+await t.req("POST", "/api/me/prefs", { cookie: me, body: { theme: "longhand" } });
+await on(`document.documentElement.dataset.edition === "longhand" && document.activeElement.id === "edit" && document.activeElement.value === "Long paddle"`, "changing the theme keeps the draft and focus in the open cell");
 await f.key("Enter");
 await on(`${text("A3")} === "Long paddle" && ${name} === "A4" && document.activeElement.id === "grid"`, "Enter keeps what's typed and goes down");
 await at("D4");

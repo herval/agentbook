@@ -5,11 +5,11 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 :root {
-  --color-fg: light-dark(#121821, #e7ecf3);
-  --color-fg-muted: light-dark(#5b6573, #a3afbd);
-  --color-bg: light-dark(#ffffff, #12181f);
-  --color-panel: light-dark(#ffffff, #1a212b);
-  --color-border-line: light-dark(#e2e6eb, #2b3441);
+  --color-fg: var(--ab-ui-ink, light-dark(#121821, #e7ecf3));
+  --color-fg-muted: var(--ab-ui-ink-2, light-dark(#5b6573, #a3afbd));
+  --color-bg: var(--ab-ui-bg, light-dark(#ffffff, #12181f));
+  --color-panel: var(--ab-ui-card, light-dark(#ffffff, #1a212b));
+  --color-border-line: var(--ab-ui-line, light-dark(#e2e6eb, #2b3441));
   --color-ok: light-dark(#1d7a50, #61d3a0);
   --color-warn: light-dark(#a86400, #f0b53a);
   --color-bad: light-dark(#c0392b, #ff8170);
@@ -21,11 +21,11 @@
   --cds-font-weight-regular: 400; --cds-font-weight-medium: 550; --cds-font-weight-semibold: 620;
   --cds-gap-xs: 4px; --cds-gap-sm: 8px; --cds-gap-md: 12px; --cds-gap-lg: 20px; --cds-gap-xl: 32px;
   --cds-pad-xs: 4px; --cds-pad-sm: 8px; --cds-pad-md: 12px; --cds-pad-lg: 18px; --cds-pad-xl: 28px;
-  --cds-radius: 10px;
-  --cds-text-primary: var(--color-fg); --cds-text-secondary: var(--color-fg-muted); --cds-text-tertiary: light-dark(#7a8593, #8d99a8); --cds-text-muted: var(--cds-text-tertiary);
-  --cds-background-primary: var(--color-bg); --cds-background-secondary: light-dark(#f4f6f8, #1a212b);
+  --cds-radius: var(--ab-ui-corner, 10px);
+  --cds-text-primary: var(--color-fg); --cds-text-secondary: var(--color-fg-muted); --cds-text-tertiary: var(--ab-ui-ink-3, light-dark(#7a8593, #8d99a8)); --cds-text-muted: var(--cds-text-tertiary);
+  --cds-background-primary: var(--color-bg); --cds-background-secondary: var(--ab-ui-well, light-dark(#f4f6f8, #1a212b));
   --cds-surface-primary: var(--color-panel); --cds-surface-secondary: var(--cds-background-secondary);
-  --cds-surface-popover: light-dark(#ffffff, #232c37); --cds-border: var(--color-border-line); --cds-border-primary: light-dark(#d3d8de, #3d4959); --cds-border-secondary: var(--color-border-line);
+  --cds-surface-popover: var(--ab-ui-card, light-dark(#ffffff, #232c37)); --cds-border: var(--color-border-line); --cds-border-primary: var(--ab-ui-line-2, light-dark(#d3d8de, #3d4959)); --cds-border-secondary: var(--color-border-line);
   --cds-shadow-popover: 0 0 0 1px var(--color-border-line), 0 8px 24px light-dark(#0f172a24, #00000066);
   --cds-chart-categorical-1: light-dark(#2a78d6, #5b9ef0); --cds-chart-categorical-2: light-dark(#eb6834, #f58a5d); --cds-chart-categorical-3: light-dark(#1baf7a, #3fca98); --cds-chart-categorical-4: light-dark(#d99300, #f0b53a);
   --cds-chart-categorical-5: light-dark(#e87ba4, #f29bbb); --cds-chart-categorical-6: light-dark(#008300, #54b854); --cds-chart-categorical-7: light-dark(#4a3aa7, #9d90ee); --cds-chart-categorical-8: light-dark(#e34948, #f27877);

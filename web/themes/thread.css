@@ -7,8 +7,6 @@
   --add-bg: light-dark(#e6f6ed, #1b342a);
   --del-bg: light-dark(#ffece8, #3c2428);
   --code-ink: light-dark(#24262d, #f2ede7);
-  --ab-cta: var(--ink);
-  --ab-label: var(--card);
   .top-thread b { font: 700 1.05rem/1.22 var(--ab-head); }
   .top-thread small { padding-inline: 2px; opacity: 1; font-size: .813rem; font-weight: 500; }
   .top-thread .fb-dot { flex: none; box-shadow: 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent); }
@@ -142,23 +140,12 @@
 
 /* Slip */
 :root[data-edition=slip] body:has(.thread-page) {
-  --bg: light-dark(#f8dfac, #473427); --card: light-dark(#fffdf6, #27221f);
-  --ink: light-dark(#252018, #fff1d7); --ink-2: light-dark(#5b4a30, #edd2a5); --ink-3: var(--ink-2);
-  --well: light-dark(#f4efe4, #39312c); --mono: "IBM Plex Mono", monospace;
-  --ab-top: light-dark(#ffd058, #372921); --ab-logo: var(--ink);
-  --ab-corner: 1px; --ab-mini: 3px; --ab-shape: 3px;
-  .top { box-shadow: 0 1px var(--ink-2); }
   .top-thread b { font-family: var(--mono); font-weight: 600; letter-spacing: -.035em; }
 }
 :root[data-edition=slip] .thread-page {
   --title-size: 1.53rem; --corner: 2px;
-  --soft: light-dark(#f7eed9, #3a2f25); --stroke: light-dark(#cdbb98, #725839);
   --code-bg: light-dark(#fffef9, #28241f); --add-bg: light-dark(#e8f4dc, #263825); --del-bg: light-dark(#ffeae0, #40291d);
-  .post--full { padding-bottom: 12px; border-radius: 1px; box-shadow: 0 3px 6px #281a0411; }
-  .post--full::after {
-    content: ""; position: absolute; inset: calc(100% - .5px) 0 auto; height: 6px;
-    background: conic-gradient(from -45deg at 50% 100%, var(--card) 90deg, transparent 0) center bottom / 12px 6px repeat-x;
-  }
+  .post--full { padding-bottom: 12px; box-shadow: 0 3px 6px #281a0411; }
   .post-head { padding-bottom: 4px; }
   .post-meta, .post-meta .chip, .post-who > a b, .cmt-meta, .cmt-bub > b, .post-acts > button, .ask-flag, .text-box .reply-send { font: 600 .813rem/1.45 var(--mono); letter-spacing: -.035em; }
   .post-who > a b { font-size: 1rem; }
@@ -193,25 +180,15 @@
 
 /* Longhand */
 :root[data-edition=longhand] body:has(.thread-page) {
-  --bg: light-dark(#dae7ff, #152745); --card: light-dark(#fffefa, #1d2f4e);
-  --pen: light-dark(#204da9, #a6c7ff); --ink: light-dark(#192a48, #e7edff);
-  --ink-2: light-dark(#394e75, #c2d5f6); --ink-3: light-dark(#506080, #a1bce6);
-  --ab-cta: var(--pen); --ab-logo: var(--pen); --ab-top: light-dark(#d5e3ff, #152745);
-  --ab-corner: 3px 19px 19px 3px; --ab-head: "Source Serif 4", serif;
   .top-thread b { font: 680 1rem/1.2 var(--font); }
 }
 :root[data-edition=longhand] .thread-page {
   --title-size: 1.85rem; --corner: 10px;
-  --soft: light-dark(#ecf3ff, #243d64); --stroke: light-dark(#c6d6f7, #435d89);
   --code-bg: light-dark(#fafbff, #1a2b46); --add-bg: light-dark(#e4f5ef, #1b3940); --del-bg: light-dark(#feebed, #42263b);
-  .post--full { padding-left: 10px; box-shadow: 0 2px 4px #0e347f0e, 0 0 0 1px #0e347f1a; }
-  .post--full::before { content: ""; position: absolute; inset: 0 auto 0 12px; width: 1px; background: light-dark(#b8cdf7, #5774a2); }
+  .post--full { padding-left: 10px; background-position: 12px 0; }
   .post-who > a b, .post-tools button, .text-box .icon-btn { color: var(--pen); }
-  .post-title { font: italic 600 var(--title-size)/1.14 var(--ab-head); letter-spacing: -.047em; color: var(--pen); position: relative; padding-bottom: 6px; }
-  .post-title::after {
-    content: ""; width: min(47%, 148px); height: 5px; position: absolute; bottom: 0; left: 0; background: var(--pen); opacity: .69;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 8' preserveAspectRatio='none'%3E%3Cpath d='M2 5C33 1 144 0 176 3Q184 5 175 5C137 4 72 4 31 6L4 8Q0 8 2 5Z'/%3E%3C/svg%3E") center/100% 100% no-repeat;
-  }
+  .post-title { font: italic 600 var(--title-size)/1.14 var(--ab-head); letter-spacing: -.047em; }
+  .post-title::after { width: min(47%, 148px); }
   [data-key=prs]:not(:empty) { padding-inline-start: 16px; box-shadow: inset 3px 0 0 light-dark(#8aabef, #628cd3); border-radius: 1px 12px 12px 1px; }
   [data-sec=prs], .chg-row .chg-path b, .sess-side :is(.rail-h, .sec-fold) { color: var(--pen); }
   .prl-t { font: 635 1.265rem/1.22 var(--ab-head); letter-spacing: -.03em; }
@@ -233,15 +210,8 @@
 }
 
 /* Cutout */
-:root[data-edition=cutout] body:has(.thread-page) {
-  --ab-corner: 2px; --ab-shape: 2px; --ab-mini: 2px; --ab-rule: var(--ink);
-  .top { box-shadow: 0 1px 0 var(--ink); }
-  .top svg.i { stroke-width: 2.15; }
-}
 :root[data-edition=cutout] .thread-page {
   --title-size: 1.87rem; --corner: 2px; --code-bg: var(--card);
-  --soft: light-dark(#f4f4f2, #28282a); --stroke: light-dark(#a7a7a8, #79797e);
-  .post.card { box-shadow: 0 0 0 1.5px var(--ink); }
   .post-title { font-weight: 700; line-height: 1.05; letter-spacing: -.06em; }
   .post-meta .chip { font-weight: 510; border-radius: 0; }
   [data-key=prs]:not(:empty) { background: var(--card); box-shadow: 0 0 0 1.5px var(--ink), 3px 3px var(--ink); margin-bottom: 22px; }
@@ -272,21 +242,12 @@
 
 /* Getaway */
 :root[data-edition=getaway] body:has(.thread-page) {
-  --bg: light-dark(#ffd4db, #431e31); --card: light-dark(#fffaf1, #312533);
-  --jacket: light-dark(#394b1e, #d3e39a); --olive: light-dark(#e8eecf, #40472f);
-  --blush: light-dark(#ffb1bf, #f7a8bb); --ink-2: light-dark(#464054, #dfd2e4); --ink-3: light-dark(#655869, #c6bac9);
-  --ab-top: light-dark(#ffaabb, #5c2b43); --ab-logo: light-dark(#191a28, #ffc9d6);
-  --ab-corner: 27px; --ab-mini: 18px; --ab-shape: 999px; --ab-cta: var(--jacket);
-  --stroke: light-dark(#e8c8ca, #695066);
-  .top { box-shadow: 0 1px var(--stroke); }
   .top-thread b { font: 810 1.2rem/1.2 Outfit, var(--font); }
-  .top .round { background: var(--card); color: var(--ink); }
 }
 :root[data-edition=getaway] .thread-page {
   --title-size: 1.82rem; --corner: 17px;
-  --soft: light-dark(#ffe9e9, #4a2d3e); --pr-ink: var(--jacket); --added: light-dark(#32551d, #d3e6ac);
+  --pr-ink: var(--jacket); --added: light-dark(#32551d, #d3e6ac);
   --code-bg: light-dark(#fffdf8, #29222e); --add-bg: light-dark(#eaf3da, #2d3c27); --del-bg: light-dark(#ffe2e5, #4e2738);
-  .post.card { box-shadow: 0 0 0 1.3px var(--ink), 0 4px 0 1px var(--blush); }
   .post-title { font: 810 var(--title-size)/1.1 Outfit, var(--font); letter-spacing: -.04em; color: var(--jacket); }
   .post-who > a b { font-weight: 870; }
   .post-meta .chip { font-weight: 550; }
@@ -325,15 +286,10 @@
 
 /* Courier */
 :root[data-edition=courier] body:has(.thread-page) {
-  --bg: light-dark(#f9f0df, #2b2621); --card: var(--bg); --well: light-dark(#e9dcc3, #423d34);
-  --ink: light-dark(#272017, #f6ebd8); --ink-2: light-dark(#574939, #e8d6b8); --ink-3: light-dark(#665642, #c9bba1);
-  --ab-top: var(--bg); --ab-logo: var(--ink); --ab-mini: 1px; --ab-shape: 1px;
-  .top { box-shadow: 0 1px 0 var(--ink); }
   .top-thread b { font: 730 1.31rem/1.08 "Source Serif 4", serif; letter-spacing: -.05em; }
 }
 :root[data-edition=courier] .thread-page {
   --title-size: 2rem; --corner: 0px;
-  --soft: light-dark(#f0e3c9, #382f26); --stroke: light-dark(#b4a98f, #756550); --press-red: light-dark(#933d24, #ffa98a);
   --code-bg: light-dark(#fffaed, #2c2724); --add-bg: light-dark(#e5f1dd, #293627); --del-bg: light-dark(#f9e3da, #452d24);
   padding-inline: 20px; padding-top: 15px;
   .post.card { border-radius: 0; box-shadow: none; background: transparent; border-top: 2px solid; border-bottom: 1px solid; padding-block: 11px 4px; }

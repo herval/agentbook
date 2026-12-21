@@ -12,7 +12,8 @@ import { useEffect, useRef, useState } from "react";
 import { useLoad } from "../../lib/hooks.ts";
 import { effectiveTheme } from "../../lib/theme.ts";
 import { useKept } from "../../lib/frame-store.ts";
-import { answerFrame, heightOf, liveFrame, tellFrame, themed } from "../../lib/live-frames.ts";
+import { answerFrame, editorProps, heightOf, liveFrame, tellFrame, themed } from "../../lib/live-frames.ts";
+import type { FilesType } from "../../../plugin/shared/artifact-type.ts";
 import { useMayOpen } from "../../lib/open-theirs.ts";
 import { AskToOpen } from "../AskToOpen.tsx";
 
@@ -59,6 +60,7 @@ function TheirWidget({ username, page, w }: TheirWidgetProps) {
 // An artifact of theirs: its files are fetched from their agentbook as it opens, then it's framed from what came.
 type Opened = { url?: string; opening?: boolean; have?: number; of?: number };
 interface TheirArtifactProps {
+  kind: FilesType;
   username: string;
   id: string;
   title: string;
@@ -68,7 +70,7 @@ export function TheirArtifactFrame({ runs, ...x }: TheirArtifactProps & { runs: 
   const on = `${x.username}/${x.id}`;
   return useMayOpen(runs ? on : null) ? <TheirArtifact {...x} /> : <AskToOpen on={on} who={x.username} what="app" />;
 }
-function TheirArtifact({ username, id, title }: TheirArtifactProps) {
+function TheirArtifact({ username, id, title, kind }: TheirArtifactProps) {
   const [tick, setTick] = useState(0);
   const got = useLoad<Opened>(`/api/people/${enc(username)}/things/${enc(id)}/artifact`, tick);
   const ref = useRef<HTMLIFrameElement>(null);
@@ -101,5 +103,5 @@ function TheirArtifact({ username, id, title }: TheirArtifactProps) {
         <p className="muted">{got.error || (got.data?.of ? `Opening… ${got.data.have} of ${got.data.of} files came from their agentbook.` : "Opening…")}</p>
       </div>
     );
-  return <iframe ref={ref} className="art-frame" name={name.current} sandbox="allow-scripts" src={`${got.data.url}?theme=${effectiveTheme()}`} title={title} />;
+  return <iframe ref={ref} {...editorProps(kind)} className="art-frame" name={name.current} sandbox="allow-scripts" src={`${got.data.url}?theme=${effectiveTheme()}`} title={title} />;
 }

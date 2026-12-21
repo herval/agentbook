@@ -1,5 +1,6 @@
 /* A deck's page in its frame (main.ts), and Present (show.ts). The slides themselves are drawn in shadow trees of their
    own (slide.ts), which none of this reaches. */
+@import "../themes/editor.css";
 :root{color-scheme:light;--bg:#eceef1;--ink:#1c2128;--soft:#59636e;--card:#fff;--line:#d5d9df;--on:#1c2128;--on-ink:#fff;--blue:#2f6feb;--red:#c93c37}
 :root[data-theme=dark]{color-scheme:dark;--bg:#16191d;--ink:#e6e9ed;--soft:#9aa4b0;--card:#22272e;--line:#39414b;--on:#e6e9ed;--on-ink:#16191d;--blue:#6ea0ff;--red:#f47067}
 *{box-sizing:border-box}
@@ -41,6 +42,16 @@ button,textarea{font:inherit;color:inherit}
 #notes{grid-area:notes;display:block;height:calc(100% - 16px);max-height:260px;margin:0 16px 16px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card);resize:none}
 #notes:focus{border-color:var(--blue);outline:0}
 #notes::placeholder{color:var(--soft)}
+
+/* Theme the editor around the slides without changing the stage or the presentation. */
+:root[data-edition] #app{background:var(--ab-ui-bg)}
+:root[data-edition] #strip{background:var(--ab-ui-card);border-color:var(--ab-ui-line-2)}
+:root[data-edition] .menu button:hover:enabled{background:var(--ab-ui-well)}
+:root[data-edition] :is(.th-b,.th-s){border-radius:min(8px,var(--ab-ui-mini))}
+@media (min-width:721px){
+  :root[data-edition] .th-n{color:var(--ab-ui-ink-2)}
+  :root[data-edition] .th.is-on .th-b{outline-color:var(--ab-ui-cta)}
+}
 
 /* A phone: the slides are the page, and a tap presents. */
 @media (max-width:720px){

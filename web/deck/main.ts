@@ -8,6 +8,7 @@
 //
 // Its #name is the slide's id (or slide-7, its place), so a link, and a comment, opens the deck there.
 
+import "../themes/editor.ts";
 import { deckSays, slideFile, slideName, DECK_JSON } from "../../plugin/shared/deck.ts";
 import type { DeckSays } from "../../plugin/shared/deck.ts";
 import { editWords, newSlide, setNotes, wordsAt } from "./edit.ts";

@@ -54,8 +54,14 @@ const fileAt = async (p: string) => {
 
 // ---------- paged through ----------
 await on(`${at} === "1 / 6" && document.querySelectorAll("#strip .th").length === 7`, "a deck opens on its first slide, with each of its slides down the side");
+await on(`document.documentElement.dataset.edition === "cutout" && getComputedStyle(document.querySelector("#acts .dark")).borderTopLeftRadius === "2px"`, "the Slides toolbar uses Cutout");
 await on(`getComputedStyle(${slide}.querySelector("h1")).fontSize !== "32px" && !document.querySelector("#acts [aria-label='Add slide']").hidden`, "drawn with what its slides share, for someone who can change them");
 await a.shot("slides");
+const coverPaint = `getComputedStyle(${slide}.querySelector("h1")).color`;
+const stripPaint = `getComputedStyle(document.querySelector("#strip")).backgroundColor`;
+const titleColor = await f.js(coverPaint), stripColor = await f.js(stripPaint);
+await t.req("POST", "/api/me/prefs", { cookie: me, body: { theme: "getaway" } });
+await on(`document.documentElement.dataset.edition === "getaway" && ${stripPaint} !== ${JSON.stringify(stripColor)} && ${coverPaint} === ${JSON.stringify(titleColor)}`, "a live theme switch changes the thumbnail rail and preserves the slide's title color");
 await key("ArrowDown");
 await on(`${at} === "2 / 6" && location.hash === "#routes" && ${slide}.querySelector("img").naturalWidth > 0`, "an arrow goes to the next, with its picture");
 await a.js("scrollTo(0, 1e5)");

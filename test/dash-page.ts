@@ -170,6 +170,11 @@ try {
   const text = (sel: string) => f.js(`(document.querySelector(${JSON.stringify(sel)})||{}).textContent`);
   check(await until(async () => Number(await f.js(`document.querySelectorAll("#slow path").length`)) === 4, 12000), "a chart is drawn from the query's rows, a line for each service", String(await f.js(`JSON.stringify([dash.data("slow"), document.getElementById("slow").outerHTML]).slice(0, 900)`)));
   check(await until(async () => (await text("#stars")) === "52 / 48,50,52", 5000), "the layout draws the saved metric and sparkline data");
+  const radius = () => f.js('getComputedStyle(document.documentElement).getPropertyValue("--cds-radius").trim()');
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "getaway" } });
+  check(await until(async () => await radius() === "24px") && await text("#stars") === "52 / 48,50,52", "dashboard panels follow the theme while the chart stays open");
+  await req("POST", "/api/me/prefs", { cookie, body: { theme: "original" } });
+  check(await until(async () => await radius() === "10px"), "Original restores the dashboard defaults");
   await req("POST", "/api/procs/box-1/pages", { body: { page: "tracker", widgets: [{ id: "stars", data: { value: 55, series: [50, 52, 55] } }] } });
   await f.js('dash.refresh("stars")');
   check(await until(async () => (await text("#stars")) === "55 / 50,52,55", 5000), "a layout follows the agent's update without rewriting the artifact");
