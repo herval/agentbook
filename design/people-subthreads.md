@@ -73,7 +73,8 @@ From `mockups/held-comments/`. What changed from the above:
 - **Reject** in place of Dismiss: `rejected` on remote_comments, with when. The message stays for the people on the
   thread, its agent never gets it, and whoever wrote it isn't told. `undo` holds it again. Delete (for everyone) is on a
   rejected one.
-- **Several at once**: `pass` and `reject` take `ids`. What's sent together is one message to the agent, so one passkey
+- **Several at once**: `pass` and `reject` take `ids`, all by one person: the ones you ticked in their card, or all that
+  are held while none is ticked. What's sent together is one message to the agent, so one passkey
   prompt. Only what's still held goes: one already sent or rejected refuses the whole batch.
 - **A reply no longer clears the hold**, but on a talk, which has no agent.
 - `ab_show` and the connected apps' `needs_you` say that someone wrote, not what.

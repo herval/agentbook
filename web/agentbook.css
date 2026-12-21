@@ -1555,11 +1555,19 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 /* A person's (SubPane.tsx's PersonConvo): what someone elsewhere wrote, held for you until you send it on or reject
    it, one at a time or all of theirs; what you sent on, and the agent's answer; your replies. */
 .held-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; }
-.held-head > b { font-size: 0.875rem; }
+/* The row stays in reach while you tick your way down: under the tabs on the thread's own page, and at the top of the
+   conversation in the Workbench, which scrolls under them. */
+:is(.post > .stabs--page ~ *, .wb-chat) .held-head { position: sticky; top: 0; z-index: 4; margin: 0 -4px 4px; padding: 6px 4px; background: var(--card); }
+.post > .stabs--page ~ * .held-head { top: 101px; }
+/* over the padding above, where what scrolls by would show */
+.wb-chat .held-head { box-shadow: 0 -12px 0 var(--card); }
+.held-head > b { flex: 1 1 0; min-width: 5em; overflow: hidden; font-size: 0.875rem; text-overflow: ellipsis; white-space: nowrap; }
 .held-head .person-acts { margin: 0 0 0 auto; }
 .subx-msg.is-held .subx-bub { box-shadow: inset 0 0 0 1px var(--sun); }
 .person-held { margin: 6px 0 0; padding: 6px 0 0; border-top: 1px dashed var(--line-2); }
-.person-held > p { display: flex; gap: 5px; align-items: center; margin: 0; color: var(--sun-ink); font-size: 0.78125rem; font-weight: 600; }
+.held-mark { display: flex; gap: 5px; align-items: center; width: fit-content; margin: 0; color: var(--sun-ink); font-size: 0.78125rem; font-weight: 600; }
+label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: pointer; }
+.held-mark input { flex: none; width: 16px; height: 16px; margin: 0 2px 0 0; accent-color: var(--ink); cursor: inherit; }
 .person-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
 .subx-msg.is-rejected .subx-bub > :not(.held-done) { opacity: 0.5; }
 .held-done { display: flex; align-items: center; gap: 5px; margin: 6px 0 0; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
