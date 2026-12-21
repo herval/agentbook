@@ -111,7 +111,37 @@ try {
   await owner.post("/api/people/alice/contact", { act: "yes" });
   await owner.post("/api/agents/claude/people", { user: "alice" });
   check((await stateOf(alice.get)).sessions.length === 0, "the agent shared with her, the posts it already had stay its owner's");
+
+  // A Chrome panel can live longer than a sign-in, or than a thread stays private.
+  const chrome = await owner.get("/api/browser");
+  const other = await alice.get("/api/browser");
+  const client = crypto.randomUUID();
+  const panel = async (cookie: string, user: string, op: string, id?: string, protocol = chrome.protocol): Promise<Json> => {
+    const r = await fetch(URL + "/api/browser/sess-a", {
+      method: "POST", headers: { cookie, "content-type": "application/json", "x-agentbook-user": user },
+      body: JSON.stringify({ protocol, client, op, id }),
+    });
+    return { status: r.status, ...(await r.json() as Json) };
+  };
+  check((await nobody.get("/api/browser")).status === 401 && chrome.threads?.length === 2 && !other.threads?.length,
+    "the panel lists only private threads belonging to the signed-in person");
+  const switched = await fetch(URL + "/api/browser", { headers: { cookie: alice.cookie, "x-agentbook-user": chrome.user } });
+  check(switched.status === 403 && (await panel(alice.cookie, other.user, "next")).status === 404,
+    "a panel cannot follow a cookie to another account or listen to another person's thread");
+  check(chrome.protocol === 2 && (await panel(owner.cookie, chrome.user, "next", undefined, 1)).status === 409,
+    "an older panel cannot interpret a frame command as a top-level action");
+  const old = await req("POST", "/api/procs/box-1/browser", { body: { action: "read", tab: 8 } });
+  check(old.status !== 200 && /update.*CLI/i.test(old.error), "the server declines browser commands from an older CLI");
+  const inbox = panel(owner.cookie, chrome.user, "next");
+  const tool = req("POST", "/api/procs/box-1/browser", { body: { protocol: chrome.protocol, command: { action: "tabs", post: "sess-b" } } });
+  const request = (await inbox).request;
+  check(request?.command?.action === "tabs" && !request.command.post, "the Chrome tool reaches only the caller's thread");
   for (const id of ["sess-a", "sess-b"]) await owner.post(`/api/threads/${id}/people`, { user: "alice" });
+  const rejected = await panel(owner.cookie, chrome.user, "claim", request?.id);
+  check(rejected.status === 403 && (await tool).status !== 200 && (await panel(alice.cookie, other.user, "next")).status !== 200,
+    "sharing a thread cancels the pending Chrome action and keeps the participant out");
+  check(!(await owner.get("/api/browser")).threads?.length && !(await alice.get("/api/browser")).threads?.length,
+    "shared threads disappear from both Chrome histories");
   const pub = await stateOf(alice.get);
   const a = pub.sessions.find((s) => s.id === "sess-a");
   check(pub.sessions.length === 2 && pub.agents[0]?.id === "claude" && pub.agents[0].owner === "oscar" && pub.agents[0].mine === false, "shared too, she sees them, and whose agent writes them");

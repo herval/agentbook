@@ -1,4 +1,6 @@
 import type { ScopeChanges } from "../work.ts";
+import { browserNote } from "../../plugin/shared/browser.ts";
+import { privateBrowserThread } from "./browser.ts";
 import { prOfUrl, prUrl } from "../integrations/pulls.ts";
 import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
@@ -108,9 +110,10 @@ export const uploadsOf = (req: Viewer, ids: unknown) =>
 // A message from you, with any files you attached (uploaded first). On an ended post, it resumes the
 // conversation. On a machine that's off, it waits for it.
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
-  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; broadcast?: string; own?: string }>(req);
+  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; broadcast?: string; own?: string; browser?: boolean }>(req);
   const p = postOr404(req, res, params.id, "see");
   if (!p) return;
+  if (b.browser === true && (!p.mine || p.s.archived || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
   // Someone else's: from one of its Editors, in words, as theirs (./thread-roles.ts).
   if (!p.mine) {
     if (!atLeast(threadMay(req, p.id), "edit")) return fail(res, 403, mayNot(threadRole(req.user?.id, p.id), "edit"));
@@ -166,7 +169,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   // `broadcast`: the group it's in, whose page sent this to every thread in it (Broadcast).
   const g = !command && b.broadcast && state.group_posts[p.id]?.group === b.broadcast ? state.groups[b.broadcast] : null;
   const all = g ? `${viewerName(req) || "The person"} sent this message to every thread in the group "${g.name}", not only this one.` : null;
-  const note = [all, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
+  const note = [b.browser === true && browserNote, all, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
   await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
