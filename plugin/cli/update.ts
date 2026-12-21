@@ -36,6 +36,7 @@ import { CLI_HOME, DB_FILE, HOME } from "../shared/store.ts";
 import { updateClaudePlugin } from "./claude-plugin.ts";
 import { createGate } from "./gate.ts";
 import { installedByClaude } from "./uninstall.ts";
+import { runtimeOf } from "../lib/mac-runtime.ts";
 
 // Where an install comes from, for what it says. An update pulls v* release tags from the clone's own origin.
 export const UPDATE_REPO = "https://github.com/herval/agentbook";
@@ -162,8 +163,10 @@ function headOf(repo: string): string | null {
 //           one (the welcome card does, from the clone setup made), as a session's hook starts it after a reboot
 //   none    not updated from here, and `why`
 export type Install = { kind: "claude" | "clone"; repo: string; why?: undefined } | { kind: "none"; repo?: undefined; why: string };
+const MAC_APP = "agentbook for Mac updates agentbook here";
 export function installOf(root = PLUGIN_ROOT): Install {
   if (process.env.AGENTBOOK_PLUGIN_DIR) return { kind: "none", why: "it runs from a folder someone develops in" };
+  if (runtimeOf(root)) return { kind: "none", why: MAC_APP };
   if (SEAT) return { kind: "none", why: "it's a seat on a shared machine, which its owner updates" };
   if (process.env.AGENTBOOK_SUPERVISED === "1") return { kind: "none", why: "something else keeps it running, and updates it" };
   if (installedByClaude(root)) {
@@ -175,6 +178,7 @@ export function installOf(root = PLUGIN_ROOT): Install {
     const repo = market?.installLocation;
     if (market?.source?.source === "directory") {
       const from = typeof market.source.path === "string" ? market.source.path : repo;
+      if (from && runtimeOf(from)) return { kind: "none", why: MAC_APP };
       return from ? cloneOf(from) : { kind: "none", why: "Claude Code installed it from a folder on this machine" };
     }
     if (!repo || !fs.existsSync(path.join(repo, ".git"))) return { kind: "none", why: "Claude Code installed it from a folder on this machine" };
@@ -472,14 +476,14 @@ function installClaude(repo: string, head: Head, _print: (line: string) => void)
 }
 
 // ---------- swapping the running one ----------
-const health = async () => (await apiCall("GET", "/api/health", null, { timeout: 1500 }).catch(() => null)) || null;
+export const health = async () => (await apiCall("GET", "/api/health", null, { timeout: 1500 }).catch(() => null)) || null;
 // `webui`: the one it replaces served this machine's page (`agentbook webui`), which the new one serves as well.
-function startFrom(root: string, webui = false) {
+export function startFrom(root: string, webui = false) {
   const log = openLog(CLI_LOG);
   spawn(process.execPath, [path.join(root, "cli", "main.mjs"), "run", ...(webui ? ["--webui"] : [])], { detached: true, stdio: ["ignore", log, log], env: cleanEnv() }).unref();
   fs.closeSync(log);
 }
-async function stopRunning(ms = 10e3) {
+export async function stopRunning(ms = 10e3) {
   for (let i = 0; i < 3; i++) {
     const h = await health();
     if (!h) return true;
@@ -497,15 +501,15 @@ const withStorage = (fn) => {
     s.close();
   }
 };
-function copyDatabase() {
+export function copyDatabase() {
   if (!fs.existsSync(DB_FILE)) return false;
   withStorage((s) => s.copyScope("cli", DB_COPY()));
   return true;
 }
-function restoreDatabase() {
+export function restoreDatabase() {
   if (fs.existsSync(DB_COPY())) withStorage((s) => s.restoreScope("cli", DB_COPY()));
 }
-const logTail = () => {
+export const logTail = () => {
   try {
     const text = fs.readFileSync(CLI_LOG, "utf8");
     return text.slice(-4000).trim().split("\n").filter((l) => /error|Error|cannot|can't|needs Node/i.test(l)).slice(-2).join(" / ").slice(0, 400);

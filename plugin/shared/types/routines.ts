@@ -159,10 +159,16 @@ export interface RoutineTest {
   changes: PageChange[];
 }
 // Its owner's OK of a version, and their passkey's signature of it, which its runs carry.
+// `sigs`: one per page origin where it was signed, with when (`at`), so signing on a second hub keeps the first
+// hub's signature too. `signed`: the latest signature (kept for hubs that don't read `sigs` yet).
+export interface SignedRoutineOkAt extends SignedRoutineOk {
+  at?: Iso;
+}
 export interface RoutineOk {
   at: Iso;
   by: By | null;
   signed?: SignedRoutineOk;
+  sigs?: Record<string, SignedRoutineOkAt>;
 }
 export interface SignedRoutineOk {
   envelope: RoutineOkEnvelope;

@@ -811,7 +811,7 @@ async function gateCommand(cmd: string, args: string[]) {
       if (d?.shared) lines.push("It shares:", ...d.shared.map((f) => `  ${f}`));
       else lines.push(`It shares ${s.folders.length ? s.folders.join(", ") : "no folders of its own"}, with its clone folder and the checkouts its agents worked in (start agentbook-cli to see them).`);
       if (s.never.length) lines.push(`It keeps out: ${s.never.join(", ")}`);
-      if (s.history_pick === "pending") lines.push("Your agents' past stays here until you pick how much goes up, on the welcome card on top of your feed.");
+      if (s.history_pick === "pending") lines.push("Your agents' past stays here until you pick how much goes up, when you next open agentbook.");
       else if (s.history_from) lines.push(`Your past stays here: nothing from before ${when(s.history_from)} goes up.`);
       if (s.codex_tools === false) lines.push("Codex's settings stay as they are.");
       const keyLine = keySaid(d);
@@ -960,6 +960,7 @@ Running it:
   agentbook-cli run                      The background process, in this terminal
   agentbook-cli update                   Take what main has now
   agentbook-cli update auto|ask|off      Whether it updates by itself (auto, unless you say), and update status
+  agentbook-cli runtime use|status       agentbook for Mac: run the version of agentbook this one is, or list them
 
 What your server can do here:
   agentbook-cli gate                     What this machine lets its server do
@@ -992,7 +993,7 @@ Its log is ${CLI_LOG}.`;
 
 // What can come in place of a command.
 export const FLAGS = { "--help": "help", "-h": "help", "--version": "version", "-v": "version" };
-export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "uninstall", "unlink", "vault", "help", "version"];
+export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "runtime", "uninstall", "unlink", "vault", "help", "version"];
 // A command: what to print. `print`: for what it says before it's done (a code to approve).
 export async function runCommand([cmd, ...args]: string[], { print = (s) => console.log(s) }: { print?: Print } = {}) {
   switch (cmd) {
@@ -1032,6 +1033,9 @@ export async function runCommand([cmd, ...args]: string[], { print = (s) => cons
       return seatCommand(args);
     case "update":
       return updateCommand(args, { print });
+    // agentbook for Mac's versions of agentbook (runtime.ts).
+    case "runtime":
+      return (await import("./runtime.ts")).runtimeCommand(args, { print });
     case "uninstall":
       return uninstall(args);
     case "unlink":

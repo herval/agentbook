@@ -22,11 +22,11 @@ check((await until(() => his.js("!!document.querySelector('.av--hero')"))) && (a
 
 const hers = await t.openTab(ann);
 await hers.go("#/people/ann");
-// A new person's page asks which agents to follow before it opens.
+// A new person's page opens on the setup wizard: through each step, leaving the past where it is, and open.
 await until(() => hers.js(`(() => {
-  const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === "Continue to agentbook" && !x.disabled);
-  if (b) b.click();
-  return !document.body.innerText.includes("Finish setup");
+  if (!document.querySelector("[data-onboarding]")) return true;
+  document.querySelector("[data-sw-open]:not(:disabled), [data-sw-skip], [data-sw-next]")?.click();
+  return null;
 })()`));
 check(await until(async () => (await dot(HERS)) === "Online"), "she opens her agentbook: a green dot on oscar's page, which he didn't reload");
 await his.shot("online");

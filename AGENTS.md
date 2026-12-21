@@ -40,6 +40,8 @@ One short sentence is fine where someone would otherwise lose something, pay for
 - "Everyone in Acme can see this page."
 - "brick is offline." beside a button that's off
 
+**The setup wizard is the exception** (`mockups/setup-wizard/`). Someone new is choosing things they haven't seen yet, so there each step opens with one short line ("Connect your agents."), each option says who the option is for and what the option is like ("For visual thinkers: a wall of what your agents made." "If you're used to Pinterest."), and the foot says where to change the choice later ("Switch any time from Mode in the sidebar."). The other rules still hold there, and no other screen gets this.
+
 ### 3. Nothing vague
 
 Say what happened or what will happen, with the name, the number or the time.

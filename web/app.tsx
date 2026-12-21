@@ -17,7 +17,8 @@ import { Toaster } from "./components/Toaster.tsx";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddAgentDialog } from "./components/agents/AddAgentDialog.tsx";
 import { UpdateBanner } from "./components/machines/UpdateBanner.tsx";
-import { Onboarding, isOnboarding } from "./components/welcome/WelcomeCard.tsx";
+import { isOnboarding } from "./components/welcome/WelcomeCard.tsx";
+import { Wizard } from "./components/welcome/Wizard.tsx";
 import { AddWsDialog } from "./components/workspaces/AddWs.tsx";
 import { closeDrawer, NARROW, setChrome, useChrome, useMedia } from "./lib/chrome.ts";
 import { useFull } from "./lib/full.ts";
@@ -78,7 +79,7 @@ function SignedIn() {
   if (onboarding)
     return (
       <>
-        <Onboarding />
+        <Wizard />
         <PasskeyAsk />
       </>
     );

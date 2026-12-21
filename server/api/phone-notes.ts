@@ -33,8 +33,9 @@ const cut = (s: unknown, n: number) => {
   return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t;
 };
 
-// `up`: what's up for them already, by key, so a thread that asked hours ago and still does stays up.
-export function wantsOf(uid: string, up: Set<string> = new Set()): { wants: Want[]; badge: number } {
+// `up`: what's up for them already, by key, so a thread that asked hours ago and still does stays up. `recentMs`: how
+// long ago a turn may have ended and still be looked at (the Mac app's menu looks further back: GET /api/phones/waiting).
+export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = RECENT_MS): { wants: Want[]; badge: number } {
   const user = accounts.byId(uid);
   if (!user) return { wants: [], badge: 0 };
   const wants: Want[] = [];
@@ -46,7 +47,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set()): { wants: Want
     for (const q of D.store.state.questions) if (!q.answered && q.post) asked.set(`${D.id}|${q.post}`, [...(asked.get(`${D.id}|${q.post}`) || []), q]);
   }
   const thread = (p: PostRef) => ({ thread: p.id, title: cut(titleOf(p.s), 120), subtitle: threadNameOf(p), hash: threadHash(p.id) });
-  const since = Date.now() - RECENT_MS;
+  const since = Date.now() - recentMs;
   for (const p of allPosts()) {
     if (ownerOf(p.D)?.id !== uid || p.s.archived || keptOff(uid, p.id)) continue;
     const open = asked.get(`${p.D.id}|${p.local}`) || [];

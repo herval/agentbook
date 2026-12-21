@@ -6990,11 +6990,8 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .top--ob .top-right { grid-column: 2; }
 .ob-user { display: flex; align-items: center; gap: 8px; }
 .ob-user .me { cursor: default; }
-.ob-page { display: grid; gap: 16px; max-width: 680px; margin: 0 auto; padding: 18px 16px 32px; }
-.ob-eyebrow { display: inline-block; margin-bottom: 6px; padding: 2px 9px; border-radius: 999px; background: var(--well); color: var(--ink-2); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.01em; }
 .ob-card { padding: 18px 20px; }
 .ob-card:has(> .ob-go) { padding-bottom: 0; }
-.ob-card--full { box-shadow: 0 1px 2px rgba(18, 24, 33, 0.04), 0 12px 32px rgba(18, 24, 33, 0.06); }
 .ob-hello h1 { margin: 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -0.01em; }
 .ob-hello h1.ob-h1-sm { font-size: 1.125rem; }
 .ob-hello p { margin: 4px 0 0; color: var(--ink-2); font-size: 0.875rem; line-height: 1.45; }
@@ -7067,7 +7064,6 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 .ob-done p + p { margin-top: 2px; color: var(--ink-2); font-size: 0.8125rem; }
 .ob-done .btn { margin-left: auto; }
 @media (max-width: 700px) {
-  .ob-page { padding: 12px 10px 24px; }
   .ob-card { padding: 16px 14px; border-radius: 16px; }
   .ob-card:has(> .ob-go) { padding-bottom: 0; }
   .ob-hello h1 { font-size: 1.25rem; }

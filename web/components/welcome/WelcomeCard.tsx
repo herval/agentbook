@@ -1,8 +1,6 @@
-// First-run onboarding and the per-machine welcome card: for each machine of yours whose history nobody has picked yet,
-// choose which agents to follow and whether to bring in past threads. While your only machine(s) are still pending,
-// Onboarding takes over the screen (no sidebars or feed chrome) until you either import threads or skip importing.
-// Once onboarding finishes—or when a second machine joins later—WelcomeCards sits on top of the feed to show import
-// progress or let you configure that additional machine.
+// The card on top of the feed for each machine of yours whose history nobody has picked yet (one that joins after the
+// setup wizard, Wizard.tsx): which agents to follow and whether to bring in past threads; then how the import is going.
+// The wizard has the chart and the rest of what's shared here for its History step.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { HISTORY_DAYS, countBy, perDay, perFolder, picked } from "../../../plugin/shared/history.ts";
@@ -13,29 +11,28 @@ import { getJSON, post } from "../../lib/api.ts";
 import { hueVars, plural } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { setupHref } from "../../lib/route.ts";
-import { signedOut } from "../../lib/session.ts";
 import { loadSide } from "../../lib/side.ts";
 import { setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { MachineRow, RuntimeRow, Runtimes } from "../../lib/types.ts";
-import { Avatar, PersonAvatar } from "../Avatar.tsx";
+import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { SetupAgents } from "../machines/Setup.tsx";
 import { hideAgent } from "../agents/hide.ts";
 
-const RANGES: [Range, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [null, "All"]];
+export const RANGES: [Range, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [null, "All"]];
 const n = (x: number) => x.toLocaleString("en-US");
-const dayLabel = (today: string, back: number) => {
+export const dayLabel = (today: string, back: number) => {
   const d = new Date(`${today}T12:00:00`);
   d.setDate(d.getDate() - back);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 };
-const folderName = (f: string) => f.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
+export const folderName = (f: string) => f.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
 // A folder as its last name, with where it is before it: the name stays whole, where it is gives way.
-const path = { dirname: (f: string) => f.replace(/\/[^/]*\/?$/, "") || "/", basename: (f: string) => f.replace(/\/$/, "").split("/").pop() || f };
+export const path = { dirname: (f: string) => f.replace(/\/[^/]*\/?$/, "") || "/", basename: (f: string) => f.replace(/\/$/, "").split("/").pop() || f };
 
-// True while the person has not finished initial setup on any of their machines yet (at least one pending machine is
-// online so they can complete setup, and none of their machines has finished onboarding yet).
+// True while the person has not finished setting up any of their machines (at least one pending machine is online so
+// they can, and none has a pick yet): the setup wizard, in place of the app.
 export function isOnboarding(machines: MachineRow[] | undefined): boolean {
   const mine = (machines || []).filter((m) => m.mine);
   return mine.length > 0 && mine.every((m) => m.history === "pending") && mine.some((m) => m.online !== false);
@@ -43,57 +40,12 @@ export function isOnboarding(machines: MachineRow[] | undefined): boolean {
 
 // Optimistically move a machine out of "pending" as soon as POST /api/history succeeds, then refresh chrome from the
 // server so onboarding exits immediately with no flicker.
-function markMachinePicked(machine: string, next: "importing" | "imported" | "picked") {
+export function markMachinePicked(machine: string, next: "importing" | "imported" | "picked") {
   setApp((s) => {
     if (!s.data?.machines) return {};
     return { data: { ...s.data, machines: s.data.machines.map((m) => (m.name === machine ? { ...m, history: next } : m)) } };
   });
   void loadSide();
-}
-
-// Full-screen focused onboarding shown before the sidebar and feed appear.
-export function Onboarding() {
-  const me = useApp((s) => s.me);
-  const machines = useApp((s) => s.data?.machines);
-  const pending = (machines || [])
-    .filter((m) => m.mine && m.history === "pending" && m.online !== false)
-    .sort((a, b) => Number(!!b.here) - Number(!!a.here));
-  const [signingOut, setSigningOut] = useState(false);
-  const signOut = async () => {
-    setSigningOut(true);
-    try {
-      await post("/api/auth/logout", {});
-      signedOut();
-    } finally {
-      setSigningOut(false);
-    }
-  };
-  return (
-    <>
-      <header className="top top--ob">
-        <div className="top-left">
-          <span className="wordmark">agentbook</span>
-        </div>
-        <div className="top-right">
-          {me ? (
-            <div className="ob-user">
-              <span className="me" title={`${me.display_name} (@${me.username})`}>
-                <PersonAvatar who={me} />
-              </span>
-              <button className="btn btn--sm btn--ghost" type="button" disabled={signingOut} onClick={() => void signOut()}>
-                Sign out
-              </button>
-            </div>
-          ) : null}
-        </div>
-      </header>
-      <main className="ob-page" data-onboarding>
-        {pending.map((m) => (
-          <WelcomeCard key={m.name} machine={m.name} here={!!m.here} online={m.online !== false} first={(machines || []).filter((x) => x.mine).length < 2} fullscreen />
-        ))}
-      </main>
-    </>
-  );
 }
 
 // Every machine of yours that's waiting for a pick (additional machines joined later), or bringing its past in, or just
@@ -111,12 +63,11 @@ export function WelcomeCards() {
   );
 }
 
-function WelcomeCard({ machine, here, online, first, fullscreen = false }: { machine: string; here: boolean; online: boolean; first: boolean; fullscreen?: boolean }) {
+function WelcomeCard({ machine, here, online, first }: { machine: string; here: boolean; online: boolean; first: boolean }) {
   const me = useApp((s) => s.me);
   const [h, setH] = useState<HistoryRead | null>(null);
   const [rt, setRt] = useState<Runtimes | null>(null);
   const [failed, setFailed] = useState(false);
-  const [skipping, setSkipping] = useState(false);
   const [dismissed, setDismissed] = usePref<string>(`welcome.${machine}`, "");
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout>>(null);
@@ -142,57 +93,21 @@ function WelcomeCard({ machine, here, online, first, fullscreen = false }: { mac
     };
   }, [load]);
 
-  const skipWithoutRead = async () => {
-    setSkipping(true);
-    try {
-      const r = await post("/api/history", { machine, days: 0, out_agents: [], out_folders: [], codex_tools: false, claude_plugin: true });
-      if (!r.ok) return toast(r.data.error || `Couldn't reach ${machine}. Try again.`);
-      markMachinePicked(machine, "imported");
-      load();
-    } finally {
-      setSkipping(false);
-    }
-  };
-
   if (!online && !h) return null;
   if (failed && !h)
     return (
       <section className="card ob-card">
-        {fullscreen && (
-          <div className="ob-hello">
-            <span className="ob-eyebrow">Finish setup</span>
-            <h1>Welcome{name ? `, ${name}` : ""}</h1>
-          </div>
-        )}
         <p className="muted ob-wait">Couldn't read what {machine}'s agents did before.</p>
         <div className="ob-go">
           <div className="ob-actions">
             <button className="btn btn--line" type="button" onClick={() => void load()}>
               Try again
             </button>
-            {fullscreen && (
-              <button className="btn btn--dark ob-primary" type="button" disabled={skipping} onClick={() => void skipWithoutRead()}>
-                {skipping ? "Starting…" : "Don't import anything"}
-              </button>
-            )}
           </div>
         </div>
       </section>
     );
-  if (!h) {
-    if (!fullscreen) return null;
-    return (
-      <section className="card ob-card" aria-label={`Set up ${machine}`}>
-        <div className="ob-hello">
-          <span className="ob-eyebrow">Finish setup</span>
-          <h1>Welcome{name ? `, ${name}` : ""}</h1>
-          <p>
-            Checking the agents and past threads on <b>{machine}</b>…
-          </p>
-        </div>
-      </section>
-    );
-  }
+  if (!h) return null;
   const p = h.progress;
   if (!h.pending && p) {
     // With nothing brought in there's nothing to say.
@@ -208,10 +123,10 @@ function WelcomeCard({ machine, here, online, first, fullscreen = false }: { mac
     return <Progress h={h} onDismiss={dismiss} />;
   }
   if (!h.pending) return null;
-  return <Pick h={h} rt={rt} machine={machine} here={here} first={first} fullscreen={fullscreen} name={name} username={me?.username || ""} onPicked={load} />;
+  return <Pick h={h} rt={rt} machine={machine} here={here} first={first} name={name} username={me?.username || ""} onPicked={load} />;
 }
 
-function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicked }: { h: HistoryRead; rt: Runtimes | null; machine: string; here: boolean; first: boolean; fullscreen: boolean; name: string; username: string; onPicked: () => void }) {
+function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: HistoryRead; rt: Runtimes | null; machine: string; here: boolean; first: boolean; name: string; username: string; onPicked: () => void }) {
   const [range, setRange] = useState<Range>(30);
   const [offAgents, setOffAgents] = useState<Set<string>>(new Set());
   const [outFolders, setOutFolders] = useState<Set<string>>(new Set());
@@ -249,7 +164,6 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
       if (!r.ok) return toast(r.data.error || `Couldn't reach ${machine}. Try again.`);
       // An agent turned off here leaves your sidebar and feed, as Deactivate on the Agents tab does.
       for (const a of agents || []) if (a.machine === machine && offAgents.has(a.kind) && !a.hidden) await hideAgent(a.id, true, true).catch(() => {});
-      if (fullscreen && location.hash && location.hash !== "#/" && location.hash !== "#") location.hash = "#/";
       markMachinePicked(machine, days === 0 || !list.length ? "imported" : "importing");
       onPicked();
     } finally {
@@ -257,15 +171,9 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
     }
   };
   return (
-    <section className={`card ob-card${fullscreen ? " ob-card--full" : ""}`} aria-label={`Set up ${machine}`}>
+    <section className="card ob-card" aria-label={`Set up ${machine}`}>
       <div className="ob-hello">
-        {fullscreen && <span className="ob-eyebrow">Finish setup</span>}
         {first && here ? <h1>Welcome{name ? `, ${name}` : ""}</h1> : <h1 className="ob-h1-sm">Configure {machine}</h1>}
-        {fullscreen && (
-          <p>
-            <b>{machine}</b> is connected. Pick which agents to follow{hasPast ? " and whether to import past threads" : ""}—your feed opens once you finish.
-          </p>
-        )}
       </div>
 
       <div className="ob-h">
@@ -287,7 +195,7 @@ function Pick({ h, rt, machine, here, first, fullscreen, name, username, onPicke
                 flip={() => setOffAgents((s) => toggle(s, r.kind))}
                 codexTools={codexTools}
                 setCodexTools={setCodexTools}
-                setup={fullscreen ? null : setupHref(username, r.kind, machine)}
+                setup={setupHref(username, r.kind, machine)}
               />
             ))}
             {!found.length && <p className="muted ob-wait">No agents detected on {machine} yet.</p>}
@@ -415,7 +323,7 @@ function AgentRowView({ r, n: count, on, flip, codexTools, setCodexTools, setup 
 
 // Threads per day, stacked by agent, the last HISTORY_DAYS days, today on the right; what the range leaves out is
 // faint. Dragging on it moves where the range starts.
-function Chart({ h, range, out, setRange }: { h: HistoryRead; range: Range; out: Leaveouts; setRange: (r: Range) => void }) {
+export function Chart({ h, range, out, setRange }: { h: HistoryRead; range: Range; out: Leaveouts; setRange: (r: Range) => void }) {
   const N = HISTORY_DAYS;
   const W = 600;
   const H = 72;

@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ftsQuery, plainSnippet } from "../plugin/shared/search.ts";
 import { SearchStorage } from "../server/storage/search.ts";
+import { DatabaseSync } from "../plugin/shared/storage/sqlite.ts";
 import { extractWidgetText, scoreHit } from "../server/search.ts";
 import { backupData } from "../server/backup.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
@@ -110,6 +111,27 @@ const healthy = (base: string) => until(async () => (await fetch(base + "/api/he
   recovered.upsertBatch([{ scope: "server", kind: "note", parent: "note:n1", item: "", at: now, text: "walrus recovered" }]);
   check(recovered.query(ftsQuery("walrus")!).length === 1, "corrupt search.db is wiped and rebuilt cleanly");
   recovered.close();
+
+  // A last insert rowid past 2^53 on the connection, as FTS5 leaves one when its own rows' rowids get there (brick's
+  // search.db, or any index with Node 26's SQLite): writes still go through, and snippets still come back.
+  const bigPath = path.join(BASE, "big-rowid-search.db");
+  const big = new SearchStorage(bigPath);
+  big.upsertBatch([{ scope: "server", kind: "note", parent: "note:n1", item: "", at: now, text: "narwhal first" }]);
+  const other = new DatabaseSync(bigPath);
+  other.exec("insert into cursors (rowid, scope) values (9007199254741000, 'seed')");
+  other.close();
+  let bigError: unknown = null;
+  try {
+    big.setCursor("device:d2", 64426, true);
+    big.upsertBatch([{ scope: "server", kind: "note", parent: "note:n1", item: "", at: now, text: "narwhal second" }]);
+    big.deleteParent("note:none");
+  } catch (e) {
+    bigError = e;
+  }
+  check(!bigError, `writes after a last insert rowid past 2^53 don't throw (${bigError})`);
+  check(big.cursor("device:d2")?.seq === 64426 && big.query(ftsQuery("second")!).length === 1, "and what they wrote is kept");
+  check(!!big.snippet("the narwhal swims", ftsQuery("narwhal")!), "and snippets still come back");
+  big.close();
 }
 
 // ---------- server end-to-end tests ----------

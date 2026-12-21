@@ -26,7 +26,7 @@
 
 import { ARTIFACT_DATA } from "./artifacts.ts";
 import { nextCron } from "./cron.ts";
-import type { By, Iso, PageChange, Routine, RoutineCode, RoutineLink, RoutineReach, RoutineRun, RoutineSchedule, RoutineTest, RoutineWatch, SignedRoutineOk, State, WatchPart } from "./types.ts";
+import type { By, Iso, PageChange, Routine, RoutineCode, RoutineLink, RoutineOk, RoutineReach, RoutineRun, RoutineSchedule, RoutineTest, RoutineWatch, SignedRoutineOk, SignedRoutineOkAt, State, WatchPart } from "./types.ts";
 import { sameWatch, unsureFrom, watchFrom, watchText } from "./watch.ts";
 import { plural } from "./text.ts";
 
@@ -410,6 +410,83 @@ const versionsOf = (state: Pick<State, "routine_code">, rid: string): RoutineCod
 export const versionOf = (state: Pick<State, "routine_code">, rid: string, v: number): RoutineCode | null => state.routine_code.find((c) => c.routine === rid && c.v === v) || null;
 export const waiting = (state: Pick<State, "routine_code">, r: Routine): RoutineCode | null => versionsOf(state, r.id).find((c) => c.v > (r.live_v || 0) && !c.ok && !c.passed) || null;
 
+// The page origin a passkey assertion was signed on, decoded without Node-only APIs so web/ can share this module.
+function sigOrigin(sig: { clientDataJSON?: string } | null | undefined): string | null {
+  const s = typeof sig?.clientDataJSON === "string" ? sig.clientDataJSON : "";
+  if (!s) return null;
+  try {
+    const b64 = s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4);
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const o = JSON.parse(new TextDecoder().decode(bytes))?.origin;
+    return typeof o === "string" && o ? o : null;
+  } catch {
+    return null;
+  }
+}
+const plainSig = (s: SignedRoutineOk): SignedRoutineOk => ({ envelope: s.envelope, sig: s.sig });
+// Per-origin map of passkey signatures on a routine version's OK, including any legacy `ok.signed`.
+function okSigsMap(ok: RoutineOk | null | undefined): Record<string, SignedRoutineOkAt> {
+  const out: Record<string, SignedRoutineOkAt> = {};
+  if (!ok) return out;
+  if (ok.sigs && typeof ok.sigs === "object") {
+    for (const [origin, entry] of Object.entries(ok.sigs)) {
+      if (origin && entry?.envelope && entry?.sig) out[origin] = { envelope: entry.envelope, sig: entry.sig, ...(entry.at ? { at: entry.at } : {}) };
+    }
+  }
+  if (ok.signed?.envelope && ok.signed?.sig) {
+    const origin = sigOrigin(ok.signed.sig);
+    if (origin && !out[origin]) out[origin] = { envelope: ok.signed.envelope, sig: ok.signed.sig, ...(ok.at ? { at: ok.at } : {}) };
+  }
+  return out;
+}
+// Every passkey signature stored on a routine version's OK, stripped to `{ envelope, sig }`.
+export function okSignatures(ok: RoutineOk | null | undefined): SignedRoutineOk[] {
+  if (!ok) return [];
+  const map = okSigsMap(ok);
+  const out = Object.values(map).map(plainSig);
+  if (ok.signed?.envelope && ok.signed?.sig && !sigOrigin(ok.signed.sig)) out.push(plainSig(ok.signed));
+  return out;
+}
+// Add or replace one page origin's passkey signature on an OK, preserving signatures from other hubs.
+export function withRoutineSig(ok: RoutineOk, signed: SignedRoutineOk, at: Iso): RoutineOk {
+  const sigs = okSigsMap(ok);
+  const origin = sigOrigin(signed.sig);
+  const clean = plainSig(signed);
+  if (origin) sigs[origin] = { ...clean, at };
+  return { at: ok.at, by: ok.by, signed: clean, ...(Object.keys(sigs).length ? { sigs } : {}) };
+}
+// Merge two copies of a routine version's OK from different hubs: keep every origin's newest signature.
+export function mergeRoutineOk(have: RoutineOk | null | undefined, got: RoutineOk | null | undefined): RoutineOk | null {
+  if (!have && !got) return null;
+  if (!have) return got!;
+  if (!got) return have;
+  const a = okSigsMap(have);
+  const b = okSigsMap(got);
+  const sigs: Record<string, SignedRoutineOkAt> = { ...a };
+  for (const [origin, entry] of Object.entries(b)) {
+    const cur = sigs[origin];
+    if (!cur || String(entry.at || "") > String(cur.at || "")) sigs[origin] = entry;
+  }
+  const latest = Object.values(sigs)
+    .sort((x, y) => String(x.at || "").localeCompare(String(y.at || "")))
+    .pop();
+  const signed = latest ? plainSig(latest) : have.signed || got.signed;
+  return { at: have.at || got.at, by: have.by || got.by, ...(signed ? { signed } : {}), ...(Object.keys(sigs).length ? { sigs } : {}) };
+}
+// Whether another hub's copy of the same routine_code row adds an OK, a pass, or a new/newer origin signature.
+export function routineCodeGains(have: RoutineCode, got: RoutineCode): boolean {
+  if (!have.ok && got.ok) return true;
+  if (!have.passed && got.passed) return true;
+  if (!got.ok) return false;
+  const a = okSigsMap(have.ok);
+  const b = okSigsMap(got.ok);
+  for (const [origin, entry] of Object.entries(b)) {
+    const cur = a[origin];
+    if (!cur || String(entry.at || "") > String(cur.at || "")) return true;
+  }
+  return false;
+}
+
 // `state`: a store's, or only its routines' parts (a routine's history, replayed on its own).
 export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "routine_runs"> & Partial<Pick<State, "sessions">>, op: RoutineOp, now: Iso): void {
   const r = state.routines[op.rid];
@@ -456,7 +533,8 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
       if (!c || c.ok || c.passed) break;
       if (op.use) {
         // `signed`: its owner's passkey's OK of it, which its runs carry to a machine that keeps their keys.
-        c.ok = { at: now, by: op.by || null, ...(op.signed ? { signed: op.signed } : {}) };
+        const base: RoutineOk = { at: now, by: op.by || null };
+        c.ok = op.signed ? withRoutineSig(base, op.signed, now) : base;
         for (const o of versionsOf(state, r.id)) if (o.v < c.v && o.v > (r.live_v || 0) && !o.ok && !o.passed) o.passed = "newer";
         r.live_v = c.v;
         r.ok_at = now;
@@ -466,9 +544,10 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
       break;
     }
     case "routine.signed": {
-      // A version OK'd before its owner's machines kept their passkeys, signed now: its runs carry the signature.
+      // A version signed on this page (OK'd before keys were pinned, on another hub, or with a passkey since removed):
+      // keeps any other page's signature alongside it so every hub can run it.
       const c = r && versionOf(state, r.id, op.v);
-      if (c?.ok && op.signed) c.ok = { ...c.ok, signed: op.signed };
+      if (c?.ok && op.signed) c.ok = withRoutineSig(c.ok, op.signed, now);
       break;
     }
     case "routine.on": {
@@ -665,7 +744,7 @@ export function routineDetail(state: RoutineState & Pick<State, "routine_runs">,
     versions: versions.map((c) => {
       const before = versions.find((o) => o.v < c.v);
       const d = before ? lineDiff(bodyOf(before), bodyOf(c)) : null;
-      return { v: c.v, at: c.at, by: c.by, summary: c.summary, code: c.code, reach: c.reach, prompt: c.prompt, agent: c.agent, root: c.root, model: c.model, watch: c.watch, test: c.test, ok: c.ok ? { at: c.ok.at, by: c.ok.by, signed: !!c.ok.signed } : null, passed: c.passed, live: c.v === r.live_v, diff: d, from: before?.v || null, also: runChanges(before, c) };
+      return { v: c.v, at: c.at, by: c.by, summary: c.summary, code: c.code, reach: c.reach, prompt: c.prompt, agent: c.agent, root: c.root, model: c.model, watch: c.watch, test: c.test, ok: c.ok ? { at: c.ok.at, by: c.ok.by, signed: okSignatures(c.ok).length > 0 } : null, passed: c.passed, live: c.v === r.live_v, diff: d, from: before?.v || null, also: runChanges(before, c) };
     }),
     change: w
       ? r.kind !== "code"
