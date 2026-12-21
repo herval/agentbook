@@ -523,6 +523,28 @@ try {
   check(routine.status === 200 && routine.id, `a routine on alpha's page for gamma's thread (${routine.status} ${routine.error || ""})`);
   const routineOn = async (base: string) => ((await page(base)).routines || []).find((r: Json) => r.id === routine.id) || null;
   check(await until(() => routineOn(B), 20e3), "it's on beta's page too");
+  // ---------- running a synced routine from another hub: prompts once on that hub and preserves both hubs' signatures ----------
+  const siteB = { origin: `http://localhost:${B_PORT}`, rpId: "localhost" };
+  const phoneB: Passkey = makePasskey(-7, "phone on beta");
+  const optB = await post(B, "/api/passkeys/options", {});
+  const cdjB = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: optB.challenge, origin: siteB.origin })).toString("base64url");
+  check((await post(B, "/api/passkeys", { id: phoneB.record.id, alg: phoneB.record.alg, spki: phoneB.record.spki, name: phoneB.record.name, clientDataJSON: cdjB })).status === 200, "a passkey of oscar's on beta's page");
+  const liveSignedOn = async (base: string) => (await get(base, `/api/routines/${encodeURIComponent(routine.id)}`)).versions?.find((v: Json) => v.live)?.ok?.signed;
+  check((await liveSignedOn(A)) === true && (await liveSignedOn(B)) === false, "alpha shows the routine signed, while beta knows it still needs a signature on beta's page");
+  const runAskB = await post(B, `/api/routines/${encodeURIComponent(routine.id)}/run`, {});
+  check(runAskB.status === 428 && runAskB.sign?.kind === "routine.ok" && runAskB.keys?.includes(phoneB.record.id), `running the synced routine from beta fetches beta's passkeys on gamma and asks beta's passkey to sign its OK (${runAskB.status} ${runAskB.error || ""})`);
+  const runSignedB = await post(B, `/api/routines/${encodeURIComponent(routine.id)}/run`, { signed: { envelope: runAskB.sign, sig: signPayload(phoneB, runAskB.sign, siteB) } });
+  check(runSignedB.status === 200, `signed on beta, it runs immediately (${runSignedB.status} ${runSignedB.error || ""})`);
+  const okRunsOn = async (base: string) => ((await get(base, `/api/routines/${encodeURIComponent(routine.id)}`)).runs || []).filter((r: Json) => r.ok === true).length;
+  check(await until(async () => (await okRunsOn(B)) >= 1, 20e3), "and gamma accepts the run from beta without signature refusal");
+  check((await liveSignedOn(B)) === true, "beta now shows the routine signed");
+  const runAgainB = await post(B, `/api/routines/${encodeURIComponent(routine.id)}/run`, {});
+  check(runAgainB.status === 200, `a second Run now on beta runs without asking for the passkey again (${runAgainB.status} ${runAgainB.error || ""})`);
+  check(await until(async () => (await okRunsOn(B)) >= 2, 20e3), "and gamma accepts the second run from beta");
+  const runFromA = await post(A, `/api/routines/${encodeURIComponent(routine.id)}/run`, {});
+  check(runFromA.status === 200, `running from alpha still works without re-signing (${runFromA.status} ${runFromA.error || ""})`);
+  check(await until(async () => (await okRunsOn(A)) >= 3 && (await okRunsOn(B)) >= 3, 20e3), "and gamma accepts the run from alpha too, syncing to both hubs");
+  check((await liveSignedOn(B)) === true && (await liveSignedOn(A)) === true, "syncing alpha's run back to beta preserves both hubs' signatures");
   const rowOf = async (name: string) => ((await get(A, "/api/devices")).devices || []).find((d: Json) => d.name === name) || null;
   check(await until(async () => (await rowOf("gamma"))?.sent && Object.values((await rowOf("gamma")).sent).every((x: Json) => x.behind === 0), 20e3), `alpha's Machines says each hub has all of gamma (${JSON.stringify((await rowOf("gamma"))?.sent)})`);
   const gone = await post(A, "/api/mesh/gamma/unlink", {});

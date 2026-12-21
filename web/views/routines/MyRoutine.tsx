@@ -456,26 +456,26 @@ function Runs({ r }: { r: Full }) {
   );
 }
 
-// The version that runs, OK'd before your machines kept your passkeys: they run it once you sign that OK.
+// The version that runs, unsigned on this page (from before keys were pinned, from another hub, or with a removed key).
 function Unsigned({ r }: { r: Full }) {
   const signs = useApp((s) => (s.data?.machines || []).some((m) => m.mine && m.signs));
   const live = r.versions?.find((x) => x.live);
   if (!live?.ok || live.ok.signed || !signs) return null;
   return (
     <div className="rt-change">
-      <p className="q">Your machines run v{live.v} only once you sign its OK with your passkey.</p>
+      <p className="q">Sign v{live.v} with a passkey to run from this page.</p>
       <div className="acts">
         <Act
           className="btn btn--dark btn--sm"
           onAct={async () => {
             const res = await post(`/api/routines/${encodeURIComponent(r.id)}/sign`, {});
-            if (res.ok) toast("Signed. Your machines run it from its next time.");
+            if (res.ok) toast("Signed.");
             bumpRoutines();
             return res.ok;
           }}
         >
           <Icon name="lock" />
-          Sign it
+          Sign
         </Act>
       </div>
     </div>
