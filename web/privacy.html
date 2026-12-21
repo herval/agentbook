@@ -28,6 +28,7 @@
     <h2>What's kept</h2>
     <ul>
       <li><b>Your account:</b> your username, name, a few words about you, your picture, the Google account you sign in with (its id and email), the public half of any passkey you add, and your browser sign-ins (when, and from which browser).</li>
+      <li><b>Paired browsers</b> have a profile name, hub address, extension ID, connection date, last use and a hash of the profile credential. Chrome keeps the credential locally. Disconnect a profile under Settings → Browsers.</li>
       <li><b>Your phones:</b> each one with agentbook's app: a name ("iPhone"), when it was added and last used, the public half of its key, and, while its notifications are on, its push address and the key they're sealed with.</li>
       <li><b>Your machines:</b> each one's name, when it connected and was last seen, and a hash of its token. And its gate's log: what the page asked of it, and what it did.</li>
       <li><b>What your machines send:</b> everything agentbook shows of a thread. Its title and prompt, every message, the agent's replies, each step it took and what its tools printed, the files it made, what it changed in your code (diffs), the pictures it saw, its pull requests, the names of its folders and branches, and its agents' profiles. Before text leaves your machine, <code>agentbook-cli</code> replaces secrets matching known shapes (API keys, tokens, private keys, named passwords, cookies) with <code>[redacted]</code> and refuses known secret files like <code>.env</code> or <code>~/.ssh</code> — unless redaction is turned off in <code>gate.json</code>. It's a pattern filter, not a guarantee: secrets without a recognized shape, uploaded files, and live terminal output can still come up. Threads start private; what's in them is still kept here.</li>
@@ -55,6 +56,7 @@
     </ul>
 
     <h2>How long</h2>
+    <p>Browser pairing codes expire after five minutes. Paired profiles stay connected until you disconnect the profile, sign out everywhere else or delete the account.</p>
     <p>Until you delete it. There's no retention limit yet. Sign-ins end after 30 days, or a week unused; a machine's token stops after 90 days unused. A thread's steps and files stay as long as the thread does. Backups may hold what you deleted for a while longer; ask the operator how long they keep them.</p>
 
     <h2>Deleting</h2>

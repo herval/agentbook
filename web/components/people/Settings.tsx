@@ -26,6 +26,7 @@ import { machinesBehind } from "../machines/UpdateBanner.tsx";
 import { updateCli, updateSays } from "../machines/cli-update.tsx";
 import { day } from "../agents/words.ts";
 import { copyText, useSessionKey } from "./signing.ts";
+import { BrowsersBox } from "./Browsers.tsx";
 import { PhonesBox, ShellBox } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
@@ -470,6 +471,7 @@ export function SettingsNav({ username, sub, keys }: { username: string; sub?: s
     ["app", "download", "App"],
     ["appearance", "status", "Appearance"],
     ["phones", "phone", "Phones"],
+    ["browsers", "laptop", "Browsers"],
     ["passkeys", "key", "Passkeys", keys?.passkeys?.length],
     ["postkeys", "spark", "Post keys"],
     ["vault", "lock", "Vault", vault.data?.keys?.length],
@@ -530,6 +532,9 @@ export function SettingsCards({ keys, reload }: { keys: Passkeys | null; reload:
       </div>
       <div>
         <PhonesBox reload={reload} />
+      </div>
+      <div>
+        <BrowsersBox />
       </div>
       <div>
         <PasskeysBox keys={keys} reload={reload} />

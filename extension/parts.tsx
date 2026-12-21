@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { Edition, icon } from "./theme.ts";
 import type { ButtonHTMLAttributes } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -25,6 +26,8 @@ const paths = {
   "stop": "M6 6h12v12H6z",
   "open": "M10 5H5v14h14v-5M14 4h6v6M9 15 20 4",
   "target": "M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M12 2v4m0 12v4M2 12h4m12 0h4M10 12a2 2 0 0 1 4 0 2 2 0 0 1-4 0",
+  "phone": "M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2M11 18h2",
+  "edit": "M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4",
   "screen": "M3 4h18v15H3zM3 9h18",
   "camera": "M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7",
   "frame": "M3 3h18v18H3zM8 8h9v9H8z",
@@ -40,7 +43,12 @@ export function Small({ name, label, ...rest }: ButtonHTMLAttributes<HTMLButtonE
 }
 
 export function Brand({ children }: { children?: React.ReactNode }) {
-  return <header><img width="28" height="28" src="scamper.png" alt="" />agentbook<nav>{children}</nav></header>;
+  const theme = useContext(Edition);
+  return <header>
+    <img width="34" height="34" src={theme === "original" ? icon(theme) : `themes/art/${theme}.svg`} alt="" />
+    <span className="wordmark">agentbook</span>
+    <nav>{children}</nav>
+  </header>;
 }
 
 export function History({ data, choose }: { data: BrowserHome; choose: (post: string) => void }) {
@@ -59,12 +67,13 @@ export function History({ data, choose }: { data: BrowserHome; choose: (post: st
 // No remote images or raw HTML from an agent. A link opens only on a click
 // and doesn't share that tab with any agent.
 export function Answer({ text, name }: { text: string; name: string }) {
+  const theme = useContext(Edition);
   return <div className="answer">
     <Markdown skipHtml remarkPlugins={[gfm]} components={{
       img: ({ alt }) => <span>{alt}</span>,
       a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
     }}>{text}</Markdown>
-    <div className="sign"><img src="scamper.png" width="22" height="22" alt="" />{name}</div>
+    <div className="sign"><img src={icon(theme)} width="22" height="22" alt="" />{name}</div>
   </div>;
 }
 

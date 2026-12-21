@@ -1,0 +1,245 @@
+// Chrome signs in independently of a web session. Only the installed profile
+// knows the random credential. Neither the authorizing page nor a phone gets
+// that secret, and knowing a QR link cannot retrieve the connection.
+import crypto from "node:crypto";
+import { chromeNames, chromePairVersion } from "../../plugin/shared/chrome.ts";
+import type { BrowserApproval, ChromeAccount, ChromeCall, ChromeName } from "../../plugin/shared/chrome.ts";
+import { browserProtocol } from "../../plugin/shared/browser.ts";
+import { sha256 } from "../../plugin/shared/hash.ts";
+import { PAIR_MS, pairNumber } from "../../plugin/shared/phones.ts";
+import { assertionRefusal } from "../../plugin/shared/signed.ts";
+import type { PasskeySignature } from "../../plugin/shared/types.ts";
+import { live } from "../core/services.ts";
+import { accounts, relay, storage } from "../core/state.ts";
+import { agentRef, ownerOf, postRef } from "../core/refs.ts";
+import { askRoute, fail, ok, PUBLIC_ORIGIN, readBody, route, send } from "../core/http.ts";
+import type { Req, Res } from "../core/http.ts";
+import type { SignedBody } from "../core/types.ts";
+import { BrowserTables } from "../storage/browsers.ts";
+import type { BrowserRow } from "../storage/browsers.ts";
+import { panelCall, privateBrowserThread, revokeBrowser } from "./browser.ts";
+import { confirmed } from "./images.ts";
+import { phoneOf, phones } from "./phones.ts";
+import { prefsOf } from "./prefs.ts";
+
+const browsers = storage.use(BrowserTables);
+interface Pending {
+  id: string;
+  hash: string;
+  origin: string;
+  extension: string;
+  name: ChromeName;
+  until: number;
+  code?: string;
+  phone?: string;
+  number?: string;
+  account?: ChromeAccount;
+}
+const pending = new Map<string, Pending>();
+const expired = "Code expired. Request a new code in Chrome.";
+const removed = "Browser disconnected. Connect again.";
+const random = () => crypto.randomBytes(32).toString("base64url");
+function sweep() {
+  for (const [hash, p] of pending) if (p.until <= Date.now()) pending.delete(hash);
+}
+function drop(user: string, id: string) {
+  if (!browsers.remove(user, id)) return false;
+  revokeBrowser(id);
+  live.check();
+  return true;
+}
+
+export function disconnectBrowsers(user: string) {
+  for (const [hash, p] of pending) if (p.account?.user === user || (p.phone && phones.get(user, p.phone))) pending.delete(hash);
+  for (const row of browsers.of(user)) {
+    browsers.remove(user, row.id);
+    revokeBrowser(row.id);
+  }
+  live.check();
+}
+
+route("GET", "/api/browsers", (req, res) => ok(res, { browsers: browsers.of(req.user.id) }));
+route("POST", "/api/browsers/:id/remove", (req, res, { params }) => {
+  if (!drop(req.user.id, params.id)) return fail(res, 404, "Browser already disconnected.");
+  ok(res);
+});
+
+// The isolated script in a signed-in Agentbook tab checks the account before
+// showing the button, then binds approval to the requested profile and user.
+const identity = (req: Req): ChromeAccount => ({ user: req.user.id, username: req.user.username });
+route("GET", "/api/browsers/account", (req, res) => ok(res, { ...identity(req), version: chromePairVersion }));
+route("POST", "/api/browsers/authorize", async (req, res) => {
+  const b = await readBody<SignedBody & { id?: string; extension?: string }>(req);
+  sweep();
+  const p = [...pending.values()].find(p => p.id === b.id);
+  if (!p || p.code || p.account || p.extension !== b.extension || p.origin !== req.headers.origin || req.headers["x-agentbook-user"] !== req.user.id) {
+    return fail(res, 403, "Approval unavailable. Check the account and connect again.");
+  }
+  if (!confirmed(req, res, b, "browser.connect", { id: p.id, extension: p.extension, origin: p.origin, name: p.name })) return;
+  p.account = identity(req);
+  ok(res, p.account);
+});
+
+// Scanning only reserves the request. No web cookie or phone signing lease
+// can substitute for a fresh signature by the phone that scanned the code.
+for (const op of ["scan", "approve", "decline"]) {
+  route("POST", "/api/browsers/" + op, async (req, res) => {
+    const b = await readBody<{ code?: string; origin?: string; sig?: PasskeySignature }>(req);
+    const phone = phoneOf(req);
+    if (!phone || phone.user_id !== req.user.id) return fail(res, 403, "Scan with a paired phone.");
+    const key = accounts.passkeys(req.user.id).find(k => k.id === phone.key);
+    if (!key) return fail(res, 403, "Phone key removed.");
+    sweep();
+    const p = typeof b.code === "string" && [...pending.values()].find(x => x.code === b.code);
+    if (!p || !p.code || p.account || p.origin !== b.origin || (p.origin !== PUBLIC_ORIGIN && new URL(p.origin).host !== req.headers.host)) return fail(res, 410, expired);
+    if (p.phone && p.phone !== phone.id) return fail(res, 409, "Another phone scanned the code.");
+    const approval: BrowserApproval = { v: 1, kind: "browser.pair", origin: p.origin, code: p.code, browser: p.id, name: p.name };
+    if (op === "scan") {
+      p.phone = phone.id;
+      p.number = pairNumber(p.code, key.spki);
+      return ok(res, { approval, number: p.number, until: new Date(p.until).toISOString() });
+    }
+    if (p.phone !== phone.id) return fail(res, 403, "Scan the code first.");
+    if (op === "decline") {
+      pending.delete(p.hash);
+      return ok(res);
+    }
+    if (assertionRefusal(approval, b.sig, { keys: [key], origin: p.origin, rpId: new URL(p.origin).hostname })) {
+      return fail(res, 403, "Phone approval failed. Try again.");
+    }
+    p.account = identity(req);
+    ok(res);
+  });
+}
+
+function begin(res: Res, hash: string, origin: string, extension: string, b: Extract<ChromeCall, { op: "begin" }>) {
+  sweep();
+  if (pending.size >= 512) return fail(res, 429, "Too many pairing requests. Try again in five minutes.");
+  if (!chromeNames.includes(b.name) || !["tab", "phone"].includes(b.way) || pending.has(hash) || browsers.registered(hash)) return fail(res, 400, "Invalid pairing request.");
+  const phone = b.way === "phone";
+  if (phone && !origin.startsWith("https://") && !(process.env.AGENTBOOK_PHONE_LOCAL === "1" && new URL(origin).hostname === "localhost")) {
+    return fail(res, 409, "Use the HTTPS address from the phone app.");
+  }
+  const p: Pending = { id: random(), hash, origin, extension, name: b.name, until: Date.now() + PAIR_MS };
+  if (phone) p.code = random();
+  pending.set(hash, p);
+  const link = p.code && "agentbook://browser#v1." + Buffer.from(JSON.stringify({ u: origin, c: p.code })).toString("base64url");
+  ok(res, { id: p.id, until: new Date(p.until).toISOString(), link });
+}
+
+function enroll(res: Res, b: ChromeCall, p: Pending) {
+  if (b.op === "cancel") {
+    pending.delete(p.hash);
+    return ok(res);
+  }
+  if (b.op === "poll") return ok(res, p.account ? { state: "approved", ...p.account, number: p.number }
+    : p.phone ? { state: "asking", number: p.number } : { state: "waiting" });
+  if (b.op !== "finish" || !p.account || p.account.user !== b.user) return fail(res, 403, "Confirm the account in Chrome.");
+  const u = accounts.byId(p.account.user);
+  if (!u || u.deleted || u.disabled || u.username !== p.account.username) return fail(res, 403, "Account changed. Connect again.");
+  if (p.phone && !phones.get(u.id, p.phone)) return fail(res, 403, "Phone removed. Connect again.");
+  const taken = new Set(browsers.of(u.id).map(x => x.name));
+  let name: string = p.name;
+  for (let n = 2; taken.has(name); n++) name = p.name + " " + n;
+  const at = new Date().toISOString();
+  const row: BrowserRow = { id: crypto.randomUUID(), user_id: u.id, name, extension: p.extension, origin: p.origin, created: at, seen: at };
+  browsers.add(row, p.hash);
+  pending.delete(p.hash);
+  ok(res, { id: row.id, name });
+}
+
+// One credential-only entry point. A paired browser has no web session, no
+// general route proxy, and no way to manufacture a signed machine command.
+export async function chromeRequest(req: Req, res: Res, pageOrigin: (origin: string, host?: string) => boolean) {
+  const origin = req.headers["x-agentbook-hub"];
+  const extension = /^chrome-extension:\/\/([a-p]{32})$/.exec(req.headers.origin || "")?.[1];
+  const token = /^Browser ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || "")?.[1];
+  if (!extension || !token || req.headers.cookie || typeof origin !== "string" || origin.length > 300 ||
+      !/^https?:\/\//.test(origin) || !URL.canParse(origin) || new URL(origin).origin !== origin || !pageOrigin(origin, req.headers.host) ||
+      (!origin.startsWith("https:") && !["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname))) {
+    return fail(res, 403, "Check the Agentbook address and Chrome permissions.");
+  }
+  const b = await readBody<ChromeCall & SignedBody & { version: number; protocol: number }>(req);
+  if (b?.version !== chromePairVersion || b.protocol !== browserProtocol) return fail(res, 409, "Update Agentbook for Chrome.");
+  const hash = sha256(token);
+  const row = browsers.get(hash, origin, extension);
+  if (!row) {
+    if (b.op === "begin") return begin(res, hash, origin, extension, b);
+    if (b.op === "poll" || b.op === "finish" || b.op === "cancel") {
+      sweep();
+      const p = pending.get(hash);
+      if (!p || p.origin !== origin || p.extension !== extension) return b.op === "poll" ? ok(res, { state: "over" }) : fail(res, 410, expired);
+      return enroll(res, b, p);
+    }
+    return fail(res, 401, removed);
+  }
+  const user = accounts.byId(row.user_id);
+  if (!user || user.disabled || user.deleted) return fail(res, 401, removed);
+  req.user = user;
+  browsers.seen(row);
+  if (b.op === "disconnect") {
+    drop(user.id, row.id);
+    return ok(res);
+  }
+  if (b.op === "check") return ok(res, { ...identity(req), id: row.id, theme: prefsOf(user.id).theme });
+  const call = async (method: "GET" | "POST", path: string, body?: object) => {
+    const result = await askRoute(user, method, path, body);
+    if (!browsers.get(hash, origin, extension)) return fail(res, 401, removed);
+    send(res, result.status, result.body);
+  };
+  const bad = () => fail(res, 403, "Chrome needs a private thread with your own agent.");
+  const canRead = (id: string) => {
+    const ref = typeof id === "string" && postRef(id);
+    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.archived && !ref.s.cloud && privateBrowserThread(user.id, ref.id) &&
+      ["claude-code", "codex"].includes(ref.agent?.kind || "");
+  };
+  if (b.op === "home") return call("GET", "/api/browser");
+  if (b.op === "launch" && typeof b.lid === "string" && b.lid) return call("GET", "/api/browser?launch=" + encodeURIComponent(b.lid));
+  if (b.op === "start") {
+    const a = typeof b.agent === "string" && agentRef(b.agent);
+    if (!a || ownerOf(a.D)?.id !== user.id || !["claude-code", "codex"].includes(a.a.kind || "") || typeof b.prompt !== "string") return bad();
+    return call("POST", "/api/launch", { agent: a.id, prompt: b.prompt, browser: true, people: [], signed: b.signed });
+  }
+  if (b.op === "answer") {
+    const r = typeof b.question === "string" && relay.resolve(b.question);
+    const q = r && r.D.store.state.questions.find(x => x.id === r.local);
+    if (!q?.post || q.routine || q.kind === "secret" || !canRead(relay.idOf(r.D, q.post)) || typeof b.value !== "string") return bad();
+    return call("POST", "/api/questions/" + encodeURIComponent(b.question) + "/answer", { value: b.value, signed: b.signed });
+  }
+  if (!("post" in b) || !canRead(b.post)) return bad();
+  const id = encodeURIComponent(b.post);
+  if (b.op === "watch" || b.op === "thread") {
+    // A snapshot and subsequent deltas use the same live watch as the web
+    // app, minus other threads, file events, step logs and shell output.
+    const post = b.post;
+    const valid = () => {
+      const u = accounts.byId(user.id);
+      return !!u && !u.disabled && !u.deleted && !!browsers.get(hash, origin, extension) && !!canRead(post);
+    };
+    const watch = b.op === "watch" ? live.subscribe(req, {
+      send: (_, event, json) => {
+        if (["put", "del", "messages", "live"].includes(event)) res.write(`{"event":"${event}","data":${json}}\n`);
+      },
+      ping: () => { res.write("\n"); },
+      end: () => res.end(),
+    }, valid) : null;
+    if (watch) res.once("close", watch.close);
+    const q = new URLSearchParams({ n: "50" });
+    if (watch) q.set("live", watch.id);
+    if (b.op === "thread" && typeof b.before === "string" && b.before) q.set("before", b.before);
+    const r = await askRoute(user, "GET", "/api/q/thread/" + id + "?" + q, null);
+    if (!valid()) return bad();
+    if (r.status !== 200) return send(res, r.status, r.body);
+    const { records, thread, messages, older, earlier, live: activity } = r.body;
+    const data = { records, thread, messages, older, earlier, live: activity };
+    if (!watch) return ok(res, data);
+    if (!r.body.watching) return fail(res, 409, "Reopen the thread.");
+    res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" });
+    res.write(JSON.stringify({ event: "snapshot", data }) + "\n");
+    return;
+  }
+  if (b.op === "say" && typeof b.text === "string") return call("POST", "/api/sessions/" + id + "/messages", { text: b.text, browser: true, signed: b.signed });
+  if (b.op === "stop") return call("POST", "/api/sessions/" + id + "/stop", { signed: b.signed });
+  if (b.op === "channel") return panelCall(req, res, b.post, { protocol: b.protocol, client: b.client, op: b.action, id: b.id, value: b.value }, row.id);
+  return bad();
+}

@@ -113,5 +113,11 @@ export function browserChannels({ deadline = 38_000, startup = 5_000, poll = 12_
     return true;
   }
 
-  return { ask, next, respond };
+  // Paired panels prefix their random channel ID with the installation ID.
+  // Revoke pending reads and approvals immediately, even during a long poll.
+  function revoke(browser: string) {
+    for (const [post, c] of channels) if (c.client?.startsWith(browser + "/")) close(post, c);
+  }
+
+  return { ask, next, respond, revoke };
 }

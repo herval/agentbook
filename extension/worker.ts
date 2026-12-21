@@ -1,14 +1,17 @@
 import { listen, runMinutes } from "./actions.ts";
+import { profileFrom } from "./account.ts";
 import { Book, hostAccess } from "./connection.ts";
 import type { RunMessage, RunStatus, StartRun } from "./run.ts";
 import { Tabs } from "./tabs.ts";
 import { watchThread } from "./watch.ts";
 
+void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
 // A run lives in this worker only. No start message, grant, prompt or
 // screenshot is persisted or replayed if Chrome restarts the worker.
 interface Job {
+  profile: string;
   state: RunStatus;
   tabs: Tabs;
   stop: (stopAgent?: boolean, error?: string) => void;
@@ -25,8 +28,7 @@ function begin(input: StartRun) {
   const { user, origin } = account;
   if (runs.has(windowId)) throw new Error("An unattended run is active.");
   if (!user || !text.trim() || !scope.pages.length) throw new Error("Choose a tab and enter a message.");
-  const book = new Book(origin, account.tab, account.documentId);
-  book.user = user;
+  const book = new Book(account, windowId);
   const tabs = new Tabs(windowId, origin);
   const state: RunStatus = {
     id: crypto.randomUUID(), windowId, origin, user, agent, active: true,
@@ -63,7 +65,7 @@ function begin(input: StartRun) {
       if (!list.length) stop(false, "No approved tabs left.");
     }, fail);
   });
-  runs.set(windowId, { state, tabs, stop });
+  runs.set(windowId, { profile: account.id, state, tabs, stop });
   badge();
 
   async function start() {
@@ -142,6 +144,10 @@ chrome.commands.onCommand.addListener((command, tab) => {
     void chrome.runtime.sendMessage({ preview: tab.id }).catch(() => {});
   }
   if (command === "stop-unattended" && tab) runs.get(tab.windowId)?.stop(true);
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local" || !changes.connection) return;
+  for (const job of runs.values()) if (profileFrom(changes.connection.newValue)?.id !== job.profile) job.stop(false, "Browser disconnected.");
 });
 chrome.windows.onRemoved.addListener(id => runs.get(id)?.stop());
 chrome.permissions.onRemoved.addListener(() => {

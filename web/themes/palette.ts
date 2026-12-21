@@ -96,3 +96,11 @@ export function tokens(e: Edition, dark: boolean) {
     "ab-letter": `url("./themes/type/${word}.svg")`,
   };
 }
+
+// The app installs one palette at a time. Chrome packages the same rules in a static stylesheet.
+export function editionCss(edition: Edition, selector: string) {
+  const rule = (dark: boolean) => Object.entries(tokens(edition, dark)).map(([k, v]) => `--${k}:${v};`).join("");
+  const night = rule(true);
+  return `${selector}{${rule(false)}}${selector}[data-theme=dark]{${night}}
+    @media (prefers-color-scheme: dark){${selector}:not([data-theme=light]){${night}}}`;
+}

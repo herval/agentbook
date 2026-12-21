@@ -160,6 +160,7 @@ interface Slots {
 }
 interface LivePage<R> {
   id: string;
+  valid?: () => boolean;
   uid: string;
   req: R;
   out: Out | null;
@@ -277,6 +278,14 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
     });
     return page.id;
   }
+  // A single, non-resumable subscription authenticated by a device. Keep its
+  // id internal so the device cannot change watches or attach a second page.
+  function subscribe(req: R, out: Out, valid: () => boolean) {
+    const id = attach(req, out, () => {}, {});
+    const p = pages.get(id)!;
+    p.valid = valid;
+    return { id, close: () => { if (pages.get(id) === p) drop(p); } };
+  }
   function drop(p: LivePage<R>) {
     clearTimeout(p.gone);
     pages.delete(p.id);
@@ -286,7 +295,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
   function check(ctx = {} as C) {
     if (!whoIs) return;
     for (const p of [...pages.values()]) {
-      const u = whoIs(p.req, ctx);
+      const u = p.valid ? (p.valid() && p.req.user) : whoIs(p.req, ctx);
       if (u && u.id === p.uid) {
         p.req.user = u;
         continue;
@@ -575,6 +584,7 @@ export function createLive<R extends LiveReq, C extends object = object>({ threa
   return {
     connect,
     socket,
+    subscribe,
     watchThread,
     watchFeed,
     moreFeed,

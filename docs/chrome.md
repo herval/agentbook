@@ -4,14 +4,35 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 
 ## Install
 
-1. Run the Agentbook server and the machine’s CLI from the same revision as the extension. The server and CLI need browser protocol 2 for screenshots and frames. Update both when upgrading from 0.1.1. For a local checkout, see [Run from a checkout](development.md#run-from-a-checkout). Start a new agent session or reload the plugin after updating the CLI.
-2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source instead, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder.
+1. Run a hub with Chrome pairing support and a CLI with browser protocol 2. For a checkout, see [Run from a checkout](development.md#run-from-a-checkout). Start a fresh agent session or reload the plugin after updating the CLI.
+2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
-4. Sign in to your usual Agentbook page in the same Chrome profile. Open a web page, click Agentbook on the toolbar, enter your Agentbook URL and choose **Connect**. Keep the signed-in tab open.
 
-**Updating a previous build** — Close the panel, extract the new ZIP into the folder Chrome already uses, then click **Reload** on `chrome://extensions`. Check for version **0.3.0**. Version 0.3.0 asks for access to every http and https site in place of a grant per site.
+**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.4.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
 
-The default address is `http://127.0.0.1:4310`. For a machine that requires passkeys, connect at the HTTPS hostname or `http://localhost:4310` where you registered the passkey. Chrome briefly focuses the Agentbook tab for each required signature.
+## Connect Chrome
+
+**From a signed-in tab** — Open your usual Agentbook page and click Agentbook on Chrome’s toolbar. Check the address and choose **Continue as @yourname**. If Chrome asks, allow access to the hub. If the account has passkeys, confirm with a passkey. You can close the Agentbook tab after connecting.
+
+**From an iPhone** — Use a paired [iPhone app](phone.md#the-iphone-app) with **Settings → Browsers → Scan code**. In Chrome, enter the same HTTPS address the phone uses and choose **Use phone**. Scan the QR code, compare the six digits on both screens, then tap **Approve** on the phone and confirm with Face ID or the device passcode. Check the account and choose **Continue as @yourname** in Chrome. The QR expires in five minutes. Choose **Decline** if the numbers differ or the request came from someone else.
+
+**Another address** — Click the pencil beside the hub name. Enter the hub URL and choose **Use address**. If signed out, choose **Open Agentbook**, sign in, then **Check account**. The default local address is `http://127.0.0.1:4310`. For passkeys, use the HTTPS hostname or `http://localhost:4310` where the passkey was registered.
+
+Pairing alone shares no tabs. Each Chrome profile has a separate connection. The hub can serve that profile’s agents and private threads without a web sign-in. Opening the full page still uses your web account. Machines that require signatures still ask for a passkey available to Chrome. Chrome briefly focuses the hub for each signature and can open a tab for the prompt.
+
+## Appearance
+
+Choose **Settings → Appearance → Theme** in Agentbook. The sidebar uses the paired account’s mascot, wordmark, colors, type and controls. The toolbar and connection screen keep Slip. If the connected sidebar stays on Slip after you change themes, update the hub as well as the extension.
+
+With the panel open, the extension checks for changes every ten seconds, even with all Agentbook tabs closed. A change on an open Agentbook page triggers an earlier check. All artwork and fonts ship with the extension.
+
+**Color mode** is local to Chrome. Open your hub in the same Chrome profile with the panel open to pick up **Light**, **Dark** or **System**. The panel remembers the last mode until you disconnect and follows the system by default.
+
+## Disconnect
+
+Use **+ → Account → Disconnect** in the panel, or **Settings → Browsers** in Agentbook. Select the profile by name and last use, then choose **Disconnect**. The same list appears under **Connectors**. Removing a profile ends browser control and leaves other profiles connected. **Sign out everywhere else** removes all paired Chrome profiles.
+
+Chrome stores the profile credential locally, restricted to trusted extension contexts. The hub keeps a hash, the hub address, extension ID, profile name, creation time and last use. The QR code contains the address and a one-time request code. Disconnect before uninstalling. If Chrome can’t reach the hub, **Forget on Chrome** clears local storage. Remove the profile from the hub in Settings as well.
 
 ## Try two tabs
 
@@ -43,7 +64,7 @@ Each frame has separate text, controls and references. A reload invalidates the 
 
 1. Close or move to another window the tabs you want to keep from the agent. Point in a frame or attach a screenshot first if needed.
 2. Switch **Auto → Unattended**. Enter a bounded task, for example “Filter for December, expand the results and summarize the first three reports.” Click **Send**.
-3. Check the exact message, agent, machine, tabs and sites. Choose **Run once**. The toolbar shows **ON** and the panel shows the time left. Once the run starts you can close the panel. Keep Chrome and the signed-in Agentbook tab open.
+3. Check the exact message, agent, machine, tabs and sites. Choose **Run once**. The toolbar shows **ON** and the panel shows the time left. Once the run starts you can close the panel. Keep Chrome running.
 4. Reopen the panel to see progress. Use **Stop** in the panel or on a page the agent is using. You can also assign **Stop unattended browsing** at `chrome://extensions/shortcuts`.
 
 Each confirmation covers one turn in one window, up to **10 minutes or 40 browser actions**, including declined calls. The run gets the web tabs listed at confirmation, each on its site, and new tabs opened from permitted links. A tab opened later gets no access during the run. Navigating a tab to another site revokes access to that tab. Closing or leaving every listed tab, ending the turn, losing the connection or restarting the worker ends browser control. Reopening a thread never restarts a grant. The next message defaults to **Auto**.
@@ -78,8 +99,9 @@ The agent and provider can see any web tab in the window. Keep pages you want pr
 
 - **Update Agentbook to connect Chrome** means the server at the entered URL lacks the current browser protocol. Check the server revision and the URL.
 - If the agent lacks `ab_browser`, check the CLI revision on the machine running the agent, then start a new session or reload the plugin.
-- After reloading the signed-in tab or switching accounts, reconnect and choose the thread again.
-- Use **+ → Account → Disconnect** to forget the saved URL. Remove the extension on `chrome://extensions` to uninstall.
+- If the panel offers the wrong account, check the hub URL, switch accounts on the page and reopen the panel. To change an existing connection, disconnect first.
+- If **Scan code** is missing on the phone, update both the hub and the iPhone app. You can also connect from a signed-in Chrome tab.
+- If the connection fails after changing Chrome’s site permissions, choose **Reconnect** and allow access to the hub.
 
 ## Verify a build
 
@@ -88,6 +110,7 @@ make typecheck
 make extension-zip
 node test/browser.ts
 node test/privacy.ts
+node test/phones.ts
 AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension.ts
 ```
 
