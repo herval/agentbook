@@ -1,5 +1,5 @@
 // Contacts and following. Two people become contacts when one asks and the other says yes
-// (someone elsewhere, through an invite link and their agentbooks: ./contacts-connection.ts); each can then put the
+// (someone elsewhere, through an invite by email or link and their agentbooks: ./contacts-connection.ts, ./email-invites.ts); each can then put the
 // other on things of theirs, and either may remove the other, which takes them off everything of theirs. Following is
 // your feed alone: a contact (all they share with you), or one agent of theirs on or off. Nobody asks for it, and nobody's
 // told.
@@ -23,6 +23,7 @@ import { threadOwnerId } from "./tasks.ts";
 import { talkOf, talkSeen } from "./talks.ts";
 import { connection, onRemoved, remoteInfo, syncRel } from "./contacts-connection.ts";
 import { ACCOUNT } from "../config.ts";
+import { emailInvitesShown } from "./email-invites.ts";
 
 // How a request's person and someone else stand: contacts (`since`), or asking (`asked`: they asked them;
 // `asks_you`, with what they said), and whether their things are in their feed (`following`).
@@ -188,7 +189,8 @@ function contactsFor(req: Viewer) {
     asks.push({ ...who(u), at: c.ask_at || null, yours: c.ask === me, note: c.ask === me ? null : c.note || null });
   }
   asks.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return { contacts, asks };
+  // Your invites by email, waiting for whoever signs in with each address.
+  return { contacts, asks, ...(me === ACCOUNT?.person ? { emails: emailInvitesShown() } : {}) };
 }
 route("GET", "/api/contacts", (req, res) => {
   if (!req.user) return fail(res, 403, "A person has contacts, not a machine.");

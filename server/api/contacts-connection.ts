@@ -127,6 +127,15 @@ store.onChange((op: Op) => {
   syncRel();
   const m = me();
   if (fromOthers || !m || !connection.db() || op.user !== m.id || !connection.isRemote(op.person)) return;
+  // Your answer to their invite by email (./email-invites.ts): their agentbook has no ask of yours to answer, so a yes
+  // goes as an ask with their code, which is their yes already; a no, nowhere.
+  const invited = op.act === "yes" || op.act === "no" ? connection.people.inviteIn(op.person) : null;
+  if (invited) {
+    connection.people.dropInviteIn(op.person);
+    if (op.act === "yes") connection.send(op.person, "ask", { invite: invited.code }, "contact");
+    return;
+  }
+  if (op.act === "take_back" || op.act === "remove") connection.people.dropInviteIn(op.person);
   const out = OUT[op.act];
   if (!out) return;
   const [kind, body] = out;

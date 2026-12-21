@@ -852,6 +852,16 @@ export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "ta
 export interface ContactsList {
   contacts: (ContactPerson & { since: string | null; following: boolean })[];
   asks: (ContactPerson & { at: string | null; yours: boolean; note: string | null })[];
+  // Your invites by email, waiting at the relay (the page's person's only).
+  emails?: EmailInvite[];
+}
+export interface EmailInvite {
+  code: string;
+  email: string;
+  at: string;
+  expires: string;
+  // The relay emailed them.
+  sent: boolean;
 }
 
 // Something new on your bell: someone put you on something, asked to be your contact, or said yes.

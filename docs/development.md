@@ -76,6 +76,7 @@ node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automa
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
+node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
 node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone)
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost

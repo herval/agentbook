@@ -54,6 +54,7 @@ import "./api/app-pictures.ts";
 import "./api/agents.ts";
 import "./api/bots.ts";
 import "./api/contacts.ts";
+import "./api/email-invites.ts";
 import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/pipelines.ts";
