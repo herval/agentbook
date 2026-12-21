@@ -17,7 +17,7 @@ final class AddMac: NSObject, ASWebAuthenticationPresentationContextProviding {
     var going: Bool { session != nil }
 
     func start() {
-        guard session == nil, let page = Runtime.shared.localPage else { return }
+        guard session == nil, let page = Runtime.shared.page else { return }
         PageWindow.shared.open()
         var bytes = Data(count: 32)
         guard bytes.withUnsafeMutableBytes({ SecRandomCopyBytes(kSecRandomDefault, 32, $0.baseAddress!) }) == errSecSuccess else { return }

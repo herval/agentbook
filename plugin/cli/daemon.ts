@@ -146,7 +146,7 @@ export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => 
 // `approve(fingerprint)`: a passkey that waits on the page it serves goes on that page's list.
 // `takeKeys(name)`: it takes your passkeys on the page of the linked machine `name` (page-keys.ts).
 // `pages()`: with no page of its own, the pages it's linked to and the machines it isn't, for `status`.
-export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, unlink = null, approve = () => null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; approve?: (fingerprint: string) => { name: string } | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
+export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]), faults = null, page = () => null, address = () => null, unlink = null, approve = () => null, takeKeys = null, pages = () => null }: { machine?: string; faults?: ReturnType<typeof stayUp> | null; page?: () => string | null; address?: () => string | null; unlink?: ((name: string, sure?: boolean) => Promise<unknown>) | null; approve?: (fingerprint: string) => { name: string } | null; takeKeys?: ((name: string) => Promise<unknown>) | null; pages?: () => unknown } = {}) {
   const MACHINE = machine;
   // The names of its person's threads on their other machines, as its server last said (learnNames): a new thread
   // here takes none of them, nor any of this machine's (freeName).
@@ -1374,8 +1374,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Its version and pid: a session's hook started on a newer plugin stops it and starts that one (ensureCli). Anyone
   // here may ask whether it's there and which version it is; with its server elsewhere, where its folder is, its pid,
   // its name and how far its log is go only to a caller with the key. With its server here, every route takes anyone
-  // here, so its health says it all, as before.
-  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(COMMIT ? { commit: COMMIT } : {}), ...(page() ? { page: page() } : {}) } : {}) }));
+  // here, so its health says it all, as before. `page`: its page on this computer; `address`: where its person opens
+  // that page, when that's elsewhere (agentbook for Mac opens it there, where their passkeys sign).
+  route("GET", "/api/health", (req, res) => ok(res, { ok: true, name: "agentbook", cli: true, version: VERSION, ...(!hosted() || localKeyOk(req) ? { home: HOME, seq: state.seq, machine: MACHINE, pid: process.pid, root: PLUGIN_ROOT, ...(COMMIT ? { commit: COMMIT } : {}), ...(page() ? { page: page() } : {}), ...(address() ? { address: address() } : {}) } : {}) }));
   // What only agentbook-cli on this machine may do through these routes (OK a command, pair OpenClaw) needs the key
   // in its folder (cli/local.key, this user's alone): other local processes reach loopback too, a routine's code
   // among them, and it can't read that file.
