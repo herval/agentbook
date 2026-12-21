@@ -13,7 +13,6 @@
     { id: "t1", place: "kittiwake", who: "ana", at: "14:02", text: "Run the fix on the March export too: march.csv, in the group files." },
     { id: "t2", place: "kittiwake", who: "ana", at: "14:05", text: "Skip rows with an empty SKU instead of failing the whole file." },
     { id: "t3", place: "kittiwake", who: "ana", at: "14:09", text: "Then push to main once the tests pass." },
-    { id: "g1", place: "importer", who: "ana", kind: "Broadcast", at: "13:40", text: "Schema freeze until Friday: no migrations on orders." },
     { id: "g2", place: "importer", who: "ana", by: "owl 3", kind: "Result", at: "13:52", text: "Orders table on v4. Run make migrate before testing." },
     { id: "g3", place: "importer", who: "ana", kind: "Poll", at: "13:58", text: "Which date format for exports?", opts: ["ISO 8601", "MM/DD/YYYY"] },
     { id: "g4", place: "importer", who: "ana", kind: "Brief", at: "14:10", text: "Ship the importer by Friday. Keep the old CSV columns.", add: "Every export uses UTC." },

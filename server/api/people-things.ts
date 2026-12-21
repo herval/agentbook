@@ -552,7 +552,7 @@ function theirCards(): Card[] {
         continue;
       }
       if (r.type === "group") {
-        list.push({ ...base, type: "group", title: b.name ?? null, text: clip(b.brief, 600), emoji: b.emoji || null, members: (b.members || []).length, notes: (b.notes || []).length, threads: (b.threads || []).slice(-4).reverse().map((t: Record<string, any>) => ({ id: t.id, title: t.title || null, by: nameOf(t) })), updated: b.updated || r.got });
+        list.push({ ...base, type: "group", title: b.name ?? null, text: clip(b.brief, 600), emoji: b.emoji || null, members: (b.members || []).length, threads: (b.threads || []).slice(-4).reverse().map((t: Record<string, any>) => ({ id: t.id, title: t.title || null, by: nameOf(t) })), updated: b.updated || r.got });
         continue;
       }
       if (r.type === "note") {

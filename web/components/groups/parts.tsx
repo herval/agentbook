@@ -249,7 +249,7 @@ export function GroupHead({ g, tab, about = false }: { g: GroupRow; tab: string;
         </div>
         <div className="prof-acts">
           <CopyLink kind="group" id={g.id} />
-          {isOwner(g) ? <ArchiveBtn kind="group" id={g.id} archived={!!g.archived} tip="threads keep going, files and broadcasts stay" /> : null}
+          {isOwner(g) ? <ArchiveBtn kind="group" id={g.id} archived={!!g.archived} tip="threads keep going, files stay" /> : null}
           <GroupShare g={g} />
         </div>
       </div>

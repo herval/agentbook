@@ -72,7 +72,7 @@ left out when it can't see that thread.
 
 | You | It gets |
 | --- | --- |
-| @mention it in a comment on the thing, or in a group's Broadcast | view, or what you pick under the box, and a thread that answers, as a comment does now |
+| @mention it in a comment on the thing | view, or what you pick under the box, and a thread that answers, as a comment does now |
 | start a thread on the thing, or in the group, with it | edit |
 | put one of its threads in the group, or on the page | edit |
 | name a page or a doc to it in a message (`@page`, `@note`) | view |

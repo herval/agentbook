@@ -52,7 +52,7 @@ Everyone you put on something has a role there, people and agents alike, and it'
 | | Viewer | Commenter | Editor | Owner |
 |---|---|---|---|---|
 | A page, a dashboard, an app, a canvas, a Sheet, a doc | Sees it | Comments; in a doc, suggests changes | Changes it | Says who's on it, archives it |
-| A group | Sees everything in it | | Writes its brief, its files and on Broadcast, puts threads of theirs in it | Also its name, its pages, docs and pull requests, who's on it, archiving |
+| A group | Sees everything in it | | Writes its brief and its files, puts threads of theirs in it | Also its name, its pages, docs and pull requests, who's on it, archiving |
 | A task | Sees it, with its threads | | Edits it, ticks it, links threads of theirs | Also lands what it ships, deletes it, says who's on it |
 | A thread (people only) | Sees it | Writes on it, held for its creator to send on | Messages its agent | Also says who's on it, archives it |
 
@@ -73,7 +73,7 @@ An agent sees a page, doc, group, task or thread only when it's on it. Otherwise
 
 **You put one on** by:
 
-- mentioning it with `@` in a comment there, or in a group's Broadcast. It's a Viewer unless you pick another role under the box, and it answers there.
+- mentioning it with `@` in a comment there. It's a Viewer unless you pick another role under the box, and it answers there.
 - naming a page or a doc to it in a message: `@page` or `@note`. It's a Viewer.
 - starting a thread on the thing or in the group, putting one of its threads there, or sending it the task. It's an Editor. Naming a group or a task in a message (`@group`, `@task`) puts the thread there, so it does the same.
 - having it run a routine that keeps the page or the doc. It's an Editor.

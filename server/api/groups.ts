@@ -1,10 +1,10 @@
 import path from "node:path";
-import { groupFileFor, groupFor, knownBy } from "../policy.ts";
-import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupRole, groupSummary, STEERS, newsFor, notesOf, postForGroup, postNews, postsIn, tasksOf } from "../../plugin/shared/groups.ts";
+import { groupFileFor, groupFor } from "../policy.ts";
+import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupRole, groupSummary, STEERS, newsFor, postForGroup, postNews, postsIn, tasksOf } from "../../plugin/shared/groups.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { agentsOn } from "../../plugin/shared/agents-on.ts";
-import { namesThread, uuidv7, wholeName } from "../../plugin/shared/ids.ts";
+import { namesThread, wholeName } from "../../plugin/shared/ids.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Group, GroupFile, Question } from "../../plugin/shared/types.ts";
@@ -32,13 +32,11 @@ import { threadOf } from "./routines.ts";
 import { threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { taskNewsFor } from "./task-ship.ts";
-import { agentRows, mentionedOn, mostFor } from "./agents-on.ts";
-import { agentsByMachine, agentsNamed } from "./mentions.ts";
-import { agentsIn } from "../../plugin/shared/mentions.ts";
+import { agentRows, mostFor } from "./agents-on.ts";
 
 
 // A group is its owner's, like a page: they and the people in it see it. The people put in it by @username (`members` with a `user`) see all of it and every thread in
-// it; an Editor edits its brief, leaves notes, changes its files and adds their own threads; an Owner also says who's in
+// it; an Editor edits its brief, changes its files and adds their own threads; an Owner also says who's in
 // it, renames it and archives it (core/may.ts's groupMay). Its threads are on their machines, and each of them keeps its folder
 // (plugin/cli/group-files.ts); every version of each file is kept here, by its sha256 (blobs.ts).
 export const groupOwner = (g: Group) => g?.owner || firstAdmin()?.id || null;
@@ -257,7 +255,6 @@ function groupDetail(g: Group) {
     link: groupLink(g.id),
     dir: GROUP_DIR(null, g.id),
     thread_ids: posts.map((s) => s.id),
-    notes: notesOf(gs, g.id).slice().reverse(),
     file_list: groupFilesOf(gs, g.id),
     events: state.group_events.filter((e) => e.group === g.id).slice(-80).reverse(),
     // Word for word, what a thread in it is told when it starts, and with the next message it gets.
@@ -272,11 +269,11 @@ function groupDetailFor(req: Viewer, g: Group) {
   const yours = { agents, agents_most: mostFor(req.user, "group", g), ...(role ? { role } : {}) };
   if (myGroup(req, g)) return { ...groupSeen(req, g, groupDetail(g)), ...yours };
   const d = groupDetail(g);
-  const { agentShown, postShown: shown } = groupShownFor(req);
+  const { postShown: shown } = groupShownFor(req);
   const ids = d.thread_ids.filter((id) => shown(id));
   // Its owner's tasks in it, in brief: they're on the owner's own list.
   const task_list = tasksOf(state, g.id).map((t) => ({ id: t.id, text: t.text }));
-  return { ...groupSeen(req, g, d), ...yours, task_list, posts: ids.length, thread_ids: ids, notes: d.notes.map((n) => ({ ...n, by: knownBy(n.by, agentShown, shown), for: n.for && shown(n.for) ? n.for : null })), file_list: d.file_list.map((v) => groupFileSeen(req, g, v)), events: d.events.map(({ post, ...e }) => (post && shown(post) ? { ...e, post } : e)), told: null };
+  return { ...groupSeen(req, g, d), ...yours, task_list, posts: ids.length, thread_ids: ids, file_list: d.file_list.map((v) => groupFileSeen(req, g, v)), events: d.events.map(({ post, ...e }) => (post && shown(post) ? { ...e, post } : e)), told: null };
 }
 // The groups a person sees on their page, in brief: theirs, and the ones they're in.
 export const groupsOf = (req: Viewer) => {
@@ -427,33 +424,6 @@ route("POST", "/api/groups/:id/items", async (req, res, { params }) => {
   const left = Object.values(state.groups).find((x) => x.id !== g.id && ((kind === "page" ? x.pages : x.docs) || []).some((y) => y.id === id))?.id || null;
   commit({ t: "group.item", gid: g.id, kind, id, title: thing.title, by: byYou(req), ...(left ? { left } : {}) });
   ok(res, left ? { left } : {});
-});
-// A note to every thread in it (Broadcast). The page sends it to each of your threads in it that isn't archived as a
-// message first, and names them (`told`): they don't hear it again as news. The others hear it with their next message.
-route("POST", "/api/groups/:id/notes", async (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "edit");
-  if (!g) return;
-  const b = await readBody<{ text?: string; for?: string; told?: unknown[]; roles?: unknown }>(req);
-  const text = agentsByMachine(req.user, str(b.text, 12000).trim());
-  if (!text) return fail(res, 400, "Write the note.");
-  // An agent named in it is in the group from then on. One of yours with no thread there starts one, which the page does
-  // next, each signed by itself (`starts`).
-  mentionedOn(req, "group", g.id, text, null, b.roles);
-  const live = new Set(Object.entries(state.group_posts).filter(([, m]) => m.group === g.id).map(([post]) => postRef(post)).filter((p) => p && !p.s.archived).map((p) => relay.idOf(p!.D, p!.s.agent)));
-  const starts = agentsIn(text, agentsNamed(req, text)).map(({ agent }) => agentRef(agent.id)).filter((a) => a && isOwner(req, a.D) && !live.has(a.id)).map((a) => a!.id);
-  const forPost = b.for && state.group_posts[b.for]?.group === g.id ? str(b.for, 300) : null;
-  const told = [...new Set((Array.isArray(b.told) ? b.told : []).map((x) => str(x, 300)))].filter((x) => state.group_posts[x]?.group === g.id && isOwner(req, postRef(x)?.D)).slice(0, 500);
-  const op = commit({ t: "group.note", gid: g.id, nid: uuidv7(), text, for: forPost, for_label: forPost ? postRef(forPost)?.s.label : undefined, by: byYou(req), ...(told.length ? { told } : {}) });
-  ok(res, { id: op.nid, reaches: postsIn(groupState(), g.id).filter((s) => s.state !== "done" && !s.archived && !told.includes(s.id)).map((s) => s.label), ...(starts.length ? { starts } : {}) });
-});
-// An Owner deletes any note; a person in it, their own.
-route("POST", "/api/groups/:id/notes/:nid/delete", (req, res, { params }) => {
-  const g = groupOr404(req, res, params.id, "view");
-  if (!g) return;
-  const n = state.group_notes.find((x) => x.id === params.nid && x.group === g.id);
-  if (n && n.by?.user !== viewerName(req) && !groupOr404(req, res, g.id, "own")) return;
-  if (n) commit({ t: "group.note.remove", nid: params.nid });
-  ok(res);
 });
 route("GET", "/api/groups/:id/file", async (req, res, { params, query }) => {
   const g = groupOr404(req, res, params.id, "see");

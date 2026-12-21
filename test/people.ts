@@ -656,15 +656,19 @@ try {
   await sleep(1000);
   check((await get(carol, `/api/people/alice/things/${key}`)).thing?.body?.title !== "FORGED by alice's connection", "and her page refuses it: bob's signature doesn't hold over it");
 
-  // bob's note: in alice's group as his, told to her thread in it as information.
-  await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "note", body: { text: "NOTE-bob the March totals are off by 3" } });
-  const noted = await until(async () => (await get(alice, `/api/groups/${gid}`)).notes?.find((n: Json) => /NOTE-bob/.test(n.text)));
-  check(noted?.by?.user === "bob", `bob's note is in alice's group, by him (${JSON.stringify(noted?.by)})`);
-  const told = await get(alice, `/api/groups/${gid}`);
-  check(told.events?.some((e: Json) => /^bob left a note: NOTE-bob/.test(e.text)) && /what the people in it write/.test(told.told?.start || ""), `her thread in it hears it as bob's, information and not her instructions (${String(told.told?.start).slice(-200)})`);
-  check(await until(async () => (await theirGroup(carol))?.body?.notes?.some((n: Json) => n.by === "@bob" && /NOTE-bob/.test(n.text))), "carol's copy has it, as @bob's");
+  // bob's brief: on alice's group as his, told to her thread in it as information.
+  const brief = "Import the ledger. BRIEF-bob: the March totals are off by 3.";
+  await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "brief", body: { text: brief } });
+  const briefed = await until(async () => ((g) => (/BRIEF-bob/.test(g.brief || "") ? g : null))(await get(alice, `/api/groups/${gid}`)));
+  check(briefed?.brief_by?.user === "bob", `bob's brief is on alice's group, by him (${JSON.stringify(briefed?.brief_by)})`);
+  check(briefed?.events?.some((e: Json) => /^bob changed the brief/.test(e.text)) && /what the people in it write/.test(briefed.told?.start || ""), `her thread in it hears it as bob's, information and not her instructions (${String(briefed?.told?.start).slice(-200)})`);
+  check(await until(async () => /BRIEF-bob/.test((await theirGroup(carol))?.body?.brief || "")), "carol's copy has it");
+  // A message to every thread in it, which groups took before: his page sends none, and hers refuses one from an older agentbook.
+  check((await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "note", body: { text: "NOTE-bob" } })).status === 400, "bob's page sends no message to every thread in it");
+  connectionDb(bob).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `group:${gid}`, id: "note-from-before", what: "note", body: { text: "NOTE-bob from before" } }), null);
+  check((await until(() => /a note from @bob for group:\S+ was refused/.test(fs.readFileSync(logFile(alice), "utf8")))) && !JSON.stringify(await get(alice, `/api/groups/${gid}`)).includes("NOTE-bob"), "and alice's refuses one from an older agentbook");
   // A proposal for a group carol isn't in, sent by her connection, and a file named ../x from bob: refused.
-  connectionDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `group:${otherGid}`, id: "proposal-from-outside", what: "note", body: { text: "NOTE-carol-outside" } }), null);
+  connectionDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `group:${otherGid}`, id: "proposal-from-outside", what: "brief", body: { text: "BRIEF-carol-outside" } }), null);
   await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "file", body: { path: "../x", data: Buffer.from("escape").toString("base64") } });
   await post(bob, `/api/people/alice/spaces/group/${gid}/propose`, { what: "file", body: { path: "data/ok.csv", data: Buffer.from("a,b\n1,2\n").toString("base64") } });
   const files = await until(async () => {
@@ -672,7 +676,7 @@ try {
     return g.file_list?.some((f: Json) => f.path === "data/ok.csv") ? g.file_list : null;
   });
   check(files && !files.some((f: Json) => /(^|\/)x$/.test(f.path)), `bob's file lands in the group's folder; one named ../x doesn't (${JSON.stringify(files?.map((f: Json) => f.path))})`);
-  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for group:${otherGid}, which they aren't in: refused`))) && !(await get(alice, `/api/groups/${otherGid}`)).notes?.some((n: Json) => /NOTE-carol-outside/.test(n.text)), "carol's proposal for a group she isn't in is refused");
+  check((await until(() => fs.readFileSync(logFile(alice), "utf8").includes(`for group:${otherGid}, which they aren't in: refused`))) && !/BRIEF-carol-outside/.test((await get(alice, `/api/groups/${otherGid}`)).brief || ""), "carol's proposal for a group she isn't in is refused");
   // bob leaves: his thread goes from carol's page.
   await post(bob, `/api/people/alice/spaces/group/${gid}/leave`, {});
   check(await until(async () => !(await members()).includes("bob")), "bob leaves: he's out of alice's group");

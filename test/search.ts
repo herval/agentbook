@@ -226,12 +226,10 @@ try {
   ]);
   check(aliceSeesNothing.every((r) => (r.hits || []).length === 0), "another user sees none of oscar's");
 
-  // A group shows, and its notes, to the people in it.
-  await oscar.post(`/api/groups/${group.id}/notes`, { text: "The **wombat** credentials rotate Friday." });
-  const before = await alice.get("/api/q/search?q=wombat");
+  // A group shows to the people in it.
   await oscar.post(`/api/groups/${group.id}/members`, { user: "alice" });
-  const [aliceBrief, aliceNotes, oscarNotes] = await Promise.all([alice.get("/api/q/search?q=flamingo"), alice.get("/api/q/search?q=wombat"), oscar.get("/api/q/search?q=wombat")]);
-  check((aliceBrief.hits || []).some((h: Json) => h.id === group.id) && !(before.hits || []).length && (aliceNotes.hits || []).some((h: Json) => h.id === group.id) && (oscarNotes.hits || []).some((h: Json) => h.id === group.id), "once she's in a group, she finds it by its brief and by its notes, as its owner does");
+  const aliceBrief = await alice.get("/api/q/search?q=flamingo");
+  check((aliceBrief.hits || []).some((h: Json) => h.id === group.id), "once she's in a group, she finds it by its brief, as its owner does");
 
   // Live edit updates index immediately.
   await oscar.post(`/api/notes/${note.id}/write`, { text: "Replaced with **pangolin** verification." });
