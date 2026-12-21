@@ -1534,41 +1534,45 @@ const wbPaneWait = async (side: boolean) => {
   return p;
 };
 const wbShown = await wbPaneWait(true);
-await desktop.click('.wb-acts button[aria-label="Right pane"]');
+await desktop.click('.wb-acts button[aria-label="Details"]');
 const wbHidden = await wbPaneWait(false);
-await desktop.click('.wb-acts button[aria-label="Right pane"]');
+await desktop.click('.wb-acts button[aria-label="Details"]');
 const wbBack = await wbPaneWait(true);
-check(wbShown.side && !wbHidden.side && wbBack.side && !wbShown.scrolls, `▥ hides the Workbench's right pane and brings it back, and the page doesn't scroll (${JSON.stringify({ wbShown, wbHidden, wbBack })})`);
-// Its right pane has About (its pull request in it), Changes (its assets folded under its changes), its terminal and a
-// preview of what it has running, as tabs, and no Results, Pull request or Assets tab: the terminal opens in the pane,
-// not docked under the conversation.
-const wbTabs = await desktop.js<string[]>(`[...document.querySelectorAll('.wb-tabs [data-wb-tab]')].map((el) => el.getAttribute('data-wb-tab') || '')`);
-let wbTerm = "";
-let wbPrev = "";
-let wbAssets = "";
-if (wbTabs.includes("changes")) {
-  await desktop.click('.wb-tabs [data-wb-tab="changes"]');
-  for (let i = 0; i < 30 && !wbAssets; i++) {
-    wbAssets = await desktop.js<string>(`[...document.querySelectorAll('.wb-pane--changes [data-sec]')].map((el) => el.getAttribute('data-sec')).join(',') + (document.querySelector('.wb-pane--changes .assets') ? '+assets' : '')`);
-    if (!wbAssets.includes("wb-assets")) wbAssets = "";
-    if (!wbAssets) await sleep(100);
+check(wbShown.side && !wbHidden.side && wbBack.side && !wbShown.scrolls, `▥ hides the Workbench's Details and brings them back, and the page doesn't scroll (${JSON.stringify({ wbShown, wbHidden, wbBack })})`);
+// As an IDE: at the left edge a bar of views (Threads, Changes, Needs you); Details has About and the thread's assets;
+// the Changes view lists the open thread's files, and a file opens in a tab beside the conversation's, with what changed
+// in it; the panel under the editor has its terminal (not docked under the conversation) and its steps; Preview is a
+// tab.
+const wbViews = await desktop.js<string[]>(`[...document.querySelectorAll('.wb-act [data-wb-view]')].map((el) => el.getAttribute('data-wb-view') || '')`);
+const wbUntil = async (expr: string, tries = 40) => {
+  let v = "";
+  for (let i = 0; i < tries && !v; i++) {
+    v = await desktop.js<string>(expr);
+    if (!v) await sleep(100);
   }
+  return v;
+};
+const wbAssets = await wbUntil(`document.querySelector('.wb-pane--about [data-sec="wb-assets"]') ? 'assets' : ''`);
+await desktop.click('.wb-act [data-wb-view="changes"]');
+const wbList = await wbUntil(`document.querySelector('.wb-rail--changes [data-wb-file]') ? 'files' : document.querySelector('.wb-rail--changes .wb-note:not(:empty)') && !/Loading/.test(document.querySelector('.wb-rail--changes').textContent) ? 'none' : ''`);
+let wbFile = "none";
+if (wbList === "files") {
+  await desktop.click(".wb-rail--changes [data-wb-file]");
+  wbFile = await wbUntil(`document.querySelector('.wb-etab.is-on[data-ed^="f:"]') && document.querySelector('.wb-etab[data-ed^="t:"]') && (document.querySelector('.wb-file table') || [...document.querySelectorAll('.wb-file .dv-wait')].some((e) => !/^Loading/.test(e.textContent))) ? 'tab' : ''`);
+  await desktop.click('.wb-etab[data-ed^="t:"] .wb-etab-b');
 }
-if (wbTabs.includes("terminal")) {
-  await desktop.click('.wb-tabs [data-wb-tab="terminal"]');
-  for (let i = 0; i < 30 && !wbTerm; i++) {
-    wbTerm = await desktop.js<string>(`document.querySelector('.wb-pane .term-pane') ? 'pane' : document.querySelector('.wb-pane .term-none [data-terminal]') ? 'button' : ''`);
-    if (!wbTerm) await sleep(100);
-  }
-  wbTerm += (await desktop.js<boolean>(`!!document.querySelector('.term-dock')`)) ? "+dock" : "";
-  await desktop.click('.wb-tabs [data-wb-tab="preview"]');
-  for (let i = 0; i < 50 && !wbPrev; i++) {
-    wbPrev = await desktop.js<string>(`document.querySelector('.wb-pane [data-pv-frame]') ? 'frame' : document.querySelector('.wb-pane [data-pv-again]') ? 'none' : ''`);
-    if (!wbPrev) await sleep(100);
-  }
-  await desktop.js(`localStorage.removeItem('agentbook.wbTab')`);
-}
-check(wbTabs[0] === "about" && wbAssets.startsWith("wb-changes,wb-assets") && wbTabs.includes("terminal") && wbTabs.includes("preview") && !wbTabs.some((k) => ["results", "pr", "assets"].includes(k)) && (wbTerm === "pane" || wbTerm === "button") && !!wbPrev, `the Workbench's right pane has About, Changes (its assets under its changes), Terminal and Preview tabs, its terminal in the pane (${JSON.stringify({ wbTabs, wbAssets, wbTerm, wbPrev })})`);
+await desktop.click('.wb-act [data-wb-view="threads"]');
+await desktop.click('.wb-acts button[aria-label="Panel"]');
+const wbPtabs = (await wbUntil(`[...document.querySelectorAll('.wb-panel [data-wb-ptab]')].map((el) => el.getAttribute('data-wb-ptab')).join()`)).split(",");
+const wbTerm = (await wbUntil(`document.querySelector('.wb-panel .term-pane') ? 'pane' : document.querySelector('.wb-panel .term-none [data-terminal]') ? 'button' : ''`)) + ((await desktop.js<boolean>(`!!document.querySelector('.term-dock')`)) ? "+dock" : "");
+await desktop.click('.wb-panel [data-wb-ptab="steps"]');
+const wbSteps = await wbUntil(`document.querySelector('.wb-pbody--steps') ? 'steps' : ''`);
+await desktop.click('.wb-pacts button[aria-label="Close the panel"]');
+await desktop.click('.wb-acts button[aria-label="Preview"]');
+const wbPrev = await wbUntil(`document.querySelector('.wb-etab.is-on[data-ed^="p:"]') && (document.querySelector('.wb-pv [data-pv-frame]') ? 'frame' : document.querySelector('.wb-pv [data-pv-again]') ? 'none' : '')`, 50);
+await desktop.click('.wb-etab[data-ed^="t:"] .wb-etab-b');
+const wbBackToConvo = await wbUntil(`!document.querySelector('.wb-panel') && document.querySelector('.wb-etab.is-on[data-ed^="t:"]') && document.querySelector('.wb-mid #convo') ? 'convo' : ''`);
+check(wbViews.join() === "threads,changes,needs" && wbAssets === "assets" && !!wbList && (wbFile === "tab" || wbList === "none") && wbPtabs.join() === "terminal,steps" && (wbTerm === "pane" || wbTerm === "button") && wbSteps === "steps" && !!wbPrev && wbBackToConvo === "convo", `the Workbench has views at its edge, Details with About and the assets, a file in a tab beside the conversation, its terminal and steps in the panel and its preview in a tab (${JSON.stringify({ wbViews, wbAssets, wbList, wbFile, wbPtabs, wbTerm, wbSteps, wbPrev, wbBackToConvo })})`);
 // The open thread is in the address; a thread's address (⌘K, the bell, a link) opens it in the Workbench, and Back
 // goes to the one before.
 const wbHash = () => desktop.js<string>(`decodeURIComponent(location.hash)`);
@@ -1638,7 +1642,7 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   const dashy = path.join(demoHome, "dev", "dashy");
   const launched = await desktop.js<Json>(`fetch('/api/launch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'claude', prompt: ${JSON.stringify(prompt)}, root: ${JSON.stringify(dashy)} }) }).then((r) => r.json())`);
   await desktop.js(`location.hash = '#/?open=launch:' + ${JSON.stringify(String(launched.lid || ""))}`);
-  const startView = await waitFor(() => desktop.js<boolean>(`!!document.querySelector('.wb-chat .wb-starting .cmt-bub') && !!document.querySelector('.wb-side [data-wb-tab="about"]')`), 8000);
+  const startView = await waitFor(() => desktop.js<boolean>(`!!document.querySelector('.wb-chat .wb-starting .cmt-bub') && !!document.querySelector('.wb-side .wb-pane--about')`), 8000);
   const lid = String(launched.lid || "").split("~").pop();
   const starting = await desktop.js<{ bub: string; live: boolean; about: string; title: string }>(`({
     bub: document.querySelector('.wb-starting .cmt-bub')?.textContent || '',
@@ -1678,7 +1682,6 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
 {
   await desktop.js(`location.hash = '#/?open=finch-0000-4000-8000-demo-finch'`);
   await sleep(600);
-  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
   let order: { kids: string[]; head: string; rows: number; link: boolean } = { kids: [], head: "", rows: 0, link: true };
   for (let i = 0; i < 30 && !order.kids.includes("prs"); i++) {
     await sleep(100);
@@ -1712,7 +1715,6 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
   const linked = await link(false);
   await desktop.js(`location.hash = '#/?open=dunlin-0000-4000-8000-demo-dunlin'`);
   await sleep(600);
-  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
   const subPr = () => desktop.js<{ text: string; x: boolean }>(`(() => { const c = document.querySelector('[data-prs-card] [data-pr-row*="16620"]'); return { text: c ? c.textContent.replace(/\\s+/g, ' ').trim() : '', x: !!c?.querySelector('.prl-x') }; })()`);
   let seen = { text: "", x: false };
   for (let i = 0; i < 30 && !seen.text; i++) {
@@ -1735,7 +1737,6 @@ check(wbStarted.includes("open=launch:wbtest") && wbStartPane, `a thread started
     }
     return text;
   };
-  await desktop.js(`document.querySelector('.wb-tabs [data-wb-tab="about"]')?.click()`);
   const onAbout = await guestPr('[data-prs-card] [data-pr-row*="16621"]');
   // A thread opens on its own page where the Workbench isn't the view picked.
   await desktop.js(`localStorage.setItem('agentbook.feedView', 'cards')`);
@@ -1797,7 +1798,7 @@ await desktop.click("[data-launch] [data-start]");
 await sleep(500);
 const wsStayed = await desktop.js<{ hash: string; wb: boolean; box: string }>(`({ hash: location.hash, wb: !!document.querySelector('.feed-shell--wb'), box: document.querySelector('[data-launch] [contenteditable]')?.textContent || '' })`);
 check(!!wsHref && wsStayed.hash.startsWith(`${wsHref}?open=`) && wsStayed.hash.includes("wstest") && wsStayed.wb && !wsStayed.box, `a thread started in a workspace's Workbench stays on its page (${JSON.stringify({ wsHref, ...wsStayed })})`);
-await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); localStorage.removeItem('agentbook.wbSide'); localStorage.removeItem('agentbook.wbTab');`);
+await desktop.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen'); for (const k of ['wbSide', 'wbTabs', 'wbEd', 'wbPeek', 'wbView', 'wbBar', 'wbPanel']) localStorage.removeItem('agentbook.' + k);`);
 // Chat, from the Mode row: the feed's threads in a list by what was last said in each, and one conversation beside it,
 // with one box. The chips are the feed's filters, so picking one narrows the address; a thread's address opens it
 // there, and Esc shuts it.
@@ -2103,8 +2104,9 @@ const chatP3 = await chatWait(iphone, (v) => v.fresh);
 check(chatP2.list && !chatP2.thread && chatP3.fresh && !chatP3.list && !chatP3.scrolls, `its arrow goes back to the list, and the pencil opens a new one's box (${chatSaid(chatP3)})`);
 for (const t of [desktop, iphone]) await t.js(`for (const k of ['feedView', 'feedScope', 'feedFilter']) localStorage.removeItem('agentbook.' + k)`);
 
-// Workbench on a phone: the open thread's conversation, the rail and the right pane each a drawer. The rail's button
-// opens the rail, picking a thread there shuts it and opens the thread; ▥ opens the right pane, a tap beside it shuts it.
+// Workbench on a phone: the open thread's conversation, the rail and Details each a drawer, the panel a sheet from the
+// bottom. The rail's button opens the rail, picking a thread there shuts it and opens the thread; ▥ opens Details, the
+// terminal button the panel, and a tap beside either shuts it.
 await iphone.js(`localStorage.setItem('agentbook.feedView', 'workbench'); localStorage.removeItem('agentbook.wbOpen');`);
 await iphone.load(`${BASE}/#/`);
 const wbPhoneSeen = () => iphone.js<{ wb: string; title: string; railOpen: boolean; railInert: boolean; side: boolean; scrim: boolean; open: string; rows: string[] }>(`({
@@ -2134,16 +2136,31 @@ const wbPick = wbP0.rows.find((r) => r !== wbP0.open && !r.startsWith("launch:")
 await iphone.click(`.wb-rail [data-wb-row="${wbPick}"]`);
 const wbP2 = await wbPhoneWait((v) => !v.railOpen && v.open === wbPick);
 check(wbP1.railOpen && !wbP1.railInert && wbP1.scrim && !wbP2.railOpen && wbP2.railInert && wbP2.open === wbPick, `on a phone the Workbench's rail opens from its button, and picking a thread there shuts it and opens the thread (${JSON.stringify({ opened: wbP1.railOpen, picked: wbPick, open: wbP2.open, shut: !wbP2.railOpen })})`);
-await iphone.click('.wb-acts [aria-label="Right pane"]');
+await iphone.click('.wb-acts [aria-label="Details"]');
 const wbP3 = await wbPhoneWait((v) => v.side);
 await sleep(300);
 // beside the drawer: the scrim's strip at the screen's left edge
 for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: 10, y: 500, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
 const wbP4 = await wbPhoneWait((v) => !v.side);
+await iphone.click('.wb-acts [aria-label="Panel"]');
+const wbSheet = () => iphone.js<{ sheet: boolean; scrim: boolean; bottom: number }>(`({ sheet: !!document.querySelector('.wb-panel'), scrim: !!document.querySelector('.wb-scrim'), bottom: Math.round(innerHeight - (document.querySelector('.wb-panel')?.getBoundingClientRect().bottom ?? 0)) })`);
+let wbS1 = await wbSheet();
+for (let i = 0; i < 30 && !wbS1.sheet; i++) {
+  await sleep(100);
+  wbS1 = await wbSheet();
+}
+await sleep(300); // it slides up
+for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await iphone.cdp("Input.dispatchMouseEvent", { type, x: 200, y: 260, button: "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+let wbS2 = await wbSheet();
+for (let i = 0; i < 30 && wbS2.sheet; i++) {
+  await sleep(100);
+  wbS2 = await wbSheet();
+}
+check(wbS1.sheet && wbS1.scrim && wbS1.bottom <= 1 && !wbS2.sheet && !wbS2.scrim, `on a phone the Workbench's panel is a sheet from the bottom, and a tap above it shuts it (${JSON.stringify({ wbS1, wbS2 })})`);
 await iphone.click(".top-you");
 await iphone.click(".drawer--left .mp-now");
 const wbPhoneMenu = await iphone.js<string[]>(`[...document.querySelectorAll('.drawer--left .mp-list [data-mode]')].map((el) => el.getAttribute('data-mode') || '')`);
-check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.join() === "cards,compact,board,inbox,pictures,workbench,chat", `on a phone ▥ opens the Workbench's right pane as a drawer, a tap beside it shuts it, and the menu's Mode row has the seven (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
+check(wbP3.side && wbP3.scrim && !wbP4.side && !wbP4.scrim && wbPhoneMenu.join() === "cards,compact,board,inbox,pictures,workbench,chat", `on a phone ▥ opens the Workbench's Details as a drawer, a tap beside it shuts it, and the menu's Mode row has the seven (${JSON.stringify({ opened: wbP3.side, shut: !wbP4.side, menu: wbPhoneMenu })})`);
 await iphone.js(`localStorage.removeItem('agentbook.feedView'); localStorage.removeItem('agentbook.wbOpen');`);
 
 /* ---------- Solo posts: mobile composer header, feed card actions, page archive/pin, and guest replies ---------- */

@@ -137,10 +137,11 @@ await on(`document.querySelector(".cm-thread") && !document.querySelector(".prof
 await phone.click("[data-chat-close]");
 await on(`${at(G)} && document.querySelector(".cm-list")`, "and the arrow is the group's list again", phone);
 
-// The Workbench's bar on a phone: the status whole, and a title with room to read.
+// The Workbench on a phone: the thread's tab with room to read its title, its buttons all on the screen, and how it's
+// going whole at the end of the status bar.
 await phone.js(`localStorage.setItem("agentbook.feedView", "workbench")`);
 await phone.go(`${G}?open=heron-0001`);
-await on(`(() => { const sub = document.querySelector(".wb-head > .wb-sub"); const chip = sub?.firstElementChild; return chip && chip.getBoundingClientRect().right <= sub.getBoundingClientRect().right + 1 && sub.scrollWidth <= sub.clientWidth + 1 && document.querySelector(".wb-head > .wb-title").offsetWidth > 60; })()`, "on a phone the Workbench's bar shows a thread's status whole", phone);
+await on(`(() => { const head = document.querySelector(".wb-head"); const bar = document.querySelector(".wb-status"); const state = bar?.querySelector(".wb-sb--state"); return head && state && document.querySelector(".wb-etab.is-on .wb-title")?.offsetWidth > 60 && head.scrollWidth <= head.clientWidth + 1 && state.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1 && state.getBoundingClientRect().left >= bar.getBoundingClientRect().left; })()`, "on a phone the Workbench shows the thread's tab, its buttons and how it's going whole", phone);
 
 check(!t.errors.length, "no errors in the page", t.errors.join("\n"));
 await t.end();

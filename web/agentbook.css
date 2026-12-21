@@ -7506,8 +7506,18 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .top-mid:empty { display: none; }
 .top:has(> .top-mid:not(:empty)) { grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: 16px; }
 .top-mid > .list-head { min-height: 0; padding: 0; background: none; }
-.wb { --wb-rail: 272px; --wb-side: 440px; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--wb-rail) minmax(380px, 1fr) minmax(0, var(--wb-side)); }
-.wb--noside { grid-template-columns: var(--wb-rail) minmax(0, 1fr); }
+/* The activity bar, the side bar, the editor and Details, and the status bar along the foot: a grid of named areas, so
+   whichever of them shows takes its place. */
+.wb { --wb-rail: 272px; --wb-side: 440px; --wb-act: 48px; --wb-gut: 64px; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--wb-act) var(--wb-rail) minmax(380px, 1fr) minmax(0, var(--wb-side)); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "act rail mid side" "status status status status"; }
+.wb--noside { grid-template-columns: var(--wb-act) var(--wb-rail) minmax(0, 1fr) 0; }
+.wb--nobar { grid-template-columns: var(--wb-act) 0 minmax(380px, 1fr) minmax(0, var(--wb-side)); }
+.wb--nobar.wb--noside { grid-template-columns: var(--wb-act) 0 minmax(0, 1fr) 0; }
+.wb--nobar > .wb-railbox { display: none; }
+.wb-act { grid-area: act; }
+.wb-railbox { grid-area: rail; }
+.wb-mid { grid-area: mid; }
+.wb-side { grid-area: side; }
+.wb-status { grid-area: status; }
 /* edges to drag */
 .wb-grip { position: absolute; top: 0; bottom: 0; z-index: 5; width: 9px; cursor: col-resize; touch-action: none; }
 .wb-grip--rail { right: -5px; }
@@ -7621,9 +7631,10 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-replycard .text-box :is(textarea, ab-box) { min-height: 52px; padding: 10px 6px 6px 12px; font-size: 0.90625rem; }
 .wb-replycard .cmt-opts { margin: 0; padding: 0 4px 2px; }
 /* a new thread: Claude's "what should we do", the box in the middle of the window */
-.wb-new { grid-column: 2 / -1; overflow-y: auto; }
+.wb-new { grid-area: auto; grid-column: mid-start / side-end; grid-row: 1; }
+.wb-new-sc { flex: 1; min-height: 0; overflow-y: auto; }
 .wb-new-in { display: grid; gap: 18px; width: 100%; max-width: 760px; margin: 0 auto; padding: 18vh 24px 40px; }
-.wb-title.wb-hello { font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; text-align: center; white-space: normal; }
+.wb-hello { margin: 0; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.01em; text-align: center; white-space: normal; }
 .wb-new .compose { border: 1px solid var(--line-2); border-radius: 18px; box-shadow: 0 2px 14px rgba(18, 24, 33, 0.07); }
 .wb-new .compose:focus-within { border-color: var(--ink-3); }
 .wb-new .compose .text-box, .wb-new .compose .text-box:focus-within { align-items: flex-end; background: none; box-shadow: none; }
@@ -7712,15 +7723,15 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 /* The drawers: below 1180px the right pane slides over the conversation from the right, below 860px (a phone) the
    rail from the left too; a scrim behind shuts them. */
 .wb { position: relative; }
-.wb-railbtn, .wb-tabs .wb-drawer-x { display: none; }
+.wb-railbtn { display: none; }
 .wb-scrim { position: absolute; inset: 0; z-index: 30; background: rgba(18, 24, 33, 0.28); animation: wb-fade 0.16s ease-out; }
 @keyframes wb-fade { from { opacity: 0; } }
 @keyframes wb-from-right { from { transform: translateX(100%); } }
-.wb--sidedrawer .wb-side { position: absolute; top: 0; right: 0; bottom: 0; z-index: 40; width: min(var(--wb-side), 92%); border-left: 0; box-shadow: -10px 0 32px rgba(18, 24, 33, 0.16); animation: wb-from-right 0.2s ease-out; }
+.wb--sidedrawer .wb-side { grid-area: auto; position: absolute; top: 0; right: 0; bottom: 0; z-index: 40; width: min(var(--wb-side), 92%); border-left: 0; box-shadow: -10px 0 32px rgba(18, 24, 33, 0.16); animation: wb-from-right 0.2s ease-out; }
 .wb--sidedrawer .wb-tabs .wb-drawer-x { position: sticky; right: 0; display: grid; flex: none; width: 30px; height: 30px; margin-left: auto; background: var(--card); box-shadow: -10px 0 8px var(--card); }
 .wb--sidedrawer .wb-drawer-x svg.i { width: 16px; height: 16px; }
-.wb--raildrawer { grid-template-columns: minmax(0, 1fr); }
-.wb--raildrawer .wb-railbox { position: absolute; top: 0; bottom: 0; left: 0; z-index: 40; width: min(340px, 86%); border-right: 0; box-shadow: 10px 0 32px rgba(18, 24, 33, 0.16); transform: translateX(-104%); transition: transform 0.2s ease-out; }
+.wb--raildrawer { grid-template-columns: minmax(0, 1fr); grid-template-areas: "mid" "status"; }
+.wb--raildrawer .wb-railbox { grid-area: auto; position: absolute; top: 0; bottom: 0; left: 0; z-index: 40; width: min(340px, 86%); border-right: 0; box-shadow: 10px 0 32px rgba(18, 24, 33, 0.16); transform: translateX(-104%); transition: transform 0.2s ease-out; }
 .wb--raildrawer .wb-railbox.is-open { transform: none; }
 .wb--raildrawer .wb-grip { display: none; }
 .wb--raildrawer .wb-new { grid-column: 1 / -1; }
@@ -7743,6 +7754,164 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
   .wb-arch { display: grid; }
   .wb-rowbox .wb-meta time { visibility: hidden; }
 }
+
+/* ---------- the Workbench as an IDE (views/feed/WbIde.tsx, mockups/workbench-ide) ---------- */
+/* The activity bar: a view's button, with the count of what's in it; the view that's on has a line at its edge. */
+.wb-act { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 82%, var(--ink) 3%); }
+.wb-act button { position: relative; display: grid; place-items: center; width: var(--wb-act); height: 44px; padding: 0; border: 0; background: none; color: var(--ink-3); cursor: pointer; }
+.wb-act button:hover, .wb-act button.is-on { color: var(--ink); }
+.wb-act button.is-on::before { content: ""; position: absolute; top: 9px; bottom: 9px; left: 0; width: 2px; border-radius: 1px; background: currentColor; }
+.wb-act button svg.i { width: 21px; height: 21px; stroke-width: 1.6; }
+.wb-badge { position: absolute; right: 7px; bottom: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ab-cta, var(--ink)); color: var(--ab-label, var(--card)); font-size: 0.625rem; font-weight: 700; line-height: 16px; text-align: center; }
+.wb-badge--sun { background: var(--sun); color: var(--on-sun); }
+/* The Changes view: Last turn or the whole session, then a row a file (its name, its folder, what changed), then its
+   commits. */
+.wb-rail--changes, .wb-rail--needs { padding-top: 6px; }
+.wb-chg { display: grid; gap: 1px; }
+.wb-seg { display: flex; margin: 0 0 8px; padding: 2px; border-radius: 8px; background: var(--wb-fill); }
+.wb-seg button { flex: 1; height: 1.625rem; border: 0; border-radius: 6px; background: none; color: var(--ink-3); font: inherit; font-size: 0.75rem; font-weight: 550; cursor: pointer; }
+.wb-seg button.is-on { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.wb-chg-n { display: flex; align-items: center; gap: 6px; margin: 0 8px 4px; color: var(--ink-3); font-size: 0.75rem; }
+.wb-chg-sub { margin: 10px 8px 3px; color: var(--ink-3); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.wb-frow { display: flex; align-items: center; gap: 7px; width: 100%; min-width: 0; min-height: 26px; padding: 2px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink-2); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
+.wb-frow:hover { background: var(--wb-hover); }
+.wb-frow.is-on { background: var(--wb-fill); color: var(--ink); }
+.wb-frow > svg.i { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
+.wb-fk { flex: none; width: 14px; font: 600 0.6875rem var(--mono); text-align: center; }
+.wb-fk--A { color: var(--green); }
+.wb-fk--M { color: var(--sun-ink, var(--ink-2)); }
+.wb-fk--D { color: var(--red); }
+.wb-fn { flex: 0 1 auto; min-width: 0; overflow: hidden; font-family: var(--mono); font-size: 0.75rem; text-overflow: ellipsis; white-space: nowrap; }
+.wb-fd { flex: 1 1 0; min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 0.6875rem; text-overflow: ellipsis; white-space: nowrap; }
+.wb-frow .chg { flex: none; font-size: 0.6875rem; }
+
+/* The editor's tabs: the one showing joined to what it shows, a line over it; the peek tab's name in italics; a dot on
+   a thread that's working or needs you, and × on the one you point at or that shows. */
+.wb-etabs { flex: none; display: flex; height: 38px; border-bottom: 1px solid var(--line); background: var(--wb-tint); }
+.wb-etabs-in { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.wb-etab { position: relative; flex: none; display: flex; align-items: center; max-width: 240px; border-right: 1px solid var(--line); color: var(--ink-3); }
+.wb-etab:hover { color: var(--ink-2); }
+.wb-etab.is-on { margin-bottom: -1px; background: var(--card); color: var(--ink); }
+.wb-etab.is-on::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--hue, var(--ink)); }
+.wb-etab-b { display: flex; align-items: center; gap: 7px; min-width: 0; height: 100%; padding: 0 4px 0 12px; border: 0; background: none; color: inherit; font: inherit; font-size: 0.8125rem; cursor: pointer; }
+.wb-etab-b svg.i { flex: none; width: 14px; height: 14px; }
+:root .wb-etab .wb-tn { overflow: hidden; font-family: inherit; font-size: inherit; font-style: normal; font-weight: 500; letter-spacing: normal; text-overflow: ellipsis; text-transform: none; white-space: nowrap; }
+:root .wb-etab.is-peek .wb-tn { font-style: italic; }
+.wb-tdot { flex: none; width: 8px; height: 8px; margin: 0 2px; border-radius: 50%; background: var(--green); animation: pulse 1.6s ease-in-out infinite; }
+.wb-tdot--needs { background: var(--sun); animation: none; }
+.wb-etab:hover .wb-tdot { display: none; }
+.wb-etab-x { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin-right: 6px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--ink-3); opacity: 0; cursor: pointer; }
+.wb-etab-x svg.i { width: 13px; height: 13px; }
+.wb-etab:hover .wb-etab-x, .wb-etab.is-on .wb-etab-x, .wb-etab-x:focus-visible { opacity: 1; }
+.wb-etab:not(:hover):not(.is-on) .wb-tdot + .wb-etab-x { display: none; }
+.wb-etab-x:hover { background: var(--wb-hover); color: var(--ink); }
+/* The open thread's subthreads, right after its tab: joined to it by a line, a face or a kind for an icon, and the dot
+   that says one works, needs you or has news where the others have ×. */
+.wb-etab--sub { max-width: 190px; padding-right: 10px; background: color-mix(in srgb, var(--wb-tint) 60%, transparent); }
+.wb-etab--sub::after { content: ""; position: absolute; bottom: 8px; left: -1px; width: 1px; height: 12px; background: var(--line-2); }
+.wb-etab--sub .wb-etab-b { gap: 6px; padding-left: 10px; font-size: 0.78125rem; }
+.wb-etab--sub .wb-etab-b > svg.i { width: 13px; height: 13px; }
+.wb-etab--sub .wb-etab-b > .av { flex: none; }
+.wb-etab--sub > .stab-dot, .wb-etab--sub > .pulse { flex: none; margin-left: 2px; }
+.wb-etab--sub > .stab-off { display: grid; flex: none; place-items: center; color: var(--ink-3); }
+.wb-etab--sub > .stab-off svg.i { width: 12px; height: 12px; }
+.wb-etab--sub.is-archived .wb-etab-b { color: var(--ink-3); }
+.wb-etab--sub.is-archived .av { filter: grayscale(1); opacity: 0.6; }
+
+/* Over what the editor shows: where it is (a breadcrumb) and what you can do with it. */
+.wb .wb-head { height: 34px; min-height: 0; gap: 6px; padding: 0 8px 0 16px; }
+.wb-crumbs { flex: 1; display: flex; align-items: center; gap: 4px; min-width: 0; margin: 0; overflow: hidden; color: var(--ink-3); font-size: 0.75rem; white-space: nowrap; }
+.wb-crumbs > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wb-crumbs > span:last-child { flex-shrink: 0; max-width: 60%; }
+.wb-crumbs > span + span::before { content: "›"; margin-right: 2px; opacity: 0.6; }
+.wb-crumbs svg.i { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
+.wb .wb-acts .icon-btn, .wb .wb-acts .convo-opts button { width: 28px; height: 28px; }
+.wb .wb-acts svg.i, .wb .wb-acts .convo-opts button svg.i { width: 15px; height: 15px; }
+
+/* The conversation as a document: down its left edge a gutter with each message's time, as an editor has its line
+   numbers; yours with a line at its left, as wide as the column as the agent's. */
+.wb .wb-chat { padding: 10px 28px 12px 0; }
+.wb .wb-post { max-width: calc(880px + var(--wb-gut)); margin: 0; padding-left: var(--wb-gut); }
+.wb .wb-chat .cmt { position: relative; }
+.wb .wb-chat .cmt-meta > time:first-child { position: absolute; top: 0; left: calc(-1 * var(--wb-gut)); width: calc(var(--wb-gut) - 14px); color: var(--ink-3); font: 0.6875rem/1.6rem var(--mono); text-align: right; opacity: 0.85; }
+.wb .wb-chat .cmt:has(> .av.you) { justify-content: flex-start; }
+.wb .wb-chat .cmt:has(> .av.you) > .cmt-wide { flex: 1 1 auto; align-items: stretch; max-width: 100%; }
+:root .wb .wb-chat .cmt:has(> .av.you) .cmt-bub { padding: 8px 14px 9px; border-radius: 0 var(--ab-mini, 6px) var(--ab-mini, 6px) 0; background: var(--wb-fill); box-shadow: inset 2px 0 var(--hue, var(--ink)); }
+.wb .wb-chat .cmt:has(> .av.you) .cmt-bub > b { display: block; margin-bottom: 2px; color: var(--ink-3); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.wb .wb-chat .cmt:has(> .av.you) .cmt-meta { margin: 3px 0 0; }
+.wb .wb-chat .cmt-meta:not(:has(> :not(time))) { height: 0; margin: 0; }
+.wb .wb-reply { padding: 0 28px 12px var(--wb-gut); }
+.wb .wb-replycard { max-width: 880px; margin: 0; }
+
+/* A file, a commit or the preview, in its tab. */
+.wb-doc { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.wb-file { padding-bottom: 24px; }
+.wb-file-h { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--card); color: var(--ink-2); font-size: 0.75rem; }
+.wb-file-h .chg { margin-left: auto; }
+.wb-file > .chg-note, .wb-file > .dv-file { margin: 10px 16px 0; }
+.wb-file .dv-t { width: 100%; }
+.wb-pv { display: flex; flex-direction: column; overflow: hidden; }
+
+/* The panel under the editor: its terminal and its steps, dragged taller by its top edge. */
+.wb-panel { position: relative; flex: none; display: flex; flex-direction: column; height: var(--wb-panel, 240px); min-height: 0; border-top: 1px solid var(--line); background: var(--card); }
+.wb-panel.is-big { height: 72%; }
+.wb .wb-grip--panel { top: -5px; right: 0; bottom: auto; left: 0; width: auto; height: 9px; cursor: row-resize; }
+.wb .wb-grip--panel::after { top: 4px; right: 0; bottom: auto; left: 0; width: auto; height: 1px; }
+.wb .wb-grip--panel:hover::after { top: 3px; left: 0; width: auto; height: 3px; }
+body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; user-select: none !important; }
+.wb-ptabs { flex: none; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 6px 0 10px; }
+.wb-ptabs > button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-3); font: inherit; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+.wb-ptabs > button:hover { color: var(--ink-2); }
+.wb-ptabs > button.is-on { border-bottom-color: currentColor; color: var(--ink); }
+.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 16px; text-align: center; }
+.wb-pacts { display: flex; gap: 2px; margin-left: auto; }
+.wb-pacts .icon-btn { width: 26px; height: 26px; color: var(--ink-3); }
+.wb-pacts svg.i { width: 15px; height: 15px; }
+.wb-pbody { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.wb-pbody--steps { display: block; padding: 0 16px 12px; }
+.wb-pbody--steps > .sec-h { display: none; }
+
+/* Details, on the right: a heading, and × to shut it. */
+.wb-side .wb-tabs { height: 38px; padding: 0 6px 0 16px; }
+.wb-side-h { margin: 0 auto 0 0; color: var(--ink-2); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; }
+.wb-tabs .wb-drawer-x { display: grid; flex: none; place-items: center; width: 28px; height: 28px; color: var(--ink-3); }
+.wb-tabs .wb-drawer-x svg.i { width: 15px; height: 15px; }
+
+/* The status bar, in the theme's button colours; yellow while the open thread needs you. */
+.wb-status { display: flex; align-items: stretch; min-width: 0; height: 24px; overflow: hidden; background: var(--ab-cta, var(--ink)); color: var(--ab-label, var(--card)); font-size: 0.75rem; }
+.wb-status--needs { background: var(--sun); color: var(--on-sun); }
+.wb-sb { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 0 9px; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; }
+button.wb-sb { cursor: pointer; }
+button.wb-sb:hover { background: color-mix(in srgb, currentColor 14%, transparent); }
+.wb-sb svg.i { width: 13px; height: 13px; }
+.wb-sb .chg, .wb-sb .chg b { color: inherit; font-weight: 500; }
+.wb-sb--br { flex: 0 1 auto; min-width: 0; }
+.wb-sb--br > span { overflow: hidden; text-overflow: ellipsis; }
+.wb-sb-grow { flex: 1; }
+.wb-sdot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.55; }
+.wb-sdot--live { opacity: 1; animation: pulse 1.6s ease-in-out infinite; }
+
+/* A phone: the side bar's drawer has the views as a row across its top; the panel is a sheet from the bottom; the
+   status bar keeps the branch, the checks, the changes and how it's going. */
+.wb--raildrawer { --wb-gut: 46px; }
+.wb--raildrawer .wb-act { flex: none; flex-direction: row; justify-content: flex-start; height: 48px; padding: 0 6px; border-right: 0; border-bottom: 1px solid var(--line); }
+.wb--raildrawer .wb-act button { height: 48px; }
+.wb--raildrawer .wb-act button.is-on::before { top: auto; right: 10px; bottom: 0; left: 10px; width: auto; height: 2px; }
+.wb--raildrawer .wb-etabs { height: 40px; }
+.wb--raildrawer .wb-head { height: 40px; padding: 0 4px 0 8px; }
+.wb--raildrawer .wb-crumbs > span { display: none; }
+.wb--raildrawer .wb-acts .icon-btn, .wb--raildrawer .wb-acts .convo-opts button { width: 32px; height: 32px; }
+.wb--raildrawer .wb-chat { padding: 8px 12px 12px 0; }
+.wb--raildrawer .wb-chat .cmt-meta > time:first-child { width: calc(var(--wb-gut) - 9px); font-size: 0.625rem; }
+.wb--raildrawer .wb-reply { padding: 0 8px 8px; }
+.wb--raildrawer .wb-panel { position: absolute; right: 0; bottom: 0; left: 0; z-index: 40; height: 56%; border-top: 0; border-radius: 12px 12px 0 0; box-shadow: 0 -12px 36px rgba(18, 24, 33, 0.18); animation: wb-from-below 0.2s ease-out; }
+.wb--raildrawer .wb-panel.is-big { height: 100%; border-radius: 0; }
+.wb--raildrawer .wb-panel::before { content: ""; flex: none; width: 36px; height: 4px; margin: 7px auto 0; border-radius: 2px; background: var(--line-2); }
+.wb--raildrawer .wb-ptabs, .wb--raildrawer .wb-ptabs > button { height: 42px; }
+.wb--raildrawer .wb-status { height: 30px; font-size: 0.78125rem; }
+.wb--raildrawer .wb-sb--more { display: none; }
+.wb--raildrawer .wb-frow { min-height: 36px; }
+@keyframes wb-from-below { from { transform: translateY(100%); } }
 
 /* ---------- the Feed as a chat (views/feed/Chat.tsx) ---------- */
 /* As a messages app: the threads, and one conversation beside them. The window's height, as the Workbench is

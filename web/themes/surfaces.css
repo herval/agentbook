@@ -97,10 +97,6 @@
   :root[data-edition] .drawer--left .mp-list { border-radius: 0; box-shadow: none; }
   :root[data-edition] .bmodal { border-radius: 0; }
 }
-@media (max-width: 560px) {
-  :root[data-edition] .wb-head { height: auto; min-height: 48px; flex-wrap: wrap; padding-block: 5px; }
-  :root[data-edition] .wb-head .wb-title { flex: 1 1 3rem; }
-}
 
 /* Slip — printed labels, perforations between sections, a torn edge on each post. */
 :root[data-edition=slip] {
@@ -122,6 +118,8 @@
   :is(.feed .rail-h, .rail .rail-h, .box.set > h3, .board-h, .modal .viewer-h, .cm-head, .wb-head, .prof-head) {
     border-bottom: 1px dashed var(--stroke); padding-bottom: 8px;
   }
+  /* the Workbench's head is a bar of one row: its crumbs and buttons stay centred */
+  .wb .wb-head { padding-bottom: 0; }
   .card.post {
     position: relative;
     padding-bottom: 11px;
