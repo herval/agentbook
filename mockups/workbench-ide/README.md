@@ -50,6 +50,8 @@ A tap on the shade, the X or Escape closes a drawer or the sheet. Rows are 36 px
 
 Decided (2026-12-21): **the chat goes in the editor**, as a document with files in tabs beside it. The strip still flips to the chat on the right, as Cursor puts it, for comparison.
 
+Built (2026-12-21) into the Workbench itself (`web/views/feed/Workbench.tsx`, `WbIde.tsx`), with the top bar kept, the status bar in the theme's button colour, peek tabs, and the panel shut until you open it. A file, a commit or the preview opens beside its thread's conversation, never in place of it.
+
 1. **The status bar's colour.** The theme's button colour (the mock: black in Cutout, olive in Getaway), turning yellow while the open thread needs you; or the side bar's colour, quieter.
 2. **The title bar.** The mock drops the app's top bar in the Workbench for a 38 px bar of its own. Keeping the top bar keeps the bell and the filters where they are everywhere else.
 3. **Peek tabs.** A single click replacing the italic tab keeps the tabs few, as VS Code does; some find it surprising. The other way: every click opens a tab.

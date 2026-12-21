@@ -45,7 +45,7 @@ export const fetchJSON = getJSON;
 // keys the old page used, so what a browser remembered stays. Every component using the same key sees the same value.
 const prefSubs = new Map<string, Set<() => void>>();
 // A string is kept as it is (as the old page kept "agentbook.feedView" = "compact"), anything else as JSON.
-function readPref<T>(key: string, fallback: T): T {
+export function readPref<T>(key: string, fallback: T): T {
   try {
     const v = localStorage.getItem(`agentbook.${key}`);
     return v == null ? fallback : typeof fallback === "string" ? (v as T) : (JSON.parse(v) as T);
