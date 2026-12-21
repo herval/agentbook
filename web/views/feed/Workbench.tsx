@@ -49,7 +49,7 @@ import { Bubble } from "../../components/thread/Bubble.tsx";
 import { ChangesSection, EditFold } from "../../components/thread/Changes.tsx";
 import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
-import { EdTabs, LANES, startOf, startTitle, WbAct, WbChanges, WbCommit, WbFile, WbPanel, closeEd, edKey, keepEd, laneOf, needsYou, openEd, pruneEd, showEd, syncEd, useEdOn } from "./WbIde.tsx";
+import { EdTabs, LANES, startOf, startTitle, subShown, WbAct, WbChanges, WbCommit, WbFile, WbPanel, closeEd, edKey, keepEd, laneOf, needsYou, openEd, pruneEd, showEd, syncEd, useEdOn } from "./WbIde.tsx";
 import type { EdTab, PTab, WbView } from "./WbIde.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
@@ -60,6 +60,7 @@ import { BgTasks } from "../../components/thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
 import { useSubs } from "../../components/thread/Subs.tsx";
 import { SubTabs, leaveTabs, useSubTabs } from "../../components/thread/SubTabs.tsx";
+import type { TabsOn } from "../../components/thread/SubTabs.tsx";
 import { AssetsPane } from "../../components/thread/Assets.tsx";
 import { PreviewPane } from "../../components/thread/Preview.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
@@ -370,9 +371,9 @@ export function useWbPanel(): [boolean, (on: boolean) => void] {
 }
 // The editor's tabs, over each thing the middle shows: showing one opens its thread (Workbench's Nav).
 const Nav = createContext<{ pick: (x: EdTab) => void; close: (k: string) => void } | null>(null);
-function EdBar() {
+function EdBar({ subs }: { subs?: { s: Thread; on: TabsOn } }) {
   const nav = useContext(Nav);
-  return nav ? <EdTabs pick={nav.pick} close={nav.close} /> : null;
+  return nav ? <EdTabs pick={nav.pick} close={nav.close} subs={subs} /> : null;
 }
 // The rail's drawer, on a phone: the button at the start of the open thread's head.
 function RailButton() {
@@ -867,6 +868,12 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const t = { ...detail, files: detail.files || [] } as unknown as ThreadX;
   const ed = useEdOn(detail.id);
+  // Its subthreads, as tabs after its own; which is open is their store's (SubTabs.tsx), which a line in the
+  // conversation or one that needs you changes too.
+  const subs = useSubTabs(detail as Thread, useSubs(detail as Thread));
+  const subId = subs.x?.id || "";
+  useEffect(() => subShown(detail.id, subId), [detail.id, subId]);
+  useEffect(() => () => leaveTabs(detail.id), [detail.id]);
   // A shell and its servers are its owner's, on its machine: not for one in the cloud, or one with no folder.
   const local = t.mine !== false && t.rt?.kind !== "cloud" && !!(t.cwd || t.root);
   // A terminal opened elsewhere (About's Open terminal, a block run with ▶) shows in the panel.
@@ -883,7 +890,7 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
   const branch = detail.branch && detail.branch !== "HEAD" ? detail.branch : "";
   return (
     <div className="wb-mid" style={hueVars(detail.agent)}>
-      <EdBar />
+      <EdBar subs={{ s: detail as Thread, on: subs }} />
       <header className="wb-head">
         <RailButton />
         <p className="wb-crumbs">
@@ -900,6 +907,7 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
             </span>
           ) : null}
           {ed.k === "f" ? (ed.path || "").split("/").map((p, i) => <span key={i}>{p}</span>) : null}
+          {ed.k === "s" && subs.x ? <span>{subs.x.name}</span> : null}
         </p>
         <span className="wb-acts">
           {ed.k === "t" ? <ConvoOpts s={{ ...detail, messages: (detail.messages || []).filter((m) => !m.queued), files: detail.files || [] }} steps={steps?.steps || []} /> : null}
@@ -929,17 +937,24 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
           <PreviewPane s={t} />
         </div>
       ) : (
-        <OpenConvo key={detail.id} detail={detail} first={first} />
+        <ConvoIn key={detail.id} detail={detail} first={first} tabs={subs} />
       )}
       {panel ? <WbPanel s={detail} local={local} steps={steps?.steps || []} tab={ptab} setTab={setPtab} close={() => setPanel(false)} big={big} setBig={setBig} /> : null}
     </div>
   );
 }
 // The open thread's conversation, scrolled to its end and kept there as it goes on, and under it the box to write to
-// it, or those of one of its subthreads, by the tabs over them (the board's open thread has it too: BoardThread.tsx).
-// `first`: the start it shows until its session has your first
+// it, or those of one of its subthreads, by the tabs over them: the board's open thread (BoardThread.tsx). The
+// Workbench has the tabs among its editor's (ConvoIn). `first`: the start it shows until its session has your first
 // message.
 export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; first?: Launch | null }) {
+  const t = detail as unknown as ThreadX;
+  const tabs = useSubTabs(t, useSubs(t));
+  useEffect(() => () => leaveTabs(detail.id), [detail.id]);
+  return <ConvoIn detail={detail} first={first} tabs={tabs} strip />;
+}
+// `tabs`: its subthreads' and which is open; `strip`: with their tabs over it.
+function ConvoIn({ detail, first = null, tabs, strip = false }: { detail: ThreadDetail; first?: Launch | null; tabs: TabsOn; strip?: boolean }) {
   const [thinking] = useThinking();
   const steps = useApp((st) => (st.open?.id === detail.id ? st.open.steps : null));
   const questions = useApp((st) => st.data?.questions);
@@ -953,9 +968,7 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
   const allSteps = steps?.steps || [];
   const canWrite = writable(t, !!gone);
   const waiting = !openQs.length && waitsElsewhere(t);
-  const tabs = useSubTabs(t, useSubs(t));
   const x = tabs.x;
-  useEffect(() => () => leaveTabs(s.id), [s.id]);
   // Scrolled to its end when it opens, and kept there as it goes on while you're at the end.
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
@@ -968,9 +981,11 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
   });
   return (
     <>
-      <div className="wb-subtabs" data-tabs-of={s.id}>
-        <SubTabs s={t} on={tabs} />
-      </div>
+      {strip ? (
+        <div className="wb-subtabs" data-tabs-of={s.id}>
+          <SubTabs s={t} on={tabs} />
+        </div>
+      ) : null}
       <div
         className="wb-chat"
         ref={scroller}

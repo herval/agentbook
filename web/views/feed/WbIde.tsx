@@ -6,11 +6,15 @@
 //   peek tab (its name in italics), which the next click replaces; a double click, on the tab or its row, keeps it, as
 //   VS Code's preview tabs do. A new thread has a tab too, which becomes the start and then its thread, in place. The
 //   tabs, the one showing and the peek one are kept in this browser (wbTabs, wbEd, wbPeek); the open thread is still
-//   the address's, and the tab showing is always one of its;
+//   the address's, and the tab showing is always one of its. The open thread's subthreads have tabs too, after its
+//   own, for as long as it's open: the tabs that were over its conversation (SubTabs.tsx), whose store still says which
+//   is open, so a line in the conversation (openInTab) or one that needs you opens its tab here;
 // - the Changes view: the open thread's files and commits, each opening in a tab, with its diff;
 // - the panel under the editor: the thread's terminal and its steps.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import { archivedNow } from "../../lib/agents.ts";
+import { hueVars } from "../../lib/format.ts";
 import { plural } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { readPref, setPref, usePref } from "../../lib/hooks.ts";
@@ -18,6 +22,11 @@ import { threadRow, useApp } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import { pickChanges } from "../../lib/thread.ts";
 import type { ChangedFile, LaunchRow as Launch, Step, Thread, ThreadDetail } from "../../lib/types.ts";
+import { SUB_KINDS, fullName, runs } from "../../lib/subs.ts";
+import { Avatar, PersonAvatar } from "../../components/Avatar.tsx";
+import { SubDot } from "../../components/thread/SubTabs.tsx";
+import type { TabsOn } from "../../components/thread/SubTabs.tsx";
+import { KIND_ICON } from "../../components/thread/Subs.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
 import { ChgNotes, ChgSize, ChgTags, DiffView, PathParts, fetchDiff, useDiffThread, useDiffs, writable } from "../../components/thread/diff-view.tsx";
@@ -43,15 +52,19 @@ export const startOf = new Map<string, Launch>();
 export const startTitle = (l: Launch) => plainMentions((l.prompt || "").split("\n")[0]) || "New thread";
 
 // A tab: a thread ("t", its id, or "new", or "launch:<id>" while one starts), one of its files ("f", in the changes it
-// was opened from), one of its commits ("c") or its preview ("p").
+// was opened from), one of its commits ("c"), its preview ("p") or one of its subthreads ("s", by its address under
+// it; never kept in the list, which only its thread's tab is).
 export interface EdTab {
-  k: "t" | "f" | "c" | "p";
+  k: "t" | "f" | "c" | "p" | "s";
   id: string;
   path?: string;
   sha?: string;
   scope?: string;
+  sub?: string;
 }
-export const edKey = (x: EdTab) => (x.k === "f" ? `f:${x.id}|${x.path}` : x.k === "c" ? `c:${x.id}|${x.sha}` : `${x.k}:${x.id}`);
+export const edKey = (x: EdTab) => (x.k === "f" ? `f:${x.id}|${x.path}` : x.k === "c" ? `c:${x.id}|${x.sha}` : x.k === "s" ? `s:${x.id}|${x.sub}` : `${x.k}:${x.id}`);
+// The tab of a thread a subthread's tab is under, for where the next tab goes and which closes with it.
+const listed = (k: string) => (k.startsWith("s:") ? `t:${k.slice(2, k.indexOf("|"))}` : k);
 const TABS = "wbTabs";
 const ON = "wbEd";
 const PEEK = "wbPeek";
@@ -70,6 +83,7 @@ export function useEd(): { tabs: EdTab[]; on: string; peek: string } {
 // The tab showing, when it's one of the open thread's; else the thread's own.
 export function useEdOn(id: string): EdTab {
   const { tabs, on } = useEd();
+  if (on.startsWith(`s:${id}|`)) return { k: "s", id, sub: on.slice(id.length + 3) };
   return tabs.find((x) => edKey(x) === on && x.id === id) || { k: "t", id };
 }
 
@@ -77,7 +91,7 @@ export function useEdOn(id: string): EdTab {
 // the peek tab. A new thread's tab, and a start's, becomes the start or the thread that follows, where it is.
 export function openEd(tab: EdTab, keep = false) {
   let tabs = tabsNow();
-  const on = readPref(ON, "");
+  const on = listed(readPref(ON, ""));
   let peek = readPref(PEEK, "");
   const k = edKey(tab);
   const at = tabs.findIndex((x) => edKey(x) === on);
@@ -101,7 +115,7 @@ export function openEd(tab: EdTab, keep = false) {
 }
 // The open thread changed (the list, ↑ ↓, the address): its tab shows, unless one of its tabs does already.
 export function syncEd(id: string) {
-  const on = tabsNow().find((x) => edKey(x) === readPref(ON, ""));
+  const on = tabsNow().find((x) => edKey(x) === listed(readPref(ON, "")));
   if (on && on.id === id) return;
   openEd({ k: "t", id }, id === "new");
 }
@@ -115,6 +129,15 @@ export function keepEd(k: string) {
   if (readPref(PEEK, "") === k) setPref(PEEK, "");
 }
 export const showEd = (k: string) => setPref(ON, k);
+// Which subthread the open thread's store says is open (a line in its conversation, one that needs you), on its tabs:
+// that one's tab, or its own again where one of its subthreads' showed.
+export function subShown(id: string, sub: string) {
+  const on = readPref(ON, "");
+  if (sub) {
+    const k = edKey({ k: "s", id, sub });
+    if (on !== k) setPref(ON, k);
+  } else if (on.startsWith(`s:${id}|`)) setPref(ON, `t:${id}`);
+}
 // Close a tab. The one to show instead, when it was showing (the next, else the one before), or null for none.
 export function closeEd(k: string): EdTab | null | undefined {
   const tabs = tabsNow();
@@ -123,7 +146,7 @@ export function closeEd(k: string): EdTab | null | undefined {
   const rest = tabs.filter((_, j) => j !== i);
   setPref(TABS, rest);
   if (readPref(PEEK, "") === k) setPref(PEEK, "");
-  if (readPref(ON, "") !== k) return undefined;
+  if (listed(readPref(ON, "")) !== k) return undefined;
   const next = rest[i] || rest[i - 1] || null;
   setPref(ON, next ? edKey(next) : "");
   return next;
@@ -146,24 +169,39 @@ function TabDot({ id }: { id: string }) {
   return lane === "needs" || lane === "live" ? <i className={`wb-tdot wb-tdot--${lane}`} role="img" aria-label={lane === "needs" ? "Needs you" : "Working"} /> : null;
 }
 
-const TAB_ICON: Record<EdTab["k"], IconName> = { t: "comment", f: "file", c: "commit", p: "globe" };
-// The tabs over the editor. `pick`: show one (Workbench opens its thread); `close`: shut one.
-export function EdTabs({ pick, close, acts }: { pick: (x: EdTab) => void; close: (k: string) => void; acts?: ReactNode }) {
+const TAB_ICON: Record<EdTab["k"], IconName> = { t: "comment", f: "file", c: "commit", p: "globe", s: "comment" };
+// The tabs over the editor. `pick`: show one (Workbench opens its thread); `close`: shut one. `subs`: the open thread
+// and its subthreads' tabs, which follow its own, have no ×, and say whether each works, needs you or has news.
+export function EdTabs({ pick, close, acts, subs }: { pick: (x: EdTab) => void; close: (k: string) => void; acts?: ReactNode; subs?: { s: Thread; on: TabsOn } }) {
   const { tabs, on, peek } = useEd();
   const box = useRef<HTMLDivElement>(null);
   // The tab showing stays in view.
   useEffect(() => {
     box.current?.querySelector<HTMLElement>(".wb-etab.is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [on, tabs.length]);
+  const kids = subs?.on.tabs || [];
+  const parent = kids.length ? subs?.s.id : undefined;
   return (
-    <div className="wb-etabs">
+    <div className="wb-etabs" data-tabs-of={subs?.s.id} data-sub-tabs={parent}>
       <div className="wb-etabs-in" role="tablist" aria-label="Tabs" ref={box}>
         {tabs.map((x) => {
           const k = edKey(x);
           const isOn = k === on;
-          return (
+          const own = x.k === "t" && x.id === parent;
+          return [
             <div key={k} className={`wb-etab${isOn ? " is-on" : ""}${k === peek ? " is-peek" : ""}`} data-ed={k} title={x.k === "f" ? x.path : undefined}>
-              <button className="wb-etab-b" type="button" role="tab" aria-selected={isOn} onClick={() => pick(x)} onDoubleClick={() => keepEd(k)}>
+              <button
+                className="wb-etab-b"
+                type="button"
+                role="tab"
+                aria-selected={isOn}
+                data-sub-tab={own ? "" : undefined}
+                onClick={() => {
+                  if (own) subs?.on.pick("");
+                  pick(x);
+                }}
+                onDoubleClick={() => keepEd(k)}
+              >
                 <Icon name={TAB_ICON[x.k]} />
                 <TabName x={x} on={isOn} />
               </button>
@@ -171,8 +209,33 @@ export function EdTabs({ pick, close, acts }: { pick: (x: EdTab) => void; close:
               <button className="wb-etab-x" type="button" aria-label="Close" title="Close" onClick={() => close(k)}>
                 <Icon name="x" />
               </button>
-            </div>
-          );
+            </div>,
+            ...(own && subs
+              ? kids.map((y) => {
+                  const sk = edKey({ k: "s", id: x.id, sub: y.id });
+                  const off = !!y.thread && archivedNow(y.thread);
+                  const subOn = sk === on;
+                  return (
+                    <div key={sk} className={`wb-etab wb-etab--sub${subOn ? " is-on" : ""}${off ? " is-archived" : ""}`} data-ed={sk} style={hueVars(y.thread?.agent || subs.s.agent)}>
+                      <button className="wb-etab-b" type="button" role="tab" aria-selected={subOn} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} onClick={() => {
+                          subs.on.pick(y.id);
+                          pick({ k: "s", id: x.id, sub: y.id });
+                        }}>
+                        {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
+                        <span className={subOn ? "wb-tn wb-title" : "wb-tn"}>{y.name}</span>
+                      </button>
+                      {off ? (
+                        <i className="stab-off" title="Archived">
+                          <Icon name="archive" />
+                        </i>
+                      ) : (
+                        <SubDot needs={y.state === "needs"} on={runs(y)} unread={!subOn && !!y.thread?.unread} />
+                      )}
+                    </div>
+                  );
+                })
+              : []),
+          ];
         })}
       </div>
       {acts}

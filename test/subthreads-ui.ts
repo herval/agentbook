@@ -376,10 +376,10 @@ check(await until(`!!document.querySelector('${ecard} ${EA1}') && !document.quer
 
 await js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
 const WB = ".wb-mid";
-check(await load(`/?open=${EGRET}`, `document.querySelectorAll('${WB} [data-sub-tab]').length === 2`), "in the Workbench, egret has its tabs");
+check(await load(`/?open=${EGRET}`, `document.querySelectorAll('${WB} [data-sub-tab]').length === 2 && !!document.querySelector('${WB} .wb-etabs [data-sub-tab="${PIPER}"]') && !document.querySelector('${WB} .stabs')`), "in the Workbench, egret has its tabs, among the editor's after its own");
 check((await tasks(`${WB} .wb-chat`)) === "w:ea1" && (await js(`(() => { const t = document.querySelector('${WB} [data-bg]').getBoundingClientRect(); const c = document.querySelector('${WB} .wb-chat').getBoundingClientRect(); return t.bottom <= c.bottom && t.top >= c.top; })()`)), "and its subagent at the end of the messages, in view");
 await pick(PIPER, WB);
-check((await until(`!!document.querySelector('${WB} .wb-chat ${pane(PIPER)} [data-msg]')`)) && (await until(`!!document.querySelector('${WB} .wb-reply ${gbox}')`)), "piper's shows its conversation, and its box is the one at the bottom");
+check((await until(`!!document.querySelector('${WB} .wb-chat ${pane(PIPER)} [data-msg]')`)) && (await until(`!!document.querySelector('${WB} .wb-reply ${gbox}')`)) && (await js(`document.querySelector('${WB} .wb-etab.is-on')?.dataset.ed === 's:${EGRET}|${PIPER}'`)), "piper's shows its conversation in its tab, and its box is the one at the bottom");
 check(await js(`document.querySelector('${WB} [data-sub-tabs]').getBoundingClientRect().bottom <= document.querySelector('${WB} .wb-chat').getBoundingClientRect().top + 1`), "with the tabs over what scrolls");
 await js(`localStorage.removeItem('agentbook.feedView')`);
 

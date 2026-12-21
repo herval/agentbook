@@ -1,5 +1,6 @@
-// The tabs over a thread's conversation, wherever that shows (its page, the Workbench and the board's open card, its
-// feed card, a page's threads column): the thread's own, then one for each of its subthreads (tabsOf in lib/subs.ts).
+// The tabs over a thread's conversation, wherever that shows (its page, the board's open card, its feed card, a page's
+// threads column): the thread's own, then one for each of its subthreads (tabsOf in lib/subs.ts). The Workbench has them
+// among its editor's tabs instead (views/feed/WbIde.tsx), with the same store of which is open.
 // One is open at a time, and what's under them is that one's (on its page and its feed card, what the thread is about and
 // its buttons too, not only its conversation and box): a subthread's is SubPane.tsx's.
 // One that's archived keeps its tab, greyed and after the others, and is a line among the messages too, where that
@@ -70,6 +71,7 @@ function toTabs(el: HTMLElement) {
 }
 
 const Dot = ({ needs, on, unread }: { needs: boolean; on: boolean; unread: boolean }) => (needs ? <i className="stab-dot is-needs" title="Needs you" /> : on ? <i className="pulse" title="Working" /> : unread ? <i className="stab-dot is-new" title="Unread" /> : null);
+export const SubDot = Dot;
 
 // Where they stick to the top of a page, something over them carries data-tabs-of (the thread's id): what openInTab finds,
 // and how far back the page scrolls as one opens, since a stuck strip's own place doesn't say.

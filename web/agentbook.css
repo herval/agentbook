@@ -7805,6 +7805,18 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-etab:hover .wb-etab-x, .wb-etab.is-on .wb-etab-x, .wb-etab-x:focus-visible { opacity: 1; }
 .wb-etab:not(:hover):not(.is-on) .wb-tdot + .wb-etab-x { display: none; }
 .wb-etab-x:hover { background: var(--wb-hover); color: var(--ink); }
+/* The open thread's subthreads, right after its tab: joined to it by a line, a face or a kind for an icon, and the dot
+   that says one works, needs you or has news where the others have ×. */
+.wb-etab--sub { max-width: 190px; padding-right: 10px; background: color-mix(in srgb, var(--wb-tint) 60%, transparent); }
+.wb-etab--sub::after { content: ""; position: absolute; bottom: 8px; left: -1px; width: 1px; height: 12px; background: var(--line-2); }
+.wb-etab--sub .wb-etab-b { gap: 6px; padding-left: 10px; font-size: 0.78125rem; }
+.wb-etab--sub .wb-etab-b > svg.i { width: 13px; height: 13px; }
+.wb-etab--sub .wb-etab-b > .av { flex: none; }
+.wb-etab--sub > .stab-dot, .wb-etab--sub > .pulse { flex: none; margin-left: 2px; }
+.wb-etab--sub > .stab-off { display: grid; flex: none; place-items: center; color: var(--ink-3); }
+.wb-etab--sub > .stab-off svg.i { width: 12px; height: 12px; }
+.wb-etab--sub.is-archived .wb-etab-b { color: var(--ink-3); }
+.wb-etab--sub.is-archived .av { filter: grayscale(1); opacity: 0.6; }
 
 /* Over what the editor shows: where it is (a breadcrumb) and what you can do with it. */
 .wb .wb-head { height: 34px; min-height: 0; gap: 6px; padding: 0 8px 0 16px; }
@@ -7830,7 +7842,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb .wb-chat .cmt-meta:not(:has(> :not(time))) { height: 0; margin: 0; }
 .wb .wb-reply { padding: 0 28px 12px var(--wb-gut); }
 .wb .wb-replycard { max-width: 880px; margin: 0; }
-.wb .wb-subtabs:not(:empty) { padding-left: var(--wb-gut); }
 
 /* A file, a commit or the preview, in its tab. */
 .wb-doc { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
