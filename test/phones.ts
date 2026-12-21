@@ -318,9 +318,9 @@ try {
   const forMac2 = await browser.post("/api/phones/pair", { origin: site.origin, mac: true, app: appHash });
   const collected = await mac.post("/api/auth/phone/link", { secret: appSecret });
   check(collected.state === "ready" && collected.link === forMac2.link, `agentbook for Mac collects the link its sheet's page made, with its secret (${collected.state})`);
-  const other = await mac.post("/api/auth/phone/link", { secret: crypto.randomBytes(32).toString("base64url") });
+  const wrongSecret = await mac.post("/api/auth/phone/link", { secret: crypto.randomBytes(32).toString("base64url") });
   const byHash = await mac.post("/api/auth/phone/link", { secret: appHash });
-  check(!other.link && !byHash.link, "another secret, or the hash itself, gets no link");
+  check(!wrongSecret.link && !byHash.link, "another secret, or the hash itself, gets no link");
   const macCode = linkOf(forMac2.link).c;
   const phoneTakes = await client(APP).post("/api/auth/phone/claim", claimWith(makePasskey(-7), macCode));
   check(phoneTakes.status === 400 && /Mac/.test(phoneTakes.error || ""), `a phone can't take the Mac's link (${phoneTakes.error})`);
