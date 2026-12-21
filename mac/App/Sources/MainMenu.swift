@@ -34,7 +34,8 @@ final class MainMenu: NSObject, NSMenuItemValidation {
         _ = menu("File", [
             item("New Tab", #selector(newTab), "t", to: self),
             .separator(),
-            item("Close", #selector(NSWindow.performClose(_:)), "w"),
+            item("Close Tab", #selector(closeTab), "w", to: self),
+            item("Close Window", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
         ])
         _ = menu("Edit", [
             item("Undo", Selector(("undo:")), "z"),
@@ -51,15 +52,29 @@ final class MainMenu: NSObject, NSMenuItemValidation {
             item("Forward", Selector(("goForward:")), "]"),
             item("Reload", Selector(("reload:")), "r"),
         ])
-        // macOS adds the tabs' own items to it: next, previous, all of them.
         NSApp.windowsMenu = menu("Window", [
             item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("Zoom", #selector(NSWindow.performZoom(_:))),
+            .separator(),
+            item("Show Next Tab", #selector(nextTab), "\t", .control, to: self),
+            item("Show Previous Tab", #selector(previousTab), "\u{19}", [.control, .shift], to: self),
         ])
         NSApp.mainMenu = main
     }
 
     @objc private func newTab() { PageWindow.shared.newTab() }
+    @objc private func nextTab() { PageWindow.shared.step(1) }
+    @objc private func previousTab() { PageWindow.shared.step(-1) }
+    /// The tab in front, or with one left, or another window in front, the window.
+    @objc private func closeTab() {
+        if PageWindow.shared.isKey, PageWindow.shared.hasTabs { PageWindow.shared.close() } else { NSApp.keyWindow?.performClose(nil) }
+    }
 
-    func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action == #selector(newTab) ? PageWindow.shared.canAddTab : true }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool {
+        switch i.action {
+        case #selector(newTab): PageWindow.shared.canAddTab
+        case #selector(nextTab), #selector(previousTab): PageWindow.shared.hasTabs
+        default: true
+        }
+    }
 }

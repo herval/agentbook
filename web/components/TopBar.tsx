@@ -20,6 +20,7 @@ import { waitingRoutines } from "./bar/bell.ts";
 import { placeName } from "./bar/goto-rows.tsx";
 import { GOTO_KEY, openGoto } from "./Goto.tsx";
 import { Icon } from "./Icon.tsx";
+import { MacTabs } from "./MacTabs.tsx";
 
 let drawerFrom: Element | null = null;
 // One function, so React hands it the middle once rather than on every render.
@@ -125,6 +126,7 @@ export function TopBar() {
           ) : null}
         </span>
       </div>
+      <MacTabs />
     </header>
   );
 }
@@ -182,6 +184,7 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
         <span />
       )}
       <div className="top-right">{children}</div>
+      <MacTabs />
     </header>
   );
 }

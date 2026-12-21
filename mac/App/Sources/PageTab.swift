@@ -2,12 +2,16 @@ import AgentbookKit
 import AppKit
 import WebKit
 
-/// One tab of the app's window: a window of its own to macOS, with the page in it, and what the page asks of the Mac
-/// (web/lib/shell.ts in agentbook): its key's signature, a sign-in, the badge. As the iPhone app's Page: only that page,
-/// at the hub's own address, has any of this, not a frame in it (an agent's artifact) nor anything opened from it.
+/// One tab of the app's window: the page in a web view of its own, and what the page asks of the Mac (web/lib/shell.ts in
+/// agentbook): its key's signature, a sign-in, the badge. As the iPhone app's Page: only that page, at the hub's own
+/// address, has any of this, not a frame in it (an agent's artifact) nor anything opened from it.
 @MainActor
-final class PageTab: NSObject, NSWindowDelegate {
-    let window: NSWindow
+final class PageTab: NSObject {
+    let id = UUID().uuidString
+    /// Where the tab is in the window: the page, or what's said while there's none.
+    let view = NSView()
+    private var window: NSWindow { PageWindow.shared.window }
+    private(set) var title = "agentbook"
     private(set) var hub: Hub?
     private var web: WKWebView?
     /// The page's origin: the hub's, or the one this Mac serves.
@@ -15,25 +19,6 @@ final class PageTab: NSObject, NSWindowDelegate {
     /// The page on screen, as its address after the #.
     private(set) var showing = ""
     private var watching: [NSKeyValueObservation] = []
-    private var layout: NSKeyValueObservation?
-    private var top: NSLayoutConstraint?
-    static let frameName = "agentbook page"
-
-    override init() {
-        window = TabWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        super.init()
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
-        window.toolbarStyle = .unified
-        window.isReleasedWhenClosed = false
-        window.tabbingIdentifier = Self.frameName
-        window.tabbingMode = .preferred
-        window.delegate = self
-        if !window.setFrameUsingName(Self.frameName) { window.center() }
-        // The tabs' bar coming and going changes what's left for the page.
-        layout = window.observe(\.contentLayoutRect) { [weak self] _, _ in DispatchQueue.main.async { self?.fit() } }
-        fit()
-    }
 
     /// The hub's page, at `hash` (the address after the #).
     func show(_ hub: Hub, at hash: String?) {
@@ -45,7 +30,7 @@ final class PageTab: NSObject, NSWindowDelegate {
         c.userContentController.addScriptMessageHandler(Handler(self), contentWorld: .page, name: "agentbook")
         c.userContentController.addUserScript(WKUserScript(source: Self.script(key: hub.key), injectionTime: .atDocumentStart, forMainFrameOnly: true))
         showing = hash ?? ""
-        window.title = hub.name
+        title = hub.name
         put(c).allowsBackForwardNavigationGestures = true
         load(at: hash)
     }
@@ -55,18 +40,16 @@ final class PageTab: NSObject, NSWindowDelegate {
     func showLocal() {
         hub = nil
         showing = ""
-        window.title = "agentbook"
+        title = "agentbook"
         guard let page = Runtime.shared.localPage, let site = Site(page) else {
             origin = nil
             clear()
             let say = NSTextField(labelWithString: Runtime.shared.state == .stopped ? "agentbook isn't running." : "Starting agentbook…")
             say.textColor = .secondaryLabelColor
             say.alignment = .center
-            let box = NSView()
             say.translatesAutoresizingMaskIntoConstraints = false
-            box.addSubview(say)
-            NSLayoutConstraint.activate([say.centerXAnchor.constraint(equalTo: box.centerXAnchor), say.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
-            window.contentView = box
+            view.addSubview(say)
+            NSLayoutConstraint.activate([say.centerXAnchor.constraint(equalTo: view.centerXAnchor), say.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
             return
         }
         origin = site.origin
@@ -78,10 +61,9 @@ final class PageTab: NSObject, NSWindowDelegate {
     /// The page's web view, gone with what it was doing.
     func clear() {
         watching = []
-        top = nil
         web?.stopLoading()
         web = nil
-        window.contentView = NSView()
+        for v in view.subviews { v.removeFromSuperview() }
     }
 
     var empty: Bool { web == nil }
@@ -100,43 +82,34 @@ final class PageTab: NSObject, NSWindowDelegate {
             // The tab's name is the page's, without its count of what needs you.
             web.observe(\.title) { [weak self] web, _ in MainActor.assumeIsolated { self?.named(web.title ?? "") } },
         ]
-        let box = NSView()
-        web.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(web)
-        let top = web.topAnchor.constraint(equalTo: box.topAnchor)
-        NSLayoutConstraint.activate([top, web.leadingAnchor.constraint(equalTo: box.leadingAnchor), web.trailingAnchor.constraint(equalTo: box.trailingAnchor), web.bottomAnchor.constraint(equalTo: box.bottomAnchor)])
-        self.top = top
+        web.frame = view.bounds
+        web.autoresizingMask = [.width, .height]
+        view.addSubview(web)
         self.web = web
-        window.contentView = box
-        window.makeFirstResponder(web)
-        fit()
         return web
     }
 
+    /// The keyboard goes to the page.
+    func focus() { if let web { web.window?.makeFirstResponder(web) } }
+
     private func named(_ title: String) {
         let name = title.replacing(#/^(\(\d+\)|•) /#, with: "")
-        if !name.isEmpty { window.title = name }
+        guard !name.isEmpty, name != self.title else { return }
+        self.title = name
+        PageWindow.shared.told()
     }
 
     // MARK: The window's top
 
-    /// The page's own top bar is the window's: the close, minimize and zoom buttons are on it, and it moves the window.
-    /// With tabs, macOS draws a title bar and the tabs' bar, and the page is under both.
-    private var onPage: Bool { !(window.tabGroup?.isTabBarVisible ?? false) && !window.styleMask.contains(.fullScreen) }
-
-    private func fit() {
-        // An empty toolbar makes the title bar as tall as the page's top bar, so the buttons are in its middle.
-        if onPage, window.toolbar == nil { window.toolbar = NSToolbar() }
-        if !onPage, window.toolbar != nil { window.toolbar = nil }
-        let tabs = window.tabGroup?.isTabBarVisible ?? false
-        let bar = tabs ? max(0, (window.contentView?.frame.height ?? 0) - window.contentLayoutRect.maxY) : 0
-        if let top, top.constant != bar { top.constant = bar }
-        mark()
+    /// The tabs, for the page to draw in its top bar (web/components/MacTabs.tsx).
+    func say(tabs: JSON) {
+        guard hub != nil else { return }
+        web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('agentbook-tabs', { detail: \(tabs.canonical) }))", in: nil, in: .page)
     }
 
-    /// `data-mac-bar` on the page while the window's buttons are on it: its top bar leaves them room (agentbook.css).
-    fileprivate func mark() {
-        web?.evaluateJavaScript("document.documentElement.toggleAttribute('data-mac-bar', \(onPage))", in: nil, in: Self.barWorld)
+    /// `data-mac-bar` on the page while the window's buttons are on it (not in full screen): its top bar leaves them room (agentbook.css).
+    func mark() {
+        web?.evaluateJavaScript("document.documentElement.toggleAttribute('data-mac-bar', \(PageWindow.shared.barOnPage))", in: nil, in: Self.barWorld)
     }
 
     static let bar = "agentbookBar"
@@ -164,7 +137,7 @@ final class PageTab: NSObject, NSWindowDelegate {
             case "Minimize": window.performMiniaturize(nil)
             default: window.performZoom(nil)
             }
-        } else if NSEvent.pressedMouseButtons & 1 == 1, let down = (window as? TabWindow)?.down {
+        } else if NSEvent.pressedMouseButtons & 1 == 1, let down = (window as? PageNSWindow)?.down {
             window.performDrag(with: down)
         }
         return nil
@@ -240,6 +213,15 @@ final class PageTab: NSObject, NSWindowDelegate {
             window.appearance = ["light": NSAppearance(named: .aqua), "dark": NSAppearance(named: .darkAqua)][body["theme"]?.string ?? ""] ?? nil
         case "icon":
             Model.shared.use(theme: body["theme"]?.string)
+        case "tabs":
+            let tabs = PageWindow.shared
+            switch body["act"]?.string {
+            case "new": tabs.newTab()
+            case "pick": tabs.pick(body["id"]?.string ?? "")
+            case "close": tabs.close(body["id"]?.string ?? "")
+            default: break
+            }
+            return .object(["tabs": tabs.list])
         case "hubs":
             MenuBar.shared.open()
         case "notifications":
@@ -251,16 +233,6 @@ final class PageTab: NSObject, NSWindowDelegate {
     }
 
     private static let older = "agentbook for Mac is older than the page: update agentbook for Mac."
-
-    func windowDidBecomeKey(_: Notification) { PageWindow.shared.used(self) }
-    func windowDidMove(_: Notification) { window.saveFrame(usingName: Self.frameName) }
-    func windowDidEndLiveResize(_: Notification) { window.saveFrame(usingName: Self.frameName) }
-    func windowDidEnterFullScreen(_: Notification) { fit() }
-    func windowDidExitFullScreen(_: Notification) { fit() }
-    func windowWillClose(_: Notification) {
-        PageWindow.shared.closed(self)
-        Windows.closed()
-    }
 }
 
 /// The web view keeps its handler, and the handler would keep the window.

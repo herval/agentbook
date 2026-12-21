@@ -39,9 +39,9 @@ The hub treats a paired Mac as a phone with two differences. A Mac is told at on
 
 ## Window and tabs
 
-Each tab is a window of its own to macOS ([PageTab.swift](../mac/App/Sources/PageTab.swift)), grouped by the system's window tabs; [PageWindow.swift](../mac/App/Sources/PageWindow.swift) keeps them. A new one opens with ⌘T, the + on the tabs' bar, a ⌘-click on a link (behind the one in front), ⌘↵ in ⌘K, or a link that asks for a window. The page's title names the tab.
+Each tab is the hub's page in a web view of its own ([PageTab.swift](../mac/App/Sources/PageTab.swift)), and [PageWindow.swift](../mac/App/Sources/PageWindow.swift) shows the one in front. A new one opens with ⌘T, the + beside the tabs, a ⌘-click on a link (behind the one in front), ⌘↵ in ⌘K, or a link that asks for a window. The page's title names the tab. With two or more, the page draws them in a row of its top bar ([MacTabs.tsx](../web/components/MacTabs.tsx)); the app tells every tab's page what's open. A hub older than that shows no tabs, though ⌃⇥ still goes through them.
 
-With one tab, the page's top bar is the window's title bar: the app sets `data-mac-bar` on the page, whose top bar then leaves room for the window's buttons, and a script the app adds tells it when a press on the bar is to move the window. With more, macOS draws a title bar and the tabs' bar above the page.
+The page's top bar is the window's title bar: the app sets `data-mac-bar` on the page, whose top bar then leaves room for the window's buttons, and a script the app adds tells it when a press on the bar is to move the window.
 
 A web view copies, pastes and undoes only through a menu, so [MainMenu.swift](../mac/App/Sources/MainMenu.swift) has them.
 

@@ -75,6 +75,6 @@ final class AddMac: NSObject, ASWebAuthenticationPresentationContextProviding {
     }
 
     func presentationAnchor(for _: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        PageWindow.shared.window ?? NSApp.keyWindow ?? ASPresentationAnchor()
+        PageWindow.shared.window
     }
 }
