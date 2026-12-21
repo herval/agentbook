@@ -37,6 +37,14 @@ The app's window opens at launch (not when macOS opens it as you log in, once it
 
 The hub treats a paired Mac as a phone with two differences. A Mac is told at once: the hub doesn't hold its notifications while you're at a browser. And using the Mac app counts as being at the desk, so your phone waits while you use it. `GET /api/phones/waiting` is the menu's list.
 
+## Window and tabs
+
+Each tab is a window of its own to macOS ([PageTab.swift](../mac/App/Sources/PageTab.swift)), grouped by the system's window tabs; [PageWindow.swift](../mac/App/Sources/PageWindow.swift) keeps them. A new one opens with ⌘T, the + on the tabs' bar, a ⌘-click on a link (behind the one in front), ⌘↵ in ⌘K, or a link that asks for a window. The page's title names the tab.
+
+With one tab, the page's top bar is the window's title bar: the app sets `data-mac-bar` on the page, whose top bar then leaves room for the window's buttons, and a script the app adds tells it when a press on the bar is to move the window. With more, macOS draws a title bar and the tabs' bar above the page.
+
+A web view copies, pastes and undoes only through a menu, so [MainMenu.swift](../mac/App/Sources/MainMenu.swift) has them.
+
 ## Release
 
 ```sh

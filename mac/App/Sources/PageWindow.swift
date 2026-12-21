@@ -2,54 +2,67 @@ import AgentbookKit
 import AppKit
 import WebKit
 
-/// The hub's page in a window, and what the page asks of the Mac (web/lib/shell.ts in agentbook): its key's
-/// signature, a sign-in, the badge. As the iPhone app's Page: only that page, at the hub's own address, has any of
-/// this, not a frame in it (an agent's artifact) nor anything opened from it. Before this Mac is paired, the page this
-/// Mac serves, signed out: its Sign in is the sheet that adds this Mac (AddMac.swift).
+/// The app's window: the hub's page, in as many tabs as you open (PageTab.swift). Before this Mac is paired, one, with
+/// the page this Mac serves, signed out: its Sign in is the sheet that adds this Mac (AddMac.swift).
 @MainActor
-final class PageWindow: NSObject, NSWindowDelegate {
+final class PageWindow {
     static let shared = PageWindow()
-    private(set) var window: NSWindow?
-    private var web: WKWebView?
-    private var hub: Hub?
-    /// The page's origin: the hub's, or the one this Mac serves.
-    private var origin: String?
-    /// The page on screen, as its address after the #.
-    private(set) var showing = ""
-    private var address: NSKeyValueObservation?
+    /// The last one closed stays here, its page as you left it, for the next time the window opens.
+    private var tabs: [PageTab] = []
+    /// The tab in front, or the last one that was.
+    private weak var last: PageTab?
+    private var current: PageTab? { last ?? tabs.last }
+
+    var window: NSWindow? { current?.window }
     var isKey: Bool { window?.isKeyWindow ?? false }
+    var showing: String { current?.showing ?? "" }
+    var canAddTab: Bool { Model.shared.hub != nil }
 
     /// The hub's page, at `hash` (the address after the #) or where it was.
     func show(_ hub: Hub, at hash: String?) {
-        if self.hub?.id != hub.id || web == nil { make(hub) }
-        if let hash { go(hash) }
-        Windows.show(window!)
+        let tab = current ?? add()
+        if tab.hub?.id != hub.id || tab.empty { only(tab).show(hub, at: hash) } else if let hash { tab.go(hash) }
+        Windows.show(tab.window)
     }
 
     /// The window: the hub's page, or before this Mac is paired, the one it serves.
     func open() {
         if let hub = Model.shared.hub { return show(hub, at: nil) }
-        let page = Runtime.shared.localPage.flatMap(Site.init)?.origin
-        if hub != nil || window == nil || web == nil || origin != page { makeLocal() }
-        Windows.show(window!)
+        let tab = current ?? add()
+        if tab.hub != nil || tab.empty || tab.origin != localOrigin { only(tab).showLocal() }
+        Windows.show(tab.window)
+    }
+
+    /// Another tab beside the one in front, at `hash` or the feed. `behind`: it stays behind the one in front.
+    func newTab(at hash: String? = nil, behind: Bool = false) {
+        guard let hub = Model.shared.hub else { return open() }
+        guard let front = current, front.window.isVisible, front.hub?.id == hub.id else { return show(hub, at: hash) }
+        let tab = add()
+        tab.show(hub, at: hash)
+        front.window.addTabbedWindow(tab.window, ordered: .above)
+        if !behind {
+            last = tab
+            Windows.show(tab.window)
+        }
     }
 
     /// agentbook started, stopped or moved: the page before pairing follows.
     func runtimeChanged() {
-        guard hub == nil, window?.isVisible ?? false, Model.shared.hub == nil else { return }
-        if origin != Runtime.shared.localPage.flatMap(Site.init)?.origin { makeLocal() }
+        guard let tab = current, tab.hub == nil, tab.window.isVisible, Model.shared.hub == nil else { return }
+        if tab.origin != localOrigin { tab.showLocal() }
     }
 
+    /// The hub's page again, in each tab where it was; another hub's page takes the place of them all.
     func reload(_ hub: Hub) {
-        guard web != nil else { return }
-        make(hub)
+        guard let current, !current.empty else { return }
+        if current.hub?.id != hub.id { return only(current).show(hub, at: nil) }
+        for tab in tabs where !tab.empty { tab.show(hub, at: tab.showing.isEmpty ? nil : tab.showing) }
     }
 
     func forget(_ hub: Hub) {
-        if self.hub?.id == hub.id {
-            window?.close()
-            web = nil
-            self.hub = nil
+        if let tab = current, tab.hub?.id == hub.id {
+            only(tab).clear()
+            tab.window.close()
         }
         Task {
             try? await Task.sleep(for: .seconds(2))
@@ -57,255 +70,46 @@ final class PageWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func make(_ hub: Hub) {
-        self.hub = hub
-        origin = hub.site.origin
-        let c = WKWebViewConfiguration()
-        c.websiteDataStore = WKWebsiteDataStore(forIdentifier: hub.id)
-        c.applicationNameForUserAgent = HubClient.agent
-        c.mediaTypesRequiringUserActionForPlayback = []
-        c.userContentController.addScriptMessageHandler(Handler(self), contentWorld: .page, name: "agentbook")
-        c.userContentController.addUserScript(WKUserScript(source: Self.script(key: hub.key), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        let web = WKWebView(frame: .zero, configuration: c)
-        web.navigationDelegate = self
-        web.uiDelegate = self
-        web.allowsBackForwardNavigationGestures = true
-        web.isInspectable = true
-        address = web.observe(\.url, options: .new) { [weak self] web, _ in MainActor.assumeIsolated { self?.showing = web.url?.fragment() ?? "" } }
-        self.web = web
-        frame()
-        window?.title = hub.name
-        window?.contentView = web
-        load(at: showing.isEmpty ? nil : showing)
+    /// A new sign-in, made for one tab, is every tab's.
+    func signedIn(_ hub: Hub) {
+        for tab in tabs { tab.signedIn(hub) }
     }
 
-    /// The page this Mac serves, in a web view of its own that keeps nothing: signed out, so its Sign in is AddMac's.
-    /// While agentbook starts, the window says so.
-    private func makeLocal() {
-        hub = nil
-        showing = ""
-        address = nil
-        frame()
-        window?.title = "agentbook"
-        guard let page = Runtime.shared.localPage, let site = Site(page) else {
-            origin = nil
-            web = nil
-            let say = NSTextField(labelWithString: Runtime.shared.state == .stopped ? "agentbook isn't running." : "Starting agentbook…")
-            say.textColor = .secondaryLabelColor
-            say.alignment = .center
-            let box = NSView()
-            say.translatesAutoresizingMaskIntoConstraints = false
-            box.addSubview(say)
-            NSLayoutConstraint.activate([say.centerXAnchor.constraint(equalTo: box.centerXAnchor), say.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
-            window?.contentView = box
-            return
-        }
-        origin = site.origin
-        let c = WKWebViewConfiguration()
-        c.websiteDataStore = .nonPersistent()
-        c.applicationNameForUserAgent = HubClient.agent
-        let web = WKWebView(frame: .zero, configuration: c)
-        web.navigationDelegate = self
-        web.uiDelegate = self
-        web.isInspectable = true
-        self.web = web
-        window?.contentView = web
-        web.load(URLRequest(url: URL(string: site.origin + "/")!, timeoutInterval: 20))
+    func used(_ tab: PageTab) { last = tab }
+
+    func closed(_ tab: PageTab) {
+        guard tabs.count > 1 else { return }
+        tabs.removeAll { $0 === tab }
+        if last === tab { last = nil }
+        // Once macOS is done closing the window.
+        DispatchQueue.main.async { tab.clear() }
     }
 
-    private func frame() {
-        guard window == nil else { return }
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        w.titlebarAppearsTransparent = true
-        w.titleVisibility = .hidden
-        w.isReleasedWhenClosed = false
-        w.delegate = self
-        w.setFrameAutosaveName("agentbook page")
-        if w.frame.origin == .zero { w.center() }
-        window = w
+    private var localOrigin: String? { Runtime.shared.localPage.flatMap(Site.init)?.origin }
+
+    private func add() -> PageTab {
+        let tab = PageTab()
+        tabs.append(tab)
+        return tab
     }
 
-    /// What the page finds as `window.agentbookShell` before any of its code runs.
-    private static func script(key: String) -> String {
-        """
-        Object.defineProperty(window, "agentbookShell", { value: Object.freeze({ v: 1, platform: "macos", key: \(JSON.string(key).canonical),
-          request: (t, body) => window.webkit.messageHandlers.agentbook.postMessage({ t, body: JSON.stringify(body || {}) }).then((s) => JSON.parse(s), (e) => { throw new Error(typeof e === "string" ? e : (e && e.message) || "The app didn't answer.") }) }) });
-        """
-    }
-
-    private func load(at hash: String?) {
-        guard let hub, let web else { return }
-        Task {
-            await Self.signIn(hub, in: web.configuration.websiteDataStore)
-            var url = hub.site.origin + "/"
-            if let hash { url += "#\(hash)" }
-            if let u = URL(string: url) { web.load(URLRequest(url: u, timeoutInterval: 20)) }
-        }
-    }
-
-    /// The hub's sign-in, as the cookie the page would have.
-    static func signIn(_ hub: Hub, in store: WKWebsiteDataStore) async {
-        var p: [HTTPCookiePropertyKey: Any] = [.name: "agentbook_session", .value: hub.session, .domain: hub.site.host, .path: "/", .init("HttpOnly"): "TRUE", .sameSitePolicy: HTTPCookieStringPolicy.sameSiteLax]
-        if hub.site.origin.hasPrefix("https:") { p[.secure] = "TRUE" }
-        if let until = Date(iso: hub.expires) { p[.expires] = until }
-        if let c = HTTPCookie(properties: p) { await store.httpCookieStore.setCookie(c) }
-    }
-
-    private func go(_ hash: String) {
-        guard let web else { return }
-        if web.url == nil || web.isLoading { return load(at: hash) }
-        Task { _ = try? await web.callAsyncJavaScript("location.hash = h", arguments: ["h": hash], contentWorld: .page) }
-    }
-
-    private func isHub(_ url: URL) -> Bool { origin != nil && Site(url)?.origin == origin }
-    private func isHub(_ o: WKSecurityOrigin) -> Bool {
-        var c = URLComponents()
-        c.scheme = o.protocol
-        c.host = o.host
-        if o.port != 0 { c.port = o.port }
-        return c.url.map(isHub) ?? false
-    }
-
-    // MARK: What the page asks
-
-    fileprivate func answer(_ message: WKScriptMessage) async throws -> JSON {
-        guard var hub, message.frameInfo.isMainFrame, isHub(message.frameInfo.securityOrigin), message.webView === web else { throw Trouble("Only agentbook's own page can ask that.") }
-        guard let m = message.body as? [String: Any], let t = m["t"] as? String, let text = m["body"] as? String, let body = try? JSON(text) else { throw Trouble(Self.older) }
-        let store = Model.shared.store
-        switch t {
-        case "sign":
-            let request = try SignRequest(body["what"]?.string ?? "", hub: hub.name)
-            let keys = (body["keys"]?.array ?? []).compactMap(\.string)
-            return try JSON(try await store.sign(request, hub: hub, keys: keys, hours: body["hours"]?.int ?? 0, ask: true).json)
-        case "session":
-            guard let s = store.session(hub), s.good(hours: 24) else { return .null }
-            return .object(["expires": .string(s.envelope.expires)])
-        case "forget":
-            try store.endSession(hub)
-        case "signin":
-            hub = try await Model.shared.signIn(hub)
-            self.hub = hub
-            if let web { await Self.signIn(hub, in: web.configuration.websiteDataStore) }
-        case "badge":
-            Notifier.shared.badge(max(0, body["n"]?.int ?? 0))
-        case "theme":
-            window?.appearance = ["light": NSAppearance(named: .aqua), "dark": NSAppearance(named: .darkAqua)][body["theme"]?.string ?? ""] ?? nil
-        case "icon":
-            Model.shared.use(theme: body["theme"]?.string)
-        case "hubs":
-            MenuBar.shared.open()
-        case "notifications":
-            Notifier.shared.settings()
-        default:
-            throw Trouble(Self.older)
-        }
-        return .object([:])
-    }
-
-    private static let older = "agentbook for Mac is older than the page: update agentbook for Mac."
-
-    func windowWillClose(_ notification: Notification) { Windows.closed() }
-}
-
-/// The web view keeps its handler, and the handler would keep the window.
-private final class Handler: NSObject, WKScriptMessageHandlerWithReply {
-    weak var page: PageWindow?
-    init(_ page: PageWindow) { self.page = page }
-
-    @MainActor
-    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-        guard let page else { return (nil, "agentbook for Mac closed the page.") }
-        do { return (try await page.answer(message).canonical, nil) } catch { return (nil, error.localizedDescription) }
+    /// `tab`, with the others closed.
+    private func only(_ tab: PageTab) -> PageTab {
+        for t in tabs where t !== tab { t.window.close() }
+        return tab
     }
 }
 
-extension PageWindow: WKNavigationDelegate {
-    func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        if action.shouldPerformDownload { return .download }
-        guard let url = action.request.url, action.targetFrame?.isMainFrame ?? false else { return .allow }
-        // This window shows the hub's page and nothing else.
-        if isHub(url), url.path() == "/" || url.path().isEmpty { return .allow }
-        // Signing in, before this Mac is paired: Google's sign-in doesn't work in a web view, and the sheet adds the Mac.
-        if hub == nil, isHub(url), url.path().hasPrefix("/api/auth/relay/start") {
-            AddMac.shared.start()
-            return .cancel
-        }
-        openElsewhere(url)
-        return .cancel
+/// A tab's window: its tabs' bar has a +, and it keeps the last press of the mouse, for the page to move the window with.
+final class TabWindow: NSWindow {
+    private(set) var down: NSEvent?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { down = event }
+        super.sendEvent(event)
     }
 
-    func webView(_ web: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        let http = response.response as? HTTPURLResponse
-        let attached = http?.value(forHTTPHeaderField: "content-disposition")?.lowercased().hasPrefix("attachment") ?? false
-        return attached || !response.canShowMIMEType ? .download : .allow
-    }
-
-    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { hub == nil ? makeLocal() : load(at: showing.isEmpty ? nil : showing) }
-    func webView(_ web: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
-    func webView(_ web: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
-}
-
-extension PageWindow: WKUIDelegate {
-    /// A link that wants a window of its own: in the browser (the hub's files too, signed in there as the person is).
-    func webView(_ web: WKWebView, createWebViewWith _: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures _: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url { openElsewhere(url) }
-        return nil
-    }
-
-    private func openElsewhere(_ url: URL) {
-        if isHub(url), url.path() == "/" || url.path().isEmpty { return go(url.fragment() ?? "/") }
-        NSWorkspace.shared.open(url)
-    }
-
-    func webView(_ web: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame _: WKFrameInfo) async {
-        let a = NSAlert()
-        a.messageText = message
-        if let window { await a.beginSheetModal(for: window) } else { a.runModal() }
-    }
-
-    func webView(_ web: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame _: WKFrameInfo) async -> Bool {
-        let a = NSAlert()
-        a.messageText = message
-        a.addButton(withTitle: "OK")
-        a.addButton(withTitle: "Cancel")
-        let r = window != nil ? await a.beginSheetModal(for: window!) : a.runModal()
-        return r == .alertFirstButtonReturn
-    }
-
-    func webView(_ web: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame _: WKFrameInfo) async -> [URL]? {
-        let p = NSOpenPanel()
-        p.allowsMultipleSelection = parameters.allowsMultipleSelection
-        p.canChooseDirectories = parameters.allowsDirectories
-        return p.runModal() == .OK ? p.urls : nil
-    }
-
-    /// The hub's page may use the camera and the microphone, once macOS has asked; a frame in it may not.
-    func webView(_ web: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin, initiatedBy frame: WKFrameInfo, type _: WKMediaCaptureType) async -> WKPermissionDecision {
-        frame.isMainFrame && isHub(origin) ? .grant : .deny
-    }
-}
-
-/// A file from a thread: into Downloads, then shown in the Finder.
-extension PageWindow: WKDownloadDelegate {
-    func download(_ download: WKDownload, decideDestinationUsing _: URLResponse, suggestedFilename name: String) async -> URL? {
-        let dir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        let base = (name as NSString).lastPathComponent
-        var file = dir.appending(path: base)
-        var n = 2
-        while FileManager.default.fileExists(atPath: file.path) {
-            file = dir.appending(path: "\((base as NSString).deletingPathExtension) \(n)" + ((base as NSString).pathExtension.isEmpty ? "" : ".\((base as NSString).pathExtension)"))
-            n += 1
-        }
-        return file
-    }
-
-    func download(_ download: WKDownload, didFailWithError error: any Error, resumeData _: Data?) {
-        Model.shared.alert("Couldn't download: \(error.localizedDescription)")
-    }
-
-    func downloadDidFinish(_ download: WKDownload) {
-        if let url = download.progress.fileURL { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-    }
+    override func newWindowForTab(_: Any?) { PageWindow.shared.newTab() }
 }
 
 /// The app is in the menu bar, with no Dock icon, until one of its windows is open.

@@ -12,10 +12,12 @@ import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia }
 import { agentHref, goBack, personHref, threadHref, useRoute } from "../lib/route.ts";
 import { useUnreadCounts } from "../lib/read.ts";
 import { useApp, useThreadRow } from "../lib/store.ts";
+import { shell } from "../lib/shell.ts";
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import type { Thread } from "../lib/types.ts";
 import { PersonAvatar } from "./Avatar.tsx";
 import { waitingRoutines } from "./bar/bell.ts";
+import { placeName } from "./bar/goto-rows.tsx";
 import { GOTO_KEY, openGoto } from "./Goto.tsx";
 import { Icon } from "./Icon.tsx";
 
@@ -49,9 +51,11 @@ export function TopBar() {
     if (inside && drawerFrom?.isConnected) (drawerFrom as HTMLElement).focus({ preventScroll: true });
     drawerFrom = null;
   }, [drawer]);
+  // agentbook for Mac names its tabs by the page's title: there, the place on screen.
+  const title = useApp((s) => (shell()?.platform === "macos" && placeName(s.route, s)) || "agentbook");
   useEffect(() => {
-    document.title = counts.needs ? `(${counts.needs}) agentbook` : counts.updates ? "• agentbook" : "agentbook";
-  }, [counts.needs, counts.updates]);
+    document.title = counts.needs ? `(${counts.needs}) ${title}` : counts.updates ? `• ${title}` : title;
+  }, [counts.needs, counts.updates, title]);
 
   const waits = waitingRoutines(data).length;
   const head = panel?.title || "Side column";

@@ -1,0 +1,65 @@
+import AppKit
+
+/// The menus at the top of the screen while a window is open. The page's ⌘C and ⌘V are here too: a web view copies and
+/// pastes only through a menu.
+@MainActor
+final class MainMenu: NSObject, NSMenuItemValidation {
+    static let shared = MainMenu()
+
+    func start() {
+        let main = NSMenu()
+        func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+            let m = NSMenu(title: title)
+            m.items = items
+            let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            i.submenu = m
+            main.addItem(i)
+            return m
+        }
+        func item(_ title: String, _ action: Selector, _ key: String = "", _ mask: NSEvent.ModifierFlags = .command, to target: AnyObject? = nil) -> NSMenuItem {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            i.keyEquivalentModifierMask = mask
+            i.target = target
+            return i
+        }
+        _ = menu("agentbook", [
+            item("About agentbook", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            .separator(),
+            item("Hide agentbook", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            item("Show All", #selector(NSApplication.unhideAllApplications(_:))),
+            .separator(),
+            item("Quit agentbook", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        _ = menu("File", [
+            item("New Tab", #selector(newTab), "t", to: self),
+            .separator(),
+            item("Close", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        _ = menu("Edit", [
+            item("Undo", Selector(("undo:")), "z"),
+            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+            .separator(),
+            item("Cut", #selector(NSText.cut(_:)), "x"),
+            item("Copy", #selector(NSText.copy(_:)), "c"),
+            item("Paste", #selector(NSText.paste(_:)), "v"),
+            item("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]),
+            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        _ = menu("View", [
+            item("Back", Selector(("goBack:")), "["),
+            item("Forward", Selector(("goForward:")), "]"),
+            item("Reload", Selector(("reload:")), "r"),
+        ])
+        // macOS adds the tabs' own items to it: next, previous, all of them.
+        NSApp.windowsMenu = menu("Window", [
+            item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("Zoom", #selector(NSWindow.performZoom(_:))),
+        ])
+        NSApp.mainMenu = main
+    }
+
+    @objc private func newTab() { PageWindow.shared.newTab() }
+
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action == #selector(newTab) ? PageWindow.shared.canAddTab : true }
+}
