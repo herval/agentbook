@@ -63,9 +63,13 @@ const use = (root: string, ...args: string[]) => {
   } catch {}
   return { status: r.status, out, text: `${r.stdout}${r.stderr}`.trim() };
 };
+// Asked again for up to 20 seconds: one just started can be slow to answer on a busy machine (CI).
 const runsFrom = async (root: string) => {
-  const h = await health();
-  return !!h?.root && real(h.root) === real(root);
+  for (const until = Date.now() + 20e3; ; await sleep(500)) {
+    const h = await health();
+    if (h?.root && real(h.root) === real(root)) return true;
+    if (Date.now() > until) return false;
+  }
 };
 
 try {
