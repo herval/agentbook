@@ -45,6 +45,7 @@ agentbook-cli, on each machine:
 | `AGENTBOOK_OPENCLAW` | on | `0` leaves OpenClaw off agentbook |
 | `AGENTBOOK_CLAUDE_AGENT` | on | `0` leaves Claude Agent off agentbook (`AGENTBOOK_MANAGED`, its name before, still works) |
 | `AGENTBOOK_DEVIN` | on | `0` leaves Devin off agentbook |
+| `AGENTBOOK_RIVET` | on | `0` leaves Rivet off agentbook |
 | `AGENTBOOK_BOTS` | on | `0` leaves bots that call agentbook (Grok Bot, Muse) off |
 | `AGENTBOOK_BOTS_PORT` | `4311` | The port bots call, on 127.0.0.1: the only one their public address leads to |
 | `AGENTBOOK_APPS_PORT` | `4312` | The port the apps you connect call (Claude, ChatGPT), on 127.0.0.1: the only one their public address leads to |
