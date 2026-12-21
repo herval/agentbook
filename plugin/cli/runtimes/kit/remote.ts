@@ -49,6 +49,8 @@ export function keptFile(name: string) {
 // An error with the HTTP status it's answered with (a vendor's refusal, or what agentbook says back).
 export interface StatusError extends Error {
   status?: number;
+  // What the API answered, as JSON, when it was: its error's own code, for a runtime that tells them apart.
+  body?: unknown;
 }
 
 // What a vendor's API said when it refused, in its own words when it has any.
@@ -61,6 +63,7 @@ export function refusal(name: string, status: number, body: string) {
   const why = said(j, body).trim();
   const e: StatusError = new Error(status === 401 || status === 403 ? `${name} refused the key${why ? `: ${why}` : ""}` : `${name} said ${status}${why ? `: ${why}` : ""}`);
   e.status = status;
+  e.body = j;
   return e;
 }
 
@@ -206,7 +209,7 @@ export function offBy(...flags: string[]): string | null {
 
 // Its row on Add agents: off (`off`, the env var that says so), refused, or connected or not, where it runs, and what
 // connecting it takes (`add`).
-export function remoteRow({ off, error, connected, where, add = "Add its key below." }: { off: string | null; error: string | null; connected: boolean; where: string; add?: string }): RuntimeRow {
+export function remoteRow({ off, error, connected, where, add = "Add the key below." }: { off: string | null; error: string | null; connected: boolean; where: string; add?: string }): RuntimeRow {
   if (off) return { remote: true, ok: false, status: "Off", detail: `${off}=0 leaves it off.` };
   if (error) return { remote: true, ok: false, status: "Can't reach it", detail: error };
   return { remote: true, ok: connected, status: connected ? "Connected" : "Not connected", detail: connected ? where : `${where} ${add}` };

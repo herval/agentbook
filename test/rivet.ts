@@ -96,7 +96,11 @@ try {
   check(wrong.status === 403 && /refused the key/.test(JSON.stringify(wrong)), `a wrong token is refused (${wrong.status})`);
   const lost = await post("/api/remote-agents", { vendor: "rivet", url: "http://127.0.0.1:9", actor: ACTOR });
   check(lost.status >= 400 && /Can't reach Rivet/.test(JSON.stringify(lost)), "and an endpoint that doesn't answer");
-  check(!fs.existsSync(path.join(HOME, "cli", "rivet.json")) || !fs.readFileSync(path.join(HOME, "cli", "rivet.json"), "utf8").includes("sk_wrong"), "neither is kept");
+  const noNs = await post("/api/remote-agents", { vendor: "rivet", url: rivet.url.replace("http://", `http://nosuchns:${TOKEN}@`), actor: ACTOR, pool: POOL });
+  check(noNs.status === 502 && /has no namespace nosuchns/.test(JSON.stringify(noNs)), `nor a namespace it doesn't have (${noNs.status} ${JSON.stringify(noNs.error || noNs)})`);
+  const notRivet = await post("/api/remote-agents", { vendor: "rivet", url: URL_, actor: ACTOR });
+  check(notRivet.status >= 400 && !notRivet.connection?.connected, `nor an address that isn't a Rivet endpoint (${notRivet.status})`);
+  check(!fs.existsSync(path.join(HOME, "cli", "rivet.json")) || !/sk_wrong|nosuchns/.test(fs.readFileSync(path.join(HOME, "cli", "rivet.json"), "utf8")), "none of them is kept");
   // The endpoint in Rivet's own form: its namespace and token come out of it, and the address kept has neither.
   const withCreds = rivet.url.replace("http://", `http://${NAMESPACE}:${TOKEN}@`);
   const ok = await post("/api/remote-agents", { vendor: "rivet", url: withCreds, actor: ACTOR, pool: POOL });
@@ -116,7 +120,7 @@ try {
   const id = await threadOf("rivet", lid);
   const key = String(id || "");
   const a = rivet.actors.get(key);
-  check(/^agentbook-[0-9a-f-]{36}$/.test(key) && !!a, "a thread starts an actor of its own, keyed by its id");
+  check(key === `agentbook-${lid}` && !!a, "a thread starts an actor of its own, keyed by its launch");
   check(actions(key, "harness.root")[0]?.query["rvt-method"] === "getOrCreate" && actions(key, "harness.root")[0]?.query["rvt-runner"] === POOL && actions(key, "harness.root")[0]?.query["rvt-crash-policy"] === "sleep" && actions(key, "harness.root")[0]?.token === TOKEN, "made with getOrCreate on its pool's runners, asleep after a crash, with its token");
   check(a?.submitted[0]?.content === "Write isPalindrome and test it" && a.submitted[0].requestId === lid && a.submitted[0].type === "input", "your prompt is submitted to its root conversation, deduped by its start");
   const t = await thread(id);

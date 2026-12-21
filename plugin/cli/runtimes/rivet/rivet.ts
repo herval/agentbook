@@ -19,7 +19,7 @@ import type { Session } from "../../../shared/types.ts";
 import { addSay, addTool, blank, iso, liveOf, short, summaryOf, toolDone } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 import { callApi, filesOn, keptFile, offBy, remoteRow } from "../kit/remote.ts";
-import type { Attached, Kept } from "../kit/remote.ts";
+import type { Attached, Kept, StatusError } from "../kit/remote.ts";
 import type { Runtime, RuntimeContext, SetupValues, StartRequest } from "../runtime.ts";
 
 const AGENT = "rivet";
@@ -36,6 +36,8 @@ const SETTLE_MS = () => POLL_MS() * 4;
 const PAGE = 200;
 // Runs that ended without an answer that aren't a failure to tell: you stopped it, or there was nothing to answer.
 const QUIET_ENDS = new Set(["aborted", "nothing_to_answer", "reset"]);
+// What a message of pictures alone says.
+const PICTURES = "See the attached pictures.";
 const IMAGES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
 // Pi's messages (@earendil-works/pi-ai), as an entry's `model` holds them: the fields read here.
@@ -57,6 +59,13 @@ interface PiEntry {
 interface PiLive {
   run?: { taskId: number };
   runFailure?: { taskId: number; reason: string; detail?: string };
+}
+
+// Where a thread's actor is: the endpoint, namespace and actor name it was made with.
+interface Bound {
+  url: string;
+  namespace: string;
+  actor: string;
 }
 
 // What's been read of a thread's conversation.
@@ -98,6 +107,9 @@ export function createRivet(): Runtime {
   const off = offBy("AGENTBOOK_RIVET");
   const enabled = !off;
   const kept = keptFile(AGENT); // { url, namespace, actor, pool, key: its token }
+  // Where each thread's actor was made: the endpoint, namespace and actor name it started with. A thread is over when
+  // its actor is gone from there, not when this machine is connected somewhere else now.
+  const bound = keptFile(`${AGENT}-threads`) as unknown as { read(): Record<string, Bound>; write(v: Record<string, Bound>): void };
   const convs = new Map<string, Conv>(); // post -> what's been read of its conversation
   let lastError: string | null = null;
 
@@ -113,12 +125,28 @@ export function createRivet(): Runtime {
     }
   };
   const settling = (c: Conv) => Date.now() - c.asked < SETTLE_MS();
+  const here = (): Bound => {
+    const c = kept.read();
+    return { url: c.url, namespace: c.namespace || NAMESPACE, actor: c.actor || ACTOR };
+  };
+  const bind = (id: string) => bound.write({ ...bound.read(), [id]: here() });
+  // Whether the thread's actor is where this machine is connected now (a thread from before threads were bound is).
+  const boundHere = (id: string) => {
+    const b = bound.read()[id];
+    const h = here();
+    return !b || (b.url === h.url && b.namespace === h.namespace && b.actor === h.actor);
+  };
+  // Rivet's answer for an actor that doesn't exist or was destroyed (404 actor.not_found), where the thread started.
+  const gone = (id: string, e: StatusError) => {
+    const b = e.body as { group?: string; code?: string } | null;
+    return e.status === 404 && b?.group === "actor" && b?.code === "not_found" && boundHere(id);
+  };
 
   // One action of the actor keyed `key`. `create`: get it or create it (a start) on the pool's runners, asleep rather
   // than destroyed after a crash (RivetKit's own client sends the same), else only get it, so a thread whose actor is
   // gone says so instead of starting over empty.
   async function action<T = unknown>(key: string, name: string, args: unknown[], { create = false, timeout = 30e3, use = kept.read() }: { create?: boolean; timeout?: number; use?: Kept } = {}): Promise<T> {
-    if (!use.url) throw new Error(`${NAME} isn't connected on this machine: add its endpoint on Add agents.`);
+    if (!use.url) throw new Error(`${NAME} isn't connected on this machine: add the endpoint on Add agents.`);
     const q = new URLSearchParams({ "rvt-namespace": use.namespace || NAMESPACE, "rvt-method": create ? "getOrCreate" : "get", "rvt-key": key });
     if (create) {
       q.set("rvt-runner", use.pool || POOL);
@@ -133,7 +161,8 @@ export function createRivet(): Runtime {
 
   const announce = () => ctx.emit({ e: "agent", agent: AGENT, name: NAME, kind: AGENT, host: where() });
   // Connect this machine: the endpoint (its namespace and token in it, or apart), tried right here by listing the
-  // agent's actors, which reads nothing and makes nothing, and is refused for a wrong token or namespace.
+  // agent's actors, which reads nothing and makes nothing. Anything but a list is no connection: a wrong token (401),
+  // a namespace it doesn't have (404 namespace.not_found), or an address that isn't a Rivet endpoint.
   async function configure({ disconnect, url, key, actor, pool }: SetupValues) {
     const was = kept.read();
     if (disconnect) {
@@ -142,16 +171,17 @@ export function createRivet(): Runtime {
       return connection();
     }
     const raw = url || was.url;
-    if (!raw) throw new Error("Give its endpoint, such as http://localhost:6420.");
+    if (!raw) throw new Error("Give the endpoint, such as http://localhost:6420.");
     const e = parseEndpoint(raw);
     const use: Kept = { url: e.url, namespace: e.namespace || (url ? undefined : was.namespace), key: key || e.token || (url ? undefined : was.key), actor: actor || was.actor, pool: pool || was.pool };
     if (use.actor && !/^[\w.-]{1,100}$/.test(use.actor)) throw new Error("The actor's name is the one in setup({ use: { … } }): letters, digits, dots, dashes and underscores.");
-    if (use.pool && !/^[\w.-]{1,100}$/.test(use.pool)) throw new Error("The pool is the poolName its runner registers: letters, digits, dots, dashes and underscores.");
+    if (use.pool && !/^[\w.-]{1,100}$/.test(use.pool)) throw new Error("The pool is the runner's poolName: letters, digits, dots, dashes and underscores.");
     const q = new URLSearchParams({ namespace: use.namespace || NAMESPACE, name: use.actor || ACTOR, limit: "1" });
-    await callApi(NAME, `${use.url}/actors?${q}`, { headers: use.key ? { authorization: `Bearer ${use.key}` } : {}, timeout: 15e3 }).catch((err) => {
-      // A token or namespace it refuses, or no answer at all, is no connection; anything else is a Rivet that answered.
-      if (err.status === 401 || err.status === 403 || !err.status) throw err;
+    const listed = await callApi(NAME, `${use.url}/actors?${q}`, { headers: use.key ? { authorization: `Bearer ${use.key}` } : {}, timeout: 15e3 }).catch((err: StatusError) => {
+      if ((err.body as { group?: string } | null)?.group === "namespace") throw Object.assign(new Error(`${NAME} has no namespace ${use.namespace || NAMESPACE} at ${e.url}.`), { status: err.status });
+      throw err;
     });
+    if (!Array.isArray(listed?.actors)) throw new Error(`${e.url} isn't a Rivet endpoint.`);
     kept.write(Object.fromEntries(Object.entries(use).filter(([, v]) => v)));
     lastError = null;
     announce();
@@ -179,6 +209,8 @@ export function createRivet(): Runtime {
     c.ended = true;
     c.busy = false;
     clearTimeout(c.timer);
+    const { [id]: _, ...others } = bound.read();
+    bound.write(others);
     ctx.emit({ e: "gone", thread: id, reason, ended: new Date().toISOString() });
     ctx.emit({ e: "changed", thread: id, save: true });
   }
@@ -197,6 +229,8 @@ export function createRivet(): Runtime {
     const had = ctx.state.messages.filter((m) => m.post === id);
     const known = new Set(had.map((m) => m.id));
     const humans = had.filter((m) => m.from === "human").map((m) => String(m.text || "").trim());
+    // What agentbook sent: the words you wrote, alone or followed by the files that couldn't go with them.
+    const sent = (text: string) => text === PICTURES || humans.some((h) => h && (text === h || text.startsWith(`${h}\n\n`)));
     const cold = ctx.state.cold?.has(id);
     const d = c.digest;
     for (let cursor: unknown = undefined; ; ) {
@@ -212,7 +246,7 @@ export function createRivet(): Runtime {
             d.turn++;
             const text = textOf(m.content).trim();
             // Sent from another of the actor's clients.
-            if (text && !cold && !known.has(mid) && !humans.some((h) => h && text.startsWith(h))) ctx.emit({ e: "message", thread: id, mid, from: "human", via: "terminal", text, when: at });
+            if (text && !cold && !known.has(mid) && !sent(text)) ctx.emit({ e: "message", thread: id, mid, from: "human", via: "terminal", text, when: at });
           } else if (m.role === "assistant") {
             if (m.model) d.model = m.model;
             const blocks = typeof m.content === "string" ? [{ type: "text", text: m.content }] : m.content || [];
@@ -223,7 +257,7 @@ export function createRivet(): Runtime {
             if (!cold && !known.has(mid)) ctx.emit({ e: "message", thread: id, mid, from: "agent", via: "dash", text, when: at });
           } else if (m.role === "toolResult" && m.toolCallId) {
             const output = textOf(m.content);
-            toolDone(d, m.toolCallId, { at, error: m.isError ? output || "It failed." : null, output });
+            toolDone(d, m.toolCallId, { at, error: m.isError ? output || "Failed." : null, output });
           }
         }
       }
@@ -273,11 +307,12 @@ export function createRivet(): Runtime {
         await pull(id);
         next = c.ended || !c.busy ? null : POLL_MS();
       } catch (e) {
-        // `get` of an actor that isn't there: it was destroyed, or made on another endpoint.
-        if (e.status === 404 || /not.?found/i.test(e.message)) return ended(id, `${NAME}'s actor is gone.`);
+        if (gone(id, e)) return ended(id, `${NAME}'s actor is gone.`);
         lastError = e.status === 401 || e.status === 403 ? e.message : null;
         log(`rivet ${id}: ${e.message}`);
-        if (lastError) return;
+        // Refused, or not there on the endpoint this machine is connected to now (another endpoint, namespace or
+        // actor than the thread's): looking again won't find it, until it's opened again.
+        if (lastError || e.status === 404) return;
         next = RETRY_MS();
       }
       if (next && !c.ended) watch(id, next);
@@ -297,7 +332,7 @@ export function createRivet(): Runtime {
       if (mimeType) images.push({ type: "image", data: f.bytes.toString("base64"), mimeType });
       else missed.push(f.name);
     }
-    const said = [text, ...missed.map((name) => `[${name} couldn't be sent]`)].filter(Boolean).join("\n\n") || "See the attached pictures.";
+    const said = [text, ...missed.map((name) => `[${name} couldn't be sent]`)].filter(Boolean).join("\n\n") || PICTURES;
     return { said, input: images.length ? [{ type: "text", text: said }, ...images] : said };
   }
 
@@ -307,7 +342,12 @@ export function createRivet(): Runtime {
     const { said, input } = content(text, files);
     if (said !== text) ctx.echo(id, said);
     // Mid-run, it's read after the tool calls going now, before the model is called again.
-    await action(id, "conversation.submit", [await rootOf(id), { type: "input", content: input, whenBusy: "steer" }]);
+    try {
+      await action(id, "conversation.submit", [await rootOf(id), { type: "input", content: input, whenBusy: "steer" }]);
+    } catch (e) {
+      if (gone(id, e)) ended(id, `${NAME}'s actor is gone.`);
+      throw e;
+    }
     c.asked = Date.now();
     setBusy(id, true);
     watch(id, Math.min(500, POLL_MS()));
@@ -317,10 +357,13 @@ export function createRivet(): Runtime {
     // The server sends a start again when this process stopped before answering: it's the same actor.
     const again = Object.values(ctx.state.sessions).find((s) => s.launch === lid && mine(s));
     if (again) return { id: again.id };
-    if (!connected()) throw new Error(`${NAME} isn't connected on this machine: add its endpoint on Add agents.`);
-    const id = `agentbook-${randomUUID()}`;
+    if (!connected()) throw new Error(`${NAME} isn't connected on this machine: add the endpoint on Add agents.`);
+    // Keyed by its launch: a start sent again after this process stopped part way (the actor made, the prompt not yet
+    // submitted, or not yet a thread) gets the same actor, and its requestId the same submission.
+    const id = `agentbook-${lid || randomUUID()}`;
     const c = conv(id);
     c.root = (await action<{ id: number }>(id, "harness.root", [], { create: true })).id;
+    bind(id);
     const { said, input } = content(prompt, files as Attached[]);
     ctx.echo(id, said);
     // Its launch dedupes it: a start sent again with the same request is the same submission.
@@ -353,9 +396,11 @@ export function createRivet(): Runtime {
       ctx = c;
       if (!enabled) return;
       if (connected()) announce();
+      // A request wakes a sleeping actor, so only the threads that were working are looked at now; an idle one is
+      // when it's opened, or sent something.
       for (const s of Object.values(ctx.state.sessions)) {
         if (!mine(s)) continue;
-        if (s.state !== "done") watch(s.id, 0);
+        if (s.state === "working") watch(s.id, 0);
         if (ctx.pending(s.id).length) ctx.deliver(s.id);
       }
     },
@@ -368,7 +413,7 @@ export function createRivet(): Runtime {
     read: async (id) => {
       const c = conv(id);
       if (connected() && !c.ended && Date.now() - c.looked > LOOK_AGAIN_MS) {
-        await pull(id).catch((e) => log(`rivet ${id}: ${e.message}`));
+        await pull(id).catch((e) => (gone(id, e) ? ended(id, `${NAME}'s actor is gone.`) : log(`rivet ${id}: ${e.message}`)));
         if (c.busy && !c.timer) watch(id, POLL_MS());
       }
       return c.digest;
@@ -381,6 +426,6 @@ export function createRivet(): Runtime {
     // Its agents run where its endpoint is, reached from this machine.
     remote: { machine: () => where(), link: () => ({ connected: connected(), state: connected() ? "connected" : "off", error: lastError }) },
     setup: { configure: (v) => configure(v as SetupValues), connection },
-    row: () => remoteRow({ off, error: lastError, connected: connected(), where: "Pi Durable agents, as Rivet Actors.", add: "Add its endpoint below." }),
+    row: () => remoteRow({ off, error: lastError, connected: connected(), where: "Pi Durable agents, as Rivet Actors.", add: "Add the endpoint below." }),
   };
 }

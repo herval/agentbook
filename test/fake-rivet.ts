@@ -2,7 +2,9 @@
 // plane's actor list, which only checks the token, and the gateway's actions (POST /gateway/{name}/action/{action}),
 // with the few of pi()'s actions agentbook calls. Each key is an actor with one conversation, its root (id 1), whose
 // entries hold Pi's messages. What its agent does is the test's: `say`, `call` and `result` add entries, and `end`
-// ends the run, with a failure or none. A submission starts a run. Every request is in `calls`.
+// ends the run, with a failure or none. A submission starts a run. Every request is in `calls`. What it answers when
+// something isn't there is what Rivet's docs say (https://rivet.dev/docs/api/error-codes/): 404 with namespace.not_found
+// or actor.not_found. `failNext` makes the next call of an action fail, as a request that broke on the way.
 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -32,6 +34,7 @@ export interface FakeActor {
 export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = ACTOR, pool = POOL }: { token?: string | null; namespace?: string; actor?: string; pool?: string } = {}) {
   const calls: { method: string; path: string; query: Record<string, string>; body: Json; token: string | undefined; auth: string | undefined }[] = [];
   const actors = new Map<string, FakeActor>();
+  const failing = new Set<string>();
   let seq = 0; // entry, task and submission ids, as Pi Durable numbers them
   const readBody = (req: http.IncomingMessage) =>
     new Promise<string>((resolve) => {
@@ -56,7 +59,7 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
     // The control plane: GET /actors?namespace=…&name=…, with its token as a bearer.
     if (url.pathname === "/actors") {
       if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { group: "auth", code: "unauthorized", message: "Invalid token" });
-      if (url.searchParams.get("namespace") !== namespace) return send(400, { group: "namespace", code: "not_found", message: "Namespace not found" });
+      if (url.searchParams.get("namespace") !== namespace) return send(404, { group: "namespace", code: "not_found", message: "The namespace does not exist." });
       return send(200, { actors: [], pagination: { cursor: null } });
     }
     const m = url.pathname.match(/^\/gateway\/([^/]+)\/action\/([^/]+)$/);
@@ -64,15 +67,17 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
     if (token && req.headers["x-rivet-token"] !== token) return send(401, { group: "auth", code: "unauthorized", message: "Invalid token" });
     const [, name, action] = m.map(decodeURIComponent);
     const q = url.searchParams;
-    if (name !== actor || q.get("rvt-namespace") !== namespace) return send(400, { group: "actor", code: "not_found", message: `No actor ${name} in ${q.get("rvt-namespace")}` });
+    if (q.get("rvt-namespace") !== namespace) return send(404, { group: "namespace", code: "not_found", message: "The namespace does not exist." });
+    if (name !== actor) return send(404, { group: "actor", code: "not_found", message: "The actor does not exist or was destroyed." });
     const key = q.get("rvt-key");
     let a = actors.get(key);
     if (!a) {
-      if (q.get("rvt-method") !== "getOrCreate") return send(404, { group: "actor", code: "not_found", message: "Actor not found" });
+      if (q.get("rvt-method") !== "getOrCreate") return send(404, { group: "actor", code: "not_found", message: "The actor does not exist or was destroyed." });
       if (!q.get("rvt-runner")) return send(400, { group: "guard", code: "query_invalid_params", message: "getOrCreate needs rvt-runner" });
       if (q.get("rvt-runner") !== pool) return send(400, { group: "actor", code: "no_runners_available", message: `No runners in pool ${q.get("rvt-runner")}` });
       actors.set(key, (a = { key, entries: [], live: {}, submitted: [] }));
     }
+    if (failing.delete(action)) return send(500, { group: "core", code: "internal_error", message: "An internal error occurred" });
     const args = (body?.args || []) as Json[];
     const out = (output: unknown) => send(200, { output: output ?? null });
     if (action === "harness.root") return out({ id: ROOT });
@@ -107,6 +112,7 @@ export async function fakeRivet({ token = TOKEN, namespace = NAMESPACE, actor = 
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     calls,
     actors,
+    failNext: (action: string) => failing.add(action),
     // What its model says: text, or a tool call (Pi's toolCall block), and what a tool gave back.
     say: (key: string, text: string) => append(of(key), "pi.assistant", { role: "assistant", content: [{ type: "text", text }], model: "claude-opus-5-5", stopReason: "stop" }),
     call: (key: string, id: string, name: string, args: Json) => append(of(key), "pi.assistant", { role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }], model: "claude-opus-5-5", stopReason: "toolUse" }),
