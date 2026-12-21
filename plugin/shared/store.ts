@@ -16,7 +16,7 @@ import { isPicture, lifeKept, lifeOf } from "./life.ts";
 import { isCorrupt, Storage, STORAGE_FILE } from "./storage.ts";
 import { REWRITE } from "./storage/store.ts";
 import { HOME } from "./home.ts";
-import { applyRoutine } from "./routines.ts";
+import { applyRoutine, mergeRoutineOk, routineCodeGains } from "./routines.ts";
 import { plainMentions } from "./mentions.ts";
 import { applyPage, pageSummary, postPages } from "./pages.ts";
 import { applyGroup, groupPostsFrom, groupSummary } from "./groups.ts";
@@ -42,7 +42,7 @@ import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
 import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
-import type { FeedSummary, FileRecord, HistoryPart, Iso, Launch, Message, OutboxEntry, Page, Question, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
+import type { FeedSummary, FileRecord, HistoryPart, Iso, Launch, Message, OutboxEntry, Page, Question, RoutineCode, RoutineOk, Session, SessionFailure, State, Talk, ThreadMark } from "./types.ts";
 
 // The data folder, and where files are kept in it (or elsewhere, e.g. on a bigger disk).
 export { HOME, foldedInto, helloLaunch, keepsNothing };
@@ -148,6 +148,17 @@ function putRecord(state: State, op: Extract<Op, { t: "record.put" }>, now: Iso)
     for (const r of rows) {
       const mine = at.get(String(r.id));
       if (mine && sameRow(mine, r)) {
+        if (part === "routine_code" && mine[field] === op.id) {
+          const ok = mergeRoutineOk(mine.ok as RoutineOk | null, r.ok as RoutineOk | null);
+          if (op.exact) {
+            const id = mine.id;
+            for (const k of Object.keys(mine)) delete mine[k];
+            Object.assign(mine, r, { [field]: op.id, id, ok, [REWRITE]: true });
+          } else if (routineCodeGains(mine as unknown as RoutineCode, r as unknown as RoutineCode)) {
+            Object.assign(mine, { ok, ...(!mine.passed && r.passed ? { passed: r.passed } : {}), [REWRITE]: true });
+          }
+          continue;
+        }
         // In place, keeping its place in the list (and its table's), and written again.
         if (op.exact && mine[field] === op.id) {
           const id = mine.id;
