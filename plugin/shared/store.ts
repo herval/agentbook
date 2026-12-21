@@ -832,6 +832,12 @@ export const PASSING_ERRORS = new Set(["server_error", "overloaded"]);
 type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "archived" | "failed" | "dismissed">>;
 // Whether you dismissed what it asked then, or the error that stopped it then (session.flag's `dismissed`).
 const dismissed = (s: Progress, at: Iso): boolean => !!s.dismissed && s.dismissed >= at;
+// What its last turn ended asking at `at` is settled without anyone writing to it: one of its pull requests (not one
+// you unlinked) merged or closed since, as GitHub last said, or a week went by.
+const ASKING_KEEPS_MS = 7 * 86400e3;
+const settled = (s: Pick<Session, "prs">, at: Iso): boolean =>
+  Date.now() - Date.parse(at) > ASKING_KEEPS_MS ||
+  Object.values(s.prs || {}).some((p) => !p.off && (p.gh?.state === "merged" || p.gh?.state === "closed") && Date.parse(p.gh.closed || "") > Date.parse(at));
 const stopped = (s: Progress): boolean => !s.busy && !s.archived && !!s.failed && !PASSING_ERRORS.has(s.failed.error) && !dismissed(s, s.failed.at);
 // What stopped it, in a line: the first thing Claude Code said, without the link it gives.
 const stopLine = (f: SessionFailure): string => (f.text || "An API error ended its turn").split(/(?<=\.)\s/)[0].replace(/\s*\(https?:[^)]*\)/, "");
@@ -891,8 +897,8 @@ export function liveNow(s: Pick<Session, "state" | "turn_started">, live: LiveLi
 // rests, is done too, unless it asked you something: either way it isn't running, and writing to it picks it back up. One with
 // work going on its own between turns (`going`: a shell watching a CI run, a monitor) is working on that. One an API
 // error stopped needs you (`stopped`), and so does one whose turn ended saying it needs you or is blocked (`asking`,
-// endedAsking), until you write to it, dismiss it or archive it. One being woken with what you sent is working on that
-// (`waking`), though its turn starts a moment later.
+// endedAsking), until you write to it, dismiss it or archive it, or that's settled (`settled`). One being woken with
+// what you sent is working on that (`waking`), though its turn starts a moment later.
 // `open`: its open questions; `going`: what it has going between turns; `asking`: what its last turn ended asking.
 export function effective(s: Progress, open: number, going = 0, asking: unknown = null, waking = false): "done" | "needs" | "working" | "idle" {
   if (waking && !open && s.state !== "waiting") return "working";
@@ -910,7 +916,7 @@ export function effective(s: Progress, open: number, going = 0, asking: unknown 
 // working, but its turn hasn't started: there's nothing to stop or to wait for yet.
 export function stateOf(s: Session, open: number, going: number, said: Message[], launches: Launch[] = []): { effective: ReturnType<typeof effective>; waking?: true; asking?: { kind: string; line: string; at: Iso } | null; finished?: true } {
   const ended = endedAsking(said);
-  const asking = ended && !dismissed(s, ended.at) ? ended : null;
+  const asking = ended && !dismissed(s, ended.at) && !settled(s, ended.at) ? ended : null;
   const waking = !s.busy && launches.some((l) => wakes(s, l));
   const e = effective(s, open, going, asking, waking);
   if (waking && e === "working") return { effective: e, waking: true };
