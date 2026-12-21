@@ -188,7 +188,7 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 
 /* ---------- top bar ---------- */
 
-.top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; height: 60px; padding: 0 16px; background: var(--card); box-shadow: 0 1px 0 var(--line); }
+.top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); column-gap: 16px; align-items: center; height: 60px; padding: 0 16px; background: var(--card); box-shadow: 0 1px 0 var(--line); }
 .top-left { display: flex; align-items: center; gap: 12px; }
 .wordmark { font-size: 1.3125rem; font-weight: 750; letter-spacing: -0.035em; }
 .wordmark:hover { text-decoration: none; }
@@ -7493,12 +7493,13 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .feed-shell--wb { --wb-tint: color-mix(in srgb, var(--bg) 55%, var(--card)); --wb-fill: color-mix(in srgb, var(--ink) 7.5%, transparent); --wb-hover: color-mix(in srgb, var(--ink) 4.5%, transparent); display: flex; flex: 1; flex-direction: column; width: 100%; min-height: 0; max-width: none; margin: 0; padding: 0; gap: 0; }
 .feed-shell--wb > main.feed { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 0; }
 .feed-shell--wb .list-head { flex: none; min-height: 44px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); background: var(--wb-tint); }
-/* its filters in the top bar's middle (FeedStream.tsx), so the window has one bar: no title, its menus pushed against
-   you. A phone's has no room, and they're the row under it, above. */
-.top-mid { grid-column: 2; min-width: 0; }
+/* its filters in the top bar, right of search (FeedStream.tsx), so the window has one bar: no title, its menus pushed
+   against you. A phone's has no room, and they're the row under it, above. */
+.top-mid { flex: 1; min-width: 0; }
 .top-mid:empty { display: none; }
-.top:has(> .top-mid:not(:empty)) { grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: 16px; }
 .top-mid > .list-head { min-height: 0; padding: 0; background: none; }
+/* their names stay down to where they still fit beside search, while none is picked */
+@container (min-width: 28.5rem) { .top-mid > .list-head:not(:has(.fb-f.is-set)) .fb-f:not(.fb-title) .fb-opt > span { display: revert; } }
 /* The activity bar, the side bar, the editor and Details, and the status bar along the foot: a grid of named areas, so
    whichever of them shows takes its place. */
 .wb { --wb-rail: 272px; --wb-side: 440px; --wb-act: 48px; --wb-gut: 64px; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--wb-act) var(--wb-rail) minmax(380px, 1fr) minmax(0, var(--wb-side)); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "act rail mid side" "status status status status"; }

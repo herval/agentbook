@@ -465,6 +465,30 @@ check(await desktop.js(`(async () => { for (let i = 0; i < 50; i++) { const row 
 check(await desktop.js(`(async () => { for (let i = 0; i < 30; i++) { if (document.querySelector('.edition-grid button[aria-pressed=true]')?.value === 'original') return true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "and opens the gallery on the theme you have");
 await desktop.click('.edition-grid button[value="cutout"]');
 check(await editionOn(iphone, "cutout") && await cutoutOn(iphone), "choosing Cutout there switches the other tab back too");
+// Search is in the middle of the bar, at any width, and the Workbench's filters fit beside it.
+const barView = await desktop.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+for (const view of ["cards", "workbench"]) {
+  await desktop.js(`localStorage.setItem('agentbook.feedView', '${view}')`);
+  await desktop.load(`${BASE}/#/`);
+  await desktop.js(`(async () => { for (let i = 0; i < 100 && !document.querySelector('${view === "workbench" ? ".top-mid .fb-opt" : ".feed .post"}'); i++) await new Promise((r) => setTimeout(r, 100)); })()`);
+  for (const width of [862, 1100, 1280, 1440]) {
+    await desktop.cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(150);
+    const bar = await desktop.js<{ off: number; clear: boolean; names: number; wide: boolean }>(`(() => {
+      const at = (el) => el.getBoundingClientRect(), search = at(document.querySelector('.top .search'));
+      const right = [...document.querySelectorAll('.top-right button, .top-right a')].map(at).filter((r) => r.width);
+      return {
+        off: Math.round(Math.abs((search.left + search.right) / 2 - document.documentElement.clientWidth / 2)),
+        clear: at(document.querySelector('.top .wordmark')).right <= search.left && right.length > 0 && right.every((r) => r.left >= search.right && r.right <= innerWidth),
+        names: [...document.querySelectorAll('.top-mid .fb-opt > span')].filter((el) => at(el).width).length,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      };
+    })()`);
+    check(bar.off <= 1 && bar.clear && !bar.wide && (view === "cards" || width < 1280 || bar.names === 5), `at ${width}px, ${view}: search is in the middle of the bar, clear of what's on both sides (${JSON.stringify(bar)})`);
+  }
+}
+await desktop.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await desktop.js(barView == null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(barView)})`);
 
 /* ---------- the screens ---------- */
 
