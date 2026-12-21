@@ -63,6 +63,12 @@
     S.tabs = hash.open.split(",").map((x) => (x.includes(":") ? { k: "f", id: x.split(":")[0], path: x.split(":")[1] } : { k: S.chat === "side" ? "o" : "t", id: x }));
     S.on = Number(hash.on || 0);
   }
+  // On a phone (640px and under) the side bar and the details are drawers, and the panel a sheet from the bottom: which
+  // is open is the phone's alone, not kept.
+  const PHONE = matchMedia("(max-width: 640px)");
+  const phone = () => PHONE.matches;
+  const M = { drawer: hash.drawer || null, sheet: hash.sheet === "1", big: false };
+  if (phone() && S.shut.outline === undefined) S.shut.outline = true;
   const save = () => { const { drafts, q, ...rest } = S; try { localStorage.setItem("wb-ide", JSON.stringify(rest)); } catch {} };
   if (!S.tabs.length) S.on = 0;
   const tab = () => S.tabs[S.on] || null;
@@ -241,11 +247,11 @@
       return `<div class="tab${i === S.on ? " is-on" : ""}${i === S.peek ? " is-peek" : ""}" role="tab" aria-selected="${i === S.on}" data-tab="${i}" title="${esc(x.k === "f" ? x.path : tabName(x))}">${tabIcon(x)}<span class="tn">${esc(tabName(x))}</span>${dot}<button class="x" type="button" data-close="${i}" aria-label="Close">${I("x", "i--s")}</button></div>`;
     }).join("");
     if (!tb) {
-      $("editor").innerHTML = `<div class="tabs" role="tablist"></div><div class="doc"><div class="nothing"><div class="logo"></div><dl><dt>Go to a thread</dt><dd><kbd>⌘K</kbd></dd><dt>New thread</dt><dd><kbd>⌘N</kbd></dd><dt>Side bar</dt><dd><kbd>⌘B</kbd></dd><dt>Panel</dt><dd><kbd>⌘J</kbd></dd></dl></div></div>`;
+      $("editor").innerHTML = `<div class="tabs" role="tablist"></div><div class="doc"><div class="nothing"><div class="logo"></div><dl><dt>Go to a thread</dt><dd><kbd>⌘K</kbd></dd><dt>New thread</dt><dd><kbd>⌘N</kbd></dd><dt>Side bar</dt><dd><kbd>⌘B</kbd></dd><dt>Panel</dt><dd><kbd>⌘J</kbd></dd></dl><button class="btn m-only" type="button" data-act="side">Threads</button></div></div>`;
       return;
     }
     const t = T(tb.id);
-    const crumbs = `<div class="crumbs">${t.ws ? `<span>${I("folder")}${esc(ws(t.ws).name)}</span>` : ""}${t.branch ? `<span>${I("branch")}${esc(t.branch)}</span>` : ""}${tb.k === "f" ? tb.path.split("/").map((p) => `<span>${esc(p)}</span>`).join("") : ""}
+    const crumbs = `<div class="crumbs" data-k="${tb.k}">${t.ws ? `<span>${I("folder")}${esc(ws(t.ws).name)}</span>` : ""}${t.branch ? `<span>${I("branch")}${esc(t.branch)}</span>` : ""}${tb.k === "f" ? tb.path.split("/").map((p) => `<span>${esc(p)}</span>`).join("") : ""}
       <span class="acts">${local(t) && tb.k !== "p" ? `<button class="ib" type="button" data-act="preview" title="Preview" aria-label="Preview">${I("globe")}</button>` : ""}
       ${tb.k === "t" || tb.k === "o" ? `<button class="ib" type="button" title="Archive" aria-label="Archive">${I("archive")}</button><button class="ib" type="button" title="Open page" aria-label="Open page">${I("maximize")}</button>` : ""}
       <button class="ib${S.aux ? " is-on" : ""}" type="button" data-act="aux" title="${S.chat === "side" ? "Chat" : "Details"}" aria-label="${S.chat === "side" ? "Chat" : "Details"}">${I("panel")}</button></span></div>`;
@@ -280,7 +286,7 @@
     }
     if (on === "checks") body = `<ul class="checks">${checks.map(([s, n, d]) => `<li><span class="ck ck--${s}">${s === "ok" ? I("check") : ""}</span><span>${esc(n)}</span><span>${esc(d)}</span></li>`).join("")}</ul>`;
     $("panel").innerHTML = `<div class="ptabs" role="tablist">${tabs.map(([k, l, c]) => `<button class="ptab${k === on ? " is-on" : ""}" type="button" role="tab" data-ptab="${k}">${l}${c ? `<span class="c">${c}</span>` : ""}</button>`).join("")}
-      <span class="acts"><button class="ib" type="button" data-act="big" title="${S.big ? "Restore" : "Maximize"}" aria-label="${S.big ? "Restore" : "Maximize"}">${I(S.big ? "restore" : "maximize")}</button><button class="ib" type="button" data-act="panel" title="Close" aria-label="Close">${I("x")}</button></span></div>
+      <span class="acts"><button class="ib" type="button" data-act="big" title="${(phone() ? M.big : S.big) ? "Restore" : "Maximize"}" aria-label="${(phone() ? M.big : S.big) ? "Restore" : "Maximize"}">${I((phone() ? M.big : S.big) ? "restore" : "maximize")}</button><button class="ib" type="button" data-act="panel" title="Close" aria-label="Close">${I("x")}</button></span></div>
       <div class="pbody">${body}</div>`;
     const pb = $("panel").querySelector(".pbody");
     if (on === "terminal") pb.scrollTop = pb.scrollHeight;
@@ -291,6 +297,7 @@
     const c = convoOf(t.id);
     const turns = c.filter((b) => b[0] === "you").length;
     return `<dl class="kv"><dt>Agent</dt><dd>${bird(t.id)}${t.agent || "Claude"} ${t.id}</dd>${t.ws ? `<dt>Folder</dt><dd class="mono">${FOLDERS[t.ws]}</dd>` : ""}
+      <div class="m-only m-rows"><dt>Machine</dt><dd>${t.agent === "Codex" ? "Cloud" : "orchard"}</dd><dt>Model</dt><dd>${t.agent === "Codex" ? "GPT-5.5" : "Opus 5.5"}</dd><dt>Context</dt><dd>${t.id === "finch" ? 71 : t.id === "avocet" ? 42 : 18}%</dd></div>
       <dt>Started</dt><dd>${clock(when(c[0]))}, from agentbook</dd><dt>Turns</dt><dd>${turns}</dd><dt>Worked</dt><dd>${Math.max(2, Math.round((when(c[0]) - when(c.at(-1))) * 0.8))}m</dd></dl>`;
   }
   function sec(id, name, n, body) {
@@ -308,7 +315,7 @@
     }
     const checks = CHECKS[t.id] || [];
     const pics = t.id === "avocet" || t.id === "finch";
-    $("aux").innerHTML = `<div class="sb-h"><h2>Details</h2><button class="ib" type="button" data-act="aux" title="Close" aria-label="Close">${I("x")}</button></div>
+    $("aux").innerHTML = `<div class="sb-h"><h2>Details</h2><span class="m-only m-acts">${local(t) ? `<button class="ib" type="button" data-act="preview" title="Preview" aria-label="Preview">${I("globe")}</button>` : ""}<button class="ib" type="button" title="Archive" aria-label="Archive">${I("archive")}</button><button class="ib" type="button" title="Open page" aria-label="Open page">${I("maximize")}</button></span><button class="ib" type="button" data-act="aux" title="Close" aria-label="Close">${I("x")}</button></div>
       <div class="sb-body">
         ${sec("thread", "Thread", "", details(t))}
         ${t.pr ? sec("pr", "Pull request", "", `<div class="prc"><b>${I(t.pr.state === "merged" ? "merge" : "pr", "i--s")}#${t.pr.n} ${t.id === "finch" ? "Remove dead code and the tests for them" : "Batch the cart's tax lookups"}</b><small>Acme-AI/platform · ${t.pr.state === "merged" ? "Merged" : "Open"}${checks.length ? ` · ${checks.filter((x) => x[0] === "ok").length} of ${checks.length} checks passed` : ""}</small>${pm(t.add, t.del)}</div>`) : ""}
@@ -320,16 +327,17 @@
   // ---------- title, activity bar, status ----------
   function renderTitle() {
     const t = cur();
-    $("title").innerHTML = `<div class="logo" role="img" aria-label="agentbook"></div><button class="mode" type="button" title="Mode">${I("split", "i--s")}Workbench${I("caret")}</button>
+    const on = (k) => (phone() ? (k === "panel" ? M.sheet : M.drawer === k) : S[k]);
+    $("title").innerHTML = `<button class="m-only m-menu" type="button" data-act="side" title="Threads" aria-label="Threads">${I("menu")}</button><div class="logo" role="img" aria-label="agentbook"></div><button class="mode" type="button" title="Mode">${I("split", "i--s")}Workbench${I("caret")}</button>
       <button class="cmd" type="button" data-act="pal">${I("search", "i--s")}<span>Search</span><kbd>⌘K</kbd></button>
-      <div class="tb-btns"><button class="tb-btn${S.side ? " is-on" : ""}" type="button" data-act="side" title="Side bar ⌘B" aria-label="Side bar">${I("sidebar")}</button>
-      <button class="tb-btn${S.panel ? " is-on" : ""}" type="button" data-act="panel" title="Panel ⌘J" aria-label="Panel">${I("bottom")}</button>
-      <button class="tb-btn${S.aux ? " is-on" : ""}" type="button" data-act="aux" title="${S.chat === "side" ? "Chat" : "Details"} ⌥⌘B" aria-label="${S.chat === "side" ? "Chat" : "Details"}">${I("panel")}</button></div><span class="you" title="You">D</span>`;
+      <div class="tb-btns"><button class="tb-btn d-only${S.side ? " is-on" : ""}" type="button" data-act="side" title="Side bar ⌘B" aria-label="Side bar">${I("sidebar")}</button>
+      <button class="tb-btn${on("panel") ? " is-on" : ""}" type="button" data-act="panel" title="Panel ⌘J" aria-label="Panel">${I("bottom")}</button>
+      <button class="tb-btn${on("aux") ? " is-on" : ""}" type="button" data-act="aux" title="${S.chat === "side" ? "Chat" : "Details"} ⌥⌘B" aria-label="${S.chat === "side" ? "Chat" : "Details"}">${I("panel")}</button></div><span class="you" title="You">D</span>`;
   }
   function renderAct() {
     const t = cur();
     const needs = THREADS.filter((x) => x.state === "needs").length;
-    const b = (v, icon, name, badge = "", sun = false) => `<button type="button" class="${S.view === v && S.side ? "is-on" : ""}" data-view="${v}" title="${name}" aria-label="${name}">${I(icon, "i--l")}${badge ? `<span class="badge${sun ? " badge--sun" : ""}">${badge}</span>` : ""}</button>`;
+    const b = (v, icon, name, badge = "", sun = false) => `<button type="button" class="${S.view === v && (S.side || phone()) ? "is-on" : ""}" data-view="${v}" title="${name}" aria-label="${name}">${I(icon, "i--l")}${badge ? `<span class="badge${sun ? " badge--sun" : ""}">${badge}</span>` : ""}</button>`;
     $("act").innerHTML = b("threads", "comment", "Threads") + b("changes", "diff", "Changes", t?.files || "") + b("search", "search", "Search") + b("needs", "bell", "Needs you", needs, true) + `<span class="grow"></span><button type="button" title="Settings" aria-label="Settings">${I("gear", "i--l")}</button>`;
   }
   function renderStatus() {
@@ -340,29 +348,40 @@
     const checks = CHECKS[t.id] || [];
     const ok = checks.filter((c) => c[0] === "ok").length, run = checks.length - ok;
     const state = { live: `<i class="lp lp--live"></i>Working 2m 46s`, needs: `${I("bell")}Needs you`, idle: `<i class="lp" style="opacity:.5"></i>Idle`, done: `${I("check")}Done` }[t.state];
-    st.innerHTML = `${t.branch ? `<button type="button" title="Branch">${I("branch")}${esc(t.branch)}</button>` : ""}
-      ${t.agent === "Codex" ? `<button type="button">${I("cloud")}Cloud</button>` : `<button type="button" title="Machine">${I("laptop")}orchard</button>`}
+    st.innerHTML = `${t.branch ? `<button class="bn" type="button" title="Branch">${I("branch")}<span>${esc(t.branch)}</span></button>` : ""}
+      ${t.agent === "Codex" ? `<button class="d-only" type="button">${I("cloud")}Cloud</button>` : `<button class="d-only" type="button" title="Machine">${I("laptop")}orchard</button>`}
       ${checks.length ? `<button type="button" data-ptab="checks" title="Checks">${I("check")}${ok}${run ? ` ${I("clock")}${run}` : ""}</button>` : ""}
       <span class="grow"></span>
       ${t.files ? `<button type="button" data-act="changes" title="Changes">${plural(t.files, "file")} ${pm(t.add, t.del)}</button>` : ""}
-      <button type="button" title="Context">Context ${t.id === "finch" ? 71 : t.id === "avocet" ? 42 : 18}%</button>
-      <button type="button" title="Model">${t.agent === "Codex" ? "GPT-5.5" : "Opus 5.5"}</button>
+      <button class="d-only" type="button" title="Context">Context ${t.id === "finch" ? 71 : t.id === "avocet" ? 42 : 18}%</button>
+      <button class="d-only" type="button" title="Model">${t.agent === "Codex" ? "GPT-5.5" : "Opus 5.5"}</button>
       <button type="button" title="State">${state}</button>`;
   }
 
   function render() {
     applyTheme();
     const ide = $("ide");
-    ide.classList.toggle("no-side", !S.side);
-    ide.classList.toggle("no-aux", !S.aux || !cur());
-    ide.classList.toggle("no-panel", !S.panel || !cur() || tab()?.k === "p");
+    const ph = phone();
+    // A phone has the chat in the editor: the right of a phone is a drawer.
+    if (ph && S.chat === "side") {
+      S.chat = "editor";
+      S.tabs = S.tabs.map((x) => (x.k === "o" ? { ...x, k: "t" } : x));
+    }
+    ide.classList.toggle("is-phone", ph);
+    ide.classList.toggle("drawer-side", ph && M.drawer === "side");
+    ide.classList.toggle("drawer-aux", ph && M.drawer === "aux" && !!cur());
+    ide.classList.toggle("sheet", ph && M.sheet && !!cur());
+    ide.classList.toggle("sheet-big", ph && M.big);
+    ide.classList.toggle("no-side", !ph && !S.side);
+    ide.classList.toggle("no-aux", !ph && (!S.aux || !cur()));
+    ide.classList.toggle("no-panel", (!ph && !S.panel) || !cur() || tab()?.k === "p");
     ide.classList.toggle("chat-side", S.chat === "side");
     ide.style.setProperty("--panel-h", S.big ? "62vh" : `${S.panelH || 220}px`);
     if (S.sideW) ide.style.setProperty("--side-w", `${S.sideW}px`);
     if (S.auxW) ide.style.setProperty("--aux-w", `${S.auxW}px`);
     renderTitle();
     renderAct();
-    $("side").innerHTML = { threads: sideThreads, changes: sideChanges, search: sideSearch, needs: sideNeeds }[S.view]();
+    $("side").innerHTML = { threads: sideThreads, changes: sideChanges, search: sideSearch, needs: sideNeeds }[S.view]() + `<div class="m-only m-foot"><button class="mode" type="button" title="Mode">${I("split", "i--s")}Workbench${I("caret")}</button></div>`;
     renderEditor();
     renderPanel();
     renderAux();
@@ -447,7 +466,7 @@
 
   // ---------- clicks ----------
   document.addEventListener("click", (e) => {
-    const el = e.target.closest("button, [data-tab], a[data-file], [data-steps]");
+    const el = e.target.closest("button, [data-tab], a[data-file], [data-steps], [data-act]");
     if (!el || el.closest("#pal")) return;
     const d = el.dataset;
     if (d.flip === "theme") { const i = THEMES.findIndex((x) => x.id === S.theme); S.theme = THEMES[(i + 1) % THEMES.length].id; return render(); }
@@ -460,14 +479,15 @@
     }
     if (d.close) { e.stopPropagation(); return closeTab(Number(d.close)); }
     if (d.tab) { S.on = Number(d.tab); return render(); }
-    if (d.open) return openThread(d.open, false);
-    if (d.file) return openFile(d.file, false);
+    if (d.open) { M.drawer = null; return openThread(d.open, false); }
+    if (d.file) { M.drawer = null; return openFile(d.file, false); }
     if (d.fold) { S.folded = S.folded.includes(d.fold) ? S.folded.filter((x) => x !== d.fold) : [...S.folded, d.fold]; return render(); }
     if (d.shut) { S.shut[d.shut] = !S.shut[d.shut]; return render(); }
     if (d.steps) { S.open[d.steps] = !S.open[d.steps]; const k = key(tab()); const sc = $("doc")?.scrollTop; render(); if (sc != null) { $("doc").scrollTop = sc; scrolls[k] = sc; } return; }
     if (d.scope) { S.scope = d.scope; return render(); }
+    if (d.view && phone()) { S.view = d.view; M.drawer = "side"; render(); if (S.view === "search") $("sq")?.focus(); return; }
     if (d.view) { if (S.view === d.view && S.side) S.side = false; else { S.view = d.view; S.side = true; } render(); if (S.view === "search") $("sq")?.focus(); return; }
-    if (d.ptab) { S.ptab = d.ptab; S.panel = true; return render(); }
+    if (d.ptab) { S.ptab = d.ptab; S.panel = true; if (phone()) M.sheet = true; return render(); }
     if (d.jump) {
       if (tab()?.k !== "t") return;
       const b = document.querySelector(`#doc [data-blk="${d.jump}"]`);
@@ -476,12 +496,15 @@
     }
     if (d.answer) { const t = T(d.answer); t.state = "live"; CONVOS[t.id] = [...CONVOS[t.id].filter((b) => b[0] !== "ask"), ["you", el.textContent.trim(), 0], ["live", "terraform apply", 0, "4s"]]; return render(); }
     const act = d.act;
-    if (act === "side") { S.side = !S.side; return render(); }
-    if (act === "panel") { S.panel = !S.panel; return render(); }
-    if (act === "aux") { S.aux = !S.aux; return render(); }
-    if (act === "big") { S.big = !S.big; return render(); }
+    if (act === "side") { if (phone()) M.drawer = M.drawer === "side" ? null : "side"; else S.side = !S.side; return render(); }
+    if (act === "panel") { if (phone()) { M.sheet = !M.sheet; M.big = M.big && M.sheet; M.drawer = null; } else S.panel = !S.panel; return render(); }
+    if (act === "aux") { if (phone()) M.drawer = M.drawer === "aux" ? null : "aux"; else S.aux = !S.aux; return render(); }
+    if (act === "big") { if (phone()) M.big = !M.big; else S.big = !S.big; return render(); }
+    if (act === "shut") { M.drawer = null; M.sheet = M.big = false; return render(); }
     if (act === "pal") return showPal();
+    if (act === "changes" && phone()) { S.view = "changes"; M.drawer = "side"; return render(); }
     if (act === "changes") { S.view = "changes"; S.side = true; const f = changesOf(cur().id, S.scope)[0]; return f ? openFile(f[0], false) : render(); }
+    if (act === "preview") M.drawer = null;
     if (act === "preview") return openTab({ k: "p", id: cur().id }, true);
     if (act === "fold-all") { S.folded = WORKSPACES.map((w) => w.id); return render(); }
     if (act === "fold-dirs") { for (const f of changesOf(cur().id, S.scope)) S.shut[`dir:${cur().id}:${f[0].slice(0, f[0].lastIndexOf("/"))}`] = true; return render(); }
@@ -527,6 +550,7 @@
     if (mod && e.key.toLowerCase() === "j") { e.preventDefault(); S.panel = !S.panel; return render(); }
     if (mod && e.key.toLowerCase() === "w") { e.preventDefault(); return closeTab(S.on); }
     if (e.key === "Escape" && !$("pal").hidden) return hidePal();
+    if (e.key === "Escape" && (M.drawer || M.sheet)) { M.drawer = null; M.sheet = M.big = false; return render(); }
     if (typing || mod || e.altKey || !$("pal").hidden) return;
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && S.view === "threads") {
       e.preventDefault();
@@ -568,5 +592,8 @@
     window.addEventListener("pointerup", up);
   });
 
+  PHONE.addEventListener("change", render);
   render();
+  // A theme's font can arrive after the first render and push the conversation's end down.
+  document.fonts.ready.then(() => { const d = $("doc"); if (d && tab()?.k === "t") d.scrollTop = d.scrollHeight; });
 }

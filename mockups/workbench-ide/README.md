@@ -4,7 +4,7 @@ The open thread in Workbench mode (`web/views/feed/Workbench.tsx`), laid out the
 
 `assets.js` holds the app's own icons, birds and the five themes' tokens, made by `node mockups/workbench-ide/assets.ts`, so the mock wears each theme as the app does. The dark strip on top is the mock's own: it flips the theme (Cutout, Getaway, Slip, Courier, Longhand), light or dark, and where the chat goes.
 
-Screenshots, at 1440 × 900: `before.png` (the Workbench today), `editor.png`, `working.png`, `needs-you.png`, `changes.png`, `chat-right.png`, `palette.png`, `dark.png`, `getaway.png`, `longhand.png`. The address picks what shows: `index.html#open=avocet,finch&on=1&view=changes&theme=getaway&dark=1&chat=side&ptab=checks` (a file is `thread:path`, as in `open=avocet,avocet:plugin/ui/embed.css`).
+Screenshots, at 1440 × 900: `before.png` (the Workbench today), `editor.png`, `working.png`, `needs-you.png`, `changes.png`, `chat-right.png`, `palette.png`, `dark.png`, `getaway.png`, `longhand.png`. At 390 × 844, a phone: `phone.png`, `phone-threads.png`, `phone-details.png`, `phone-panel.png`, `phone-needs-you.png`, `phone-longhand.png`. The address picks what shows: `index.html#open=avocet,finch&on=1&view=changes&theme=getaway&dark=1&chat=side&ptab=checks` (on a phone also `drawer=side` or `drawer=aux`, and `sheet=1`) (a file is `thread:path`, as in `open=avocet,avocet:plugin/ui/embed.css`).
 
 ## What's wrong with it today
 
@@ -30,16 +30,32 @@ The Workbench already has an IDE's three columns (threads, the conversation, a r
 
 ↑ ↓ move through the threads when you aren't typing, as the rail does now. The side bar, details and panel are dragged wider by their edges.
 
+## A phone
+
+At 640 px and under, the editor fills the screen between the title bar and the status bar, and the rest slides over it:
+
+| Part | On a phone |
+| --- | --- |
+| Title bar | A menu button, the logo, Search, and two toggles: panel and details. The side bar's toggle is the menu; the Mode menu moves to the foot of the threads drawer, as the app's phone menu has it |
+| Activity bar and side bar | One drawer from the left: the four views as a row across its top, the view under them, Workbench at the foot. Outline starts folded so the threads get the room. Opening a thread or a file closes the drawer |
+| Tabs | Kept, 40 px high, scrolling sideways. Breadcrumbs only for a file; their buttons move to Details |
+| The conversation | The gutter of times narrows to 46 px; steps fold from their line, not a caret. The reply box runs the full width, 16 px type so iOS doesn't zoom |
+| Details | A drawer from the right, with Preview, Archive and Open page at its head, and the machine, model and context the status bar drops |
+| Panel | A sheet from the bottom, 56% of the screen, full height with Maximize. The status bar's checks open the sheet on Checks |
+| Status bar | Branch, checks, files and +/−, how the thread stands. Still yellow while the thread needs you |
+
+A tap on the shade, the X or Escape closes a drawer or the sheet. Rows are 36 px for a finger. Chat on the right isn't offered on a phone: the right of a phone is the Details drawer.
+
 ## What it asks herval
 
-1. **Where the chat goes.** In the editor, as a document with files in tabs beside it (the mock's default: the conversation is what a thread is), or on the right, as Cursor puts it, with the thread's summary and its files in the editor. Flip "Chat in the editor" on the strip.
-2. **The status bar's colour.** The theme's button colour (the mock: black in Cutout, olive in Getaway), turning yellow while the open thread needs you; or the side bar's colour, quieter.
-3. **The title bar.** The mock drops the app's top bar in the Workbench for a 38 px bar of its own. Keeping the top bar keeps the bell and the filters where they are everywhere else.
-4. **Peek tabs.** A single click replacing the italic tab keeps the tabs few, as VS Code does; some find it surprising. The other way: every click opens a tab.
+Decided (2026-12-21): **the chat goes in the editor**, as a document with files in tabs beside it. The strip still flips to the chat on the right, as Cursor puts it, for comparison.
+
+1. **The status bar's colour.** The theme's button colour (the mock: black in Cutout, olive in Getaway), turning yellow while the open thread needs you; or the side bar's colour, quieter.
+2. **The title bar.** The mock drops the app's top bar in the Workbench for a 38 px bar of its own. Keeping the top bar keeps the bell and the filters where they are everywhere else.
+3. **Peek tabs.** A single click replacing the italic tab keeps the tabs few, as VS Code does; some find it surprising. The other way: every click opens a tab.
 
 ## Not in the mock
 
-- A phone. The Workbench's drawers stay: the side bar and the details are drawers now, and so would the panel be. The status bar would shrink to how the thread stands.
 - Two threads side by side (VS Code's split editor). The tabs make room for it.
 - Subthreads. Today they're tabs over the conversation (`SubTabs.tsx`); here they'd be editor tabs of their own, under their thread's.
 - New thread. The box in the middle, as now.
