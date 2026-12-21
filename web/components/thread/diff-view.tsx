@@ -1,7 +1,7 @@
 // A file's change as rows of lines (DiffView), and a comment on lines of it, to its thread (the box under them). What's
 // fetched and open (diffs, the files and commits opened, the lines you picked) is one small store for the thread's
 // page: Changes, a step's diff and a commit's share it.
-import { useEffect, useRef } from "react";
+import { memo, useContext, useEffect, useRef } from "react";
 import { create } from "zustand";
 import { MsgBox, enterSends } from "../MsgBox.tsx";
 import { post } from "../../lib/api.ts";
@@ -15,6 +15,7 @@ import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Asking, ChangedFile, DiffFile, Thread } from "../../lib/types.ts";
 import type { ThreadX } from "./types.ts";
+import { ThemedThread } from "./page-ui.ts";
 
 /* ---------- what's fetched and open ---------- */
 // The lines picked for a comment: on which thread, which diff (`at`), its file and commit, the rows picked (a to b, as
@@ -137,6 +138,27 @@ interface Hunk {
 // One row of a diff: a gap between hunks, or a line, with its numbers before and after.
 type Row = { gap: string } | { k: number; c: string; o: number | ""; n: number | ""; text: string };
 
+// A diff starts mid-file. Tint complete single-line tokens without inferring syntax across
+// hunks. The underlying row text stays intact for copying and line comments.
+const word = /^(?:async|await|break|case|catch|class|const|continue|default|else|enum|export|extends|false|for|from|function|if|import|interface|let|new|null|return|switch|throw|true|try|type|typeof|undefined|var|while|yield)$/;
+const token = /\/\/.*|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|`(?:\\.|[^`\\])*`?|[a-zA-Z_$][\w$]*/g;
+const CodeLine = memo(function CodeLine({ text }: { text: string }) {
+  if (text.length > 1000) return text;
+  const parts = [];
+  let start = 0;
+  for (const { 0: value, index } of text.matchAll(token)) {
+    if (value.startsWith("//")) break;
+    const end = index + value.length;
+    const kind = /^["'`]/.test(value) ? "string" : word.test(value) ? "keyword" : text[end] === "(" ? "call" : text[end] === ":" ? "key" : null;
+    if (!kind) continue;
+    parts.push(text.slice(start, index), <span key={index} className={`dv-${kind}`}>{value}</span>);
+    start = end;
+  }
+  if (!start) return text;
+  parts.push(text.slice(start));
+  return parts;
+});
+
 // A file's change as rows of lines: added in green, removed in red, a few unchanged ones around them, and a
 // gap between hunks saying where the next one starts. Changes without line numbers just run on.
 // `at`: which diff it is on a thread's page you can write to ("f:<path>", "s:<step>|<path>", "c:<sha>|<path>"), whose
@@ -144,6 +166,7 @@ type Row = { gap: string } | { k: number; c: string; o: number | ""; n: number |
 // `max`: only its first that many lines.
 export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Partial<DiffFile>) | null | undefined; at?: string | null; thread?: string | null; max?: number }) {
   const dvc = useDiffs((s) => s.dvc);
+  const themed = useContext(ThemedThread);
   const tbl = useRef<HTMLTableElement>(null);
   if (!f) return <p className="dv-wait">Loading the diff…</p>;
   if (f.error) return <p className="dv-wait">{f.error}</p>;
@@ -151,6 +174,7 @@ export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Pa
   if (f.nodiff) return <p className="dv-wait">{f.by === "command" ? "The command that changed it didn't say how, so there's no diff." : "No diff to show for this one."}</p>;
   if (f.binary) return <p className="dv-wait">A binary file.</p>;
   if (!f.hunks?.length) return <p className="dv-wait">No lines changed.</p>;
+  const tint = themed && /\.(?:[cm]?[jt]sx?|jsonc?)$/i.test(f.path || "");
   const sel = at && dvc?.at === at && dvc.thread === thread ? dvc : null;
   const rows: Row[] = [];
   let k = 0;
@@ -210,7 +234,7 @@ export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Pa
         <td className="ln">{r.n}</td>
         <td className="code">
           <span className="sign">{r.c === "+" ? "+" : r.c === "-" ? "−" : ""}</span>
-          {r.text}
+          {tint ? <CodeLine text={r.text} /> : r.text}
         </td>
       </tr>,
     );
