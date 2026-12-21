@@ -48,6 +48,7 @@ import { createBots } from "./runtimes/bot/bot.ts";
 import type { Told } from "./runtimes/bot/bot.ts";
 import { createPublicAddress } from "./public-address.ts";
 import type { BotView } from "../shared/bots.ts";
+import { createRivet } from "./runtimes/rivet/rivet.ts";
 import { createOpenClaw } from "./runtimes/openclaw/openclaw.ts";
 import { decodeSetupCode } from "./runtimes/openclaw/gateway.ts";
 import { capped, createChanges, parseUnified, sizeOf, sizeText, totals } from "./changes.ts";
@@ -376,6 +377,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     createClaudeAgent(),
     createDevin(),
     bots,
+    createRivet(),
     createCloudRuntime("claude-cloud", { state, transcripts, send: (s) => sendToCloud(s) }),
     createCloudRuntime("codex-cloud", { state, transcripts, send: () => {} }),
   ];
@@ -635,7 +637,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (s.cloud === "claude") return { kind: "cloud", url: s.url, teleport: cloud.teleportCommand(s.session_id) };
     if (s.cloud === "codex") return { kind: "cloud", url: s.url, apply: `codex cloud apply ${s.session_id}` };
     const d = claudeThread(s) ? null : rtOf(s);
-    if (d) return { name: d.info.name, working: d.working(s.id), syncing: !!d.syncing?.(s.id), models: d.info.caps.models, resume: s.session_id ? d.resumeCommand(s) : null, blocked: d.blocked(s), ...(d.info.caps.switchesMode && d.switches?.refuse?.(s, "mode") ? { modes: false } : {}), ...(d.info.caps.where === "repo" ? { remote: true } : {}) };
+    if (d) return { name: d.info.name, working: d.working(s.id), syncing: !!d.syncing?.(s.id), models: d.info.caps.models, resume: s.session_id ? d.resumeCommand(s) : null, blocked: d.blocked(s), ...(d.info.caps.switchesMode && d.switches?.refuse?.(s, "mode") ? { modes: false } : {}), ...(d.info.caps.where === "repo" || d.info.setup ? { remote: true } : {}) };
     const a = claude.info(s.session_id);
     if (!a) return null;
     return { kind: a.kind, id: a.id, state: a.state, status: a.status, waiting_for: a.waitingFor || null };
@@ -4553,8 +4555,9 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // This machine's connection to an OpenClaw gateway on another machine: a setup code, or its address and token
   // (which never come back out), and whether the gateway has approved agentbook as a device yet.
   reads["read.openclaw"] = async () => byId("openclaw")?.setup?.connection();
-  // Agents that run on their vendor's computers, connected on this machine with a key that stays here.
-  const remoteDrivers = () => runtimes.filter((r) => r.setup && r.info.caps.where === "repo");
+  // Agents that run on their vendor's computers (or a Rivet endpoint), connected on this machine with a key that stays
+  // here: the runtimes with a setup form (shared/runtimes.ts).
+  const remoteDrivers = () => runtimes.filter((r) => r.setup && r.info.setup);
   reads["read.remote"] = async () => Object.fromEntries(remoteDrivers().map((d) => [d.id, d.setup.connection()]));
   commands["remote.connect"] = async (b) => {
     const d = remoteDrivers().find((r) => r.id === b.vendor);
@@ -4562,7 +4565,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (b.budget && !(Number(b.budget) > 0)) return no(400, "A thread's budget is an amount in dollars.");
     if (!d.health().enabled) return no(409, `${d.info.name} is off on this machine.`);
     try {
-      return { connection: await d.setup.configure({ disconnect: !!b.disconnect, key: str(b.key, 500).trim() || undefined, org: str(b.org, 200).trim() || undefined, github_token: b.github_token === undefined ? undefined : str(b.github_token, 500).trim(), budget: b.budget === undefined ? undefined : str(b.budget, 20).trim() }) };
+      return { connection: await d.setup.configure({ disconnect: !!b.disconnect, key: str(b.key, 500).trim() || undefined, org: str(b.org, 200).trim() || undefined, github_token: b.github_token === undefined ? undefined : str(b.github_token, 500).trim(), budget: b.budget === undefined ? undefined : str(b.budget, 20).trim(), url: str(b.url, 500).trim() || undefined, actor: str(b.actor, 100).trim() || undefined, pool: str(b.pool, 100).trim() || undefined }) };
     } catch (e) {
       return no(e.status === 401 || e.status === 403 ? 403 : 502, e.message);
     }

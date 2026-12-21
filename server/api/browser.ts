@@ -10,6 +10,7 @@ import { relay } from "../core/state.ts";
 import type { Reply } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { guestRecord } from "./guests.ts";
+import { prefsOf } from "./prefs.ts";
 import { viewForReq } from "./views.ts";
 
 const panels = browserChannels();
@@ -59,7 +60,9 @@ route("GET", "/api/browser", (req, res, { query }) => {
     .sort((a, b) => b.updated.localeCompare(a.updated))
     .slice(0, 100)
     .map((s) => ({ id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated }));
-  ok(res, { protocol: browserProtocol, user: req.user.id, username: req.user.username, agents, threads } satisfies BrowserHome);
+  ok(res, {
+    protocol: browserProtocol, user: req.user.id, username: req.user.username, theme: prefsOf(req.user.id).theme, agents, threads,
+  } satisfies BrowserHome);
 });
 
 export const revokeBrowser = (id: string) => panels.revoke(id);

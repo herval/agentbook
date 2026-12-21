@@ -100,7 +100,7 @@ try {
     const r = await get("/api/runtimes");
     return r.runtimes?.find((x) => x.kind === "openclaw")?.status === "Not connected" && r;
   });
-  check(kinds?.runtimes.map((x) => x.kind).join() === "claude-code,codex,hermes,openclaw,dsh,antigravity,grok,claude-agent,devin" && kinds.runtimes.find((x) => x.kind === "codex").status === "Off" && kinds.runtimes.find((x) => x.kind === "dsh").status === "Off" && kinds.runtimes.find((x) => x.kind === "grok").status === "Off", "Add agents lists what this machine runs, and whether agentbook found each");
+  check(kinds?.runtimes.map((x) => x.kind).join() === "claude-code,codex,hermes,openclaw,dsh,antigravity,grok,claude-agent,devin,rivet" && kinds.runtimes.find((x) => x.kind === "codex").status === "Off" && kinds.runtimes.find((x) => x.kind === "dsh").status === "Off" && kinds.runtimes.find((x) => x.kind === "grok").status === "Off", "Add agents lists what this machine runs, and whether agentbook found each");
   check((await post("/api/openclaw", { url: "ftp://nope", token: "x" })).status === 400 && (await post("/api/openclaw", { url: gw.url })).status === 400, "it wants a gateway address and a token");
   await post("/api/openclaw", { url: gw.url.replace("ws://", "http://"), token: "the wrong token" });
   const wrong = await until(async () => {

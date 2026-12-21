@@ -185,6 +185,11 @@ try {
   const linked = await clean.send("finish", { user: alice.user });
   check(linked.id && (await clean.send("home")).user === alice.user && !(await clean.send("home")).threads?.length,
     "a second person sees only their own account");
+  await other.post("/api/me/prefs", { theme: "longhand" });
+  const themed = await clean.send("home");
+  const changed = await clean.send("check");
+  check(themed.theme === "longhand" && changed.theme === "longhand" && !themed.prefs && !changed.prefs &&
+    (await chrome.send("check")).theme === "cutout", "Chrome gets only the paired account's theme on open and on recheck");
   check((await clean.send("thread", { post: "s-1" })).status === 403 &&
     (await clean.send("say", { post: "s-1", text: "not allowed" })).status === 403 &&
     (await clean.send("watch", { post: "s-1" })).status === 403 &&

@@ -8,7 +8,7 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 
-**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.3.1**. Chrome asks for access to all HTTP and HTTPS sites. Confirm the saved hub address and approve the profile once.
+**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.4.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
 
 ## Connect Chrome
 
@@ -19,6 +19,14 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 **Another address** — Click the pencil beside the hub name. Enter the hub URL and choose **Use address**. If signed out, choose **Open Agentbook**, sign in, then **Check account**. The default local address is `http://127.0.0.1:4310`. For passkeys, use the HTTPS hostname or `http://localhost:4310` where the passkey was registered.
 
 Pairing alone shares no tabs. Each Chrome profile has a separate connection. The hub can serve that profile’s agents and private threads without a web sign-in. Opening the full page still uses your web account. Machines that require signatures still ask for a passkey available to Chrome. Chrome briefly focuses the hub for each signature and can open a tab for the prompt.
+
+## Appearance
+
+Choose **Settings → Appearance → Theme** in Agentbook. The sidebar uses the paired account’s mascot, wordmark, colors, type and controls. The toolbar and connection screen keep Slip. If the connected sidebar stays on Slip after you change themes, update the hub as well as the extension.
+
+With the panel open, the extension checks for changes every ten seconds, even with all Agentbook tabs closed. A change on an open Agentbook page triggers an earlier check. All artwork and fonts ship with the extension.
+
+**Color mode** is local to Chrome. Open your hub in the same Chrome profile with the panel open to pick up **Light**, **Dark** or **System**. The panel remembers the last mode until you disconnect and follows the system by default.
 
 ## Disconnect
 

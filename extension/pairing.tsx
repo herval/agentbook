@@ -7,6 +7,7 @@ import { accountAt, activeHub, begin, bookOrigin, finish, forget, grant, hostAcc
 import type { Credential, Profile } from "./account.ts";
 import { Book, BookError } from "./connection.ts";
 import { Brand, Icon } from "./parts.tsx";
+import { Edition, useEdition, watchAppearance } from "./theme.ts";
 
 export interface Connection { book: Book; home: BrowserHome; windowId: number }
 type Pair = Awaited<ReturnType<typeof begin>>;
@@ -83,20 +84,40 @@ export function Pairing({ children }: { children: Gate }) {
       setError(e.message);
     }).finally(() => setBusy(false));
   };
+  const book = session?.book;
+  const theme = useEdition(session?.home.theme);
   useEffect(() => {
-    if (!session) return;
+    if (!book) return;
     let closed = false;
+    let checking = false;
+    let changed = false;
     let timer: ReturnType<typeof setTimeout>;
-    async function check() {
-      try { await session!.book.request({ op: "check" }); }
-      catch (e) { if (!closed && e.status === 401) disconnect(e); }
-      if (!closed) timer = setTimeout(check, 10000);
+    function schedule(ms: number) {
+      clearTimeout(timer);
+      timer = setTimeout(check, ms);
     }
-    timer = setTimeout(check, 10000);
-    return () => { closed = true; clearTimeout(timer); };
-  }, [session]);
+    async function check() {
+      checking = true;
+      changed = false;
+      try {
+        const { theme } = await book!.request<Pick<BrowserHome, "theme">>({ op: "check" });
+        if (!closed) setSession(s => !s || s.book !== book || s.home.theme === theme ? s :
+          { ...s, home: { ...s.home, theme } });
+      } catch (e) { if (!closed && e.status === 401) disconnect(e); }
+      checking = false;
+      if (!closed) schedule(changed ? 150 : 10000);
+    }
+    const stop = watchAppearance(book, () => {
+      // Coalesce hints from multiple tabs without postponing the account check.
+      if (changed) return;
+      changed = true;
+      if (!checking) schedule(150);
+    });
+    schedule(10000);
+    return () => { closed = true; clearTimeout(timer); stop(); };
+  }, [book]);
 
-  if (session) return children(session, disconnect);
+  if (session) return <Edition.Provider value={theme}>{children(session, disconnect)}</Edition.Provider>;
   return <>
     <Brand />
     <main className="pairing">
