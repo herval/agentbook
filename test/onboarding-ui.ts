@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// First-run onboarding in a real browser: before the person finishes onboarding, the sidebar, menu drawer, and feed
-// chrome stay hidden, and both "Bring in N threads" and "Don't import anything" are visible in the initial viewport
-// without scrolling. Clicking either finishes onboarding and reveals the sidebar and feed. A machine added later gets
-// its card on the feed: the agents it can install are rows with their own Install, as in Add agent, and with nothing
-// to import it doesn't say so.
+// The setup wizard in a real browser (web/components/welcome/Wizard.tsx): someone new gets Theme, Agents, History and
+// Mode in place of the app, with no sidebar, menu or feed until Open agentbook. A theme picked changes the wizard at
+// once and is saved; an agent installed there turns into a switch with what's left to do; Include terminal threads
+// and the mode picked are saved at the end; Skip brings nothing in and Import brings the threads to the feed. On a
+// phone the button stays in reach and nothing is wider than the screen. A machine added later gets its card on the
+// feed: the agents it can install are rows with their own Install, as in Add agent, and with nothing to import it
+// doesn't say so.
 // Run: node test/onboarding-ui.ts
 
 import fs from "node:fs";
@@ -245,73 +247,130 @@ const secondMachine = `(() => {
   };
 })()`;
 
+// The machine the wizard sets up, as the page hears of it: Hermes, which it can install, takes two reads to install,
+// then waits for its provider.
+const installsHermes = `(() => {
+  const real = window.fetch;
+  const json = (x) => new Response(JSON.stringify(x), { headers: { "content-type": "application/json" } });
+  const recipe = { state: "available", source: "https://example.com/guide", after: "Run hermes setup to choose your model provider before starting a thread." };
+  const missing = { ok: false, status: "Not connected", detail: "" };
+  let reads = -1;
+  window.__installs = [];
+  window.fetch = async (input, init) => {
+    const u = new URL(typeof input === "string" ? input : input.url, location.href);
+    if (u.pathname === "/api/runtimes/install") {
+      window.__installs.push(JSON.parse(init.body).kind);
+      reads = 0;
+      return json({ ok: true });
+    }
+    if (u.pathname !== "/api/runtimes") return real(input, init);
+    const d = await (await real(input, init)).json();
+    if (reads >= 0) reads++;
+    const hermes = reads < 0 ? { ...missing, install: recipe } : reads < 3 ? { ...missing, install: { ...recipe, state: "installing" } } : { ok: true, status: "Connected", detail: "", install: { ...recipe, state: "installed" }, provider: { configured: false } };
+    d.runtimes = [...(d.runtimes || []).filter((r) => r.kind !== "hermes"), { kind: "hermes", agent: "hermes", name: "Hermes", ...hermes }];
+    return json(d);
+  };
+})()`;
+const STEP = 'document.querySelector(".sw-steps [aria-current]")?.textContent.trim()';
+const tap = (sel: string) => `(() => { const b = document.querySelector(${JSON.stringify(sel)}); return b && !b.disabled ? (b.click(), true) : null; })()`;
+const inView = (sel: string) => `(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight; })()`;
+
 let skipEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
 let importEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
 
 try {
   const browser = await connectChrome();
 
-  // ---------- 1. Skip path ("Don't import anything") ----------
+  // ---------- 1. Every step, an install, and Skip ----------
   skipEnv = await startFresh("skip", 6800);
-  const tab1 = await browser.openTab(`${skipEnv.page}/#/`, skipEnv.cookie, 1280, 800);
-  const ready1 = await until(() => tab1.js('!!document.querySelector("[data-onboarding]") && !!document.querySelector("[data-ob-import]") && !!document.querySelector("[data-ob-skip]")'));
-  check(ready1, "fresh user lands on the focused onboarding screen with both import and skip buttons");
-
-  const layout1 = (await tab1.js(`(() => {
-    const imp = document.querySelector("[data-ob-import]");
-    const skip = document.querySelector("[data-ob-skip]");
-    const ir = imp?.getBoundingClientRect();
-    const sr = skip?.getBoundingClientRect();
-    return {
-      hasNav: !!document.querySelector(".nav--top"),
-      hasSidebar: !!document.querySelector(".col-side"),
-      hasMenuBtn: !!document.querySelector(".menu-btn"),
-      hasDrawer: !!document.querySelector("[data-menu]"),
-      hasComposer: !!document.querySelector(".compose"),
-      impText: imp?.textContent?.trim() || "",
-      skipText: skip?.textContent?.trim() || "",
-      impVisible: !!ir && ir.height > 0 && ir.top >= 0 && ir.bottom <= window.innerHeight,
-      skipVisible: !!sr && sr.height > 0 && sr.top >= 0 && sr.bottom <= window.innerHeight,
-      impBottom: ir ? Math.round(ir.bottom) : -1,
-      vh: window.innerHeight,
-    };
-  })()`)) as Json;
-  check(!layout1.hasNav && !layout1.hasSidebar && !layout1.hasMenuBtn && !layout1.hasDrawer && !layout1.hasComposer, `sidebar, menu drawer, and feed composer stay hidden during onboarding (${JSON.stringify(layout1)})`);
-  check(layout1.impVisible && /Bring in 3 threads/.test(layout1.impText), `the "Bring in 3 threads" button is visible above the fold without scrolling (bottom ${layout1.impBottom}px <= ${layout1.vh}px)`);
-  check(layout1.skipVisible && /Don't import anything/.test(layout1.skipText), `the "Don't import anything" button is visible above the fold alongside it (${layout1.skipText})`);
-  await tab1.shot("onboarding-desktop");
-
-  // Even navigating to another hash stays in onboarding until finished.
+  const tab1 = await browser.openTab(`${skipEnv.page}/#/`, skipEnv.cookie, 1280, 800, installsHermes);
+  check(await until(() => tab1.js(`!!document.querySelector("[data-onboarding]") && ${STEP} === "Theme" || null`)), "someone new lands on the setup wizard, on Theme");
+  const first = (await tab1.js(`(() => ({
+    steps: [...document.querySelectorAll(".sw-steps button")].map((b) => b.textContent.trim()).join(),
+    lede: document.querySelector(".sw-lede")?.textContent,
+    themes: document.querySelectorAll(".sw-themes button").length,
+    chrome: [".nav--top", ".col-side", ".menu-btn", "[data-menu]", ".compose"].filter((s) => document.querySelector(s)),
+  }))()`)) as Json;
+  check(first.steps === "Theme,Agents,History,Mode", `four steps, named (${first.steps})`);
+  check(first.lede === "Choose the look of your agentbook." && first.themes === 6, `the six themes, under one line (${first.lede})`);
+  check(!first.chrome.length, `no sidebar, menu or feed until setup is done (${first.chrome.join()})`);
+  check(await tab1.js(inView("[data-sw-next]")), "Next is in reach without scrolling");
+  await tab1.js('[...document.querySelectorAll(".sw-themes button")].find((b) => b.textContent.includes("Getaway")).click()');
+  check(await until(() => tab1.js('document.documentElement.dataset.edition === "getaway" || null')), "a theme picked changes the wizard at once");
+  check(await until(() => tab1.js('fetch("/api/auth/me").then((r) => r.json()).then((j) => j.prefs?.theme === "getaway" || null)')), "and is saved");
+  await tab1.shot("wizard-theme");
   await tab1.js('location.hash = "#/pages"');
   await sleep(250);
-  const stillLocked = await tab1.js('!!document.querySelector("[data-onboarding]") && !document.querySelector(".nav--top")');
-  check(stillLocked, "navigating to another route while onboarding is pending keeps the sidebar hidden");
+  check(await tab1.js('!!document.querySelector("[data-onboarding]") && !document.querySelector(".nav--top")'), "another address keeps the wizard until setup is done");
 
-  await tab1.js('document.querySelector("[data-ob-skip]").click()');
-  const afterSkip = await until(() => tab1.js('!document.querySelector("[data-onboarding]") && !!document.querySelector(".nav--top") && !!document.querySelector(".col-side") && !!document.querySelector(".compose")'));
-  check(afterSkip, "clicking \"Don't import anything\" exits onboarding, opens the feed, and shows the sidebar");
+  await tab1.js(tap("[data-sw-next]"));
+  check(await until(() => tab1.js(`${STEP} === "Agents" && !!document.querySelector(".sw-agent-li[data-kind=hermes]") || null`)), "Next opens Agents, with the machine's agents");
+  await tab1.js('[...document.querySelectorAll(".sw-agent-li[data-kind=hermes] button")].find((b) => b.textContent.includes("Install")).click()');
+  check(await until(() => tab1.js('/Installing on fresh-skip/.test(document.querySelector(".sw-agent-li[data-kind=hermes]").textContent) || null')), "Install runs on the machine, and the row says so");
+  check(await until(() => tab1.js('(() => { const li = document.querySelector(".sw-agent-li[data-kind=hermes]"); return (li.querySelector("input[role=switch]")?.checked && /hermes setup/.test(li.textContent)) || null; })()'), 20e3), "once in, the row is a switch, on, with what's left to do");
+  await tab1.js('[...document.querySelectorAll(".sw-agent-li[data-kind=hermes] button")].find((b) => b.textContent === "Set up").click()');
+  check(await until(() => tab1.js('!!document.querySelector(".sw-agent-li[data-kind=hermes] .provider-setup") || null')), "Set up opens the provider's setup under the row");
+  check((await tab1.js("window.__installs.join()")) === "hermes", "and only Hermes was installed");
+  const TERMINALS = `document.querySelector("input[aria-label='Include terminal threads']")`;
+  check(await tab1.js(`${TERMINALS}?.checked`), "Include terminal threads starts on");
+  await tab1.js(`${TERMINALS}.click()`);
+  await tab1.shot("wizard-agents");
+
+  // A phone, while the machine waits: the button in reach on each step, nothing wider than the screen.
+  const phone = await browser.openTab(`${skipEnv.page}/#/`, skipEnv.cookie, 393, 852, installsHermes);
+  check(await until(() => phone.js(`${STEP} === "Theme" || null`)), "the wizard on a phone");
+  const fits: string[] = [];
+  for (const s of ["Theme", "Agents", "History", "Mode"]) {
+    await phone.js(`[...document.querySelectorAll(".sw-steps button")].find((b) => b.textContent.trim() === "${s}").click()`);
+    await until(() => phone.js(`${STEP} === "${s}" || null`));
+    await sleep(s === "History" ? 1200 : 200);
+    const ok = await phone.js(`${inView(".sw-acts .btn--dark")} && document.documentElement.scrollWidth <= window.innerWidth`);
+    if (!ok) fits.push(s);
+    await phone.shot(`wizard-phone-${s.toLowerCase()}`);
+  }
+  check(!fits.length, `on a phone each step's button is in reach and nothing is wider than the screen (${fits.join() || "all fit"})`);
+
+  await tab1.js(tap("[data-sw-next]"));
+  const hist = (await until(() => tab1.js(`(() => { const t = document.querySelector(".sw-total"); return ${STEP} === "History" && t && document.querySelector("[data-sw-import]") ? { total: t.textContent, lede: document.querySelector(".sw-lede").textContent, skip: ${inView("[data-sw-skip]")}, imp: ${inView("[data-sw-import]")} } : null; })()`))) as Json;
+  check(/^3 threads$/.test(hist?.total || ""), `History counts the past sessions (${hist?.total})`);
+  check(hist?.skip && hist?.imp, "Skip and Import are both in reach without scrolling");
+  await tab1.shot("wizard-history");
+  await tab1.js(tap("[data-sw-skip]"));
+  check(await until(() => tab1.js(`${STEP} === "Mode" && document.querySelectorAll(".sw-modes button").length === 7 || null`)), "Skip opens Mode, with the seven modes");
+  check(/If you're used to Conductor or Cursor\./.test(await tab1.js('document.querySelector(".sw-modes [data-mode=workbench]").textContent')), "each mode says what the mode is like");
+  await tab1.js('document.querySelector(".sw-modes [data-mode=board]").click()');
+  await tab1.shot("wizard-mode");
+  await tab1.js(tap("[data-sw-open]"));
+  const afterSkip = await until(() => tab1.js('!document.querySelector("[data-onboarding]") && !!document.querySelector(".nav--top") && !!document.querySelector(".col-side") || null'));
+  check(afterSkip, "Open agentbook opens the app, sidebar and all");
+  check((await tab1.js('localStorage.getItem("agentbook.feedView")')) === '"board"' || (await tab1.js('localStorage.getItem("agentbook.feedView")')) === "board", "in the mode picked");
+  check(await until(() => tab1.js('fetch("/api/auth/me").then((r) => r.json()).then((j) => j.prefs?.private_terminals === true || null)')), "Include terminal threads, switched off, is saved");
   check(await until(() => tab1.js('fetch("/api/history?machine=fresh-skip").then((r) => r.json()).then((h) => (!h.pending && !!h.progress?.finished) || null)'), 15e3), "the machine has the pick, with nothing to bring in");
   await tab1.js("location.reload(); true");
   await sleep(500);
-  check(await until(() => tab1.js('!!document.querySelector(".compose") || null')), "the feed opens again");
+  check(await until(() => tab1.js('!!document.querySelector(".nav--top") || null')), "the app opens again, not the wizard");
   await sleep(1500);
-  check(!(await tab1.js('!!document.querySelector(".ob-card")')), "and no card is left on it to say nothing came in");
+  check(!(await tab1.js('!!document.querySelector(".ob-card")')), "and no card is left on the feed to say nothing came in");
   await tab1.shot("after-skip-desktop");
   const gateAfterSkip = JSON.parse(fs.readFileSync(path.join(skipEnv.home, "cli", "gate.json"), "utf8"));
   check(gateAfterSkip.history_pick && gateAfterSkip.history_pick !== "pending", "skipping records the pick in gate.json");
 
-  // ---------- 2. Import path ("Bring in 3 threads") ----------
+  // ---------- 2. Import ----------
   importEnv = await startFresh("imp", 6840);
   const tab2 = await browser.openTab(`${importEnv.page}/#/`, importEnv.cookie, 1280, 800);
-  const ready2 = await until(() => tab2.js('!!document.querySelector("[data-onboarding]") && !!document.querySelector("[data-ob-import]:not(:disabled)")'));
-  check(ready2, "second fresh user lands on onboarding");
-  await tab2.js('window.__errs = []; window.addEventListener("error", (e) => window.__errs.push(String(e.error?.stack || e.message))); window.addEventListener("unhandledrejection", (e) => window.__errs.push(String(e.reason?.stack || e.reason))); document.querySelector("[data-ob-import]").click()');
+  check(await until(() => tab2.js(`${STEP} === "Theme" || null`)), "a second fresh user lands on the wizard");
+  await tab2.js('window.__errs = []; window.addEventListener("error", (e) => window.__errs.push(String(e.error?.stack || e.message))); window.addEventListener("unhandledrejection", (e) => window.__errs.push(String(e.reason?.stack || e.reason))); true');
+  await tab2.js(tap("[data-sw-next]"));
+  await until(() => tab2.js(`${STEP} === "Agents" || null`));
+  await tab2.js(tap("[data-sw-next]"));
+  check(await until(() => tab2.js(tap("[data-sw-import]"))), "History offers Import");
+  check(await until(() => tab2.js(tap("[data-sw-open]"))), "and Mode, Open agentbook");
   const afterImport = await until(() => tab2.js('!document.querySelector("[data-onboarding]") && !!document.querySelector(".nav--top") && document.body.textContent.includes("Fix auth redirect")'), 30e3);
   if (!afterImport) {
     const diag = await tab2.js('JSON.stringify({ errs: window.__errs, url: location.href, len: document.body.innerHTML.length, text: document.body.textContent.slice(0, 300) })');
     console.log("DIAG tab2:", diag);
   }
-  check(afterImport, "clicking \"Bring in 3 threads\" exits onboarding, shows the sidebar, and brings the threads into the feed");
+  check(afterImport, "Import, then Open agentbook, opens the app and brings the threads into the feed");
   await tab2.shot("after-import-desktop");
 
   // ---------- 3. Its last word, dismissed on one page, is gone from every page ----------

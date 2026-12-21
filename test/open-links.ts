@@ -288,11 +288,14 @@ try {
     try {
       const tab = await browser.openTab(alice.cookie);
       await tab.go("#/");
-      // A new account's first run, when there's a machine to bring threads from.
+      // A new account's first run, when there's a machine to bring threads from: the setup wizard, through each step,
+      // leaving the past where it is, and open.
       if (await tab.js("!!document.querySelector('[data-onboarding]')")) {
-        await until(() => tab.js("!!document.querySelector('[data-ob-skip]:not(:disabled)')"));
-        await tab.js("document.querySelector('[data-ob-skip]').click()");
-        await until(() => tab.js("!document.querySelector('[data-onboarding]')"));
+        await until(() => tab.js(`(() => {
+          if (!document.querySelector("[data-onboarding]")) return true;
+          document.querySelector("[data-sw-open]:not(:disabled), [data-sw-skip], [data-sw-next]")?.click();
+          return null;
+        })()`));
       }
       const copies = async (hash: string, want: string, what: string) => {
         await tab.js(`(window.copied = [], navigator.clipboard.writeText = async (t) => void window.copied.push(t), location.hash = ${JSON.stringify(hash)})`);

@@ -6,7 +6,7 @@ macOS or Linux, Node 22.18+ (`bin/agentbook setup` installs a private Node 24 in
 
 ## Set it up
 
-Ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." It clones this repo and runs `bin/agentbook setup`, which opens agentbook's page; sign in there with Google, once, and a welcome card on top of your feed shows the agents it found and what they did before, per day, to pick which it follows and how far back their past comes in (nothing from before goes up until you pick). Each machine you add later gets the same card. By hand, it's the same two commands:
+Ask your agent: "Set up agentbook for me: https://github.com/herval/agentbook (read INSTALL.md)." It clones this repo and runs `bin/agentbook setup`, which opens agentbook's page; sign in there with Google, once, and the setup wizard opens: a theme, the agents it found (and Install for the ones it can add), what they did before, per day, to pick how far back their past comes in (nothing from before goes up until you pick), whether sessions you start outside agentbook show, and the app's mode. Each machine you add later gets a welcome card on top of your feed with its agents and past. By hand, it's the same two commands:
 
 ```sh
 git clone https://github.com/herval/agentbook ~/dev/agentbook && ~/dev/agentbook/bin/agentbook setup
@@ -18,7 +18,7 @@ To keep agentbook and the agents it starts away from your files, run it in a mac
 
 ## The Claude Code plugin
 
-The welcome card puts agentbook's plugin into Claude Code when you leave Claude Code on there. By hand:
+The setup wizard, or the welcome card for a machine added later, puts agentbook's plugin into Claude Code when you leave Claude Code on there. By hand:
 
 ```sh
 claude plugin marketplace add ~/dev/agentbook

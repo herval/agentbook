@@ -811,7 +811,7 @@ async function gateCommand(cmd: string, args: string[]) {
       if (d?.shared) lines.push("It shares:", ...d.shared.map((f) => `  ${f}`));
       else lines.push(`It shares ${s.folders.length ? s.folders.join(", ") : "no folders of its own"}, with its clone folder and the checkouts its agents worked in (start agentbook-cli to see them).`);
       if (s.never.length) lines.push(`It keeps out: ${s.never.join(", ")}`);
-      if (s.history_pick === "pending") lines.push("Your agents' past stays here until you pick how much goes up, on the welcome card on top of your feed.");
+      if (s.history_pick === "pending") lines.push("Your agents' past stays here until you pick how much goes up, when you next open agentbook.");
       else if (s.history_from) lines.push(`Your past stays here: nothing from before ${when(s.history_from)} goes up.`);
       if (s.codex_tools === false) lines.push("Codex's settings stay as they are.");
       const keyLine = keySaid(d);

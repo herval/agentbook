@@ -26,3 +26,9 @@ The one screen in agentbook that explains itself (herval, 2026-12-21; `AGENTS.md
 - Where the picks are kept: the theme on the account (`/api/me/prefs`), Color mode and Mode in this browser (`agentbook.feedView`), as today.
 - A second machine joining later still gets today's welcome card, not the wizard.
 - OpenClaw's gateway and cloud agents (Devin, Claude Agent): they connect from Agents → New, as today.
+
+## Built
+
+`web/components/welcome/Wizard.tsx` (with `wizard.css` and the mode drawings in `drawings.ts`), in place of the full-screen welcome card, tested in `test/onboarding-ui.ts`. Only the theme and installs happen as you go; following, the import, Include terminal threads and the mode are saved at Open agentbook, so until then the machine has no pick and a reload starts the wizard again. A provider agent installed there (Hermes, DeepSeek Harness, Antigravity, Grok) gets Set up, which opens the same provider setup as Add agent under the row.
+
+Left out of the build: the ChatGPT switch. Import from ChatGPT picks page by page and asks an agent for sites that need building, so the switch would promise more than one step can do; that stays on Artifacts.
