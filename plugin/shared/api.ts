@@ -102,14 +102,12 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   people?: { user: string; display_name: string; role?: Role; at: string }[];
   // Yours there, when its owner put you on it.
   role?: Role;
-  // Its machine, when that takes a message only with its owner's passkey: an Editor's wait for them.
-  waits_signed?: string | null;
   // Who else sees it, on its owner's page: through the groups, pages, tasks and docs it's in.
   through?: Through[];
   // What people on other agentbooks wrote on it, and its owner's replies, oldest first: each person's card on its page
   // (server/api/people-comments.ts).
   people_said?: PersonSaid[];
-  // Theirs still held for its owner, on its row: it needs them until they send each on, reply, or take it down.
+  // Theirs still held for its owner, on its row: it needs them until they send each on or reject it.
   held_people?: { id: string; who: string; text: string; at: string }[];
   // Per-viewer unread state derived from notable thread events and read cursors.
   unread?: boolean;
@@ -540,10 +538,8 @@ export type AgentRow = Agent & {
   machine_off?: boolean;
   // Its machine was logged out (Disconnect, Unlink): its threads stay, and it takes nothing more.
   machine_gone?: boolean;
-  // Who its new threads start shared with, each with their role there (yours only); and on its own page its machine, when
-  // that takes messages only with your passkey, so an Editor's wait for you.
+  // Who its new threads start shared with, each with their role there (yours only).
   people?: { user: string; display_name: string; role?: Role; at: string }[];
-  waits_signed?: string | null;
   working?: number;
   ended?: number;
   finished?: number;
@@ -1054,6 +1050,8 @@ export interface PersonSaid {
   text: string;
   at: string;
   passed?: string | null;
+  // When you rejected it, on your own threads.
+  rejected?: string | null;
   held?: boolean;
   to?: string;
 }

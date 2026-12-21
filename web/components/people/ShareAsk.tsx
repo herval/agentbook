@@ -61,7 +61,7 @@ export function ShareAsk({ thread: s }: { thread: Pick<Thread, "id" | "mine" | "
       </span>
       <span className="share-ask-t">{who} can't see this thread.</span>
       <span className="share-ask-acts">
-        <RolePick who={{ ...whoIs(left[0].user), name: who, call: who }} roles={rolesFor("thread", s.id)} most="comment" on={role} onGive={setRole} />
+        <RolePick who={{ ...whoIs(left[0].user), name: who, call: who }} roles={rolesFor("thread")} most="comment" on={role} onGive={setRole} />
         <button type="button" disabled={busy} onClick={add}>
           Add
         </button>

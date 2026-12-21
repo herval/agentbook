@@ -252,6 +252,8 @@ export function createContactsCopy(d: Deps) {
       // Held until the home says otherwise; one from a home that didn't hold them isn't.
       const kept = x.kept !== undefined ? x.kept : x.passed ? null : x.answer_at || x.at;
       if (kept && (had?.kept ?? null) !== kept) d.people.setKept(x.id, kept);
+      // One from before a message could be rejected says nothing of it.
+      if (x.rejected !== undefined && (had?.rejected ?? null) !== x.rejected) d.people.setRejected(x.id, x.rejected);
     }
     for (const x of d.people.comments()) if (!comments.has(x.id)) d.people.dropComment(x.id);
     const said = c.replies ? list<CommentReplyRow>(c.replies) : list<RemoteCommentRow>(c.comments).filter((x) => x.answer && x.answer_at).map((x) => ({ id: `${x.id}.a`, thread: x.thread, user_id: x.user_id, comment: x.id, text: x.answer!, at: x.answer_at! }));

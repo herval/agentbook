@@ -1552,13 +1552,21 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 .subx-bub .who { display: block; color: var(--ink); font-size: 0.78125rem; }
 .subx-bub .who time { margin-left: 4px; color: var(--ink-3); font-weight: 400; }
 .subx-bub .plain { margin: 0; white-space: pre-wrap; }
-/* A person's (SubPane.tsx's PersonConvo): what someone elsewhere wrote, held for you until you send it on or take
-   it down; what you sent on, and the agent's answer; your replies. */
+/* A person's (SubPane.tsx's PersonConvo): what someone elsewhere wrote, held for you until you send it on or reject
+   it, one at a time or all of theirs; what you sent on, and the agent's answer; your replies. */
+.held-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; }
+.held-head > b { font-size: 0.875rem; }
+.held-head .person-acts { margin: 0 0 0 auto; }
 .subx-msg.is-held .subx-bub { box-shadow: inset 0 0 0 1px var(--sun); }
 .person-held { margin: 6px 0 0; padding: 6px 0 0; border-top: 1px dashed var(--line-2); }
 .person-held > p { display: flex; gap: 5px; align-items: center; margin: 0; color: var(--sun-ink); font-size: 0.78125rem; font-weight: 600; }
 .person-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
-.person-state { margin: 4px 0 0; color: var(--ink-3); font-size: 0.75rem; }
+.subx-msg.is-rejected .subx-bub > :not(.held-done) { opacity: 0.5; }
+.held-done { display: flex; align-items: center; gap: 5px; margin: 6px 0 0; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
+.held-done.is-sent { color: var(--green-ink); }
+.held-done .i { flex: none; width: 13px; height: 13px; }
+.held-done button { margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.held-done button:hover { color: var(--ink); text-decoration: underline; }
 .person-sent { display: flex; gap: 6px; align-items: baseline; margin: 0 0 0 34px; color: var(--ink-3); font-size: 0.78125rem; }
 .person-sent > .i { flex: none; align-self: center; }
 .person-sent > span { min-width: 0; }
@@ -4845,9 +4853,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .role-adds { display: grid; gap: 6px; margin: 8px 0 0; color: var(--ink-2); font-size: 0.8125rem; }
 .role-adds > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .role-adds b { color: var(--ink); font-weight: 600; }
-/* Your message to someone else's thread, as an Editor of it (thread/ReplyBox.tsx). */
-.editor-box { display: flex; align-items: flex-end; gap: 8px; }
-.editor-box textarea { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: inherit; font: inherit; font-size: 0.9375rem; resize: vertical; }
 /* Who's on one of a contact's, on your page, and what your role lets you do to it there (people/TheirThings.tsx). */
 .their-share { margin-top: 16px; }
 .their-page .their-share { margin-top: 0; }

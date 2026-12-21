@@ -62,3 +62,18 @@ A thread of your own (a talk, no agent) gets the same card with Reply and Dismis
   sent on with its answer. TalkPage puts the same cards in a thread of your own.
 - web/components/people/TheirThings.tsx: each comment's standing on the sender's page.
 - PeopleLane.tsx is gone.
+
+## Since 2026-12-21: Send or Reject, one or all
+
+From `mockups/held-comments/`. What changed from the above:
+
+- **Everyone's messages are held**, whatever their role. An Editor's and an Owner's went straight to the agent
+  (server/api/thread-roles.ts, gone); a thread has no Editors now, and a stored one reads as a Commenter
+  (`threadRoleOf` in plugin/shared/roles.ts).
+- **Reject** in place of Dismiss: `rejected` on remote_comments, with when. The message stays for the people on the
+  thread, its agent never gets it, and whoever wrote it isn't told. `undo` holds it again. Delete (for everyone) is on a
+  rejected one.
+- **Several at once**: `pass` and `reject` take `ids`. What's sent together is one message to the agent, so one passkey
+  prompt. Only what's still held goes: one already sent or rejected refuses the whole batch.
+- **A reply no longer clears the hold**, but on a talk, which has no agent.
+- `ab_show` and the connected apps' `needs_you` say that someone wrote, not what.
