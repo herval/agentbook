@@ -26,6 +26,8 @@ import { useBarSet } from "../../components/ScopeBar.tsx";
 import { narrowHere } from "../../components/bar/scope.ts";
 import type { HereName } from "../../components/bar/scope.ts";
 import { FeedMore } from "../../components/ThreadCard.tsx";
+import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } from "../../components/ThreadRow.tsx";
+import { untrustedIn } from "../../components/thread/Bubble.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
 import { answerQ, choicesOf, threadQs } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
@@ -246,8 +248,12 @@ function RunningLine({ t }: { t: Thread }) {
   );
 }
 
-// A thread still starting, on top of Running: waiting for its machine, starting, or why it couldn't.
+// A thread still starting, on top of Running: waiting for its machine, starting, or why it couldn't, with what the
+// Cards view's card offers for that (ThreadCard.tsx LaunchState): Trust and retry for a folder Claude Code doesn't
+// trust yet, else Retry, and Archive in its corner.
 function StartingCard({ l }: { l: Launch }) {
+  const trust = untrustedStart(l);
+  const folder = trust ? untrustedIn(l.error) || l.cwd || l.root || "" : "";
   return (
     <article className="bcard fcard is-starting" data-launch={l.id} style={hueVars(l.agent)}>
       <div className="fcard-top">
@@ -258,7 +264,10 @@ function StartingCard({ l }: { l: Launch }) {
       <span className="bcard-t">{plainMentions(l.prompt.split("\n")[0])}</span>
       <p className="fcard-live">
         {l.error ? (
-          <span className="chip launch-failed">Couldn't start</span>
+          <>
+            <span className="chip launch-failed">Couldn't start</span>
+            <span title={trust ? folder : l.error}>{trust ? `Claude Code doesn't trust ${folder.split("/").filter(Boolean).pop() || folder} yet.` : l.error}</span>
+          </>
         ) : l.waiting ? (
           <span className="chip chip--off">Waits for {l.waiting}</span>
         ) : (
@@ -268,6 +277,12 @@ function StartingCard({ l }: { l: Launch }) {
           </>
         )}
       </p>
+      {(trust || retriable(l)) && <div className="bcard-acts">{trust ? <TrustButton launch={l} /> : <RetryLaunch launch={l} />}</div>}
+      {l.error && (
+        <ArchiveLaunch launch={l} className="fcard-x" label="Archive">
+          <Icon name="archive" />
+        </ArchiveLaunch>
+      )}
     </article>
   );
 }

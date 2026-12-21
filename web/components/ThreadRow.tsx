@@ -175,12 +175,15 @@ export function RetryLaunch({ launch: l, className = "btn btn--sm btn--dark" }: 
     </button>
   );
 }
-export function ArchiveLaunch({ launch: l, className, children }: { launch: Launch; className?: string; children: React.ReactNode }) {
+// `label`: the name of one that's only an icon (a board card's corner), as its title and aria-label.
+export function ArchiveLaunch({ launch: l, className, label, children }: { launch: Launch; className?: string; label?: string; children: React.ReactNode }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
       className={className}
       type="button"
+      title={label}
+      aria-label={label}
       disabled={busy}
       onClick={async () => {
         setBusy(true);
