@@ -1924,14 +1924,21 @@ const pick2 = await chatNext();
 const pickSaid = pickC.you.at(-1) || "";
 check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes(pick0.row[0]), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
 check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
-// A day that's past has its time too.
-await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:cron:morning')`);
-let chatWhen: string[] = [];
-for (let i = 0; i < 60 && !chatWhen.length; i++) {
+// A day that's past has its time too: the demo's Telegram chat starts four days ago, whatever the hour is now.
+await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:telegram:direct:oscar')`);
+type ChatWhen = { said: string; want: string; days: number };
+let chatWhen: ChatWhen | null = null;
+for (let i = 0; i < 60 && !chatWhen; i++) {
   await sleep(100);
-  chatWhen = await desktop.js<string[]>(`document.querySelector('.cm-title h2')?.textContent.trim() === 'Morning briefing' ? [...document.querySelectorAll('.cm-when time')].map((el) => el.textContent.trim()) : []`);
+  chatWhen = await desktop.js<ChatWhen | null>(`(() => {
+    const el = document.querySelector('.cm-title h2')?.textContent.trim() === 'Dinner on Friday' && document.querySelector('.cm-when time');
+    if (!el) return null;
+    const d = new Date(el.dateTime);
+    const day = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    return { said: el.textContent.trim(), want: day + ' ' + [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':'), days: Math.round((Date.now() - d) / 864e5) };
+  })()`);
 }
-check(chatWhen.length > 0 && chatWhen.every((x) => /^\D.* \d\d:\d\d$/.test(x) && !x.startsWith("Today")), `what was said on a day before says the day and the time (${chatWhen.join(" | ")})`);
+check(chatWhen?.days === 4 && chatWhen.said === chatWhen.want, `what was said on a day before says the day and the time (${JSON.stringify(chatWhen)})`);
 // A question: its answers are over the box too, and a press answers it.
 const talk4 = await chatTalk(HERON);
 check(!!talk4.asks && talk4.row && talk4.picks.includes("Outline") && talk4.said.some((x) => x.includes("Which menubar icon")), `a question is a bubble, with its answers over the box (${JSON.stringify(talk4)})`);

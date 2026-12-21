@@ -18,6 +18,11 @@
 //   relay.online(id)                            whether whoever gave this presence id is online (PROTOCOL.md, 12)
 //   relay.presence = false                      a relay from before it knew who's online
 //   relay.pings                                 each POST /presence it took: the machine's account and what it said
+//   relay.approve(userCode, acct, email)        …and `acct` signed in with `email`, verified: invites for it are its
+//   relay.invites()                             invites by email waiting (PROTOCOL.md, 13), with their addresses as sent
+//   relay.acceptInvite(email, acct)             the invite to `email`, accepted on the relay's page by `acct`
+//   relay.mails                                 each invite it emailed: to whom, and the inviter's name and handle
+//   relay.invitesOn = false                     a relay from before invites by email
 //   relay.close()
 
 import crypto from "node:crypto";
@@ -65,6 +70,9 @@ export async function fakeRelay() {
   const devices = new Map<string, Device>(); // by the poll secret's hash
   const connections = new Map<string, { key: string; machine: string }>(); // account → its connection
   const online = new Map<string, number>(); // a presence key's hash → until when
+  const emails = new Map<string, string>(); // account → the address it signed in with
+  type Inv = { id: string; email: string; from: string; handle: string; code: string; to: string | null; accepted?: boolean; created: string; expires: string };
+  const invites = new Map<string, Inv>();
   const relay = {
     url: "",
     presence: true,
@@ -77,7 +85,20 @@ export async function fakeRelay() {
     // Every request it took, as "METHOD /path", for tests that count them.
     seen: [] as string[],
     stalls: 0,
-    approve(userCode: string, acct = relay.person.acct): string {
+    invitesOn: true,
+    mails: [] as { to: string; name: string | null; handle: string }[],
+    invites: () => [...invites.values()],
+    acceptInvite(email: string, acct: string) {
+      const i = [...invites.values()].find((x) => x.email === email && !x.accepted && x.from !== acct);
+      if (!i) throw new Error(`no invite to ${email} waiting`);
+      i.to = acct;
+      i.accepted = true;
+    },
+    approve(userCode: string, acct = relay.person.acct, email?: string): string {
+      if (email) {
+        emails.set(acct, email.toLowerCase());
+        for (const i of invites.values()) if (!i.to && i.email === email.toLowerCase() && i.from !== acct) i.to = acct;
+      }
       const d = [...devices.values()].find((x) => x.user_code === userCode);
       if (!d || d.state !== "pending") throw new Error(`no code ${userCode} waiting`);
       const same = [...machines.values()].find((m) => m.key === d.key);
@@ -238,6 +259,30 @@ export async function fakeRelay() {
         if (key && on) online.set(hash(key), Date.now() + 150e3);
         else if (key) online.delete(hash(key));
         return json(200, { online: ask.filter(relay.online) });
+      }
+      if (u.pathname === "/invites" && relay.invitesOn) {
+        if (req.method === "POST") {
+          const email = String(body.email ?? "").trim().toLowerCase();
+          if (!/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(email) || !/^[a-z0-9][a-z0-9_-]{1,29}$/.test(String(body.handle)) || !/^[A-Za-z0-9_-]{22,64}$/.test(String(body.code))) return json(400, { error: "invalid_request" });
+          if (!connections.has(m.account)) return json(409, { error: "no_door" });
+          const expires = new Date(Date.now() + 30 * 86400e3).toISOString();
+          const to = [...emails].find(([, e]) => e === email)?.[0] ?? null;
+          if (to === m.account) return json(200, { id: crypto.randomUUID(), expires_at: expires, sent: true });
+          for (const [id, i] of invites) if (i.from === m.account && i.email === email) invites.delete(id);
+          const id = crypto.randomUUID();
+          invites.set(id, { id, email, from: m.account, handle: String(body.handle), code: String(body.code), to, created: new Date().toISOString(), expires });
+          relay.mails.push({ to: email, name: typeof body.name === "string" ? body.name : null, handle: String(body.handle) });
+          return json(200, { id, expires_at: expires, sent: true });
+        }
+        if (req.method === "GET") return json(200, { invites: [...invites.values()].filter((i) => i.to === m.account && connections.has(i.from)).map((i) => ({ id: i.id, from: i.from, key: connections.get(i.from)!.key, handle: i.handle, code: i.code, accepted: !!i.accepted, created: i.created, expires: i.expires })) });
+      }
+      const inv = /^\/invites\/([^/]+)$/.exec(u.pathname);
+      if (req.method === "DELETE" && inv && relay.invitesOn) {
+        const i = invites.get(inv[1]);
+        if (!i || (i.from !== m.account && i.to !== m.account)) return json(404, { error: "not_found" });
+        invites.delete(i.id);
+        res.writeHead(204);
+        return res.end();
       }
       const one = /^\/machines\/([^/]+)$/.exec(u.pathname);
       if (req.method === "DELETE" && one) {

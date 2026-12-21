@@ -581,6 +581,8 @@ export function createConnection(d: ConnectionDeps) {
     ownKey,
     usernameFor,
     status: () => ({ ...status }),
+    // A request to the relay signed as this machine (server/api/email-invites.ts's /invites).
+    relay,
     onUp: (fn: () => void) => ups.push(fn),
     onProfile: (fn: () => void) => profiles.push(fn),
     fromInvite,
