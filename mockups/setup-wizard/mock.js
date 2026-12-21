@@ -25,31 +25,32 @@
     outFolders: new Set(),
     folders: false,
     gpt: true,
+    terminals: true, // the opposite of Settings' Hide terminal threads (private_terminals)
     mode: "cards",
     done: 0,
   };
   const COLORS = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
   const RANGES = [[1, "Today"], [7, "7 days"], [30, "30 days"], [null, "All"]];
   const MODES = [
-    ["cards", "cards", "Cards", "A feed: each thread a card with the latest step and what the agent made. Good for keeping an eye on many agents at once.", ["X", "Facebook"]],
-    ["compact", "steps", "Compact", "One line per thread. When an agent asks you something, the question opens under the line and you answer there.", ["Linear", "Gmail"]],
-    ["board", "board", "Board", "Four columns, Idle, Running, Needs you and Done. Threads move across as agents work.", ["Trello", "Vibe Kanban"]],
-    ["inbox", "inbox", "Inbox", "Only what's new or waiting on you, one card at a time. On a phone you swipe through.", ["Superhuman", "inbox zero"]],
-    ["pictures", "image", "Pictures", "A wall of what agents made: screenshots, charts, pages. For agents whose work you look at more than read.", ["Pinterest"]],
-    ["workbench", "split", "Workbench", "Threads down the left, the open one in the middle, and the diffs, terminal and preview on the right.", ["Conductor", "Cursor"]],
-    ["chat", "comment", "Chat", "Each thread a conversation, the latest on top, with the open one beside the list.", ["Slack", "iMessage", "ChatGPT"]],
+    ["cards", "cards", "Cards", "A social feed to keep tabs on everything your agents do.", ["X", "Facebook"]],
+    ["compact", "steps", "Compact", "For getting through a lot fast: one line per thread, and you answer right in the list.", ["Linear", "Gmail"]],
+    ["board", "board", "Board", "A kanban board for overseeing a bunch of agents at the same time.", ["Trello", "Vibe Kanban"]],
+    ["inbox", "inbox", "Inbox", "For clearing what needs you: only what's new or waiting, one at a time.", ["Superhuman"]],
+    ["pictures", "image", "Pictures", "For visual thinkers: a wall of what your agents made.", ["Pinterest"]],
+    ["workbench", "split", "Workbench", "For hands-on coding: the conversation beside the diffs, a terminal and a preview.", ["Conductor", "Cursor"]],
+    ["chat", "comment", "Chat", "For talking things through, one conversation per thread.", ["Slack", "iMessage", "ChatGPT"]],
   ];
   // What each step is for, and where its choice changes later: the one screen in agentbook that explains itself.
   const LEDE = {
-    theme: "How agentbook looks to you: colors, type and artwork. Nobody else sees your theme.",
-    agents: `Every session these agents run on ${MACHINE} shows here as a thread, live. You read along, answer their questions and send them work, from any device.`,
-    history: `Sessions from before today stay on ${MACHINE} until you bring them in. Each comes in as an ended thread you can read and search.`,
-    mode: "How agentbook lays out your threads. Pick the one that feels familiar.",
+    theme: "Choose the look of your agentbook.",
+    agents: "Connect your agents.",
+    history: "Import your existing session history.",
+    mode: "Pick how you like to work.",
   };
   const LATER = {
     theme: "Change any time in Settings.",
     agents: "Add agents and machines any time from Agents.",
-    history: `Skip leaves them on ${MACHINE}.`,
+    history: `Skip leaves past sessions on ${MACHINE}.`,
     mode: "Switch any time from Mode in the sidebar.",
   };
   const FOLDERS = ["~/code/web", "~/code/api", "~/code/mobile", "~/code/infra", "~/notes", "~/code/site", "~/scratch"];
@@ -105,7 +106,8 @@
   };
   const agentsStep = () => {
     const found = S.agents.filter((a) => a.found || a.inst), rest = S.agents.filter((a) => !a.found && !a.inst);
-    return `<section class="card sw-card"><h3 class="sw-mach">${i("laptop")}${MACHINE}</h3><ul class="sw-list">${[...found, ...rest].map(agentRow).join("")}</ul></section>`;
+    return `<section class="card sw-card"><h3 class="sw-mach">${i("laptop")}${MACHINE}</h3><ul class="sw-list">${[...found, ...rest].map(agentRow).join("")}</ul></section>
+    <section class="card sw-card sw-gpt"><ul class="sw-list"><li class="sw-agent${S.terminals ? "" : " is-off"}"><span class="sw-gpt-mark" aria-hidden="true">${i("terminal")}</span><span class="sw-what"><b>Include terminal threads</b><span class="sw-sub">Any session you start outside agentbook shows on your feed. Recommended.</span></span><span class="sw-end"><label class="switch switch--flush sw-sw"><input type="checkbox" role="switch" aria-label="Include terminal threads" data-terminals${S.terminals ? " checked" : ""}><span class="track" aria-hidden="true"></span></label></span></li></ul></section>`;
   };
 
   // ---------- history: how far back, on the chart; which agents and folders ----------
@@ -261,6 +263,7 @@
     if (d.follow) { agent(d.follow).on = t.checked; render(); }
     if (d.folder) { const f = Number(d.folder); t.checked ? S.outFolders.delete(f) : S.outFolders.add(f); render(); }
     if (d.gpt !== undefined) { S.gpt = t.checked; render(); }
+    if (d.terminals !== undefined) { S.terminals = t.checked; render(); }
   });
   // Dragging on the chart moves where the import starts.
   let dragging = false;

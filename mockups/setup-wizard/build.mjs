@@ -23,7 +23,7 @@ const inline = (css, from) =>
   });
 
 const src = read("components/Icon.tsx");
-const ICONS = ["check", "x", "laptop", "plus", "download", "next", "back", "cards", "steps", "board", "inbox", "image", "split", "comment", "clock", "folder", "sync", "alert", "down"];
+const ICONS = ["check", "x", "laptop", "plus", "download", "next", "back", "cards", "steps", "board", "inbox", "image", "split", "comment", "clock", "folder", "sync", "alert", "down", "terminal"];
 const icon = (n) => `<symbol id="i-${n}" viewBox="0 0 24 24">${src.match(new RegExp(`^  ${n}: '(.*?)',`, "m"))[1]}</symbol>`;
 const sprite = `<svg width="0" height="0" style="position:absolute" aria-hidden="true">${ICONS.map(icon).join("")}</svg>`;
 

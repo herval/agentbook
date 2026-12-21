@@ -6,12 +6,12 @@ What a first-time person sees in place of today's welcome card (`web/components/
 
 ## The steps
 
-The one screen in agentbook that explains itself (herval, 2026-12-21; `AGENTS.md` has the exception): each step opens with a sentence or two on what the choice does, and the foot says where to change the choice later.
+The one screen in agentbook that explains itself (herval, 2026-12-21; `AGENTS.md` has the exception): each step opens with one short line ("Connect your agents."), each option says who the option is for, and the foot says where to change the choice later. herval cut the longer step intros the same day.
 
 1. **Theme**: the six themes as the Themes dialog draws them, and Color mode. The whole wizard changes with a pick, so the next three steps are a preview. Later: Settings.
-2. **Agents**: the agents on this machine, each with what it is and what agentbook does to it (Claude Code's plugin, Codex's config). One it has gets a switch; one it doesn't gets Install, which runs on the machine, turns into a switch and says what's left to do (`hermes setup`, `grok login`, `agy`), as `plugin/cli/runtime-install.ts` says after an install. DeepSeek Harness fails once in the mock, to show an error with Retry. Later: Agents.
+2. **Agents**: the agents on this machine, each with what it is and what agentbook does to it (Claude Code's plugin, Codex's config). One it has gets a switch; one it doesn't gets Install, which runs on the machine, turns into a switch and says what's left to do (`hermes setup`, `grok login`, `agy`), as `plugin/cli/runtime-install.ts` says after an install. DeepSeek Harness fails once in the mock, to show an error with Retry. Below the machine, Include terminal threads (on, recommended) is the opposite of Settings' Hide terminal threads (`private_terminals`). Later: Agents.
 3. **History**: today's import (how far back, the chart you drag, an agent or a folder left out), for the agents switched on in step 2 only. Sessions stay on the machine until they're brought in (`agentbook-cli`'s own wording), which is what Skip says. ChatGPT's pages and sites are a switch beside it when Codex is on, and land in Artifacts.
-4. **Mode**: the seven modes, each drawn small in the theme's colors, with what it is and what it's like ("If you're used to Conductor or Cursor."). Later: Mode in the sidebar.
+4. **Mode**: the seven modes, each drawn small in the theme's colors, with who the mode is for ("For visual thinkers", "A kanban board for overseeing a bunch of agents at the same time") and what the mode is like ("If you're used to Conductor or Cursor."). Later: Mode in the sidebar.
 
 ## Calls made
 

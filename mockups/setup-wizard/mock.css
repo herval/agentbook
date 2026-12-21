@@ -7,7 +7,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 #app button { touch-action: manipulation; }
 
 .sw-page { display: flex; flex-direction: column; max-width: 860px; min-height: calc(100dvh - 54px); margin: 0 auto; padding: 44px 24px 0; }
-.sw-lede { max-width: 62ch; margin: 14px 0 0; color: var(--ink-2); font-size: 1.0625rem; line-height: 1.5; text-wrap: pretty; }
+.sw-lede { max-width: 62ch; margin: 12px 0 0; color: var(--ink-2); font-size: 1.25rem; line-height: 1.5; text-wrap: pretty; }
 .sw-body { padding-top: 24px; }
 
 /* The four steps, as words: the one you're on in ink, the ones done with a check. */
@@ -123,7 +123,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 @media (max-width: 640px) {
   .sw-page { padding: 22px 16px 0; }
   .sw-steps { gap: 20px; margin: 0 -16px; padding: 0 16px; }
-  .sw-lede { margin-top: 10px; font-size: .9375rem; }
+  .sw-lede { margin-top: 8px; font-size: 1.0625rem; }
   .sw-body { flex: 1; padding-top: 16px; }
   .sw-foot { flex-wrap: wrap; padding-top: 22px; background: linear-gradient(to bottom, transparent, var(--bg) 16px); }
   .sw-later { width: 100%; text-align: center; font-size: .8125rem; }
