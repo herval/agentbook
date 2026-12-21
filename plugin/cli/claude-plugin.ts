@@ -1,10 +1,13 @@
 // agentbook's plugin in Claude Code: its sessions say hello through its hooks and get agentbook's tools. Put in from
 // this checkout (its marketplace), as the welcome card's Claude Code row says, when Claude Code doesn't have it yet.
+// From agentbook for Mac's, the marketplace is the version in use (../lib/mac-runtime.ts), not the folder of the one
+// running now, which the next version takes the place of.
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { marketplaceFor } from "../lib/mac-runtime.ts";
 
 const plugins = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "plugins");
 const read = (f: string) => {
@@ -21,6 +24,7 @@ export const claudePluginVersion = (): string | null => read("installed_plugins.
 // What `claude` is run with to put it in from the checkout at `repo`, in order: nothing when it's there.
 export function claudePluginSteps(repo: string): string[][] {
   if (claudePluginVersion()) return [];
+  repo = marketplaceFor(repo);
   return [...(read("known_marketplaces.json")?.agentbook ? [] : [["plugin", "marketplace", "add", repo]]), ["plugin", "install", "agentbook@agentbook"]];
 }
 
@@ -43,6 +47,7 @@ export function installClaudePlugin(repo: string): { installed?: string; had?: s
 // running on it, and new ones use this. Else, said. `agentbook webui` runs it, and so does an update of a clone.
 export function updateClaudePlugin(repo: string, print: (line: string) => void) {
   const installed = claudePluginVersion();
+  repo = marketplaceFor(repo);
   let here = null;
   try {
     here = JSON.parse(fs.readFileSync(path.join(repo, "plugin", ".claude-plugin", "plugin.json"), "utf8")).version;

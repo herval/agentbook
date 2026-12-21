@@ -44,8 +44,9 @@ import { learnRelayApp } from "./integrations/github-app.ts";
 import { learnRelayLinear } from "./integrations/linear-app.ts";
 import "./api/prs.ts";
 import "./api/passkeys.ts";
-import "./api/phones.ts";
+import { phoneOf } from "./api/phones.ts";
 import { chromeRequest } from "./api/browsers.ts";
+import { isMac } from "../plugin/shared/phones.ts";
 import "./api/machines.ts";
 import "./api/images.ts";
 import "./api/threads.ts";
@@ -231,8 +232,9 @@ function admit(req: Req, url: URL): [number, string] | null {
   req.user = accounts.sessionUser(cookieToken(req));
   // The Chrome panel outlives a sign-out in the tab handling its requests.
   if (req.user && req.headers["x-agentbook-user"] !== undefined && req.headers["x-agentbook-user"] !== req.user.id) return [403, "Account changed. Reconnect Chrome."];
-  // At a browser now: their phone waits a little before it buzzes (phone-push.ts). Not the app on that phone.
-  if (req.user && req.method === "POST" && !url.pathname.startsWith("/api/browser/") && !["/api/live/watch", "/api/live/here"].includes(url.pathname) && !/agentbook-app\//.test(req.headers["user-agent"] || "")) phonePush?.here(req.user.id);
+  // At a browser now, or the app on a Mac: their phone waits a little before it buzzes (phone-push.ts). Not the app on
+  // that phone.
+  if (req.user && req.method === "POST" && !url.pathname.startsWith("/api/browser/") && !["/api/live/watch", "/api/live/here"].includes(url.pathname) && (!/agentbook-app\//.test(req.headers["user-agent"] || "") || isMac(phoneOf(req)))) phonePush?.here(req.user.id);
   return req.user ? null : [401, "Sign in first."];
 }
 

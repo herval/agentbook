@@ -1,0 +1,21 @@
+{
+  "images": [
+    {
+      "filename": "slip.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "slip@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    }
+  ],
+  "properties": {
+    "template-rendering-intent": "template"
+  },
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

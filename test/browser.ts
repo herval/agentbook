@@ -17,6 +17,21 @@ assert.deepEqual(browserAction({ action: "read", tab: 7, post: "foreign", code: 
 assert.deepEqual(browserAction({ action: "open", url: "https://example.org" }), { action: "open", url: "https://example.org/" });
 console.log("PASS  Chrome accepts only typed, bounded actions and discards caller-supplied routing");
 
+for (const raw of [
+  { action: "group" }, { action: "group", tabs: [] }, { action: "group", tabs: [1, 1] }, { action: "group", tabs: [0] },
+  { action: "group", tabs: [1.5] }, { action: "group", tabs: "1" }, { action: "group", tabs: Array.from({ length: 101 }, (_, i) => i + 1) },
+  { action: "group", group: 4 }, { action: "group", group: -1, title: "A" }, { action: "group", group: 2 ** 31, title: "A" }, { action: "group", tabs: [1], color: "black" },
+  { action: "group", tabs: [1], title: "x".repeat(81) }, { action: "group", tabs: [1], title: "a\nb" }, { action: "group", tabs: [1], collapsed: "yes" },
+  { action: "group", tabs: [1], frame: "fc117ca0-58f1-4080-a240-de494443f0e6" },
+  { action: "ungroup" }, { action: "ungroup", tabs: [] }, { action: "close", tabs: [2, 2] }, { action: "close", tab: 2 },
+]) assert.equal(browserAction(raw), null, JSON.stringify(raw));
+assert.deepEqual(browserAction({ action: "group", tabs: [3, 4], title: "Reading", color: "blue", post: "x" }), { action: "group", tabs: [3, 4], title: "Reading", color: "blue" });
+assert.deepEqual(browserAction({ action: "group", group: 9, collapsed: true }), { action: "group", tabs: [], group: 9, collapsed: true });
+assert.deepEqual(browserAction({ action: "group", tabs: [5], group: 9 }), { action: "group", tabs: [5], group: 9 });
+assert.deepEqual(browserAction({ action: "ungroup", tabs: [5, 6], group: 9 }), { action: "ungroup", tabs: [5, 6] });
+assert.deepEqual(browserAction({ action: "close", tabs: [7] }), { action: "close", tabs: [7] });
+console.log("PASS  Group, ungroup and close take distinct tab numbers and a bounded title and color");
+
 const frame = "fc117ca0-58f1-4080-a240-de494443f0e6";
 for (const args of [
   { action: "read", tab: 5, frame, offset: 0 }, { action: "scroll", tab: 5, frame, direction: "up" },

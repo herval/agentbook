@@ -165,4 +165,4 @@ imagesOf = images.summary;
 // Threads' news for the bell (news.ts). A turn is news from 10 minutes on.
 news = createNews({ commit, ownerOf, idOf: (D, local) => relay.idOf(D, local), hidden: keptOff, newsOf: (uid) => state.news?.[uid] || [], turnMs: Number(process.env.AGENTBOOK_NEWS_TURN_MS || 600e3), waitMs: Number(process.env.AGENTBOOK_NEWS_MS || 3000), log });
 // Notifications on your phones (phone-push.ts), through agentbook-relay.
-phonePush = createPhonePush({ storage, secrets, look: wantsOf, send: relaySender(AGENTBOOK_HOME), log, ...(process.env.AGENTBOOK_PUSH_MS ? { pokeMs: Number(process.env.AGENTBOOK_PUSH_MS), holdMs: Number(process.env.AGENTBOOK_PUSH_HOLD_MS || 30e3), retryMs: Number(process.env.AGENTBOOK_PUSH_MS) } : {}) });
+phonePush = createPhonePush({ storage, secrets, look: wantsOf, send: relaySender(AGENTBOOK_HOME), log, ...(process.env.AGENTBOOK_PUSH_MS ? { pokeMs: Number(process.env.AGENTBOOK_PUSH_MS), holdMs: Number(process.env.AGENTBOOK_PUSH_HOLD_MS || 30e3), ...(process.env.AGENTBOOK_PUSH_ACTIVE_MS ? { activeMs: Number(process.env.AGENTBOOK_PUSH_ACTIVE_MS) } : {}), retryMs: Number(process.env.AGENTBOOK_PUSH_MS) } : {}) });

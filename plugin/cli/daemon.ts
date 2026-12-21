@@ -1502,7 +1502,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return { update: `agentbook-cli ${latest} is out, and this machine has ${VERSION}. To update: ${how}` };
   };
   // How the daemon is doing, for agentbook-cli status: its server, whether it's reachable, what's waiting to go up.
-  route("GET", "/api/status", (req, res) => ok(res, { machine: MACHINE, pid: process.pid, server: serverUrl, page: page(), pages: pages(), ...(uplink ? uplink.status() : { connected: false }), ...(store.saveFailing() ? { save_failing: store.saveFailing() } : {}), ...(faults?.last() ? { fault: faults.last() } : {}), ...updateNote(), drivers: driverHealth() }));
+  // `busy`: an agent is mid-turn, which switching to another version waits for (runtime.ts, update.ts).
+  route("GET", "/api/status", (req, res) => ok(res, { machine: MACHINE, pid: process.pid, server: serverUrl, page: page(), pages: pages(), busy: machineBusy({ openTerminals: false }), ...(uplink ? uplink.status() : { connected: false }), ...(store.saveFailing() ? { save_failing: store.saveFailing() } : {}), ...(faults?.last() ? { fault: faults.last() } : {}), ...updateNote(), drivers: driverHealth() }));
   // The gate, for agentbook-cli on this machine: its settings, the folders it shares, what waits for an OK here,
   // and the OK (or not).
   route("GET", "/api/gate", (req, res) => ok(res, { settings: gate.settings(), shared: gate.readable(), waiting: gate.waiting(), owner: owner?.username || null, keyed: keying() ? keyed() : null, key_waits: keyWaits() ? { threads: keyWaitsFor(), lines: keylessLines.size } : null }));

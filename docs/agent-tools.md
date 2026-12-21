@@ -12,7 +12,7 @@ A thread's subagents have the tools too, and what they post with `ab_update` or 
 
 ## Chrome
 
-The main agent of a private thread can use `ab_browser` during a turn started from the [Chrome side panel](chrome.md). Start with `tabs` to see the mode, shared tab numbers and selections. Use `read` for text and control references, `open` for a new tab, and `scroll`, `highlight`, `click` or `fill` for interactions.
+The main agent of a private thread can use `ab_browser` during a turn started from the [Chrome side panel](chrome.md). Start with `tabs` to see the mode, the window's web tabs and groups, and selections. Use `read` for text and control references, `open` for a new tab, `scroll`, `highlight`, `click` or `fill` for interactions, `group` and `ungroup` to organize tabs, and `close` to close tabs after the person approves.
 
 - `screenshot` returns the person's reviewed JPEG as an MCP image. When a tab has `screenshotReady`, use `screenshot` to retrieve the attached image once.
 - `frames` lists embedded web documents. Use the same `tab` and the returned `frame` with `read`, then use the same pair with the control's `ref`. After a reload, list frames again. Never substitute the parent page for a missing frame.

@@ -29,7 +29,7 @@ export interface ShellAsks {
 }
 export interface Shell {
   v: 1;
-  platform: "ios" | "android";
+  platform: "ios" | "android" | "macos";
   scanBrowser?: boolean;
   // The phone's passkey, by its id.
   key: string;

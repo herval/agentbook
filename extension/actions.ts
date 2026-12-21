@@ -1,11 +1,10 @@
-// A side-panel conversation has one live reader. A grant in Chrome never
-// authorizes other tabs. Auto applies to already shared pages and known links.
+// A side-panel conversation has one live reader. Auto reads and organizes the
+// window's tabs and follows known links; edits, new URLs and closing ask.
 import { browserAction, maxScreenshot } from "../plugin/shared/browser.ts";
 import type { BrowserRequest, Screenshot } from "../plugin/shared/browser.ts";
-import { hostAccess } from "./connection.ts";
 import type { Book } from "./connection.ts";
-import type { SharedTabs, Snapshot } from "./tabs.ts";
-import { site, pageUrl } from "./tabs.ts";
+import type { Tabs, Snapshot } from "./tabs.ts";
+import { site, pageUrl, siteAccess, tabName } from "./tabs.ts";
 
 export type Mode = "Auto" | "Manual" | "Unattended";
 export const runMinutes = 10;
@@ -30,7 +29,7 @@ export interface Activity {
 }
 interface Actions {
   book: Book;
-  tabs: SharedTabs;
+  tabs: Tabs;
   post: string;
   mode: () => Mode;
   until?: number;
@@ -39,11 +38,13 @@ interface Actions {
   fail: (e: Error) => void;
 }
 
+const count = (n: number, noun: string) => n + " " + noun + (n === 1 ? "" : "s");
+
 export function listen({ book, tabs, post, mode, until, review, log, fail }: Actions) {
   const client = crypto.randomUUID();
   const links = new Map<string, Snapshot>();
   let stopped = false;
-  let count = 0;
+  let actions = 0;
   let decline: (() => void) | undefined;
   const note = (label: string, tab?: number, blocked = false) => {
     if (!stopped) log({ label, tab, blocked, at: new Date().toISOString() });
@@ -88,24 +89,46 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
     const manual = mode() === "Manual";
     if (!until && mode() === "Unattended") throw new Error("Confirm an unattended run first.");
     if (command.action === "tabs") {
-      if (manual) await ask({ verb: "List shared tabs" });
+      if (manual) await ask({ verb: "List tabs" });
       await claim();
-      const list = await tabs.describe();
-      note(list.length === 1 ? "Checked 1 tab" : "Checked " + list.length + " tabs");
+      const { tabs: list, groups } = await tabs.describe();
+      note("Checked " + count(list.length, "tab"));
       return {
-        tabs: list, mode: mode(),
-        ...(until && { remaining: runActions - count, expires: new Date(until).toISOString(),
-          limits: "Only approved pages, discovered same-site paths, navigation and disclosure controls, and empty text fields. No new permissions, screenshots, submits or replacements." }),
+        tabs: list, groups, mode: mode(),
+        ...(until && { remaining: runActions - actions, expires: new Date(until).toISOString(),
+          limits: "Only the listed tabs on their sites, discovered same-site paths, navigation and disclosure controls, empty text fields and tab groups. No new permissions, screenshots, submits, replacements or closing tabs." }),
       };
+    }
+    if (command.action === "group" || command.action === "ungroup" || command.action === "close") {
+      const picked = await tabs.pick(command.tabs);
+      const names = picked.map(tabName).join("\n");
+      const n = count(picked.length, "tab");
+      if (command.action === "close") await ask({ verb: "Close " + n, target: names, allow: "Close" });
+      else if (manual) await ask({ verb: command.action === "group" ? "Group " + (picked.length ? n : "tabs") : "Ungroup " + n, target: names || (command.action === "group" ? command.title : undefined) });
+      await claim();
+      if (command.action === "close") {
+        await tabs.close(command.tabs);
+        note("Closed " + n);
+        return { closed: command.tabs };
+      }
+      if (command.action === "ungroup") {
+        await tabs.ungroup(command.tabs);
+        note("Ungrouped " + n);
+        return { ungrouped: command.tabs };
+      }
+      const { tabs: ids, group: to, action: _, ...change } = command;
+      const group = await tabs.group(ids, to, change);
+      note(ids.length ? "Grouped " + n + (command.title ? " as " + command.title : "") : "Updated " + (command.title || "group"), ids[0]);
+      return { group, tabs: ids };
     }
     if (command.action === "open") {
       const u = site(command.url, book.origin);
-      if (!u) throw new Error("Chrome can't share the URL.");
-      const granted = await chrome.permissions.contains(hostAccess(u.href));
-      // Only a still-shared page can authorize following a link. Check again
-      // after the round trip to the server in case the tab moved or navigated.
+      if (!u) throw new Error("Chrome can't open the URL.");
+      const granted = await siteAccess(u.href);
+      // Only a page that's still there, unchanged, can authorize following a
+      // link. Check again after the round trip in case the tab navigated.
       const source = !manual && granted ? links.get(u.href) : undefined;
-      const automatic = source && tabs.trusted(source) && await tabs.current(source);
+      const automatic = source && await tabs.current(source);
       if (!automatic) await ask({ verb: "Open tab", site: u.origin, target: u.href, grant: granted ? undefined : u.href });
       await claim();
       if (automatic) await tabs.assert(source);
@@ -116,11 +139,17 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
 
     const s = await tabs.snapshot(command.tab, "frame" in command ? command.frame : undefined);
     const url = new URL(pageUrl(s));
-    const granted = await chrome.permissions.contains(hostAccess(url.href));
-    const access = !tabs.trusted(s) || !granted;
     const details = { site: url.origin, tab: s.tab, ...(s.frame && { parent: new URL(s.url).origin }) };
+    const verb = { read: s.frame ? "Read frame" : "Read page", scroll: "Scroll", highlight: "Highlight", frames: "List frames",
+      screenshot: "Share screenshot", click: "Click", fill: "Fill" }[command.action];
+    // Chrome can withhold a site from the extension. Ask Chrome for the site
+    // once, with the person's click on the approval.
+    let asked = false;
+    if (!await siteAccess(url.href)) {
+      await ask({ ...details, verb, grant: url.href });
+      asked = true;
+    }
     if (command.action === "screenshot") {
-      if (access) throw new Error("Share the page before requesting a screenshot.");
       const saved = tabs.attachment;
       let image: Screenshot | undefined;
       if (saved && saved.tab.tab === s.tab) {
@@ -134,13 +163,12 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
       if (!image || image.tab !== s.tab) throw new Error("Screenshot missing.");
       await claim();
       await tabs.assert(s);
-      if (!tabs.trusted(s) || !await chrome.permissions.contains(hostAccess(s.url))) throw new Error("Site access removed.");
+      if (!await siteAccess(s.url)) throw new Error("Site access removed.");
       note("Shared screenshot of " + url.hostname, s.tab);
       return image;
     }
     if (command.action === "frames") {
-      if (access || manual) await ask({ ...details, verb: "List frames", grant: granted ? undefined : s.url, allow: access ? "Share tab" : undefined });
-      if (access) await tabs.permit(s);
+      if (manual && !asked) await ask({ ...details, verb });
       await claim();
       const frames = await tabs.frames(s);
       note("Listed frames on " + url.hostname, s.tab);
@@ -148,16 +176,12 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
     }
     let control = "";
     if (command.action === "click" || command.action === "fill") {
-      if (access) throw new Error("Read the tab before editing.");
       const { target } = await tabs.page(s, { op: "preview", command, ticket: id });
       if (!target) throw new Error("Control no longer available.");
       control = target.label;
       if (!until) await ask({ ...details, verb: command.action === "click" ? "Click" : target.replaces ? "Replace text" : "Fill", target: target.label + (target.link ? "\n" + target.link : ""), ...(command.action === "fill" ? { text: command.text } : {}) });
-    } else if (access || manual) {
-      const verb = command.action === "read" ? (s.frame ? "Read frame" : "Read page") : command.action === "scroll" ? "Scroll " + command.direction : "Highlight";
-      await ask({ ...details, verb, grant: granted ? undefined : url.href,
-        allow: access ? (s.frame ? "Share frame" : "Share tab") : undefined });
-      if (access) await tabs.permit(s);
+    } else if (manual && !asked) {
+      await ask({ ...details, verb: command.action === "scroll" ? "Scroll " + command.direction : verb });
     }
     await claim();
     const result = await tabs.page(s, { op: "run", command, ticket: id });
@@ -170,17 +194,17 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
         }
       }
     }
-    const verb = { read: "Read", scroll: "Scrolled", highlight: "Highlighted on", click: "Clicked", fill: "Filled" }[command.action];
-    note(verb + " " + (control || (s.frame ? url.hostname : s.title) || url.hostname), s.tab);
+    const done = { read: "Read", scroll: "Scrolled", highlight: "Highlighted on", click: "Clicked", fill: "Filled" }[command.action];
+    note(done + " " + (control || (s.frame ? url.hostname : s.title) || url.hostname), s.tab);
     return { tab: s.tab, ...(s.frame && { frame: s.frame.ref }), ...result };
   }
 
   async function readRequests() {
     while (!stopped) {
-      if (until && (Date.now() >= until || count >= runActions)) throw new Error("Unattended limit reached.");
+      if (until && (Date.now() >= until || actions >= runActions)) throw new Error("Unattended limit reached.");
       const { request } = await book.channel(post, client, "next");
       if (stopped || !request) continue;
-      count++;
+      actions++;
       let result: string;
       try {
         result = JSON.stringify(await run(request));

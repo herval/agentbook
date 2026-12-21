@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Screenshot } from "../plugin/shared/browser.ts";
-import type { SharedTabs, Snapshot } from "./tabs.ts";
+import type { Tabs, Snapshot } from "./tabs.ts";
+import { siteAccess } from "./tabs.ts";
 import { capture } from "./vision.ts";
 
 interface Props {
-  tabs: SharedTabs;
+  tabs: Tabs;
   source: Snapshot;
   attach?: boolean;
   finish: (image?: Screenshot) => void;
@@ -55,7 +56,7 @@ export function ScreenshotReview({ tabs, source, attach, finish }: Props) {
   const confirm = async () => {
     try {
       await tabs.assert(source);
-      if (!tabs.trusted(source)) throw new Error("Page access removed.");
+      if (!await siteAccess(source.url)) throw new Error("Site access removed.");
       finish(image);
     } catch (e) {
       setError(e.message);

@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import type { Book } from "./connection.ts";
-import { SharedTabs, available, needsCopy } from "./tabs.ts";
+import { Tabs } from "./tabs.ts";
 
-export function useTabs(book: Book, windowId: number, initial?: string) {
-  const [tabs] = useState(() => new SharedTabs(windowId, book.origin));
+export function useTabs(book: Book, windowId: number) {
+  const [tabs] = useState(() => new Tabs(windowId, book.origin));
   const [list, setList] = useState<chrome.tabs.Tab[]>([]);
   const [last, setLast] = useState<number>();
-  const [ready, setReady] = useState(!initial);
   const [, update] = useState(0);
   const changed = () => update((x) => x + 1);
 
@@ -25,12 +24,7 @@ export function useTabs(book: Book, windowId: number, initial?: string) {
     chrome.tabs.onActivated.addListener(refresh);
     chrome.tabs.onCreated.addListener(refresh);
     chrome.tabs.onAttached.addListener(refresh);
-    const load = async () => {
-      if (initial) await tabs.bind(book.user!, initial);
-      await refresh();
-      if (!disposed) setReady(true);
-    };
-    void load();
+    void refresh();
     return () => {
       disposed = true;
       chrome.tabs.onActivated.removeListener(refresh);
@@ -39,13 +33,13 @@ export function useTabs(book: Book, windowId: number, initial?: string) {
       unobserve();
       tabs.dispose();
     };
-  }, [book, windowId, initial, tabs]);
+  }, [book, windowId, tabs]);
 
-  const shared = list.filter((t) => tabs.member(t));
+  // The Agentbook tab is in front while it signs a request. The page before
+  // it stays the current one.
+  const web = list.filter((t) => tabs.usable(t));
   const active = list.find((t) => t.active);
   const visible = active?.url?.startsWith(book.origin + "/") ? list.find((t) => t.id === last) : active;
-  const current = visible && available(visible, book.origin) ? visible : undefined;
-  const suggested = ready && tabs.suggestActive && current && !needsCopy(current) ? current : undefined;
-  const others = list.filter((t) => t !== suggested && !tabs.member(t) && available(t, book.origin));
-  return { tabs, shared, current, suggested, others, ready, changed };
+  const current = visible && tabs.usable(visible) ? visible : undefined;
+  return { tabs, web, current, changed };
 }

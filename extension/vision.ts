@@ -1,7 +1,7 @@
 import { maxEdge, maxScreenshot } from "../plugin/shared/browser.ts";
 import type { Screenshot } from "../plugin/shared/browser.ts";
 import { targetOf } from "./tabs.ts";
-import type { SharedTabs, Snapshot } from "./tabs.ts";
+import type { Tabs, Snapshot } from "./tabs.ts";
 
 // Runs in the isolated top document. No field values or pixels leave Chrome
 // during preview. Measure twice to cover layout changes during capture.
@@ -34,8 +34,8 @@ async function measure(s: Snapshot) {
 
 // captureVisibleTab takes a window, not a tab. Check the active tab on both
 // sides and discard even a round trip through another tab during the capture.
-export async function capture(tabs: SharedTabs, s: Snapshot): Promise<Screenshot> {
-  if (s.frame || !tabs.trusted(s)) throw new Error("Share the top page first.");
+export async function capture(tabs: Tabs, s: Snapshot): Promise<Screenshot> {
+  if (s.frame) throw new Error("Screenshots show the top page only.");
   let switched = false;
   const activated = (info: chrome.tabs.OnActivatedInfo) => {
     if (info.windowId === tabs.windowId && info.tabId !== s.tab) switched = true;
@@ -43,7 +43,7 @@ export async function capture(tabs: SharedTabs, s: Snapshot): Promise<Screenshot
   const check = async () => {
     await tabs.assert(s);
     const t = await chrome.tabs.get(s.tab);
-    if (switched || !t.active || !tabs.trusted(s) || t.url !== s.url || !tabs.member(t)) throw new Error("Select the shared tab.");
+    if (switched || !t.active || t.url !== s.url || !tabs.usable(t)) throw new Error("Tab switched. Preview again.");
   };
   chrome.tabs.onActivated.addListener(activated);
   try {
