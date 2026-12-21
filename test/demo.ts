@@ -197,16 +197,17 @@ if (!process.env.FAKE_OPENCLAW_DIR) {
     { role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }], timestamp: t },
     { role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text: error || "ok" }], isError: !!error, timestamp: t + 4000 },
   ];
-  // The weekday mornings it ran at 08:00, newest first: none today, so test/page.ts has a day before to read at any hour.
+  // The weekday mornings it ran at 08:00, newest first.
   const mornings: number[] = [];
-  for (let d = new Date(now - D); mornings.length < 6; d.setDate(d.getDate() - 1)) {
+  for (let d = new Date(now); mornings.length < 6; d.setDate(d.getDate() - 1)) {
     const m = new Date(d);
     m.setHours(8, 0, 0, 0);
     if (m.getTime() < now && m.getDay() % 6) mornings.push(m.getTime());
   }
   const briefings = ["Sunny, 24°C in Lisbon. Two calls today: design review at 11:00, 1:1 with Maria at 16:00. The TAP fare you're watching is €812, down €40.", "Rain until noon, 17°C. Your calendar is clear until the 14:00 board prep. The Stripe invoice you flagged was paid.", "Clear and 21°C. Standup at 09:30, then nothing until 15:00. Nothing new on the things you asked me to watch.", "Cloudy, 19°C. Three meetings back to back from 10:00. The visa appointment confirmation arrived; I put it in Travel.", "Sunny, 23°C. Dentist at 12:30. The flight price watch failed twice overnight (rate limited); it recovered at 06:00.", "Windy, 18°C. Quiet day: one call at 17:00. Package from Fnac arrives tomorrow."];
   const sessions: OcSession[] = [
-    { key: "agent:main:telegram:direct:oscar", sessionId: "s-tg", agentId: "main", derivedTitle: "Dinner on Friday", createdAt: now - 3 * H, updatedAt: now - 2 * H, messages: [{ role: "user", content: "Find somewhere for dinner on Friday, 4 people, near Príncipe Real", timestamp: now - 3 * H, __openclaw: { transport: { channel: "telegram" } } }, ...used("w1", "web_search", { query: "dinner Príncipe Real group of 4" }, now - 3 * H + 5000), say("Two good options: Tasca do Chico (fado, book ahead) or Pharmacia (terrace, takes groups). Want me to book one for 20:30?", now - 3 * H + 30000)] },
+    // One chat for as long as you write to it there, so it has another day's words too.
+    { key: "agent:main:telegram:direct:oscar", sessionId: "s-tg", agentId: "main", derivedTitle: "Dinner on Friday", createdAt: now - 4 * D, updatedAt: now - 2 * H, messages: [{ role: "user", content: "Did the visa appointment get confirmed?", timestamp: now - 4 * D, __openclaw: { transport: { channel: "telegram" } } }, say("Yes, the confirmation came this morning. I filed it under Travel.", now - 4 * D + 20000), { role: "user", content: "Find somewhere for dinner on Friday, 4 people, near Príncipe Real", timestamp: now - 3 * H, __openclaw: { transport: { channel: "telegram" } } }, ...used("w1", "web_search", { query: "dinner Príncipe Real group of 4" }, now - 3 * H + 5000), say("Two good options: Tasca do Chico (fado, book ahead) or Pharmacia (terrace, takes groups). Want me to book one for 20:30?", now - 3 * H + 30000)] },
     // A long job it handed to workers (subagents), which show on its thread: one renders on, one finished.
     { key: "agent:main:discord:channel:trip-video", sessionId: "s-dc", agentId: "main", derivedTitle: "Tokyo trip video", createdAt: now - 70 * 60e3, updatedAt: now - 38 * 60e3, messages: [{ role: "user", content: "Make the Tokyo trip video from the clips in Photos, 90 seconds, with the Shibuya crossing at the end", timestamp: now - 70 * 60e3, __openclaw: { transport: { channel: "discord" } } }, say("The clips are picked and the cut is locked: 88 s. Rendering the full 1080p takes a while, so a separate worker is doing it. I'll post it here when it's done.", now - 38 * 60e3)] },
     // Each worker's own history, its steps when you open it on the thread.
@@ -1549,10 +1550,11 @@ await post(`${plover}/attachments`, {
 await post(`${plover}/shape`, { verdict: "found", line: "erp-sync had the worst p95: 610 ms on Oct 6" });
 await post(`${plover}/messages`, { from: "agent", text: "erp-sync, at 610 ms on Oct 6, on less traffic than any other service. Both charts are attached to the thread." });
 
-// Groups: threads that see each other, a brief they're all told, and files they share.
+// Groups: threads that see each other, a brief they're all told, a note, and files they share.
 const threadId = (label: string, proc: string) => `${label}-0000-4000-8000-${proc}`;
 const cleanup = await post("/api/groups", { name: "platform cleanup", emoji: "🧹", brief: "Cut what platform doesn't need: dead tests, unused datasets, old log sinks.\n- One pull request per area, each under 2k lines.\n- Write what you cut, and why, in `cuts.md`.\n- Nothing gets deleted in production without asking first." });
 for (const [label, proc] of [["osprey", "demo-osprey"], ["finch", "demo-finch"], ["wren", "demo-wren"]]) await post(`/api/groups/${cleanup.id}/threads`, { post: threadId(label, proc) });
+await post(`/api/groups/${cleanup.id}/notes`, { text: "The infra freeze starts Friday: anything touching Terraform lands before then." });
 await post(`/api/groups/${cleanup.id}/files`, { path: "plan.md", text: "# Cleanup plan\n\n- [x] BigQuery datasets (wren)\n- [ ] Dead tests in core-api (finch)\n- [ ] SIEM sinks to Datadog (osprey)\n" });
 await post(`${finch}/group/files`, { path: "cuts.md", text: "# What we cut\n\n| Area | Lines | Why |\n| --- | --- | --- |\n| Dead code and its tests | 4,213 | No caller since the v2 API |\n| Duplicate scenario files | 7,900 | Same fixtures, three copies |\n" });
 await post(`${osprey}/group/files`, { path: "queries/unused-datasets.sql", text: "select table_schema, max(creation_time)\nfrom region-us.INFORMATION_SCHEMA.JOBS\ngroup by 1\nhaving max(creation_time) < timestamp_sub(current_timestamp(), interval 90 day);\n" });
@@ -1727,8 +1729,10 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   await post(`/api/tasks/${bill.id}/people`, { user: "alice" });
   const talk = await asAlice("/api/talks", { text: "Which buckets can go?\nThe 14 nobody read in 90 days come to 3.1 TB: list in the thread." });
   if (talk.id) await asAlice(`/api/tasks/${bill.id}/link`, { post: talk.id });
-  // And she's in the platform cleanup group: she sees every thread in it.
+  // And she's in the platform cleanup group: she sees every thread in it, and leaves a
+  // note to them.
   await post(`/api/groups/${cleanup.id}/members`, { user: "alice" });
+  await asAlice(`/api/groups/${cleanup.id}/notes`, { text: "The staging datasets are mine: leave them out of the cleanup for now." });
   // And she keeps the platform's reliability page with you: she sees its threads, and starts her own there. Her bell
   // says each of these once.
   if (rel?.id) await post(`/api/pages/${rel.id}/contributors`, { user: "alice" });
