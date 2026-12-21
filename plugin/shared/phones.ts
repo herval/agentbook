@@ -1,13 +1,17 @@
-// agentbook's app on a phone (design/mobile-app.md): what the page's server and the app agree on, for both to read.
-// The app's side is in its own repo (agentbook-ios, Sources/AgentbookKit).
+// agentbook's app on a phone (design/mobile-app.md), and on a Mac (mac/, docs/mac.md): what the page's server and the
+// app agree on, for both to read. The app's side is in its own repo (agentbook-ios, Sources/AgentbookKit), which the
+// Mac app builds on too. Server-side, a Mac with the app is one more "phone": paired, signed in and notified the same.
 
 import crypto from "node:crypto";
 import type { PasskeyKey } from "./signed.ts";
 import type { PasskeySignature } from "./types.ts";
 
-export type PhonePlatform = "ios" | "android";
-export const PHONE_PLATFORMS: PhonePlatform[] = ["ios", "android"];
-export const platformName = (p: string) => (p === "android" ? "Android" : "iPhone");
+export type PhonePlatform = "ios" | "android" | "macos";
+export const PHONE_PLATFORMS: PhonePlatform[] = ["ios", "android", "macos"];
+export const platformName = (p: string) => (p === "android" ? "Android" : p === "macos" ? "Mac" : "iPhone");
+// A Mac is where its person sits: what it's told isn't held for their being at a browser (server/phone-push.ts), and
+// using the app there is being at the desk, as a browser is.
+export const isMac = (p: { platform?: string } | null | undefined) => p?.platform === "macos";
 
 // The link a phone pairs with, in the QR code: agentbook://pair#v1.<base64url JSON>. `u`: the page's address, which
 // the phone's key signs for; `c`: the code, good once, for PAIR_MS; `n`: the machine's name.

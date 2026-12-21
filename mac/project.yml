@@ -1,0 +1,133 @@
+# agentbook for Mac (docs/mac.md). XcodeGen spec: `make mac` writes mac/agentbook.xcodeproj (generated, not committed)
+# and builds the app with the agentbook it carries (scripts/mac-runtime.ts) in its Resources.
+#
+# What isn't a screen is the iPhone app's AgentbookKit, from its checkout: AGENTBOOK_KIT, which the Makefile sets
+# (~/dev/agentbook-ios/Packages/AgentbookKit unless said otherwise).
+#
+# Debug: signed to run on this Mac alone, with no team: no notifications from Apple (the menu's own instead, from the
+# hub), no keychain shared with the notification extension. Release: Developer ID, the team's, with push and a shared
+# keychain, for make mac-release.
+name: agentbook
+options:
+  bundleIdPrefix: com.useagentbook
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+
+packages:
+  AgentbookKit:
+    path: ${AGENTBOOK_KIT}
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.6.4"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: ${AGENTBOOK_VERSION}
+    CURRENT_PROJECT_VERSION: ${AGENTBOOK_BUILD}
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    ARCHS: arm64
+    ENABLE_HARDENED_RUNTIME: YES
+    DEAD_CODE_STRIPPING: YES
+  configs:
+    Debug:
+      CODE_SIGN_STYLE: Manual
+      CODE_SIGN_IDENTITY: "-"
+      DEVELOPMENT_TEAM: ""
+      # Signed with no team, nothing would load what it links (its own debug dylib, Sparkle, iroh in Node) under the
+      # hardened runtime, which wants one team for all of them.
+      ENABLE_HARDENED_RUNTIME: NO
+      ENABLE_DEBUG_DYLIB: NO
+      AB_KEYCHAIN_GROUP: ""
+      AB_APS: ""
+    Release:
+      CODE_SIGN_STYLE: Manual
+      CODE_SIGN_IDENTITY: "Developer ID Application"
+      # herval's paid team, as the iPhone app has it.
+      DEVELOPMENT_TEAM: N57JK357GW
+      AB_KEYCHAIN_GROUP: $(AppIdentifierPrefix)com.useagentbook.mac
+      AB_APS: production
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+      SWIFT_COMPILATION_MODE: wholemodule
+
+targets:
+  agentbook:
+    type: application
+    platform: macOS
+    sources:
+      - path: App/Sources
+      - path: Shared
+      - path: App/Assets.xcassets
+    dependencies:
+      - package: AgentbookKit
+      - package: Sparkle
+      - target: NotificationService
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.useagentbook.mac
+        PRODUCT_NAME: agentbook
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: App/Info.plist
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: App/Dev.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: App/agentbook.entitlements
+          PROVISIONING_PROFILE_SPECIFIER: ${AGENTBOOK_MAC_PROFILE}
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: agentbook
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.developer-tools
+        LSMinimumSystemVersion: "15.0"
+        # In the menu bar, with no Dock icon until a window opens.
+        LSUIElement: true
+        NSHumanReadableCopyright: ""
+        SharedKeychainGroup: $(AB_KEYCHAIN_GROUP)
+        CFBundleURLTypes:
+          - CFBundleURLName: com.useagentbook.mac
+            CFBundleURLSchemes: [agentbook]
+        # The hub on this Mac is at http://localhost.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSCameraUsageDescription: Takes pictures you send to your agents.
+        NSMicrophoneUsageDescription: Records what you send to your agents.
+        # Sparkle: make mac-release puts the key in.
+        SUFeedURL: https://github.com/herval/agentbook/releases/latest/download/appcast.xml
+        SUPublicEDKey: ${AGENTBOOK_SPARKLE_KEY}
+        SUEnableInstallerLauncherService: false
+
+  # Opens a notification sealed for this Mac, and puts in what it says (as the iPhone app's does).
+  NotificationService:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: NotificationService
+        excludes: ["*.entitlements", "Info.plist"]
+      - path: Shared
+    dependencies:
+      - package: AgentbookKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.useagentbook.mac.notifications
+        INFOPLIST_FILE: NotificationService/Info.plist
+      configs:
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: NotificationService/Dev.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: NotificationService/NotificationService.entitlements
+          PROVISIONING_PROFILE_SPECIFIER: ${AGENTBOOK_MAC_EXTENSION_PROFILE}
+    info:
+      path: NotificationService/Info.plist
+      properties:
+        CFBundleDisplayName: agentbook
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        SharedKeychainGroup: $(AB_KEYCHAIN_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
