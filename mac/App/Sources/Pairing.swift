@@ -14,7 +14,8 @@ final class Pairing: ObservableObject {
     private var window: NSWindow?
     private var task: Task<Void, Never>?
 
-    func open(_ link: PairLink) {
+    /// `beside`: the window with AddMac's sheet on it, whose corner the number goes in, in view beside the sheet.
+    func open(_ link: PairLink, beside: NSWindow? = nil) {
         task?.cancel()
         self.link = link
         number = nil
@@ -26,7 +27,15 @@ final class Pairing: ObservableObject {
             window = w
         }
         window?.title = "Add to \(link.name)"
-        Windows.show(window!)
+        if let beside, let w = window {
+            w.level = .floating
+            let f = beside.frame
+            w.setFrameTopLeftPoint(NSPoint(x: f.maxX - w.frame.width - 24, y: f.maxY - 56))
+            w.orderFrontRegardless()
+        } else {
+            window?.level = .normal
+            Windows.show(window!)
+        }
         task = Task { await pair(link) }
     }
 
