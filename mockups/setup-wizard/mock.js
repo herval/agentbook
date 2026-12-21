@@ -13,12 +13,12 @@
     theme: "original",
     color: "system",
     agents: [
-      { k: "claude", name: "Claude Code", found: true, on: true, keeps: 30 },
-      { k: "codex", name: "Codex", found: true, on: true },
-      { k: "hermes", name: "Hermes" },
-      { k: "grok", name: "Grok" },
-      { k: "antigravity", name: "Antigravity" },
-      { k: "dsh", name: "DeepSeek Harness", fails: true },
+      { k: "claude", name: "Claude Code", found: true, on: true, keeps: 30, about: "Anthropic's coding agent. agentbook adds a plugin that shows sessions live." },
+      { k: "codex", name: "Codex", found: true, on: true, about: "OpenAI's coding agent. Codex gets agentbook's tools in ~/.codex/config.toml." },
+      { k: "hermes", name: "Hermes", about: "Nous Research's open-source agent.", then: "Installed. Run hermes setup to pick a model." },
+      { k: "grok", name: "Grok", about: "xAI's coding agent, in the terminal.", then: "Installed. Run grok login to sign in." },
+      { k: "antigravity", name: "Antigravity", about: "Google's coding agent, in the terminal.", then: "Installed. Run agy once to sign in to Google." },
+      { k: "dsh", name: "DeepSeek Harness", fails: true, about: "DeepSeek's open-source agent harness.", then: "Installed. Add a model and API key in DeepSeek Harness." },
     ],
     range: 30,
     skip: new Set(), // agents followed but left out of the import
@@ -30,7 +30,28 @@
   };
   const COLORS = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
   const RANGES = [[1, "Today"], [7, "7 days"], [30, "30 days"], [null, "All"]];
-  const MODES = [["cards", "cards", "Cards"], ["compact", "steps", "Compact"], ["board", "board", "Board"], ["inbox", "inbox", "Inbox"], ["pictures", "image", "Pictures"], ["workbench", "split", "Workbench"], ["chat", "comment", "Chat"]];
+  const MODES = [
+    ["cards", "cards", "Cards", "A feed: each thread a card with the latest step and what the agent made. Good for keeping an eye on many agents at once.", ["X", "Facebook"]],
+    ["compact", "steps", "Compact", "One line per thread. When an agent asks you something, the question opens under the line and you answer there.", ["Linear", "Gmail"]],
+    ["board", "board", "Board", "Four columns, Idle, Running, Needs you and Done. Threads move across as agents work.", ["Trello", "Vibe Kanban"]],
+    ["inbox", "inbox", "Inbox", "Only what's new or waiting on you, one card at a time. On a phone you swipe through.", ["Superhuman", "inbox zero"]],
+    ["pictures", "image", "Pictures", "A wall of what agents made: screenshots, charts, pages. For agents whose work you look at more than read.", ["Pinterest"]],
+    ["workbench", "split", "Workbench", "Threads down the left, the open one in the middle, and the diffs, terminal and preview on the right.", ["Conductor", "Cursor"]],
+    ["chat", "comment", "Chat", "Each thread a conversation, the latest on top, with the open one beside the list.", ["Slack", "iMessage", "ChatGPT"]],
+  ];
+  // What each step is for, and where its choice changes later: the one screen in agentbook that explains itself.
+  const LEDE = {
+    theme: "How agentbook looks to you: colors, type and artwork. Nobody else sees your theme.",
+    agents: `Every session these agents run on ${MACHINE} shows here as a thread, live. You read along, answer their questions and send them work, from any device.`,
+    history: `Sessions from before today stay on ${MACHINE} until you bring them in. Each comes in as an ended thread you can read and search.`,
+    mode: "How agentbook lays out your threads. Pick the one that feels familiar.",
+  };
+  const LATER = {
+    theme: "Change any time in Settings.",
+    agents: "Add agents and machines any time from Agents.",
+    history: `Skip leaves them on ${MACHINE}.`,
+    mode: "Switch any time from Mode in the sidebar.",
+  };
   const FOLDERS = ["~/code/web", "~/code/api", "~/code/mobile", "~/code/infra", "~/notes", "~/code/site", "~/scratch"];
   const GPT = { pages: 38, sites: 4 };
 
@@ -75,12 +96,12 @@
   const sw = (k, on, label) => `<label class="switch switch--flush sw-sw"><input type="checkbox" role="switch" aria-label="${label}" data-follow="${k}"${on ? " checked" : ""}><span class="track" aria-hidden="true"></span></label>`;
   const agentRow = (a) => {
     const n = pastOf(a.k);
-    let sub = "", end = "";
-    if (a.inst === "installing") { sub = `<span class="sw-busy">Installing on ${MACHINE}</span>`; end = `<span class="sw-spin" role="img" aria-label="Installing"></span>`; }
-    else if (a.inst === "failed") { sub = `<span class="sw-err">Couldn't install: ${MACHINE} has Python 3.9, and ${a.name} needs 3.11.</span>`; end = `<button class="btn btn--sm btn--line" type="button" data-install="${a.k}">Retry</button>`; }
-    else if (a.found) { sub = n ? plural(n, "past session") : a.fresh ? "Installed" : ""; end = sw(a.k, a.on, `Follow ${a.name}`); }
+    let sub = a.about, end = "";
+    if (a.inst === "installing") { sub = `<span class="sw-busy">Installing on ${MACHINE}…</span>`; end = `<span class="sw-spin" role="img" aria-label="Installing"></span>`; }
+    else if (a.inst === "failed") { sub = `<span class="sw-err">Couldn't install: registry.npmjs.org didn't answer.</span>`; end = `<button class="btn btn--sm btn--line" type="button" data-install="${a.k}">Retry</button>`; }
+    else if (a.found) { if (a.fresh) sub = `<span class="sw-then">${a.then}</span>`; end = `${n ? `<span class="sw-n">${plural(n, "session")}</span>` : ""}${sw(a.k, a.on, `Follow ${a.name}`)}`; }
     else end = `<button class="btn btn--sm btn--line" type="button" data-install="${a.k}">${i("download")}Install</button>`;
-    return `<li class="sw-agent${a.found && !a.on ? " is-off" : ""}"><img class="sw-bird" src="${BIRDS[a.k]}" alt=""><span class="sw-what"><b>${a.name}</b>${sub ? `<span class="sw-sub">${sub}</span>` : ""}</span><span class="sw-end">${end}</span></li>`;
+    return `<li class="sw-agent${a.found && !a.on ? " is-off" : ""}"><img class="sw-bird" src="${BIRDS[a.k]}" alt=""><span class="sw-what"><b>${a.name}</b><span class="sw-sub">${sub}</span></span><span class="sw-end">${end}</span></li>`;
   };
   const agentsStep = () => {
     const found = S.agents.filter((a) => a.found || a.inst), rest = S.agents.filter((a) => !a.found && !a.inst);
@@ -112,7 +133,7 @@
     const kx = keeper ? W - keeper.keeps * (bw + gap) + gap / 2 : 0;
     const hx = S.range != null && S.range < DAYS ? W - S.range * (bw + gap) + gap / 2 - 1 : null;
     return `<div class="ob-chart sw-chart">
-      ${keeper ? `<span class="ob-keep" style="right:${((keeper.keeps / DAYS) * 100).toFixed(1)}%">${keeper.name} keeps ${keeper.keeps} days</span>` : ""}
+      ${keeper ? `<span class="ob-keep" style="right:${((keeper.keeps / DAYS) * 100).toFixed(1)}%">${keeper.name} deletes sessions after ${keeper.keeps} days</span>` : ""}
       <div class="sw-plot"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Past sessions per day" data-chart>
         ${bars}
         ${keeper ? `<line x1="${kx}" x2="${kx}" y1="2" y2="${H}" stroke="var(--ink-3)" stroke-dasharray="2 3" stroke-width="1" vector-effect="non-scaling-stroke"/>` : ""}
@@ -136,7 +157,7 @@
         <button type="button" class="sw-fold" data-folders aria-expanded="${S.folders}">${i("folder")}${left < perFolder.length ? `${left} of ${plural(perFolder.length, "folder")}` : plural(perFolder.length, "folder")}${i("down", "sw-down")}</button></div>
       ${S.folders ? `<ul class="sw-folders">${perFolder.map(([name, n]) => { const f = FOLDERS.indexOf(name); return `<li><label class="${S.outFolders.has(f) ? "is-out" : ""}"><input type="checkbox" data-folder="${f}"${S.outFolders.has(f) ? "" : " checked"}><span class="mono">${name}</span><span class="k">${n}</span></label></li>`; }).join("")}</ul>` : ""}
     </section>
-    ${following("codex") ? `<section class="card sw-card sw-gpt"><ul class="sw-list"><li class="sw-agent${S.gpt ? "" : " is-off"}"><span class="sw-gpt-mark" aria-hidden="true">${i("comment")}</span><span class="sw-what"><b>ChatGPT</b><span class="sw-sub">${GPT.pages} pages · ${GPT.sites} sites</span></span><span class="sw-end"><label class="switch switch--flush sw-sw"><input type="checkbox" role="switch" aria-label="Import from ChatGPT" data-gpt${S.gpt ? " checked" : ""}><span class="track" aria-hidden="true"></span></label></span></li></ul></section>` : ""}`;
+    ${following("codex") ? `<section class="card sw-card sw-gpt"><ul class="sw-list"><li class="sw-agent${S.gpt ? "" : " is-off"}"><span class="sw-gpt-mark" aria-hidden="true">${i("comment")}</span><span class="sw-what"><b>ChatGPT</b><span class="sw-sub">Pages and sites you made in ChatGPT, read through Codex. They land in Artifacts.</span></span><span class="sw-end"><span class="sw-n">${GPT.pages} pages · ${GPT.sites} sites</span><label class="switch switch--flush sw-sw"><input type="checkbox" role="switch" aria-label="Import from ChatGPT" data-gpt${S.gpt ? " checked" : ""}><span class="track" aria-hidden="true"></span></label></span></li></ul></section>` : ""}`;
   };
 
   // ---------- mode: the seven, each drawn small in the theme's own colors ----------
@@ -163,7 +184,8 @@
       r(76, 14, 70, 14, "k-card", 6) + r(118, 34, 72, 14, "k-mine", 6) + r(76, 54, 86, 22, "k-card", 6) + r(132, 82, 58, 12, "k-mine", 6) + r(76, 104, 114, 13, "k-card", 6),
   };
   const drawing = (k) => `<svg class="sw-draw" viewBox="0 0 200 125" aria-hidden="true">${DRAW[k]()}</svg>`;
-  const modeStep = () => `<div class="sw-modes" role="group" aria-label="Mode">${MODES.map(([k, ic, l]) => `<button type="button" data-mode="${k}" aria-pressed="${S.mode === k}">${drawing(k)}<span class="sw-mode-name">${i(ic)}${l}${S.mode === k ? i("check", "sw-ok") : ""}</span></button>`).join("")}</div>`;
+  const names = (xs) => xs.map((x) => `<b>${x}</b>`).join(xs.length > 2 ? ", " : " or ").replace(/, (?=[^,]*$)/, " or ");
+  const modeStep = () => `<div class="sw-modes" role="group" aria-label="Mode">${MODES.map(([k, ic, l, what, like]) => `<button type="button" data-mode="${k}" aria-pressed="${S.mode === k}"><span class="sw-mode-pic">${drawing(k)}</span><span class="sw-mode-t"><span class="sw-mode-name">${i(ic)}${l}${S.mode === k ? i("check", "sw-ok") : ""}</span><span class="sw-mode-what">${what}</span><span class="sw-mode-like">If you're used to ${names(like)}.</span></span></button>`).join("")}</div>`;
 
   // ---------- done: the app opens in your mode, and your past comes in ----------
   const total = () => picked().length;
@@ -178,7 +200,8 @@
 
   // ---------- the page ----------
   const route = () => { const k = location.hash.slice(1); const j = STEPS.findIndex(([s]) => s === k); return k === "done" ? 4 : j < 0 ? 0 : j; };
-  const foot = () => {
+  const foot = () => `<span class="sw-later">${LATER[STEPS[S.step][0]]}</span><span class="sw-acts">${acts()}</span>`;
+  const acts = () => {
     if (S.step === 2) {
       const n = picked().length + (following("codex") && S.gpt ? 1 : 0);
       return n ? `<button class="btn btn--ghost" type="button" data-go="3" data-skip-import>Skip</button><button class="btn btn--dark sw-next" type="button" data-go="3">Import</button>` : `<button class="btn btn--dark sw-next" type="button" data-go="3">Next</button>`;
@@ -192,7 +215,7 @@
     apply();
     const done = S.step === 4;
     $("#app").innerHTML = `<header class="top top--ob"><div class="top-left"><span class="wordmark">agentbook</span></div><div class="top-right"><span class="me"><span class="av av--sm you">D</span></span></div></header>
-      ${done ? `<main class="sw-page sw-page--done">${doneStep()}</main>` : `<main class="sw-page" data-step="${STEPS[S.step][0]}">${steps()}<div class="sw-body">${BODY[S.step]()}</div><footer class="sw-foot">${foot()}</footer></main>`}
+      ${done ? `<main class="sw-page sw-page--done">${doneStep()}</main>` : `<main class="sw-page" data-step="${STEPS[S.step][0]}">${steps()}<p class="sw-lede">${LEDE[STEPS[S.step][0]]}</p><div class="sw-body">${BODY[S.step]()}</div><footer class="sw-foot">${foot()}</footer></main>`}
       <nav class="sw-mk${done ? " is-done" : ""}" aria-label="Mock"><span>Mock</span><a href="#theme" data-reset>Start over</a></nav>`;
     const cur = $(".sw-steps [aria-current]");
     if (cur) { const nav = cur.parentElement; nav.scrollLeft = cur.offsetLeft - (nav.clientWidth - cur.offsetWidth) / 2; }
