@@ -1,4 +1,4 @@
-// What the runtimes of agents that run on someone else's computers share (Claude Agent, Devin): a key kept on this
+// What the runtimes of agents that run on someone else's computers share (Claude Agent, Devin, Rivet): a key kept on this
 // machine and nowhere else, their HTTP APIs, their event streams, the repo a thread of theirs works in, and their row
 // on Add agents.
 
@@ -21,6 +21,12 @@ export interface Kept {
   agent_id?: string;
   environment_id?: string;
   vault_id?: string;
+  // Rivet's endpoint (with no credentials in it), its namespace, the name of its pi() actor and the pool its runner
+  // registers; its token is `key`.
+  url?: string;
+  namespace?: string;
+  actor?: string;
+  pool?: string;
 }
 export function keptFile(name: string) {
   const file = () => path.join(HOME, "cli", `${name}.json`);
@@ -43,6 +49,8 @@ export function keptFile(name: string) {
 // An error with the HTTP status it's answered with (a vendor's refusal, or what agentbook says back).
 export interface StatusError extends Error {
   status?: number;
+  // What the API answered, as JSON, when it was: its error's own code, for a runtime that tells them apart.
+  body?: unknown;
 }
 
 // What a vendor's API said when it refused, in its own words when it has any.
@@ -55,6 +63,7 @@ export function refusal(name: string, status: number, body: string) {
   const why = said(j, body).trim();
   const e: StatusError = new Error(status === 401 || status === 403 ? `${name} refused the key${why ? `: ${why}` : ""}` : `${name} said ${status}${why ? `: ${why}` : ""}`);
   e.status = status;
+  e.body = j;
   return e;
 }
 
@@ -198,9 +207,10 @@ export function offBy(...flags: string[]): string | null {
   return flag && process.env[flag] === "0" ? flag : null;
 }
 
-// Its row on Add agents: off (`off`, the env var that says so), refused, or connected or not, and where it runs.
-export function remoteRow({ off, error, connected, where }: { off: string | null; error: string | null; connected: boolean; where: string }): RuntimeRow {
+// Its row on Add agents: off (`off`, the env var that says so), refused, or connected or not, where it runs, and what
+// connecting it takes (`add`).
+export function remoteRow({ off, error, connected, where, add = "Add the key below." }: { off: string | null; error: string | null; connected: boolean; where: string; add?: string }): RuntimeRow {
   if (off) return { remote: true, ok: false, status: "Off", detail: `${off}=0 leaves it off.` };
   if (error) return { remote: true, ok: false, status: "Can't reach it", detail: error };
-  return { remote: true, ok: connected, status: connected ? "Connected" : "Not connected", detail: connected ? where : `${where} Add its key below.` };
+  return { remote: true, ok: connected, status: connected ? "Connected" : "Not connected", detail: connected ? where : `${where} ${add}` };
 }
