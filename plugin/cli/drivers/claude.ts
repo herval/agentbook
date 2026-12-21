@@ -21,6 +21,9 @@
 // Channels don't reach background sessions, so they run without one: what you send waits for the end of
 // the session's turn (the Stop hook hands it over), and an idle session is woken with it.
 //
+// A reply reaches the page once Claude Code has written all of it to the transcript: only `claude -p` gives the words
+// as they come, and why agentbook doesn't run sessions that way yet is in design/claude-streaming.md.
+//
 // Models: a new session starts with `--model <model>` (and `--effort <level>`). A background session keeps the options it started
 // with in its saved state (~/.claude/jobs/<id>/state.json, "respawnFlags"), and wakes with them, so to switch
 // its model agentbook changes the saved `--model` while it's stopped, then wakes it. (`/model` as the wake
