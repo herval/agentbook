@@ -1,7 +1,7 @@
 import { listen, runMinutes } from "./actions.ts";
 import { Book, hostAccess } from "./connection.ts";
 import type { RunMessage, RunStatus, StartRun } from "./run.ts";
-import { SharedTabs } from "./tabs.ts";
+import { Tabs } from "./tabs.ts";
 import { watchThread } from "./watch.ts";
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -10,7 +10,7 @@ void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 // screenshot is persisted or replayed if Chrome restarts the worker.
 interface Job {
   state: RunStatus;
-  tabs: SharedTabs;
+  tabs: Tabs;
   stop: (stopAgent?: boolean, error?: string) => void;
 }
 const runs = new Map<number, Job>();
@@ -27,7 +27,7 @@ function begin(input: StartRun) {
   if (!user || !text.trim() || !scope.pages.length) throw new Error("Choose a tab and enter a message.");
   const book = new Book(origin, account.tab, account.documentId);
   book.user = user;
-  const tabs = new SharedTabs(windowId, origin);
+  const tabs = new Tabs(windowId, origin);
   const state: RunStatus = {
     id: crypto.randomUUID(), windowId, origin, user, agent, active: true,
     until: Date.now() + runMinutes * 60_000, events: [],
@@ -88,8 +88,6 @@ function begin(input: StartRun) {
       post = await book.waitForThread(lid, active);
     }
     if (!active()) return;
-    await tabs.bind(user, post);
-    if (!active()) return;
     state.post = post;
     publish();
     let working = false;
@@ -118,7 +116,7 @@ chrome.runtime.onMessage.addListener((message: RunMessage & { stop?: string }, s
   if (sender.id !== chrome.runtime.id) return;
   if (message?.stop && sender.tab) {
     const job = runs.get(sender.tab.windowId);
-    if (job && job.tabs.scope === message.stop && job.tabs.member(sender.tab)) job.stop(true);
+    if (job && job.tabs.scope === message.stop && job.tabs.usable(sender.tab)) job.stop(true);
     return;
   }
   if (sender.url !== chrome.runtime.getURL("panel.html") || !message) return;

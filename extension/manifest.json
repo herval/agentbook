@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Agentbook",
   "short_name": "Agentbook",
-  "description": "Chat with your Agentbook agents in Chrome. Share tabs, point to a page, and review actions in the side panel.",
-  "version": "0.2.0",
+  "description": "Chat with your Agentbook agents in Chrome. Agents read and organize your tabs, and you review their actions in the side panel.",
+  "version": "0.3.0",
   "minimum_chrome_version": "120",
   "incognito": "not_allowed",
   "action": { "default_title": "Open Agentbook" },
@@ -18,7 +18,7 @@
     },
     "stop-unattended": { "description": "Stop unattended browsing" }
   },
-  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "host_permissions": ["https://*/*", "http://*/*"],
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
   }

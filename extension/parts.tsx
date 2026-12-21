@@ -84,7 +84,7 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
     {review.text !== undefined && <pre>{review.text || "Clear field"}</pre>}
     <div className="buttons">
       <button className="outline" onClick={() => review.decide(false)}>Decline</button>
-      <button className="primary" disabled={pending} onClick={yes}>{review.allow || (review.grant ? "Share site" : "Allow once")}</button>
+      <button className="primary" disabled={pending} onClick={yes}>{review.allow || (review.grant ? "Allow site" : "Allow once")}</button>
     </div>
   </section>;
 }

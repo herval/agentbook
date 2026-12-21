@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message, ThreadQ } from "../plugin/shared/api.ts";
-import type { SharedTabs } from "./tabs.ts";
-import { grant } from "./connection.ts";
+import type { Tabs } from "./tabs.ts";
 import type { Book } from "./connection.ts";
 import { listen } from "./actions.ts";
 import { watchThread } from "./watch.ts";
 import type { Activity, Mode, Review } from "./actions.ts";
 
-export function useThread(book: Book, tabs: SharedTabs, initial: string | undefined, mode: Mode, onError: (e: Error) => void) {
+export function useThread(book: Book, tabs: Tabs, initial: string | undefined, mode: Mode, onError: (e: Error) => void) {
   const [post, setPost] = useState(initial);
   const [thread, setThread] = useState<ThreadQ>();
   const [older, setOlder] = useState<Message[]>([]);
@@ -32,10 +31,10 @@ export function useThread(book: Book, tabs: SharedTabs, initial: string | undefi
   const busy = !!(current?.busy || current?.effective === "working");
   const question = current?.questions?.find((q) => !q.answered);
 
-  function release(finished = false) {
+  function release() {
     close.current?.();
     close.current = undefined;
-    tabs.stop(finished);
+    tabs.stop();
     sent.current = undefined;
     setLive(false);
   }
@@ -78,7 +77,7 @@ export function useThread(book: Book, tabs: SharedTabs, initial: string | undefi
     if (!turn || !current || busy || sending || question) return;
     const last = recent.at(-1);
     if ((last?.from === "agent" && last.id !== turn.after) || current.failed) {
-      release(!current.failed);
+      release();
       return;
     }
     const timer = setTimeout(release, Math.max(0, 120_000 - (Date.now() - turn.began)));
@@ -93,16 +92,11 @@ export function useThread(book: Book, tabs: SharedTabs, initial: string | undefi
     setOlder((xs) => [...result.messages.map((key) => result.records[key]), ...xs]);
   }
 
-  async function send(agent: string, suggested?: chrome.tabs.Tab) {
+  async function send(agent: string) {
     const text = draft.trim();
     if (!text || !agent || sending || review || opening) return;
     setSending(true);
     try {
-      if (suggested) {
-        if (!await grant(suggested.url!)) throw new Error("Chrome denied site access.");
-        await tabs.add(suggested);
-      }
-      if (disposed.current) return;
       if (post) {
         const r = await book.reply(post, text);
         if (r.queued && r.offline) throw new Error("Message queued. Agent offline.");
@@ -115,7 +109,6 @@ export function useThread(book: Book, tabs: SharedTabs, initial: string | undefi
       setDraft("");
       const id = await book.waitForThread(lid, () => !disposed.current);
       if (disposed.current) return;
-      await tabs.bind(book.user!, id);
       attach(id);
     } catch (e) {
       if (!disposed.current) report.current(e);
@@ -141,7 +134,7 @@ export function useThread(book: Book, tabs: SharedTabs, initial: string | undefi
   stopNow.current = stop;
   useEffect(() => {
     const fromPage = (msg: { stop?: string }, sender: chrome.runtime.MessageSender) => {
-      if (sender.id === chrome.runtime.id && msg?.stop === tabs.scope && sender.tab && tabs.member(sender.tab)) void stopNow.current();
+      if (sender.id === chrome.runtime.id && msg?.stop === tabs.scope && sender.tab && tabs.usable(sender.tab)) void stopNow.current();
     };
     chrome.runtime.onMessage.addListener(fromPage);
     return () => chrome.runtime.onMessage.removeListener(fromPage);
