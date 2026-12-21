@@ -1,0 +1,21 @@
+{
+  "images": [
+    {
+      "filename": "cutout.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "cutout@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    }
+  ],
+  "properties": {
+    "template-rendering-intent": "template"
+  },
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

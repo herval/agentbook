@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip demo node cli release-notes release
+TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip mac mac-runtime mac-icons mac-release demo node cli release-notes release
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -46,6 +46,11 @@ help:
 	@echo "make web         build the page (web/) as the server does, to see what esbuild says"
 	@echo "make extension   build the Chrome side panel in dist/chrome"
 	@echo "make extension-zip  package the side panel in dist/agentbook-chrome.zip"
+	@echo "make mac         agentbook for Mac, dist/mac/agentbook.app, with the agentbook it carries; signed for this Mac"
+	@echo "                 (OPEN=1 opens it; AGENTBOOK_KIT: agentbook-ios's Packages/AgentbookKit, docs/mac.md)"
+	@echo "make mac-runtime the agentbook it carries alone, in dist/mac/runtime: Node 24, the one-file build, iroh"
+	@echo "make mac-icons   the menu bar and Dock icons, one of each for each theme (headless Chrome draws them)"
+	@echo "make mac-release the app signed with the team's Developer ID, notarized: DMG, Sparkle zip and appcast (PUBLISH=1)"
 	@echo "make demo        a demo agentbook with made-up posts, on http://127.0.0.1:$(DEMO_PORT)"
 	@echo "make cli ...     this machine's agentbook-cli, from this folder: make cli (its status), make cli log 20,"
 	@echo "                 make cli gate, make cli approve, make cli down, make cli up; flags after --:"
@@ -111,6 +116,19 @@ extension: node
 
 extension-zip: extension
 	@cd dist/chrome && zip -q -X -FS ../agentbook-chrome.zip manifest.json worker.js bridge.js panel.html panel.js panel.css panel.js.LEGAL.txt scamper.png geist.woff2 FONT-LICENSE.txt
+
+# agentbook for Mac (mac/, docs/mac.md): the menu bar app, which carries agentbook (scripts/mac-runtime.ts) and runs it.
+mac-runtime: node
+	@node scripts/mac-runtime.ts
+
+mac: node
+	@node scripts/mac.ts $(if $(OPEN),--open)
+
+mac-icons: node
+	@node scripts/mac-icons.ts
+
+mac-release: node
+	@node scripts/mac.ts --release $(if $(PUBLISH),--publish)
 
 # agentbook as one file, dist/plugin/agentbook.mjs (build.ts): agentbook-cli, the hooks, the MCP server, the page's server
 # and the page. Nothing needs it from the source; a release and a plugin copy build their own.
