@@ -61,7 +61,7 @@ await new Promise<void>((r) => relay.listen(0, "127.0.0.1", r));
 
 const common: NodeJS.ProcessEnv = { ...process.env, ...UNMARKED, AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_RUNTIME_MS: "300", CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), AGENTBOOK_UPLINK_MS: "50" };
 for (const k of Object.keys(common)) if (/^AGENTBOOK_(PLUGIN_DIR|CHANNEL|HUB|HUB_TOKEN|SERVER|SERVER_TOKEN|TOKEN|URL|OWNER|LAUNCH_ID)$/.test(k)) delete common[k];
-const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub", AGENTBOOK_PUSH_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/push`, AGENTBOOK_PUSH_MS: "100", AGENTBOOK_PUSH_HOLD_MS: "1200" };
+const hubEnv = { ...common, AGENTBOOK_PORT: String(HUB_PORT), AGENTBOOK_HOME: path.join(BASE, "hub"), AGENTBOOK_MACHINE: "hub", AGENTBOOK_PUSH_URL: `http://127.0.0.1:${(relay.address() as AddressInfo).port}/push`, AGENTBOOK_PUSH_MS: "100", AGENTBOOK_PUSH_HOLD_MS: "1200", AGENTBOOK_PUSH_ACTIVE_MS: "3000" };
 const lapEnv = { ...common, AGENTBOOK_PORT: String(LAP_PORT), AGENTBOOK_HOME: path.join(BASE, "laptop"), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_URL: LAP };
 
 // A browser, or the phone's app: each with its own sign-in.
@@ -135,6 +135,10 @@ try {
   // ---------- pairing ----------
   const local = await browser.post("/api/phones/pair", { origin: site.origin });
   check(local.status === 409 && /https/.test(local.error || ""), `at localhost, which a phone can't reach, there's no code (${local.error})`);
+  const forMac = await browser.post("/api/phones/pair", { origin: site.origin, mac: true });
+  check(forMac.status === 200 && forMac.link?.startsWith("agentbook://pair#v1.") && linkOf(forMac.link).u === site.origin, "agentbook for Mac, on this computer, gets a link at localhost");
+  const atIp = await browser.post("/api/phones/pair", { origin: HUB, mac: true });
+  check(atIp.status === 409 && atIp.at === site.origin, `at 127.0.0.1, where passkeys don't work, the page is sent to localhost (${atIp.error})`);
   // From here on the page is one a phone reaches.
   hub.kill();
   await new Promise((r) => hub.on("exit", r));
@@ -196,7 +200,7 @@ try {
   check((await app.post("/api/phones/push", { ...where, secret: "short" })).status === 400, "nor is a key of the wrong size taken");
   check((await app.post("/api/phones/push", where)).notifies === true, "the phone says where its notifications go");
   const id = list[0].id;
-  const notes = () => pushed.map((p) => ({ ...p, note: openNote(p.sealed, secret, id) }));
+  const notes = () => pushed.filter((p) => p.phone === id).map((p) => ({ ...p, note: openNote(p.sealed, secret, id) }));
   const noteOf = (f: (n: PhoneNote) => boolean, ms?: number) => until(() => notes().find((p) => f(p.note)), ms);
   await sleep(1400); // past the hold: your last click at the browser was a moment ago
   const q = await ask({ title: "Ship it?", kind: "approve", preview: "fly deploy" });
@@ -239,6 +243,44 @@ try {
   check(pushed.length === before2, "while you're at a browser, the next one waits");
   const held = await noteOf((n) => /Which one/.test(n.body || ""), 4000);
   check(held?.note.question?.options.map((x) => x.value).join() === "A,B", `and goes when you didn't answer it there (${JSON.stringify(held?.note.question)})`);
+
+  // ---------- a Mac with the app ----------
+  const macKey = makePasskey(-7, "mac");
+  const mac = client("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 agentbook-app/1");
+  const forMac2 = await browser.post("/api/phones/pair", { origin: site.origin, mac: true });
+  const macCode = linkOf(forMac2.link).c;
+  const phoneTakes = await client(APP).post("/api/auth/phone/claim", claimWith(makePasskey(-7), macCode));
+  check(phoneTakes.status === 400 && /Mac/.test(phoneTakes.error || ""), `a phone can't take the Mac's link (${phoneTakes.error})`);
+  const macClaim = await mac.post("/api/auth/phone/claim", claimWith(macKey, macCode, { name: "", platform: "macos" }));
+  check(macClaim.status === 200 && (await browser.get(`/api/phones/pair/${forMac2.id}`)).name === "Mac", `agentbook for Mac takes the link, and is called Mac (${macClaim.error || "ok"})`);
+  await signed(browser, `/api/phones/pair/${forMac2.id}/approve`, {}, (e) => signPayload(mine, e, site));
+  mac.cookie = `agentbook_session=${(await mac.post("/api/auth/phone/poll", { poll: macClaim.poll })).session?.token}`;
+  const macSecret = Buffer.alloc(32, 9).toString("base64url");
+  const macWhere = { ...where, token: "cd".repeat(32), topic: "com.useagentbook.mac", secret: macSecret };
+  check((await mac.post("/api/phones/push", macWhere)).notifies === true, "the Mac says where its notifications go");
+  const macId = (await mac.get("/api/phones")).phones?.find((p: Json) => p.here)?.id;
+  const macNotes = () => pushed.filter((p) => p.phone === macId).map((p) => ({ ...p, note: openNote(p.sealed, macSecret, macId) }));
+  // Away from any browser: then at the Mac, which is the desk.
+  await sleep(3200);
+  await mac.post("/api/phones/push", macWhere);
+  const phoneHad = notes().length;
+  const q3 = await ask({ title: "Merge?", kind: "approve" });
+  const onMac = await until(() => macNotes().find((p) => p.note.kind === "question" && p.note.body === "Merge?"), 1000);
+  check(!!onMac && notes().length === phoneHad, `the Mac is told at once, and the phone waits: you're at the Mac (${JSON.stringify(onMac?.note)})`);
+  const menu = await mac.get("/api/phones/waiting");
+  check(menu.badge === 1 && menu.waiting?.[0]?.kind === "question" && menu.waiting[0].title && menu.waiting[0].question?.options?.length === 2, `the menu lists what waits (${JSON.stringify(menu.waiting?.[0])})`);
+  check(menu.theme === "cutout", `and the theme, for the menu bar icon (${menu.theme})`);
+  check(!!(await noteOf((n) => n.body === "Merge?", 4000)), "the phone is told after the wait");
+  await browser.post(`/api/questions/${encodeURIComponent(onMac.note.question.id)}/answer`, { skip: true });
+  await until(() => macNotes().find((p) => p.note.kind === "clear" && p.note.keys?.includes(onMac.note.key)), 4000);
+  // Answered at the desk before the phone's wait is over: the phone never hears of it.
+  const q4 = await ask({ title: "Rebase?", kind: "approve" });
+  const early = await until(() => macNotes().find((p) => p.note.body === "Rebase?"), 1000);
+  await browser.post(`/api/questions/${encodeURIComponent(early?.note.question?.id || "")}/answer`, { skip: true });
+  const tookBack = await until(() => macNotes().find((p) => p.note.kind === "clear" && p.note.keys?.includes(early?.note.key)), 4000);
+  await sleep(1500);
+  check(!!q3 && !!q4 && !!tookBack && !notes().some((p) => p.note.body === "Rebase?"), "seen to at the desk first, it's taken off the Mac, and the phone never hears of it");
+  await browser.post(`/api/phones/${macId}/remove`);
 
   // A phone the app is gone from.
   answer = 410;

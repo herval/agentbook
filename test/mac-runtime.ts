@@ -1,0 +1,122 @@
+#!/usr/bin/env node
+// agentbook for Mac's versions of agentbook (plugin/cli/runtime.ts, plugin/lib/mac-runtime.ts): each in a folder of
+// its own under the runtime folder, as the app copies them in, and `runtime use` run from one makes it the one that
+// runs. Nothing running: it starts. Another running: it takes that one's place. One that doesn't start: the one before
+// comes back, and that version isn't tried again. And what runs from one isn't updated from GitHub, and Claude Code's
+// marketplace for the plugin is the version in use, whichever that is.
+// Run: node test/mac-runtime.ts
+
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildBundle } from "../build.ts";
+import { freePort } from "./harness.ts";
+import type { Json } from "./harness-types.ts";
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-mac-runtime-")));
+const RUNTIMES = path.join(BASE, "runtime");
+const BUILT = path.join(BASE, "built");
+const CLI_PORT = await freePort(6900, 40);
+const PAGE_PORT = await freePort(6950, 40);
+const USER = path.join(BASE, "person");
+fs.mkdirSync(USER, { recursive: true });
+const env = { PATH: process.env.PATH, HOME: USER, LANG: "en_US.UTF-8", CLAUDE_CONFIG_DIR: path.join(USER, ".claude"), AGENTBOOK_HOME: path.join(USER, "agentbook-data"), AGENTBOOK_RUNTIMES: RUNTIMES, AGENTBOOK_PORT: String(CLI_PORT), AGENTBOOK_SERVER_PORT: String(PAGE_PORT), AGENTBOOK_MACHINE: "laptop", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_RUNTIME_UP_MS: "8000" };
+
+let failures = 0;
+const check = (cond: unknown, label: string): void => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
+  if (!cond) failures++;
+};
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const health = () =>
+  fetch(`http://127.0.0.1:${CLI_PORT}/api/health`, { signal: AbortSignal.timeout(3000) })
+    .then((r) => r.json() as Promise<Json>)
+    .catch(() => null);
+const real = (p: string) => fs.realpathSync(p);
+const link = (name: string) => {
+  try {
+    return fs.readlinkSync(path.join(RUNTIMES, name));
+  } catch {
+    return null;
+  }
+};
+
+// A version, as the app copies one in: runtime.json, and the marketplace with the built plugin in it.
+function version(name: string, v: string, { broken = false } = {}) {
+  const dir = path.join(RUNTIMES, name);
+  fs.mkdirSync(path.join(dir, "agentbook", ".claude-plugin"), { recursive: true });
+  fs.cpSync(path.join(REPO, ".claude-plugin", "marketplace.json"), path.join(dir, "agentbook", ".claude-plugin", "marketplace.json"));
+  fs.cpSync(BUILT, path.join(dir, "agentbook", "plugin"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "runtime.json"), JSON.stringify({ name, version: v }));
+  // One whose agentbook-cli doesn't come up: its daemon's launcher ends at once (`runtime use` runs from the bundle).
+  if (broken) fs.writeFileSync(path.join(dir, "agentbook", "plugin", "cli", "main.mjs"), "process.exit(3);\n");
+  return path.join(dir, "agentbook", "plugin");
+}
+const use = (root: string, ...args: string[]) => {
+  const r = spawnSync(process.execPath, [path.join(root, "agentbook.mjs"), "runtime", "use", "--json", ...args], { env, encoding: "utf8", timeout: 120e3 });
+  let out: Json = null;
+  try {
+    out = JSON.parse(r.stdout.trim().split("\n").pop() || "null");
+  } catch {}
+  return { status: r.status, out, text: `${r.stdout}${r.stderr}`.trim() };
+};
+const runsFrom = async (root: string) => {
+  const h = await health();
+  return !!h?.root && real(h.root) === real(root);
+};
+
+try {
+  fs.cpSync(path.join(REPO, "plugin"), BUILT, { recursive: true, filter: (p) => path.basename(p) !== "agentbook.mjs" });
+  await buildBundle({ out: path.join(BUILT, "agentbook.mjs") });
+  const v1 = version("0.6.0-a", "0.6.0");
+  const v2 = version("0.6.0-b", "0.6.0");
+
+  const first = use(v1);
+  check(first.status === 0 && first.out?.state === "started" && (await runsFrom(v1)), `with nothing running, the first version starts (${first.text.slice(-300)})`);
+  check(link("current") === "0.6.0-a" && !link("previous"), "and is the current one");
+  const again = use(v1);
+  check(again.out?.state === "running", "run again from the same one, nothing changes");
+
+  const second = use(v2);
+  check(second.status === 0 && second.out?.state === "switched" && (await runsFrom(v2)), `the next version takes the running one's place (${second.text.slice(-300)})`);
+  check(link("current") === "0.6.0-b" && link("previous") === "0.6.0-a", "and is current, the one before it previous");
+  check(!!(await health())?.page, "serving the page, as the one before did");
+
+  const v3 = version("0.6.1-c", "0.6.1", { broken: true });
+  const bad = use(v3);
+  check(bad.status !== 0 && /won't be tried again/.test(bad.text) && (await runsFrom(v2)), `one that doesn't start leaves the one before running (${bad.text.slice(-300)})`);
+  check(!!JSON.parse(fs.readFileSync(path.join(RUNTIMES, "state.json"), "utf8")).bad?.["0.6.1-c"] && link("current") === "0.6.0-b", "is marked bad, and isn't current");
+  check(use(v3).out?.state === "bad", "and isn't tried again unless asked");
+
+  const back = use(v1);
+  check(back.out?.state === "switched" && (await runsFrom(v1)) && link("current") === "0.6.0-a" && link("previous") === "0.6.0-b", "going back to the one before is the same switch");
+  check(!fs.existsSync(path.join(RUNTIMES, "0.6.1-c")), "and a bad one is taken away");
+  version("0.6.1-c", "0.6.1", { broken: true });
+  check(use(path.join(RUNTIMES, "0.6.1-c", "agentbook", "plugin")).out?.state === "bad", "copied in again, it's still bad");
+
+  const status = spawnSync(process.execPath, [path.join(v1, "agentbook.mjs"), "runtime", "status", "--json"], { env, encoding: "utf8" });
+  const s = JSON.parse(status.stdout || "{}");
+  check(s.running?.runtime === "0.6.0-a" && s.versions?.length === 3 && s.versions.find((x: Json) => x.current)?.name === "0.6.0-a" && s.versions.find((x: Json) => x.previous)?.name === "0.6.0-b" && s.versions.find((x: Json) => x.bad)?.name === "0.6.1-c", `status says which runs (${status.stdout.trim().slice(0, 300)})`);
+
+  const upd = spawnSync(process.execPath, [path.join(v1, "agentbook.mjs"), "update"], { env, encoding: "utf8" });
+  check(/agentbook for Mac updates agentbook here/.test(upd.stdout + upd.stderr), `GitHub doesn't update a version the app carries (${(upd.stdout + upd.stderr).trim().slice(0, 200)})`);
+
+  // In this process: Claude Code's marketplace for the plugin is `current`, not the folder of the version now.
+  process.env.AGENTBOOK_RUNTIMES = RUNTIMES;
+  process.env.CLAUDE_CONFIG_DIR = path.join(USER, ".claude");
+  const { claudePluginSteps } = await import("../plugin/cli/claude-plugin.ts");
+  const steps = claudePluginSteps(path.dirname(v1));
+  check(steps[0]?.join(" ") === `plugin marketplace add ${path.join(RUNTIMES, "current", "agentbook")}`, `Claude Code gets the plugin from the version in use (${JSON.stringify(steps[0])})`);
+} catch (e) {
+  check(false, `test crashed: ${e.stack || e}`);
+} finally {
+  const h = await health();
+  if (h?.pid) process.kill(h.pid, "SIGTERM");
+  for (let i = 0; i < 50 && (await health()); i++) await sleep(100);
+  fs.rmSync(BASE, { recursive: true, force: true });
+}
+console.log(failures ? `\n${failures} failed` : "\nAll passed");
+process.exit(failures ? 1 : 0);

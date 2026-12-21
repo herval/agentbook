@@ -28,7 +28,7 @@ export interface ShellAsks {
 }
 export interface Shell {
   v: 1;
-  platform: "ios" | "android";
+  platform: "ios" | "android" | "macos";
   // The phone's passkey, by its id.
   key: string;
   request<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): Promise<ShellAsks[K]["answer"]>;
