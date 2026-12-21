@@ -443,7 +443,7 @@ echo "SERVER_ARGS=$*"
     };
     makeFakeNode(node26Bin, "v26.13.1", true);
     makeFakeNode(node22Bin, "v22.22.3", false);
-    check(JSON.stringify(allowNetFlags(path.join(node26Bin, "node"))) === JSON.stringify(["--allow-net"]), "allowNetFlags enables --allow-net on Node 25/26");
+    check(JSON.stringify(allowNetFlags(path.join(node26Bin, "node"))) === JSON.stringify(["--allow-net", "--disable-warning=ExperimentalWarning"]), "allowNetFlags enables --allow-net on Node 25/26, without the warning Node prints for it");
     check(JSON.stringify(allowNetFlags(path.join(node22Bin, "node"))) === JSON.stringify([]), "allowNetFlags omits --allow-net on Node 22/24");
     const webDir = path.join(BASE, "fake-web");
     fs.mkdirSync(webDir);
@@ -457,8 +457,8 @@ echo "SERVER_ARGS=$*"
       encoding: "utf8",
       timeout: 15000,
     });
-    check(srv26.status === 0 && srv26.stdout.includes("--permission --allow-net "), `bin/agentbook-server passes --allow-net on Node 26 (${srv26.stdout.trim()})`);
-    check(srv22.status === 0 && srv22.stdout.includes("--permission --allow-fs-read=") && !srv22.stdout.includes("--allow-net"), `bin/agentbook-server omits --allow-net on Node 22/24 (${srv22.stdout.trim()})`);
+    check(srv26.status === 0 && srv26.stdout.includes("--permission --allow-net --disable-warning=ExperimentalWarning "), `bin/agentbook-server passes --allow-net on Node 26, without the warning Node prints for it (${srv26.stdout.trim()})`);
+    check(srv22.status === 0 && srv22.stdout.includes("--permission --allow-fs-read=") && !srv22.stdout.includes("--allow-net") && !srv22.stdout.includes("--disable-warning"), `bin/agentbook-server omits --allow-net on Node 22/24 (${srv22.stdout.trim()})`);
 
     const mcp = JSON.parse(fs.readFileSync(path.join(ROOT, ".mcp.json"), "utf8"));
     const wrapper = path.join(ROOT, "lib", "agentbook-node");

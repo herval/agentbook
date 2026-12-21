@@ -11,6 +11,7 @@
 // server/core/: what the server keeps, a request and its answer, threads and agents wherever they are, follows, commands
 // to machines, and what runs on its own. Each area's routes, with what only that area uses, are a file in server/api/.
 
+import "../plugin/shared/fetch-stall.ts";
 import http from "node:http";
 import { accept as acceptWs, refuse as refuseUpgrade } from "./ws.ts";
 import { HOST, PORT, PREVIEW_URL, PUBLIC_URL, SERVER_HOME } from "./config.ts";

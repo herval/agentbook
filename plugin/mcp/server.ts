@@ -15,6 +15,7 @@
 //
 // stdout is reserved for JSON-RPC. Log to stderr only.
 
+import "../shared/fetch-stall.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import readline from "node:readline";
 import { BASE_URL, VERSION, api, attached, channelMode, describe, driven, ensureCli, hello, identity, offSwitch } from "../lib/common.ts";

@@ -9,6 +9,7 @@
 // nothing here: there's nothing kept to store or forget. Anything but github.com over https gets no answer, so git
 // goes on to whatever else it has.
 
+import "../shared/fetch-stall.ts";
 import { api } from "../lib/common.ts";
 
 const lines = async () => {

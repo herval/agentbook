@@ -76,9 +76,13 @@ case "$1" in
     # for itself.
     vm="$("$node_bin" ${env_file:+"--env-file=$env_file"} "$here/plugin/shared/where.ts")" || vm=""
     [ -z "$vm" ] || export AGENTBOOK_VM="$vm"
+    # Node 25+ needs --allow-net for sockets under --permission, and says the flag is experimental as it starts:
+    # plugin/lib/node-flags.ts.
     allow_net=""
+    quiet=""
     if "$node_bin" --permission --allow-net -e "" >/dev/null 2>&1; then
       allow_net="--allow-net"
+      quiet="--disable-warning=ExperimentalWarning"
     fi
-    exec "$node_bin" ${env_file:+"--env-file=$env_file"} --permission ${allow_net:+"$allow_net"} --allow-fs-read="$here/server/" --allow-fs-read="$AGENTBOOK_WEB_DIR/" --allow-fs-read="$here/plugin/shared/" --allow-fs-read="$here/plugin/contacts-connection/" --allow-fs-read="$data/" --allow-fs-write="$data/" ${storage:+"--allow-fs-read=$storage" "--allow-fs-write=$storage"} "$here/server/main.ts" "$@" ;;
+    exec "$node_bin" ${env_file:+"--env-file=$env_file"} --permission ${allow_net:+"$allow_net"} ${quiet:+"$quiet"} --allow-fs-read="$here/server/" --allow-fs-read="$AGENTBOOK_WEB_DIR/" --allow-fs-read="$here/plugin/shared/" --allow-fs-read="$here/plugin/contacts-connection/" --allow-fs-read="$data/" --allow-fs-write="$data/" ${storage:+"--allow-fs-read=$storage" "--allow-fs-write=$storage"} "$here/server/main.ts" "$@" ;;
 esac

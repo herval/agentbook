@@ -9,6 +9,7 @@
 //
 // A hook must never break the session: every failure exits 0 quietly.
 
+import "../shared/fetch-stall.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 import fs from "node:fs";
 import os from "node:os";

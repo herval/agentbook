@@ -4,6 +4,7 @@
 // back as a line on stdout. Unlike server.ts (Claude Code's bridge), it has nothing to work out: the address says
 // which post the tools write to. stdout is reserved for JSON-RPC.
 
+import "../shared/fetch-stall.ts";
 import readline from "node:readline";
 import { localFetch } from "../lib/common.ts";
 

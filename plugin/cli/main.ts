@@ -9,6 +9,7 @@
 // Run: bin/agentbook-cli [run [--webui]]  the daemon (AGENTBOOK_PORT, AGENTBOOK_HOME; the hooks start it)
 //      bin/agentbook-cli <command>        login, logout, status, up, down, help, the gate's, webui (commands.ts)
 
+import "../shared/fetch-stall.ts";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
