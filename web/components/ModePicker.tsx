@@ -1,5 +1,5 @@
-// The app's mode, at the head of the left column: one row that says Mode and the one you're in, and opens the seven,
-// in a menu or, in a phone's menu, in place. Where a mode has a column of its own the row heads that: the Workbench's
+// The app's mode, at the head of the left column: one row that names the one you're in, unframed, and opens the seven,
+// in a menu or, at the foot of a phone's menu, in place above the row. Where a mode has a column of its own the row heads that: the Workbench's
 // rail, the chat's list. The board has none, nor does an agent's page, and the row starts their bar. Any other screen
 // has the row in its menu, behind ☰. What picking one does is bar/mode.ts's.
 import { useCallback, useEffect, useState } from "react";
@@ -26,7 +26,6 @@ export function ModePicker({ menu = false }: { menu?: boolean }) {
   return (
     <div className="mp" ref={ref}>
       <button className="mp-now" type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="mp-what">Mode</span>
         <Icon name={icon} />
         <b>{label}</b>
         <Icon name="down" className="mp-down" />

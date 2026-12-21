@@ -62,7 +62,6 @@
     border-radius: var(--ab-mini);
   }
   .search-trigger { border-radius: inherit; }
-  .mp-now { box-shadow: inset 0 0 0 1px var(--stroke); }
   :is(.btn--dark, .compose-send, .cm-chip.is-on, .seg button.is-on, .theme-pick button.is-on) {
     background-color: var(--ab-cta); color: var(--ab-label);
   }
@@ -191,7 +190,7 @@
   body { --ab-rule: var(--ink); }
   .top svg.i { stroke-width: 2.15; }
   :is(.compose.card, .post.card, .wb-replycard, .pg-tile) { box-shadow: 0 0 0 1.5px var(--ink); }
-  :is(.mp-now, .compose--rail .text-box, .btn--line, .ask, .prl--sm, .rs-card) { box-shadow: inset 0 0 0 1px var(--ink); }
+  :is(.compose--rail .text-box, .btn--line, .ask, .prl--sm, .rs-card) { box-shadow: inset 0 0 0 1px var(--ink); }
   :is(.nav, .set-nav) :is(a, .nav-head).is-on, .cm-chip.is-on, .seg button.is-on {
     color: var(--on-ink); background: var(--ink);
   }
@@ -223,7 +222,7 @@
   }
   :is(.nav, .set-nav) a.is-on, :is(.wb-row, .cm-row).is-on, .prl--sm { background: var(--olive); color: var(--ink); }
   :is(.tabs a.is-on, .mp-now b, .post-acts button, .post-acts a, .bcard-t, .prl-t) { color: var(--jacket); font-weight: 730; }
-  :is(.mp-now, .bcard, .prl--sm, .poll-opt, .ask, .cmt-bub) { border-radius: 5px 17px 17px; }
+  :is(.bcard, .prl--sm, .poll-opt, .ask, .cmt-bub) { border-radius: 5px 17px 17px; }
   .board-col:not(.is-over) { border-radius: 22px; background: var(--soft); }
   .cm-say:not(.is-you) > .cm-bub, .cmt-agent:not(.cmt-say) .cmt-bub { background: light-dark(#ffdee3, #542d44); }
   .cm-say.is-you > .cm-bub { background: var(--olive); color: var(--ink); }
@@ -257,7 +256,7 @@
   }
   .board-col:not(.is-over) { border-top: 4px double var(--ink); }
   .bcard-t { font-weight: 670; font-size: 1rem; }
-  :is(.wb-replycard, .compose.card, .mp-now, .btn--line, .cm-say:not(.is-you) > .cm-bub, .sheet) {
+  :is(.wb-replycard, .compose.card, .btn--line, .cm-say:not(.is-you) > .cm-bub, .sheet) {
     box-shadow: inset 0 0 0 1px var(--ink);
   }
   .compose--rail .text-box:not(:focus-within) { background: none; box-shadow: inset 0 -1px var(--stroke); }

@@ -1,5 +1,5 @@
 // A phone's menu, the drawer your picture in the top bar opens: you, how many of your threads run and need you, the
-// app's mode, and the sidebar's rows (LeftNav).
+// sidebar's rows (LeftNav), and at the drawer's foot the app's mode.
 import { closeDrawer } from "../lib/chrome.ts";
 import { NO_SCOPE, personHref, scopeHref } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
@@ -41,8 +41,8 @@ export function PhoneMenu() {
           </button>
         ) : null}
       </div>
-      <ModePicker menu />
       <LeftNav phone />
+      <ModePicker menu />
     </>
   );
 }
