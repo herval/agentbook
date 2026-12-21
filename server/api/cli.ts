@@ -52,6 +52,7 @@ import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadRead
 import { whenFor } from "./hooks.ts";
 import { searchThreadsFor } from "./thread-search.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
+import { browserFor } from "./browser.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
 import { postPut, postRead } from "./feed-posts.ts";
@@ -598,6 +599,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
     case "group/edit":
     case "group/read":
       return groupAsk(D, o, me, what, b);
+    case "browser/action":
+      return browserFor(D, b.post, b.write);
     case "thread/read":
       return threadReadFor(D, o, me, b);
     case "thread/ping":

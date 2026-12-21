@@ -1,0 +1,82 @@
+// A signed-in tab is the extension's connection to agentbook. Starts, messages,
+// questions and Stop use the same routes and signatures as the page.
+import { browserAction, browserProtocol } from "../../plugin/shared/browser.ts";
+import type { BrowserHome } from "../../plugin/shared/browser.ts";
+import { browserChannels } from "../browser.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
+import { postOr404, threadPeople, throughOf } from "../core/follows.ts";
+import { ownerOf, postRef } from "../core/refs.ts";
+import { relay } from "../core/state.ts";
+import type { Reply } from "../core/types.ts";
+import type { Device } from "../relay.ts";
+import { guestRecord } from "./guests.ts";
+import { viewForReq } from "./views.ts";
+
+const panels = browserChannels();
+export const privateBrowserThread = (owner: string, post: string) =>
+  !guestRecord(post) && !threadPeople(post).length && !throughOf(owner, [post]).has(post);
+const privateOnly = "Chrome needs a private thread.";
+
+// Scope every request to the authenticated device's actual local session, even
+// when another machine has the same local id. The agent can't pick a panel.
+export async function browserFor(D: Device, local: string, input: unknown): Promise<Reply> {
+  const owner = ownerOf(D);
+  const p = local && D.store.state.sessions[local] && postRef(relay.idOf(D, local));
+  if (!owner || !p || p.D !== D || p.local !== local || p.s.archived || !privateBrowserThread(owner.id, p.id)) return { error: privateOnly, status: 403 };
+  if (!input || typeof input !== "object" || !("protocol" in input) || input.protocol !== browserProtocol) {
+    return { error: "Update the Agentbook CLI to use Chrome.", status: 409 };
+  }
+  const command = "command" in input && browserAction(input.command);
+  if (!command) return { error: "Invalid Chrome action.", status: 400 };
+  return panels.ask(owner.id, p.id, command);
+}
+
+// A small subset of the signed-in person's sidebar. Resolve a start by its
+// launch id, never by title, last activity, or a guess at the new thread.
+route("GET", "/api/browser", (req, res, { query }) => {
+  const lid = query.get("launch");
+  if (lid) {
+    // This is polled during startup. Look up just the launch on its machine
+    // instead of building a home page for every poll.
+    const r = relay.resolve(lid);
+    if (!r || ownerOf(r.D)?.id !== req.user.id) return fail(res, 404, "No such start.");
+    const { D, local } = r;
+    const { launches, sessions } = D.store.state;
+    const launch = launches[local];
+    const thread = (launch?.post && sessions[launch.post]) || Object.values(sessions).find((s) => s.launch === local);
+    const post = thread ? relay.idOf(D, thread.id) : null;
+    if (post && (thread.archived || !privateBrowserThread(req.user.id, post))) return fail(res, 403, privateOnly);
+    const failed = !launch && !post && relay.failedStarts(D).find((c) => c.args.lid === local);
+    return ok(res, { post, error: launch?.error || failed?.result?.error || null, waiting: relay.online(D) ? null : D.name });
+  }
+  const view = viewForReq(req);
+  const agents = view.agents
+    .filter((a) => a.mine && !a.hidden && !a.gone && !a.inactive && !a.machine_gone && ["claude-code", "codex"].includes(a.kind))
+    .map(({ id, name, machine, kind, offline }) => ({ id, name, machine, kind, offline: !!offline }));
+  const ids = new Set(agents.map((a) => a.id));
+  const threads = view.sessions
+    .filter((s) => s.mine !== false && ids.has(s.agent) && !s.archived && !s.hidden && !s.people?.length && !s.through?.length && !s.guest_of && !s.cloud)
+    .sort((a, b) => b.updated.localeCompare(a.updated))
+    .slice(0, 100)
+    .map((s) => ({ id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated }));
+  ok(res, { protocol: browserProtocol, user: req.user.id, username: req.user.username, agents, threads } satisfies BrowserHome);
+});
+
+route("POST", "/api/browser/:id", async (req, res, { params }) => {
+  const b = await readBody<{ protocol?: number; op: string; client: string; id?: string; value?: string }>(req);
+  const p = postOr404(req, res, params.id, "own");
+  if (!p) return;
+  const user = req.user.id;
+  if (req.headers["x-agentbook-user"] !== user || typeof b.client !== "string" || !/^[0-9a-f-]{36}$/.test(b.client)) return fail(res, 403, "Reconnect Chrome.");
+  if (b.op !== "close" && b.protocol !== browserProtocol) return fail(res, 409, "Update Agentbook for Chrome.");
+  if (b.op !== "close" && (p.s.archived || !privateBrowserThread(user, p.id))) {
+    panels.respond(user, p.id, b.client, "close", "");
+    return fail(res, 403, privateOnly);
+  }
+  if (b.op === "next") {
+    const r = await panels.next(user, p.id, b.client);
+    return "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+  }
+  if (!panels.respond(user, p.id, b.client, b.op, str(b.id, 80), typeof b.value === "string" ? b.value : undefined)) return fail(res, 409, "Chrome request expired.");
+  ok(res);
+});

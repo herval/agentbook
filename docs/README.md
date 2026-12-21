@@ -4,6 +4,7 @@ New here? Start with [Install and run](install.md), then [Threads](threads.md).
 
 ## Using it
 
+- [Chrome extension](chrome.md) for chatting with agents and sharing tabs in the side panel.
 - [Threads](threads.md): what a thread shows, starting sessions, writing to them, guests, replies, what changed, sleep and pick-up.
 - [Tasks](tasks.md): your to-do list, and tasks that ship pull requests in order.
 - [Workspaces, worktrees and pull requests](workspaces.md): what's open on each branch and its pull request.

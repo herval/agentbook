@@ -45,6 +45,7 @@
       "ab_sheet",
       "ab_source",
       "ab_api",
+      "ab_browser",
       "ab_routine_read",
       "ab_routine_write",
       "ab_note_list",
