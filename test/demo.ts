@@ -197,9 +197,9 @@ if (!process.env.FAKE_OPENCLAW_DIR) {
     { role: "assistant", content: [{ type: "toolCall", id, name, arguments: args }], timestamp: t },
     { role: "toolResult", toolCallId: id, toolName: name, content: [{ type: "text", text: error || "ok" }], isError: !!error, timestamp: t + 4000 },
   ];
-  // The weekday mornings it ran at 08:00, newest first.
+  // The weekday mornings it ran at 08:00, newest first: none today, so test/page.ts has a day before to read at any hour.
   const mornings: number[] = [];
-  for (let d = new Date(now); mornings.length < 6; d.setDate(d.getDate() - 1)) {
+  for (let d = new Date(now - D); mornings.length < 6; d.setDate(d.getDate() - 1)) {
     const m = new Date(d);
     m.setHours(8, 0, 0, 0);
     if (m.getTime() < now && m.getDay() % 6) mornings.push(m.getTime());

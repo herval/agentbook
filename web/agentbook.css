@@ -7843,7 +7843,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; user-s
 .wb-ptabs > button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-3); font: inherit; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
 .wb-ptabs > button:hover { color: var(--ink-2); }
 .wb-ptabs > button.is-on { border-bottom-color: currentColor; color: var(--ink); }
-.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 16px; text-align: center; }
+.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 1.6; text-align: center; }
 .wb-pacts { display: flex; gap: 2px; margin-left: auto; }
 .wb-pacts .icon-btn { width: 26px; height: 26px; color: var(--ink-3); }
 .wb-pacts svg.i { width: 15px; height: 15px; }
