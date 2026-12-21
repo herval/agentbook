@@ -150,6 +150,39 @@ try {
   const click = async (selector: string) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const choose = (name: string) => js(`[...document.querySelectorAll(".popup button")].find(e => e.textContent.includes(${JSON.stringify(name)})).click()`);
   const screen = () => js("document.body.innerText");
+  async function pickWidget(tabId: number, view: Pick<typeof page, "cdp" | "js">) {
+    assert(await sees(".picking"));
+    await view.cdp("Page.bringToFront");
+    // The picker UI appears before the cross-site frame has received the
+    // listener. Wait for the real hover outline before dispatching a click.
+    let dx = 0;
+    const point = await until(async () => {
+      const hit = await view.js(`(() => {
+        if (document.hidden) return null;
+        const f = document.querySelector("iframe");
+        f.scrollIntoView({block:"nearest", behavior:"instant"});
+        const r = f.getBoundingClientRect();
+        return {x:r.left+43, y:r.top+32};
+      })()`);
+      if (!hit) return null;
+      hit.x += dx++ % 2;
+      await view.cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...hit, button: "none" });
+      const outlined = await js(`(async () => {
+        const tabId = ${tabId};
+        const frame = (await chrome.webNavigation.getAllFrames({tabId})).find(f => f.url.startsWith(${JSON.stringify(widget + "/embedded")}));
+        if (!frame) return false;
+        const [result] = await chrome.scripting.executeScript({
+          target: {tabId, documentIds:[frame.documentId]},
+          func: () => document.querySelector("html > div")?.style.pointerEvents === "none",
+        });
+        return result?.result;
+      })()`);
+      return outlined ? hit : null;
+    }, 6000);
+    assert(point, "Widget did not highlight: " + await screen());
+    for (const type of ["mousePressed", "mouseReleased"]) await view.cdp("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+    assert(await until(async () => (await screen()).includes("Widget controls"), 3500), await screen());
+  }
   assert(await sees("input#origin"));
   await type("#origin", origin);
   await click("form button.primary");
@@ -470,11 +503,7 @@ try {
   await choose("Point in frame");
   assert(await sees('.popup[aria-label="Frames"]'));
   await choose("Frame 1");
-  assert(await sees(".picking"));
-  await sleep(320);
-  const framePoint = await page.js('(()=>{const r=document.querySelector("iframe").getBoundingClientRect();return {x:r.left+43,y:r.top+32}})()');
-  for (const type of ["mousePressed", "mouseReleased"]) await page.cdp("Input.dispatchMouseEvent", { type, ...framePoint, button: "left", clickCount: 1 });
-  assert(await until(async () => (await screen()).includes("Widget controls"), 3500), await screen());
+  await pickWidget(tab.id, page);
   const followup = "Add an example to the draft.";
   await type("textarea", followup);
   await click(".send");
@@ -716,11 +745,7 @@ try {
   await choose("Point in frame");
   assert(await sees('.popup[aria-label="Frames"]'));
   await choose("Frame 1");
-  assert(await sees(".picking"));
-  await sleep(300);
-  const hit = await view.js('(()=>{const r=document.querySelector("iframe").getBoundingClientRect();return {x:r.x+45,y:r.y+34}})()');
-  for (const type of ["mousePressed", "mouseReleased"]) await view.cdp("Input.dispatchMouseEvent", { type, ...hit, button: "left", clickCount: 1 });
-  assert(await until(async () => (await screen()).includes("Widget controls"), 3000), await screen());
+  await pickWidget(pinned.id, view);
   await click('[aria-label="Add context"]');
   await choose("Screenshot");
   assert(await sees(".shot"));
