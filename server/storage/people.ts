@@ -23,7 +23,8 @@
 //   email_invites   your invites by email (server/api/email-invites.ts), waiting at the relay for whoever signs in with
 //                   the address: the code your agentbook made up, which their answer brings back, and the relay's id
 //   invites_in      an invite by email someone left for you, as your contacts connection took it from the relay: their
-//                   row (user_id), and the code your yes takes back to them
+//                   row (user_id), the code your yes takes back to them, and whether you've answered (`answered`),
+//                   until the relay has let go of it
 // A record that came to be passed on (a thread someone put in a group of yours) keeps it as it came (`item`): its
 // author's signature holds only over what they signed.
 
@@ -70,7 +71,7 @@ export type CommentReplyRow = { id: string; thread: string; user_id: string; com
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
 export type ContactSeesRow = { user_id: string; kind: string; id: string; at: string | null; way: string | null; done: number };
 export type EmailInviteRow = { code: string; email: string; relay_id: string | null; at: string; expires: string; sent: number };
-export type InviteInRow = { user_id: string; code: string; at: string };
+export type InviteInRow = { user_id: string; code: string; at: string; answered?: number };
 export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null; agents?: string | null };
 
 export class PeopleTables {
@@ -113,7 +114,7 @@ export class PeopleTables {
     `create table contact_sees (user_id text not null, kind text not null, id text not null, at text, way text, done integer not null default 0, primary key (user_id, kind, id));`,
     // Invites by email: yours, waiting at the relay, and someone's to you, taken from it.
     `create table email_invites (code text primary key, email text not null unique, relay_id text, at text not null, expires text not null, sent integer not null default 0);
-     create table invites_in (user_id text primary key, code text not null, at text not null);`,
+     create table invites_in (user_id text primary key, code text not null, at text not null, answered integer not null default 0);`,
   ];
 
   #db: DatabaseSync;
@@ -332,7 +333,10 @@ export class PeopleTables {
     return r ? { ...r } : null;
   }
   putInviteIn(r: InviteInRow): void {
-    this.#db.prepare("insert into invites_in (user_id, code, at) values (?, ?, ?) on conflict (user_id) do update set code = excluded.code, at = excluded.at").run(r.user_id, r.code, r.at);
+    this.#db.prepare("insert into invites_in (user_id, code, at, answered) values (?, ?, ?, ?) on conflict (user_id) do update set code = excluded.code, at = excluded.at, answered = excluded.answered").run(r.user_id, r.code, r.at, r.answered ? 1 : 0);
+  }
+  answerInviteIn(userId: string): void {
+    this.#db.prepare("update invites_in set answered = 1 where user_id = ?").run(userId);
   }
   dropInviteIn(userId: string): void {
     this.#db.prepare("delete from invites_in where user_id = ?").run(userId);

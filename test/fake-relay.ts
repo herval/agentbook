@@ -20,6 +20,7 @@
 //   relay.pings                                 each POST /presence it took: the machine's account and what it said
 //   relay.approve(userCode, acct, email)        …and `acct` signed in with `email`, verified: invites for it are its
 //   relay.invites()                             invites by email waiting (PROTOCOL.md, 13), with their addresses as sent
+//   relay.acceptInvite(email, acct)             the invite to `email`, accepted on the relay's page by `acct`
 //   relay.mails                                 each invite it emailed: to whom, and the inviter's name and handle
 //   relay.invitesOn = false                     a relay from before invites by email
 //   relay.close()
@@ -70,7 +71,7 @@ export async function fakeRelay() {
   const connections = new Map<string, { key: string; machine: string }>(); // account → its connection
   const online = new Map<string, number>(); // a presence key's hash → until when
   const emails = new Map<string, string>(); // account → the address it signed in with
-  type Inv = { id: string; email: string; from: string; handle: string; code: string; to: string | null; created: string; expires: string };
+  type Inv = { id: string; email: string; from: string; handle: string; code: string; to: string | null; accepted?: boolean; created: string; expires: string };
   const invites = new Map<string, Inv>();
   const relay = {
     url: "",
@@ -87,6 +88,12 @@ export async function fakeRelay() {
     invitesOn: true,
     mails: [] as { to: string; name: string | null; handle: string }[],
     invites: () => [...invites.values()],
+    acceptInvite(email: string, acct: string) {
+      const i = [...invites.values()].find((x) => x.email === email && !x.accepted && x.from !== acct);
+      if (!i) throw new Error(`no invite to ${email} waiting`);
+      i.to = acct;
+      i.accepted = true;
+    },
     approve(userCode: string, acct = relay.person.acct, email?: string): string {
       if (email) {
         emails.set(acct, email.toLowerCase());
@@ -267,7 +274,7 @@ export async function fakeRelay() {
           relay.mails.push({ to: email, name: typeof body.name === "string" ? body.name : null, handle: String(body.handle) });
           return json(200, { id, expires_at: expires, sent: true });
         }
-        if (req.method === "GET") return json(200, { invites: [...invites.values()].filter((i) => i.to === m.account && connections.has(i.from)).map((i) => ({ id: i.id, from: i.from, key: connections.get(i.from)!.key, handle: i.handle, code: i.code, created: i.created, expires: i.expires })) });
+        if (req.method === "GET") return json(200, { invites: [...invites.values()].filter((i) => i.to === m.account && connections.has(i.from)).map((i) => ({ id: i.id, from: i.from, key: connections.get(i.from)!.key, handle: i.handle, code: i.code, accepted: !!i.accepted, created: i.created, expires: i.expires })) });
       }
       const inv = /^\/invites\/([^/]+)$/.exec(u.pathname);
       if (req.method === "DELETE" && inv && relay.invitesOn) {

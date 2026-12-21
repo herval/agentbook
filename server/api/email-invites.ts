@@ -1,13 +1,15 @@
-// Invites by email. You name someone's address; agentbook-relay holds an invite for it and emails them (its
-// PROTOCOL.md, "Invites by email"), and whoever signs in to agentbook with that address finds the invite waiting, so
-// nobody has to carry an invite link through installing agentbook. Both ends are here:
+// Invites by email. You name someone's address; agentbook-relay holds an invite for it and emails them a link to accept
+// on its page (its PROTOCOL.md, "Invites by email"), before they have agentbook. The invite is then the account's they
+// accepted with, and otherwise waits for whoever signs in with that address, so nobody has to carry an invite link
+// through installing agentbook. Both ends are here:
 //   - yours: POST /api/contacts/email-invites makes one, with a code your agentbook makes up (email_invites); GET lists
 //     them for the Contacts tab (and /api/contacts), and .../cancel takes one back. Their yes comes as an ask with your code (wire.ts's ask),
 //     which is a yes of yours said already: you're contacts.
 //   - theirs: your contacts connection asks the relay what waits for you as it comes up, and every 15 minutes. Each is
 //     the inviter's row here (as their invite link makes it, with a hello for their card), their ask to you, and the code
 //     in invites_in. Your yes goes back to them as an ask with that code (./contacts-connection.ts's OUT), and a no goes
-//     nowhere.
+//     nowhere. One you accepted on the relay's page is your yes already, said as it's taken. The relay holds each until
+//     you've answered, so the email's link works until then.
 // The relay keeps no address, only its keyed hash, and nobody learns from it whether an address has an account.
 
 import crypto from "node:crypto";
@@ -18,7 +20,7 @@ import type { EmailInviteRow } from "../storage/people.ts";
 import { accounts, commit, log } from "../core/state.ts";
 import { fail, ok, readBody, route } from "../core/http.ts";
 import { contactRecord } from "../core/follows.ts";
-import { connection, quietly, syncRelNow, wantAll } from "./contacts-connection.ts";
+import { connection, onInviteAnswered, quietly, syncRelNow, wantAll } from "./contacts-connection.ts";
 
 const me = (): User | null => (ACCOUNT ? accounts.byId(ACCOUNT.person) : null);
 const people = () => connection.people;
@@ -106,11 +108,19 @@ connection.on("ask", (row, who) => {
 });
 
 // ---------- someone's invite to you ----------
-type Waiting = { id: string; from: string; key: string; handle: string; code: string };
+type Waiting = { id: string; from: string; key: string; handle: string; code: string; accepted?: boolean };
+// -> whether the relay can let go of it: it's answered, or can't be taken.
 function take(i: Waiting): boolean {
   const m = me();
   if (!m || !ACCOUNT) return false;
   if (!i || !ACCT.test(i.from) || !KEY.test(i.key) || !HANDLE.test(i.handle) || !CODE.test(i.code) || i.from === ACCOUNT.account) return false;
+  // Taken before: it waits for your answer, unless you've accepted on the relay's page since.
+  const known = people().byAcct(i.from);
+  const had = known && people().inviteIn(known.user_id);
+  if (had?.code === i.code) {
+    if (had.answered || contactRecord(had.user_id, m.id)?.at) return true;
+    if (!i.accepted) return false;
+  }
   // Their row here, as their invite link makes it: a hello to their agentbook brings their card.
   const f = connection.fromInvite(inviteLink(ACCOUNT.relay, { acct: i.from, key: i.key, handle: i.handle }));
   if ("error" in f) {
@@ -127,8 +137,9 @@ function take(i: Waiting): boolean {
   }
   people().putInviteIn({ user_id: uid, code: i.code, at: now() });
   if (!c) quietly(() => commit({ t: "contact", user: uid, person: m.id, act: "ask", note: null }));
-  log(`contacts: @${i.handle} invited you by email`);
-  return true;
+  log(`contacts: @${i.handle} invited you by email${i.accepted ? ", and you accepted on the relay's page" : ""}`);
+  if (i.accepted) commit({ t: "contact", user: m.id, person: uid, act: "yes" });
+  return !!i.accepted;
 }
 let pulling = false;
 export async function pullInvites(): Promise<number> {
@@ -140,12 +151,17 @@ export async function pullInvites(): Promise<number> {
     if (r.status === 404) return 0;
     if (r.status !== 200) throw new Error(`the relay said ${r.status} ${r.body.error || ""}`.trim());
     let n = 0;
-    for (const i of Array.isArray(r.body.invites) ? r.body.invites : []) {
-      // Taken (or one that can't be): the relay forgets it. One that waits for your contacts connection stays there.
+    const list = Array.isArray(r.body.invites) ? r.body.invites : [];
+    const held = new Set(list.map((i) => i?.code));
+    for (const i of list) {
+      // One that waits for your answer, or for your contacts connection, stays there.
       if (!take(i)) continue;
       n++;
-      await connection.relay("DELETE", `/invites/${i.id}`).catch(() => {});
+      const gone = await connection.relay("DELETE", `/invites/${i.id}`).catch(() => null);
+      if (gone && (gone.status === 204 || gone.status === 404)) held.delete(i.code);
     }
+    // An answer is kept until the relay has let go of its invite, so the invite can't ask you again.
+    for (const row of people().invitesIn()) if (row.answered && !held.has(row.code)) people().dropInviteIn(row.user_id);
     return n;
   } finally {
     pulling = false;
@@ -153,4 +169,5 @@ export async function pullInvites(): Promise<number> {
 }
 const pull = () => void pullInvites().catch((e) => log(`contacts: invites by email: ${e.message}`));
 connection.onUp(pull);
+onInviteAnswered(() => setImmediate(pull));
 setInterval(pull, PULL_MS).unref();

@@ -324,7 +324,7 @@ export function createContactsCopy(d: Deps) {
         const uid = L(x.user_id);
         if (!uid || !str(x.code) || !str(x.at)) continue;
         ii.add(uid);
-        d.people.putInviteIn({ user_id: uid, code: x.code, at: x.at });
+        d.people.putInviteIn({ user_id: uid, code: x.code, at: x.at, answered: x.answered ? 1 : 0 });
       }
       for (const x of d.people.invitesIn()) if (!ii.has(x.user_id)) d.people.dropInviteIn(x.user_id);
     }

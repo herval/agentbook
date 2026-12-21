@@ -2,7 +2,8 @@
 // Invites by email (server/api/email-invites.ts): alice invites dana by her address before dana has agentbook. The
 // relay (test/fake-relay.ts) holds the invite and emails her; dana installs agentbook and logs in with that address,
 // and her page finds alice's invite waiting, with nothing pasted. Her yes makes them contacts on both pages, with no
-// second yes from alice. Also: an invite taken back, one to an address someone has an account for already, a no that
+// second yes from alice. frank accepts on the relay's page before he has agentbook, with an account of another address:
+// they're contacts as soon as his connects, with nothing left to answer. Also: an invite taken back, one to an address someone has an account for already, a no that
 // goes nowhere, and a relay from before invites by email.
 // Each person's page is one process (`agentbook webui`), its contacts connection on 127.0.0.1 (AGENTBOOK_IROH=local).
 // Run: node test/email-invites.ts
@@ -119,6 +120,7 @@ const sentTo = (w: Who, to: Who): Json[] => (sql(path.join(w.home, "door", "door
 const alice = await person("alice", "alice@example.com", await freePort(6910, 40));
 const dana = await person("dana", "Dana.Scully@example.com", await freePort(6950, 40));
 const erin = await person("erin", "erin@example.com", await freePort(6990, 40));
+const frank = await person("frank", "frank@home.example", await freePort(7030, 40));
 try {
   // alice, and erin, who has agentbook already.
   for (const w of [alice, erin]) if ((await logIn(w)).status !== 0) throw new Error(`agentbook login for ${w.name}`);
@@ -149,7 +151,8 @@ try {
   check((await healthy(dana)) && (await signIn(dana, "Dana Scully")) && (await up(dana)), "dana installs agentbook, logs in with her address, and her contacts connection comes up");
   const ask = await until(() => askOf(dana, "alice"), 30e3);
   check(ask && !ask.yours && ask.remote?.handle === "alice", `alice's invite is waiting on dana's page, with nothing pasted (${JSON.stringify(ask)})`);
-  check(await until(() => !relay.invites().some((i) => i.email === "dana.scully@example.com")), "and the relay has let go of it");
+  await sleep(1500);
+  check(relay.invites().some((i) => i.email === "dana.scully@example.com"), "the relay holds it until she answers, so the email's link still works");
   const card = await until(async () => ((await askOf(dana, "alice"))?.display_name === "Alice Liddell" ? true : null));
   check(card, "alice's card came from her contacts connection");
   check(!(await contactOf(alice, "dana")) && !(await askOf(alice, "dana")), "alice hears nothing of dana until she answers");
@@ -160,6 +163,7 @@ try {
   const both = await until(async () => ((await contactOf(alice, "dana")) ? true : null), 30e3);
   check(both, "alice and dana are contacts on alice's page, with no second yes from her");
   check(await contactOf(dana, "alice"), "and on dana's");
+  check(await until(() => !relay.invites().some((i) => i.email === "dana.scully@example.com")), "and the relay has let go of it");
   check(!((await contactsOf(alice)).emails || []).some((e: Json) => e.email === "dana.scully@example.com"), "the invite is off alice's tab");
 
   // ---------- someone with agentbook already ----------
@@ -167,8 +171,21 @@ try {
   check(toErin.status === 200 && relay.invites().some((i) => i.email === "erin@example.com" && i.to === erin.acct), "an invite to erin's address is erin's account's at once");
   check(await until(() => askOf(erin, "alice"), 20e3), "erin's page finds it at its next look");
   check((await post(erin, "/api/people/alice/contact", { act: "no" })).status === 200 && !(await askOf(erin, "alice")), "erin declines");
-  await sleep(1500);
+  check(await until(() => !relay.invites().some((i) => i.email === "erin@example.com")), "the relay lets go of that one too");
+  await sleep(2500);
+  check(!(await askOf(erin, "alice")), "and it doesn't ask her again");
   check(!sentTo(erin, alice).some((m) => m.kind === "ask" || m.kind === "answer") && !(await askOf(alice, "erin")) && !(await contactOf(alice, "erin")), "and her no goes nowhere: alice hears nothing");
+
+  // ---------- accepted on the relay's page, before there's an agentbook ----------
+  check((await post(alice, "/api/contacts/email-invites", { email: "frank@work.example" })).status === 200, "alice invites frank at his work address");
+  relay.acceptInvite("frank@work.example", frank.acct);
+  if ((await logIn(frank)).status !== 0) throw new Error("agentbook login for frank");
+  run(frank);
+  check((await healthy(frank)) && (await signIn(frank, "Frank Pike")) && (await up(frank)), "he accepts on the relay's page with his own account, then installs agentbook and logs in with that one");
+  check(await until(() => contactOf(frank, "alice"), 30e3), "alice is his contact as his contacts connection comes up");
+  check(!(await askOf(frank, "alice")), "with nothing left to answer");
+  check(await until(() => contactOf(alice, "frank"), 30e3), "and he's hers, on her page");
+  check((await until(() => !relay.invites().some((i) => i.email === "frank@work.example"))) && !((await contactsOf(alice)).emails || []).some((e: Json) => e.email === "frank@work.example"), "the invite is gone from the relay and her tab");
 
   // ---------- a relay from before ----------
   relay.invitesOn = false;
@@ -180,7 +197,7 @@ try {
   const outs = JSON.stringify(sql(path.join(alice.home, "door", "door.db")).prepare("select body from outbox").all());
   check(!/example\.com/.test(outs), "no address goes to anyone's contacts connection");
 } finally {
-  for (const w of [alice, dana, erin]) await stopIt(w);
+  for (const w of [alice, dana, erin, frank]) await stopIt(w);
   await relay.close();
   console.log(failures ? `\n${failures} FAILED` : "\nall passed");
   if (!failures && !process.env.AGENTBOOK_TEST_KEEP_TMP) fs.rmSync(BASE, { recursive: true, force: true });
