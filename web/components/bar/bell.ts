@@ -103,7 +103,7 @@ export const routineFailing = (r: RoutineRow) => !!r.live_v && r.fails >= 2;
 // Your threads whose last turn ended saying they need you, or that they're blocked, with nothing here to answer:
 // their reply says what, with replies to pick (store.ts endedAsking). And those an API error stopped: a usage limit,
 // a refused request, an expired login (stateOf there). Until you write to one, dismiss it (thread/DismissAsk.tsx) or
-// archive it.
+// archive it, or what it asked is settled (store.ts settled).
 const askingThreads = (rows: Record<string, Thread>) => (Object.values(rows) as AskingThread[]).filter((s) => s.asking && s.effective === "needs" && s.mine !== false);
 // Your routines that are failing, until a run goes well, you pause one, or you dismiss that failure, which a later one
 // brings back: agentbook's, as Routines counts them (two failures in a row), and your agents' whose last run failed
