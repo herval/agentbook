@@ -42,7 +42,7 @@ export function Small({ name, label, ...rest }: ButtonHTMLAttributes<HTMLButtonE
 }
 
 export function Brand({ children }: { children?: React.ReactNode }) {
-  return <header><img width="28" height="28" src="scamper.png" alt="" />agentbook<nav>{children}</nav></header>;
+  return <header><img width="28" height="28" src="slip.png" alt="" />agentbook<nav>{children}</nav></header>;
 }
 
 export function History({ data, choose }: { data: BrowserHome; choose: (post: string) => void }) {
@@ -66,7 +66,7 @@ export function Answer({ text, name }: { text: string; name: string }) {
       img: ({ alt }) => <span>{alt}</span>,
       a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
     }}>{text}</Markdown>
-    <div className="sign"><img src="scamper.png" width="22" height="22" alt="" />{name}</div>
+    <div className="sign"><img src="slip.png" width="22" height="22" alt="" />{name}</div>
   </div>;
 }
 

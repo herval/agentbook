@@ -115,7 +115,7 @@ extension: node
 	@node extension/build.ts
 
 extension-zip: extension
-	@cd dist/chrome && zip -q -X -FS ../agentbook-chrome.zip manifest.json worker.js bridge.js panel.html panel.js panel.css panel.js.LEGAL.txt scamper.png geist.woff2 FONT-LICENSE.txt
+	@cd dist/chrome && zip -q -X -FS ../agentbook-chrome.zip manifest.json worker.js bridge.js panel.html panel.js panel.css panel.js.LEGAL.txt slip.png geist.woff2 FONT-LICENSE.txt
 
 # agentbook for Mac (mac/, docs/mac.md): the menu bar app, which carries agentbook (scripts/mac-runtime.ts) and runs it.
 mac-runtime: node

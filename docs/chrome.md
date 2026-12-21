@@ -8,7 +8,7 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 
-**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.3.0**. Chrome asks for access to all HTTP and HTTPS sites. Confirm the saved hub address and approve the profile once.
+**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.3.1**. Chrome asks for access to all HTTP and HTTPS sites. Confirm the saved hub address and approve the profile once.
 
 ## Connect Chrome
 

@@ -19,8 +19,13 @@ if (!process.env.AGENTBOOK_TEST_EXTENSION) {
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
 const manifest = path.join(out, "manifest.json");
+const extension = JSON.parse(fs.readFileSync(manifest, "utf8"));
+assert.equal(extension.action.default_icon, "slip.png");
+assert.equal(extension.icons["128"], extension.action.default_icon);
+assert.deepEqual(fs.readFileSync(path.join(out, extension.action.default_icon)),
+  fs.readFileSync(path.join(import.meta.dirname, "../web/themes/icons/slip.png")));
 // Limit the temporary test copy to the local fixtures.
-fs.writeFileSync(manifest, JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest, "utf8")), host_permissions: ["http://127.0.0.1/*", "http://localhost/*"] }));
+fs.writeFileSync(manifest, JSON.stringify({ ...extension, host_permissions: ["http://127.0.0.1/*", "http://localhost/*"] }));
 // A toolbar click isn't exposed by CDP. Click a test-only extension button
 // with the same user gesture to open Chrome's actual side panel.
 fs.writeFileSync(path.join(out, "open.html"), '<button>Open</button><script src="open.js"></script>');
@@ -189,6 +194,7 @@ try {
   await click("form button.primary");
   if (!await sees(".connect .address")) throw new Error(await screen());
   assert.match(await screen(), /Continue as @/);
+  assert(await until(() => js(`document.querySelector('header img[src="slip.png"]')?.naturalWidth > 0`)));
   await shot("connect");
   await click(".connect button.primary");
   if (!await sees(".composer")) throw new Error(await screen());
@@ -499,6 +505,8 @@ try {
   assert(await js('document.querySelector(".steps").open'));
   await click(".steps summary");
   await until(() => js('!document.querySelector(".progress")'), 2500);
+  assert(await until(() => js(`document.querySelector('.sign img[src="slip.png"]')?.naturalWidth > 0`)));
+  console.log("PASS  Slip in the Chrome manifest, sidebar and agent replies");
   await shot("answer");
   await click('[aria-label="New thread"]');
   assert(await sees(".empty"));

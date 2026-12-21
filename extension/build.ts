@@ -21,7 +21,7 @@ export async function buildExtension(outdir = path.resolve(import.meta.dirname, 
     ["manifest.json", "manifest.json"],
     ["panel.html", "panel.html"],
     ["panel.css", "panel.css"],
-    ["../web/icons/scamper-192.png", "scamper.png"],
+    ["../web/themes/icons/slip.png", "slip.png"],
     ["../web/fonts/Geist-Variable.woff2", "geist.woff2"],
     ["../web/fonts/LICENSE.txt", "FONT-LICENSE.txt"],
   ]) await copyFile(path.join(here, src), path.join(outdir, name));
