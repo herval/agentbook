@@ -49,6 +49,24 @@ async function serve(call: Call): Promise<BookReply> {
 const bridge = globalThis as typeof globalThis & { agentbookBridge?: boolean };
 if (!bridge.agentbookBridge && location.pathname === "/" && window === top) {
   bridge.agentbookBridge = true;
+  chrome.runtime.onConnect.addListener(port => {
+    if (port.sender?.id !== chrome.runtime.id || port.sender.url !== chrome.runtime.getURL("panel.html") ||
+        port.name !== "appearance:" + location.origin || !document.querySelector('meta[name="apple-mobile-web-app-title"][content="agentbook"]')) return;
+    const root = document.documentElement;
+    const notify = (changed: boolean) => {
+      // A background tab can still display an older mode. Read the single browser
+      // preference shared by all tabs of the hub (web/theme.js).
+      let value = root.dataset.theme;
+      try { value = localStorage.getItem("agentbook.theme") || "system"; } catch {}
+      const mode = value === "light" || value === "dark" ? value : "system";
+      port.postMessage({ mode, changed });
+    };
+    const observer = new MutationObserver(changes => notify(changes.some(c => c.attributeName === "data-edition")));
+    observer.observe(root, { attributeFilter: ["data-theme", "data-edition"] });
+    port.onDisconnect.addListener(() => observer.disconnect());
+    notify(false);
+  });
+
   chrome.runtime.onMessage.addListener((call: Call, sender, reply) => {
     if (sender.id !== chrome.runtime.id || (sender.url !== chrome.runtime.getURL("panel.html") &&
         (sender.tab || sender.url !== chrome.runtime.getURL("worker.js")))) return;

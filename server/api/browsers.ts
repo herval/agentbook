@@ -20,6 +20,7 @@ import type { BrowserRow } from "../storage/browsers.ts";
 import { panelCall, privateBrowserThread, revokeBrowser } from "./browser.ts";
 import { confirmed } from "./images.ts";
 import { phoneOf, phones } from "./phones.ts";
+import { prefsOf } from "./prefs.ts";
 
 const browsers = storage.use(BrowserTables);
 interface Pending {
@@ -180,7 +181,7 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: (origin: str
     drop(user.id, row.id);
     return ok(res);
   }
-  if (b.op === "check") return ok(res, { ...identity(req), id: row.id });
+  if (b.op === "check") return ok(res, { ...identity(req), id: row.id, theme: prefsOf(user.id).theme });
   const call = async (method: "GET" | "POST", path: string, body?: object) => {
     const result = await askRoute(user, method, path, body);
     if (!browsers.get(hash, origin, extension)) return fail(res, 401, removed);

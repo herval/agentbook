@@ -1,3 +1,5 @@
+import type { ThemeId } from "./themes.ts";
+
 // Commands are validated at both ends. Frame handles identify documents, never
 // reusable frame numbers. Refusing a malformed handle must not target the top page.
 // The earlier protocol ignored the frame argument. An envelope ensures an
@@ -103,6 +105,7 @@ export interface BrowserHome {
   protocol: number;
   user: string;
   username: string;
+  theme?: ThemeId;
   agents: { id: string; name: string; machine: string; kind: string; offline: boolean }[];
   threads: { id: string; title: string; agent: string; updated: string }[];
 }

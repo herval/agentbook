@@ -5,7 +5,7 @@
 import { DEFAULT_THEME, themeOrDefault } from "../../plugin/shared/themes.ts";
 import { findEdition, type Edition } from "../themes/catalog.ts";
 import type { AppState } from "./store.ts";
-import { bars, tokens } from "../themes/palette.ts";
+import { bars, editionCss } from "../themes/palette.ts";
 import { tellShell } from "./shell.ts";
 
 export type Theme = "system" | "light" | "dark";
@@ -77,13 +77,9 @@ export function applyEdition(edition?: Edition): void {
   if (edition) {
     root.dataset.edition = edition.id;
     root.dataset.form = edition.font.form;
-    const rule = (dark: boolean) => Object.entries(tokens(edition, dark)).map(([k, v]) => `--${k}:${v};`).join("");
     const style = document.createElement("style");
     style.id = "edition-colors";
-    const selector = ":root[data-edition][data-form]";
-    const night = rule(true);
-    style.textContent = `${selector}{${rule(false)}}${selector}[data-theme=dark]{${night}}
-      @media (prefers-color-scheme: dark){${selector}:not([data-theme=light]){${night}}}`;
+    style.textContent = editionCss(edition, ":root[data-edition][data-form]");
     document.head.append(style);
   } else {
     delete root.dataset.edition;
