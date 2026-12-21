@@ -1,5 +1,5 @@
 // This function is serialized by chrome.scripting and runs in the isolated
-// world of the main document only. Keep every dependency inside the function.
+// world of the selected document. Keep every dependency inside the function.
 import type { BrowserAction } from "../plugin/shared/browser.ts";
 
 export type Target = { ref: string; kind: string; label: string; link?: string; replaces?: boolean };
@@ -9,6 +9,8 @@ export type PageOp = {
   scope: string;
   command?: BrowserAction;
   ticket?: string;
+  embedded?: boolean;
+  until?: number;
 };
 export interface PageResult {
   error?: string;
@@ -45,12 +47,14 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     if (last?.scope === scope) op === "clear" ? clear(last) : last.picking?.();
     return { done: true };
   }
-  if (location.href !== url || window !== top || !document.body || !/^https?:$/.test(location.protocol)) return changed;
+  if (location.href !== url || (window !== top) !== !!input.embedded || !document.body || !/^https?:$/.test(location.protocol)) return changed;
+  if (input.until && Date.now() >= input.until) return { error: "Unattended access expired." };
   if (last && (last.scope !== scope || last.url !== url)) clear(last);
   const state: State = isolated.bookState ??= { scope, url, refs: new Map(), ids: new WeakMap() };
   const controls = 'a[href],button,textarea,input,select,[contenteditable="true"],[role="button"],[role="link"],[role="tab"],[role="checkbox"],[role="menuitem"],[role="switch"]';
   const skip = 'script,style,noscript,template,iframe,object,embed,canvas,svg,[hidden],[inert],[aria-hidden="true"],[data-private],[data-sensitive]';
   const sensitive = /password|passcode|passwd|secret|one.?time|otp|token|api.?key|cc-|cvc|cvv|credit.?card|card.?number|security.?code|social.?security|\bssn\b|private.?key|recovery.?code|seed.?phrase/i;
+  if (input.embedded && (innerHeight < 2 || innerWidth < 2)) return { error: "Frame has no visible viewport." };
   const mask = (s: string) => s.replace(/(?:Bearer\s+\S+|(?:sk-|gh[pousr]_|xox[baprs]-|eyJ)[\w.-]{12,}|[\w-]{40,}|(?:\d[ -]?){14,19})/gi, "[redacted]");
   const short = (s: string) => mask(s.replace(/\s+/g, " ").trim().slice(0, 180));
   const field = (e: HTMLElement) => e instanceof HTMLInputElement || e instanceof HTMLTextAreaElement;
@@ -90,6 +94,13 @@ export async function onPage(input: PageOp): Promise<PageResult> {
   }
   const kind = (e: HTMLElement) => e.getAttribute("role") || (e instanceof HTMLInputElement ? e.type : e.isContentEditable ? "textbox" : e.localName);
   const link = (e: HTMLElement) => e.closest("a[href]") as HTMLAnchorElement | null;
+  function needsReview(e: HTMLElement) {
+    const a = link(e);
+    let path = a?.pathname || "";
+    try { path = decodeURIComponent(path); } catch { return true; }
+    const description = [label(e), e.id, e.getAttribute("name"), e.getAttribute("title"), path].join(" ");
+    return sensitive.test(description) || /send|publish|post\b|submit|delete|remove|erase|discard|destroy|upload|download|share|save|accept|confirm|subscribe|cancel|revoke|connect|purchase|payment|checkout|order\b|buy\b|pay\b|transfer|sign[\s_-]*(in|out|up)|log[\s_-]*(in|out)|authorize|approve|invite|password|account|security/i.test(description);
+  }
   function signature(e: HTMLElement) {
     const form = e.closest("form");
     return JSON.stringify([kind(e), label(e), e.getAttribute("type"), e.getAttribute("name"), link(e)?.href, form?.action, form?.method, e.getAttribute("formaction"), e.getAttribute("formmethod")]);
@@ -104,7 +115,7 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     }
     if (state.refs.size > 600) state.refs.delete(state.refs.keys().next().value!);
     const a = link(e);
-    const exact = a && /^https?:$/.test(a.protocol) && a.href === a.origin + a.pathname && a.href.length <= 300;
+    const exact = a && (!input.until || (!needsReview(e) && !a.hasAttribute("download"))) && /^https?:$/.test(a.protocol) && a.href === a.origin + a.pathname && a.href.length <= 300;
     return { ref, kind: kind(e), label: label(e), ...(exact ? { link: mask(a.href) } : {}) };
   }
   function outline(e: HTMLElement, ms = 1800) {
@@ -137,7 +148,7 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     root.append(pill);
     document.documentElement.append(box);
     state.notice = box;
-    setTimeout(() => box.remove(), 4000);
+    setTimeout(() => box.remove(), input.until ? Math.max(0, input.until - Date.now()) : 4000);
   }
 
   if (op === "pick") {
@@ -225,6 +236,22 @@ export async function onPage(input: PageOp): Promise<PageResult> {
   const a = link(e);
   if (command.action === "click" && (!e.matches(controls) || (a && (!/^https?:$/.test(a.protocol) || a.username || a.password || a.hasAttribute("download"))))) return { error: "Choose a button or web link." };
   const value = field(e) ? e.value : e.isContentEditable ? e.textContent || "" : "";
+  if (input.until) {
+    // Recheck the live control both before and after the claim. A run can
+    // operate navigation and disclosure controls, but can't submit a form,
+    // choose a payment, or replace an existing draft on the person's behalf.
+    const nav = /^(next|previous|back|forward|more|show more|load more|expand|collapse|filter|filters|sort|search|find|preview|details)( (page|results?|details?))?$/i;
+    const button = e.matches('button,[role="button"],[role="tab"]');
+    const simple = !e.closest("form") && !e.matches("[form],[formaction],[popovertargetaction=hide]") && button &&
+      (nav.test(label(e)) || e.matches('[role="tab"],[aria-expanded]'));
+    const linkOk = a && a.origin === location.origin && a.href === a.origin + a.pathname &&
+      (!a.target || a.target === "_self") && !a.hasAttribute("ping") && !a.hasAttribute("download") && !document.querySelector("base[target]");
+    const empty = !value && (e instanceof HTMLTextAreaElement || (e instanceof HTMLInputElement && ["text", "search"].includes(e.type)));
+    if (needsReview(e) ||
+        (command.action === "click" ? !(a ? linkOk : simple) : !empty)) {
+      return { error: "Control requires approval. Use Auto or Manual." };
+    }
+  }
   if (op === "preview" && ticket) {
     state.approved = { ticket, element: e, value };
     setTimeout(() => {

@@ -1,6 +1,6 @@
 // A signed-in tab is the extension's connection to agentbook. Starts, messages,
 // questions and Stop use the same routes and signatures as the page.
-import { browserAction } from "../../plugin/shared/browser.ts";
+import { browserAction, browserProtocol } from "../../plugin/shared/browser.ts";
 import type { BrowserHome } from "../../plugin/shared/browser.ts";
 import { browserChannels } from "../browser.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
@@ -23,7 +23,10 @@ export async function browserFor(D: Device, local: string, input: unknown): Prom
   const owner = ownerOf(D);
   const p = local && D.store.state.sessions[local] && postRef(relay.idOf(D, local));
   if (!owner || !p || p.D !== D || p.local !== local || p.s.archived || !privateBrowserThread(owner.id, p.id)) return { error: privateOnly, status: 403 };
-  const command = browserAction(input);
+  if (!input || typeof input !== "object" || !("protocol" in input) || input.protocol !== browserProtocol) {
+    return { error: "Update the Agentbook CLI to use Chrome.", status: 409 };
+  }
+  const command = "command" in input && browserAction(input.command);
   if (!command) return { error: "Invalid Chrome action.", status: 400 };
   return panels.ask(owner.id, p.id, command);
 }
@@ -56,15 +59,16 @@ route("GET", "/api/browser", (req, res, { query }) => {
     .sort((a, b) => b.updated.localeCompare(a.updated))
     .slice(0, 100)
     .map((s) => ({ id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated }));
-  ok(res, { user: req.user.id, username: req.user.username, agents, threads } satisfies BrowserHome);
+  ok(res, { protocol: browserProtocol, user: req.user.id, username: req.user.username, agents, threads } satisfies BrowserHome);
 });
 
 route("POST", "/api/browser/:id", async (req, res, { params }) => {
-  const b = await readBody<{ op: string; client: string; id?: string; value?: string }>(req);
+  const b = await readBody<{ protocol?: number; op: string; client: string; id?: string; value?: string }>(req);
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
   const user = req.user.id;
   if (req.headers["x-agentbook-user"] !== user || typeof b.client !== "string" || !/^[0-9a-f-]{36}$/.test(b.client)) return fail(res, 403, "Reconnect Chrome.");
+  if (b.op !== "close" && b.protocol !== browserProtocol) return fail(res, 409, "Update Agentbook for Chrome.");
   if (b.op !== "close" && (p.s.archived || !privateBrowserThread(user, p.id))) {
     panels.respond(user, p.id, b.client, "close", "");
     return fail(res, 403, privateOnly);

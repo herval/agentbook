@@ -36,6 +36,15 @@ const app = await start("extension", 7410, 50, (home) => ({
   AGENTBOOK_CODEX_SOCK: socket, AGENTBOOK_CODEX_SYNC_MS: "300", FAKE_CODEX_CLI_LOG: path.join(dir, "codex-cli.jsonl"),
 }), out);
 const { send, req, cookie, hello, openTab } = app;
+const embedded = http.createServer((_req, res) => {
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.end(`<!DOCTYPE html><title>Release widget</title>
+    <h2>Widget controls</h2><textarea aria-label="Widget draft">private-widget</textarea>
+    <button onclick="document.querySelector('h2').textContent='Widget saved'">Update widget</button>
+    <input type="password" value="private-widget-pass"><div style="height:900px"></div>`);
+});
+await new Promise<void>((resolve) => embedded.listen(0, "127.0.0.1", resolve));
+const widget = "http://localhost:" + (embedded.address() as { port: number }).port;
 const example = http.createServer((req, res) => {
   res.setHeader("content-type", "text/html; charset=utf-8");
   res.end(`<!DOCTYPE html><title>${req.url === "/report" ? "Search report" : "Release notes"}</title>
@@ -43,6 +52,15 @@ const example = http.createServer((req, res) => {
     <input type="password" value="private-input"><textarea aria-label="Draft">private-draft</textarea>
     <button onclick="document.querySelector('h1').innerText='Preview ready'">Preview</button>
     <a href="/report">Report</a><a href="/preview?token=private-link">Preview draft</a>
+    <div><canvas width="112" height="66"></canvas></div>
+    <canvas id="chart" width="740" height="276" style="position:absolute;right:0;top:0;width:41%;height:220px;pointer-events:none"></canvas>
+    <script>const chart=document.getElementById('chart').getContext('2d');
+      for(let i=0;i<18000;i++){chart.fillStyle='hsl('+(160+i%100)+' 65% '+(i%60+25)+'%)';chart.fillRect((i*239)%740,Math.floor((Math.sin(i*7)+1)*138),4,4)}
+    </script>
+    <script>const g=document.querySelector('canvas').getContext('2d');g.fillStyle='#38be84';g.fillRect(0,0,112,66)</script>
+    ${req.url?.startsWith("/notes") ? '<iframe width="500" height="150" src="' + widget + '/embedded?key=private-link"></iframe><iframe hidden srcdoc="ignored"></iframe>' : ""}
+    <div><input aria-label="Filter" type="search"><button aria-expanded="false" onclick="document.querySelector('output').innerText='All results'">Show more</button>
+    <a href="/delete">Delete report</a><button onclick="document.querySelector('output').innerText='Purchased'">Confirm purchase</button><output></output></div>
     <div style="height:2000px"></div>`);
 });
 await new Promise<void>((resolve) => example.listen(0, "127.0.0.1", resolve));
@@ -60,7 +78,8 @@ async function attach(id: string) {
     if (r.error || r.result?.exceptionDetails) throw new Error(r.error?.message || r.result.exceptionDetails.exception?.description);
     return r.result?.result?.value;
   };
-  return { cdp, js };
+  const detach = () => send("Target.detachFromTarget", { sessionId: sid });
+  return { cdp, js, detach };
 }
 
 try {
@@ -100,6 +119,8 @@ try {
   assert(worker, "extension worker loaded");
   const w = await attach(worker.targetId);
   const page = await openTab();
+  const { windowId } = (await page.cdp("Browser.getWindowForTarget")).result;
+  await send("Browser.setWindowBounds", { windowId, bounds: { width: 1320, height: 944 } });
   await page.cdp("Page.navigate", { url: site + "/notes?key=private-query#private-fragment" });
   assert(await until(() => page.js('document.title === "Release notes"')));
   const tab = await w.js('(async () => (await chrome.tabs.query({active:true,lastFocusedWindow:true}))[0])()');
@@ -111,7 +132,7 @@ try {
   await page.cdp("Page.bringToFront");
   const target = await until(async () => (await targets()).find((t) => t.url.endsWith("/panel.html")), 5000);
   assert(target, "native side panel opened");
-  const { js, cdp } = await attach(target.targetId);
+  let { js, cdp } = await attach(target.targetId);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
   const shot = async (name: string) => {
     if (!process.env.AGENTBOOK_SHOT_DIR) return;
@@ -167,6 +188,31 @@ try {
   await page.click("h1");
   assert(await sees(".chip + .chip"), "target attached to the composer");
   console.log("PASS  Agent picker and a real mouse selection");
+  await click('[aria-label="Add context"]');
+  await page.cdp("Emulation.setPageScaleFactor", { pageScaleFactor: 1.4 });
+  await choose("Screenshot");
+  assert(await sees(".shot"));
+  assert(await sees(".shot [role=alert]"));
+  if ((await screen()).includes("to preview")) {
+    await page.cdp("Page.bringToFront");
+    for (const type of ["rawKeyDown", "keyUp"]) await page.cdp("Input.dispatchKeyEvent", {
+      type, modifiers: 9, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, nativeVirtualKeyCode: 9,
+    });
+  }
+  if (!await until(async () => (await screen()).includes("size differs"), 3500)) throw new Error("Viewport check failed " + await screen());
+  assert(await js('!document.querySelector(".shot img")'));
+  console.log("PASS  Chrome granted activeTab through the shortcut and refused a pinch-zoomed viewport");
+  await page.cdp("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await page.cdp("Emulation.clearDeviceMetricsOverride");
+  await sleep(750);
+  await click(".shot .primary");
+  if (!await sees(".shot img", 3000)) throw new Error("Preview failed " + await screen());
+  await shot("screenshot");
+  const jpeg = await js('document.querySelector(".shot img").src.split(",")[1]');
+  assert(jpeg.startsWith("/9j/") && jpeg.length > 64000, "large image " + jpeg.length);
+  await click(".shot .primary");
+  assert(await sees('[aria-label="Remove screenshot"]'));
+  console.log("PASS  The person reviewed a masked image before attaching a screenshot");
   await type("textarea", "Check the release notes and prepare a draft.");
   await click(".send");
   const call = await until(async () => fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((c) => c.env.AGENTBOOK_LAUNCH_ID), 16000);
@@ -193,8 +239,12 @@ try {
   assert(await js(`chrome.tabs.get(${tab.id}).then(t => t.active)`));
   console.log("PASS  A passkey signed the launch and focus returned to the shared page");
   await shot("started");
-  const tool = async (args: Json, proc = "box-chrome") => {
+  const mcp = async (args: Json, proc = "box-chrome") => {
     const r = await req("POST", "/api/mcp?proc=" + encodeURIComponent(proc), { body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_browser", arguments: args } } });
+    return r;
+  };
+  const tool = async (args: Json, proc = "box-chrome") => {
+    const r = await mcp(args, proc);
     return r.result?.content?.[0]?.text || r.error?.message || r.text;
   };
   const result = async (args: Json, proc?: string) => {
@@ -213,20 +263,99 @@ try {
   assert.equal(list.tabs[0].url, site + "/notes");
   assert(!JSON.stringify(list).includes("private-"));
   console.log("PASS  Only the grouped tab and no query string or fragment");
-  const read = await result({ action: "read", tab: tab.id });
+  assert.equal(list.tabs[0].screenshotReady, true);
+  const visual = { action: "screenshot", tab: tab.id };
+  const response = await mcp(visual);
+  const image = response.result?.content?.[1];
+  assert(image && image.type === "image" && image.mimeType === "image/jpeg", response.result?.content?.[0]?.text);
+  assert.equal(image.data, jpeg);
+  assert(!(await result({ action: "tabs" })).tabs[0].screenshotReady);
+  const sample = await page.js(`(async () => {
+    const img=new Image();
+    img.src="data:image/jpeg;base64,${jpeg}";
+    await img.decode();
+    const c=document.createElement("canvas");
+    c.width=img.width;c.height=img.height;
+    const g=c.getContext("2d");g.drawImage(img,0,0);
+    return ["canvas","textarea","iframe"].map(q=>{
+      const r=document.querySelector(q).getBoundingClientRect();
+      return [...g.getImageData((r.x+16)*c.width/innerWidth,(r.y+16)*c.height/innerHeight,1,1).data].slice(0,3);
+    });
+  })()`);
+  const closeColor = (a: number[], b: number[]) => a.every((v,i) => Math.abs(v - b[i]) < 14);
+  assert(closeColor(sample[0], [56,190,132]) && sample.slice(1).every(v => closeColor(v, [37,39,43])), JSON.stringify(sample));
+  console.log("PASS  MCP got the exact reviewed JPEG with the canvas visible and field and frame pixels masked");
+  const deniedShot = tool(visual);
+  assert(await sees(".shot img", 3000), await screen());
+  await click(".shot .outline");
+  assert.match(await deniedShot, /declined/i);
+  console.log("PASS  A second screenshot needs fresh approval");
+  let read = await result({ action: "read", tab: tab.id });
   assert(read.text.includes("Three fixes for search"));
   assert(!/private-|hidden-content/.test(JSON.stringify(read)));
-  const draft = read.controls.find((c) => c.label === "Draft").ref;
-  const preview = read.controls.find((c) => c.label === "Preview").ref;
   console.log("PASS  Page text and refs exclude hidden elements and field values");
   const marked = await result({ action: "highlight", tab: tab.id, ref: list.tabs[0].selected.ref });
   assert.equal(marked.done, true);
   assert((await result({ action: "scroll", tab: tab.id, direction: "down" })).done);
   assert(await page.js("scrollY > 0"));
   assert((await result({ action: "scroll", tab: tab.id, direction: "up" })).done);
+  const liveFrames = async () => (await result({ action: "frames", tab: tab.id })).frames;
+  const embeds = await liveFrames();
+  assert.equal(embeds.length, 1);
+  assert.equal(embeds[0].site, widget);
+  assert(embeds[0].needsAccess && !JSON.stringify(embeds).includes("private-link"));
+  const frame = embeds[0].frame;
+  const inside = { tab: tab.id, frame };
+  const denied = tool({ action: "read", ...inside });
+  if (!await sees(".decision", 2400)) throw new Error("Frame review " + JSON.stringify(embeds) + " response " + await denied + " " + await screen());
+  assert((await screen()).includes(widget) && (await screen()).includes(site));
+  await click(".decision .outline");
+  assert.match(await denied, /declined/);
+  assert((await liveFrames())[0].needsAccess);
+  console.log("PASS  Only the live web frame was listed and a decline kept the widget private");
+  const requested = result({ action: "read", ...inside });
+  assert(await sees(".decision"));
+  await shot("frame");
+  await click(".decision .primary");
+  const controls = await requested;
+  assert.equal(controls.frame, frame);
+  assert(controls.text.includes("Widget controls") && !JSON.stringify(controls).includes("private-widget"));
+  const inDraft = controls.controls.find(c => c.label === "Widget draft").ref;
+  const inButton = controls.controls.find(c => c.label === "Update widget").ref;
+  assert.match(await tool({ action: "click", tab: tab.id, ref: inButton }), /changed/i);
+  const widgetValue = async () => js(`chrome.webNavigation.getAllFrames({tabId:${tab.id}}).then(frames =>
+    chrome.scripting.executeScript({target:{tabId:${tab.id},documentIds:[frames.find(f=>f.url.startsWith("${widget}/")).documentId]},func:()=>document.querySelector("textarea").value})).then(r=>r[0].result)`);
+  const widgetEdit = { action: "fill", ...inside, ref: inDraft, text: "Reviewed widget change" };
+  const replace = result(widgetEdit);
+  assert(await sees(".decision"));
+  await click(".decision .primary");
+  assert((await replace).done);
+  assert.equal(await widgetValue(), widgetEdit.text);
+  assert.equal(await page.js('document.querySelector("textarea").value'), "private-draft");
+  assert((await result({ action: "highlight", ...inside, ref: inButton })).done);
+  assert((await result({ action: "scroll", ...inside, direction: "down" })).done);
+  assert.equal(await page.js("scrollY"), 0);
+  const updateWidget = result({ action: "click", ...inside, ref: inButton });
+  assert(await sees(".decision"));
+  await click(".decision .primary");
+  assert((await updateWidget).done);
+  assert((await result({ action: "read", ...inside })).text.includes("Widget saved"));
+  console.log("PASS  Approved frame read, fill, click, highlight and scroll stayed inside the intended document");
+  const reloading = tool(widgetEdit);
+  assert(await sees(".decision"));
+  await page.js('new Promise(resolve=>{ const f=document.querySelector("iframe"); f.onload=()=>resolve(true); f.src=f.src; })');
+  await click(".decision .primary");
+  assert.match(await reloading, /changed|moved|frame/i);
+  assert.match(await tool({action:"read", ...inside}), /changed|frames/i);
+  const replacement = (await liveFrames())[0];
+  assert(replacement.frame !== frame && replacement.needsAccess);
+  console.log("PASS  A same-URL iframe reload invalidated its approval and all prior handles");
   const unrelated = await js(`chrome.tabs.create({url: ${JSON.stringify(site + "/private")}, active: false})`);
   assert.match(await tool({action: "read", tab: unrelated.id}), /moved|shared/i);
   console.log("PASS  Scroll, highlight and rejection of a tab outside the group");
+  read = await result({ action: "read", tab: tab.id });
+  const draft = read.controls.find((c) => c.label === "Draft").ref;
+  const preview = read.controls.find((c) => c.label === "Preview").ref;
   const edit = { action: "fill", tab: tab.id, ref: draft, text: "Search now handles quoted phrases." };
   const first = tool(edit);
   assert(await sees(".decision"), "approval card");
@@ -336,14 +465,29 @@ try {
   console.log("PASS  Thread history rejoins the group and shows the real conversation");
   await click('[aria-label="Permissions"]');
   await choose("Auto");
+  await page.cdp("Page.bringToFront");
+  await click('[aria-label="Add context"]');
+  await choose("Point in frame");
+  assert(await sees('.popup[aria-label="Frames"]'));
+  await choose("Frame 1");
+  assert(await sees(".picking"));
+  await sleep(320);
+  const framePoint = await page.js('(()=>{const r=document.querySelector("iframe").getBoundingClientRect();return {x:r.left+43,y:r.top+32}})()');
+  for (const type of ["mousePressed", "mouseReleased"]) await page.cdp("Input.dispatchMouseEvent", { type, ...framePoint, button: "left", clickCount: 1 });
+  assert(await until(async () => (await screen()).includes("Widget controls"), 3500), await screen());
   const followup = "Add an example to the draft.";
   await type("textarea", followup);
   await click(".send");
   if (!await until(() => js('!document.querySelector("textarea").value'), 6000)) throw new Error("Reply failed: " + await screen());
-  const resumed = result({ action: "read", tab: tab.id });
-  assert(await sees(".decision"), "renew site access after rejoining");
+  const onWidget = (await result({ action: "tabs" })).tabs.find(t => t.tab === tab.id).selected;
+  assert(onWidget?.frame && onWidget.label === "Widget controls");
+  assert((await result({ action: "highlight", tab: tab.id, frame: onWidget.frame, ref: onWidget.ref })).done);
+  console.log("PASS  Point in frame shared a real mouse selection in the embedded document");
+  const renewed = result({ action: "read", tab: opened.tab });
+  assert(await sees(".decision"), "renew access to the other tab after rejoining");
   await click(".decision .primary");
-  const notes = await resumed;
+  await renewed;
+  const notes = await result({ action: "read", tab: tab.id });
   assert(await signedCount() > launchCount, "the passkey also signed the reply");
   const nextDraft = notes.controls.find((c) => c.label === "Draft").ref;
   const pendingWrite = tool({ ...edit, ref: nextDraft, text: 'Search now matches exact phrases in quotes. Try “release notes” to find both words together.' });
@@ -413,6 +557,232 @@ try {
   console.log("PASS  Dragging out the last tab clears the composer and revokes automatic link opens");
   fs.writeFileSync(codexLog + ".release", "");
   assert(await sees(".answer"));
+  fs.unlinkSync(codexLog + ".release");
+  await js(`chrome.tabs.update(${pinned.id},{active:true})`);
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
+  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await click('[aria-label="New thread"]');
+  assert(await sees(".chip"));
+  await click('[aria-label="Agent"]');
+  await choose("Codex");
+  await click('[aria-label="Permissions"]');
+  await choose("Unattended");
+  await type("textarea", "Filter by search, expand the details and hold across reconnect.");
+  await click(".send");
+  assert(await sees(".confirm-run"));
+  assert((await screen()).includes("10 min") && (await screen()).includes("40 actions") && (await screen()).includes(new URL(site).host));
+  await shot("confirm-run");
+  await click('.confirm-run [aria-label="Close"]');
+  assert.equal(await js('document.querySelector("textarea").value'), "Filter by search, expand the details and hold across reconnect.");
+  assert.equal(await js('chrome.action.getBadgeText({})'), "");
+  await click(".send");
+  assert(await sees(".confirm-run"));
+  await js(`chrome.tabs.reload(${pinned.id})`);
+  assert(await until(() => js(`chrome.tabs.get(${pinned.id}).then(t => t.status === "complete")`)));
+  await click(".confirm-run .primary");
+  assert(await sees(".error", 3000), await screen());
+  assert.equal(await js('chrome.action.getBadgeText({})'), "");
+  console.log("PASS  A page reload voided the confirmation before the run could start");
+  await click(".send");
+  assert(await sees(".confirm-run"));
+  await click(".confirm-run .primary");
+  if (!await sees(".run-bar", 3500)) throw new Error("Start failed: " + await screen());
+  if (!await sees(".thread", 11000)) throw new Error("Worker launch failed: " + await screen());
+  const away = "codex:th-new-2";
+  const limited = await result({ action: "tabs" }, away);
+  assert.deepEqual(limited.tabs.map(t => t.tab), [pinned.id]);
+  assert(limited.mode === "Unattended" && limited.remaining === 39);
+  assert.equal(await js('chrome.action.getBadgeText({})'), "ON");
+  console.log("PASS  Explicit confirmation launched a signed, time-limited unattended Codex turn");
+  const activeGroup = await groupOf(pinned.id);
+  assert(activeGroup >= 0);
+  const late = await js(`chrome.tabs.create({url: ${JSON.stringify(site + "/added-later")}, active:false})`);
+  await js(`chrome.tabs.group({tabIds:[${late.id}], groupId:${activeGroup}})`);
+  assert.deepEqual((await result({action:"tabs"}, away)).tabs.map(t=>t.tab), [pinned.id]);
+  assert.match(await tool({action:"read",tab:late.id},away), /shared group/i);
+  assert.match(await tool({action:"screenshot",tab:pinned.id},away), /preview/i);
+  assert.match(await tool({action:"open",url:widget + "/other"},away), /approval/i);
+  console.log("PASS  No automatic screenshots, new sites or access to a later drag-in");
+  await click('[aria-label="Close sidebar"]');
+  assert(await until(async () => !(await targets()).some(t => t.url.endsWith("/panel.html")), 5000), "native panel closed");
+  const remote = async () => result({action:"read",tab:pinned.id},away);
+  const live = await remote();
+  const getRef = (name: string) => live.controls.find(c => c.label === name).ref;
+  const fillFilter = { action:"fill", tab:pinned.id, ref:getRef("Filter"), text:"search" };
+  assert((await result(fillFilter,away)).done);
+  const expand = {action:"click", tab:pinned.id, ref:getRef("Show more")};
+  assert((await result(expand,away)).done);
+  assert((await remote()).text.includes("All results"));
+  assert.match(await tool({...fillFilter,text:"overwritten"},away), /approval/i);
+  assert.match(await tool({...expand,ref:getRef("Confirm purchase")},away), /approval/i);
+  assert.match(await tool({action:"open",url:site+"/delete"},away), /approval/i);
+  const managed = await result({action:"open",url:site+"/report"}, away);
+  assert((await result({action:"read",tab:managed.tab},away)).text.includes("Three fixes"));
+  assert.deepEqual((await result({action:"tabs"},away)).tabs.map(t=>t.tab).sort(), [pinned.id,managed.tab].sort());
+  console.log("PASS  With the sidebar closed, the worker read, typed, expanded and opened a known link but refused payment and replacement");
+  for (const url of [widget + "/outside", site + "/report"]) {
+    await w.js(`chrome.tabs.update(${managed.tab}, {url:${JSON.stringify(url)}})`);
+    assert(await until(() => w.js(`chrome.tabs.get(${managed.tab}).then(t => t.status === "complete" && t.url === ${JSON.stringify(url)})`)));
+    assert.deepEqual((await result({ action: "tabs" }, away)).tabs.map(t => t.tab), [pinned.id]);
+    assert.match(await tool({ action: "read", tab: managed.tab }, away), /shared group/i);
+  }
+  console.log("PASS  Navigating a tab off site and back permanently revoked access for the run");
+  await opener.cdp("Page.bringToFront");
+  await opener.click("button");
+  const restored = await until(async () => (await targets()).find(t=>t.url.endsWith("/panel.html")), 5000);
+  assert(restored);
+  ({ js, cdp } = await attach(restored.targetId));
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
+  assert(await sees(".run-bar"));
+  assert(await sees(".thread"));
+  assert(await sees(".event"));
+  await sleep(300);
+  await shot("running");
+  fs.writeFileSync(codexLog + ".release", "");
+  assert(await until(() => js('!document.querySelector(".run-bar")'), 7000), await screen());
+  assert(await sees(".answer"));
+  assert.equal(await js('chrome.action.getBadgeText({})'), "");
+  assert.match(await tool(fillFilter,away), /no chrome panel/i);
+  assert(await js('document.querySelector("[aria-label=Permissions]").innerText.includes("Auto")'));
+  console.log("PASS  The reopened panel rejoined the task and the grant ended with the turn");
+  const runAgain = async (message: string) => {
+    assert(await until(() => js('!!document.querySelector(".send") && !document.querySelector(".halt,.run-bar")'), 8000), await screen());
+    await click('[aria-label="Permissions"]');
+    await choose("Unattended");
+    await type("textarea", message);
+    await click(".send");
+    assert(await sees(".confirm-run", 3000), await screen());
+    await click(".confirm-run .primary");
+    if (!await sees(".run-bar", 3000)) throw new Error("Follow-up failed: " + await screen());
+    const listing = await result({ action: "tabs" }, away);
+    assert.equal(listing.mode, "Unattended");
+    return listing;
+  };
+  const ended = async () => {
+    assert(await until(() => js('!document.querySelector(".run-bar")'), 6500), await screen());
+    assert.equal(await js('chrome.action.getBadgeText({})'), "");
+    const lateRead = { action: "read", tab: pinned.id };
+    // The first request can meet the close in flight. Neither gets any data.
+    assert.match(await tool(lateRead, away), /no chrome panel|disconnected/i);
+    assert.match(await tool(lateRead, away), /no chrome panel/i);
+    assert.equal(await js('document.querySelector("textarea")?.value'), "");
+  };
+  await js(`chrome.tabs.ungroup([${late.id},${managed.tab}])`);
+  assert(await until(() => js('document.querySelector(".chip")?.innerText.includes("Release notes")')));
+  const nextRun = await runAgain("Check the slow filter.");
+  assert.deepEqual(nextRun.tabs.map(t => t.tab), [pinned.id]);
+  await remote();
+  await click(".run-bar button");
+  await ended();
+  console.log("PASS  Stop in a reopened panel revoked access during an unattended follow-up");
+  await js(`chrome.tabs.update(${pinned.id},{active:true})`);
+  await runAgain("Watch the slow results.");
+  await remote();
+  const copies = (await targets()).filter(t => t.url === site + "/private");
+  let stoppedByPage = false;
+  for (const t of copies) {
+    const active = await attach(t.targetId);
+    if (!await active.js('!document.hidden')) continue;
+    const point = await active.js('(()=>{const r=document.documentElement.lastElementChild.getBoundingClientRect();return {x:r.right-28,y:r.top+r.height/2}})()');
+    for (const type of ["mousePressed","mouseReleased"]) await active.cdp("Input.dispatchMouseEvent", { type, ...point, button:"left", clickCount:1 });
+    stoppedByPage = true;
+    break;
+  }
+  assert(stoppedByPage);
+  await ended();
+  console.log("PASS  The page's Stop control ended browser access without using a panel button");
+  const stopOtherWork = async () => {
+    if (await sees(".halt", 1500)) await click(".halt");
+    assert(await until(() => js('!!document.querySelector(".send") && !document.querySelector(".halt")'), 6000));
+  };
+  const capped = await runAgain("Check the slow report up to the action limit.");
+  for (let i = capped.remaining - 1; i >= 0; i--) {
+    const info = await result({ action: "tabs" }, away);
+    assert.equal(info.remaining, i);
+  }
+  await ended();
+  assert((await screen()).includes("limit reached"));
+  console.log("PASS  The worker released the channel at 40 actions and rejected a late read");
+  await stopOtherWork();
+
+  // Transfer the approved selection and JPEG from the panel to the worker.
+  const trialUrl = site + "/notes-trial";
+  await js(`chrome.tabs.update(${pinned.id},{active:true,url:${JSON.stringify(trialUrl)}})`);
+  const trial = await until(async () => (await targets()).find(t => t.url === trialUrl));
+  assert(trial);
+  const view = await attach(trial.targetId);
+  assert(await until(() => view.js('document.readyState === "complete" && !!document.querySelector("iframe")')));
+  await click('[aria-label="Add context"]');
+  await choose("Point in frame");
+  assert(await sees('.popup[aria-label="Frames"]'));
+  await choose("Frame 1");
+  assert(await sees(".picking"));
+  await sleep(300);
+  const hit = await view.js('(()=>{const r=document.querySelector("iframe").getBoundingClientRect();return {x:r.x+45,y:r.y+34}})()');
+  for (const type of ["mousePressed", "mouseReleased"]) await view.cdp("Input.dispatchMouseEvent", { type, ...hit, button: "left", clickCount: 1 });
+  assert(await until(async () => (await screen()).includes("Widget controls"), 3000), await screen());
+  await click('[aria-label="Add context"]');
+  await choose("Screenshot");
+  assert(await sees(".shot"));
+  assert(await sees(".shot img, .shot [role=alert]"));
+  if ((await screen()).includes("to preview")) {
+    await view.cdp("Page.bringToFront");
+    for (const type of ["rawKeyDown", "keyUp"]) await view.cdp("Input.dispatchKeyEvent", {
+      type, modifiers: 9, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, nativeVirtualKeyCode: 9,
+    });
+  }
+  assert(await sees(".shot img", 3000), await screen());
+  const approvedJpeg = await js('document.querySelector(".shot img").src.split(",")[1]');
+  await click(".shot .primary");
+  assert(await sees('[aria-label="Remove screenshot"]'));
+  const combined = (await runAgain("Review the chart and check the slow widget.")).tabs[0];
+  assert(combined.screenshotReady && combined.selected?.frame && combined.selected.label === "Widget controls");
+  const shotCommand = { action: "screenshot", tab: pinned.id };
+  assert.equal((await mcp(shotCommand, away)).result?.content?.[1]?.data, approvedJpeg);
+  assert.match(await tool(shotCommand, away), /preview/i);
+  const inWidget = { action: "read", tab: pinned.id, frame: combined.selected.frame };
+  assert((await result(inWidget, away)).text.includes("Widget controls"));
+  await view.js('new Promise(resolve=>{const f=document.querySelector("iframe");f.onload=()=>resolve(true);f.src=f.src})');
+  assert.match(await tool(inWidget, away), /frame changed/i);
+  const fresh = (await result({ action: "frames", tab: pinned.id }, away)).frames[0];
+  assert(fresh.needsAccess && fresh.frame !== combined.selected.frame);
+  assert.match(await tool({ ...inWidget, frame: fresh.frame }, away), /approval/i);
+  await click(".run-bar button");
+  await ended();
+  await view.detach();
+  console.log("PASS  An unattended run accepted exactly one reviewed JPEG and only the selected frame document");
+
+  if (process.env.AGENTBOOK_TEST_RUN_EXPIRY) {
+    const expiring = await runAgain("Read the slow report while I step away.");
+    const deadline = Date.parse(expiring.expires);
+    assert(deadline - Date.now() > 570_000 && deadline - Date.now() <= 600_000);
+    await click('[aria-label="Close sidebar"]');
+    assert(await until(async () => !(await targets()).some(t => t.url.endsWith("/panel.html")), 5000));
+    // Detach DevTools so the test cannot keep the MV3 worker awake.
+    await w.detach();
+    await sleep(45000);
+    assert((await remote()).text.includes("Three fixes"));
+    console.log("PASS  A worker without a debugger still served the thread after 45 seconds in the background");
+    await sleep(Math.max(0, deadline - Date.now() - 14_000));
+    assert((await remote()).text.includes("Three fixes"));
+    await sleep(Math.max(0, deadline - Date.now() + 1000));
+    assert(await until(() => opener.js('chrome.action.getBadgeText({}).then(b=>!b)'), 6000));
+    assert.match(await tool({action:"read",tab:pinned.id},away), /no chrome panel/i);
+    console.log("PASS  The background session survived nine minutes and expired after ten with the sidebar closed");
+    await opener.cdp("Page.bringToFront");
+    await opener.click("button");
+    const after = await until(async () => (await targets()).find(t=>t.url.endsWith("/panel.html")), 5000);
+    assert(after);
+    ({ js, cdp } = await attach(after.targetId));
+    assert(await sees(".composer"));
+  } else {
+    await runAgain("Read the slow report until I unshare.");
+    await js(`chrome.tabs.ungroup(${pinned.id})`);
+    await ended();
+    assert((await screen()).includes("No approved tabs left"));
+    await stopOtherWork();
+    console.log("PASS  Removing the final tab stopped an unattended turn's browser access");
+  }
   await click('[aria-label="Add context"]');
   await choose("Account");
   await choose("Disconnect");
@@ -424,6 +794,7 @@ try {
   assert.deepEqual(app.errors, []);
 } finally {
   example.close();
+  embedded.close();
   codex.kill("SIGTERM");
   await app.stop();
   fs.rmSync(dir, { recursive: true, force: true });

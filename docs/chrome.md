@@ -4,10 +4,12 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 
 ## Install
 
-1. Run the Agentbook server and the machine’s CLI from the same revision as the extension. The server needs `/api/browser` and the CLI needs `ab_browser`. For a local checkout, see [Run from a checkout](development.md#run-from-a-checkout). Start a new agent session or reload the plugin after updating the CLI.
+1. Run the Agentbook server and the machine’s CLI from the same revision as the extension. The server and CLI need browser protocol 2 for screenshots and frames. Update both when upgrading from 0.1.1. For a local checkout, see [Run from a checkout](development.md#run-from-a-checkout). Start a new agent session or reload the plugin after updating the CLI.
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source instead, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 4. Sign in to your usual Agentbook page in the same Chrome profile. Open a web page, click Agentbook on the toolbar, enter your Agentbook URL and choose **Connect**. Grant access to your Agentbook site. Keep the signed-in tab open.
+
+**Updating a previous build** — Close the panel, extract the new ZIP into the folder Chrome already uses, then click **Reload** on `chrome://extensions`. Check for version **0.2.0**. Chrome can ask you to confirm the new tab and frame permissions.
 
 The default address is `http://127.0.0.1:4310`. For a machine that requires passkeys, connect at the HTTPS hostname or `http://localhost:4310` where you registered the passkey. Chrome briefly focuses the Agentbook tab for each required signature.
 
@@ -24,27 +26,57 @@ The active ungrouped web tab appears in the composer before the first message. R
 
 Use **Threads** to reopen a private thread. Sending a message reconnects the agent to the group while the group still exists in the same Chrome session and window. Choosing a different agent starts a new conversation.
 
+## Show the agent a screenshot
+
+1. Select a page and choose **+ → Screenshot**. When Chrome asks, press **Alt+Shift+V** (**Option+Shift+V** on Mac) with the page active. Check the assigned shortcut at `chrome://extensions/shortcuts` if another extension uses the same keys.
+2. Inspect the preview. Click the image to enlarge. Click **Attach**, then ask a visual question such as “Where does the chart fall most sharply?” The agent retrieves the attached image once through `ab_browser`.
+3. When an agent requests another screenshot, choose **Show tab** if needed. Review the new image and choose **Share once** or **Decline**.
+
+The image covers the visible page only. Chrome grants temporary capture access through [`activeTab`](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab). Agentbook checks the active tab and document before and after [capture](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-captureVisibleTab). The extension masks detected form fields, editable regions and embedded frames locally. **Check the preview for private text, graphics and custom controls.** Masking cannot detect every secret. The exact reviewed JPEG goes to the agent and provider. Removing or navigating the tab invalidates a pending image.
+
+## Use an embedded frame
+
+Choose **+ → Point in frame**, select an embedded site and click a control in the frame. Ask “Explain the selected chart” or “Fill the selected field with a draft.” The agent can also list the frame origins in a shared tab. Before the first read, check both the embedded site and the parent page on the approval card. **Share frame** grants access to that document for the turn. A Chrome site grant can also be required.
+
+Each frame has separate text, controls and references. A reload invalidates the handle, including at the same address. Embedded content stays out of the parent page’s text. Only ordinary HTTP and HTTPS documents with eligible ancestors participate. Chrome’s [webNavigation API](https://developer.chrome.com/docs/extensions/reference/api/webNavigation) identifies the loaded document and [scripting API](https://developer.chrome.com/docs/extensions/reference/api/scripting) targets that document.
+
+## Run without the sidebar
+
+1. Share only the tabs you want to use. Point in a frame or attach a screenshot first if needed.
+2. Switch **Auto → Unattended**. Enter a bounded task, for example “Filter for December, expand the results and summarize the first three reports.” Click **Send**.
+3. Check the exact message, agent, machine, tabs and sites. Choose **Run once**. The toolbar shows **ON** and the panel shows the time left. Once the run starts you can close the panel. Keep Chrome and the signed-in Agentbook tab open.
+4. Reopen the panel to see progress. Use **Stop** in the panel or on a page the agent is using. You can also assign **Stop unattended browsing** at `chrome://extensions/shortcuts`.
+
+Each confirmation covers one turn in one window, up to **10 minutes or 40 browser actions**, including declined calls. The run gets the listed tabs on their approved origins and new tabs opened from permitted links. Dragging a tab in later grants no access during the run. Dragging a tab out revokes access. Removing the last approved tab, ending the turn, losing the connection or restarting the worker ends browser control. Reopening a thread never restarts a grant. The next message defaults to **Auto**.
+
+Use trusted sites. Scripts can autosave changes or run other actions when a field or button changes. Labels alone cannot prove what a site will do. Use **Manual** for sensitive work.
+
 ## What the agent can do
 
-| Action | Auto | Manual |
-| --- | --- | --- |
-| List the group | Allowed | Ask |
-| Read, scroll or highlight on an approved page | Allowed | Ask |
-| Open a same-site link read during the turn | Allowed for exact paths without a query or fragment while the source tab remains shared and on the same page | Ask |
-| Open another URL, use a new site or read a tab dragged into the group | Ask | Ask |
-| Click or replace text | Ask each time | Ask each time |
+| Action | Auto | Manual | Unattended |
+| --- | --- | --- | --- |
+| List shared tabs or frames | Allowed on shared pages | Ask | Within the confirmed tabs |
+| Read, scroll or highlight | Approved documents | Ask | Approved documents |
+| Open a discovered same-site path | Allowed | Ask | Allowed for eligible links |
+| Open an unknown URL or use a new site | Ask | Ask | Blocked |
+| Read a new embedded document | Ask | Ask | Blocked |
+| Use a screenshot | Review each image | Review each image | Only an image attached before the run |
+| Click or fill a field | Ask each time | Ask each time | Navigation, disclosure controls and empty plain text fields only |
+| Submit a form or overwrite a draft | Ask each time | Ask each time | Blocked |
+
+Automatic link opens require the exact path without a query or fragment, discovered during the turn on a top page that remains shared and unchanged. Unattended clicks use a narrow list of navigation and disclosure controls. Payment, account and destructive labels are filtered. A blocked action requires a new attended message.
 
 Chrome remembers site grants. The active thread still needs a shared tab. Manage grants under **Extensions → Agentbook → Details → Site access**. An approval expires after about 38 seconds. A navigation, unshare or changed control can invalidate an approval sooner.
 
-**Stop** ends browser access and asks the agent to stop. Closing the panel or changing threads disconnects the browser. A running agent can continue other work. Opening a thread from history alone grants no control. A shared or archived thread cannot use the browser tool.
+**Stop** ends browser access and asks the agent to stop. In Auto or Manual, closing the panel or changing threads disconnects the browser. A running agent can continue other work. Opening a thread from history alone grants no control. A shared or archived thread cannot use the browser tool.
 
-The tool reads rendered text and controls in the main document. Hidden and editable content, form values and embedded frames are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and the connected Agentbook site are excluded.
+The tool reads rendered text and controls in the selected document. Hidden and editable content and form values are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and the connected Agentbook site are excluded.
 
 Only share pages you want the agent and provider to see. Visible text and titles can contain private data. Browser requests use a short-lived in-memory channel. Tool results and messages can still appear in the agent’s transcript and the thread. Moving a tab out cannot retract earlier results.
 
 ## Troubleshooting
 
-- **Update Agentbook to connect Chrome** means the server at the entered URL lacks the panel routes. Check the server revision and the URL.
+- **Update Agentbook to connect Chrome** means the server at the entered URL lacks the current browser protocol. Check the server revision and the URL.
 - If the agent lacks `ab_browser`, check the CLI revision on the machine running the agent, then start a new session or reload the plugin.
 - After reloading the signed-in tab or switching accounts, reconnect and choose the thread again.
 - Use **+ → Account → Disconnect** to forget the saved URL. Remove the extension on `chrome://extensions` to uninstall.
@@ -59,4 +91,6 @@ node test/privacy.ts
 AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension.ts
 ```
 
-The last command uses a temporary Chrome profile, a virtual passkey, a local test site, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts up front and includes a launcher for the native side panel. The shipping manifest has no required host permissions. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`.
+Set `AGENTBOOK_TEST_RUN_EXPIRY=1` as well to exercise a real ten-minute run after closing the panel and detaching the worker debugger.
+
+The last command uses a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts up front and includes a launcher for the native side panel. The shipping manifest has no required host permissions. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`.

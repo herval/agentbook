@@ -116,10 +116,10 @@ try {
   const chrome = await owner.get("/api/browser");
   const other = await alice.get("/api/browser");
   const client = crypto.randomUUID();
-  const panel = async (cookie: string, user: string, op: string, id?: string): Promise<Json> => {
+  const panel = async (cookie: string, user: string, op: string, id?: string, protocol = chrome.protocol): Promise<Json> => {
     const r = await fetch(URL + "/api/browser/sess-a", {
       method: "POST", headers: { cookie, "content-type": "application/json", "x-agentbook-user": user },
-      body: JSON.stringify({ client, op, id }),
+      body: JSON.stringify({ protocol, client, op, id }),
     });
     return { status: r.status, ...(await r.json() as Json) };
   };
@@ -128,8 +128,12 @@ try {
   const switched = await fetch(URL + "/api/browser", { headers: { cookie: alice.cookie, "x-agentbook-user": chrome.user } });
   check(switched.status === 403 && (await panel(alice.cookie, other.user, "next")).status === 404,
     "a panel cannot follow a cookie to another account or listen to another person's thread");
+  check(chrome.protocol === 2 && (await panel(owner.cookie, chrome.user, "next", undefined, 1)).status === 409,
+    "an older panel cannot interpret a frame command as a top-level action");
+  const old = await req("POST", "/api/procs/box-1/browser", { body: { action: "read", tab: 8 } });
+  check(old.status !== 200 && /update.*CLI/i.test(old.error), "the server declines browser commands from an older CLI");
   const inbox = panel(owner.cookie, chrome.user, "next");
-  const tool = req("POST", "/api/procs/box-1/browser", { body: { action: "tabs", post: "sess-b" } });
+  const tool = req("POST", "/api/procs/box-1/browser", { body: { protocol: chrome.protocol, command: { action: "tabs", post: "sess-b" } } });
   const request = (await inbox).request;
   check(request?.command?.action === "tabs" && !request.command.post, "the Chrome tool reaches only the caller's thread");
   for (const id of ["sess-a", "sess-b"]) await owner.post(`/api/threads/${id}/people`, { user: "alice" });

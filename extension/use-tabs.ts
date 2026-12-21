@@ -21,27 +21,10 @@ export function useTabs(book: Book, windowId: number, initial?: string) {
       const active = all.find((t) => t.active);
       if (active?.id !== undefined && active.id !== book.tab) setLast(active.id);
     }
-    const updated: Parameters<typeof chrome.tabs.onUpdated.addListener>[0] = (id, change, t) => {
-      if (t.windowId !== windowId) return;
-      const moved = change.groupId !== undefined && change.groupId !== tabs.group;
-      if (moved || change.url || change.status === "loading") tabs.change(id, moved);
-      void refresh();
-    };
-    const removed = (id: number) => {
-      tabs.change(id, true);
-      void refresh();
-    };
-    const gone = (g: chrome.tabGroups.TabGroup) => {
-      tabs.removed(g.id);
-      void refresh();
-    };
+    const unobserve = tabs.observe(refresh);
     chrome.tabs.onActivated.addListener(refresh);
     chrome.tabs.onCreated.addListener(refresh);
-    chrome.tabs.onUpdated.addListener(updated);
-    chrome.tabs.onRemoved.addListener(removed);
-    chrome.tabs.onDetached.addListener(removed);
     chrome.tabs.onAttached.addListener(refresh);
-    chrome.tabGroups.onRemoved.addListener(gone);
     const load = async () => {
       if (initial) await tabs.bind(book.user!, initial);
       await refresh();
@@ -52,11 +35,8 @@ export function useTabs(book: Book, windowId: number, initial?: string) {
       disposed = true;
       chrome.tabs.onActivated.removeListener(refresh);
       chrome.tabs.onCreated.removeListener(refresh);
-      chrome.tabs.onUpdated.removeListener(updated);
-      chrome.tabs.onRemoved.removeListener(removed);
-      chrome.tabs.onDetached.removeListener(removed);
       chrome.tabs.onAttached.removeListener(refresh);
-      chrome.tabGroups.onRemoved.removeListener(gone);
+      unobserve();
       tabs.dispose();
     };
   }, [book, windowId, initial, tabs]);

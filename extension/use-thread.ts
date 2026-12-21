@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message, ThreadQ } from "../plugin/shared/api.ts";
 import type { SharedTabs } from "./tabs.ts";
-import { grant, pause } from "./connection.ts";
+import { grant } from "./connection.ts";
 import type { Book } from "./connection.ts";
 import { listen } from "./actions.ts";
 import { watchThread } from "./watch.ts";
@@ -113,18 +113,10 @@ export function useThread(book: Book, tabs: SharedTabs, initial: string | undefi
       const lid = await book.start(agent, text);
       setOpening(text);
       setDraft("");
-      for (let i = 0; !disposed.current && i < 120; i++) {
-        const launch = await book.launch(lid);
-        if (launch.error) throw new Error(launch.error);
-        if (launch.post) {
-          await tabs.bind(book.user!, launch.post);
-          attach(launch.post);
-          return;
-        }
-        if (launch.waiting) throw new Error("Thread queued. " + launch.waiting + " is offline.");
-        await pause(i < 10 ? 300 : 1000);
-      }
-      if (!disposed.current) throw new Error("Thread launch pending. Check Threads.");
+      const id = await book.waitForThread(lid, () => !disposed.current);
+      if (disposed.current) return;
+      await tabs.bind(book.user!, id);
+      attach(id);
     } catch (e) {
       if (!disposed.current) report.current(e);
     } finally {

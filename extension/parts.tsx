@@ -26,6 +26,9 @@ const paths = {
   "open": "M10 5H5v14h14v-5M14 4h6v6M9 15 20 4",
   "target": "M12 4a8 8 0 1 0 0 16 8 8 0 1 0 0-16M12 2v4m0 12v4M2 12h4m12 0h4M10 12a2 2 0 0 1 4 0 2 2 0 0 1-4 0",
   "screen": "M3 4h18v15H3zM3 9h18",
+  "camera": "M3 7h4l2-3h6l2 3h4v13H3zM12 10a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7",
+  "frame": "M3 3h18v18H3zM8 8h9v9H8z",
+  "clock": "M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18M12 7v5l4 2",
   "alert": "M12 4v10m0 4v1"
 };
 type IconName = keyof typeof paths;
@@ -76,11 +79,12 @@ export function Approval({ review, focus }: { review: Review; focus: (tab: numbe
     <div className="row"><strong>{review.verb}</strong>
       {review.site && (review.tab ? <button className="source" onClick={() => focus(review.tab!)}>{review.site}<Icon name="open" /></button> : <bdi>{review.site}</bdi>)}
     </div>
+    {review.parent && <div className="frame-origin">Embedded on <bdi>{review.parent}</bdi></div>}
     {review.target && <div className="target" dir="auto">{review.target}</div>}
     {review.text !== undefined && <pre>{review.text || "Clear field"}</pre>}
     <div className="buttons">
       <button className="outline" onClick={() => review.decide(false)}>Decline</button>
-      <button className="primary" disabled={pending} onClick={yes}>{review.grant ? "Share site" : "Allow once"}</button>
+      <button className="primary" disabled={pending} onClick={yes}>{review.allow || (review.grant ? "Share site" : "Allow once")}</button>
     </div>
   </section>;
 }

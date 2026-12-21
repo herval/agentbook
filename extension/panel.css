@@ -147,3 +147,27 @@ textarea { width: 100%; font-size: 16px; resize: none; line-height: 1.35; paddin
   textarea { min-height: 36px; }
   .decision { max-height: 27dvh; }
 }
+
+.frame-origin, .shot bdi { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.shot { max-height: 53dvh; }
+.shot .row { flex-wrap: wrap; }
+.preview { padding: 0; width: 100%; cursor: zoom-in; background: var(--bubble); overflow: hidden; }
+.preview img { display: block; max-height: 29dvh; max-width: 100%; object-fit: contain; }
+.preview.zoom { display: block; position: fixed; inset: 0; z-index: 5; height: 100dvh; width: 100dvw; overflow: auto; cursor: zoom-out; }
+.preview.zoom img { max-height: none; max-width: none; }
+.decision .row .source { word-break: break-word; overflow-wrap: anywhere; }
+.decision .row strong { flex: none; }
+
+.confirm-run { padding: 10px 13px 13px; display: grid; gap: 10px; border: 1px solid var(--edge); background: var(--paper); border-radius: 16px; }
+.confirm-run .scope { display: grid; gap: 6px; max-height: 23dvh; overflow: auto; }
+.confirm-run .row { gap: 8px; justify-content: space-between; }
+.confirm-run .scope .row { justify-content: flex-start; font-size: 13px; }
+.scope .clip { color: var(--muted); }
+.scope bdi { overflow-wrap: anywhere; font-weight: 560; flex-shrink: 0; max-width: 72%; }
+.confirm-run p { font-size: 14px; }
+.confirm-run .budget { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
+.run-bar { border: 1px solid var(--edge); background: var(--paper); border-radius: 16px; padding: 8px 9px 8px 14px; gap: 7px; }
+.run-bar > svg { color: var(--accent); }
+.run-bar time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+.run-bar button { margin-left: auto; background: var(--ink); color: var(--paper); }
+.run-bar button:enabled:hover { background: var(--warning); }

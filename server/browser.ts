@@ -2,6 +2,7 @@
 // panel. No tab list or page snapshot is stored here. The command travels once.
 // Even if an HTTP response is lost, another panel can't replay a click.
 import { randomUUID } from "node:crypto";
+import { screenshotResult } from "../plugin/shared/browser.ts";
 import type { BrowserAction, BrowserRequest } from "../plugin/shared/browser.ts";
 
 type Answer = { text: string } | { error: string; status: number };
@@ -104,7 +105,10 @@ export function browserChannels({ deadline = 38_000, startup = 5_000, poll = 12_
       return true;
     }
     if (op === "refuse") p.finish({ error: value?.slice(0, 300) || "Chrome action declined.", status: 403 });
-    else if (op === "answer" && p.claimed && value && value.length <= 64000) p.finish({ text: value });
+    else if (op === "answer" && p.claimed && value) {
+      if (p.command.action === "screenshot" ? !screenshotResult(value, p.command.tab) : value.length > 64000) return false;
+      p.finish({ text: value });
+    }
     else return false;
     return true;
   }

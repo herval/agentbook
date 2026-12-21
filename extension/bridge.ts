@@ -41,18 +41,24 @@ async function serve({ origin, user, path, body, focused }: Call): Promise<BookR
   return { status: res.status, data };
 }
 
+// Only the bundled panel and the worker that owns an explicitly approved
+// run may call the bridge. Never accept a call from an injected page script.
+const viewer = (sender?: chrome.runtime.MessageSender) =>
+  sender?.id === chrome.runtime.id && (sender.url === chrome.runtime.getURL("panel.html") ||
+    (!sender.tab && sender.url === chrome.runtime.getURL("worker.js")));
+
 const bridge = globalThis as typeof globalThis & { agentbookBridge?: boolean };
 if (!bridge.agentbookBridge && location.pathname === "/" && window === top) {
   bridge.agentbookBridge = true;
   chrome.runtime.onMessage.addListener((call: Call, sender, reply) => {
-    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL("panel.html")) return;
+    if (!viewer(sender)) return;
     void serve(call).then(reply, (e) => reply({ status: 0, data: { error: e.message } }));
     return true;
   });
   // The panel is another viewer of one thread, with a separate stream. Never
   // replace what the full page is watching. No listener on window or the DOM.
   chrome.runtime.onConnect.addListener((port) => {
-    if (port.sender?.id !== chrome.runtime.id || port.sender.url !== chrome.runtime.getURL("panel.html") || port.name !== location.origin) return port.disconnect();
+    if (!viewer(port.sender) || port.name !== location.origin) return port.disconnect();
     const url = new URL("/api/live/ws", location.origin);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);

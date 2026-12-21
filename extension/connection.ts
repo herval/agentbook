@@ -1,3 +1,4 @@
+import { browserProtocol } from "../plugin/shared/browser.ts";
 import type { BrowserHome, BrowserRequest } from "../plugin/shared/browser.ts";
 import type { ThreadQ, Said } from "../plugin/shared/api.ts";
 import type { BookReply, Call } from "./bridge.ts";
@@ -102,7 +103,7 @@ export class Book {
 
   async home() {
     const data = await this.request<BrowserHome>("/api/browser");
-    if (!data.user || !Array.isArray(data.agents) || !Array.isArray(data.threads)) throw new Error("Update Agentbook to connect Chrome.");
+    if (data.protocol !== browserProtocol || !data.user || !Array.isArray(data.agents) || !Array.isArray(data.threads)) throw new Error("Update Agentbook to connect Chrome.");
     if (this.user && this.user !== data.user) throw new BookError("Account changed. Reconnect Chrome.", 403);
     this.user = data.user;
     return data;
@@ -112,6 +113,17 @@ export class Book {
     const r = await this.request<Said>("/api/launch", { agent, prompt, browser: true, people: [] });
     if (!r.lid) throw new Error("No launch ID from Agentbook.");
     return r.lid;
+  }
+
+  async waitForThread(lid: string, active: () => boolean) {
+    for (let i = 0; active() && i < 120; i++) {
+      const launch = await this.launch(lid);
+      if (launch.error) throw new Error(launch.error);
+      if (launch.post) return launch.post;
+      if (launch.waiting) throw new Error("Thread queued. " + launch.waiting + " is offline.");
+      await pause(i < 10 ? 300 : 1000);
+    }
+    throw new Error("Thread launch pending. Check Threads.");
   }
 
   launch(lid: string) {
@@ -131,6 +143,6 @@ export class Book {
     return this.request<ThreadQ>("/api/q/thread/" + encodeURIComponent(post) + "?" + query);
   }
   channel(post: string, client: string, op: "next" | "claim" | "refuse" | "answer" | "close", id?: string, value?: string) {
-    return this.request<{ request?: BrowserRequest }>("/api/browser/" + encodeURIComponent(post), { client, op, id, value });
+    return this.request<{ request?: BrowserRequest }>("/api/browser/" + encodeURIComponent(post), { protocol: browserProtocol, client, op, id, value });
   }
 }
