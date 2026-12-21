@@ -18,6 +18,13 @@ final class PageWindow: NSObject, NSWindowDelegate {
     private(set) var showing = ""
     private var address: NSKeyValueObservation?
     var isKey: Bool { window?.isKeyWindow ?? false }
+    #if DEBUG
+    /// For a test (MenuBar.dump): the page in the window, or the words in place of it.
+    var shown: String {
+        if let web { return "\(web.url?.absoluteString ?? "nothing yet") \(web.isLoading ? "(loading)" : "\"\(web.title ?? "")\"")" }
+        return (window?.contentView?.subviews.first as? NSStackView)?.views.compactMap { ($0 as? NSTextField)?.stringValue ?? ($0 as? NSButton)?.title }.joined(separator: " / ") ?? "closed"
+    }
+    #endif
 
     /// The hub's page, at `hash` (the address after the #) or where it was.
     func show(_ hub: Hub, at hash: String?) {
@@ -29,7 +36,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
     /// The window: the hub's page, or before this Mac is paired, the one it serves.
     func open() {
         if let hub = Model.shared.hub { return show(hub, at: nil) }
-        let page = Runtime.shared.localPage.flatMap(Site.init)?.origin
+        let page = Runtime.shared.page.flatMap(Site.init)?.origin
         if hub != nil || window == nil || web == nil || origin != page { makeLocal() }
         Windows.show(window!)
     }
@@ -37,11 +44,11 @@ final class PageWindow: NSObject, NSWindowDelegate {
     /// agentbook started, stopped or moved: the page before pairing follows.
     func runtimeChanged() {
         guard hub == nil, window?.isVisible ?? false, Model.shared.hub == nil else { return }
-        if origin != Runtime.shared.localPage.flatMap(Site.init)?.origin { makeLocal() }
+        if origin != Runtime.shared.page.flatMap(Site.init)?.origin { makeLocal() }
     }
 
     func reload(_ hub: Hub) {
-        guard web != nil else { return }
+        guard web != nil || window?.isVisible ?? false else { return }
         make(hub)
     }
 
@@ -87,18 +94,9 @@ final class PageWindow: NSObject, NSWindowDelegate {
         address = nil
         frame()
         window?.title = "agentbook"
-        guard let page = Runtime.shared.localPage, let site = Site(page) else {
+        guard let page = Runtime.shared.page, let site = Site(page) else {
             origin = nil
-            web = nil
-            let say = NSTextField(labelWithString: Runtime.shared.state == .stopped ? "agentbook isn't running." : "Starting agentbook…")
-            say.textColor = .secondaryLabelColor
-            say.alignment = .center
-            let box = NSView()
-            say.translatesAutoresizingMaskIntoConstraints = false
-            box.addSubview(say)
-            NSLayoutConstraint.activate([say.centerXAnchor.constraint(equalTo: box.centerXAnchor), say.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
-            window?.contentView = box
-            return
+            return say(Runtime.shared.state == .stopped ? "agentbook isn't running." : "Starting agentbook…")
         }
         origin = site.origin
         let c = WKWebViewConfiguration()
@@ -111,6 +109,27 @@ final class PageWindow: NSObject, NSWindowDelegate {
         self.web = web
         window?.contentView = web
         web.load(URLRequest(url: URL(string: site.origin + "/")!, timeoutInterval: 20))
+    }
+
+    /// Words in place of the page, which is made anew as the window next opens, or with `again`'s button.
+    private func say(_ text: String, again: Bool = false) {
+        web = nil
+        address = nil
+        let label = NSTextField(labelWithString: text)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        let stack = NSStackView(views: [label] + (again ? [NSButton(title: "Try Again", target: self, action: #selector(tryAgain))] : []))
+        stack.orientation = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let box = NSView()
+        box.addSubview(stack)
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: box.centerXAnchor), stack.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
+        window?.contentView = box
+    }
+
+    @objc private func tryAgain() {
+        if let hub { make(hub) } else { makeLocal() }
     }
 
     private func frame() {
@@ -238,6 +257,13 @@ extension PageWindow: WKNavigationDelegate {
         let http = response.response as? HTTPURLResponse
         let attached = http?.value(forHTTPHeaderField: "content-disposition")?.lowercased().hasPrefix("attachment") ?? false
         return attached || !response.canShowMIMEType ? .download : .allow
+    }
+
+    /// Out of reach (Tailscale is off, say) with nothing on screen yet: said, not a blank window.
+    func webView(_ web: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: any Error) {
+        let e = error as NSError
+        guard web === self.web, e.domain == NSURLErrorDomain, e.code != NSURLErrorCancelled, web.backForwardList.currentItem == nil else { return }
+        say("\(origin.flatMap(URL.init(string:))?.host() ?? "The page") is out of reach.", again: true)
     }
 
     func webViewWebContentProcessDidTerminate(_ web: WKWebView) { hub == nil ? makeLocal() : load(at: showing.isEmpty ? nil : showing) }
