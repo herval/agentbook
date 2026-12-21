@@ -282,14 +282,13 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .nav a.is-off .av { background: rgba(18, 24, 33, 0.05); color: var(--ink-3); filter: grayscale(1); }
 .nav a.is-off .av > :not(.on) { opacity: 0.45; }
 .nav a.is-off .ag-name { color: var(--ink-2); }
-/* The app's mode (components/ModePicker.tsx), at the head of the left column: one row that says Mode and the one you're
-   in, and opens the seven, in a menu or, in a phone's menu, in place. It heads the Workbench's rail and the chat's list
-   too, and starts the board's bar. */
+/* The app's mode (components/ModePicker.tsx), at the head of the left column: one unframed row that names the one you're
+   in, and opens the seven, in a menu or, at the foot of a phone's menu, in place above the row. It heads the Workbench's
+   rail and the chat's list too, and starts the board's bar. */
 .mp { position: relative; }
 .mp svg.i { flex: none; }
-.mp-now { display: flex; align-items: center; gap: 7px; width: 100%; height: 2.5rem; padding: 0 10px 0 12px; border: 0; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); font: inherit; font-size: 0.90625rem; font-weight: 550; text-align: left; white-space: nowrap; }
-.mp-now:hover { background: var(--well); }
-.mp-what { margin-right: auto; padding-right: 8px; color: var(--ink-3); }
+.mp-now { display: flex; align-items: center; gap: 7px; width: 100%; height: 2.5rem; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-size: 0.90625rem; font-weight: 550; text-align: left; white-space: nowrap; }
+.mp-now:hover, .mp-now[aria-expanded="true"] { background: var(--well); }
 .mp-now b { font-weight: 650; }
 .mp-now > svg.i { width: 17px; height: 17px; }
 .mp-now > svg.mp-down { width: 15px; height: 15px; color: var(--ink-3); }
@@ -306,7 +305,7 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .wb-railbox > .mp { flex: none; margin: 10px 10px 0; }
 .wb-railbox:has(> .mp > .mp-list), .cm-list:has(.mp-list) { z-index: 6; }
 .cm-list-h > .mp { flex: 1; min-width: 0; margin: 2px 4px 2px -8px; }
-.list-head > .mp { flex: none; width: 224px; margin-right: 14px; }
+.list-head > .mp { flex: none; margin: 0 10px 0 -10px; }
 .list-head:has(> .mp > .mp-list) { z-index: 20; }
 /* beside another screen in the Workbench and the Chat: your threads, in the menu's place (components/SideColumn.tsx) */
 .col-side--threads { --wb-tint: transparent; --wb-fill: color-mix(in srgb, var(--ink) 7.5%, transparent); --wb-hover: color-mix(in srgb, var(--ink) 4.5%, transparent); --cm-bub: light-dark(#e6e9ee, #2a3441); display: flex; height: calc(100vh - 96px); overflow: visible; }
@@ -319,7 +318,7 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .col-side--threads .cm-chips { padding-inline: 0; }
 .col-side--threads .cm-rows { padding-inline: 0; }
 @media (max-width: 860px) {
-  .mp-now { height: 46px; font-size: 1rem; }
+  .mp-now { height: 46px; padding: 0 12px; font-size: 1rem; }
   .mp-list { position: static; width: auto; margin-top: 4px; padding: 0; background: none; box-shadow: none; }
   .mp-list button { height: 44px; padding: 0 12px; font-size: 1rem; }
 }
@@ -919,6 +918,13 @@ body.menu-drawer .menu-btn { display: grid; }
 .pm-counts b { color: var(--ink); font-weight: 700; }
 body.menu-drawer .drawer--left { position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; display: block; width: min(304px, 86vw); padding: 0 12px 28px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); box-shadow: 0 0 0 1px var(--line), 0 18px 48px rgba(18, 24, 33, 0.18); transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease, visibility 0s 0.22s; }
 body.drawer-left .drawer--left { transform: none; visibility: visible; transition: transform 0.22s ease; }
+/* a phone's menu: the app's mode at the drawer's foot, kept there as the rows above scroll, the seven opening above */
+@media (max-width: 860px) {
+  body.menu-drawer .drawer--left { display: flex; flex-direction: column; padding-bottom: 0; }
+  .drawer--left > * { flex: none; }
+  .drawer--left > .mp { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column-reverse; margin: auto -12px 0; padding: 6px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--bg); }
+  .drawer--left > .mp > .mp-list { max-height: calc(100dvh - 150px); margin: 0 0 4px; overflow-y: auto; }
+}
 
 @media (max-width: 1180px) {
   .shell { grid-template-columns: minmax(0, 1fr) 300px; }

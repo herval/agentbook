@@ -228,8 +228,10 @@ function admit(req: Req, url: URL): [number, string] | null {
   if (!sameSite(req)) return [403, "agentbook only takes changes from its own page."];
   if (openRoute(req, url)) return null;
   req.user = accounts.sessionUser(cookieToken(req));
+  // The Chrome panel outlives a sign-out in the tab handling its requests.
+  if (req.user && req.headers["x-agentbook-user"] !== undefined && req.headers["x-agentbook-user"] !== req.user.id) return [403, "Account changed. Reconnect Chrome."];
   // At a browser now: their phone waits a little before it buzzes (phone-push.ts). Not the app on that phone.
-  if (req.user && req.method === "POST" && !["/api/live/watch", "/api/live/here"].includes(url.pathname) && !/agentbook-app\//.test(req.headers["user-agent"] || "")) phonePush?.here(req.user.id);
+  if (req.user && req.method === "POST" && !url.pathname.startsWith("/api/browser/") && !["/api/live/watch", "/api/live/here"].includes(url.pathname) && !/agentbook-app\//.test(req.headers["user-agent"] || "")) phonePush?.here(req.user.id);
   return req.user ? null : [401, "Sign in first."];
 }
 

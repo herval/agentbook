@@ -41,7 +41,7 @@ const row = await tab.js(`({
   modes: [...document.querySelectorAll(".mp-list [role=menuitemradio]")].map((b) => b.dataset.mode).join(),
   on: [...document.querySelectorAll(".mp-list [aria-checked=true]")].map((b) => b.dataset.mode).join(),
 })`);
-check(row.says === "Mode Cards" && row.modes === "cards,compact,board,inbox,pictures,workbench,chat" && row.on === "cards", "the left column's row says the mode, and opens the seven", JSON.stringify(row));
+check(row.says === "Cards" && row.modes === "cards,compact,board,inbox,pictures,workbench,chat" && row.on === "cards", "the left column's row names the mode, and opens the seven", JSON.stringify(row));
 await tab.click('.mp-list [data-mode="cards"]');
 check(!(await tab.js(`!!document.querySelector(".fb-show") || /Show as/.test(document.body.innerText)`)), "the feed's filters have no Show as");
 
@@ -119,15 +119,15 @@ for (const [hash, mode] of [["#/machines", "cards"], [G, "cards"], [G, "board"],
   check((await tab.js(`document.querySelectorAll(".mp").length`)) === 1, `one Mode row on ${hash} in ${mode}`);
 }
 
-// A phone: the row is in the menu your picture opens, and the seven open in place.
+// A phone: the row is at the foot of the menu your picture opens, and the seven open in place, above the row.
 const phone = await t.openTab(undefined, 390, 844);
 await phone.js(`localStorage.setItem("agentbook.feedView", "cards")`);
 await phone.go(G);
 await phone.click(".top-you");
 await phone.click(".drawer--left .mp-now");
 await phone.shot("phone-menu");
-const inPlace = await phone.js(`(() => { const l = document.querySelector(".drawer--left .mp-list"); const n = document.querySelector(".drawer--left .nav--top"); return !!l && getComputedStyle(l).position === "static" && l.getBoundingClientRect().bottom <= n.getBoundingClientRect().top + 1; })()`);
-check(inPlace, "a phone's menu has the row, and the seven open in place");
+const inPlace = await phone.js(`(() => { const d = document.querySelector(".drawer--left"); const m = d.querySelector(":scope > .mp"); const b = m?.querySelector(".mp-now").getBoundingClientRect(); const l = m?.querySelector(".mp-list"); return !!l && m === d.lastElementChild && Math.abs(b.bottom - d.getBoundingClientRect().bottom) <= 12 && getComputedStyle(l).position === "static" && l.getBoundingClientRect().bottom <= b.top + 1; })()`);
+check(inPlace, "a phone's menu has the row at its foot, and the seven open in place, above the row");
 await phone.click('.drawer--left .mp-list [data-mode="chat"]');
 await on(`${at(G)} && !document.body.classList.contains("drawer-left") && document.querySelectorAll("[data-chat-thread]").length === 2 && document.querySelector(".is-slim h1").offsetWidth > 60`, "Chat, picked there, is the group's on a phone, under its name", phone);
 check((await phone.js("document.documentElement.scrollWidth")) <= 390, "which fits the phone");

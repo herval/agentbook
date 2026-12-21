@@ -1493,7 +1493,7 @@ for (let i = 0; i < 40; i++) {
   if (!boardStatus.board && boardStatus.label) break;
   await sleep(100);
 }
-check(!boardStatus.board && boardStatus.label === "Mode Board", `the Board with a status picked shows the feed as cards, beside the Mode row (${JSON.stringify(boardStatus)})`);
+check(!boardStatus.board && boardStatus.label === "Board", `the Board with a status picked shows the feed as cards, beside the Mode row (${JSON.stringify(boardStatus)})`);
 await desktop.js(`localStorage.removeItem('agentbook.feedFilter')`);
 
 // Workbench, from the Mode row: the feed's threads in a rail, one open in the middle; a row opens its thread, ↑ the one
