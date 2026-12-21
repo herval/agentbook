@@ -15,7 +15,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PORT, VERSION, seatsIn } from "../lib/common.ts";
+import { PANE_VARS, PORT, VERSION, seatsIn } from "../lib/common.ts";
 import { machineName } from "../shared/ids.ts";
 import { CLI_HOME, FILES_DIR, HOME } from "../shared/store.ts";
 import { keepPrivate, moveIntoCli } from "./cli-folder.ts";
@@ -357,6 +357,9 @@ export function main(args = process.argv.slice(2)) {
       process.chdir(os.homedir());
     } catch {}
   }
+  // It leaves the terminal pane it was started in too (PANE_VARS), for all it starts: Codex's app-server, ACP agents and
+  // terminals take process.env as it is, not cleanEnv's.
+  if (!cmd || cmd === "run") for (const k of PANE_VARS) delete process.env[k];
   const run = !cmd || cmd === "run" ? runCli({ webui: rest.includes("--webui") }) : COMMANDS.includes(cmd) ? runCommand([cmd, ...rest]).then((out) => out && console.log(out)) : Promise.reject(new Error(`there's no ${cmd} command. It has: run, ${COMMANDS.join(", ")}.`));
   run.catch((e) => {
     // The daemon's goes to cli.log, for whoever finds out why it didn't start.
