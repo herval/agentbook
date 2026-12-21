@@ -8,6 +8,9 @@ import path from "node:path";
 import { qrCode, qrPath } from "../web/lib/qr.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { buildExtension } from "../extension/build.ts";
+import { THEMES, DEFAULT_THEME, type ThemeId } from "../plugin/shared/themes.ts";
+import { findEdition } from "../web/themes/catalog.ts";
+import { tokens } from "../web/themes/palette.ts";
 import { start, sleep, until } from "./harness-chrome.ts";
 import { spawnTied } from "./harness-tied.ts";
 import type { Json } from "./harness-types.ts";
@@ -20,7 +23,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
 const manifest = path.join(out, "manifest.json");
 const extension = JSON.parse(fs.readFileSync(manifest, "utf8"));
-assert.equal(extension.action.default_icon, "slip.png");
+assert.equal(extension.action.default_icon, "themes/icons/slip.png");
 assert.equal(extension.icons["128"], extension.action.default_icon);
 assert.deepEqual(fs.readFileSync(path.join(out, extension.action.default_icon)),
   fs.readFileSync(path.join(import.meta.dirname, "../web/themes/icons/slip.png")));
@@ -194,7 +197,11 @@ try {
   await click("form button.primary");
   if (!await sees(".connect .address")) throw new Error(await screen());
   assert.match(await screen(), /Continue as @/);
-  assert(await until(() => js(`document.querySelector('header img[src="slip.png"]')?.naturalWidth > 0`)));
+  const edition = (id: ThemeId) => js(`document.documentElement.dataset.edition === "${id}" &&
+    document.querySelector("header img")?.src.endsWith("/${id}.${id === "original" ? "png" : "svg"}") &&
+    document.querySelector("header img").naturalWidth > 0 &&
+    document.querySelector('link[rel="icon"]').href.endsWith("/icons/${id}.png")`);
+  assert(await until(() => edition("slip")));
   await shot("connect");
   await click(".connect button.primary");
   if (!await sees(".composer")) throw new Error(await screen());
@@ -205,6 +212,7 @@ try {
     try { return !(await chrome.storage.local.get("connection")).connection; } catch { return true; }
   }}).then(x=>x[0].result)`), "no profile credentials in content scripts");
   console.log("PASS  Explicit passkey pairing shared no pages and kept the credential outside content scripts");
+  assert(await until(() => edition(DEFAULT_THEME)));
   await shot("empty");
   await click('[aria-label="Agent"]');
   await choose("Codex");
@@ -496,6 +504,10 @@ try {
   await click(".decision .buttons button");
   assert(await until(() => js('!document.querySelector(".decision")')));
   console.log("PASS  The panel answered an Agentbook choice in the same thread");
+  // The test agent must consume the answer before ending the turn. An unread
+  // answer wakes the session again on the next CLI poll.
+  const pending = await req("GET", "/api/procs/box-chrome/events?ack=1");
+  assert(pending.events?.some(e => e.event.type === "answer" && e.event.value === "Release notes"));
   await req("POST", "/api/procs/box-chrome/messages", { body: { from: "agent", text: "I checked both tabs and drafted a note about **quoted searches**. The preview is ready in Search report." } });
   await req("POST", "/api/procs/box-chrome/status", { body: { state: "idle", turn: "end" } });
   assert(await sees(".answer"), "reply in the panel");
@@ -504,9 +516,7 @@ try {
   await click(".steps summary");
   assert(await js('document.querySelector(".steps").open'));
   await click(".steps summary");
-  await until(() => js('!document.querySelector(".progress")'), 2500);
-  assert(await until(() => js(`document.querySelector('.sign img[src="slip.png"]')?.naturalWidth > 0`)));
-  console.log("PASS  Slip in the Chrome manifest, sidebar and agent replies");
+  assert(await until(() => js('!document.querySelector(".progress")'), 10000), await screen());
   await shot("answer");
   await click('[aria-label="New thread"]');
   assert(await sees(".empty"));
@@ -515,12 +525,63 @@ try {
   await choose("December release");
   assert(await sees(".answer"));
   console.log("PASS  Thread history shows the real conversation");
+
+  // The real web picker changes the paired account's edition. Keep the thread
+  // and an unsent draft in the panel while the settings page changes.
+  await agentbook.js('location.hash = "#/people/oscar/settings"');
+  const appearance = "#set-appearance";
+  assert(await until(() => agentbook.js(`!!document.querySelector("${appearance} .theme-tiles")`)));
+  const pick = async (kind: "theme-tiles" | "theme-pick", id: string) => {
+    assert(await agentbook.js(`(() => {
+      const b = document.querySelector('${appearance} .${kind} button[value="${id}"]');
+      if (!b || b.disabled) return false;
+      b.click();
+      return true;
+    })()`), "Appearance " + id);
+  };
+  const mode = (id: string) => js(`(document.documentElement.dataset.theme || "system") === "${id}"`);
+  const unsent = "Add an example with two words.";
+  await type("textarea", unsent);
+  for (const id of THEMES) {
+    await pick("theme-tiles", id);
+    assert(await until(() => edition(id), 4000), "Live theme " + id);
+    const e = findEdition(id);
+    for (const scheme of ["light", "dark"]) {
+      await pick("theme-pick", scheme);
+      assert(await until(() => mode(scheme), 3000), "Live color mode " + scheme);
+      const family = e?.font.body || "Geist";
+      assert(await js(`document.fonts.load('16px "${family}"').then(fonts => fonts.length > 0)`), family);
+      await js("document.fonts.ready.then(() => true)");
+      const shown = await js(`(() => {
+        const root = getComputedStyle(document.documentElement);
+        const css = (selector) => getComputedStyle(document.querySelector(selector));
+        const sign = document.querySelector(".sign img");
+        return { icon: sign.src, loaded: sign.naturalWidth, draft: document.querySelector("textarea").value,
+          font: css(".answer").fontFamily, color: root.getPropertyValue("--ab-top").trim(),
+          word: css(".wordmark").maskImage, fits: document.body.scrollWidth <= innerWidth };
+      })()`);
+      assert(shown.icon.endsWith("/icons/" + id + ".png") && shown.loaded > 0 && shown.fits);
+      assert.equal(shown.draft, unsent);
+      assert(shown.font.includes(family), shown.font);
+      if (e) {
+        assert.equal(shown.color, tokens(e, scheme === "dark")["ab-top"]);
+        assert(shown.word.includes("/type/" + e.word + ".svg"), shown.word);
+      }
+      await shot("theme-" + id + "-" + scheme);
+    }
+  }
+  await pick("theme-pick", "system");
+  await pick("theme-tiles", "slip");
+  assert(await until(async () => await edition("slip") && await mode("system"), 4000));
+  await type("textarea", "");
+  console.log("PASS  All account themes and color modes update in place with the reply and draft intact");
   await click('[aria-label="Permissions"]');
   await choose("Auto");
   await page.cdp("Page.bringToFront");
   await click('[aria-label="Add context"]');
+  assert(await until(() => js(`[...document.querySelectorAll(".popup button")].some(e => e.textContent.includes("Point in frame") && !e.disabled)`), 5000), await screen());
   await choose("Point in frame");
-  assert(await sees('.popup[aria-label="Frames"]'));
+  assert(await sees('.popup[aria-label="Frames"]'), await screen());
   await choose("Frame 1");
   await pickWidget(tab.id, page);
   const followup = "Add an example to the draft.";
@@ -810,7 +871,11 @@ try {
     assert(await until(() => page.js('document.title === "Release notes"')));
   }
   // Reopen the panel from saved state without a web sign-in.
-  if (!process.env.AGENTBOOK_TEST_RUN_EXPIRY) await agentbook.cdp("Page.close");
+  if (!process.env.AGENTBOOK_TEST_RUN_EXPIRY) {
+    await pick("theme-pick", "dark");
+    assert(await until(() => mode("dark"), 3000));
+    await agentbook.cdp("Page.close");
+  }
   const hubTabs = () => js(`chrome.tabs.query({}).then(list=>list.filter(t=>t.url?.startsWith(${JSON.stringify(origin+"/")})).length)`);
   assert(await until(async () => await hubTabs() === 0));
   await cdp("Page.reload");
@@ -821,13 +886,20 @@ try {
   await choose("December release");
   assert(await sees(".answer"));
   assert.equal(await hubTabs(), 0);
+  assert(await until(() => edition("slip")));
+  if (!process.env.AGENTBOOK_TEST_RUN_EXPIRY) assert(await until(() => mode("dark"), 3000));
+  assert.equal((await req("POST", "/api/me/prefs", { cookie, body: { theme: "courier" } })).status, 200);
+  assert(await until(() => edition("courier"), 14000));
+  assert.equal(await hubTabs(), 0);
+  console.log("PASS  The paired profile follows account changes with every Agentbook tab closed");
   assert.equal(await js('chrome.storage.local.get("connection").then(x=>x.connection?.id)'), profileId);
   console.log("PASS  Without a hub tab, the reopened panel restored its own profile and live thread");
   await click('[aria-label="Add context"]');
   await choose("Account");
   await choose("Disconnect");
   assert(await sees("#origin"));
-  assert(await until(() => js('chrome.storage.local.get("origin").then(x => !x.origin)')));
+  assert(await until(() => js('chrome.storage.local.get(["origin","appearance"]).then(x => !x.origin && !x.appearance)')));
+  assert(await until(() => edition("slip")));
   assert.match(await tool({ ...edit, text: "After disconnect" }), /no chrome panel/i);
   assert.notEqual(await page.js('document.querySelector("textarea").value'), "After disconnect");
   console.log("PASS  Disconnect forgets the address and keeps a late edit out");
@@ -895,11 +967,13 @@ try {
   assert(await until(async () => (await screen()).includes("Continue as @alice")));
   assert.equal((await req("GET", "/api/browsers", { cookie: alice })).browsers.length, 0);
   assert(await js('chrome.storage.local.get("connection").then(x=>!x.connection)'));
+  assert.equal((await req("POST", "/api/me/prefs", { cookie: alice, body: { theme: "longhand" } })).status, 200);
   await shot("approve");
   await click(".connect button.primary");
   assert(await sees(".composer"), await screen());
   assert.equal((await req("GET", "/api/browsers", { cookie: alice })).browsers.length, 1);
   assert.equal((await req("GET", "/api/browsers", { cookie })).browsers.length, 0);
+  assert(await until(() => edition("longhand")));
   console.log("PASS  A paired phone approved the displayed QR, matched six digits and waited for account confirmation in Chrome");
 
   const settings = await openTab();

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
+import { Edition, icon } from "./theme.ts";
 import type { ButtonHTMLAttributes } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -42,7 +43,12 @@ export function Small({ name, label, ...rest }: ButtonHTMLAttributes<HTMLButtonE
 }
 
 export function Brand({ children }: { children?: React.ReactNode }) {
-  return <header><img width="28" height="28" src="slip.png" alt="" />agentbook<nav>{children}</nav></header>;
+  const theme = useContext(Edition);
+  return <header>
+    <img width="34" height="34" src={theme === "original" ? icon(theme) : `themes/art/${theme}.svg`} alt="" />
+    <span className="wordmark">agentbook</span>
+    <nav>{children}</nav>
+  </header>;
 }
 
 export function History({ data, choose }: { data: BrowserHome; choose: (post: string) => void }) {
@@ -61,12 +67,13 @@ export function History({ data, choose }: { data: BrowserHome; choose: (post: st
 // No remote images or raw HTML from an agent. A link opens only on a click
 // and doesn't share that tab with any agent.
 export function Answer({ text, name }: { text: string; name: string }) {
+  const theme = useContext(Edition);
   return <div className="answer">
     <Markdown skipHtml remarkPlugins={[gfm]} components={{
       img: ({ alt }) => <span>{alt}</span>,
       a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
     }}>{text}</Markdown>
-    <div className="sign"><img src="slip.png" width="22" height="22" alt="" />{name}</div>
+    <div className="sign"><img src={icon(theme)} width="22" height="22" alt="" />{name}</div>
   </div>;
 }
 
