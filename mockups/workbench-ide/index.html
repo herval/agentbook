@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workbench as an IDE</title>
+<meta name="agentbook:search" content="A clickable mock of a thread opened in agentbook's Workbench mode, laid out as an IDE: an activity bar, a side bar of threads, changes, search and what needs you, threads and changed files as editor tabs, a bottom panel with the terminal, steps and checks, a side bar with the thread's details, and a status bar, in each of agentbook's five themes, light and dark.">
+<link rel="stylesheet" href="../../web/themes/fonts.css">
+<link rel="stylesheet" href="ide.css">
+</head>
+<body>
+<div class="mock" role="group" aria-label="Mock">
+  <b>Mock</b>
+  <button type="button" data-flip="theme"></button>
+  <button type="button" data-flip="dark"></button>
+  <button type="button" data-flip="chat"></button>
+</div>
+<div class="ide" id="ide">
+  <header class="title" id="title"></header>
+  <nav class="act" id="act" aria-label="Views"></nav>
+  <aside class="side" id="side"></aside>
+  <div class="grip grip--side" data-grip="side" role="separator" aria-orientation="vertical" aria-label="Resize"></div>
+  <main class="center" id="center">
+    <div class="editor" id="editor"></div>
+    <div class="grip grip--panel" data-grip="panel" role="separator" aria-orientation="horizontal" aria-label="Resize"></div>
+    <section class="panel" id="panel" aria-label="Panel"></section>
+  </main>
+  <div class="grip grip--aux" data-grip="aux" role="separator" aria-orientation="vertical" aria-label="Resize"></div>
+  <aside class="aux" id="aux"></aside>
+  <footer class="status" id="status"></footer>
+</div>
+<div class="pal" id="pal" hidden>
+  <div class="pal-box" role="dialog" aria-label="Go to">
+    <input id="pal-q" autocomplete="off" spellcheck="false" placeholder="Thread name, or > and a command">
+    <ul id="pal-list" role="listbox"></ul>
+  </div>
+</div>
+<script src="assets.js"></script>
+<script src="data.js"></script>
+<script src="ide.js"></script>
+</body>
+</html>
