@@ -4,13 +4,16 @@ import WebKit
 
 /// The hub's page in a window, and what the page asks of the Mac (web/lib/shell.ts in agentbook): its key's
 /// signature, a sign-in, the badge. As the iPhone app's Page: only that page, at the hub's own address, has any of
-/// this, not a frame in it (an agent's artifact) nor anything opened from it.
+/// this, not a frame in it (an agent's artifact) nor anything opened from it. Before this Mac is paired, the page this
+/// Mac serves, signed out: its Sign in is the sheet that adds this Mac (AddMac.swift).
 @MainActor
 final class PageWindow: NSObject, NSWindowDelegate {
     static let shared = PageWindow()
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
     private var web: WKWebView?
     private var hub: Hub?
+    /// The page's origin: the hub's, or the one this Mac serves.
+    private var origin: String?
     /// The page on screen, as its address after the #.
     private(set) var showing = ""
     private var address: NSKeyValueObservation?
@@ -21,6 +24,20 @@ final class PageWindow: NSObject, NSWindowDelegate {
         if self.hub?.id != hub.id || web == nil { make(hub) }
         if let hash { go(hash) }
         Windows.show(window!)
+    }
+
+    /// The window: the hub's page, or before this Mac is paired, the one it serves.
+    func open() {
+        if let hub = Model.shared.hub { return show(hub, at: nil) }
+        let page = Runtime.shared.localPage.flatMap(Site.init)?.origin
+        if hub != nil || window == nil || web == nil || origin != page { makeLocal() }
+        Windows.show(window!)
+    }
+
+    /// agentbook started, stopped or moved: the page before pairing follows.
+    func runtimeChanged() {
+        guard hub == nil, window?.isVisible ?? false, Model.shared.hub == nil else { return }
+        if origin != Runtime.shared.localPage.flatMap(Site.init)?.origin { makeLocal() }
     }
 
     func reload(_ hub: Hub) {
@@ -42,6 +59,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
 
     private func make(_ hub: Hub) {
         self.hub = hub
+        origin = hub.site.origin
         let c = WKWebViewConfiguration()
         c.websiteDataStore = WKWebsiteDataStore(forIdentifier: hub.id)
         c.applicationNameForUserAgent = HubClient.agent
@@ -55,19 +73,56 @@ final class PageWindow: NSObject, NSWindowDelegate {
         web.isInspectable = true
         address = web.observe(\.url, options: .new) { [weak self] web, _ in MainActor.assumeIsolated { self?.showing = web.url?.fragment() ?? "" } }
         self.web = web
-        if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-            w.titlebarAppearsTransparent = true
-            w.titleVisibility = .hidden
-            w.isReleasedWhenClosed = false
-            w.delegate = self
-            w.setFrameAutosaveName("agentbook page")
-            if w.frame.origin == .zero { w.center() }
-            window = w
-        }
+        frame()
         window?.title = hub.name
         window?.contentView = web
         load(at: showing.isEmpty ? nil : showing)
+    }
+
+    /// The page this Mac serves, in a web view of its own that keeps nothing: signed out, so its Sign in is AddMac's.
+    /// While agentbook starts, the window says so.
+    private func makeLocal() {
+        hub = nil
+        showing = ""
+        address = nil
+        frame()
+        window?.title = "agentbook"
+        guard let page = Runtime.shared.localPage, let site = Site(page) else {
+            origin = nil
+            web = nil
+            let say = NSTextField(labelWithString: Runtime.shared.state == .stopped ? "agentbook isn't running." : "Starting agentbook…")
+            say.textColor = .secondaryLabelColor
+            say.alignment = .center
+            let box = NSView()
+            say.translatesAutoresizingMaskIntoConstraints = false
+            box.addSubview(say)
+            NSLayoutConstraint.activate([say.centerXAnchor.constraint(equalTo: box.centerXAnchor), say.centerYAnchor.constraint(equalTo: box.centerYAnchor)])
+            window?.contentView = box
+            return
+        }
+        origin = site.origin
+        let c = WKWebViewConfiguration()
+        c.websiteDataStore = .nonPersistent()
+        c.applicationNameForUserAgent = HubClient.agent
+        let web = WKWebView(frame: .zero, configuration: c)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.isInspectable = true
+        self.web = web
+        window?.contentView = web
+        web.load(URLRequest(url: URL(string: site.origin + "/")!, timeoutInterval: 20))
+    }
+
+    private func frame() {
+        guard window == nil else { return }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 780), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        w.titlebarAppearsTransparent = true
+        w.titleVisibility = .hidden
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.setFrameAutosaveName("agentbook page")
+        if w.frame.origin == .zero { w.center() }
+        window = w
     }
 
     /// What the page finds as `window.agentbookShell` before any of its code runs.
@@ -102,7 +157,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
         Task { _ = try? await web.callAsyncJavaScript("location.hash = h", arguments: ["h": hash], contentWorld: .page) }
     }
 
-    private func isHub(_ url: URL) -> Bool { hub.map { Site(url)?.origin == $0.site.origin } ?? false }
+    private func isHub(_ url: URL) -> Bool { origin != nil && Site(url)?.origin == origin }
     private func isHub(_ o: WKSecurityOrigin) -> Bool {
         var c = URLComponents()
         c.scheme = o.protocol
@@ -170,6 +225,11 @@ extension PageWindow: WKNavigationDelegate {
         guard let url = action.request.url, action.targetFrame?.isMainFrame ?? false else { return .allow }
         // This window shows the hub's page and nothing else.
         if isHub(url), url.path() == "/" || url.path().isEmpty { return .allow }
+        // Signing in, before this Mac is paired: Google's sign-in doesn't work in a web view, and the sheet adds the Mac.
+        if hub == nil, isHub(url), url.path().hasPrefix("/api/auth/relay/start") {
+            AddMac.shared.start()
+            return .cancel
+        }
         openElsewhere(url)
         return .cancel
     }
@@ -180,7 +240,7 @@ extension PageWindow: WKNavigationDelegate {
         return attached || !response.canShowMIMEType ? .download : .allow
     }
 
-    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { load(at: showing.isEmpty ? nil : showing) }
+    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { hub == nil ? makeLocal() : load(at: showing.isEmpty ? nil : showing) }
     func webView(_ web: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
     func webView(_ web: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
 }
