@@ -36,6 +36,8 @@ export function prOfUrl(url: string | null | undefined): { repo: string; number:
   const m = String(url || "").match(PR_URL);
   return m ? { repo: m[1], number: Number(m[2]) } : null;
 }
+// The pull request a browser's page is, at any of its tabs, or null: a link to one inside another address doesn't count.
+export const prOfPage = (url: string | null | undefined): { repo: string; number: number } | null => (String(url || "").search(PR_URL) === 0 ? prOfUrl(url) : null);
 // The pull request a search asks for: a link to one, at any of its tabs, "acme/core-api#12", "#12", "PR 12" or a number
 // alone, or null. `repo` null: any repo's.
 export interface PrAsked {

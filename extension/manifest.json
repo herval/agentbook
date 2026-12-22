@@ -3,7 +3,7 @@
   "name": "Agentbook",
   "short_name": "Agentbook",
   "description": "Chat with your Agentbook agents in Chrome. Agents read and organize your tabs, and you review their actions in the side panel.",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "minimum_chrome_version": "120",
   "incognito": "not_allowed",
   "action": { "default_title": "Open Agentbook", "default_icon": "themes/icons/slip.png" },

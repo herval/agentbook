@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { BrowserHome } from "../plugin/shared/browser.ts";
 import type { ChromeStart } from "../plugin/shared/chrome.ts";
+import { prOfPage } from "../plugin/shared/prs.ts";
 import { IconSprite } from "../web/components/Icon.tsx";
 import { MenuPick } from "../web/components/MenuPick.tsx";
 import { Toaster } from "../web/components/Toaster.tsx";
@@ -252,7 +253,7 @@ function Conversation({ book, data, refresh, windowId, run, updateRun, mode, set
   }
 
   return <>
-    <Top home={data} host={new URL(book.origin).host} off={!!run?.active} refresh={refresh} select={select} search={(typed) => book.search(typed)}
+    <Top home={data} host={new URL(book.origin).host} off={!!run?.active} refresh={refresh} select={select} search={(typed) => book.search(typed)} pr={prOfPage(current?.url)}
       thread={going ? { id: t.post || initial || "", title: title || "Thread", agent: agentId || "", state: t.question || t.current?.effective === "needs" ? "needs" : running || t.opening ? "working" : undefined } : undefined}
       open={() => void book.show(t.post).catch(fail)} disconnect={() => disconnect()} />
     <main>

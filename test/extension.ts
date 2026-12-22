@@ -603,6 +603,28 @@ try {
   }
   console.log("PASS  The thread selector finds a thread by a message's words, and by a pull request's link");
 
+  // With a pull request in front, its threads come first and nothing is typed. The tab is offline: the address is all
+  // the panel goes by.
+  const pull = await openTab();
+  await pull.cdp("Network.enable");
+  await pull.cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await pull.cdp("Page.navigate", { url: "https://github.com/acme/search/pull/71/files?w=1" });
+  await pull.cdp("Page.bringToFront");
+  assert(await until(async () => (await asks()).endsWith(" about github.com"), 5000), await asks());
+  const heads = () => js('[...document.querySelectorAll(".pk-menu .pk-div")].filter(e => !e.hidden).map(e => e.textContent).join()');
+  await open("Threads");
+  assert(await until(async () => /^Pull request #71\b/.test(await heads()), 5000), "its threads first: " + await heads());
+  assert(await js(`${shown}[1].textContent.includes("December release") && ${shown}[1].querySelector(".cp-hit mark")?.textContent === "/pull/71"`), await js('document.querySelector(".pk-menu").innerText'));
+  assert.equal(await js(`${shown}.filter(e => e.textContent.includes("December release")).length`), 1, "listed once");
+  await shot("threads-on-pull");
+  await click(chip("Threads"));
+  await front(tab.id);
+  await open("Threads");
+  assert(await until(async () => !(await heads()).includes("Pull request")), "another page: " + await heads());
+  await click(chip("Threads"));
+  await js('chrome.tabs.query({}).then(all => chrome.tabs.remove(all.find(t => t.url.startsWith("https://github.com/")).id))');
+  console.log("PASS  On a pull request's page, the list starts with its threads");
+
   // The real web picker changes the paired account's edition. Keep the thread
   // and an unsent draft in the panel while the settings page changes.
   await agentbook.js('location.hash = "#/people/oscar/settings"');

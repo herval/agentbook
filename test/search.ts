@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ftsQuery, plainSnippet } from "../plugin/shared/search.ts";
-import { prAsked, prSaid } from "../plugin/shared/prs.ts";
+import { prAsked, prOfPage, prSaid } from "../plugin/shared/prs.ts";
 import { SearchStorage } from "../server/storage/search.ts";
 import { DatabaseSync } from "../plugin/shared/storage/sqlite.ts";
 import { extractWidgetText, scoreHit } from "../server/search.ts";
@@ -76,6 +76,8 @@ const healthy = (base: string) => until(async () => (await fetch(base + "/api/he
   check(["https://github.com/acme/core-api/pull/71", "https://github.com/acme/core-api/pull/71/files?w=1#diff-1", "github.com/acme/core-api/pull/71", "acme/core-api#71"].every((q) => asked(q) === link), "a pull request is asked for by its link, at any of its tabs, or by its repo and number");
   check(["#71", "71", "PR 71", "pr #71", "pull request 71", "pull/71"].every((q) => asked(q) === '{"repo":null,"number":71}'), "or by its number");
   check(["", "71 rows", "importer 71", "v71", "https://example.com/acme/core-api/pull/71", "see https://github.com/acme/core-api/pull/71 again"].every((q) => prAsked(q) === null), "and not by words that only have a number in them");
+  const page = (url?: string) => JSON.stringify(prOfPage(url));
+  check(["", "/files?w=1#diff-1", "/commits/abc"].every((tab) => page("https://github.com/acme/core-api/pull/71" + tab) === link) && [undefined, "https://github.com/acme/core-api/pulls", "https://github.com/acme/core-api/issues/71", "https://example.com/?to=https://github.com/acme/core-api/pull/71"].every((url) => page(url) === "null"), "a browser's page is a pull request's by its own address alone");
   const any = { repo: null, number: 71 }, one = { repo: "Acme/Core-API", number: 71 };
   const names = (text: string, pr = any, here = true) => ((at) => at && text.slice(...at))(prSaid(text, pr, here));
   check(names("Opened https://github.com/acme/core-api/pull/71 today") === "https://github.com/acme/core-api/pull/71" && names("after #71 went in") === "#71" && names("see core-api#71.") === "core-api#71" && names("Is PR 71 in?") === "PR 71" && names("Merge pull request #71 from x") === "pull request #71", "a text names one by its link, #71, PR 71 or its repo's name");
