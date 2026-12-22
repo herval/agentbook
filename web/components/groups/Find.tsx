@@ -121,9 +121,10 @@ export function FindBox({ kind, gid, className, placeholder, label, listLabel, v
       Object.assign(el.style, { left: `${r.left}px`, width: `${r.width}px`, top: up ? "auto" : `${r.bottom + 2}px`, bottom: up ? `${innerHeight - r.top + 2}px` : "auto" });
       const fl = el.querySelector<HTMLElement>(".fb-list");
       if (fl) fl.style.maxHeight = `${Math.max(100, Math.min(340, (up ? r.top - bar - 8 : below) - 48))}px`;
-      el.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
     };
     place();
+    // Once, not as it scrolls: the list's own scroll would bring it back to the picked row.
+    list.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
     addEventListener("scroll", place, true);
     addEventListener("resize", place);
     return () => {
