@@ -96,6 +96,16 @@ export function recordMade(o: User, me: Asker | null, given: Named, called: Call
   return recordKind(files) === "doc" ? docMade(o, me, by, files, words, said) : gridMade(o, me, by, files, words, said);
 }
 const sizeOf = (files: Named) => Object.values(files).reduce((n, f) => n + (blobs.size(f.sha) || 0), 0);
+// A doc's files with nothing in doc.json of what it asks of agents: that's the doc's own `guide`, which only the people who
+// may comment on it read (./notes.ts, noteFor), and whoever sees the doc can open its files.
+function unguided(files: Named, owner: string): Named {
+  try {
+    const { guide, ...rest } = JSON.parse(reads(files)(DOC_JSON) || "{}") as Record<string, unknown>;
+    return guide === undefined ? files : { ...files, [DOC_JSON]: { sha: blobs.put(json(rest), owner) } };
+  } catch {
+    return files;
+  }
+}
 // The files there's no place for, as one of the record's own.
 function restOf(files: Named, paths: string[], owner: string): { sha: string; size: number; type: string } {
   const buf = zipOf(paths.map((path): Entry => [path, blobs.read(files[path].sha)!]), true);
@@ -108,7 +118,7 @@ function docMade(o: User, me: Asker | null, by: By, files: Named, called: Called
   const docs: DocIn[] = [];
   for (const [i, t] of d.tabs.entries()) {
     const own: Named = Object.fromEntries(Object.entries(t.files).map(([name, path]) => [name, { sha: files[path].sha }]));
-    if (!i && d.rest.length) own[DOC_REST] = { sha: restOf(files, d.rest, o.id).sha };
+    if (!i && d.rest.length) own[DOC_REST] = { sha: restOf(unguided(files, o.id), d.rest, o.id).sha };
     const one = docIn({ title: t.title, text: t.text, files: own }, () => true);
     if ("error" in one) return one;
     docs.push({ ...one, ...(i ? { parent: 0, tab: i } : { ...(called.emoji ? { emoji: called.emoji } : {}), from: called.from, guide: d.guide, look: d.look }) });
@@ -300,10 +310,10 @@ async function docPackage(req: Viewer, n: Note): Promise<Entry[] | Bad> {
   }
   const rest = n.files?.[DOC_REST];
   for (const [path, b] of await restIn(rest && bytes.get(rest.sha))) out.set(path, b);
-  const d = docOut({ ...texts[0], look: n.look, guide: n.guide }, texts.slice(1).map((t, i) => ({ ...t, id: tabs[i].id })), words(out.get(DOC_JSON)));
+  const known = noteKnown(req);
+  const d = docOut({ ...texts[0], look: n.look, guide: noteFor(req, n, known, true).guide }, texts.slice(1).map((t, i) => ({ ...t, id: tabs[i].id })), words(out.get(DOC_JSON)));
   for (const [path, s] of Object.entries(d.texts)) out.set(path, text(s));
   for (const [path, sha] of Object.entries(d.files)) out.set(path, bytes.get(sha)!);
-  const known = noteKnown(req);
   const said = [n, ...tabs].flatMap((x, i) => saidOut((noteFor(req, x, known, true).comments || []) as NoteComment[], (c) => (c.quote ? { kind: "text", ref: d.at[i], quote: c.quote } : i ? { kind: "text", ref: d.at[i] } : { kind: "relic" })));
   return closed(out, { title: n.title, emoji: n.emoji, from: n.from }, said);
 }

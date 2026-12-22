@@ -220,6 +220,14 @@ try {
   const dsaid = json(dout["comments.json"]) as unknown as Json[];
   check(dsaid?.length === 2 && dsaid.some((c) => c.on.ref === "tabs/notes.md" && c.id === "note one" && c.replies[0].via === "phone"), "its comments are on their tab's words", dsaid);
 
+  // Someone who only looks isn't shown what a doc asks of agents: not in its package, nor in what it keeps of the one it came in.
+  await req("POST", `/api/notes/${d.id}/people`, { user: "wen", role: "view" }, me);
+  const looks = await req("GET", `/api/notes/${d.id}`, undefined, wen);
+  const wout = await home(`/api/notes/${d.id}/download`, wen);
+  const spare = await unzip((await req("GET", `/api/notes/${d.id}/files/package.relic`, undefined, wen)).raw as Buffer, inflate, { max: 5e7, files: 512 });
+  check(looks.status === 200 && looks.guide === undefined && wout["doc.md"]?.equals(dout["doc.md"]) && json(wout["doc.json"]).studio === "dusk" && !("error" in spare) && !!spare.files["doc.json"] && ![...Object.values(wout), ...Object.values(spare.files)].some((b) => Buffer.from(b).toString().includes("Every Friday")), "someone who only looks at it takes home none of what it asks of agents", [looks.status, wout["doc.json"]?.toString()]);
+  await req("POST", `/api/notes/${d.id}/people`, { user: "wen", remove: true }, me);
+
   /* A dashboard of widgets. */
   const grid = json(example("dashboard-grid")["dashboard.json"]);
   grid.panels.push({ id: "globe", type: "globe", title: "Where", spin: true }, { id: "todo", type: "tasks", title: "To do", data: { items: [{ text: "Page the on-call" }, { text: "Write it up", done: true }] } });
