@@ -1,5 +1,5 @@
-// Resolving @thread:<id>, @agent:<id> and @handle mentions on the server: permission checks, inline summaries for
-// mentionNote (plugin/shared/mentions.ts), and referenced-thread discovery for UI rows.
+// Resolving @thread:<id>, @agent:<id> and @handle mentions, and links to threads, on the server: permission checks,
+// inline summaries for mentionNote (plugin/shared/mentions.ts), and referenced-thread discovery for UI rows.
 
 import { AGENT_MENTION, mentionsAfter, PERSON_MENTION, THREAD_MENTION } from "../../plugin/shared/mentions.ts";
 import type { NamedAgent, NamedPerson, NamedPreset, NamedThread } from "../../plugin/shared/mentions.ts";
@@ -15,6 +15,7 @@ import type { AgentRef } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { agentRef, allPosts, isOwner, namedAgentRef, ownerName, ownerOf, pingName, postRef, threadNameOf, agentOfPost } from "../core/refs.ts";
 import { contactOf, seesPost, seesWork, seesAgent } from "../core/follows.ts";
+import { threadsLinked } from "../core/links.ts";
 import { connection } from "./contacts-connection.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { talkConversation, talkOf, talkPerson, talkRecord, talkSeen } from "./talks.ts";
@@ -30,14 +31,18 @@ function stripAgentNote(text: string | null | undefined): string {
     .trim();
 }
 
-// The threads a message names with @thread:<id> that its sender may see, by matched token id, with compact inline
-// context (title, status, latest results and recent messages) for mentionNote. Empty when it names none.
+// The threads a message names with @thread:<id>, or links to, that its sender may see, by matched token id or by the
+// link as written, with compact inline context (title, status, latest results and recent messages) for mentionNote.
+// Empty when it names none. A link lets the agent read a thread, no more: ab_answer goes by an @ or a name (answers.ts).
 export function threadsNamed(req: Viewer, text: string | null | undefined): Record<string, NamedThread> {
-  if (!req.user || !text || !text.includes("@thread:")) return {};
+  if (!req.user || !text) return {};
   const out: Record<string, NamedThread> = {};
-  for (const m of String(text).matchAll(THREAD_MENTION)) {
-    const ref = m[2];
-    if (ref in out) continue;
+  const refs = [
+    ...[...String(text).matchAll(THREAD_MENTION)].map((m) => ({ key: m[2], ref: m[2], link: null })),
+    ...threadsLinked(text).map((l) => ({ key: l.url, ref: l.id, link: { answers: false, ...(l.msg ? { msg: l.msg } : {}) } })),
+  ];
+  for (const { key, ref, link } of refs) {
+    if (key in out) continue;
     if (isTalkId(ref)) {
       const tk = talkOf(ref);
       if (!tk || !talkSeen(req, tk)) continue;
@@ -56,7 +61,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
           };
         })
         .filter((msg) => msg.text);
-      out[ref] = {
+      out[key] = {
         id: tk.id,
         talk: true,
         title: talkTitle(tk),
@@ -66,6 +71,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
         description: stripAgentNote(talkText(tk)) || null,
         last,
         can_read: true,
+        ...link,
       };
       continue;
     }
@@ -85,7 +91,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
         text: stripAgentNote(msg.text),
       }))
       .filter((msg) => msg.text);
-    out[ref] = {
+    out[key] = {
       id: p.id,
       label: p.s.label || null,
       title: titleOf(p.s),
@@ -100,6 +106,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
       last,
       ...(mine ? asksOf(p, req.user) : {}),
       can_read: true,
+      ...link,
     };
   }
   return out;
@@ -170,7 +177,7 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
       bio: a.a.bio || null,
       online: mine ? relay.online(a.D) : undefined,
       threads,
-      ...(itself ? { self: true } : ping && mine && capsOf(a.a.kind).guests ? { joins: true, to: agentByMachine(req.user.id, a) || a.id } : {}),
+      ...(itself ? { self: true, to: agentByMachine(req.user.id, a) || a.id } : ping && mine && capsOf(a.a.kind).guests ? { joins: true, to: agentByMachine(req.user.id, a) || a.id } : {}),
     };
   }
   return out;

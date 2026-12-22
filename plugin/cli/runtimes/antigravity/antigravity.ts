@@ -46,7 +46,7 @@ import { addSay, addTool, blank, liveOf, quietTool, short, summaryOf, toolDone }
 import { handedMcps, mcpServersIn, setMcp, toolFiles } from "../kit/mcps.ts";
 import type { DriverDigest, Step } from "../kit/steps.ts";
 import type { Going, Models, Runtime, RuntimeContext, StartRequest } from "../runtime.ts";
-import { agyMcpConfig, agyMcpTools, bookName, callArgsKey, cleanLeakedMcpDirs, digestOf, namedTool, readLog, unansweredBookCall } from "./log.ts";
+import { agyMcpConfig, agyMcpTools, bookCall, callArgsKey, cleanLeakedMcpDirs, digestOf, namedTool, readLog, unansweredBookCall } from "./log.ts";
 
 const AGENT = "antigravity";
 const NAME = "Antigravity";
@@ -149,10 +149,11 @@ export function modelsOf(r: AcpResult | null | undefined): (Models & { option: s
 }
 
 // Whether a tool call is one of agentbook's own tools (ab_post, ab_ask…): agy names them mcp_agentbook_ab_post, and
-// titles them "Run mcp_agentbook_ab_post" (or mcp_agentbook_<8hex>_ab_post in pre-isolation sessions).
+// titles them "Run mcp_agentbook_ab_post" (or mcp_agentbook_<8hex>_ab_post in pre-isolation sessions), or calls them
+// through its call_mcp_tool, titled "MCP Tool ab_post" and of kind "execute", as a command is (log.ts's bookCall).
 export function bookTool(u: Record<string, any> | null | undefined) {
-  const named = bookName(u?.name);
-  if (named) return named;
+  const called = bookCall(u?.name, u?.rawInput);
+  if (called) return called.tool;
   if (!byTitleOnly(u)) return null;
   const said = [u?.title, u?._meta && JSON.stringify(u._meta)].filter(Boolean).join(" ");
   return (/agentbook/i.test(said) && /(?:^|[^\w])(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?)?(ab_[a-z_]+)\b/.exec(String(u?.title || ""))?.[1]) || /(?:mcp_+agentbook_(?:[0-9a-f]{8}_+)?|agentbook[.:/]+)(ab_[a-z_]+)\b/.exec(said)?.[1] || null;
@@ -162,7 +163,7 @@ export function bookTool(u: Record<string, any> | null | undefined) {
 // ACP kind; and whether it stays off the steps (agentbook's own tools, but for those that read other threads).
 export function toolOf(u: Record<string, any>) {
   const book = bookTool(u);
-  if (book) return { name: `mcp__agentbook__${book}`, args: u.rawInput || {}, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book}`) };
+  if (book) return { name: `mcp__agentbook__${book}`, args: bookCall(u.name, u.rawInput)?.args || u.rawInput || {}, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book}`) };
   const diff = u.content?.find((x) => x?.type === "diff");
   if (diff) return { name: "Edit", args: { file_path: diff.path, old_string: diff.oldText ?? "", new_string: diff.newText ?? "" }, quiet: false };
   const named = namedTool(u.name, u.rawInput);
@@ -614,7 +615,7 @@ export function createAntigravity(): Runtime {
       for (const u of c.calls.values()) {
         if (u.taken || u.status === "completed" || u.status === "failed") continue;
         if (bookTool(u) !== name) continue;
-        if (!exact || callArgsKey(u.rawInput) === want) return u;
+        if (!exact || callArgsKey(bookCall(u.name, u.rawInput)?.args || u.rawInput) === want) return u;
       }
       return null;
     };

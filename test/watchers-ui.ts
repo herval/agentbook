@@ -244,6 +244,23 @@ try {
   });
   check(JSON.stringify(atAgents) === '["Claude"]' && JSON.stringify(await tab.js(textOf("#say-pop .mp-h--in"))) === '["Agents"]', "typing @ lists what of yours matches: here, your agent", atAgents);
   await tab.shot("7-at-list");
+  // On an iPhone with its keyboard up, Safari shows the page down to just under the box, and draws a fixed box higher than
+  // its numbers (web/lib/screen.ts): the list goes over the box, on screen.
+  const onPhone = await tab.js(`(async () => {
+    const b = document.querySelector('.wch-say textarea').getBoundingClientRect();
+    const own = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const shown = { width: innerWidth, height: b.bottom + 40, pageLeft: 0, get pageTop() { return scrollY; }, scale: 1, addEventListener() {}, removeEventListener() {} };
+    Object.defineProperty(window, "visualViewport", { value: shown, configurable: true });
+    const css = document.head.appendChild(document.createElement("style"));
+    css.textContent = ".say-pop { margin-top: -320px; }";
+    dispatchEvent(new Event("resize"));
+    const r = document.querySelector("#say-pop").getBoundingClientRect();
+    css.remove();
+    Object.defineProperty(window, "visualViewport", own);
+    dispatchEvent(new Event("resize"));
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), box: [Math.round(b.top), Math.round(b.bottom)] };
+  })()`) as { top: number; bottom: number; box: number[] } | undefined;
+  check(onPhone && onPhone.top >= 0 && onPhone.bottom <= onPhone.box[0] && onPhone.box[0] - onPhone.bottom < 20, "on an iPhone with its keyboard up, the list is on screen, just over the box", onPhone);
   const enter = "document.querySelector('.wch-say textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))";
   await tab.js(enter);
   const picked = await until(async () => ((await tab.js("document.querySelector('.wch-say textarea').value")) === "Every weekday at 9, have Claude " && !(await tab.js("!!document.querySelector('#say-pop')")) ? true : null), 5e3);

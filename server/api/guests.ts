@@ -25,6 +25,7 @@ import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts"
 import { canStart, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
 import { live } from "../core/services.ts";
 import { personOf } from "../core/acting.ts";
+import { threadsLinked } from "../core/links.ts";
 import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
@@ -193,8 +194,9 @@ export function threadNewsFor(post: string) {
 }
 // What a guest is told when it joins, after what you wrote: the thread it's in (as a thread is described to its group,
 // postForGroup), where it works, and how its words reach the thread.
-// `pinged`: the agent in the thread that brought it in with ab_ping; `named`, whether the person named it there.
-function guestBrief(p: PostRef, known, user, place, pinged: PostRef | null = null, named = true) {
+// `pinged`: the agent in the thread that brought it in with ab_ping; `named`, whether the person named it there; `twin`,
+// that it's another of that one, which works in the same folder: what the person wrote is the first one's to do.
+function guestBrief(p: PostRef, known, user, place, pinged: PostRef | null = null, named = true, twin = false) {
   const person = user?.display_name || user?.username || "The person";
   const brought = pinged ? `${threadNameOf(pinged)} brought you into ${person}'s thread "${titleOf(p.s)}" on agentbook (${threadNameOf(p)}), ${postLink(p.id)}${named ? `, where ${person} named you,` : ""} with a message for you` : null;
   const name = threadNameOf(p);
@@ -215,6 +217,7 @@ function guestBrief(p: PostRef, known, user, place, pinged: PostRef | null = nul
   return [
     `[${brought || `${person} brought you into their thread "${titleOf(p.s)}" on agentbook (${name}), ${postLink(p.id)}`}. You're a guest there: what you say shows in that thread. ${person}'s messages that @ you come to you; the rest go to ${threadNameOf(p)}, and you'll hear them with your next message.`,
     postForGroup(groupState({ messagesOf: p.id }), { ...p.s, id: p.id }, { person, filesOf: (m) => filesIn(p.D, m) }),
+    ...(twin && pinged ? [`You're another ${known.a.name}, on another model than ${threadNameOf(pinged)}. What ${person} wrote above was to ${threadNameOf(pinged)}, who's on it: don't do it too. Yours is only what ${threadNameOf(pinged)}'s message below asks.`] : []),
     `${works} ${rest}]`,
   ].join("\n");
 }
@@ -394,10 +397,13 @@ export function guestFacts(post: string, o: User) {
 export async function threadReadFor(D: Device, o: User, me: Asker, b) {
   if (b.file) return threadFileFor(D, o, me, b.post, str(b.file, 300));
   const all = me.post ? together(me.post) : [];
-  const want = b.thread ? str(b.thread, 300) : null;
+  // By its link too, as the person pasted it, which may open at a message.
+  const link = b.thread ? threadsLinked(str(b.thread, 600))[0] : null;
+  const want = link?.id || (b.thread ? str(b.thread, 300) : null);
+  const at = b.at ? str(b.at, 300) : link?.msg || null;
   const here = want ? all.find((x) => x === want || namesThread(want, postRef(x)?.s.label, postRef(x)?.agent?.name)) : all[0];
   // A thread outside this conversation: one ab_search found.
-  if (want && (!here || all.length < 2)) return foundThreadRead(D, o, me, b.post, want, b.at ? str(b.at, 300) : null);
+  if (want && (!here || all.length < 2)) return foundThreadRead(D, o, me, b.post, want, at);
   if (all.length < 2) return { error: "This thread isn't a guest in another and has no guests: ab_thread_read reads the conversation of a thread with guests, or a thread ab_search found.", status: 404 };
   const id = here;
   // A person's own thread: it, and what's been said.
@@ -605,8 +611,9 @@ function namedPresetIn(all: string[], to: string, o: User): { p: Preset; known: 
 // theirs, the ping would put words in their mouth. A ping's rules hold: their own agent, on a machine that runs without
 // their passkey, within the hops. From a preset they named (`preset`), it starts as the preset has it, in the preset's
 // workspace and under its name, in Full access too if that's its mode: they saved it so, and named it here. `want`: the
-// model and effort the ping picks, over the preset's; one its agent doesn't have starts nothing.
-async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: string }, text: string, o: User, want: RunsOn, named = true, preset: Preset | null = null) {
+// model and effort the ping picks, over the preset's; one its agent doesn't have starts nothing. `twin`: it's the sender's
+// own agent, on another model.
+async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: string }, text: string, o: User, want: RunsOn, named = true, { preset = null, twin = false }: { preset?: Preset | null; twin?: boolean } = {}) {
   const person = o.display_name || o.username || "your person";
   if (!guestKind(known.a)) return { error: NOT_A_GUEST(known.a), status: 400 };
   if (signingOf(known.D) || linkedHere(known.D) || needsKeys(known.D)) return { error: `${known.a.name} is on ${known.D.name}, which runs only what ${person} signs with their passkey, so a ping can't bring it in: ${person} can, by @-ing it in the thread's box.`, status: 403 };
@@ -628,7 +635,7 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   const gid = relay.idOf(known.D, lid);
   commit({ t: "thread.ping_hops", host: host.id, hops: ping.hop });
   commit({ t: "thread.guest", gid, host: host.id, agent: known.id, launch: gid, by: { agent: sender.agent?.name || "agent", post: sender.id } });
-  const note = `${guestBrief(host, known, o, place, sender, named)}\n\n${pingHeader(ping, host.id, PING_MAX_HOPS)}\n\n${text}`;
+  const note = `${guestBrief(host, known, o, place, sender, named, twin)}\n\n${pingHeader(ping, host.id, PING_MAX_HOPS)}\n\n${text}`;
   const r = (await relay.command(known.D, "post.start", { lid, agent: known.local, prompt: known.said.slice(0, 12000), own: "", files: [], ...place.args, ...set, note: note.slice(0, 16000) }, { by: o.username || null, wait: 60e3 })) as Answer;
   if (r?.error && r.status) {
     commit({ t: "thread.guest", gid, remove: true });
@@ -642,7 +649,8 @@ async function pingIn(host: PostRef, sender: PostRef, known: AgentRef & { said: 
   // What it runs on, so its person is told the truth of it: its default too, and another than was asked for.
   const on = startedOn(models, pick, r || {});
   const runs = `It ${r?.queued || r?.making || r?.cloning ? "will run" : "runs"} on ${runWords(models, on)}${on.model && !pick.model ? ", its default" : ""}${pick.model && on.model !== pick.model ? `, not the ${runWords(models, { model: pick.model })} asked for: tell ${person}` : ""}.`;
-  return { text: `${who} wasn't in this thread${why}, so your ping brought it in as a guest, in a thread of its own: it starts with ${starts}, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}. ${runs} What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid, model: on.model || null, effort: on.effort || null };
+  const joined = twin ? `Your ping brought another ${known.a.name} into this thread, beside you${why}` : `${who} wasn't in this thread${why}, so your ping brought it in`;
+  return { text: `${joined} as a guest, in a thread of its own: it starts with ${starts}, and your message (hop ${ping.hop}/${PING_MAX_HOPS})${when}. ${runs} What it says shows in this thread; ab_ping reaches it by its thread's name from now on.`, hop: ping.hop, max_hops: PING_MAX_HOPS, guest: gid, model: on.model || null, effort: on.effort || null };
 }
 
 // `to` as it names a thread: its name ("petrel 2") or its id, with or without "@thread:".
@@ -808,7 +816,7 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   if (preset) {
     const its = peers.filter((p) => p.D === preset.known.D && samePresetName(String(p.s.label || "").replace(/ \d+$/, ""), preset.p.bird));
     if (its.length > 1) return { error: `More than one thread from the preset ${preset.p.bird} is in this thread: name the one you mean (${its.map((p) => p.s.label).join(", ")}).`, status: 400 };
-    if (!its.length) return pingIn(postRef(host), sender, preset.known, text, o, want, true, preset.p);
+    if (!its.length) return pingIn(postRef(host), sender, preset.known, text, o, want, true, { preset: preset.p });
     target = its[0];
   }
   const found = bringing && !target ? namedAgentIn(all, to, o) : null;
@@ -820,10 +828,20 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   if (ins.length > 1) return { error: `More than one ${named.a.name} is in this thread: name its thread instead (${ins.map((p) => p.s.label).join(", ")}).`, status: 400 };
   if (ins.length === 1) target = ins[0];
   // The agent it named is the sender's own, on its machine: a ping would start another of it there, in the same
-  // place, and the two would only tell each other so. What was asked of it is the sender's to do.
-  else if (named && named.D === sender.D && named.local === sender.s.agent) {
+  // place, and the two would only tell each other so. What was asked of it is the sender's to do, unless it's asked for
+  // on another model than the sender runs on.
+  const twin = !target && !!named && named.D === sender.D && named.local === sender.s.agent;
+  if (target) {
+    // One that's here already.
+  } else if (twin && named) {
     const person = o?.display_name || o?.username || "your person";
-    return { error: `${named.a.name} on ${named.D.name} is you: the agent of this thread, on this machine. A ping would only start another of you beside you, so do what ${person} asked it yourself. If they meant one on another machine, ask them which.`, status: 409 };
+    const models = modelsOf(named);
+    const mine = runningOn(sender).model;
+    const { pick, error } = pickRun(models, `${named.a.name} on ${named.D.name}`, want);
+    if (want.model && error) return { error, status: 400 };
+    if (!want.model || pick?.model === mine) return { error: `${named.a.name} on ${named.D.name} is you: the agent of this thread, on this machine${mine ? `, on ${runWords(models, { model: mine })}` : ""}. A ping starts another of you only on another model (model), so do what ${person} asked it yourself. If they meant one on another machine, ask them which.`, status: 409 };
+    if (named.said) return pingIn(postRef(host), sender, named, text, o, want, !!found, { twin });
+    return { error: `Nothing ${person} wrote here can start another ${named.a.name}: they can bring one in by @-ing it in the thread's box.`, status: 409 };
   } else if (named && !named.said) {
     return { error: `${named.a.name} isn't in this thread, and nothing ${o?.display_name || o?.username || "your person"} wrote here can start it: they can bring it in by @-ing it in the thread's box.`, status: 409 };
   } else if (named) return pingIn(postRef(host), sender, named, text, o, want, !!found);

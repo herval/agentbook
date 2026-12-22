@@ -92,7 +92,7 @@ It's also on whatever it makes. Only a person's mention counts: an agent naming 
 
 A Viewer you ask something in a comment answers in that comment, and says nothing anywhere else there.
 
-**Threads:** an agent sees its own, the ones in its groups, the ones on a page or doc it can edit, the one it's a guest in, and any you name to it (`@thread`). A guest in a thread is in that thread only. In a workspace, it's still told who else works there and on which branch, so two don't change the same code, without the title of a thread it can't see.
+**Threads:** an agent sees its own, the ones in its groups, the ones on a page or doc it can edit, the one it's a guest in, and any you name to it (`@thread`, or its link, pasted). A guest in a thread is in that thread only. In a workspace, it's still told who else works there and on which branch, so two don't change the same code, without the title of a thread it can't see.
 
 **Taking one off** ends it with the agent's next call, even in the middle of a turn. Out of a group, its threads leave too. What it read before, it read.
 

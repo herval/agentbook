@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // An `agy acp` stand-in, shaped like Antigravity CLI 1.5.13's: tool calls with agy's own names and inputs
-// (run_command's CommandLine, mcp_agentbook_ab_post), its model, thinking level and mode as config options, a
+// (run_command's CommandLine, mcp_agentbook_ab_post, or 1.5.32's call_mcp_tool around ab_post), its model, thinking level and mode as config options, a
 // permission asked before each MCP tool, and before each command and edit in Default mode (in Auto, only before an
 // irreversible command or an edit outside the folder), sessions it loads and replays, and its transcript
 // (AGENTBOOK_AGY_DATA/brain/<session>/.system_generated/logs/transcript.jsonl), but for sessions in a folder named
@@ -107,16 +107,19 @@ async function prompt(id, s, text) {
   }
   emit(id, s, { sessionUpdate: "plan", entries: [{ content: "Read the files", status: "completed", priority: "medium" }] });
   if (s.history.filter((u) => u.sessionUpdate === "user_message_chunk").length === 1) update(id, { sessionUpdate: "session_info_update", title: "Reading the files" });
-  if (/^(Shared )?Headline: /i.test(text)) {
+  if (/^(Shared |Wrapped )?Headline: /i.test(text)) {
     const shared = /^Shared /i.test(text);
-    const title = text.replace(/^(Shared )?Headline: /i, "");
+    const wrapped = /^Wrapped /i.test(text);
+    const title = text.replace(/^(Shared |Wrapped )?Headline: /i, "");
     const toolCallId = crypto.randomUUID();
-    const input = { title, toolSummary: "Set thread headline" };
-    const call = { toolCallId, name: "mcp_agentbook_ab_post", args: input, title: "Run mcp_agentbook_ab_post", kind: "other", status: "pending", rawInput: input };
+    const input: Record<string, any> = wrapped ? { Arguments: { title }, ServerName: "agentbook", ToolName: "ab_post" } : { title, toolSummary: "Set thread headline" };
+    const call = wrapped
+      ? { toolCallId, name: "call_mcp_tool", args: input, title: "MCP Tool ab_post", kind: "execute", status: "pending", rawInput: input }
+      : { toolCallId, name: "mcp_agentbook_ab_post", args: input, title: "Run mcp_agentbook_ab_post", kind: "other", status: "pending", rawInput: input };
     emit(id, s, { sessionUpdate: "tool_call", ...call });
     record(id, s, { source: "MODEL", type: "PLANNER_RESPONSE", model: `${s.model}-${s.level}`, tool_calls: [called(call.name, input)] });
     const answer = await permission(id, call);
-    log({ cmd: "permission", sessionId: id, tool: "ab_post", outcome: answer.outcome });
+    log({ cmd: "permission", sessionId: id, tool: "ab_post", wrapped, outcome: answer.outcome });
     const srvUrl = shared ? firstServerUrl : s.servers.find((x) => x.name === "agentbook")?.url;
     const r = await fetch(srvUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_post", arguments: { title } } }) });
     log({ cmd: "tool", result: await r.json() });
