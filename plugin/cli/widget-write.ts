@@ -10,7 +10,7 @@ export function pageTaskLines(r) {
   if (!r.tasks?.length) return "";
   const line = (t) => {
     if (t.missing) return `${t.id}: there's no task with that id on their list.`;
-    const what = t.added ? "added" : t.joined ? "already on their list, now on this page too" : t.changed ? "changed" : "already there";
+    const what = t.added ? "added" : t.joined ? "already on their list, now on this dashboard too" : t.changed ? "changed" : "already there";
     const tick = t.ticked ? ", ticked off" : t.unticked ? ", put back" : t.done ? ", done" : "";
     return `${t.id} ${clip(t.text, 80)}: ${what}${tick}${t.closes ? ` (its issue closes in ${t.closes} too)` : ""}.`;
   };

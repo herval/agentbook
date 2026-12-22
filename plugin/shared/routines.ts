@@ -336,7 +336,7 @@ export function routineInput(b: RoutineGiven, prev: Routine | null, { page = pre
   if (b.cant_keep != null) out.cant_keep = str(b.cant_keep, 600);
   if (b.links != null) out.links = linksFrom(b.links);
   if (b.schedule != null || !prev) out.schedule = scheduleFrom(b.schedule ?? (kind === "agent" ? "manual" : "30m"));
-  if (out.schedule?.kind === "live" && (kind !== "code" || !page)) throw new Error("A live routine is code that keeps widgets on a page: it runs while the page is open, so it needs a page and keeps.");
+  if (out.schedule?.kind === "live" && (kind !== "code" || !page)) throw new Error("A live routine is code that keeps widgets on a dashboard: it runs while the dashboard is open, so it needs page (the dashboard's id) and keeps.");
   // A watcher: what it watches for. What starts or stops matching is its routine's to act on, whatever its kind.
   const watching = (out.schedule || prev?.schedule)?.kind === "watch";
   if (watching && (b.watch != null || !prev?.schedule || prev.schedule.kind !== "watch")) out.watch = watchFrom(b.watch);
@@ -798,7 +798,7 @@ export function checkRun(raw: unknown, { page, keeps, checkWrite }: { page?: str
   const list: unknown[] | null = Array.isArray(out.widgets) ? out.widgets : forArtifact && "data" in out ? [{ id: ARTIFACT_DATA, data: (out as { data?: unknown }).data ?? null }] : null;
   const fail = (error: string): CheckedRun => ({ ok: false, ms, error, log: result.log || "" });
   if (!page) {
-    if (list?.length) return fail("It returned widgets, but it isn't for a page. It should return { summary, notable?, ask? }.");
+    if (list?.length) return fail("It returned widgets, but it isn't for a dashboard. It should return { summary, notable?, ask? }.");
     if (JSON.stringify(result.memo || {}).length > MEMO_MAX) return fail("The memo is over 64 KB.");
     return { ok: true, ms, log: result.log || "", widgets: [], changes: [], summary: str(out.summary, 200), notable: str(out.notable, 200), ask: str(out.ask, 500), memo: result.memo };
   }

@@ -516,11 +516,11 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
         </p>
         <h2>
           {b.emoji ? `${b.emoji} ` : ""}
-          {b.title || "An app"}
+          {b.title || "Untitled page"}
         </h2>
         {b.about ? <Text text={b.about} /> : null}
         <Names t={t} />
-        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} runs={!isItsRows(b)} kind={typeOfFiles(b.files)} />
+        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "Untitled page"} runs={!isItsRows(b)} kind={typeOfFiles(b.files)} />
         {sharing}
       </section>
     );
@@ -652,8 +652,8 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
         )
       : tab === "pages"
         ? card(
-            "Dashboards & apps",
-            `${first} hasn't shared a dashboard or app with you.`,
+            "Dashboards & pages",
+            `${first} hasn't shared a dashboard or page with you.`,
             things.pages.map((p) => (
               <li key={p.id}>
                 <a className="act-row" href={theirThingHref(who.username, p.id)}>

@@ -1,33 +1,31 @@
 // Artifacts: everything kept here that's made to be read, used or looked at, under one name with a type
-// (design/unified-artifacts.md): a doc (a note), a dashboard (a widget grid or a custom layout), an app (HTML of its own), a canvas
-// (an app laid out as screens), slides (a deck), a sheet (a workbook) or a whiteboard. What each type is called, its icon, and the rows Artifacts lists, from the notes and
+// (design/unified-artifacts.md): a doc (a note), a dashboard (a widget grid or a custom layout), a page (HTML of its own), a canvas
+// (a page laid out as screens), slides (a deck), a sheet (a workbook) or a whiteboard. What each type is called, its icon, and the rows Artifacts lists, from the notes and
 // pages the chrome has. A note and a page are still two records, so a row says which (`rec`).
-import { typeOfPage as recordType } from "../../plugin/shared/artifact-type.ts";
+import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import type { PageType } from "../../plugin/shared/artifact-type.ts";
 import { noteHref, pageHref } from "./route.ts";
 import type { IconName } from "../components/Icon.tsx";
 import type { NoteRow, PageRow } from "./types.ts";
 
-// The stored kind and the old list URLs stay valid. Both kinds of widget grid share a library type.
-const displayType = <T extends string>(type: T) => type === "page" ? "dashboard" : type;
-export const typeOfPage = (p: Parameters<typeof recordType>[0]): PageType => displayType(recordType(p));
+export { typeOfPage };
 export type ArtType = "doc" | PageType;
 // Each type: its name, how several are called, and its icon.
 export const ART_TYPES: { key: ArtType; one: string; many: string; ico: IconName }[] = [
   { key: "doc", one: "Doc", many: "Docs", ico: "note" },
   { key: "dashboard", one: "Dashboard", many: "Dashboards", ico: "gauge" },
-  { key: "app", one: "App", many: "Apps", ico: "code" },
+  { key: "page", one: "Page", many: "Pages", ico: "code" },
   { key: "canvas", one: "Canvas", many: "Canvases", ico: "board" },
   { key: "slides", one: "Slides", many: "Slides", ico: "slides" },
   { key: "sheet", one: "Sheet", many: "Sheets", ico: "sheet" },
   { key: "whiteboard", one: "Whiteboard", many: "Whiteboards", ico: "whiteboard" },
 ];
-export const artType = (key: string | null | undefined) => ART_TYPES.find((t) => t.key === displayType(key)) || null;
+export const artType = (key: string | null | undefined) => ART_TYPES.find((t) => t.key === key) || null;
 
 // The address of the list, at a type and narrowed ("mine", "archived", …).
 export const artifactsHref = (type: ArtType | "" = "", show = "") => {
   const q = new URLSearchParams();
-  if (type) q.set("type", displayType(type));
+  if (type) q.set("type", type);
   if (show && show !== "all") q.set("show", show);
   return `#/artifacts${q.size ? `?${q}` : ""}`;
 };

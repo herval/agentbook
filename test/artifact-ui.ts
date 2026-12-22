@@ -194,8 +194,8 @@ try {
   check(said?.title === "Hello" && said.color === "rgb(0, 128, 128)" && said.rows === 3, "its scripts run, and its stylesheet and data load by their relative paths", JSON.stringify(said));
   check(said?.net === "blocked", "a fetch anywhere else is blocked", JSON.stringify(said));
   check(said?.storage === "allowed" && said.cookie === "read: " && (await tab.js("document.cookie + JSON.stringify(localStorage)"))?.includes("from-art") === false, "its storage and cookies are its own, with nothing of agentbook's in them, and agentbook has none of its", JSON.stringify(said));
-  const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: document.querySelector('a[aria-label=\"Download\"][download]')?.getAttribute('href'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
-  check(/^An app by/.test(head?.by) && head.tabs.join() === "App,Source,Versions" && !head.edit && head.download === "/api/pages/demo/download" && /4 files, /.test(head.chip), "its head says it's an app: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
+  const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: !!document.querySelector('.pg-acts button[aria-label=\"Download\"], button[aria-label=\"Download\"]'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
+  check(/^A page by/.test(head?.by) && head.tabs.join() === "Page,Source,Versions" && !head.edit && head.download && /4 files, /.test(head.chip), "its head says it's a page: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
   await tab.shot("artifact-page");
 
   // ---------- its theme and its #name (phase 5) ----------
@@ -247,12 +247,12 @@ try {
   const lit = "(() => { const keys = [...document.querySelectorAll('.nav--top > li[data-nav]')].map((li) => li.dataset.nav); return keys.length ? { keys: keys.join(), on: document.querySelector('[data-nav=artifacts] > a')?.classList.contains('is-on') || false } : null })()";
   await tab.go("#/pages/demo");
   const onIt = await until(() => tab.js(lit));
-  check(onIt?.on && !/pages|dashboards|notes/.test(onIt.keys), "the sidebar has one row, Artifacts, for docs, pages, dashboards and apps, lit on an app", JSON.stringify(onIt));
+  check(onIt?.on && !/pages|dashboards|notes/.test(onIt.keys), "the sidebar has one row, Artifacts, for docs, dashboards and pages, lit on a page", JSON.stringify(onIt));
   const listed = "(() => { const tiles = [...document.querySelectorAll('.pg-tile')].map((t) => `${t.querySelector('.at-type')?.textContent}: ${t.querySelector('.ls-t b')?.textContent}`).sort(); const head = document.querySelector('.ls-page .page-h')?.textContent; return head ? { head, tiles: tiles.join(), pills: [...document.querySelectorAll('.ls-pills button')].map((b) => b.textContent).join(), on: document.querySelector('.ls-pills .is-on')?.dataset.type ?? null } : null })()";
   await tab.go("#/artifacts");
   const list = await until(async () => ((v) => (v?.tiles.includes("Pricing memo") ? v : null))(await tab.js(listed)));
-  check(list?.head === "Artifacts" && list.tiles === "App: Demo,Dashboard: Launch plan,Dashboard: Traffic report,Doc: Pricing memo" && list.pills === "All4,Docs1,Dashboards2,Apps1" && list.on === "", "Artifacts lists them together, each saying its type, with a pill for each type there is, and none archived", JSON.stringify(list));
-  check(await tab.js("!!document.querySelector('.vz-pt-art .win + .vz-pt-empty') && /Two plans/.test(document.querySelector('.at-sheet')?.textContent || '')"), "an app with no picture yet is a window with its emoji, a doc a sheet with how it starts");
+  check(list?.head === "Artifacts" && list.tiles === "Dashboard: Launch plan,Dashboard: Traffic report,Doc: Pricing memo,Page: Demo" && list.pills === "All4,Docs1,Dashboards2,Pages1" && list.on === "", "Artifacts lists them together, each saying its type, with a pill for each type there is, and none archived", JSON.stringify(list));
+  check(await tab.js("!!document.querySelector('.vz-pt-art .win + .vz-pt-empty') && /Two plans/.test(document.querySelector('.at-sheet')?.textContent || '')"), "a page with no picture yet is a window with its emoji, a doc a sheet with how it starts");
   await tab.shot("artifact-list");
   await tab.js("document.querySelector('.ls-pills [data-type=doc]').click()");
   const docs = await until(async () => ((v) => (v?.head === "Docs" ? v : null))(await tab.js(listed)));
@@ -262,7 +262,7 @@ try {
   await tab.js("document.querySelector('[data-show=archived]').click()");
   const gone = await until(async () => ((v) => (v?.tiles.includes("Old memo") ? v : null))(await tab.js(listed)));
   check(gone?.tiles === "Doc: Old memo" && (await tab.js("location.hash")) === "#/artifacts?type=doc&show=archived", "and Show has the archived ones", JSON.stringify(gone));
-  for (const [was, head] of [["#/notes", "Docs"], ["#/pages", "Dashboards"], ["#/dashboards", "Dashboards"], ["#/artifacts?type=page", "Dashboards"]]) {
+  for (const [was, head] of [["#/notes", "Docs"], ["#/pages", "Dashboards"], ["#/dashboards", "Dashboards"], ["#/artifacts?type=app", "Pages"]]) {
     await tab.go(was);
     const at = await until(() => tab.js(listed));
     check(at?.head === head, `${was}, its list from before, opens it at ${head}`, JSON.stringify(at));
@@ -272,17 +272,17 @@ try {
     await until(() => tab.js("document.querySelector('.at-new .menu-btn-x') ? true : null"));
     await tab.js("document.querySelector('.at-new .menu-btn-x').click()");
     await until(() => tab.js(`document.querySelector('[data-new=${type}]') ? true : null`));
-    if (type === "dashboard") check(await tab.js("!document.querySelector('[data-new=page]')"), "the New menu offers no duplicate Page type");
+    if (type === "dashboard") check(await tab.js("document.querySelectorAll('[data-new=page]').length === 1 && !document.querySelector('[data-new=app]')"), "the New menu offers one Page");
     await tab.js(`document.querySelector('[data-new=${type}]').click()`);
   };
   await tab.go("#/artifacts");
   await pickNew("dashboard");
   check(await until(() => tab.js("document.activeElement?.matches('.ls-page .compose ab-box') && document.activeElement.getAttribute('data-ph') === 'What should the dashboard track?'")), "New opens a single dashboard composer for saved values and connector queries");
   await tab.js("document.querySelector('.ls-page .page-head .row-acts > button.btn--line').click()");
-  await pickNew("app");
+  await pickNew("page");
   const box = await until(() => tab.js("(() => { const b = document.querySelector('.ls-page .compose ab-box'); return b ? { ph: b.getAttribute('data-ph') } : null })()"));
   const focused = await until(() => tab.js("document.activeElement?.matches('.ls-page .compose ab-box') || null"));
-  check(/What should an app be/.test(box?.ph || "") && !!focused, "New, App opens a box that asks an agent for one, with the cursor in it", JSON.stringify(box));
+  check(/What should the page be/.test(box?.ph || "") && !!focused, "New, Page opens a box that asks an agent for one, with the cursor in it", JSON.stringify(box));
   await tab.go("#/artifacts");
   await pickNew("doc");
   await until(() => tab.js("document.activeElement?.matches('.at-doc-new input') || null"));
@@ -292,7 +292,7 @@ try {
   check(!!opened1, "New, Doc takes its title and opens it", String(opened1));
   await tab.go("#/");
   const card = await until(() => tab.js("(() => { const c = [...document.querySelectorAll('.pg-post')].find((x) => x.textContent.includes('Demo')); return c && c.querySelector('.art-peek') ? { text: c.textContent, undo: !!c.querySelector('.art-peek button') } : null })()"));
-  check(/updated an app/.test(card?.text || "") && /index\.html/.test(card?.text || "") && card?.undo, "its feed card says which file changed, with Undo", JSON.stringify(card));
+  check(/updated a page/.test(card?.text || "") && /index\.html/.test(card?.text || "") && card?.undo, "its feed card says which file changed, with Undo", JSON.stringify(card));
 
   // ---------- its bridge: a live routine's data, a query, a question for its agents, a link ----------
   const LIVE = `<!doctype html><html><head><title>Live one</title></head><body style="margin:0">

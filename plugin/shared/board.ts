@@ -277,8 +277,11 @@ export const isPictureFile = (path: string): boolean => /\.(png|jpe?g|gif|webp|s
 export function picturesOn(elements: Iterable<unknown>): Set<string> {
   const out = new Set<string>();
   for (const d of elements) {
-    const id = isObj(d) && d.type === "image" && pictureId(d.src);
+    if (!isObj(d)) continue;
+    const id = d.type === "image" && pictureId(d.src);
     if (id) out.add(id);
+    // One of a type that isn't drawn here names its own wherever it does.
+    else if (!DRAWN.includes(String(d.type))) for (const m of JSON.stringify(d).matchAll(/"\/?_blob\/([\w-]{1,64})(?:\.[a-z0-9]{2,5})?"/gi)) out.add(m[1]);
   }
   return out;
 }
@@ -557,14 +560,13 @@ export function boardTooMuch(rows: readonly (readonly [string, string])[]): stri
   return bytes > BOARD_BYTES ? `A whiteboard holds up to 3.5 MB; that's ${(bytes / 1024 / 1024).toFixed(1)} MB.` : null;
 }
 
-// What's wrong with a whiteboard's files, or null: a write is refused with it.
-export function boardProblem(text: string, paths: string[]): string | null {
+// What's wrong with a whiteboard's board.json, or null: a write is refused with it. What else is among its files is kept
+// as it is.
+export function boardProblem(text: string): string | null {
   const s = boardSays(text);
-  if ("error" in s) return s.error;
-  const odd = paths.find((p) => ![BOARD_JSON, "rows.json", "index.html", "agentbook.json"].includes(p) && !isPictureFile(p));
-  return odd ? `A whiteboard is ${BOARD_JSON}, rows.json and the pictures its elements name: ${odd} can't be in one.` : null;
+  return "error" in s ? s.error : null;
 }
-const BOARD_MARK = "<!-- agentbook's whiteboard -->";
+export const BOARD_MARK = "<!-- agentbook's whiteboard -->";
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] as string);
 // The page kept as its index.html, which the board and its rows are put in as it's served (server/board-frame.ts).
 export const boardShell = (title = "Whiteboard"): string => `${BOARD_MARK}

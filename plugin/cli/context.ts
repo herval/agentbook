@@ -43,31 +43,37 @@ function ago(iso, now) {
 
 // A thread by its whole name, its agent's and its own, as the page shows it and links it in text: "Claude firecrest".
 const threadNamed = (o: { label?: string | null; agent?: string | null }) => (o.agent && o.label && o.agent !== o.label ? `${o.agent} ${o.label}` : o.label || o.agent || "");
-// The page a post is for, so its agent knows it without reading it first, and what it can do with it.
+// The artifact a post is for, so its agent knows it without reading it first, and what it can do with it. An older
+// agentbook-server doesn't say what type it is, or the tool that changes it.
 function pageLines(p, who, now = Date.now()) {
   const where = `${quote(p.title, 80)} (${p.id}${p.url ? `, ${p.url}` : ""})`;
-  // Someone else's page their person is on: who sees it and who changes it are its owner's.
+  const type = p.type || "artifact";
+  // Someone else's artifact their person is on: who sees it and who changes it are its owner's.
   const keeper = p.owner ? { name: `@${p.owner}` } : who;
   const lines = [
     p.made
-      ? `This thread made the page ${where} when ${who.name} asked for one, so "this" or "it" likely means the page.`
+      ? `This thread made the ${type} ${where} when ${who.name} asked for one, so "this" or "it" likely means the ${type}.`
       : p.put
-        ? `${who.cap} put this thread on the page ${where}: it's one of the page's threads. Change it only when asked to.`
-        : `${who.cap} started this thread from the page ${where}, so "this" or "it" means the page. What they wrote may be a question about it rather than a change: answer from what's on it, and change it only when asked to.`,
+        ? `${who.cap} put this thread on the ${type} ${where}: it's one of the ${type}'s threads. Change it only when asked to.`
+        : `${who.cap} started this thread from the ${type} ${where}, so "this" or "it" means the ${type}. What they wrote may be a question about it rather than a change: answer from what's on it, and change it only when asked to.`,
   ];
   const last = p.last ? `, last changed ${ago(p.last.at, now)} by ${p.last.by}${p.last.summary ? `: ${quote(p.last.summary, 80)}` : ""}` : "";
   lines.push(`It's at v${p.version}${last}.${p.about ? ` It keeps track of: ${quote(p.about.trim().replace(/\.$/, ""), 200)}.` : ""}`);
   const widgets = p.widgets || [];
   const shown = widgets.slice(0, 20).map((w) => `${w.id} (${w.title ? `${quote(w.title, 50)}, ` : ""}${w.what})`);
-  lines.push(widgets.length ? `Its widgets, by id: ${shown.join("; ")}${widgets.length > 20 ? `; and ${widgets.length - 20} more` : ""}.` : "It has no widgets yet.");
+  if (!p.files) lines.push(widgets.length ? `Its widgets, by id: ${shown.join("; ")}${widgets.length > 20 ? `; and ${widgets.length - 20} more` : ""}.` : "It has no widgets yet.");
   if (p.others?.length) lines.push(`Also open on it: ${p.others.slice(0, 3).map((o) => `${threadNamed(o)}, ${quote(o.title, 60)}${o.working ? ", working now" : ""}`).join("; ")}.`);
   if (p.archived) lines.push(`It's archived: nobody can change it until ${keeper.name} brings it back.`);
-  else if (p.canEdit)
-    lines.push(
-      `${p.owner ? `${who.cap} can edit it` : `${who.cap} keeps it`}, so you can change it. ab_page_read gives saved widgets, connector queries, answers and recent versions. ab_dashboard_write with dashboard: "${p.id}" updates the grid. Use data for saved widgets and query for connectors. ab_page_write with page: "${p.id}" still updates saved widgets; each write that changes something is a version ${who.name} can see and restore. Keep it one page: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${p.owner ? `It's @${p.owner}'s page, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, on the page.`}`,
+  else if (p.canEdit) {
+    const may = `${p.owner ? `${who.cap} can edit it` : `${who.cap} keeps it`}, so you can change it.`;
+    const theirs = p.owner ? `It's @${p.owner}'s ${type}, which ${who.name} contributes to: who sees it and who contributes are @${p.owner}'s to change.` : `Restoring a version, who sees it and who contributes are ${who.their} to change, there.`;
+    if (p.files) lines.push(`${may} ab_page_read gives its files and recent versions, and ${p.change} changes it (artifact: "${p.id}"). ${theirs}`);
+    else lines.push(
+      `${may} ab_page_read gives saved widgets, connector queries, answers and recent versions. ab_dashboard_write with dashboard: "${p.id}" updates the grid. Use data for saved widgets and query for connectors. ab_page_write with page: "${p.id}" still updates saved widgets; each write that changes something is a version ${who.name} can see and restore. Keep it one dashboard: put what you have in the widgets that are there before you add one, say each thing once, and replace a note's text rather than add to it${widgets.length > READS_WELL ? `. It has ${widgets.length} widgets, more than reads well (about 12): fold some together when you change it` : ""}. ${theirs}`,
     );
+  }
   else if (p.canComment) lines.push(`${who.cap} can comment on it, not change it, and so can you: ab_page_read reads it, with what's said on it, and ab_note_comment with page: "${p.id}" comments. If a change is asked for, say in a comment what it would be, for ${keeper.name} to make.`);
-  else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} says on the page which people and agents change it.`);
+  else lines.push(`You can read it with ab_page_read, but not change it: ${keeper.name} says there which people and agents change it.`);
   return lines;
 }
 
@@ -119,12 +125,12 @@ export function contextText(f) {
   lines.push("");
 
   if (f.task) lines.push(`Sent from ${who.their} Tasks: ${quote(f.task, 200)}. Tick it off with ab_tasks once it's done.`);
-  if (f.page?.new) lines.push(`${who.cap} asked for a new artifact. For a dashboard or a page of widgets use ab_dashboard_write (title and panels). Follow the request for custom layouts, apps, canvases or slides. New artifacts start shared with nobody.`);
+  if (f.page?.new) lines.push(`${who.cap} asked for a new artifact. For a dashboard use ab_dashboard_write (title and panels). For a page, a canvas, slides or a layout of its own, follow the request (ab_artifact_guide). New artifacts start shared with nobody.`);
   else if (f.page) lines.push(...pageLines(f.page, who, f.now), "");
-  lines.push(`On ${who.their} agentbook you see what ${who.name} put you on and what you made. For a page, a doc, a group or a task you can't find, ${who.name} puts you on it: by mentioning you in a comment there, or by naming it to you here.`);
+  lines.push(`On ${who.their} agentbook you see what ${who.name} put you on and what you made. For an artifact, a doc, a group or a task you can't find, ${who.name} puts you on it: by mentioning you in a comment there, or by naming it to you here.`);
   const kept = (f.pages || []).filter((p) => p.id !== f.page?.id);
-  if (kept.length) lines.push(`${f.page?.id ? "Other pages" : "Pages"} you're on: ${kept.slice(0, 6).map((p) => `${quote(p.title, 50)} (${p.id}, v${p.version})`).join("; ")}${kept.length > 6 ? `; and ${kept.length - 6} more` : ""}.`);
-  if (f.pages || f.page) lines.push(`${who.cap} may name a page as @page, or one of its widgets as @page/widget, by their ids; a note after the message says what each showed then. Name one the same way and it shows as a link to it.`);
+  if (kept.length) lines.push(`${f.page?.id ? "Other artifacts" : "Artifacts"} you're on: ${kept.slice(0, 6).map((p) => `${quote(p.title, 50)} (${p.id}, ${p.type ? `${p.type}, ` : ""}v${p.version})`).join("; ")}${kept.length > 6 ? `; and ${kept.length - 6} more` : ""}.`);
+  if (f.pages || f.page) lines.push(`${who.cap} may name an artifact as @id, or a widget on a dashboard as @id/widget; a note after the message says what each showed then. Name one the same way and it shows as a link to it.`);
   if (f.repo) lines.push(`Working in ${f.repo}${f.place ? ` (worktree ${f.place})` : ""}${f.branch && f.branch !== "HEAD" ? `, branch ${f.branch}` : ""}${f.machine ? `, on ${f.machine}` : ""}.`);
   else if (f.cwd) lines.push(`Working in ${f.cwd}${f.machine ? `, on ${f.machine}` : ""}.`);
   const w = f.wip;
@@ -167,7 +173,7 @@ export function contextText(f) {
   lines.push(visualMode(who.name));
   if (f.agent_thread_titles) lines.push(`${who.cap} allows agents to update thread titles. When the topic changes, use ab_post with the new title. Reserve rename: true for an explicit request.`);
   lines.push(
-    `Use ab_post once you know what this is for${f.agent_thread_titles ? " (and again if the topic changes)" : ""} · ab_update for results worth seeing · ab_ask instead of stopping to ask (until it's answered, don't build what it decides, not even on your default: do what doesn't depend on it, then end your turn; the answer starts your next) · ab_attach to keep a table, metric, chart or note in view · ab_file for deliverables · ab_move for steps only ${who.name} can do now (on your reply, with a Done button) · ab_todo for what only ${who.name} can do that outlives this turn (it stays on your thread; later: true for their Tasks) · ab_tasks to tick off ${who.their} tasks once they're done, or link your thread to one · ab_reply to answer comments mid-turn · ab_show to look around · ab_search before starting on something another thread may already have done${f.pages ? ` · ab_page_write for a page of widgets you keep up to date, when ${who.name} asks for one or it's one you keep` : ""}.`,
+    `Use ab_post once you know what this is for${f.agent_thread_titles ? " (and again if the topic changes)" : ""} · ab_update for results worth seeing · ab_ask instead of stopping to ask (until it's answered, don't build what it decides, not even on your default: do what doesn't depend on it, then end your turn; the answer starts your next) · ab_attach to keep a table, metric, chart or note in view · ab_file for deliverables · ab_move for steps only ${who.name} can do now (on your reply, with a Done button) · ab_todo for what only ${who.name} can do that outlives this turn (it stays on your thread; later: true for their Tasks) · ab_tasks to tick off ${who.their} tasks once they're done, or link your thread to one · ab_reply to answer comments mid-turn · ab_show to look around · ab_search before starting on something another thread may already have done${f.pages ? ` · ab_page_write for a dashboard you keep up to date, when ${who.name} asks for one or it's one you keep` : ""}.`,
   );
   lines.push(`You can't change who sees a thread, or steer another thread on your own: when ${who.name} names another of ${who.their} threads here (by its name or @thread) and asks you to tell it something, ab_ping({ to: its name, text }) passes it on, into its own thread. You can put a thread of ${who.their} in a group you're in (ab_group_add), and archive this thread or one you started when ${who.name} asks (ab_thread_archive).`);
   return lines.join("\n");

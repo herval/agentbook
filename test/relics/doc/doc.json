@@ -1,0 +1,6 @@
+{
+  "title": "Launch plan",
+  "look": { "width": "wide" },
+  "guide": "Keep the status chips current. Every Friday, tick finished to-dos and add one line to Notes.",
+  "tabs": [{ "id": "notes", "title": "Notes", "file": "tabs/notes.md" }]
+}

@@ -124,7 +124,7 @@ export function agentRoutineNote({ kind, job, routine: r = null, runs = [] }: { 
 export function myRoutineNote(r: MyRoutine): string {
   const out = [`This thread is on agentbook's routine "${r.name}" (id ${r.id}): ${r.kind === "agent" ? `an agent routine${r.runs_as ? ` run by ${r.runs_as}` : ""}` : "code, with no model"}, ${r.when || "no schedule"}; ${r.archived ? "removed (archived)" : !r.live_v ? "not OK'd yet" : r.on ? "on" : "paused"}. Here's how it stands; it's what the person sees on its page.`];
   if (r.about) out.push(`- About it: ${line(r.about)}`);
-  if (r.page) out.push(`- It keeps widgets on the page ${r.page}${r.keeps?.length ? `: ${r.keeps.join(", ")}` : ""}.`);
+  if (r.page) out.push(r.keeps?.length ? `- It keeps widgets on the dashboard ${r.page}: ${r.keeps.join(", ")}.` : `- It's for the artifact ${r.page}.`);
   if (r.kind === "agent" && r.prompt) out.push(`- What it asks:\n${quoted(r.prompt)}`);
   if (r.fails > 1) out.push(`- Its last ${r.fails} runs failed${r.failing_since ? `, since ${r.failing_since}` : ""}.`);
   const runs = (r.runs || []).slice(0, RUNS_TOLD).map((x) => `  - ${x.at}: ${x.skipped ? `skipped: ${line(x.skipped)}` : x.ok ? "ok" : `failed: ${line(x.error || "no reason given")}`}`);

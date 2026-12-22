@@ -97,7 +97,7 @@ function saveCsv(title: string, r: Rows) {
 // What a dashboard's frame said, and how its page speaks to it. `hear(m)`: a message of its.
 export function useDash(ref: { current: HTMLIFrameElement | null }, p: PageRec) {
   const [d, set] = useState<DashTold>(NONE);
-  const say = (m: object) => ref.current?.contentWindow?.postMessage({ agentbook: 1, ...m }, "*");
+  const say = (m: object) => ref.current?.contentWindow?.postMessage({ relic: 1, agentbook: 1, ...m }, "*");
   const filters = useApp((s) => (s.route.name === "page" && s.route.id === p.id ? s.route.filters : null));
   // Another link to it, at other filters, while it's open.
   useEffect(() => {

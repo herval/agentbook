@@ -232,9 +232,9 @@ try {
   const withThings = await owner.get(`/api/groups/${id}`);
   check(withThings.pages?.[0]?.id === pg.id && withThings.docs?.[0]?.id === nt.id && ((await stateOf(owner.get)).groups || []).find((x) => x.id === id)?.pages?.length === 1, "and the group has them, on its page and in the chrome");
   const ctx = (await osprey.get("/context")).text || "";
-  check(ctx.includes(`The group's pages, by id (ab_page_read reads one):\n  ${pg.id}: "Release dashboard"`) && ctx.includes(`The group's notes, by id (ab_note_read reads one):\n  ${nt.id}: "Release checklist"`), "a thread in the group is told them, by id");
-  check((await prompted(osprey)).includes(`oscar put the page "Release dashboard" (${pg.id}) in the group.`), "and hears when one is put in it");
-  check(new RegExp(`Pages \\(1\\), by id[^\\n]*\\n  ${pg.id}: "Release dashboard"`).test((await osprey.get("/group")).text || ""), "ab_group_read lists them");
+  check(ctx.includes(`The group's artifacts, by id (ab_page_read reads one):\n  ${pg.id}: "Release dashboard"`) && ctx.includes(`The group's notes, by id (ab_note_read reads one):\n  ${nt.id}: "Release checklist"`), "a thread in the group is told them, by id");
+  check((await prompted(osprey)).includes(`oscar put the dashboard "Release dashboard" (${pg.id}) in the group.`), "and hears when one is put in it");
+  check(new RegExp(`Artifacts \\(1\\), by id[^\\n]*\\n  ${pg.id}: "Release dashboard"`).test((await osprey.get("/group")).text || ""), "ab_group_read lists them");
   check((await alice.post(`/api/groups/${id}/items`, { kind: "page", id: pg.id })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "page", id: "no-such-page" })).status === 404 && (await owner.post(`/api/groups/${id}/items`, { kind: "file", id: pg.id })).status === 400, "nobody else puts one in it, nor one that isn't there");
   await owner.post(`/api/groups/${id}/items`, { kind: "note", id: nt.id, remove: true });
   check(!(await owner.get(`/api/groups/${id}`)).docs?.length && (await prompted(osprey)).includes(`oscar took the note "Release checklist" (${nt.id}) out of the group.`), "one taken out is gone, and its threads hear so");
@@ -274,7 +274,7 @@ try {
   check(!(await owner.get(`/api/groups/${id}`)).wips?.length && (await owner.get("/api/groups/reliability")).wips?.[0]?.id === "ws1-pr61" && /oscar put pull request #61/.test(await prompted(osprey)) && (await owner.get(`/api/groups/${id}`)).events?.some((e) => /moved pull request #61 "Tasks in a sheet on phones" \(https:[^)]*\) to the group "Reliability"/.test(e.text)), "and so is a WIP: put in another, it moves, and the one it left says where");
 
   await owner.post("/api/groups/reliability/items", { kind: "page", id: pg.id });
-  check(!(await owner.get(`/api/groups/${id}`)).pages?.length && (await owner.get("/api/groups/reliability")).pages?.[0]?.id === pg.id && (await owner.get(`/api/groups/${id}`)).events?.some((e) => e.text === `oscar moved the page "Release dashboard" (${pg.id}) to the group "Reliability".`), "and so is a page: put in another, it moves, and the one it left says where");
+  check(!(await owner.get(`/api/groups/${id}`)).pages?.length && (await owner.get("/api/groups/reliability")).pages?.[0]?.id === pg.id && (await owner.get(`/api/groups/${id}`)).events?.some((e) => e.text === `oscar moved the dashboard "Release dashboard" (${pg.id}) to the group "Reliability".`), "and so is a page: put in another, it moves, and the one it left says where");
 
   // ---------- an agent puts a thread in one (ab_group_add) ----------
   // heron is in no group now; osprey and gull are in Reliability.

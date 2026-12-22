@@ -114,6 +114,9 @@ export function NoteTools({ n }: { n: NoteFull }) {
           <span>v{n.version}</span>
         </span>
       )}
+      <a className="btn btn--sm" href={`/api/notes/${encodeURIComponent(n.id)}/download`} download aria-label="Download" title="Download">
+        <Icon name="download" />
+      </a>
       <FullBtn words={false} />
       {isOwner(n) && <ArchiveBtn kind="note" id={n.id} archived={!!n.archived} tip="moves to Archived in Artifacts, still shared" className="btn btn--sm" />}
       {mine || on ? <NoteShare n={n} /> : null}
