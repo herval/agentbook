@@ -216,6 +216,7 @@ try {
     "notes/list": () => [{}],
     "thread/read": (x) => [{ thread: x.thread }, { thread: "wren" }],
     "thread/ping": (x) => [{ to: x.thread, text: "hello" }, { to: "wren", text: "hello" }],
+    "thread/answer": (x) => [{ thread: x.thread }, { thread: "wren" }, { thread: x.thread, answer: "Yes" }],
     "thread/archive": (x) => [{ thread: x.thread }, { thread: "wren" }],
     "thread/search": () => [{ q: "zebras" }, { q: "zebras", everyone: true }],
     "thread/when": (x) => [{ threads: [x.thread] }, { tasks: [x.task] }, { tasks: ["feed the zebras"] }],
