@@ -37,7 +37,7 @@ import type { Mode } from "../shared/runtimes.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
 import { mine as claudeThread } from "./runtimes/claude-code/host.ts";
 import type { ClaudeHost } from "./runtimes/claude-code/host.ts";
-import type { Left, Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeId } from "./runtimes/runtime.ts";
+import type { Left, Link, Models, Runtime, RuntimeContext, RuntimeFile, RuntimeId, StartedOn } from "./runtimes/runtime.ts";
 import { createDsh } from "./runtimes/dsh/dsh.ts";
 import { createAntigravity } from "./runtimes/antigravity/antigravity.ts";
 import { createGrok, grokBin } from "./runtimes/grok/grok.ts";
@@ -3087,7 +3087,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const post = postOf(res, params.proc);
     if (!post) return;
     const b = await readBody(req);
-    const r = await ask("POST", "/thread/ping", { post, agent: state.sessions[post].agent, to: b.to, text: b.text });
+    const r = await ask("POST", "/thread/ping", { post, agent: state.sessions[post].agent, to: b.to, text: b.text, model: b.model, effort: b.effort });
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, r);
   });
@@ -5167,8 +5167,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const rt = threads.runtimeOfAgent(agent) || byId("claude-code");
     const title = String(routine?.name || prompt.split("\n")[0]).trim().slice(0, 120) || undefined;
     // Its thread shows what you wrote (`shown`), not the note it was told with it.
-    if (rt.info.caps.attach === "upload") await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
-    else await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs, ...(gateway ? { gateway } : {}) });
+    let on: unknown;
+    if (rt.info.caps.attach === "upload") on = await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
+    else on = await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs, ...(gateway ? { gateway } : {}) });
+    // What its runtime says it started on, when it says (Codex's does), for whoever asked for the start.
+    const ran = (on || {}) as StartedOn;
+    return { ...(ran.model ? { model: ran.model } : {}), ...(ran.effort ? { effort: ran.effort } : {}) };
   }
   // A start the server sent again: what it said the first time, once the session its runtime started then is found
   // (Claude Code's), or null to start it now, when it never got it. One whose runtime can't say, cloning or making
@@ -5376,8 +5380,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       return { lid, cwd, branch: onBranch, making: true };
     }
     try {
-      await start(cwd);
-      return { lid, cwd, branch: onBranch };
+      const on = await start(cwd);
+      return { lid, cwd, branch: onBranch, ...on };
     } catch (e) {
       commit({ t: "launch.fail", lid, error: e.message });
       return no(500, e.message);

@@ -4,6 +4,7 @@ import { drivenBy, kindCaps } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agentOf } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
+import { listedModel } from "../../../plugin/shared/api.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 
 export const capsOf = (s: Thread) => drivenBy(s)?.caps || kindCaps(agentOf(s.agent).kind);
@@ -17,11 +18,8 @@ export function switchesHere(s: Thread) {
   return !!capsOf(s)?.resumes && !!s.session_id && (s.rt?.kind === "background" || s.effective === "done");
 }
 
-// The model it ran on, as its picker names it (Claude Code says "claude-opus-5-5"; its picker has "opus").
-export function ranOn(s: Thread, list: { id: string }[]) {
-  const family = String(s.model || "").match(/^claude-([a-z]+)-/)?.[1];
-  return list.find((x) => x.id === s.model || x.id === family)?.id || "";
-}
+// The model it ran on, as its picker names it.
+export const ranOn = (s: Thread, list: { id: string }[]) => listedModel(list, s.model);
 
 export const switchTo = (s: Thread, what: "model" | "effort" | "mode", value: string) => post(`/api/sessions/${encodeURIComponent(s.id)}/${what}`, { [what]: value });
 

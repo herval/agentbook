@@ -602,6 +602,13 @@ export function effortsOf(m: AgentModels | null | undefined, id: string | null |
   return { efforts: (own ? mod.efforts : m?.efforts) || [], effort: (own ? mod.effort : m?.effort) || null };
 }
 
+// The model a thread ran on, as its agent's list has it (Claude Code says "claude-opus-5-5"; its list has "opus"), or
+// "" for one that isn't listed.
+export function listedModel(list: { id: string }[] | null | undefined, ran: string | null | undefined): string {
+  const family = String(ran || "").match(/^claude-([a-z]+)-/)?.[1];
+  return list?.find((x) => x.id === ran || x.id === family)?.id || "";
+}
+
 // A page, with whether it's yours, you follow it or may change it, and its owner's machine (a dashboard's).
 // `lean`: as the chrome sends it (server/side.ts's leanPage), its widgets without what they show but for its
 // thumbnail; "stale" once the page has filled them in from an older version of it. `oks`: its list's items waiting

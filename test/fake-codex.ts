@@ -288,10 +288,13 @@ async function handle(c: Client, m: RpcMessage) {
     case "thread/start": {
       const nt = thread(`th-new-${++made}`, { cwd: p.cwd, source: "appServer", status: { type: "idle" }, createdAt: now(), updatedAt: now(), ...(p.model ? { model: p.model } : {}) });
       threads.set(nt.id, nt);
-      reply({ thread: plain(nt) });
+      // What it runs on, as Codex says it: the model it was given (one that doesn't exist too), or its config's.
+      reply({ thread: plain(nt), model: nt.model, reasoningEffort: "medium" });
       return broadcast("thread/started", { thread: plain(nt) });
     }
     case "turn/start": {
+      // A model given with a turn is the thread's from then on, as Codex keeps it.
+      if (t && p.model) t.model = p.model;
       const turnId = `turn-${crypto.randomUUID().slice(0, 6)}`;
       const text = p.input?.filter((i) => i.type === "text").map((i) => i.text).join("\n") || "";
       const started = { turn: { id: turnId, items: [], status: "inProgress" } };

@@ -185,6 +185,12 @@ export interface StartRequest {
   gateway?: boolean;
 }
 
+// What a start answers, for a runtime that knows as it starts what the thread runs on, asked for or its own default.
+export interface StartedOn {
+  model?: string | null;
+  effort?: string | null;
+}
+
 // A side thread off thread `id` (its session id): a copy of it that goes on with `prompt`, in the thread's mode.
 export interface SideRequest {
   id: string;
@@ -324,6 +330,7 @@ export interface Runtime {
   voice?: string;
 
   /* Threads: the core decides when, the runtime does. */
+  // What it answers may say what the thread runs on (StartedOn).
   start(req: StartRequest): Promise<unknown>;
   // A message (and its files), as the core's delivery makes it of what's queued.
   send(thread: string, text: string, files: (AnswerFile | FileEvent)[], opts: SendOpts): Promise<unknown>;
