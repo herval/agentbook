@@ -109,10 +109,20 @@ export interface RuntimeCaps {
   // Whether a machine installs its app from the page (Add agents), with the machine's own recipe for it
   // (cli/runtime-install.ts).
   installs: boolean;
+  // Whether a machine adds agentbook to its app as a chat channel, from the page (Hermes's: cli/runtimes/hermes/
+  // channel.ts). With it on, a thread can start in the app's own gateway.
+  channel: boolean;
   // Where its threads' MCP servers come from (shared/mcps.ts): what each server did ("connected": Claude Code's
   // transcript, Codex's app-server), what its settings have for the thread's folder ("configured"), only the ones
   // agentbook hands it ("handed": its own settings may add more, or not, as Hermes's don't), or nowhere (false).
   mcps: "connected" | "configured" | "handed" | false;
+}
+
+// How agentbook's channel in a runtime's app is (caps.channel): not there ("off"), going in or out, there without its
+// gateway ("waiting"), or on. `error`: why the last install or removal failed.
+export interface ChannelState {
+  state: "off" | "installing" | "removing" | "waiting" | "on";
+  error?: string | null;
 }
 
 // A field of a runtime's setup form (Settings → Agents), which the page draws for any runtime that has one. What it
@@ -206,6 +216,7 @@ const LOCAL: RuntimeCaps = {
   resumes: false,
   updates: false,
   installs: false,
+  channel: false,
   mcps: "handed",
 };
 
@@ -253,7 +264,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Hermes",
     procs: ["hermes"],
     // Its ACP modes have no Plan; what you write mid-turn steers a turn agentbook runs over ACP, and waits otherwise.
-    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true },
+    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true, channel: true },
     about: "Agent in Hermes",
     scheduler: "Hermes",
     told: {
@@ -401,6 +412,8 @@ export const isRuntimeId = (id: unknown): id is RuntimeId => typeof id === "stri
 export const UPDATABLE: RuntimeId[] = Object.values(RUNTIMES).filter((r) => r.caps.updates).map((r) => r.id);
 // The runtimes a machine installs from the page (caps.installs): what runtime.install may name.
 export const INSTALLABLE: RuntimeId[] = Object.values(RUNTIMES).filter((r) => r.caps.installs).map((r) => r.id);
+// The runtimes whose app takes agentbook as a channel (caps.channel): what runtime.channel may name.
+export const CHANNELED: RuntimeId[] = Object.values(RUNTIMES).filter((r) => r.caps.channel).map((r) => r.id);
 
 // The runtimes agentbook had and dropped, by an agent's kind. An agent of one goes, with its threads (agent.remove),
 // once none of them ever ran a turn or keeps anything (cli/daemon.ts's retire); one that did stays, so it can be read.

@@ -13,6 +13,8 @@ export interface Said {
   sid?: string;
   name?: string;
   said?: Iso;
+  // What a package it came in said of it that has no place here (server/api/packages.ts), to go back out with it.
+  more?: Record<string, unknown>;
 }
 export interface SaidNew extends Said {
   cid: string;
@@ -25,11 +27,11 @@ export interface SaidNew extends Said {
   place?: string;
   post?: string | null;
 }
-export const messageOf = (op: Said, now: Iso) => ({ id: op.mid, at: op.said || now, by: op.by, ...(op.name ? { name: op.name } : {}), text: op.text || "", ...(op.sid ? { sugg: op.sid } : {}) });
+export const messageOf = (op: Said, now: Iso) => ({ id: op.mid, at: op.said || now, by: op.by, ...(op.name ? { name: op.name } : {}), text: op.text || "", ...(op.sid ? { sugg: op.sid } : {}), ...(op.more ? { more: op.more } : {}) });
 // Each says whether it changed anything.
 export function startComment(list: NoteComment[], op: SaidNew, now: Iso): boolean {
   if (list.some((c) => c.id === op.cid)) return false;
-  list.push({ id: op.cid, at: op.said || now, by: op.by, quote: op.quote || "", nth: op.nth || 0, ...(op.spot ? { spot: op.spot } : {}), ...(op.place ? { place: op.place } : {}), msgs: [messageOf(op, now)], launch: null, post: op.post || null, resolved: null });
+  list.push({ id: op.cid, at: op.said || now, by: op.by, quote: op.quote || "", nth: op.nth || 0, ...(op.spot ? { spot: op.spot } : {}), ...(op.place ? { place: op.place } : {}), ...(op.more ? { more: op.more } : {}), msgs: [messageOf({ ...op, more: undefined }, now)], launch: null, post: op.post || null, resolved: null });
   return true;
 }
 // Something said in it opens it again.

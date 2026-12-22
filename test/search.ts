@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ftsQuery, plainSnippet } from "../plugin/shared/search.ts";
+import { prAsked, prOfPage, prSaid } from "../plugin/shared/prs.ts";
 import { SearchStorage } from "../server/storage/search.ts";
 import { DatabaseSync } from "../plugin/shared/storage/sqlite.ts";
 import { extractWidgetText, scoreHit } from "../server/search.ts";
@@ -68,6 +69,23 @@ const healthy = (base: string) => until(async () => (await fetch(base + "/api/he
   check(ftsQuery('a "x') === '"a" AND """x"', "1-char terms stay exact and quotes are escaped");
   check(ftsQuery("  -- ...") === null, "punctuation-only query returns null");
   check(plainSnippet("## **Heading** `code` snake_case __init__ *em*") === "Heading code snake_case __init__ em", "plainSnippet strips markdown while preserving snake_case and __init__");
+
+  // A pull request asked for, and named in a text.
+  const asked = (q: string) => JSON.stringify(prAsked(q));
+  const link = '{"repo":"acme/core-api","number":71}';
+  check(["https://github.com/acme/core-api/pull/71", "https://github.com/acme/core-api/pull/71/files?w=1#diff-1", "github.com/acme/core-api/pull/71", "acme/core-api#71"].every((q) => asked(q) === link), "a pull request is asked for by its link, at any of its tabs, or by its repo and number");
+  check(["#71", "71", "PR 71", "pr #71", "pull request 71", "pull/71"].every((q) => asked(q) === '{"repo":null,"number":71}'), "or by its number");
+  check(["", "71 rows", "importer 71", "v71", "https://example.com/acme/core-api/pull/71", "see https://github.com/acme/core-api/pull/71 again"].every((q) => prAsked(q) === null), "and not by words that only have a number in them");
+  const page = (url?: string) => JSON.stringify(prOfPage(url));
+  check(["", "/files?w=1#diff-1", "/commits/abc"].every((tab) => page("https://github.com/acme/core-api/pull/71" + tab) === link) && [undefined, "https://github.com/acme/core-api/pulls", "https://github.com/acme/core-api/issues/71", "https://example.com/?to=https://github.com/acme/core-api/pull/71"].every((url) => page(url) === "null"), "a browser's page is a pull request's by its own address alone");
+  const any = { repo: null, number: 71 }, one = { repo: "Acme/Core-API", number: 71 };
+  const names = (text: string, pr = any, here = true) => ((at) => at && text.slice(...at))(prSaid(text, pr, here));
+  check(names("Opened https://github.com/acme/core-api/pull/71 today") === "https://github.com/acme/core-api/pull/71" && names("after #71 went in") === "#71" && names("see core-api#71.") === "core-api#71" && names("Is PR 71 in?") === "PR 71" && names("Merge pull request #71 from x") === "pull request #71", "a text names one by its link, #71, PR 71 or its repo's name");
+  check(["71 tests pass", "#710 and #717171", "https://github.com/acme/core-api/pull/710", "#71ms"].every((t) => names(t) === null), "not by the number in anything else");
+  check(!!names("on https://github.com/acme/core-api/pull/71", one, false) && !!names("core-api#71", one, false) && names("https://github.com/acme/web/pull/71 and web#71", one) === null && !!names("#71 is in", one) && names("#71 is in", one, false) === null, "asked for in one repo, another's doesn't count, nor a bare number in another repo's thread");
+  const slow = Date.now();
+  prSaid("a1-".repeat(20_000), any);
+  check(Date.now() - slow < 200, `a long run of letters is read at once (${Date.now() - slow} ms)`);
 
   const now = 100 * 86_400_000;
   check(scoreHit(-5, -5, now, now) > scoreHit(-5, -5, 0, now), "recent hits outrank older hits with equal relevance");
@@ -153,6 +171,7 @@ try {
     return {
       say: (text: string) => req(HUB, "POST", `/api/procs/${proc}/messages`, { body: { from: "agent", text } }),
       asked: (text: string) => req(HUB, "POST", `/api/procs/${proc}/messages`, { body: { from: "human", text } }),
+      linked: (url: string) => req(HUB, "POST", `/api/procs/${proc}/updates`, { body: { text: "Opened the pull request", link: url } }),
       result: (text: string) => req(HUB, "POST", `/api/procs/${proc}/updates`, { body: { text } }),
     };
   };
@@ -226,12 +245,10 @@ try {
   ]);
   check(aliceSeesNothing.every((r) => (r.hits || []).length === 0), "another user sees none of oscar's");
 
-  // A group shows, and its notes, to the people in it.
-  await oscar.post(`/api/groups/${group.id}/notes`, { text: "The **wombat** credentials rotate Friday." });
-  const before = await alice.get("/api/q/search?q=wombat");
+  // A group shows to the people in it.
   await oscar.post(`/api/groups/${group.id}/members`, { user: "alice" });
-  const [aliceBrief, aliceNotes, oscarNotes] = await Promise.all([alice.get("/api/q/search?q=flamingo"), alice.get("/api/q/search?q=wombat"), oscar.get("/api/q/search?q=wombat")]);
-  check((aliceBrief.hits || []).some((h: Json) => h.id === group.id) && !(before.hits || []).length && (aliceNotes.hits || []).some((h: Json) => h.id === group.id) && (oscarNotes.hits || []).some((h: Json) => h.id === group.id), "once she's in a group, she finds it by its brief and by its notes, as its owner does");
+  const aliceBrief = await alice.get("/api/q/search?q=flamingo");
+  check((aliceBrief.hits || []).some((h: Json) => h.id === group.id), "once she's in a group, she finds it by its brief, as its owner does");
 
   // Live edit updates index immediately.
   await oscar.post(`/api/notes/${note.id}/write`, { text: "Replaced with **pangolin** verification." });
@@ -252,6 +269,40 @@ try {
   // FTS5-backed /api/q/feed?q= finds matching thread with excerpt.
   const feedRes = await oscar.get("/api/q/feed?q=quasar");
   check((feedRes.list || []).includes("thread:t-search") && !!feedRes.found?.posts?.["t-search"]?.hit?.text, "FTS5-backed /api/q/feed?q= finds thread and returns hit excerpt");
+
+  // What Chrome's thread list finds: threads by what's in them, a pull request's first.
+  const PR = "https://github.com/acme/app/pull/71";
+  const tPr = await mkThread("t-pr", "wren", "Retry policy");
+  const linkedPr = await tPr.linked(PR);
+  await (await mkThread("t-says", "robin", "Weekly review")).asked(`Is ${PR} ready to go?`);
+  await (await mkThread("t-hash", "tern", "Release notes")).say("Everything after #71 is in the notes.");
+  await (await mkThread("t-noise", "rook", "Flaky tests")).say("71 tests pass, 710 in all, and #710 is open.");
+  const elsewhere = await mkThread("t-other", "swift", "Another repo");
+  await elsewhere.say("Waiting on https://github.com/acme/web/pull/71.");
+  const find = async (q: string, who = oscar): Promise<Json[]> => (await who.get(`/api/browser?${new URLSearchParams({ q })}`)).threads;
+  const ids = (list: Json[]) => list.map((t) => t.id).join();
+  const byLink = await until(async () => { const l = await find(`${PR}/files`); return l[0]?.pr && l.length === 3 ? l : null; }) || await find(`${PR}/files`);
+  check(byLink[0]?.id === "t-pr" && byLink[0].pr?.number === 71 && ids(byLink.slice(1)).split(",").sort().join() === "t-hash,t-says", `a pull request's link finds the thread that has it, then the ones that name it (${ids(byLink)}; ${linkedPr.status})`);
+  check(byLink.find((t) => t.id === "t-says")?.hit?.includes(PR) && byLink.find((t) => t.id === "t-hash")?.hit?.includes("#71"), `each with the words around it (${byLink.map((t) => t.hit).join(" | ")})`);
+  const byNumber = await find("#71");
+  check(byNumber[0]?.id === "t-pr" && ids(byNumber.slice(1)).split(",").sort().join() === "t-hash,t-other,t-says", `its number finds any repo's, and not a thread that only has the number (${ids(byNumber)})`);
+  const bare = await find("71");
+  check(bare[0]?.id === "t-pr" && bare.at(-1)?.id === "t-noise", `a number alone finds those first, then anything with it (${ids(bare)})`);
+  const said = await find("rare albatross");
+  check(said.length === 1 && said[0].id === "t-long" && said[0].title === "Long conversation" && said[0].hit?.includes("albatross") && said[0].agent, `words find a thread by an old message, with what its row shows (${JSON.stringify(said[0])})`);
+  const title = await find("architecture billing");
+  check(ids(title) === "t-search" && !title[0].hit, "and by its title, in any order, with no words quoted");
+  check(ids(await find("architecture backoff")) === "t-search", "words in different messages of one thread find it too");
+  check(ids(await find("https://github.com/acme/web/pull/71#discussion_r1")) === "t-other", "a link to a comment finds the pull request");
+  check(!(await find("a")).length && !(await find("walrus")).length && !(await find("platypus")).length && !(await find("capybara")).length, "one letter, or what's only in a doc or a talk, finds none");
+  check(!(await find("quasar", alice)).length && !(await find("#71", alice)).length && !(await find(PR, alice)).length, "another user finds none of oscar's");
+  await oscar.post("/api/threads/t-says/people", { user: "alice" });
+  await oscar.post("/api/sessions/t-hash/flag", { archived: true });
+  const left = await find("#71");
+  check(ids(left).split(",").sort().join() === "t-hash,t-other,t-pr" && !(await find(PR, alice)).length, `nor a thread someone else is on (${ids(left)})`);
+  check(left.find((t) => t.id === "t-hash")?.archived === true && !left.find((t) => t.id === "t-pr")?.archived && !(await oscar.get("/api/browser")).threads.some((t: Json) => t.id === "t-hash"), "an archived one is found, and says so, though the list leaves it out");
+  await oscar.post("/api/sessions/t-hash/off", { off: true });
+  check(!(await find("#71")).some((t) => t.id === "t-hash"), "and not one he stopped following");
 
   // backupData skips search.db (rebuildable cache).
   const serverDir = path.join(hubHome, "server");

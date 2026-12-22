@@ -32,6 +32,12 @@ check(same(to("@petrel 22 and @petrel 2, compare notes"), ["petrel 22", "petrel 
 check(same(to("@Claude Acme, @Codex: go, and ask @codex again"), ["claude acme", "codex"]) && same(mentionedIn("@Claude Acme: go, then ask @Codex", names), ["codex"]), "after the first word that isn't a name, an @ only mentions");
 check(same(to("hey @Codex"), []) && same(to("@someone @Codex do it"), []) && same(to("@agent:codex @Codex hi"), []), "a word, an unknown @ or a context token first: the message isn't to anyone it names");
 check(addressedIn("@Codex and ", names).start === 11 && addressedIn("", names).start === 0 && addressedIn("ask ", names).start === 0, "an @ typed after only names is one more address; after words, a mention");
+// By its id: two of your machines can each have a "Claude", so the box writes the one picked as "@agent:<id>". Read as
+// only context at the start too, it sent the message to the thread's own agent, and started nothing.
+const ids = (t: string) => addressedIn(t, names, (id) => id === "brick-3~claude" || id === "codex");
+check(same(ids("@agent:brick-3~claude So I want the video").names, ["agent:brick-3~claude"]) && ids("@agent:codex ").start === 13, "an agent's id at the start is who it's to, where the box can bring that agent in");
+check(same(ids("@agent:codex and @Claude Acme, compare").names, ["agent:codex", "claude acme"]) && same(mentionedIn("@agent:codex @Codex, ask @Claude", names, (id) => id === "codex"), ["claude"]), "ids and names go together");
+check(same(ids("ask @agent:codex").names, []) && same(ids("@agent:codexes hi").names, []) && same(ids("@agent:hermes hi").names, []), "further on, or for an agent the box can't bring in, an id is context");
 const tok = (t: string) => mentionsAsTokens(t, names, (n) => (n === "codex" ? "@agent:codex" : null));
 check(tok("@Codex, ask @CODEX and @Claude.") === "@Codex, ask @agent:codex and @Claude.", "a mention goes as its token, what it's to as written, and one with no token stays");
 check(tok("ask @Codexes") === "ask @Codexes" && tok("") === "", "a longer word isn't a mention");

@@ -15,7 +15,8 @@ Pages, dashboards, notes and artifacts become one thing, an **artifact**, with a
 | Page of widgets | **Page** | None | Nothing to import |
 | none | **Whiteboard** | Whiteboard | Yes (design/whiteboard.md) |
 | none | **Slides** | Slides | Yes |
-| none | | Sheets, Design System | Later |
+| none | **Design system** | Design System | Built December 22, 2026 (docs/artifacts.md) |
+| none | **Sheet** | Sheets | Built (design/sheets.md) |
 
 "Artifact" becomes the name of all of them, so today's freeform HTML artifact needs a name of its own. "App" is the proposal.
 
@@ -154,7 +155,7 @@ Claude has no page of widgets that agents keep current, so there's nothing to im
 4. **What an App keeps** (built): `db`, `user`, `artifact` and `downloads` behind `claude.use`.
 5. **Dashboards** (built). Datasets, the free layout, filters with rules, then the importer, with saved rows first.
 
-Later: design systems. Slides (design/artifact-primitives.md), sheets (design/sheets.md) and whiteboards (design/whiteboard.md) are built.
+Slides (design/artifact-primitives.md), sheets (design/sheets.md), whiteboards (design/whiteboard.md) and design systems (docs/artifacts.md) are built.
 
 ## To decide
 

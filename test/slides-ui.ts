@@ -216,7 +216,7 @@ await a.js(`(() => {
   document.querySelector("[data-import=file]").click();
 })()`);
 check(/\.pptx/.test((await until(() => a.js("window.accepts"), 3000)) || ""), "Import takes a .pptx");
-const there = await until(() => a.js(`/^#\\/pages\\/harbour-ferries/.test(location.hash)`), 10000);
+const there = await until(() => a.js(`/^#\\/pages\\/[0-9a-f-]{36}/.test(location.hash) && /harbour & ferries/i.test(document.querySelector('.prof-head h1')?.textContent)`), 10000);
 check(there, "a PowerPoint file picked on Artifacts opens as slides", await a.js("location.hash"));
 const pf = await nextFrame();
 if (pf) {

@@ -15,7 +15,6 @@ import { roleOf, threadRoleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
 import { taskRole } from "../core/may.ts";
-import { waitsSigned } from "./thread-roles.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
@@ -187,6 +186,7 @@ export interface View {
   machines_gone?: string[];
   prefs?: PageData["prefs"];
   online?: PageData["online"];
+  shared?: PageData["shared"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
@@ -719,7 +719,7 @@ export function threadDetail(req: Viewer, id: string) {
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
-  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id), waits_signed: waitsSigned(p) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
+  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
   return { p, mine, detail };
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept

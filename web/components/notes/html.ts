@@ -9,8 +9,9 @@ import { agentHref, groupHref, noteHref, taskHref, threadHref, workspaceHref } f
 import { agentOf, getApp } from "../../lib/store.ts";
 import type { AgentRow, GroupRow, NoteRow, PageRow, TaskRow, Thread, Widget, WorkspaceRow } from "../../lib/types.ts";
 import { AGENT_MENTION, agentChipText, agentChipTip, agentNamed, GROUP_MENTION, groupNamed, MENTION, mentioned, mentionHref, mentionRef, NOTE_MENTION, noteNamed, plainMentions, TASK_MENTION, taskNamed, THREAD_MENTION, threadChipText, threadChipTip, threadNamed, WS_MENTION, wsNamed } from "../../lib/mentions.tsx";
+import { unseen } from "../../../plugin/shared/mentions.ts";
 // What tokens name, the same as everywhere else (lib/mentions.tsx).
-export { mentioned, noteNamed, plainMentions, wsNamed };
+export { groupNamed, mentioned, noteNamed, plainMentions, taskNamed, wsNamed };
 
 export const iconHtml = (name: string) => `<svg class="i"><use href="#i-${name}"/></svg>`;
 // A string of CSS variables as a style prop, for the React side of the same rows.
@@ -60,12 +61,12 @@ export function wsMentionChip(w: WorkspaceRow, { box = false } = {}) {
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${workspaceHref(w.id)}">${face}</a>`;
 }
 // The chips of a task, a group and a note a token names.
-function taskMentionChip(t: TaskRow, { box = false } = {}) {
+export function taskMentionChip(t: TaskRow, { box = false } = {}) {
   const attrs = `class="mchip mchip--task${t.done ? " is-done" : ""}" data-ref="task:${esc(t.id)}" title="${esc(`The task ${t.text}${t.done ? " (done)" : ""}`)}"`;
   const face = `${iconHtml("tasks")}<span class="mchip-t">${esc(t.text)}</span>`;
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${taskHref(t)}">${face}</a>`;
 }
-function groupMentionChip(g: GroupRow, { box = false } = {}) {
+export function groupMentionChip(g: GroupRow, { box = false } = {}) {
   const attrs = `class="mchip mchip--group" data-ref="group:${esc(g.id)}" style="${groupCss(g)}" title="${esc(`The group ${g.name}`)}"`;
   const face = `${faceHtml("group", g, "mchip-em")}<span class="mchip-t">${esc(g.name)}</span>`;
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${groupHref(g)}">${face}</a>`;
@@ -86,13 +87,22 @@ function agentMentionChip(a: AgentRow, { box = false } = {}) {
   return box ? `<span ${attrs} contenteditable="false">${face}</span>` : `<a ${attrs} href="${agentHref(a.id)}">${face}</a>`;
 }
 export const namedChip = (x: Named, opts: { box?: boolean } = {}) => (x.thread ? threadMentionChip(x.thread, opts) : x.agent ? agentMentionChip(x.agent, opts) : x.note ? noteMentionChip(x.note, opts) : x.ws ? wsMentionChip(x.ws, opts) : x.task ? taskMentionChip(x.task, opts) : x.group ? groupMentionChip(x.group, opts) : mentionChip({ ...x, p: x.p }, opts));
+// One that names nothing you see, by a unique id: its kind, or null (a token whose id is words stays as it's written).
+export function unseenChip(kind: "page" | "note" | "group", id: string, { box = false } = {}): string | null {
+  const said = unseen(kind, id);
+  return said && `<span class="mchip mchip--gone" data-ref="${kind === "page" ? "" : `${kind}:`}${esc(id)}"${box ? ' contenteditable="false"' : ""}>${said}</span>`;
+}
+const chipOr = (kind: "note" | "group", id: string, m: string, pre: string, box: boolean) => {
+  const chip = unseenChip(kind, id, { box });
+  return chip ? pre + chip : m;
+};
 // Workspaces, tasks, groups, notes, threads and agents, named by their ids, as chips.
 const wsMentions = (html: string, box = false) =>
   html
     .replace(WS_MENTION, (m, pre, id) => (wsNamed(id) ? pre + wsMentionChip(wsNamed(id), { box }) : m))
     .replace(TASK_MENTION, (m, pre, id) => (taskNamed(id) ? pre + taskMentionChip(taskNamed(id), { box }) : m))
-    .replace(GROUP_MENTION, (m, pre, id) => (groupNamed(id) ? pre + groupMentionChip(groupNamed(id), { box }) : m))
-    .replace(NOTE_MENTION, (m, pre, id) => (noteNamed(id) ? pre + noteMentionChip(noteNamed(id), { box }) : m))
+    .replace(GROUP_MENTION, (m, pre, id) => (groupNamed(id) ? pre + groupMentionChip(groupNamed(id), { box }) : chipOr("group", id, m, pre, box)))
+    .replace(NOTE_MENTION, (m, pre, id) => (noteNamed(id) ? pre + noteMentionChip(noteNamed(id), { box }) : chipOr("note", id, m, pre, box)))
     .replace(THREAD_MENTION, (m, pre, id) => (threadNamed(id) ? pre + threadMentionChip(threadNamed(id), { box }) : m))
     .replace(AGENT_MENTION, (m, pre, id) => (agentNamed(id) ? pre + agentMentionChip(agentNamed(id), { box }) : m));
 // Escaped text with what it names as chips. `thread`: the thread it's in.
@@ -100,11 +110,11 @@ export const withMentions = (html: string, thread: string | null = null) =>
   wsMentions(
     html.replace(MENTION, (m, pre, pid, wid) => {
       const n = mentioned(pid, wid);
-      return n ? pre + mentionChip(n, { thread }) : m;
+      return n ? pre + mentionChip(n, { thread }) : unseen("page", pid) ? pre + unseenChip("page", pid) : m;
     }),
   );
 // What the @ list in a note offers to name, after the agents and threads: the pages (and, as you type, their widgets),
-// your latest notes and your workspaces, each word the start of a word of its title or id.
+// your latest notes and your workspaces, each word the start of a word of its title.
 export function mentionRows(q: string, open: string | null): Named[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hit = (hay: string) => words.every((x) => new RegExp(`(^|[\\s_,(:/.-])${reEsc(x)}`).test(hay.toLowerCase()));
@@ -115,9 +125,9 @@ export function mentionRows(q: string, open: string | null): Named[] {
   for (const p of pages) {
     const ws = p.widgets || [];
     if (!words.length) rows.push({ p });
-    else rows.push(...(hit(`${p.title} ${p.id}`) ? [{ p }] : []), ...ws.filter((w) => hit(`${w.title || ""} ${w.id} ${p.title}`)).map((w) => ({ p, w })));
+    else rows.push(...(hit(p.title) ? [{ p }] : []), ...ws.filter((w) => hit(`${w.title || ""} ${w.id} ${p.title}`)).map((w) => ({ p, w })));
   }
-  const notes = (d?.notes || []).filter((n) => !n.archived && n.id !== open && (!words.length || hit(`${n.title} ${n.id} doc note`))).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+  const notes = (d?.notes || []).filter((n) => !n.archived && n.id !== open && (!words.length || hit(`${n.title} doc note`))).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
   const spaces = (d ? (workspaces() as (WorkspaceRow & { used: string })[]) : []).filter((w) => !words.length || hit(`${w.name} ${w.repo || ""} workspace`)).sort((a, b) => b.used.localeCompare(a.used));
   return [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...spaces.slice(0, 20).map((ws) => ({ ws }))];
 }

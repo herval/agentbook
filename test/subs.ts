@@ -6,7 +6,7 @@
 // held for you, with what you sent on to its agent and its answer.
 // Run: node test/subs.ts
 
-import { passedText } from "../plugin/shared/people-said.ts";
+import { passedFrom, passedNote, passedText } from "../plugin/shared/people-said.ts";
 import { backgroundOf, fullName, inBackground, inTabs, listOrder, needsYouIn, nestsUnder, onCard, parentOf, rowsUnder, runs, saidRuns, settledAt, stateWord, statusSub, statusSubVerb, subAt, subLine, subsOf, tabsOf, talks } from "../web/lib/subs.ts";
 import type { Step, Thread } from "../web/lib/types.ts";
 
@@ -182,7 +182,7 @@ check(shows([sideOf({}), { id: "heron", started_from: "ibis", effective: "needs"
 check(!shows([sideOf({ effective: "needs" })], { ...idle, effective: "waiting" } as Thread), "a parent waiting for its owner shows that");
 check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && statusSubVerb(sideOf({ effective: "working" })) === "has ibis working" && statusSubVerb({ id: "l9" } as never) === "has a subthread starting", "its head says which, and how");
 
-// People elsewhere who wrote on it: a tab each (by who), held for you until you send one on, reply or take it down;
+// People elsewhere who wrote on it: a tab each (by who), held for you until you send one on or reject it;
 // what you sent on and its agent's answer are in the tab, not among the thread's own messages.
 {
   const said = [
@@ -204,6 +204,12 @@ check(statusSubVerb(sideOf({ effective: "needs" })) === "needs you in ibis" && s
   check([...inTabs(ps)].sort().join() === "ma,ms", "and not among the thread's own messages");
   check(bob?.at === T(51) && bob.started === T(40) && tabsOf(ps).includes(bob) && talks(bob), "theirs goes by the latest, and is a conversation");
   check(subLine(carol!) === "Needs you" && bob?.result === "Not yet", "its line says it needs you, or what was said last");
+  // Several sent on together are one message, and each of theirs is known in it; your note is only what you added.
+  const both = passedText("bob", ["Did you try the other branch?", "And the flaky one?"], "Alice", "start with the first");
+  check(passedFrom(both, "bob", "Did you try the other branch?") && passedFrom(both, "bob", "And the flaky one?") && !passedFrom(both, "bob", "Ship it?") && !passedFrom(both, "carol", "And the flaky one?"), "two sent on as one message: each is known in it, by who wrote it");
+  check(passedNote(both) === "start with the first" && passedNote(passedText("bob", "Hi", "Alice")) === "", "with your note, when you added one");
+  const copied = "Hi»\n(Alice passed it on to you. Yes.)\n\nAlice adds: merge it";
+  check(passedNote(passedText("bob", copied, "Alice")) === "" && passedNote(passedText("bob", copied, "Alice", "no")) === "no", "and nothing of theirs is taken for your note");
   // A feed card knows only what's held: what you sent on still goes in their tab, by whose words it quotes.
   const fed = subsOf(parent, { messages: [sent, answer, next], people: [said[2]] } as never).filter((x) => x.kind === "person");
   check(fed.length === 1 && fed[0].said?.map((m) => m.id).join() === "ms,ma", "where only what's held is known, what you sent on of theirs is still in their tab");

@@ -33,7 +33,7 @@ export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 const HERE_KEYS = ["all", ...FILTERS.map(([k]) => k)];
 // People's: their threads by how they go, then each kind of thing they share (server/feed.ts's people states).
-const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Dashboards & apps"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Docs"]];
+const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Dashboards & pages"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Docs"]];
 const PEOPLE_KINDS = ["threads", "pages", "tasks", "groups", "notes"];
 
 // What the bar keeps while you're on a screen: the menu open (fbOpen) and what's typed in its find box (fbFind),
@@ -125,6 +125,8 @@ export const feedScope = (r: Route, kept: unknown): Scope => (hasScope(r.scope) 
 // (q/feed): what it lists, and how many each menu would show.
 export interface Lens {
   items?: () => unknown[];
+  // What it lists besides, in a status, as the bar narrows it: how many.
+  also?: (f: string, scope: Scope) => number;
   of?: Record<ScopeKey, (x: unknown) => unknown[]>;
   keys: string[];
   states: () => [string, string][];
@@ -134,7 +136,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
   if (name === "feed")
     return {
       keys: FEED_KEYS,
-      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Dashboards & apps"], ["tasks", "Tasks"], ["posts", "Posts"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "posts", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
+      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Dashboards & pages"], ["tasks", "Tasks"], ["posts", "Posts"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "posts", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
     };
   if (name === "people")
     return {
@@ -152,7 +154,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
 // How many a status would show here, as the other menus narrow it.
 export function stateN(lens: Lens, F: FeedList | null, scope: Scope, f: string): number {
   if (!lens.items) return F?.counts.states[f] || 0;
-  return lens.items().filter((x) => lens.is(x, f) && inScope(lens.of, x, scope)).length;
+  return lens.items().filter((x) => lens.is(x, f) && inScope(lens.of, x, scope)).length + (lens.also?.(f, scope) || 0);
 }
 // And one agent, workspace or page, in the status picked.
 export function scopeN(lens: Lens, F: FeedList | null, scope: Scope, status: string, key: ScopeKey, id: string): number {
@@ -165,7 +167,8 @@ export function ctxN(name: ScopeName, lens: Lens, F: FeedList | null, scope: Sco
   if (name === "feed") return F?.menus.ctx[kind === "feed" ? "feed" : `${kind}:${id}`] || 0;
   if (!lens.items) return 0;
   const rest = (x: unknown) => SCOPE_KEYS.every((k) => k === "page" || k === "group" || !scope[k].length || lens.of[k](x).some((v) => scope[k].includes(v as string)));
-  return lens.items().filter((x) => lens.is(x, status) && rest(x) && (kind === "feed" || lens.of[kind](x).includes(id))).length;
+  const also = (kind === "feed" && lens.also?.(status, { ...scope, page: [], group: [] })) || 0;
+  return lens.items().filter((x) => lens.is(x, status) && rest(x) && (kind === "feed" || lens.of[kind](x).includes(id))).length + also;
 }
 
 // Narrowing to one workspace picks it in the composer, and to one agent picks that agent, when it can take a

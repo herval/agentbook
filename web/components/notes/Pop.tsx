@@ -190,7 +190,7 @@ function NamedRow({ x, q }: { x: PopItem; q: string }) {
             </>
           ) : (
             <>
-              Page · <code>{p.id}</code> · {plural((p.widgets || []).length, "widget")}
+              Page · {plural((p.widgets || []).length, "widget")}
             </>
           )}
         </small>

@@ -14,7 +14,7 @@ import type { Message, Question, Thread } from "../../lib/types.ts";
 import { seen } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { modesOf, switchesHere } from "../thread/Switch.tsx";
+import { modesOf, switchesHere } from "../thread/switches.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
@@ -62,6 +62,7 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
   q.kind === "permission"
     ? [
         { label: "Allow", value: "allow" },
+        ...(q.always ? [{ label: "Always allow", value: "always" }] : []),
         { label: "Deny", value: "deny" },
       ]
     : q.kind === "approve"
@@ -76,9 +77,11 @@ export function useAllowAuto(q: Question | null): boolean {
 }
 
 export function AskBlock({ q }: { q: Question }) {
-  const s = useThreadRow(q.post);
+  const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
   const [sending, setSending] = useState(false);
+  // One its agent can keep says what that covers, which is more than the command shown.
+  const covers = q.always ? `Always allow covers every “${q.always}” in ${drivenBy(s)?.name || typedIn(s)}` : "";
   const elsewhere = s?.rt?.kind === "background" ? "It waits for you here" : drivenBy(s) ? `Also waiting in ${drivenBy(s).name}` : `Also waiting in ${typedIn(s)}`;
   const hint = q.default && q.until ? <p className="poll-note">If you don't answer by {clock(q.until)}, it goes with “{q.default}”.</p> : null;
   const answer = (value: string, mode?: Mode) => {
@@ -117,10 +120,15 @@ export function AskBlock({ q }: { q: Question }) {
               Allow + Auto
             </button>
           )}
+          {q.always && (
+            <button className="btn" type="button" onClick={() => answer("always")}>
+              Always allow
+            </button>
+          )}
           <button className="btn" type="button" onClick={() => answer("deny")}>
             Deny
           </button>
-          <span className="muted">{elsewhere}</span>
+          <span className="muted">{covers || elsewhere}</span>
         </div>
       </>
     );

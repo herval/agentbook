@@ -247,7 +247,7 @@ function PageOf({ c }: { c: TheirCard }) {
         </Fold>
         <a className="their-card-open" href={theirThingHref(c.username, c.rid)}>
           <Icon name="page" />
-          {`Open the app${c.version ? `, v${c.version}` : ""}`}
+          {`Open the page${c.version ? `, v${c.version}` : ""}`}
         </a>
       </>
     );
@@ -321,7 +321,7 @@ function GroupOf({ c }: { c: TheirCard }) {
         <Text text={c.text} />
         <ThreadRows c={c} rows={c.threads} />
       </Fold>
-      <p className="their-foot">{[c.members ? plural(c.members, "person", "people") : null, c.notes ? plural(c.notes, "broadcast") : null].filter(Boolean).join(" · ")}</p>
+      <p className="their-foot">{c.members ? plural(c.members, "person", "people") : null}</p>
     </>
   );
 }

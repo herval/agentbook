@@ -185,6 +185,18 @@ export const inOrder = (a: SheetRow, b: SheetRow): number => (a.at < b.at ? -1 :
 
 /* ---------- its shape ---------- */
 
+// What a sheet.json, a tab, what's frozen on one, a column, an option or a row says that isn't known here: kept as it came
+// (relic.ts).
+const others = (v: Record<string, unknown>, known: string[]): object => Object.fromEntries(Object.entries(v).filter(([k]) => !known.includes(k)));
+
+// How many rows and columns a tab holds in place, with what its `frozen` said besides; none, when there's nothing to say.
+export function held(rows: number, columns: number, was: object = {}): Pick<Tab, "frozen"> {
+  const at = (n: number, max: number) => Math.max(0, Math.min(max, Math.floor(Number(n) || 0)));
+  const [r, c] = [at(rows, 50), at(columns, 20)];
+  const frozen = { ...(r ? { rows: r } : {}), ...(c ? { columns: c } : {}), ...others({ ...was }, ["rows", "columns"]) };
+  return Object.keys(frozen).length ? { frozen } : {};
+}
+
 const color = (v: unknown): string | null => (typeof v === "string" && ((HUES as readonly string[]).includes(v) || /^#[0-9a-f]{6}$/i.test(v)) ? v.toLowerCase() : null);
 export function optionsFrom(v: unknown, where: string): Option[] | { error: string } {
   if (!Array.isArray(v) || !v.length || v.length > OPTIONS_MAX) return { error: `${where}: a dropdown has options, 1 to ${OPTIONS_MAX} of them: [{ "label": "Done", "color": "green" }].` };
@@ -197,7 +209,7 @@ export function optionsFrom(v: unknown, where: string): Option[] | { error: stri
     had.add(label.toLowerCase());
     const c = isObj(o) && o.color != null ? color(o.color) : null;
     if (isObj(o) && o.color != null && !c) return { error: `${where}: "${label}" has the colour ${JSON.stringify(o.color)}: one of ${HUES.join(", ")}, or #rrggbb.` };
-    out.push({ label, ...(c ? { color: c } : {}) });
+    out.push({ label, ...(c ? { color: c } : {}), ...(isObj(o) ? others(o, ["label", "color"]) : {}) });
   }
   return out;
 }
@@ -224,7 +236,7 @@ export function columnFrom(v: unknown, where: string): Column | { error: string 
     if (typeof v.format !== "string" || v.format.length > 100) return { error: `${where}: a format is a pattern such as "#,##0.00", 100 characters at most.` };
     out.format = v.format;
   }
-  return out;
+  return Object.assign(out, others(v, ["id", "width", "type", "options", "several", "format"]));
 }
 export const nameProblem = (name: string, others: string[]): string | null =>
   !name || name.length > 100 ? "A tab's name has 1 to 100 characters." : /[[\]*?:\\/]/.test(name) ? "A tab's name can't have [ ] * ? : \\ or /." : others.some((x) => x.toLowerCase() === name.toLowerCase()) ? `There's a tab called "${name}" already.` : null;
@@ -234,6 +246,7 @@ export function shapeFrom(v: unknown): Shape | { error: string } {
   if (!v.tabs.length || v.tabs.length > TABS_MAX) return { error: `A Sheet has 1 to ${TABS_MAX} tabs.` };
   const out: Shape = { locale: typeof v.locale === "string" && /^[A-Za-z]{2,3}([_-][A-Za-z0-9]{2,8}){0,3}$/.test(v.locale) ? v.locale.replace(/_/g, "-") : "en-US", tabs: [] };
   if (typeof v.timeZone === "string" && /^[A-Za-z0-9_+/-]{1,60}$/.test(v.timeZone)) out.timeZone = v.timeZone;
+  Object.assign(out, others(v, ["locale", "timeZone", "tabs"]));
   for (const [i, t] of v.tabs.entries()) {
     const where = `${SHEET_JSON}, tab ${i + 1}`;
     if (!isObj(t) || typeof t.id !== "string" || !ID.test(t.id) || t.id === "sheet") return { error: `${where}: a tab's id is letters, digits, _ and - (40 at most), and not "sheet".` };
@@ -242,7 +255,7 @@ export function shapeFrom(v: unknown): Shape | { error: string } {
     const wrong = nameProblem(name, out.tabs.map((x) => x.name));
     if (wrong) return { error: `${where}: ${wrong}` };
     if (!Array.isArray(t.columns) || !t.columns.length || t.columns.length > COLUMNS_MAX) return { error: `${where}: it has columns, 1 to ${COLUMNS_MAX} of them: [{ "id": "a" }].` };
-    const tab: Tab = { id: t.id, name, columns: [] };
+    const tab: Tab = { id: t.id, name, columns: [], ...others(t, ["id", "name", "columns", "frozen"]) };
     const ids = new Set<string>();
     for (const [j, c] of t.columns.entries()) {
       const col = columnFrom(c, `${where}, column ${letters(j)}`);
@@ -252,9 +265,7 @@ export function shapeFrom(v: unknown): Shape | { error: string } {
       tab.columns.push(col);
     }
     const f = isObj(t.frozen) ? t.frozen : {};
-    const at = (n: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(n) || 0)));
-    const frozen = { rows: at(f.rows, 50), columns: at(f.columns, 20) };
-    if (frozen.rows || frozen.columns) tab.frozen = { ...(frozen.rows ? { rows: frozen.rows } : {}), ...(frozen.columns ? { columns: frozen.columns } : {}) };
+    Object.assign(tab, held(Number(f.rows), Number(f.columns), f));
     out.tabs.push(tab);
   }
   return out;
@@ -266,12 +277,10 @@ export function shapeSays(text: string): Shape | { error: string } {
     return { error: `${SHEET_JSON} isn't JSON: ${(e as Error).message}` };
   }
 }
-// What's wrong with a Sheet's files: its sheet.json, or one that's none of its own. `paths`: all of them.
-export function sheetProblem(text: string, paths: string[]): string | null {
+// What's wrong with a Sheet's sheet.json, or null. What else is among its files is kept as it is.
+export function sheetProblem(text: string): string | null {
   const s = shapeSays(text);
-  if ("error" in s) return s.error;
-  const other = paths.find((p) => p !== SHEET_JSON && p !== SHEET_ROWS && p !== "index.html");
-  return other ? `A Sheet's files are ${SHEET_JSON} and ${SHEET_ROWS}, not ${other}.` : null;
+  return "error" in s ? s.error : null;
 }
 // A Sheet with nothing in it yet: a tab, with columns to type in.
 export const blankTab = (id: string, name: string): Tab => ({ id, name, columns: Array.from({ length: 26 }, (_, i) => ({ id: letters(i).toLowerCase() })) });
@@ -334,14 +343,14 @@ export function rowsGiven(text: string, shape: Shape): [path: string, row: Omit<
       const given = isObj(r) && typeof r.id === "string" && ID.test(r.id) && !taken.has(r.id) ? r.id : `r${i + 1}`;
       const rid = taken.has(given) ? newId("r") : given;
       taken.add(rid);
-      out.push([`${id}/${rid}`, { at: keys[i], cells, ...(isObj(r) && r.head === true ? { head: true as const } : {}) }]);
+      out.push([`${id}/${rid}`, { at: keys[i], cells, ...(isObj(r) && r.head === true ? { head: true as const } : {}), ...(isObj(r) ? others(r, ["id", "at", "cells", "head"]) : {}) }]);
     }
   }
   return out;
 }
 export const rowFrom = (id: string, body: unknown): SheetRow => {
   const b = isObj(body) ? body : {};
-  return { id, at: typeof b.at === "string" && KEY.test(b.at) ? b.at : "a0", cells: isObj(b.cells) ? (b.cells as SheetRow["cells"]) : {}, ...(b.head === true ? { head: true as const } : {}) };
+  return { id, at: typeof b.at === "string" && KEY.test(b.at) ? b.at : "a0", cells: isObj(b.cells) ? (b.cells as SheetRow["cells"]) : {}, ...(b.head === true ? { head: true as const } : {}), ...others(b, ["id", "at", "cells", "head"]) };
 };
 
 // A cell's words, as someone reads them.

@@ -133,6 +133,9 @@ try {
   check(records.take([bandAgain], { machine: PEER.machine, hub: true }) === 0 && !state.group_posts["post-2"], "from a page that doesn't say it takes a group's threads, they aren't taken");
   check(records.take([bandAgain], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.group_posts["post-2"]?.group === "band", `from beta's page, a copy of its group as new as this one, with a thread in it this one lacks, is taken (${JSON.stringify(state.group_posts["post-2"])})`);
   check(records.take([bandAgain], { machine: PEER.machine, hub: true, kinds: ALL }) === 0, "once");
+  // One id on both pages, as two could have while ids came from names: beta's is kept too, under another.
+  const theirCrew = { kind: "groups", id: "crew", record: { ...band.record, id: "crew", name: "Beta's crew" }, rows: {} };
+  check(records.take([theirCrew], { machine: PEER.machine, hub: true, kinds: ALL }) === 1 && state.groups.crew.name === "Crew" && Object.values(state.groups).some((g) => g.id !== "crew" && g.name === "Beta's crew"), `beta's group with the id of one here is taken under an id of its own (${Object.keys(state.groups)})`);
   // This machine's own group, as new, from beta's page without a thread this one has in it: this page's is right.
   commit({ t: "group.post", gid: "crew", post: "post-4", agent: "claude", who: "Claude kakapo (claude)" });
   const crewAsBeta = { kind: "groups", id: "crew", record: { ...structuredClone(state.groups.crew), machine: ME, posts: {}, members: [{ user: "someone-else" }] }, rows: {} };

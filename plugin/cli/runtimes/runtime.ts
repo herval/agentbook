@@ -8,7 +8,7 @@
 
 import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, HookWake, PollWake, Launch, McpServerSeen, OutboxEntry, PingRef, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
 import type { Op, OpOf } from "../../shared/ops.ts";
-import type { Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
+import type { ChannelState, Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
 import type { Digest, Live, Summary } from "./kit/steps.ts";
 import type { Worker } from "../workers.ts";
 
@@ -107,7 +107,7 @@ export interface RuntimeContext {
   // The agents its app keeps in folders of their own under `root` (Hermes's profiles), all of them, told again when
   // they change: each is an agent here that runs with its folder as its config folder, as one added with it does, and
   // one no longer there leaves the lists, its threads kept to read.
-  foundAgents?(kind: RuntimeId, root: string, found: { key: string; name: string; dir: string }[]): void;
+  foundAgents?(kind: RuntimeId, root: string, found: { name: string; dir: string }[]): void;
   log(line: string): void;
 }
 
@@ -181,6 +181,14 @@ export interface StartRequest {
   mode?: Mode;
   dirs?: string[];
   repo?: string;
+  // Start in its app's gateway, over agentbook's channel there (`channel`), with no folder and no mode of agentbook's.
+  gateway?: boolean;
+}
+
+// What a start answers, for a runtime that knows as it starts what the thread runs on, asked for or its own default.
+export interface StartedOn {
+  model?: string | null;
+  effort?: string | null;
 }
 
 // A side thread off thread `id` (its session id): a copy of it that goes on with `prompt`, in the thread's mode.
@@ -322,6 +330,7 @@ export interface Runtime {
   voice?: string;
 
   /* Threads: the core decides when, the runtime does. */
+  // What it answers may say what the thread runs on (StartedOn).
   start(req: StartRequest): Promise<unknown>;
   // A message (and its files), as the core's delivery makes it of what's queued.
   send(thread: string, text: string, files: (AnswerFile | FileEvent)[], opts: SendOpts): Promise<unknown>;
@@ -425,6 +434,9 @@ export interface Runtime {
   setup?: { configure(values: unknown): unknown; connection(): unknown; admin?(): Promise<unknown> };
   // Its row on Add agents: whether agentbook found it here, and what it says of it.
   row?(): RuntimeRow;
+  // agentbook as a chat channel of its app's (caps.channel): how that is, whether a thread can start over it now, and
+  // putting it in or taking it out, which go on in the background (`state` says how).
+  channel?: { state(): ChannelState; on(): boolean; install(): void; remove(): void };
   // Its app updated here (caps.updates, runtime-update.ts): the npm package whose dist-tag (`tag`, "latest" unless it
   // follows another channel) names the newest version, whichever way the app was installed, or, for an app that isn't
   // on npm, the newest version as the app itself says it (`newest`, Grok's `grok update --check`); the version its

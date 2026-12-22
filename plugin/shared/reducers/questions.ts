@@ -30,6 +30,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         hook: !!op.hook, // a hook waits for the answer itself (Claude's AskUserQuestion in a background session)
         blocks: !!op.blocks, // its turn can't go on without the answer (Codex's and OpenClaw's questions)
         other: !!op.other, // takes an answer of your own besides its options
+        ...(op.always ? { always: op.always } : {}), // a permission its agent can keep: what "always" covers (Hermes's gateway's)
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
         ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}), // a subagent of its agent asked it
         asked: now,
@@ -43,17 +44,18 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
     case "question.answer": {
       const q = state.questions.find((x) => x.id === op.qid);
       if (!q || q.answered) break;
-      Object.assign(q, { answered: now, value: op.value, by: op.by || "human", file_id: op.file_id || null, file: op.file || null, ...(op.mode ? { mode: op.mode } : {}) });
+      Object.assign(q, { answered: now, value: op.value, by: op.by || "human", file_id: op.file_id || null, file: op.file || null, ...(op.mode ? { mode: op.mode } : {}), ...(op.by === "agent" ? { agent: op.user || "Another agent" } : {}) });
       if (q.by === "human") unarchive(state.sessions[q.post], now);
       // The OK for a routine's version: its first option uses it, the other keeps the one that runs.
       if (q.routine && op.by === "human") applyRoutine(state, { t: "routine.ok", rid: q.routine.rid, v: q.routine.v, use: op.value === q.routine.yes, by: { user: op.user || null } }, now);
       if (q.hook || op.by === "expired") {
         // The hook that asked takes the answer from here; nothing to send.
       } else if (q.kind === "permission") {
-        if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" ? "allow" : "deny" });
+        const always = !!q.always && op.value === "always";
+        if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" || always ? "allow" : "deny", ...(always ? { always } : {}) });
       } else if (op.by !== "terminal" && op.by !== "gone") {
         // Closed unanswered: skipped, archived, or set aside by a reply of yours (`comment`), which comes right after.
-        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
+        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, ...(q.agent ? { agent: q.agent } : {}), skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
       }
       const s = state.sessions[q.post];
       // Its last open question answered, a session that was waiting on you carries on.

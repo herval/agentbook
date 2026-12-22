@@ -138,8 +138,7 @@ try {
     const no = await (what === "group" ? post("vic", at, { brief: "x" }) : post("vic", at, { note: "x" }));
     check(no.status === 403 && no.json.error === "You're a Viewer here, so you can't make changes.", "who's told why", no.text);
     if (what === "group") {
-      await tries("its Broadcast is an Editor's to write on", "edit", (who) => post(who, `${at}/notes`, { text: `From ${who}` }));
-      await tries("and so is putting a file in it", "edit", (who) => post(who, `${at}/files`, { path: `${who}.md`, text: "hi" }));
+      await tries("putting a file in it is an Editor's", "edit", (who) => post(who, `${at}/files`, { path: `${who}.md`, text: "hi" }));
     } else await tries("and ticks it", "edit", (who) => post(who, `${at}/done`, { done: who !== "olga" }));
     await tries("who's on it is an Owner's to change", "own", (who) => put(who, "cam", { role: "view" }));
     const denied = await put("ed", "kim", {});
@@ -166,27 +165,22 @@ try {
   const heard = (words: string) => mac.sent.filter((c) => c.kind === "post.deliver" && String(c.args?.text).includes(words));
   const first = await put("olga", "cam");
   check(first.status === 200 && first.json.people.find((x: Json) => x.user === "cam")?.role === "comment", "put on a thread with no role said, someone is a Commenter", first.text);
-  check((await put("olga", "vic", { role: "view" })).status === 200 && (await put("olga", "ed", { role: "edit" })).status === 200 && (await put("olga", "ona", { role: "own" })).status === 200, "or a Viewer, an Editor, an Owner");
-  check((await seen("ed"))?.role === "edit" && (await seen("vic"))?.role === "view" && (await get("kim", at)).status === 404, "each sees it, and is told their role", JSON.stringify([(await seen("ed"))?.role, (await seen("vic"))?.role]));
-  check((await say("vic", "from-vic")).status === 403 && (await say("cam", "from-cam")).status === 403 && [403, 404].includes((await say("kim", "from-kim")).status), "a Viewer and a Commenter don't message its agent");
-  const went = await say("ed", "Run the import again, from-ed");
-  check(went.status === 200 && !!(await until(async () => heard("from-ed").length)), "an Editor does, and the agent gets it at once", JSON.stringify([went.text, mac.sent.map((c) => c.kind)]));
-  const got = String(heard("from-ed")[0]?.args?.text || "");
-  check(/@ed\b/.test(got) && /Editor/.test(got) && /Olga/.test(got) && heard("from-ed")[0]?.args?.own === "", "marked as theirs, not its owner's, with the role that lets them", got);
-  check((await say("ona", "from-ona")).status === 200 && !!(await until(async () => heard("from-ona").length)), "and so does an Owner");
-  check(!heard("from-vic").length && !heard("from-cam").length, "nothing of the others' got there");
+  check((await put("olga", "vic", { role: "view" })).status === 200 && (await put("olga", "ed", { role: "edit" })).status === 400 && (await put("olga", "ed", { role: "comment" })).status === 200 && (await put("olga", "ona", { role: "own" })).status === 200, "or a Viewer or an Owner: a thread has no Editors");
+  check((await seen("ed"))?.role === "comment" && (await seen("vic"))?.role === "view" && (await get("kim", at)).status === 404, "each sees it, and is told their role", JSON.stringify([(await seen("ed"))?.role, (await seen("vic"))?.role]));
+  const refused = await Promise.all(["vic", "cam", "ed", "ona", "kim"].map((who) => say(who, `from-${who}`)));
+  check(refused.every((r) => r.status === 403 || r.status === 404), "nobody but its owner messages its agent, an Owner of it included", refused.map((r) => `${r.status} ${r.text}`).join(" "));
+  check((await say("olga", "from-olga")).status === 200 && !!(await until(async () => heard("from-olga").length)), "its owner does");
+  check(!["vic", "cam", "ed", "ona", "kim"].some((who) => heard(`from-${who}`).length), "and nothing of the others' got there");
   // What stays its owner's.
   check((await post("ona", `/api/sessions/${THREAD}/flag`, { hidden: true })).status === 403, "hiding it from the feed stays its creator's");
   check((await put("ed", "kim")).status === 403 && (await put("ona", "kim", { role: "view" })).status === 200 && (await put("ona", "kim", { remove: true })).status === 200, "an Owner puts people on it, and an Editor doesn't");
   check((await post("ed", `/api/sessions/${THREAD}/flag`, { archived: true })).status === 403 && (await post("ona", `/api/sessions/${THREAD}/flag`, { archived: true })).status === 200 && (await post("ona", `/api/sessions/${THREAD}/flag`, { archived: false })).status === 200, "nor archives it");
-  // Full access.
+  // Full access: nobody on it writes to its agent, so they don't keep it out.
   const full = await post("olga", `/api/sessions/${THREAD}/mode`, { mode: "full" });
-  check(full.status >= 400 && /@ed and @ona can message this agent/.test(full.json.error), "its agent doesn't go into Full access while someone else can message it", full.text);
-  // Taken back.
-  check((await put("olga", "ed", { role: "comment" })).status === 200 && (await say("ed", "again-ed")).status === 403 && !heard("again-ed").length, "made a Commenter, an Editor messages it no more");
+  check(!/can message this agent/.test(full.text), "who's on it doesn't keep its agent out of Full access", full.text);
   check((await put("olga", "ona", { remove: true })).status === 200 && (await get("ona", at)).status === 404, "and off it, an Owner doesn't see it");
 
-  // A thread of a person's own has no agent to message: no Editors.
+  // A thread of a person's own has the same roles.
   const talk = (await post("olga", "/api/talks", { text: "Who takes the launch?" })).json.id as string;
   const inTalk = (user: string, role: string) => post("olga", `/api/threads/${talk}/people`, { user, role });
   check((await inTalk("ed", "edit")).status === 400 && (await inTalk("ona", "own")).status === 200 && (await inTalk("cam", "comment")).status === 200, "a thread of her own has Viewers, Commenters and Owners, and no Editors");

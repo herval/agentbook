@@ -1,0 +1,8 @@
+{
+  "title": "Harbor",
+  "components": ["Button", "Sailing"],
+  "groups": ["Logo"],
+  "assetGroups": {
+    "Logo": { "name": "Logo", "tile": "l", "order": ["mark.svg", "wordmark.svg"] }
+  }
+}

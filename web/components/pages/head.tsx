@@ -159,7 +159,13 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
     <>
       {p.archived ? null : <FollowBtn p={p as unknown as PageRow} cls="btn pg-follow" />}
       <CopyLink kind="page" id={p.id} className="icon-btn pg-act" />
-      {art ? <ArtifactActs p={p} /> : null}
+      {art ? (
+        <ArtifactActs p={p} />
+      ) : (
+        <a className="icon-btn pg-act" href={`/api/pages/${encodeURIComponent(p.id)}/download`} download aria-label="Download" title="Download">
+          <Icon name="download" />
+        </a>
+      )}
       {isOwner(p) ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="moves to Archived in Artifacts, and routines stop" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}
       {p.can_edit && !p.archived && !art ? (
@@ -192,7 +198,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
           {fold ? null : (
             <>
               <p className="pg-by">
-                {type === "slides" ? "Slides" : `${/^[aeiou]/.test(type) ? "An" : "A"} ${type}`} by <ByAvatar p={p} by={p.by} />
+                {type === "slides" ? "Slides" : `A ${type}`} by <ByAvatar p={p} by={p.by} />
                 <b>{byName(p, p.by)}</b>
                 {p.mine === false ? (
                   <span>

@@ -30,7 +30,7 @@ const openOf = (detail: PageView | null) => (detail?.comments || []).filter((c) 
 // To what a comment is on: its widget, scrolled to and lit; its screen or slide, opened in its frame.
 function goTo(p: PageRec, place: string) {
   if (p.kind !== "artifact") return flashWidgets([place]);
-  document.querySelector<HTMLIFrameElement>(".pg-main .art-frame")?.contentWindow?.postMessage({ agentbook: 1, type: "go", at: place }, "*");
+  document.querySelector<HTMLIFrameElement>(".pg-main .art-frame")?.contentWindow?.postMessage({ relic: 1, agentbook: 1, type: "go", at: place }, "*");
 }
 
 const writtenOn = (p: PageRec): WrittenOn => {
@@ -119,7 +119,9 @@ function TalkCard({ p, c, detail }: { p: PageRec; c: NoteCommentView; detail: Pa
           {place[1]}
         </button>
       ) : c.place ? (
-        <div className="cc-q is-gone">{c.quote}, no longer on it</div>
+        <div className="cc-q is-gone">{c.quote} (removed)</div>
+      ) : c.quote ? (
+        <div className="cc-q">{c.quote}</div>
       ) : null}
       <div className="cc-acts">
         {/* Someone who can only comment resolves the ones they began. */}

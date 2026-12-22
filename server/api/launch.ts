@@ -39,6 +39,8 @@ interface LaunchBody {
   model?: string;
   effort?: string;
   mode?: string;
+  // In its app's own gateway (Hermes's, over agentbook's channel there), with no folder.
+  gateway?: boolean;
   task?: string | { text?: string };
   on_my_routine?: string;
   on_routine?: string;
@@ -152,7 +154,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
     const d = r.error || r.data?.error ? null : r.data;
     onRoutine = { key: threadKey(relay.idOf(D, agent), job), note: agentRoutineNote({ kind: D.store.state.agents[agent]?.kind, job, routine: d?.routine, runs: d?.runs || [] }) };
   } else if (myRoutine) onRoutine = { key: threadKey(null, myRoutine.id), note: myRoutineNote(routineDetail(routineState(), myRoutine.id, routines.running, { runs: 5 })) };
-  const picked = b.people === undefined ? null : peoplePicked(req.user!.id, b.people, { full: mode === "full" });
+  const picked = b.people === undefined ? null : peoplePicked(req.user!.id, b.people);
   if (picked?.error) return fail(res, picked.status!, picked.error);
   const shareWith = picked?.people || null;
   const lid = launchId();
@@ -163,6 +165,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   if (model) args.model = model;
   if (effort) args.effort = effort;
   if (mode) args.mode = mode;
+  if (b.gateway === true) args.gateway = true;
   if (task) args.task = task;
   if (page) args.page = page;
   if (page && page !== "new" && !args.root) {

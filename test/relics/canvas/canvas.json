@@ -1,0 +1,13 @@
+{
+  "title": "Checkout redesign",
+  "boards": {
+    "screens/cart.html": { "x": 0, "y": 0, "w": 390, "h": 844, "title": "Cart" },
+    "screens/pay.html": { "x": 470, "y": 0, "w": 390, "h": 844, "title": "Pay" }
+  },
+  "order": ["screens/cart.html", "screens/pay.html"],
+  "notes": {
+    "t": { "kind": "title1", "x": 0, "y": -140, "text": "Checkout, two steps", "size": 56 },
+    "n1": { "x": 940, "y": 40, "w": 240, "text": "Pay keeps the cart total in view.", "fill": "yellow" }
+  },
+  "launch": { "view": "canvas" }
+}

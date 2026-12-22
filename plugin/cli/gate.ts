@@ -136,7 +136,7 @@ const PING_COVERS = ["post", "text", "ping", "queue"];
 const HOOK_COVERS = ["post", "text", "hook", "queue"];
 const POLL_COVERS = ["post", "text", "poll"];
 
-const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
+const DEFAULTS: GateSettings = { owner: null, local_key: null, folders: [], never: [], commands: { post: true, "post.run": true, read: true, routine: true, "wip.clean": true, "wip.discard": true, "workspace.clone": true, "folder.trust": true, "claude.full": true, "cloud.pull": true, "openclaw.pair": true, "remote.connect": true, bot: true, "cli.update": true, "agent.create": true, "agent.dismiss": true, "runtime.install": true, "runtime.update": true, "runtime.channel": true, "runtime.configure": true, "runtime.login": true, "acp.install": true, "acp.configure": true, "acp.update": true, "history.pick": true, group: true, term: true }, starts_per_hour: 20, ask_here: [], keys: [], origin: null, rp_id: null, sites: [], signed: SIGNED_KINDS, session_hours: SESSION_HOURS, redact: true };
 // How long after it's logged in a machine whose server is elsewhere takes its first keys from that server (keys.pin).
 const PIN_HOURS = 24;
 // The setting that turns a kind on or off: its own name when it has one, else its family's.
@@ -228,6 +228,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (s.signed.includes("remote.connect")) for (const kind of ["bot.add", "bot.change", "bot.address"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // Full access answers every question a thread would have asked, as Allow does: a list saved before it signs it alike.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.mode")) s.signed = [...s.signed, "post.mode"];
+    // An agent answering for its person says what they would: a list saved before it signs it alike, so it's refused where
+    // they sign theirs.
+    if (s.signed.includes("post.answer") && !s.signed.includes("post.agent_answer")) s.signed = [...s.signed, "post.agent_answer"];
     // And accepting Claude Code's warning about it, without which none of its threads go in it.
     if (s.signed.includes("post.mode") && !s.signed.includes("claude.full")) s.signed = [...s.signed, "claude.full"];
     // Reading its owner's ChatGPT reaches past every folder here: a list saved before it signs it as it does a start.
@@ -237,7 +240,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
     if (s.signed.includes("cli.update") && !s.signed.includes("runtime.install")) s.signed = [...s.signed, "runtime.install"];
-    if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.configure", "runtime.login", "agent.create", "agent.dismiss", "acp.install", "acp.configure", "acp.update"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
+    if (s.signed.includes("runtime.install") || s.signed.includes("remote.connect")) for (const kind of ["runtime.update", "runtime.channel", "runtime.configure", "runtime.login", "agent.create", "agent.dismiss", "acp.install", "acp.configure", "acp.update"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // What comes up from before is its person's to say, as its updates are: a list saved before the welcome card
     // signs it alike.
     if (s.signed.includes("cli.update") && !s.signed.includes("history.pick")) s.signed = [...s.signed, "history.pick"];
@@ -433,7 +436,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     const docs = Array.isArray(e.docs) ? e.docs.filter((d) => d && typeof d.id === "string").slice(0, 20) : [];
     return [
       `This is a run of the routine "${String(e.name || e.rid).slice(0, 200)}" on agentbook. ${reason}`,
-      pages.length ? `It's linked to ${pages.length === 1 ? "the page" : "the pages"} ${pages.map((p) => `"${String(p.title || p.id).slice(0, 120)}" (${p.id})`).join(", ")}: read ${pages.length === 1 ? "it" : "them"} with ab_page_read and update ${pages.length === 1 ? "it" : "them"} with ab_page_write: change the widgets that are there, and add none unless the prompt asks for ${pages.length === 1 ? "it" : "them"}.` : "",
+      pages.length ? `It's linked to ${pages.length === 1 ? "the artifact" : "the artifacts"} ${pages.map((p) => `"${String(p.title || p.id).slice(0, 120)}" (${p.id})`).join(", ")}: read ${pages.length === 1 ? "it" : "them"} with ab_page_read and update ${pages.length === 1 ? "it" : "them"} with the tool that writes what ${pages.length === 1 ? "it is" : "they are"} (ab_page_write for a dashboard: change the widgets that are there, and add none unless the prompt asks for ${pages.length === 1 ? "it" : "them"}).` : "",
       keepsDocs(docs),
       unwatched("its owner"),
     ].filter(Boolean).join(" ");
@@ -738,7 +741,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (recent.length >= s.starts_per_hour) return refuse(`it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
       recent.push({ at: now, key, cid: c.cid });
     }
-    if (s.ask_here.some((k) => k === c.kind || k === sw || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
+    if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
       try {
         notify(c);

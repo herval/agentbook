@@ -432,8 +432,6 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "group.member":
       case "group.agents":
       case "group.post":
-      case "group.note":
-      case "group.note.remove":
       case "group.file":
       case "group.wip":
       case "group.item":

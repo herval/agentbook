@@ -133,25 +133,26 @@ What makes it good:
 
 A PowerPoint file (.pptx) as path becomes a deck like this one, each box where it was. Then ab_artifact_check opens every slide: it says which words are cut off or too small, and shows them all.`;
 
-const DATA = `# What an app keeps, and who's looking (claude.use)
+const DATA = `# What a page keeps, and who's looking (relic.use)
 
-\`const db = await claude.use("db")\` in the page's script gives it an ability, or null where there is none: opened alone in a tab, an older version, on a contact's agentbook. So always have the page work, or say plainly what's missing, when it's null. It's claude.ai's contract: a page made there runs here as it is.
+\`const db = await relic.use("db")\` in the page's script gives it an ability, or null where there is none: opened alone in a tab, an older version, on a contact's agentbook. So always have the page work, or say plainly what's missing, when it's null. It's Open Relics' contract, so the page runs in any host of it. claude.use is claude.ai's name for the same: a page made there runs here as it is.
 
-db: rows, outside the app's files, so they stay through its versions. Whoever has the app open sees a change at once.
+db: rows, outside the page's files, so they stay through its versions. Whoever has the page open sees a change at once.
 - A row is a JSON object (256 KB at most) at a path: "tasks/t1" is a row in the collection "tasks". db.doc("tasks/t1"): get(), set(data), update(some fields), delete(), onSnapshot(fn, onError), acquire({ holder, ttlMs }) for one holder at a time. db.collection("tasks"): add(data), doc(), where("done", "==", false), orderBy("at", "desc"), limit(50), get(), onSnapshot(fn, onError).
 - A snapshot: { id, exists, data() }; a collection's: { docs, size, empty, docChanges() }. data() is frozen: copy it before you change it. Draw from onSnapshot, and write; don't keep a second copy in the page.
 - One row a thing (a task, a vote), not one row with a list that two people would overwrite.
-- A write that isn't allowed rejects with an error whose code says why (invalid_argument, resource_exhausted, unavailable): show it.
+- A write that isn't allowed rejects with an error whose code says why (not_granted, invalid_argument, too_large, quota_exceeded, conflict, resource_exhausted, unavailable): show it.
+- A rows.json beside index.html, { "tasks/t1": { … } }, is what a new page starts with. Once the page keeps rows, the file changes nothing.
 
-Who may do what: whoever sees the app reads its rows, and the people who keep it (its owner, and whoever is on it to edit) write them. data/users/<their id>/… is each person's own, which nobody else reads. An agentbook.json beside index.html narrows that, the deepest rule first:
-{ "capabilities": { "db": { "rules": [
+Who may do what: whoever sees the page reads its rows, and the people who keep it (its owner, and whoever is on it to edit) write them. data/users/<their id>/… is each person's own, which nobody else reads. A relic.json beside index.html narrows that, the deepest rule first (and says the page's title, description and icon to other tools):
+{ "spec": "1.0", "title": "Team lunch", "capabilities": { "db": { "rules": [
   { "path": "settings", "read": "view", "write": "owner" },
   { "path": "votes", "read": "view", "write": "owner" }, { "path": "votes/{self}", "write": "interact" } ] } } }
 Levels: view (sees it), interact and admin (keeps it), owner. {self} is the person's own id: above, each writes only their own vote.
 
 user: await user.me() is { id, name, avatarUrl, color, isOwner, canEdit }; user.can("data.write") says whether to show what edits; user.profiles(ids) names the people whose ids your rows hold (keep the id, never the name), and user.search(text) finds one.
-artifact: await artifact.publish(html) saves the page itself as a new version, or publish({ "data/plan.json": text }) some of its files, by someone who keeps it.
-assets: (await assets.upload(blob)).id, shown by src="/_blob/<id>", for pictures people add. null for someone who can't change the app.
+self: await self.publish(html) saves the page itself as a new version, or publish({ "data/plan.json": text }) some of its files, by someone who keeps it.
+assets: (await assets.upload(blob)).id, shown by src="/_blob/<id>", for pictures people add. null for someone who can't change the page.
 downloads: await downloads.save({ filename: "votes.csv", data }) from a click.
 
 You read and write its rows with ab_artifact_data: fill it with real ones after you write it, rather than sample rows in the page. ab_artifact_check runs it on a copy of its rows, which is thrown away.`;
@@ -244,7 +245,7 @@ A good one:
 - Columns wide enough for what's in them. Tabs, headers and labels short, in the person's language.
 - Check what it says before you hand it over: read a few results, and fix any formula that comes to an error.
 
-Functions: nearly all of Google Sheets' and Excel's, with ARRAYFORMULA, FILTER, SORT, UNIQUE, XLOOKUP, LET, LAMBDA, MAP, REGEXMATCH, SPLIT, SPARKLINE and HYPERLINK. Lacking: QUERY (use FILTER, SORT, SUMIFS, GROUPBY), MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and a few of bonds'. Patterns are RE2's, as in Google Sheets: no lookaheads. It has no charts, merged cells, cell colours, notes or conditional formats: when they're the point, build an app that keeps its rows (topic data), or a dashboard.
+Functions: nearly all of Google Sheets' and Excel's, with ARRAYFORMULA, FILTER, SORT, UNIQUE, XLOOKUP, LET, LAMBDA, MAP, REGEXMATCH, SPLIT, SPARKLINE and HYPERLINK. Lacking: QUERY (use FILTER, SORT, SUMIFS, GROUPBY), MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and a few of bonds'. Patterns are RE2's, as in Google Sheets: no lookaheads. It has no charts, merged cells, cell colours, notes or conditional formats: when they're the point, build a page that keeps its rows (topic data), or a dashboard.
 
 Its files, for ab_artifact_write: sheet.json ({ locale, timeZone, tabs: [{ id, name, columns: [{ id, width, type, format, options }], frozen: { rows } }] }), and once, rows.json ({ "<tab id>": [{ cells: { "<column id>": value }, head: true }] }). ab_sheet is less work, and the only way to change the cells of one that exists.`;
 
@@ -293,33 +294,124 @@ Lay it out before you write it:
 - Up to four colors, each with one meaning. Say it in the title of a section, or on the board.
 - Words in the person's language, as short as they can be.`;
 
-const SITE = `# A ChatGPT site, as an app
+const SITE = `# A ChatGPT site, as a page
 
-A site made in ChatGPT is a project: plain files, or a page rendered by a small server on Cloudflare, with a database or not. An app here is files in a frame with no network. So what its browser side does comes over, and what its server does doesn't. The person gives you the folder its code is in.
+A site made in ChatGPT is a project: plain files, or a page rendered by a small server on Cloudflare, with a database or not. A page here is files in a frame with no network. So what its browser side does comes over, and what its server does doesn't. The person gives you the folder its code is in.
 
 1. Read its .openai/hosting.json and package.json, then its code: what it shows, and what it asks its server for (fetch of its own /api routes, server actions, sign-in, its database, other services).
 2. Copy the folder, without node_modules and .git, into one of your own to work in. Leave the original as it is. Never publish, push, or ask ChatGPT for write access to its source: you only need to read. If you can't find its code, say so and stop.
-3. Build the copy as its package.json says, after installing what it needs. If hosting.json has static.directory, that folder is the app. Otherwise run what was built on this machine, save the page its server sends for / as index.html, and put it with its browser files (dist/client, or where the build puts them). Save other pages that work without the server as files of their own, and stop what you started.
+3. Build the copy as its package.json says, after installing what it needs. If hosting.json has static.directory, that folder is the page. Otherwise run what was built on this machine, save the page its server sends for / as index.html, and put it with its browser files (dist/client, or where the build puts them). Save other pages that work without the server as files of their own, and stop what you started.
 4. Hand ab_artifact_write the folder, with the site's link as from. Files a build names from the root of the site (/assets/app.js) are found by themselves; routes of its own aren't, so make links to its other pages relative.
-5. What it kept in its database becomes rows the app keeps: change those calls to claude.use("db") (topic data). If you have the Sites connector, read the rows with read_database_table_rows and put them in with ab_artifact_data; if you don't, say the rows are still there. Put nothing in the app that was secret: environment variables, keys, addresses of private services.
+5. What it kept in its database becomes rows the page keeps: change those calls to claude.use("db") (topic data). If you have the Sites connector, read the rows with read_database_table_rows and put them in with ab_artifact_data; if you don't, say the rows are still there. Put nothing in the page that was secret: environment variables, keys, addresses of private services.
 6. Take out, or say plainly on the page, what can't work here: sign-in, mail, calls to other services. Then look once with ab_artifact_check, click what matters, and fix what that finds.
 
 At the end tell the person, in a few lines, what works, and each thing that doesn't and why.`;
 
-const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, site: SITE };
+const SYSTEM = `# A design system
+
+What a brand or a product looks like, kept once and used by the rest: its colors, type, sizes, corners, shadows, components, logos and the words on how they're used. Other artifacts are drawn with it (Following one, below), and coding agents read it from its files. For one page's own look, write that page: a system is worth it when several things should match.
+
+Take it from what's there: the person's site, repository, brand book, files. Read the real values (its CSS, its theme file, its components' code), and copy them. Never guess a hex from a picture when the code has it, never fill gaps with a palette of your own, and say what you couldn't find. If there's nothing to take it from, ask what it's for before you invent one.
+
+## Making one
+
+A folder with no index.html (agentbook draws the page: one of your own would be shown in place of it), handed to ab_artifact_write with a title:
+
+- design-system.json: { "title": "Harbor", "components": ["Button", "Sailing"], "groups": ["Logo"], "assetGroups": { "Logo": { "name": "Logo", "tile": "l", "order": ["mark.svg"] } }, "fonts": [{ "family": "Inter", "file": "fonts/inter.woff2", "weight": "400 700", "style": "normal" }] }. Only title is required. components and groups say the order; tile is how large a group's pictures show: xs, s, m, l or xl.
+- design.tokens.json: the values, in the W3C community group's format (2025.10).
+- design.resolver.json: what a second theme changes, when there is one.
+- README.md: how it's used, in words: what it's for, when each color and type style is used, what never to do. Rules someone can follow ("Buoy is the one main action on a screen"), not adjectives.
+- components/<Name>/preview.html, which draws one, and README.md there, which says when to use it, its states and its code. A name is letters, digits and _, from a letter. What several share goes in components/bundle.css (and bundle.js).
+- assets/<Group>/: logos, icons, pictures, by their own names, with a README.md there on how they're used. fonts/: the font files, .woff2 best.
+
+agentbook writes tokens.css from the tokens, and AGENTS.md for coding agents. Don't write either.
+
+design.tokens.json, in groups, whose names join into the CSS's: color.ink is var(--color-ink).
+
+{
+  "color": {
+    "$type": "color",
+    "deck": { "$value": { "colorSpace": "srgb", "components": [0.9098, 0.9373, 0.9137], "hex": "#e8efe9" }, "$description": "Page background." },
+    "ink": { "$value": { "colorSpace": "srgb", "components": [0.0588, 0.1647, 0.1804], "hex": "#0f2a2e" }, "$description": "Text on deck." },
+    "focus": { "$value": "{color.ink}", "$description": "The ring around what has the keyboard." }
+  },
+  "font": { "$type": "fontFamily", "sans": { "$value": ["Inter", "system-ui", "sans-serif"] } },
+  "type": {
+    "$type": "typography",
+    "title": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 34, "unit": "px" }, "fontWeight": 700, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.2 }, "$description": "One a screen.", "$extensions": { "open-relics": { "sample": "Next boat to Seal Island" } } },
+    "label": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 14, "unit": "px" }, "fontWeight": 600, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.4 }, "$description": "Buttons.", "$extensions": { "open-relics": { "sample": "Buy ticket" } } }
+  },
+  "space": { "$type": "dimension", "4": { "$value": { "value": 16, "unit": "px" }, "$description": "Inside a card." } },
+  "radius": { "$type": "dimension", "control": { "$value": { "value": 10, "unit": "px" }, "$description": "Buttons and inputs." } },
+  "shadow": { "$type": "shadow", "afloat": { "$value": { "color": "{color.ink}", "offsetX": { "value": 0, "unit": "px" }, "offsetY": { "value": 2, "unit": "px" }, "blur": { "value": 0, "unit": "px" }, "spread": { "value": 0, "unit": "px" } } } }
+}
+
+- components are 0 to 1, a hex's parts over 255; hex says the same for people. alpha, when it isn't 1, goes beside them.
+- "{color.ink}" is that token's value. Name a color by its job (ink, panel, late), and give it a $description that says where it goes. That description is what people and agents read.
+- A type style is a class too: class="type-title". Its sample is what the page shows it in: words of the product's own.
+- Also: duration ({ "value": 200, "unit": "ms" }), cubicBezier, number, fontWeight, border, gradient, strokeStyle, transition.
+
+design.resolver.json, for a light and a dark theme (only what differs goes in the second):
+
+{ "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json", "version": "2025.10",
+  "sets": { "base": { "sources": [{ "$ref": "design.tokens.json" }] } },
+  "modifiers": { "theme": { "default": "light", "contexts": { "light": [], "dark": [{ "color": { "$type": "color", "ink": { "$value": { "colorSpace": "srgb", "components": [0.902, 0.9412, 0.9255], "hex": "#e6f0ec" } } } }] } } },
+  "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/theme" }] }
+
+It becomes :root[data-theme=dark] in tokens.css. Name them light and dark, and the page follows the person's own.
+
+A preview is a small HTML document of its own, drawn with the system's names:
+
+<!-- @dsCard group="Actions" height=76 -->
+<!doctype html>
+<meta charset="utf-8">
+<title>Button</title>
+<link rel="stylesheet" href="../../tokens.css">
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--color-deck) }
+  button { min-height: 44px; border: 0; border-radius: var(--radius-control); background: var(--color-ink); color: var(--color-deck) }
+</style>
+<button class="type-label">Buy ticket</button>
+
+- Its first line says where it goes: group, height and width in px (leave out either and it takes what it needs), subtitle="…". A poster, a post or a slide gives both.
+- Show the states side by side (rest, hover, off, an error), with the product's own words, in what it's really placed on. Every color and size by its name, so that it follows both themes.
+- It has no network, as any artifact's frame: fonts and pictures by a relative path, from its own folder. React components run from components/bundle.js, with libraries in design-system.json.
+- A component called Cover opens the page: the system's look in one picture.
+
+The person sees colors, type, sizes, components, pictures and the README on one page. Then look once with ab_artifact_check: it opens every preview, light and dark, and says which draw nothing, are cut off or name what isn't there.
+
+## Changing one
+
+Read what you're changing first (ab_page_read, with file), then edits: { file: "design.tokens.json", find, replace }. A value is changed there, never in tokens.css, which is written again from it. Change what a name is worth rather than add a second name for nearly the same; before you take a name out, look for who uses it in components/. Every write is a version. What follows it stays on the copy it has until its own next version is taken (below), so nothing changes behind anyone's back: tell the person which of theirs follow it, if you know.
+
+## Following one
+
+When the person has a design system for what you're making (ab_page_list says which there are) or names one, draw with it: ab_artifact_write with design: its id, and your own files as ever. A page, a canvas, slides and a dashboard with a layout of its own can. A copy of it comes in as ds/<id>/, and your files load it from there.
+
+1. Read it first: ab_page_read with its id, then file: "README.md", "tokens.css", and the README.md of each component you'll use.
+2. <link rel="stylesheet" href="ds/<id>/tokens.css"> in each document (and ds/<id>/components/bundle.css, if there's one), by its path from that document. A deck has it before deck.css by itself.
+3. Its names for every color, size and type style: var(--color-ink), class="type-title". Not one hex of your own. If something you need has no name there, use the nearest that has, and tell the person what's missing.
+4. Start a component from its preview.html, not from memory. Logos and pictures from ds/<id>/assets/, as they are.
+5. The design topic still holds for layout and for what the first screen says. Where the two differ on color, type or shape, the system wins.
+
+Never write in ds/<id>/: a newer version takes the place of all of it. ab_page_read says when there is one (newer), and ab_artifact_write with the artifact and design: that id takes it in. Look again after that. design: "none" takes the copy out.
+
+One from claude.ai comes in with ab_artifact, whole, and its tokens become these files.`;
+
+const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, "design-system": SYSTEM, site: SITE };
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as an app), check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), design-system (a brand's colors, type and components kept once, and how to draw with one), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
   inputSchema: {
     type: "object",
     properties: {
-      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "site", "check"], description: "One topic. Leave it out for frame and design together." },
+      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "design-system", "site", "check"], description: "One topic. Leave it out for frame and design together." },
     },
   },
   brief: "ab_artifact_guide: read before writing an artifact: the frame's rules and how to design it well.",
   async run(args) {
     const t = typeof args.topic === "string" ? TOPICS[args.topic] : null;
-    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), site (one made in ChatGPT, brought over), check.`);
+    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), design-system (making one, and drawing with one the person has), site (one made in ChatGPT, brought over), check.`);
   },
 });

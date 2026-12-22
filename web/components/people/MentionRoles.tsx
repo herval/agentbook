@@ -1,4 +1,4 @@
-// Under a comment's box, or a group's message: the agents of yours in it that aren't on the page, doc or group yet, each
+// Under a comment's box: the agents of yours in it that aren't on the page or doc yet, each
 // with the role it gets there once it's sent: a Viewer's, unless you pick another. One that's on it already keeps its own.
 import { useEffect, useState } from "react";
 import type { RefObject } from "react";
@@ -14,7 +14,7 @@ import { agentIs } from "./Sharing.tsx";
 
 // The thing it's written on: the agents on it, and the most one of yours may do there.
 export interface WrittenOn {
-  kind: "page" | "note" | "group";
+  kind: "page" | "note";
   agents?: AgentOnRow[];
   most?: Role | null;
 }

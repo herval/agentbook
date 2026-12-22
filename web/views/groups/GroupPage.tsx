@@ -38,13 +38,13 @@ export function GroupPage() {
     loadGroup();
     return onHello(() => void loadGroup());
   }, [id]);
-  // Something happened in the open group (a thread joined, a file changed, a note): look again.
+  // Something happened in the open group (a thread joined, a file changed): look again.
   const prev = useRef<PageData | null>(data);
   useEffect(() => {
     const was = prev.current;
     prev.current = data;
     if (was === data) return;
-    const gv = (x: PageData | null) => JSON.stringify((x?.groups || []).filter((g) => g.id === id).map((g) => [g.updated, g.posts, g.files, g.notes, g.brief, g.members?.length, g.archived]));
+    const gv = (x: PageData | null) => JSON.stringify((x?.groups || []).filter((g) => g.id === id).map((g) => [g.updated, g.posts, g.files, g.brief, g.members?.length, g.archived]));
     if (gv(was) !== gv(data)) loadGroup();
   }, [data, id]);
 

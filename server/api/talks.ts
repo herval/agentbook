@@ -196,7 +196,7 @@ route("POST", "/api/talks", async (req, res) => {
   if (!text) return fail(res, 400, "Write something.");
   const w = b.workspace ? state.workspaces[str(b.workspace, 200)] : null;
   if (b.workspace && w?.owner !== req.user.id) return fail(res, 404, "No such workspace of yours.");
-  const shared = b.people === undefined ? {} : peoplePicked(req.user.id, b.people, { talk: true });
+  const shared = b.people === undefined ? {} : peoplePicked(req.user.id, b.people);
   if (shared.error) return fail(res, shared.status!, shared.error);
   const tid = talkId();
   const mid = talkMid();

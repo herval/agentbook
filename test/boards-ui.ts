@@ -7,12 +7,13 @@
 import { check, start, sleep, until } from "./harness-chrome.ts";
 import { boardFiles, inBase64 } from "./board-sample.ts";
 import { boardText, blankBoard } from "../plugin/shared/board.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 type Json = Record<string, any>;
 const t = await start("boards-ui", 5400, 10);
 const me = t.cookie;
 const made = await t.req("POST", "/api/pages/artifact", { cookie: me, body: { files: inBase64(boardFiles()), title: "Kayak orders" } });
-check(made.id === "kayak-orders", "a whiteboard is made as any artifact is", made.text);
+check(isUuid(made.id), "a whiteboard is made as any artifact is", made.text);
 
 const taken: string[] = [];
 const nextFrame = async () => {

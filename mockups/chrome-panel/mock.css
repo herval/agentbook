@@ -1,0 +1,78 @@
+/* The mock's own frame, and what the panel adds to the app's stylesheet (.cp). */
+body { display: flex; flex-direction: column; margin: 0; height: 100dvh; background: #dfe1e5; }
+.mk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 16px; background: #15161b; color: #fff; font-size: 13px; }
+.mk-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.mk-seg button { padding: 5px 11px; border: 0; border-radius: 4px; background: #33353d; color: #fff; font: inherit; font-weight: 550; cursor: pointer; }
+.mk-seg button[aria-pressed="true"] { background: #fff; color: #15161b; }
+.mk-win { display: flex; flex: 1; gap: 8px; min-height: 0; padding: 8px; }
+.mk-page { flex: 1; min-width: 0; border-radius: 10px; background: #fff; overflow: hidden; }
+.mk-side { display: flex; flex: none; flex-direction: column; width: 430px; border-radius: 10px; background: var(--card); overflow: hidden; }
+.mk-chrome { display: flex; flex: none; align-items: center; gap: 9px; height: 44px; padding: 0 16px; color: #3c3f45; font: 500 14px system-ui, sans-serif; }
+.mk-chrome span { flex: 1; }
+.mk-chrome svg.i { width: 17px; height: 17px; margin-left: 12px; }
+.mk-tile { width: 18px; height: 18px; border-radius: 4px; background: #ffd653; }
+@media (max-width: 760px) { .mk-page { display: none; } .mk-win { justify-content: center; padding: 8px 0 0; } .mk-side { width: min(430px, 100%); } }
+body.is-shot { background: var(--card); }
+.is-shot .mk, .is-shot .mk-page { display: none; }
+.is-shot .mk-win { height: 100dvh; padding: 0; }
+.is-shot .mk-side { width: 100%; border-radius: 0; }
+
+/* A made-up page beside the panel. */
+.pg-top { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-bottom: 1px solid #e5e7eb; color: #5f6368; font: 13px system-ui, sans-serif; }
+.pg-top b { padding: 5px 14px; border-radius: 99px; background: #f1f3f4; font-weight: 450; }
+.pg-in { padding: 28px 32px; font: 14px system-ui, sans-serif; color: #1f2937; }
+.pg-in h2 { margin: 0 0 18px; font-size: 22px; }
+.pg-row { display: grid; grid-template-columns: 80px 1fr 90px 80px; gap: 12px; padding: 12px 0; border-top: 1px solid #eceef1; }
+.pg-row i { align-self: center; height: 9px; border-radius: 4px; background: #e3e6ea; }
+
+/* ---------- the panel ---------- */
+.cp { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.cp-top { display: flex; flex: none; align-items: center; gap: 4px; height: 55px; padding: 0 10px 0 12px; border-bottom: 1.5px solid var(--ink); }
+.cp-me { display: grid; flex: none; place-items: center; width: 38px; height: 38px; padding: 0; border: 0; background: none; cursor: pointer; }
+.mk-mascot { width: 32px; height: 32px; }
+.cp-pick { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; height: 38px; padding: 0 8px 0 9px; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-size: 1rem; font-weight: 650; letter-spacing: -.015em; cursor: pointer; }
+.cp-pick:hover, .cp-pick[aria-expanded="true"] { background: var(--well); }
+.cp-pick > span:not(.av) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-pick > svg.i { flex: none; width: 16px; height: 16px; color: var(--ink-2); }
+.cp-top .icon-btn { width: 36px; color: var(--ink-2); }
+.cp-gap { flex: 1; }
+
+/* Threads: the app's menu, as wide as the panel. */
+.fb-menu.pk-menu.cp-threads { position: absolute; top: 60px; left: 12px; right: 12px; z-index: 40; width: auto; max-width: none; }
+.cp-threads .fb-list { max-height: min(620px, calc(100dvh - 200px)); }
+.cp-threads .fb-row { padding: 7px 8px; }
+.cp-threads .fb-row .av { width: 28px; height: 28px; }
+.cp-threads .fb-row > svg.i { width: 28px; padding: 0 5px; }
+.cp-threads time { flex: none; align-self: flex-start; padding-top: 1px; color: var(--ink-3); font-size: .78125rem; }
+.cp-threads .fb-row:has(.fb-nm--two) .av { margin-top: 3px; }
+.cp-threads .fb-find { margin-bottom: 6px; }
+.av .on--needs { background: var(--sun); }
+
+.cp-mid { display: flex; flex: 1; flex-direction: column; gap: 16px; min-height: 0; padding: 18px 14px; overflow-y: auto; }
+.cp-art { width: min(236px, 74%); margin: auto; color: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .cp-art path:not(.dab) { stroke-dasharray: 100 102; animation: cp-draw var(--t, .5s) cubic-bezier(.32, .18, .55, .94) var(--at, 0s) backwards; }
+  .cp-art .dab { animation: cp-dab .01s var(--at, 0s) backwards; }
+  .is-shot .cp-art path { animation: none; }
+}
+@keyframes cp-draw { from { stroke-dashoffset: 101; } to { stroke-dashoffset: 0; } }
+@keyframes cp-dab { from { opacity: 0; } }
+
+.cp-you { align-self: flex-end; max-width: 88%; padding: 10px 14px; border-right: 3px solid var(--ink-2); border-radius: 4px; background: var(--well); font-size: .9375rem; }
+.cp-say { padding: 13px 14px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--ink); font-size: .9375rem; line-height: 1.5; }
+.cp-say p { margin: 0; }
+.cp-say p + p { margin-top: 9px; }
+.cp-step { display: flex; align-items: center; gap: 8px; padding: 0 3px; color: var(--ink-2); font-size: .84375rem; }
+.cp-step svg.i { width: 16px; height: 16px; }
+
+/* The composer, at the panel's foot. The settings wrap: nothing to scroll sideways for. */
+.cp-foot { flex: none; padding: 0 13px 13px; }
+.cp .compose { padding: 12px 12px 12px; }
+.cp .compose .text-box { flex-wrap: wrap; }
+.cp .compose ab-box { flex: 1 0 100%; min-height: 62px; padding: 11px 14px 4px; }
+.cp .text-acts { padding-left: 5px; justify-content: flex-start; }
+.cp .text-acts .compose-send { margin-left: auto; }
+.cp .compose--rail .launch-opts { flex-wrap: wrap; overflow: visible; }
+.cp .compose .pk { position: relative; }
+.cp .pk-menu--up { bottom: calc(100% + 6px); }
+.cp .launch-opts .opt-sub { display: inline; } /* a phone drops the machine; the panel has room */

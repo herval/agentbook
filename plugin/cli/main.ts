@@ -15,7 +15,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PORT, VERSION, seatsIn } from "../lib/common.ts";
+import { PANE_VARS, PORT, VERSION, seatsIn } from "../lib/common.ts";
 import { machineName } from "../shared/ids.ts";
 import { CLI_HOME, FILES_DIR, HOME } from "../shared/store.ts";
 import { keepPrivate, moveIntoCli } from "./cli-folder.ts";
@@ -263,7 +263,7 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
   else await keepPage(link);
   const machine = machineName(link?.name || process.env.AGENTBOOK_MACHINE || os.hostname().split(".")[0]);
   const noPage = (why: string) => Promise.reject(Object.assign(new Error(why), { status: 409 }));
-  cli = createCli({ machine, faults, page: () => page?.hosting() || firstRun?.url || null, unlink: (name, sure) => (page ? page.unlink(name, sure) : noPage("This machine doesn't serve its own page: unlink it from one of your pages, in Machines, or agentbook unlink there.")), approve: (fp) => page?.approvePasskey(fp) ?? null, takeKeys: (name) => takeKeys!(name), pages: () => mesh?.list() ?? null });
+  cli = createCli({ machine, faults, page: () => page?.hosting() || firstRun?.url || null, address: () => page?.address() ?? null, unlink: (name, sure) => (page ? page.unlink(name, sure) : noPage("This machine doesn't serve its own page: unlink it from one of your pages, in Machines, or agentbook unlink there.")), approve: (fp) => page?.approvePasskey(fp) ?? null, takeKeys: (name) => takeKeys!(name), pages: () => mesh?.list() ?? null });
   takeKeys = createPageKeys({ peers: () => cli.store.storage.use(PeerTables), log, keeps: (from) => cli.keepsSite(from), take: (from, site) => cli.takeSite(from, site) });
   page?.setMachine(machine);
   // On your account, with no page here and no server elsewhere: it links to your pages by itself.
@@ -357,6 +357,9 @@ export function main(args = process.argv.slice(2)) {
       process.chdir(os.homedir());
     } catch {}
   }
+  // It leaves the terminal pane it was started in too (PANE_VARS), for all it starts: Codex's app-server, ACP agents and
+  // terminals take process.env as it is, not cleanEnv's.
+  if (!cmd || cmd === "run") for (const k of PANE_VARS) delete process.env[k];
   const run = !cmd || cmd === "run" ? runCli({ webui: rest.includes("--webui") }) : COMMANDS.includes(cmd) ? runCommand([cmd, ...rest]).then((out) => out && console.log(out)) : Promise.reject(new Error(`there's no ${cmd} command. It has: run, ${COMMANDS.join(", ")}.`));
   run.catch((e) => {
     // The daemon's goes to cli.log, for whoever finds out why it didn't start.

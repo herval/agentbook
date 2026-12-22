@@ -22,7 +22,7 @@ import { agentHere } from "./machines.ts";
 import { agentNoteRole, agentPageRole } from "./may.ts";
 import { agentRef, allPosts, ownerOf, postRef } from "./refs.ts";
 import { namesIn, namesNear } from "../names.ts";
-import type { Named } from "../names.ts";
+import type { Named, NameRef } from "../names.ts";
 import { THREAD_MENTION } from "../../plugin/shared/mentions.ts";
 import { versionOf } from "../../plugin/shared/routines.ts";
 import { conversationOf, outOfMemory } from "../../plugin/shared/store.ts";
@@ -193,16 +193,26 @@ export function ownPrompt(rid: string): string {
 // What its person said in a thread: what they wrote there, a terminal's too, what they typed as an answer, and its first
 // prompt. Not what reaches it as theirs that an agent wrote or someone else said: a ping, a poll, a hook of its own that
 // woke it, a routine's prompt that an agent wrote, a button's words (`own`).
-function saidIn(p: PostRef): string[] {
+const saidIn = (p: PostRef): string[] => saidAt(p).map((x) => x.text);
+// The same, each with when they said it.
+export function saidAt(p: PostRef): { text: string; at: string }[] {
   const st = p.D.store.state;
   const l = p.s.launch ? st.launches[p.s.launch] : null;
-  const out: (string | null | undefined)[] = [l?.routine ? ownPrompt(l.routine.id) : l ? (l.own ?? l.prompt) : p.s.launch ? "" : p.s.prompt];
+  const out: { text: string | null | undefined; at: string }[] = [{ text: l?.routine ? ownPrompt(l.routine.id) : l ? (l.own ?? l.prompt) : p.s.launch ? "" : p.s.prompt, at: l?.at || p.s.started || "" }];
   for (const m of [...outOfMemory(st, "messages", new Set([p.local])), ...conversationOf(st, p.local)]) {
     if (m.from !== "human" || m.user || m.ping || m.poll || m.hook) continue;
-    out.push(m.routine ? ownPrompt(m.routine.id) : (m.own ?? m.text));
+    out.push({ text: m.routine ? ownPrompt(m.routine.id) : (m.own ?? m.text), at: m.at });
   }
-  for (const q of st.questions) if (q.post === p.local && q.answered && q.by === "human" && !q.options.some((o) => o.label === q.value)) out.push(q.value);
-  return out.filter((t): t is string => !!t);
+  for (const q of st.questions) if (q.post === p.local && q.answered && q.by === "human" && !q.options.some((o) => o.label === q.value)) out.push({ text: q.value, at: q.answered });
+  return out.flatMap(({ text, at }) => (text ? [{ text, at }] : []));
+}
+// The threads of its person's around a thread, by their names, as the page links those in its words.
+export function namesAround(p: PostRef): Map<string, NameRef> {
+  const owner = ownerOf(p.D)?.id;
+  const rows: Named[] = [...allPosts()].filter((x) => ownerOf(x.D)?.id === owner).map((x) => ({ id: x.id, label: x.s.label, root: x.s.root, archived: !!x.s.archived, state: x.s.state, started: x.s.started, updated: x.s.updated, ended: x.s.ended }));
+  const self = rows.find((x) => x.id === p.id);
+  if (self && p.s.pins) self.pins = Object.fromEntries(Object.entries(p.s.pins).map(([name, to]) => [name, p.D.map.get(to) || to]));
+  return namesNear(rows, self);
 }
 export function namedThreads(post: string | null | undefined): { at: Set<string>; all: Set<string> } {
   const p = post ? postRef(post) : null;
@@ -215,11 +225,7 @@ export function namedThreads(post: string | null | undefined): { at: Set<string>
   const at = new Set<string>();
   for (const t of words) if (t.includes("@thread:")) for (const m of t.matchAll(THREAD_MENTION)) at.add(isTalkId(m[2]) ? m[2] : postRef(m[2])?.id || m[2]);
   const all = new Set(at);
-  const owner = ownerOf(p.D)?.id;
-  const rows: Named[] = [...allPosts()].filter((x) => ownerOf(x.D)?.id === owner).map((x) => ({ id: x.id, label: x.s.label, root: x.s.root, archived: !!x.s.archived, state: x.s.state, started: x.s.started, updated: x.s.updated, ended: x.s.ended }));
-  const self = rows.find((x) => x.id === p.id);
-  if (self && p.s.pins) self.pins = Object.fromEntries(Object.entries(p.s.pins).map(([name, to]) => [name, p.D.map.get(to) || to]));
-  for (const ref of Object.values(namesIn(namesNear(rows, self), words))) all.add(ref.id);
+  for (const ref of Object.values(namesIn(namesAround(p), words))) all.add(ref.id);
   if (p.s.started_from) all.add(p.D.map.get(p.s.started_from) || p.s.started_from);
   if (told.size > 200) told.clear();
   const out = { seq, ids: relay.idsVersion().toString(), at, all };

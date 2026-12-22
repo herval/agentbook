@@ -2,7 +2,7 @@
 // voted on by threads (ab_vote, "polls/vote") and people, told to each thread that may vote, and closed.
 //
 // Each is a post on the feed that holds a poll (feed-posts.ts), so this has only what a poll adds. Who's woken to vote:
-// - a person's poll: every thread of theirs that's asked, ended ones too, as Broadcast does;
+// - a person's poll: every thread of theirs that's asked, ended ones too;
 // - an agent's poll in its thread: that thread's other agents, as ab_ping does;
 // - an agent's poll in a group: none. Threads mid-turn hear at their next step, and the rest with their next message,
 //   unless the person presses Wake on its card.

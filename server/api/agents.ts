@@ -10,13 +10,13 @@ import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
 import type { McpServerSeen } from "../../plugin/shared/types.ts";
 import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
 import { sharedOf, seesAgent, agentPeopleRows } from "../core/follows.ts";
-import { readOf, steer, takesUnsigned } from "../core/commands.ts";
+import { readOf, steer } from "../core/commands.ts";
 import { machineSeen } from "./views.ts";
 import { withPeek } from "./queries.ts";
 import { threadsOn } from "./routines.ts";
 import { agentFollowFor } from "./contacts.ts";
 import { SIGN_IN, isProviderRuntime } from "../../plugin/shared/runtime-providers.ts";
-import { INSTALLABLE, UPDATABLE } from "../../plugin/shared/runtimes.ts";
+import { INSTALLABLE, UPDATABLE, CHANNELED } from "../../plugin/shared/runtimes.ts";
 import { AGENT_CONFIGS } from "../../plugin/shared/agent-config.ts";
 import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
 
@@ -74,6 +74,15 @@ route("POST", "/api/runtimes/update", async (req, res, { query }) => {
   if (!(UPDATABLE as string[]).includes(b.kind)) return fail(res, 400, "agentbook can't update that agent.");
   if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Update once it is back.`);
   await steer(req, res, D, "runtime.update", { kind: b.kind });
+});
+// agentbook put in its app there as a chat channel, or taken out (Hermes's).
+route("POST", "/api/runtimes/channel", async (req, res, { query }) => {
+  const b = await readBody<{ machine?: string; kind?: string; on?: boolean }>(req);
+  const D = deviceFor(req, query.get("machine") || b.machine);
+  if (!D) return fail(res, 403, "Only a machine's owner can change its agents.");
+  if (!(CHANNELED as string[]).includes(b.kind) || typeof b.on !== "boolean") return fail(res, 400, "That runtime takes no channel.");
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is off.`);
+  await steer(req, res, D, "runtime.channel", { kind: b.kind, on: b.on });
 });
 for (const action of ["configure", "login"] as const) route("POST", `/api/runtimes/${action}`, async (req, res, { query }) => {
   const b = await readBody<Record<string, string>>(req);
@@ -292,7 +301,7 @@ function agentDetail(ref: AgentRef, req: Viewer) {
   const files = [...st.files, ...outOfMemory(st, "files", withFiles)].filter((f) => withFiles.has(f.post) && !f.embedded && !f.pending).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 60);
   const out = mine ? { agent, files, models, hosts, skills: skillList, mcps: mcpList } : { agent, files: files.map(fileForOthers), models, hosts: [], skills: skillList.map(({ name, description, used, sessions: n }) => ({ name, description, used, sessions: n })) };
   const q = relay.qualify(D, out);
-  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline, ...(mine ? { people: agentPeopleRows(ref.id || relay.idOf(D, local)), waits_signed: takesUnsigned(D, "post.deliver", { text: "" }) ? null : D.name } : {}) }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
+  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline, ...(mine ? { people: agentPeopleRows(ref.id || relay.idOf(D, local)) } : {}) }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
 }
 
 // An agent's routines and their runs, for its owner only: they're how it's set up, like its folders. A run is read

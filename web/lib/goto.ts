@@ -25,7 +25,7 @@ function fit(h: Haystack, t: Term, near: Set<string>): number {
 export const RANK: Record<"going" | "open" | "landed" | "away", number> = { going: 0, open: 1, landed: 2, away: 3 };
 // What kind of place goes first, by its chip. A kind left out (a note, a person, an agent, a workspace, a machine, one
 // of agentbook's screens) goes with pages.
-export const KIND: Record<string, number> = { Thread: 0, Routine: 0, Page: 1, Doc: 1, Dashboard: 1, App: 1, Canvas: 1, Group: 1, WIP: 1, Task: 2, Worktree: 3 };
+export const KIND: Record<string, number> = { Thread: 0, Routine: 0, Page: 1, Doc: 1, Dashboard: 1, Canvas: 1, Group: 1, WIP: 1, Task: 2, Worktree: 3 };
 const kindOf = (p: Place): number => KIND[p.kind] ?? KIND.Page;
 
 // Texts folded, from one keystroke to the next.

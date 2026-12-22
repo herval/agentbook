@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { knownBy } from "../policy.ts";
 import { AGENT_MENTION, mentionNote, NOTE_MENTION } from "../../plugin/shared/mentions.ts";
 import type { NamedNote } from "../../plugin/shared/mentions.ts";
-import { acceptIn, COMMENT_MAX, GUIDE_MAX, headId, lookFrom, NOTE_MAX, noteId, noteSummary, openComments, openSuggestions } from "../../plugin/shared/notes.ts";
+import { acceptIn, COMMENT_MAX, GUIDE_MAX, headId, lookFrom, NOTE_MAX, noteSummary, openComments, openSuggestions } from "../../plugin/shared/notes.ts";
 import type { TalksTo } from "../../plugin/shared/comments.ts";
 import { cleanText, critic, findIn, plainText } from "../../plugin/shared/notes-md.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
@@ -35,7 +35,7 @@ import { noteFilesFrom } from "./note-files.ts";
 import { agentStartedFrom, keepBeside, sayRead, startedFrom, together, versionLine } from "./note-save.ts";
 import type { VersionLine, Words } from "./note-save.ts";
 import { setStates, statesWrong } from "./live-state.ts";
-import { wholeName } from "../../plugin/shared/ids.ts";
+import { uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import { agentRows, mentionedOn, mostFor } from "./agents-on.ts";
 import type { AgentOnRow } from "../../plugin/shared/api.ts";
 
@@ -93,7 +93,7 @@ export const noteOr404 = (req: Viewer, res: Res, id: string, need: May = "view")
 export const noteLink = (id: string) => linkTo("note", id);
 // An id for a comment, a message or a suggestion: the one the page made (so sending again, signed with a passkey,
 // doesn't say it twice), or a new one.
-export const noteThingId = (given, prefix) => (typeof given === "string" && new RegExp(`^${prefix}[a-z0-9]{6,32}$`).test(given) ? given : `${prefix}${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`);
+export const noteThingId = (given: unknown, prefix: "c" | "m" | "s"): string => (typeof given === "string" && new RegExp(`^${prefix}[a-z0-9]{6,32}$`).test(given) ? given : `${prefix}${Date.now().toString(36)}${crypto.randomBytes(3).toString("hex")}`);
 // The post a launch became, once it has.
 function launchPost(id: string | null | undefined) {
   const r = id && relay.resolve(id);
@@ -243,7 +243,7 @@ route("POST", "/api/notes", async (req, res) => {
   if (parent && !parentOk(null, parent, owner)) return fail(res, 404, "No such note to put it in.");
   const text = noteText(b.text);
   if (text.length > NOTE_MAX) return fail(res, 413, TOO_LONG);
-  const nid = noteId(title, (id) => !!state.notes[id]);
+  const nid = uuidv7();
   commit({ t: "note.create", nid, title, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, parent, text, by: { user: viewerName(req) }, owner, hand: true, ...(parent && b.tab ? { tab: nextTab(parent) } : {}) });
   ok(res, { id: nid });
 });
@@ -604,7 +604,7 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
     const title = str(b.title, 120).trim();
     if (!title) return { error: id ? `No note "${id}". Give a title to make one, or see ab_note_list.` : "A new note needs a title.", status: 400 };
     if (parent && !(parentOk(null, parent, o.id) && agentNote(o, parent, "edit"))) return notOnNote(o, parent, "edit");
-    const nid = noteId(title, (x) => !!state.notes[x]);
+    const nid = uuidv7();
     commit({ t: "note.create", nid, title, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, parent: parent || null, text: text || "", by, owner: o.id, made: me.agent, ...(files ? { files } : {}), ...(parent && b.tab ? { tab: nextTab(parent) } : {}) });
     keep(o.id);
     setStates(b.states, { note: state.notes[nid] }, o.username);
@@ -642,6 +642,7 @@ export interface DocIn {
   files: NonNullable<Note["files"]>;
   states?: unknown;
   guide?: string;
+  look?: Note["look"];
   from?: string | null;
   parent?: number;
   tab?: number;
@@ -655,8 +656,11 @@ export function docIn(t: { title?: unknown; text?: unknown; files?: unknown; sta
   if (off) return { error: off, status: 400 };
   return { title: str(t.title, 120).trim() || "Untitled", text, files: got.files, states: t.states };
 }
-// What was said on them there: on which, on what words, and by whom, resolved or not.
-interface SaidIn {
+// What was said on them there: on which, on what words, and by whom, resolved or not. From a package (./packages.ts), with
+// its ids, and `more`, what it says besides.
+export interface SaidIn {
+  id?: string;
+  more?: Record<string, unknown>;
   tab?: unknown;
   quote?: unknown;
   resolved?: unknown;
@@ -664,29 +668,27 @@ interface SaidIn {
 }
 // `linked`: each one's text once every one has its id, for the links between them. -> their ids, and how many comments.
 export function docsMade(o: User, by: By, made: string | null, docs: DocIn[], comments: unknown, linked: (text: string, ids: string[]) => string = (t) => t): { ids: string[]; comments: number } {
-  const taken = new Set<string>();
-  const ids = docs.map((d) => {
-    const id = noteId(d.title, (x) => !!state.notes[x] || taken.has(x));
-    taken.add(id);
-    return id;
-  });
+  const ids = docs.map(() => uuidv7());
   docs.forEach((d, i) => {
     for (const f of Object.values(d.files)) blobs.claim(f.sha, o.id);
     commit({ t: "note.create", nid: ids[i], title: d.title, emoji: d.emoji, parent: d.parent == null ? null : ids[d.parent], text: linked(d.text, ids), by, hand: !made, owner: o.id, made, ...(Object.keys(d.files).length ? { files: d.files } : {}), ...(d.from ? { from: d.from } : {}), ...(d.tab ? { tab: d.tab } : {}) });
     if (d.guide) commit({ t: "note.write", nid: ids[i], by, guide: cleanText(str(d.guide, GUIDE_MAX)).trim() });
+    if (d.look && Object.keys(d.look).length) commit({ t: "note.write", nid: ids[i], by, look: d.look });
     setStates(d.states, { note: state.notes[ids[i]] }, o.username);
   });
   let said = 0;
   for (const c of (Array.isArray(comments) ? (comments as SaidIn[]) : []).slice(0, 500)) {
     const nid = ids[Math.floor(Number(c?.tab)) || 0];
-    const msgs = (Array.isArray(c?.msgs) ? c.msgs : []).slice(0, 100).map((m) => ({ text: str(m?.text, COMMENT_MAX).trim(), name: str(m?.name, 80).trim(), said: Number.isFinite(Date.parse(m?.at)) ? new Date(m.at).toISOString() : undefined })).filter((m) => m.text);
+    const msgs = (Array.isArray(c?.msgs) ? c.msgs : []).slice(0, 100).map((m) => ({ id: m?.id, more: m?.more, text: str(m?.text, COMMENT_MAX).trim(), name: str(m?.name, 80).trim(), said: Number.isFinite(Date.parse(m?.at)) ? new Date(m.at).toISOString() : undefined })).filter((m) => m.text);
     if (!nid || !msgs.length) continue;
-    const cid = noteThingId(null, "c");
+    const cid = noteThingId(c.id, "c");
     const quote = plainText(str(c.quote, 2000)).replace(/\s+/g, " ").trim();
     msgs.forEach((m, i) => {
       // Said by whoever brings it, under the name it was said by there: an agent never speaks as its person.
       const who = { by, name: m.name || "Someone", ...(m.said ? { said: m.said } : {}) };
-      commit(i ? { t: "note.reply", nid, cid, mid: noteThingId(null, "m"), text: m.text, ...who } : { t: "note.comment", nid, cid, mid: noteThingId(null, "m"), quote, text: m.text, ...who });
+      const more = i ? m.more : c.more;
+      const says = { nid, cid, mid: noteThingId(m.id, "m"), text: m.text, ...who, ...(more ? { more } : {}) };
+      commit(i ? { t: "note.reply", ...says } : { t: "note.comment", quote, ...says });
     });
     if (c.resolved) commit({ t: "note.resolve", nid, cid, resolved: true, by });
     said++;

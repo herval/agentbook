@@ -18,6 +18,7 @@ import { contactOf, seesPost, seesWork, seesAgent } from "../core/follows.ts";
 import { connection } from "./contacts-connection.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { talkConversation, talkOf, talkPerson, talkRecord, talkSeen } from "./talks.ts";
+import { asksOf } from "./answers.ts";
 import { keptOutFrom } from "./thread-search.ts";
 
 // Strip trailing agentbook context notes and peer-ping headers so referencing a thread never recursively embeds old
@@ -97,6 +98,7 @@ export function threadsNamed(req: Viewer, text: string | null | undefined): Reco
       description: p.s.text || null,
       results,
       last,
+      ...(mine ? asksOf(p, req.user) : {}),
       can_read: true,
     };
   }

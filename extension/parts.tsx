@@ -3,16 +3,16 @@ import { Edition, icon } from "./theme.ts";
 import type { ButtonHTMLAttributes } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
-import type { BrowserHome } from "../plugin/shared/browser.ts";
 import type { Question } from "../plugin/shared/types.ts";
+import { plainMentions } from "../web/lib/mentions.tsx";
+import { plainParts } from "../web/components/thread/Plain.tsx";
 import { grant } from "./connection.ts";
 import type { Book } from "./connection.ts";
 import type { Review } from "./actions.ts";
+import { Kit } from "./kit.tsx";
 
 const paths = {
   "close": "M6 6l12 12M6 18 18 6",
-  "history": "M3 4v6h6M3.5 9a9 9 0 1 1 1 8M12 7v5l4 2",
-  "write": "M12 5H4v15h15v-8M9 15l1-4 9-9 3 3-9 9z",
   "send": "M12 20V4M5 11l7-7 7 7",
   "fast": "m3 5 8 7-8 7zM13 5l8 7-8 7z",
   "hand": "M6 12V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-13 4L2 13q0-3 3-1l2 2",
@@ -35,45 +35,40 @@ const paths = {
   "alert": "M12 4v10m0 4v1"
 };
 type IconName = keyof typeof paths;
+// "i": the class of the app's own icons, whose stylesheet sizes the ones among its chips.
 export const Icon = ({ name }: { name: IconName }) =>
-  <svg viewBox="0 0 24 24" aria-hidden="true" fill={name === "stop" ? "currentColor" : "none"}><path d={paths[name]} /></svg>;
+  <svg className="i" viewBox="0 0 24 24" aria-hidden="true" fill={name === "stop" ? "currentColor" : "none"}><path d={paths[name]} /></svg>;
 
 export function Small({ name, label, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { name: IconName; label: string }) {
   return <button type="button" className="square" aria-label={label} title={label} {...rest}><Icon name={name} /></button>;
 }
 
-export function Brand({ children }: { children?: React.ReactNode }) {
+export function Brand() {
   const theme = useContext(Edition);
   return <header>
     <img width="34" height="34" src={theme === "original" ? icon(theme) : `themes/art/${theme}.svg`} alt="" />
     <span className="wordmark">agentbook</span>
-    <nav>{children}</nav>
   </header>;
 }
 
-export function History({ data, choose }: { data: BrowserHome; choose: (post: string) => void }) {
-  const [query, setQuery] = useState("");
-  const threads = data.threads.filter((s) => s.title.toLowerCase().includes(query.toLowerCase().trim()));
-  return <>
-    {data.threads.length > 5 && <input type="search" placeholder="Search threads" aria-label="Search threads" value={query} onChange={(e) => setQuery(e.target.value)} />}
-    {!threads.length && <p>{query ? "No matches." : "No threads yet."}</p>}
-    {threads.map((s) => <button type="button" key={s.id} onClick={() => choose(s.id)}>
-      <Icon name="history" /><span className="clip">{s.title}</span>
-      <time dateTime={s.updated}>{new Date(s.updated).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</time>
-    </button>)}
-  </>;
+// What the person wrote, with what a message names as the app's own chips. One opens in agentbook, not in the panel.
+export function Said({ text, book }: { text: string; book: Book }) {
+  return <div className="user"><Kit onClick={(e) => {
+    const link = (e.target as Element).closest("a")?.getAttribute("href");
+    if (!link?.startsWith("#")) return;
+    e.preventDefault();
+    void book.follow(link);
+  }}>{plainParts(text)}</Kit></div>;
 }
 
 // No remote images or raw HTML from an agent. A link opens only on a click
 // and doesn't share that tab with any agent.
-export function Answer({ text, name }: { text: string; name: string }) {
-  const theme = useContext(Edition);
+export function Answer({ text }: { text: string }) {
   return <div className="answer">
     <Markdown skipHtml remarkPlugins={[gfm]} components={{
       img: ({ alt }) => <span>{alt}</span>,
       a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a target="_blank" rel="noopener noreferrer" href={href}>{children}</a> : <span>{children}</span>,
-    }}>{text}</Markdown>
-    <div className="sign"><img src={icon(theme)} width="22" height="22" alt="" />{name}</div>
+    }}>{plainMentions(text)}</Markdown>
   </div>;
 }
 

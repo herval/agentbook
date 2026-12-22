@@ -37,6 +37,7 @@ check(kinds((c) => c.limits) === "claude-code,codex,openclaw" && capsOf("opencla
 check(which((c) => c.resumes) === "claude-code", "only Claude Code's ended sessions are resumed");
 check(which((c) => c.updates) === "claude-code,codex,grok", "agentbook updates the apps of Claude Code, Codex and Grok on a machine (runtime.update)");
 check(which((c) => c.installs) === "claude-code,codex,hermes,dsh,antigravity,grok", "a machine installs Claude Code, Codex, Hermes, DeepSeek Harness, Antigravity and Grok from the page (runtime.install)");
+check(which((c) => c.channel) === "hermes", "one adds agentbook to Hermes as a chat channel");
 check(which((c) => c.avatars) === "openclaw", "only OpenClaw gives its agents pictures to go back to (AVATAR_FROM)");
 check(kinds((c) => c.side) === "claude-code,codex", "side threads go on from Claude Code and Codex threads");
 check(kinds((c) => c.commands && c.models) === "claude-code,codex,grok,acp", "a /model is checked against the models of Claude Code, Codex, Grok and ACP");

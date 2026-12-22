@@ -38,7 +38,7 @@ interface Item extends Ref {
   machine?: string;
 }
 
-const HEADS: Record<RefKind, string> = { agent: "Agents", machine: "Machines", workspace: "Workspaces", repo: "Repos", connector: "Connectors", note: "Docs", page: "Dashboards & apps" };
+const HEADS: Record<RefKind, string> = { agent: "Agents", machine: "Machines", workspace: "Workspaces", repo: "Repos", connector: "Connectors", note: "Docs", page: "Dashboards & pages" };
 // What each kind is, in the sentence: who does it (and where), or what it's about.
 const TONE: Record<RefKind, "who" | "src"> = { agent: "who", machine: "who", workspace: "who", repo: "src", connector: "src", note: "who", page: "who" };
 // How many of each the list shows, before anything's typed after the @ and after.
@@ -55,7 +55,7 @@ export function sayItems(cat: SayCatalog): Item[] {
     ...cat.repos.map((r): Item => ({ kind: "repo", id: r, text: r, name: r, sub: "Repo on GitHub", hay: `${r} ${r.split("/")[1] || ""} repo github`, icon: "repo" })),
     ...conns.map((c): Item => ({ kind: "connector", id: c.id, text: c.name, name: c.name, sub: `Connector · ${c.kind}${cat.connectors.some((x) => x.id === c.id) ? " · can be watched" : ""}`, hay: `${c.name} ${c.kind} connector`, icon: "plug" })),
     ...cat.notes.map((n): Item => ({ kind: "note", id: n.id, text: n.title, name: n.title, sub: "Note", hay: `${n.title} note`, icon: "note" })),
-    ...(cat.pages || []).map((p): Item => ({ kind: "page", id: p.id, text: p.title, name: p.title, sub: "Artifact", hay: `${p.title} ${p.id} dashboard page`, icon: "page" })),
+    ...(cat.pages || []).map((p): Item => ({ kind: "page", id: p.id, text: p.title, name: p.title, sub: "Artifact", hay: `${p.title} dashboard page`, icon: "page" })),
   ];
 }
 // The rows for what's typed after the @: each word starts a word of a row's (as the message box's list finds them).
@@ -207,10 +207,11 @@ function SayPop({ box, q, rows, sel, onPick }: { box: HTMLElement; q: string; ro
     const h = pop.offsetHeight;
     pop.style.top = `${r.bottom + h + 8 < innerHeight || r.top - h - 8 < 8 ? r.bottom + 6 : r.top - h - 6}px`;
   }, [box]);
+  useLayoutEffect(place);
+  // Only as the pick or the words change: a draw in between leaves the list where you scrolled it.
   useLayoutEffect(() => {
-    place();
     ref.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
-  });
+  }, [sel, q]);
   useEffect(() => {
     document.addEventListener("scroll", place, true);
     addEventListener("resize", place);

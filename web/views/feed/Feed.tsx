@@ -32,7 +32,7 @@ function EmptyFeed({ status }: { status: string }) {
       return (
         <section className="card empty-card">
           <p>
-            Clear agent and workspace filters to see dashboards and apps. <ClearAll name="feed" />
+            Clear agent and workspace filters to see dashboards and pages. <ClearAll name="feed" />
           </p>
         </section>
       );
@@ -40,14 +40,14 @@ function EmptyFeed({ status }: { status: string }) {
       <section className="card empty-card">
         <p>
           {q ? (
-            "No matching dashboards or apps."
+            "No matching dashboards or pages."
           ) : (pages || []).some((p) => !p.archived) ? (
             <>
-              No followed dashboards or apps. <a href="#/artifacts">Browse Artifacts</a>
+              No followed dashboards or pages. <a href="#/artifacts">Browse Artifacts</a>
             </>
           ) : (
             <>
-              No dashboards or apps yet. <a href="#/artifacts">Open Artifacts</a>
+              No dashboards or pages yet. <a href="#/artifacts">Open Artifacts</a>
             </>
           )}
         </p>

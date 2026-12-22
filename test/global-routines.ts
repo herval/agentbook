@@ -14,6 +14,7 @@ import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 import type { Routine } from "../plugin/shared/types.ts";
+import { idIn } from "./harness-ids.ts";
 
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-global-routines-")));
 const PORT = testPort(4900);
@@ -213,15 +214,16 @@ try {
   let t = await tool("ab_routine_write", { kind: "agent", name: "Weekly recap", prompt: "Recap the week's merged PRs.", schedule: "0 17 * * 5", test: true });
   check(/Test \(nothing saved\)/.test(t.text) && /Fridays at 17:00/.test(t.text) && /Recap the week's merged PRs/.test(t.text), "ab_routine_write tests an agent routine without a page, showing what each run gets");
   t = await tool("ab_routine_write", { kind: "agent", name: "Weekly recap", prompt: "Recap the week's merged PRs.", schedule: "0 17 * * 5", thread: "this" });
-  check(!t.error && /Saved "Weekly recap" \(routine "weekly-recap"\) for its thread, Fridays at 17:00\. v1 waits for the person's OK/.test(t.text), "ab_routine_write saves one for its own thread, and says it waits for an OK");
+  check(!t.error && /Saved "Weekly recap" \(routine "[0-9a-f-]{36}"\) for its thread, Fridays at 17:00\. v1 waits for the person's OK/.test(t.text), "ab_routine_write saves one for its own thread, and says it waits for an OK");
+  const recap = idIn(t.text);
   t = await tool("ab_routine_read", {});
-  check(/weekly-recap/.test(t.text) && /nightly-triage/.test(t.text), "ab_routine_read without a page lists the agent's routines");
-  t = await tool("ab_routine_read", { routine: "weekly-recap" });
+  check(t.text.includes(recap) && t.text.includes(triage), "ab_routine_read without a page lists the agent's routines");
+  t = await tool("ab_routine_read", { routine: recap });
   check(/"prompt": "Recap the week's merged PRs\."/.test(t.text) && /"waiting"/.test(t.text), "and one routine, with its prompt and the version waiting");
 
   // A code routine for the agent's own thread: its line goes there.
   r = await claude.post("/routines", { name: "Ping", thread: "this", schedule: "1m", code: 'export default async () => ({ widgets: [{ id: "x", data: {} }] })', test: true });
-  check(r.status === 200 && !r.test.ok && /isn't for a page/.test(r.test.error), "a code routine that isn't for a page writes no widgets");
+  check(r.status === 200 && !r.test.ok && /isn't for a dashboard/.test(r.test.error), "a code routine that isn't for a page writes no widgets");
   r = await claude.post("/routines", { name: "Ping", thread: "this", schedule: "1m", code: 'export default async () => ({ summary: "pong" })' });
   const ping = r.id;
   check(r.status === 200 && r.waiting === 1 && r.thread === "sess-a", "an agent makes a code routine for its own thread, which waits for an OK");
@@ -242,7 +244,7 @@ try {
     const id = (await owner.get(`/api/routines/${inbox}`)).runs?.[0]?.lid;
     return id && (await stateOf(owner.get)).launches.find((l) => l.id === id);
   });
-  check(pl && pl.page === made.id && /linked to the pages "Inbox" \(inbox\), "Inbox archive"/.test(pl.prompt) && /linked to the thread/.test(pl.prompt), "its run starts from its first page, told about every page and thread it's linked to");
+  check(pl && pl.page === made.id && /linked to the artifacts "Inbox" \([0-9a-f-]{36}\), "Inbox archive"/.test(pl.prompt) && /linked to the thread/.test(pl.prompt), "its run starts from its first page, told about every page and thread it's linked to");
   check((await owner.get(`/api/pages/${made.id}/routines`)).routines.some((x) => x.id === inbox) && (await owner.get(`/api/pages/${other.id}/routines`)).routines.some((x) => x.id === inbox), "and it's on each page's Routines tab");
   r = await owner.post(`/api/routines/${inbox}`, { links: [{ kind: "page", id: made.id }] });
   check(r.status === 200 && r.links.filter((l) => l.kind !== "agent").length === 1, "you change what it's linked to");
@@ -318,27 +320,27 @@ try {
 
   // An agent removes a routine it wrote when you ask (ab_routine_write with remove), not one someone else wrote.
   t = await tool("ab_routine_write", { routine: digest, remove: true });
-  check(t.error && /"Morning digest" isn't one you wrote \(@oscar made it\), so you can't remove it\. oscar does, on agentbook: .*#\/routines\/morning-digest, under "Remove it"/.test(t.text) && (await owner.get(`/api/routines/${digest}`)).status === 200, "an agent can't remove a routine you made, and says where you do");
+  check(t.error && /"Morning digest" isn't one you wrote \(@oscar made it\), so you can't remove it\. oscar does, on agentbook: .*#\/routines\/[0-9a-f-]{36}, under "Remove it"/.test(t.text) && (await owner.get(`/api/routines/${digest}`)).status === 200, "an agent can't remove a routine you made, and says where you do");
   t = await tool("ab_routine_write", { remove: true });
   check(t.error && /Say which routine to remove/.test(t.text), "it has to say which routine");
   st = await stateOf(owner.get);
-  const recapQ = st.questions.find((x) => x.routine?.rid === "weekly-recap" && !x.answered);
-  t = await tool("ab_routine_write", { routine: "weekly-recap", remove: true });
+  const recapQ = st.questions.find((x) => x.routine?.rid === recap && !x.answered);
+  t = await tool("ab_routine_write", { routine: recap, remove: true });
   st = await stateOf(owner.get);
-  d = await owner.get("/api/routines/weekly-recap");
-  check(!t.error && /^Removed "Weekly recap" \(routine "weekly-recap"\): it's archived/.test(t.text) && /restore: true/.test(t.text) && d.status === 200 && d.archived?.by?.agent && !/weekly-recap/.test((await tool("ab_routine_read", {})).text), "it removes one it wrote: archived, and out of its list");
+  d = await owner.get(`/api/routines/${recap}`);
+  check(!t.error && /^Removed "Weekly recap" \(routine "[0-9a-f-]{36}"\): it's archived/.test(t.text) && /restore: true/.test(t.text) && d.status === 200 && d.archived?.by?.agent && !(await tool("ab_routine_read", {})).text.includes(recap), "it removes one it wrote: archived, and out of its list");
   check(recapQ && st.questions.find((x) => x.id === recapQ.id)?.answered, "and the OK it still asked for is answered");
-  t = await tool("ab_routine_write", { routine: "weekly-recap", code: "x" });
+  t = await tool("ab_routine_write", { routine: recap, code: "x" });
   check(t.error && /is archived\. Put it back first/.test(t.text), "an archived one isn't changed");
-  t = await tool("ab_routine_write", { routine: "weekly-recap", restore: true });
-  d = await owner.get("/api/routines/weekly-recap");
-  check(!t.error && /^Restored "Weekly recap" \(routine "weekly-recap"\), as it was: Fridays at 17:00/.test(t.text) && d.status === 200 && !d.archived && d.waiting?.v === 1, "it restores one it wrote when you ask, as it was, its version still waiting for an OK");
+  t = await tool("ab_routine_write", { routine: recap, restore: true });
+  d = await owner.get(`/api/routines/${recap}`);
+  check(!t.error && /^Restored "Weekly recap" \(routine "[0-9a-f-]{36}"\), as it was: Fridays at 17:00/.test(t.text) && d.status === 200 && !d.archived && d.waiting?.v === 1, "it restores one it wrote when you ask, as it was, its version still waiting for an OK");
   r = await claude.post(`/pages/${made.id}/routines`, { name: "Inbox count", keeps: ["n"], schedule: "manual", code: 'export default async () => ({ widgets: [{ id: "n", data: { text: "3 new" } }] })' });
   const count = r.id;
   r = await claude.post(`/pages/${other.id}/routines`, { routine: count, remove: true });
   check(r.status === 404 && (await owner.get(`/api/routines/${count}`)).status === 200, "a page's routine isn't removed through another page");
   t = await tool("ab_routine_write", { page: made.id, routine: count, remove: true });
-  check(!t.error && /^Removed "Inbox count" \(routine "inbox-count"\) from "inbox"/.test(t.text) && /The widgets it kept \(n\) stay as they are/.test(t.text) && (await owner.get(`/api/pages/${made.id}`)).widgets?.some((w) => w.id === "n"), "a page's code routine it wrote goes, and its widgets stay");
+  check(!t.error && /^Removed "Inbox count" \(routine "[0-9a-f-]{36}"\) from "[0-9a-f-]{36}"/.test(t.text) && /The widgets it kept \(n\) stay as they are/.test(t.text) && (await owner.get(`/api/pages/${made.id}`)).widgets?.some((w) => w.id === "n"), "a page's code routine it wrote goes, and its widgets stay");
   r = await claude.post(`/pages/${made.id}/routines`, { name: "Inbox count 2", keeps: ["n"], schedule: "manual", code: 'export default async () => ({ widgets: [{ id: "n", data: { text: "4 new" } }] })' });
   check(r.status === 200, "another routine can keep its widget once it's archived");
   r = await owner.post(`/api/routines/${count}/restore`);

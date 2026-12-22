@@ -93,6 +93,8 @@ export interface Question {
   blocks?: boolean;
   // It takes an answer of your own besides its options.
   other?: boolean;
+  // A permission its agent can keep, too ("always"): what that covers, in its agent's words ("recursive delete").
+  always?: string | null;
   // The OK for a page routine's version.
   routine?: QuestionRoutine | null;
   // One of its agent's subagents asked it: its answer goes to the agent, to pass on.
@@ -100,8 +102,10 @@ export interface Question {
   asked: Iso;
   answered: Iso | null;
   value: string | null;
-  // Who answered: "human", "default", "skipped", "gone", "replaced", "expired"…
+  // Who answered: "human", "agent", "default", "skipped", "gone", "replaced", "expired"…
   by: string | null;
+  // The agent that answered for its person (ab_answer), by its thread's name: "Hermes grosbeak 3".
+  agent?: string;
   // A file sent as the answer.
   file_id?: string | null;
   file?: AnswerFile | null;
@@ -251,6 +255,8 @@ export interface PermissionEvent {
   type: "permission";
   request_id: string | null;
   behavior: "allow" | "deny";
+  // Allowed from now on, for one that can be (Question.always).
+  always?: boolean;
 }
 export interface AnswerEvent {
   type: "answer";
@@ -259,6 +265,7 @@ export interface AnswerEvent {
   question: string;
   value: string | null;
   by: string | null;
+  agent?: string;
   skipped?: boolean;
   file?: AnswerFile | null;
 }

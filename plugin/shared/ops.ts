@@ -122,8 +122,9 @@ export type LaunchOp =
 /* ---------- questions, files and messages ---------- */
 
 export type QuestionOp =
-  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; routine?: QuestionRoutine | null; sub?: SubRef | null; pins?: Record<string, string> }
-  // `by`: "human" (with `user`, who), or what answered it instead ("terminal", "gone", "skipped", "expired"…).
+  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; always?: string | null; routine?: QuestionRoutine | null; sub?: SubRef | null; pins?: Record<string, string> }
+  // `by`: "human" (with `user`, who), "agent" (one of theirs answered for them: `user` is its thread's name), or what
+  // answered it instead ("terminal", "gone", "skipped", "expired"…).
   | { t: "question.answer"; qid: string; value: string | null; by?: string; user?: string | null; file_id?: string | null; file?: AnswerFile | null; mode?: Mode };
 
 export type FileOp =

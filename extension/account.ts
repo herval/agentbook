@@ -57,12 +57,28 @@ export function forget(id: string) {
   });
 }
 
+const caller = (origin: string, secret: string) => ({ authorization: "Browser " + secret, "x-agentbook-hub": origin });
+
+// A file attached in the panel. Its bytes are the whole request, so it has an address of its own.
+export async function fetchFile({ origin, secret }: Credential, file: File) {
+  if (bookOrigin(origin) !== origin) throw new BookError("Invalid Agentbook address.", 400);
+  try {
+    return await fetch(origin + "/api/chrome/file?" + new URLSearchParams({ name: file.name || "pasted.png" }), {
+      method: "POST", credentials: "omit", cache: "no-store", redirect: "error",
+      headers: { "content-type": "application/octet-stream", ...caller(origin, secret) },
+      body: file, signal: AbortSignal.timeout(180_000),
+    });
+  } catch {
+    throw new BookError("Couldn't send " + (file.name || "the picture") + " to " + new URL(origin).host + ".", 400);
+  }
+}
+
 export async function fetchChrome({ origin, secret }: Credential, call: ChromeCall, signed?: object, signal?: AbortSignal) {
   if (bookOrigin(origin) !== origin) throw new BookError("Invalid Agentbook address.", 400);
   try {
     return await fetch(origin + "/api/chrome", {
       method: "POST", credentials: "omit", cache: "no-store", redirect: "error", keepalive: call.op === "cancel",
-      headers: { "content-type": "application/json", authorization: "Browser " + secret, "x-agentbook-hub": origin },
+      headers: { "content-type": "application/json", ...caller(origin, secret) },
       body: JSON.stringify({ ...call, version: chromePairVersion, protocol: browserProtocol, signed }),
       signal: signal || AbortSignal.timeout(75_000),
     });
@@ -130,12 +146,12 @@ async function findTab(origin: string, windowId: number) {
   });
   return matching.find(t => t.windowId === windowId && t.active) || matching.find(t => t.windowId === windowId) || matching[0];
 }
-export async function showHub(origin: string, windowId: number, post?: string) {
+export async function showHub(origin: string, windowId: number, at = "") {
   const current = await findTab(origin, windowId);
-  const url = origin + "/" + (post ? "#/threads/" + encodeURIComponent(post) : "");
+  const url = origin + "/" + at;
   if (!current?.id) return chrome.tabs.create({ url, windowId });
   await chrome.windows.update(current.windowId, { focused: true });
-  return chrome.tabs.update(current.id, { active: true, ...(post ? { url } : {}) });
+  return chrome.tabs.update(current.id, { active: true, ...(at ? { url } : {}) });
 }
 
 export async function activeHub(windowId: number) {

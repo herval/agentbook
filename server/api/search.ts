@@ -1,9 +1,11 @@
 // Full-text search route (/api/q/search) and FTS5-backed feed/agent helpers.
 // Enforces viewer visibility before deduplicating or extracting snippets.
 
-import { excerpt, ftsQuery, hits, typoBudget } from "../../plugin/shared/search.ts";
+import { excerpt, foldCase, ftsQuery, hits, plainSnippet, searchWords, typoBudget } from "../../plugin/shared/search.ts";
+import { prAsked, prSaid } from "../../plugin/shared/prs.ts";
 import { isTalkId, talkTitle } from "../../plugin/shared/talks.ts";
 import type { SearchHit } from "../../plugin/shared/api.ts";
+import type { PostPr } from "../../plugin/shared/types.ts";
 import type { MessageHits } from "../feed.ts";
 import type { SearchDocRow, SearchKind } from "../search.ts";
 import { accounts, relay, state } from "../core/state.ts";
@@ -15,7 +17,7 @@ import { search } from "../core/services.ts";
 import { titleOf } from "./cli.ts";
 import { noteSeen } from "./notes.ts";
 import { pageOwner, pageSeen } from "./pages.ts";
-import { groupOwner, groupSeen, inGroup } from "./groups.ts";
+import { groupOwner, groupSeen } from "./groups.ts";
 import { talkOf, talkPerson, talkSeen } from "./talks.ts";
 import { taskSeen } from "./tasks.ts";
 
@@ -46,9 +48,8 @@ function isDocVisible(req: Viewer, row: SearchDocRow): boolean {
   }
   if (row.kind === "group") {
     const g = state.groups[row.parent.slice(6)];
-    // A note in it is for the people in it (inGroup counts its owner): seeing that a group is there isn't enough.
-    if (row.item) return !!g && inGroup(req, g);
-    return !!g && !!groupSeen(req, g);
+    // `item`: a Broadcast, from when groups had them, still in the index.
+    return !row.item && !!g && !!groupSeen(req, g);
   }
   return false;
 }
@@ -223,6 +224,76 @@ queryRoute("/api/q/search", (req, _res, { query }) => {
   }
   return { query: q, indexing, hits: formatted };
 });
+
+// Which of `threads` (every one the asker may have) hold what's typed, best first, for Chrome's panel: by the pull
+// request asked for, those that link one (`pr`) and those that name one; else by the words, in one message or all over
+// the thread. `hit`: the words around the match, none where the thread's own title or name has them all.
+interface Findable {
+  id: string;
+  title?: string | null;
+  label?: string | null;
+  repo?: string | null;
+  archived?: boolean;
+  updated: string;
+  prs?: Record<string, PostPr> | null;
+}
+export interface FoundThread<T> {
+  s: T;
+  pr?: { number: number; title?: string };
+  hit?: string;
+}
+const HIT_BEFORE = 24;
+const HIT_AFTER = 110;
+export function threadsWith<T extends Findable>(threads: T[], typed: string, limit = 20): FoundThread<T>[] {
+  const q = typed.trim().slice(0, 300);
+  if (q.length < 2) return [];
+  const byId = new Map(threads.map((s) => [s.id, s]));
+  const newest = (list: T[]) => list.sort((a, b) => b.updated.localeCompare(a.updated));
+  const out = new Map<string, FoundThread<T>>();
+  const add = (s: T, more: Omit<FoundThread<T>, "s"> = {}) => {
+    if (!out.has(s.id) && out.size < limit) out.set(s.id, { s, ...more });
+  };
+  const idOf = (row: SearchDocRow) => row.parent.slice(7);
+  const look = { kinds: ["msg", "thread"] as SearchKind[], limit, archived: (row: SearchDocRow) => !!byId.get(idOf(row))?.archived };
+
+  const pr = prAsked(q);
+  if (pr) {
+    const repo = pr.repo?.toLowerCase();
+    for (const s of newest([...threads])) {
+      const x = Object.values(s.prs || {}).find((x) => !x.off && x.number === pr.number && (!repo || x.repo?.toLowerCase() === repo));
+      if (x) add(s, { pr: { number: x.number, title: x.gh?.title } });
+    }
+    const said = (row: SearchDocRow) => {
+      const s = byId.get(idOf(row));
+      const text = s && !out.has(s.id) && search.resolveRawText(row);
+      const at = text && prSaid(text, pr, !repo || s.repo?.toLowerCase() === repo.split("/")[1]);
+      return at ? excerpt(text, at, HIT_BEFORE, HIT_AFTER) : null;
+    };
+    for (const row of search.queryDocs(q, { ...look, fts: `"${pr.number}"`, allow: (row) => !!said(row) }).hits) add(byId.get(idOf(row)), { hit: plainSnippet(said(row)) });
+    // A number alone can be any number.
+    if (!/^\d+$/.test(q)) return [...out.values()];
+  }
+
+  const words = searchWords(q);
+  const named = (s: T) => {
+    const name = foldCase(`${s.title || ""} ${s.label || ""}`);
+    return words.every((w) => name.includes(w));
+  };
+  const read = (asked: string) => {
+    const { fts, hits: rows } = search.queryDocs(asked, { ...look, allow: (row) => byId.has(idOf(row)) });
+    for (const row of rows) {
+      const s = byId.get(idOf(row));
+      const text = named(s) ? "" : search.snippetFor(row, fts);
+      const first = hits(text, words.map((w) => ({ w, typos: 0 })))[0];
+      add(s, text ? { hit: first ? excerpt(text, first, HIT_BEFORE, HIT_AFTER) : text } : {});
+    }
+  };
+  read(q);
+  // A page's address as the browser has one can carry more than the one in a message.
+  if (!out.size && /^https?:\/\/\S+[?#]/.test(q)) read(q.replace(/[?#].*$/, ""));
+  if (words.length > 1 && out.size < limit) for (const s of newest([...(candidateThreadsFor(words) || [])].flatMap((id) => byId.get(id) || []))) add(s);
+  return [...out.values()];
+}
 
 // FTS5-backed message hits for /api/q/feed?q= so filtering the feed never loads paged-out messages into RAM.
 // Returns null while initial backfill is still running, or when a word may have a typo, so the caller falls back.

@@ -13,7 +13,6 @@ import type { AgentRow, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Sheet } from "../Sheet.tsx";
-import type { Opens } from "./RolePick.tsx";
 import { Sharing } from "./Sharing.tsx";
 
 export interface ShareProps {
@@ -152,10 +151,6 @@ function Floating({ btn, onClose, children }: { btn: RefObject<HTMLElement | nul
   );
 }
 
-// What an Editor runs by messaging a thread's agent, said before they're one; and the machine that takes messages only
-// with your passkey. A thread of yours with no agent runs nothing.
-export const threadOpens = (s: Pick<Thread, "agent" | "machine" | "waits_signed">): Opens => ({ runs: s.agent ? `${agentOf(s.agent).name}${s.machine ? ` on ${s.machine}` : ""}` : null, signed: s.waits_signed });
-
 // A thread's: yours, or one you have a role on. Whoever sees it through a group, a page, a task or a doc it's in is there
 // too, each with what. Someone else's that you only see through one of those has none.
 export function ThreadShare({ s, small = false, cls = "" }: { s: Thread; small?: boolean; cls?: string }) {
@@ -168,18 +163,18 @@ export function ThreadShare({ s, small = false, cls = "" }: { s: Thread; small?:
   const owner = s.mine === false ? s.owner : me;
   return (
     <Share people={[...new Set([...(s.mine === false && s.owner ? [s.owner] : []), ...people.map((p) => p.user), ...through.map((x) => x.user)])].filter((u) => u !== me)} more={through.reduce((n, x) => n + (x.more || 0), 0)} can={s.mine !== false || s.role === "own"} small={small} cls={cls}>
-      {(close) => <Sharing kind="thread" id={s.id} may={s.mine === false ? s.role || null : "manage"} owner={owner} people={people} through={through} opens={() => threadOpens(s)} small onClose={close} />}
+      {(close) => <Sharing kind="thread" id={s.id} may={s.mine === false ? s.role || null : "manage"} owner={owner} people={people} through={through} opens={() => ({})} small onClose={close} />}
     </Share>
   );
 }
 
 // An agent's, yours: who its new threads start with. Those already there stay as they are.
-export function AgentShare({ a, signed = null }: { a: AgentRow; signed?: string | null }) {
+export function AgentShare({ a }: { a: AgentRow }) {
   const me = useApp((s) => s.me?.username);
   const people = (a.people || []).map((p) => ({ user: p.user, role: threadRoleOf(p) }));
   return (
     <Share people={people.map((p) => p.user)}>
-      {(close) => <Sharing kind="agent" id={a.id} head="New threads shared with" may="manage" owner={me} people={people} opens={() => threadOpens({ agent: a.id, machine: a.machine, waits_signed: signed })} small onClose={close} />}
+      {(close) => <Sharing kind="agent" id={a.id} head="New threads shared with" may="manage" owner={me} people={people} opens={() => ({})} small onClose={close} />}
     </Share>
   );
 }

@@ -34,7 +34,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
 
     #if DEBUG
     /// For a test: the menu as it would open, every 2 seconds, into the file AGENTBOOK_MAC_MENU names (one item a line,
-    /// a submenu's indented; "-" an item that's off, "*" one that's checked).
+    /// a submenu's indented; "-" an item that's off, "*" one that's checked), and what the window shows.
     func dump(to file: String) {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated {
@@ -48,7 +48,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
                     }
                 }
                 let title = MenuBar.shared.item?.button?.title ?? ""
-                try? (["[\(title)]"] + lines(menu, "")).joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
+                try? (["[\(title)]"] + lines(menu, "") + ["Window: \(PageWindow.shared.shown)"]).joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
             }
         }
     }
@@ -107,7 +107,7 @@ final class MenuBar: NSObject, NSMenuDelegate {
         } else {
             // Signing in and pairing, in a sheet on the window (AddMac.swift): Google signs nobody in in an app's web view.
             _ = add(menu, "Open agentbook", key: "o") { PageWindow.shared.open() }
-            _ = add(menu, "Add This Mac", runtime.localPage == nil ? nil : { AddMac.shared.start() })
+            _ = add(menu, "Add This Mac", runtime.page == nil ? nil : { AddMac.shared.start() })
         }
         menu.addItem(.separator())
 

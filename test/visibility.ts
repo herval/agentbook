@@ -156,7 +156,7 @@ try {
   // ---------- starting a thread with people picked ----------
   const launched = async (people: unknown, more: Json = {}) => oscar.post("/api/launch", { agent: "claude", root: project, prompt: "Look at the importer", worktree: false, people, ...more });
   check((await launched([{ user: "bob" }])).status === 409 && (await launched("alice")).status === 400 && (await launched([{ user: "alice", role: "boss" }])).status === 400, "a start shares with contacts alone, by a role there is");
-  check((await launched([{ user: "alice", role: "edit" }], { mode: "full" })).status === 409, "and one in Full access has nobody who could message its agent");
+  check((await launched([{ user: "alice", role: "edit" }])).status === 400, "and a thread has no Editors");
   await oscar.post("/api/agents/claude/people", { user: "alice" });
   // A start's session says hello through Claude Code's hooks, with the start it's of.
   const starts = async (id: string, people: unknown, prompt: string) => {

@@ -4,6 +4,8 @@
 
 agentbook is written in TypeScript that Node runs as it is. `make build` puts all of agentbook in one file, `dist/plugin/agentbook.mjs`, with nothing to install: agentbook-cli, the hooks, the MCP server, the server and the page (`node dist/plugin/agentbook.mjs webui`). Three parts: `server/` is agentbook-server (accounts, everything machines send, the integrations), `web/` is the page it serves (React, `web/app.tsx`), and `plugin/` is the Claude Code plugin with agentbook-cli (`plugin/cli/`: drivers, transcripts, the gate), the hooks, an MCP server and a skill. They share only `plugin/shared/` and talk only through the protocol in `plugin/shared/protocol.ts`.
 
+Everything made gets a unique id, a UUIDv7 (`uuidv7()` in `plugin/shared/ids.ts`), never one from its name: names repeat, change, and are the same on two people's agentbooks. A name is only for looking up what someone typed. Things made before 2026-12-22 keep the ids they had, some of them words from their title (`agentbook-soft-launch`), so links and mentions to them still work.
+
 Plans and design notes are in [design/](../design/), and mockups in [mockups/](../mockups/). See [Pipelines](pipelines.md) for workspace workflows, an example factory and the local tests.
 
 ## Run from a checkout
@@ -42,6 +44,8 @@ node test/full-access.ts # Claude Code's warning about Full access, accepted fro
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
 node test/main-branch.ts # a workspace's main branch kept up to date: only forward, never over a change, off when its switch is
+node test/hermes-channel.ts # agentbook as a channel of Hermes's gateway: the plugin installed, talked over and removed, with a stand-in gateway that loads it (it takes python3); hermes-channel-ui.ts (Install and the composer, in a real browser)
+node test/job-reply-ui.ts # writing on a thread that takes no messages (a Hermes job's run): the box starts a subthread, then writes to that, in a real browser
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
 node test/relay.ts    # what the server keeps of what it reads from a machine
 node test/migrate.ts  # moving in: an old data folder imported, its CLI bringing its threads
@@ -61,6 +65,8 @@ node test/chatgpt.ts  # Import from ChatGPT, with a stand-in for Codex that has 
 node test/slides.ts   # Slides: the format, one of Claude's, a PowerPoint file, and what the server keeps; slides-ui.ts (paged, presented and edited in a real browser)
 node test/sheets.ts   # Sheets: the format, one of Claude's, and what the server keeps; sheet-edits.ts (edits and undoing them) · sheet-calc.ts (formulas, and how long they take) · sheets-ui.ts and sheets-ui-edit.ts (in a real browser) · sheet-agent.ts (ab_sheet, and what an agent is told of one) · sheet-files.ts (Excel files and CSVs, in and out)
 node test/boards.ts   # Whiteboards: the format, edits, arrows, pictures and pen lines, one of Claude's and one of Open Artifacts', what the server keeps, and what agents read, write and are told; boards-ui.ts (drawn and changed by hand, in a real browser)
+node test/design-systems.ts # Design systems: the tokens, one of Claude's, following one, what the server keeps, and what agents write, read and are told; design-systems-ui.ts (New, Import, its page, comments and a phone, in a real browser)
+node test/relics.ts   # Open Relics packages: each type in from the standard's examples (test/relics/) and out again with nothing lost, and what an agent makes of one; relics-ui.ts (Import and Download, in a real browser)
 node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, history, mode), and the card a machine added later gets, in a real browser
 node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, and threads beside other screens, in a real browser
 node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
@@ -76,6 +82,7 @@ node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automa
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
+node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
 node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone)
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost

@@ -13,7 +13,9 @@ const s = JSON.parse(fs.readFileSync(file, "utf8"));
 const args = process.argv.slice(2);
 (s.asked ||= []).push(args.join(" "));
 const done = (out: string, code = 0): never => {
-  fs.writeFileSync(file, JSON.stringify(s));
+  // Whole at once: the test reads the file while this runs.
+  fs.writeFileSync(`${file}.${process.pid}`, JSON.stringify(s));
+  fs.renameSync(`${file}.${process.pid}`, file);
   process.stdout.write(out + "\n");
   process.exit(code);
 };

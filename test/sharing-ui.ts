@@ -223,7 +223,7 @@ try {
     { kind: "task", id: task, at: `#/tasks/${task}`, open: ".tk-page", roles: FEW, view: SEES, edit: SEES },
     { kind: "note", id: note, at: `#/notes/${note}`, open: ".nh-tools", roles: ALL, view: /^@alice can read the doc inside: Pricing\.$/, edit: /^@alice can read the doc inside: Pricing\.$/ },
     { kind: "thread", id: talk, at: `#/threads/${talk}`, open: ".post--full", roles: "Viewer,Commenter,Owner", view: null, edit: null },
-    { kind: "thread", what: "thread of an agent's", id: "h2", at: "#/threads/h2", open: ".post--full", roles: ALL, view: null, edit: /^@alice can run Claude on orchard\.$/ },
+    { kind: "thread", what: "thread of an agent's", id: "h2", at: "#/threads/h2", open: ".post--full", roles: "Viewer,Commenter,Owner", view: null, edit: null },
   ];
   const peopleOf = async (p: Json): Promise<Json[]> => {
     if (p.kind === "thread") return (await req("GET", `/api/q/thread/${p.id}?n=1`, { cookie })).records?.[`thread:${p.id}`]?.people || [];

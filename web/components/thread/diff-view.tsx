@@ -5,7 +5,7 @@ import { memo, useContext, useEffect, useRef } from "react";
 import { create } from "zustand";
 import { MsgBox, enterSends } from "../MsgBox.tsx";
 import { post } from "../../lib/api.ts";
-import { drivenBy, kindCaps, runtimeOfRow, threadLabelled, waits } from "../../lib/agents.ts";
+import { resumable, runtimeOfRow, threadLabelled, waits } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
 import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { dvcText, dvcWhere } from "../../lib/said.ts";
@@ -112,9 +112,6 @@ export function ChgTags({ f }: { f: Partial<ChangedFile> }) {
 }
 
 /* ---------- whether you can write to a thread from here ---------- */
-// Whether it can be resumed once it ended (Bubble.tsx's resumable): its agent's runtime resumes ended sessions, or
-// it's a driven thread.
-const resumable = (s: Thread) => !!s.session_id && (!!kindCaps(agentOf(s.agent).kind)?.resumes || !!drivenBy(s));
 // As its reply box would take it. `folderGone`: its folder is gone (the thread page's missing-folder check), and it
 // ended or sleeps, so it can't be resumed until it's back.
 export const writable = (s: Thread | null | undefined, folderGone = false): boolean => !!s && !s.talk && s.mine !== false && !(s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies) && !s.rt?.blocked && !(s.state === "done" && !resumable(s)) && !((s.state === "done" || s.asleep) && folderGone);
