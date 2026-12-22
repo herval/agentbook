@@ -27,6 +27,7 @@ import { THREAD_MENTION } from "../../plugin/shared/mentions.ts";
 import { versionOf } from "../../plugin/shared/routines.ts";
 import { conversationOf, outOfMemory } from "../../plugin/shared/store.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
+import { threadsLinked } from "./links.ts";
 import { log, relay, state, store } from "./state.ts";
 import type { PostRef } from "./types.ts";
 
@@ -180,8 +181,9 @@ function threadsOf(id: string): Set<string> {
   return out;
 }
 // The threads its person named to a thread of an agent's, in its prompt or a message of theirs (never a ping, a poll or a
-// routine's): with @thread:<id> (`at`), or by their names in their words, as the page links those (`names`: ../names.ts);
-// and the one it was started from, which it goes on with. It reads those, whoever's they are of its person's.
+// routine's): with @thread:<id> or a link to it (`at`), or by their names in their words, as the page links those
+// (`names`: ../names.ts); and the one it was started from, which it goes on with. It reads those, whoever's they are of
+// its person's.
 const told = new Map<string, { seq: string; ids: string; at: Set<string>; all: Set<string> }>();
 // The prompt of a routine of agentbook's, when its person wrote it: an agent's that they OK'd is the agent's.
 export function ownPrompt(rid: string): string {
@@ -223,7 +225,11 @@ export function namedThreads(post: string | null | undefined): { at: Set<string>
   if (had && had.seq === seq && had.ids === relay.idsVersion().toString()) return had;
   const words = saidIn(p);
   const at = new Set<string>();
-  for (const t of words) if (t.includes("@thread:")) for (const m of t.matchAll(THREAD_MENTION)) at.add(isTalkId(m[2]) ? m[2] : postRef(m[2])?.id || m[2]);
+  const put = (id: string) => at.add(isTalkId(id) ? id : postRef(id)?.id || id);
+  for (const t of words) {
+    if (t.includes("@thread:")) for (const m of t.matchAll(THREAD_MENTION)) put(m[2]);
+    for (const l of threadsLinked(t)) put(l.id);
+  }
   const all = new Set(at);
   for (const ref of Object.values(namesIn(namesAround(p), words))) all.add(ref.id);
   if (p.s.started_from) all.add(p.D.map.get(p.s.started_from) || p.s.started_from);

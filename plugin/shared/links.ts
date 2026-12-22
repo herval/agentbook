@@ -115,6 +115,43 @@ export function parseContentHash(raw: string): ContentRef | null {
   return { kind, acct, id, ...(w ? { w } : {}), ...(msg ? { msg } : {}), ...(changes ? { changes } : {}) };
 }
 
+/** A thread's link, where a text has one: `acct` whose agentbook a share link is for, null for an address on an
+ *  agentbook's own page; `msg` the message it opens at. */
+export interface ThreadLink {
+  url: string;
+  at: number;
+  id: string;
+  acct: string | null;
+  msg: string | null;
+}
+// What ends a sentence, a quote or a Markdown link after an address, and isn't part of one.
+const AFTER_URL = /[.,;:!?'"*)\]}]+$/;
+const OWN_THREAD_RE = /^#\/threads\/([^/?]+)(?:\/sub\/[^?]*)?(?:\?(.*))?$/;
+
+/** The links to threads in a text, in order: share links, and addresses on an agentbook's own page
+ *  (`http://localhost:4319/#/threads/<id>`). Whether each is for the agentbook that reads it is the caller's to check. */
+export function threadLinksIn(text: string | null | undefined): ThreadLink[] {
+  const s = String(text || "");
+  if (!s.includes("#thread/") && !s.includes("#/open/thread/") && !s.includes("#/threads/")) return [];
+  const out: ThreadLink[] = [];
+  for (const m of s.matchAll(/\bhttps?:\/\/[^\s<>`|\\]+/gi)) {
+    const url = m[0].replace(AFTER_URL, "");
+    const ref = parseContentLink(url);
+    if (ref && !("error" in ref)) {
+      if (ref.kind === "thread") out.push({ url, at: m.index, id: ref.id, acct: ref.acct, msg: ref.msg || null });
+      continue;
+    }
+    const own = OWN_THREAD_RE.exec(url.slice(url.indexOf("#")));
+    if (!own) continue;
+    try {
+      const id = decodeURIComponent(own[1]);
+      const msg = new URLSearchParams(own[2] || "").get("msg");
+      if (validContentId(id)) out.push({ url, at: m.index, id, acct: null, msg: msg && MSG_RE.test(msg) ? msg : null });
+    } catch {}
+  }
+  return out;
+}
+
 /** Parse a pasted or clicked share link (`https://<relay>/open#<kind>/<acct>/<id>`); returns null if not a content link,
  *  or `{ error }` if it's for another relay. */
 export function parseContentLink(raw: string, relay?: string | null): ContentRef | { error: string } | null {
