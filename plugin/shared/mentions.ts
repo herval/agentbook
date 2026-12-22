@@ -87,7 +87,7 @@ export interface NamedAgent {
   // id ab_ping takes for it, one every page of theirs reads the same (the ping may go to another of their pages).
   joins?: boolean;
   to?: string;
-  // It's the agent the note is for: a ping would only start another of it, beside it.
+  // It's the agent the note is for: a ping starts another of it beside it, only on another model.
   self?: boolean;
 }
 // One of the sender's presets (shared/presets.ts), named by its name ("@abastra"): whose agent it starts, where, and on
@@ -393,7 +393,7 @@ function agentIs(ref: string, a: NamedAgent): string {
     .map((th) => `${th.label ? `${th.label} ` : ""}"${oneLine(th.title, 60)}" (${th.status}, thread ${th.id})`)
     .join("; ");
   const join = a.self
-    ? "; it's you, this thread's own agent: what's asked of it is yours to do here, as a ping would only start another of you beside you"
+    ? `; it's you, this thread's own agent: what's asked of it is yours to do here, unless it's asked for on another model than yours: ab_ping to agent:${a.to || a.id} with that model starts another of you on it`
     : a.joins
       ? `; naming it brings nothing in: if you want its help, ab_ping({ to: "agent:${a.to || a.id}", text }) reaches it, bringing it into this thread as a guest if it isn't in it yet`
       : "";

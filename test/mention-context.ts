@@ -158,8 +158,8 @@ const startSaying = async (text: string) => {
     "agentById finds an agent by this page's id, or named by its machine as another page writes it",
   );
   check(agentById(rows, "tower~claude") === null && agentById(rows, "codex") === null && agentById(null, "claude") === null, "agentById names nobody for an unknown machine or id");
-  const selfNote = mentionNote("You too @agent:claude", {}, Date.now(), {}, { agents: { claude: { id: "claude", name: "Claude", kind: "claude", machine: "orchard", online: true, self: true } } });
-  check(selfNote.includes("it's you, this thread's own agent") && !selfNote.includes("ab_ping"), "mentionNote says an agent named is the one it's for, with no ab_ping to it", selfNote);
+  const selfNote = mentionNote("You too @agent:claude", {}, Date.now(), {}, { agents: { claude: { id: "claude", name: "Claude", kind: "claude", machine: "orchard", online: true, self: true, to: "orchard~claude" } } });
+  check(selfNote.includes("it's you, this thread's own agent") && !selfNote.includes("ab_ping({") && selfNote.includes("unless it's asked for on another model than yours: ab_ping to agent:orchard~claude with that model"), "mentionNote says an agent named is the one it's for, and an ab_ping to it only for another model", selfNote);
   const joinNote = mentionNote("Ask @agent:claude", {}, Date.now(), {}, { agents: { claude: { id: "claude", name: "Claude", kind: "claude", machine: "orchard", online: true, joins: true, to: "orchard~claude" } } });
   check(joinNote.includes('ab_ping({ to: "agent:orchard~claude", text })'), "mentionNote's ab_ping line names the agent as every page reads it", joinNote);
   const people = { dana: { username: "dana", name: "Dana Reyes", bio: "Runs support", elsewhere: true }, ops: { username: "ops", name: "ops" } };

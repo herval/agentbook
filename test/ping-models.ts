@@ -2,7 +2,8 @@
 // The model and effort an agent picks for one its ping brings in (ab_ping's `model` and `effort`): checked against what
 // that agent's machine lists, by id or name, or the newest that matches part of one; one it doesn't have starts nothing
 // and lists the ones it has; what it started on, asked for or its default, is in the answer; and a ping that asks a
-// guest there already for another switches it from its next turn, but not the thread they're in.
+// guest there already for another switches it from its next turn, but not the thread they're in. An agent brings in
+// another of itself only on a model it doesn't run on.
 // Claude and Codex are stand-ins.
 // Run: node test/ping-models.ts
 
@@ -196,7 +197,7 @@ try {
 
   // Its subthread, in the middle of its first turn: once that ends, it wakes on the model the next ping asked for.
   const lid = claudes().at(-1)?.env?.AGENTBOOK_LAUNCH_ID;
-  const hook = (event: string, input: object = {}) => spawnSync(process.execPath, [path.join(TEST, "..", "plugin", "hooks", "hook.ts"), event], { input: JSON.stringify({ session_id: "guest-plover", cwd: project, ...input }), env: { ...env, AGENTBOOK_URL: URL, AGENTBOOK_PID: "910077", AGENTBOOK_LABEL: "guest", ...(lid ? { AGENTBOOK_LAUNCH_ID: lid } : {}) }, encoding: "utf8", timeout: 15000 });
+  const hook = (event: string, input: object = {}, launch = lid) => spawnSync(process.execPath, [path.join(TEST, "..", "plugin", "hooks", "hook.ts"), event], { input: JSON.stringify({ session_id: "guest-plover", cwd: project, ...input }), env: { ...env, AGENTBOOK_URL: URL, AGENTBOOK_PID: "910077", AGENTBOOK_LABEL: "guest", ...(launch ? { AGENTBOOK_LAUNCH_ID: launch } : {}) }, encoding: "utf8", timeout: 15000 });
   hook("SessionStart", { source: "startup" });
   hook("UserPromptSubmit", { prompt: "what do you think?" });
   const its = async () => (await request("/api/sessions/guest-plover")) as Json;
@@ -229,6 +230,33 @@ try {
   const up = await api.ping({ to: "dotterel", text: "you too", model: "haiku" });
   check(up.status === 409 && /isn't a guest in this thread/.test(up.error) && /nothing was sent/.test(up.error) && !(await pick("sess-dotterel")), "nor does a guest switch the thread it's in", up);
   check((await host.ping({ to: "godwit", text: "just this" })).status === 200, "a ping without a model reaches it");
+
+  // ---------- another of itself, on another model ----------
+  const before = claudes().length;
+  const kite = await thread("kite", "Have Claude on Sonnet check the schema");
+  // It runs on Opus, as its transcript has it: by its whole id, where its agent's list has "opus".
+  const transcript = path.join(HOME, "kite.jsonl");
+  fs.writeFileSync(transcript, JSON.stringify({ type: "assistant", timestamp: new Date().toISOString(), message: { model: "claude-opus-5-6", content: [{ type: "text", text: "On it." }], usage: { input_tokens: 10, output_tokens: 1 } } }) + "\n");
+  await request("/api/hello", { proc: "p-kite", label: "kite", agent: "Claude", session_id: "sess-kite", cwd: project, transcript });
+  const kites = await until(async () => (await request("/api/sessions/sess-kite")).model === "claude-opus-5-6");
+  check(kites, "a Claude thread's model is what its transcript says", (await request("/api/sessions/sess-kite")).model);
+  const alone = await kite.ping({ to: "Claude", text: "check the schema" });
+  check(alone.status === 409 && /is you: .*, on Opus\./.test(alone.error) && /only on another model/.test(alone.error), "without a model, its own agent is itself, and nothing starts", alone);
+  const again = await kite.ping({ to: "Claude", text: "check the schema", model: "Opus", effort: "low" });
+  check(again.status === 409 && /is you/.test(again.error), "nor on the model it runs on, whatever the effort", again);
+  const none = await kite.ping({ to: "Claude", text: "check the schema", model: "gpt-6-luna" });
+  check(none.status === 400 && /has no model "gpt-6-luna", so nothing was started/.test(none.error), "nor on one it doesn't have", none);
+  check(claudes().length === before && !(await kite.guests()).length, "none of them starting anything", claudes().length - before);
+  fs.writeFileSync(path.join(FAKE, "next.txt"), "guest-kite");
+  const twin = await kite.ping({ to: "Claude", text: "is the index on the right column?", model: "sonnet" });
+  const ran = claudes().at(-1)?.args || [];
+  check(twin.status === 200 && twin.hop === 1 && twin.model === "sonnet" && /another Claude into this thread, beside you/.test(twin.text) && /It runs on Sonnet/.test(twin.text) && claudes().length === before + 1 && ran[ran.indexOf("--model") + 1] === "sonnet", "on another it's a second Claude, on that model", { twin, ran });
+  const told = JSON.stringify(ran);
+  check(/You're another Claude, on another model than Claude kite\./.test(told) && /was to Claude kite, who's on it: don't do it too/.test(told) && /is the index on the right column\?/.test(told), "told that what the person asked is the first one's, and only the ping its own", told);
+  hook("SessionStart", { session_id: "guest-kite", source: "startup" }, claudes().at(-1)?.env?.AGENTBOOK_LAUNCH_ID);
+  check(await until(async () => (await kite.guests())[0]?.id === "guest-kite"), "and it's the thread's guest", await kite.guests());
+  const twice = await kite.ping({ to: "Claude", text: "and the foreign key?" });
+  check(twice.status === 200 && twice.hop === 2 && !twice.guest && claudes().length === before + 1, "pinged by its agent's name from then on, it's that one, not a third", twice);
 
   await request("/api/me/presets", { save: { bird: "skua", agent: "codex", model: "gpt-6.1-sol", effort: "xhigh", mode: "auto", ws: "", branch: "", where: "", vis: "private" } });
   const kept = await (await thread("osprey", "Get a review from @skua")).ping({ to: "skua", text: "please review" });
