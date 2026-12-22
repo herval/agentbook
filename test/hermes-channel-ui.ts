@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // agentbook's channel in Hermes, in Chrome: the machine's Agents table has a Channel button beside Hermes, whose dialog
 // installs the plugin and says how the channel is; with it on, the composer sends Hermes's threads to the gateway unless
-// another place is picked or named, and what Hermes asks there can be allowed from then on.
+// another place is picked or named, and what Hermes asks there can be allowed from then on. Another machine has a Hermes
+// too, on the page first, so this one's is "tower~hermes" there.
 // Run: node test/hermes-channel-ui.ts
 import fs from "node:fs";
 import path from "node:path";
@@ -11,6 +12,7 @@ import { hermesHome } from "./harness-hermes.ts";
 let H: ReturnType<typeof hermesHome>;
 const t = await start("hermes-channel", 7840, 25, (home) => {
   H = hermesHome(home, path.join(home, "dev", "app"));
+  fs.renameSync(H.HERMES_HOME, `${H.HERMES_HOME}-later`); // until laptop's Hermes is on the page
   return { AGENTBOOK_MACHINE: "tower", ...H.env };
 });
 let gateway: ReturnType<typeof H.gateway>;
@@ -18,6 +20,15 @@ try {
   const open = `document.querySelector('dialog[open][aria-label="agentbook channel"]')`;
   const has = (words: string) => `${open}?.textContent.includes(${JSON.stringify(words)})`;
   const press = (label: string) => `(() => { const b = [...(${open}?.querySelectorAll("button") || [])].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled); return b ? (b.click(), true) : null; })()`;
+  const asked = await t.req("POST", "/api/devices/start", { body: { name: "laptop" } });
+  await t.req("POST", "/api/devices/approve", { cookie: t.cookie, body: { code: asked.code } });
+  const { token } = await t.req("GET", `/api/devices/poll?poll=${encodeURIComponent(asked.poll)}`);
+  const hello = { kind: "agent.hello", seq: 1, at: new Date().toISOString(), args: { agent: "hermes", agent_name: "Hermes", kind: "hermes" } };
+  await fetch(`${t.URL}/api/cli/ops`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ ops: [hello] }) });
+  fs.renameSync(`${H.HERMES_HOME}-later`, H.HERMES_HOME);
+  const ids = async () => (await t.req("GET", "/api/people/oscar", { cookie: t.cookie })).agents?.filter((a: { kind: string }) => a.kind === "hermes").map((a: { id: string }) => a.id).sort().join();
+  check(await until(async () => (await ids()) === "hermes,tower~hermes"), "two machines have a Hermes, and this one's id has its machine in front", String(await ids()));
+
   const tab = await t.openTab();
   await tab.go("#/people/oscar/agents");
   const button = `[...document.querySelectorAll('.machine-agents-table tr')].filter((x) => [...x.querySelectorAll("button")].some((b) => b.textContent === "Channel"))`;

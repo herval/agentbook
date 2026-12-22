@@ -3,7 +3,7 @@ import { RUNTIMES, capsOf, isRuntimeId } from "../../../plugin/shared/runtimes.t
 import type { RuntimeUpdate } from "../../../plugin/shared/runtimes.ts";
 import { connecting, fromNow, inactiveAgent, offlineWhy, tildeOn, workspaces } from "../../lib/agents.ts";
 import { getJSON, post } from "../../lib/api.ts";
-import { agoText, clock, plural } from "../../lib/format.ts";
+import { agoText, baseId, clock, plural } from "../../lib/format.ts";
 import { cloudName, cloudOf } from "../../lib/images.ts";
 import { useRoute, workspaceHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
@@ -228,8 +228,8 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
             </button>
           )}
           <div className="row-acts">
-            {/* Its app's one channel: beside its main agent, not its profiles. */}
-            {a.id === a.kind && a.mine !== false && !missing && rows[a.kind]?.channel && (
+            {/* Its app's one channel: beside its main agent ("tower~hermes" when another machine has one), not its profiles. */}
+            {baseId(a.id) === a.kind && a.mine !== false && !missing && rows[a.kind]?.channel && (
               <button type="button" className="btn btn--sm btn--line" aria-haspopup="dialog" onClick={() => setChannelOf(a.kind)}>
                 Channel
               </button>
