@@ -1,10 +1,10 @@
 import path from "node:path";
 import { groupFileFor, groupFor } from "../policy.ts";
-import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupId, groupOverview, groupRole, groupSummary, STEERS, newsFor, postForGroup, postNews, postsIn, tasksOf } from "../../plugin/shared/groups.ts";
+import { byName, cleanPath, FILE_MAX, fileVersions, filesOf as groupFilesOf, groupBlock, groupOverview, groupRole, groupSummary, STEERS, newsFor, postForGroup, postNews, postsIn, tasksOf } from "../../plugin/shared/groups.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { capsOf } from "../../plugin/shared/runtimes.ts";
 import { agentsOn } from "../../plugin/shared/agents-on.ts";
-import { namesThread, wholeName } from "../../plugin/shared/ids.ts";
+import { namesThread, uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
 import type { Group, GroupFile, Question } from "../../plugin/shared/types.ts";
@@ -298,7 +298,7 @@ route("POST", "/api/groups", async (req, res) => {
   const b = await readBody<{ name?: string; post?: string; emoji?: string; brief?: string }>(req);
   const name = str(b.name, 80).trim();
   if (!name) return fail(res, 400, "A group needs a name.");
-  const gid = groupId(name, (id) => !!state.groups[id]);
+  const gid = uuidv7();
   const p = b.post ? postRef(str(b.post, 300)) : null;
   const post = p && isOwner(req, p.D) ? p : null;
   commit({ t: "group.create", gid, owner: req.user.id, name, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, brief: str(b.brief, 8000), by: byYou(req) });

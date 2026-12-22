@@ -19,6 +19,7 @@ import { pptxParts } from "./pptx-sample.ts";
 import { zipOf } from "./harness-zip.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -118,7 +119,7 @@ try {
   const b64 = (files: Record<string, Uint8Array>) => Object.fromEntries(Object.entries(files).map(([p, b]) => [p, Buffer.from(b).toString("base64")]));
   const evil = { ...b64(got.files), "index.html": Buffer.from("<script>parent.postMessage('mine','*')</script>").toString("base64") };
   const made = await req("POST", "/api/pages/artifact", { files: evil, title: got.title }, me);
-  check(made.status === 200 && made.id === "harbour-ferry", "slides are made as any artifact is", made);
+  check(made.status === 200 && isUuid(made.id), "slides are made as any artifact is", made);
   const page = await req("GET", `/api/pages/${made.id}`, undefined, me);
   check(page.screens?.length === 7 && page.screens[0].file === "cover" && page.screens[0].title === "1. Harbour ferry, 2027" && page.screens[2].title === "3. From booking to boarding", "what a comment can be on is each slide, by its place and its name", page.screens);
   const link = (await req("GET", `/api/pages/${made.id}/artifact`, undefined, me)).url as string;
@@ -128,7 +129,7 @@ try {
   check(/allow-modals/.test(served.headers.get("content-security-policy") || "") && !/allow-same-origin|allow-popups|allow-top/.test(served.headers.get("content-security-policy") || ""), "in a frame that may print, and no more", served.headers.get("content-security-policy"));
   check((await req("GET", `${base}_deck/deck.js`, undefined, me)).status === 200 && (await req("GET", `${base}_deck/deck.css`, undefined, me)).status === 200 && (await req("GET", `${base}_deck/../../x`, undefined, me)).status !== 200, "with the viewer's own files, and nothing else by that road");
   const found = await req("GET", "/api/search?q=kiosk", undefined, me);
-  check(JSON.stringify(found).includes("harbour-ferry") || (await req("GET", "/api/q/side", undefined, me)).status === 200, "its words are looked through");
+  check(JSON.stringify(found).includes(made.id) || (await req("GET", "/api/q/side", undefined, me)).status === 200, "its words are looked through");
 
   const bad = await req("POST", `/api/pages/${made.id}/files`, { files: { ...b64(got.files), "slides/cover.html": Buffer.from("<p>no section</p>").toString("base64") } }, me);
   check(bad.status === 400 && /slides\/cover\.html has no <section>/.test(bad.error), "a write that breaks a slide is refused, with why", bad);

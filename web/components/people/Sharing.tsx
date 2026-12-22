@@ -23,7 +23,7 @@ import type { AgentRow, Person, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { noteById } from "../notes/store.ts";
-import { FROM_THERE, saidAsked, useAsked } from "./AskedElsewhere.tsx";
+import { FROM_THERE, askedSays, saidAsked, useAsked } from "./AskedElsewhere.tsx";
 import { usePickMenu } from "./pick-menu.ts";
 import { Pop, RoleMenu, RolePick, roleOpens } from "./RolePick.tsx";
 import type { Opens, Who } from "./RolePick.tsx";
@@ -87,7 +87,7 @@ export async function share(t: Shared, user: string, role: Role | null, { was = 
     if (r.ok) toast(`Sent to @${t.home}'s agentbook: @${user} ${role ? `as ${ROLE_WORDS[role]}` : "removed"}.`);
     return r.ok;
   }
-  const r = await post<{ user?: string; asked?: boolean; people?: NonNullable<Thread["people"]> }>(ROUTES[t.kind](enc(t.id)), { user, ...body });
+  const r = await post<{ user?: string; asked?: boolean; off?: string; people?: NonNullable<Thread["people"]> }>(ROUTES[t.kind](enc(t.id)), { user, ...body });
   if (!r.ok) return false;
   if (r.data.people && t.kind === "thread") patchPeople(t.id, r.data.people);
   if (r.data.people && t.kind === "agent") patchAgent(t.id, r.data.people);
@@ -276,7 +276,7 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
       {waiting.map((p) => {
         const who = whoIs(p.username!, personOf(p.username!));
         const role = p.role || "edit";
-        return row(p.username!, who.face(size), <a href={personHref(p.username!)}><b>{who.name}</b></a>, `Invited ${agoText(p.at)}`, <RolePick who={who} roles={rolesAway || roles} on={role} sure={sure(who.call, role)} onGive={(r) => give(p.username!, r, role)} off={{ word: "Cancel invite", run: () => void cancel(p) }} />);
+        return row(p.username!, who.face(size), <a href={personHref(p.username!)}><b>{who.name}</b></a>, askedSays(p), <RolePick who={who} roles={rolesAway || roles} on={role} sure={sure(who.call, role)} onGive={(r) => give(p.username!, r, role)} off={{ word: "Cancel invite", run: () => void cancel(p) }} />);
       })}
       {bots.map(agentRow)}
       {through.filter((t) => !people.some((p) => p.user === t.user)).map((t) => row(t.user, whoIs(t.user).face(size), <a href={personHref(t.user)}><b>{personOf(t.user)?.display_name || `@${t.user}`}</b></a>, <ThroughWords by={t.by} more={t.more} />, null))}

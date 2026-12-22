@@ -50,13 +50,15 @@ import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewe
 import { keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, connection, syncRel, syncRelNow, type Who } from "./contacts-connection.ts";
-import { alsoFed, alsoFeed, dropGone, feedSoon, keepRecord, named, requestWant, waitForData, widgetData, type Item } from "./people-things.ts";
+import { alsoFed, alsoFeed, dropGone, feedSoon, keepRecord, named, requestWant, takenBack as copyTaken, waitForData, widgetData, type Item } from "./people-things.ts";
 import { OWNER_STEERS, groupState, groupWrite, personLeaves, syncGroup, uidInGroup, groupPeople, groupOwner } from "./groups.ts";
 import { pageOwner, threadPages } from "./pages.ts";
 import { onTask } from "./tasks.ts";
 import { pageWrite } from "./pages.ts";
 import { noteCommentForAgent, noteSuggestForAgent, noteTies } from "./notes.ts";
-import { threadSeen } from "./views.ts";
+import { threadSeen, viewSources } from "./views.ts";
+import { pushLive } from "../core/services.ts";
+import type { SharedRow } from "../../plugin/shared/api.ts";
 
 type Row = Record<string, any>;
 type Kind = "group" | "task" | "page" | "note";
@@ -154,8 +156,13 @@ elsewhere.ask = (space, name, uid, remove, role) => {
   syncRelNow(uid);
   connection.send(uid, "ask", { space, name: name.slice(0, 200), ...(as === "edit" ? {} : { note: as }) }, `space:${space}`);
   log(`contacts: asked @${u.username} into ${space}${as === "edit" ? "" : `, as ${aRole(as)}`}`);
-  return { user: u.username, asked: true, role: as };
+  return { user: u.username, asked: true, role: as, ...(offSince(uid) ? { off: offSince(uid) } : {}) };
 };
+// Since when someone's agentbook hasn't answered yours: when yours last heard from it (null while it answers).
+function offSince(uid: string): string | null {
+  const reach = connection.reachOf(uid);
+  return reach && !reach.ok ? people().person(uid)?.seen || new Date(reach.at).toISOString() : null;
+}
 
 // They said yes: in it, as your op by them, with the role they were asked with.
 function join(space: string, who: Who, role: Role) {
@@ -336,6 +343,7 @@ async function left(row: InboxRow, who: Who) {
     people().dropSpaceRecords(who.user_id, b.space);
     dropGone(who.user_id);
     syncRel();
+    pushLive();
     return log(`contacts: @${who.handle} took you out of ${b.space}`);
   }
   if (people().spacePerson(b.space, who.user_id)) {
@@ -492,12 +500,54 @@ function asked(row: InboxRow, who: Who) {
   // What you'd do in it, when that's less than changing it (contacts-connection/wire.ts): one this page doesn't know is
   // to view it.
   people().setSpaceIn(who.user_id, b.space, b.name || null, "asked", now(), b.note ? roleOf({ role: b.note }) : null);
+  // Your open pages have it at once: the bell, Needs you and Artifacts.
+  pushLive();
   log(`contacts: @${who.handle} asks you into ${b.space}`);
 }
 function takenBack(row: InboxRow, who: Who) {
   const b = row.body as { space?: string };
-  if (b.space && people().spaceIn(who.user_id, b.space)?.state === "asked") people().setSpaceIn(who.user_id, b.space, null, null, now());
+  if (!b.space || people().spaceIn(who.user_id, b.space)?.state !== "asked") return;
+  people().setSpaceIn(who.user_id, b.space, null, null, now());
+  pushLive();
 }
+// What of theirs you're asked into or in, for your Artifacts, Groups, Tasks and search: each as their agentbook last sent
+// it, or, until its first copy is here (`here`), by the name the ask gave. Only your browser gets them: an agent of
+// yours reads the ones it's put on through elsewhere.pages, below.
+const COPY_MS = 60e3;
+viewSources.push((req, v) => {
+  if (!req.user || req.user.id !== me()?.id || req.user.as) return;
+  v.shared = people()
+    .spacesIn()
+    .flatMap((x): SharedRow[] => {
+      const sp = parseSpace(x.space);
+      const by = accounts.byId(x.home);
+      if (!sp || !by || by.deleted) return [];
+      const r = x.state === "in" ? people().record(x.home, sp.id) : null;
+      const b = r?.type === sp.kind ? (JSON.parse(r.body) as Row) : null;
+      // In, with no copy, and they took it back, or their agentbook was heard from well after your yes: they archived it.
+      // Listed again once sent again.
+      if (x.state === "in" && !b && (copyTaken.has(`${x.home} ${sp.id}`) || Date.parse(people().person(x.home)?.seen || "") > Date.parse(x.at) + COPY_MS)) return [];
+      return [
+        {
+          kind: sp.kind,
+          id: sp.id,
+          by: by.username,
+          state: x.state,
+          at: x.at,
+          role: roleThere(x.home, x.space),
+          title: String((sp.kind === "group" ? b?.name : b?.title) || x.name || ""),
+          here: !!b,
+          ...(b ? { updated: String(b.updated || r!.got) } : {}),
+          ...(b && sp.kind === "note" ? { type: "doc" as const } : b && sp.kind === "page" ? { type: typeOfPage(b) } : {}),
+          ...(b && sp.kind === "group" ? { threads: (b.threads || []).length } : {}),
+          ...(b?.done && sp.kind === "task" ? { done: true, ...(b.done_at ? { done_at: String(b.done_at) } : {}) } : {}),
+          ...(b?.emoji ? { emoji: String(b.emoji) } : {}),
+          ...(b && (b.about || b.text || b.brief || b.note) ? { start: plainMd(String(b.about || b.text || b.brief || b.note)).slice(0, 240) } : {}),
+          ...(!b && offSince(x.home) ? { off: offSince(x.home)! } : {}),
+        },
+      ];
+    });
+});
 
 // Your threads in theirs, sent to its home as they change: conversations, as anyone they follow gets, with the space.
 function feedPuts() {
@@ -591,6 +641,7 @@ route("POST", "/api/people/:username/spaces/:kind/:id", async (req, res, { param
   people().setSpaceIn(s.u.id, s.space, s.row.name, b.yes ? "in" : null, now());
   syncRelNow(s.u.id);
   connection.send(s.u.id, "propose", { space: s.space, id: mid(), what: b.yes ? "join" : "decline", body: {} });
+  pushLive();
   ok(res, { state: b.yes ? "in" : null });
 });
 route("POST", "/api/people/:username/spaces/:kind/:id/leave", (req, res, { params }) => {
@@ -602,6 +653,7 @@ route("POST", "/api/people/:username/spaces/:kind/:id/leave", (req, res, { param
   people().dropSpaceRecords(s.u.id, s.space);
   dropGone(s.u.id);
   syncRel();
+  pushLive();
   ok(res);
 });
 // The brief, a file, a comment or a suggestion, to its home, which applies it if you may.
@@ -674,7 +726,7 @@ route("GET", "/api/spaces/:kind/:id/elsewhere", (req, res, { params }) => {
   ok(res, {
     people: people()
       .spacePeople({ space })
-      .map((x) => ({ username: accounts.byId(x.user_id)?.username || null, handle: people().person(x.user_id)?.handle || null, name: accounts.byId(x.user_id)?.display_name || null, state: x.state, at: x.at, role: roleOfAsked(space, x) })),
+      .map((x) => ({ username: accounts.byId(x.user_id)?.username || null, handle: people().person(x.user_id)?.handle || null, name: accounts.byId(x.user_id)?.display_name || null, state: x.state, at: x.at, role: roleOfAsked(space, x), ...(x.state === "asked" && connection.waitsFor(x.user_id, `space:${space}`) ? { sent: false, off: offSince(x.user_id) } : {}) })),
     threads: theirThreads(space).map((r) => {
       const it = JSON.parse(r.item);
       return { key: r.rid, id: it.id, username: accounts.byId(r.owner)?.username || null, handle: it.author?.handle || null, title: it.body?.title || "", state: it.body?.state || null, updated: it.body?.updated || r.got };

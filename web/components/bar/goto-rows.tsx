@@ -6,8 +6,9 @@ import { artType, typeOfPage } from "../../lib/artifacts.ts";
 import { firstLine, groupStyle, hueVars, pageStyle } from "../../lib/format.ts";
 import { RANK, rankPlaces } from "../../lib/goto.ts";
 import type { Place, Ranked } from "../../lib/goto.ts";
-import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
+import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, theirThingHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import type { Term } from "../../lib/search.ts";
+import { sharedAt } from "../../lib/shared.ts";
 import { allRows, getApp, threadRow } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import type { AppState } from "../../lib/store.ts";
@@ -46,6 +47,24 @@ export function routeKey(r: Route): string | null {
   if (r.name === "worktree") return `wip:${wipById(r.id)?.id || r.id}`;
   if (of[r.name]) return `${of[r.name]}:${r.id}`;
   return GO_SCREENS.some(([k]) => k === r.name) ? `screen:${r.name}` : null;
+}
+// What a place is called, for its tab in agentbook for Mac ("": nothing says yet).
+export function placeName(r: Route, s: AppState): string {
+  const d = s.data;
+  if (r.name === "session" || r.name === "sub") {
+    const t = threadRow(r.id, s);
+    return t ? t.title || threadName(t) : "";
+  }
+  if (r.name === "page") return d?.pages?.find((p) => p.id === r.id)?.title || "";
+  if (r.name === "note") return d?.notes?.find((n) => n.id === r.id)?.title || "";
+  if (r.name === "group") return d?.groups?.find((g) => g.id === r.id)?.name || "";
+  if (r.name === "person") return s.people?.find((u) => u.username === r.id)?.display_name || r.id || "";
+  if (r.name === "agent") return d ? agentName(r.id) : "";
+  if (r.name === "workspace") return d ? workspaces().find((w) => w.id === r.id)?.name || "" : "";
+  if (r.name === "myroutine") return d?.routines?.find((x) => x.id === r.id)?.name || "";
+  if (r.name === "machine") return r.id || "";
+  if (r.name === "worktree") return d ? wipById(r.id)?.title || "" : "";
+  return GO_SCREENS.find(([k]) => k === r.name)?.[1] || "";
 }
 // Where you are now goes first on the list of where you went (on every change of address, and as ⌘K opens).
 export function rememberPlace() {
@@ -140,6 +159,12 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const working = noteWorking(n, s).length;
     const note = n.archived ? ARCHIVED : asks ? NEEDS : working ? PULSE : "";
     add({ key: `note:${n.id}`, kind: "Doc", name: n.title || "Untitled", href: noteHref(n.id), face: <ThingFace kind="note" of={n} className="goto-ico" />, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
+  }
+  for (const x of data.shared || []) {
+    const face = x.kind === "task" ? <GoIco name="tasks" /> : <ThingFace kind={x.kind} of={x} className={x.kind === "group" ? "gr-ico" : "pg-ico"} style={x.kind === "group" ? groupStyle(x) : undefined} />;
+    const kind = x.kind === "group" ? "Group" : x.kind === "task" ? "Task" : x.kind === "note" ? "Doc" : x.type ? artType(x.type)!.one : "Page";
+    const asked = x.state === "asked";
+    add({ key: `shared:${x.by}/${x.kind}:${x.id}`, kind, name: x.title || "Untitled", href: theirThingHref(x.by, x.id), face, sub: [`@${x.by}`, firstLine(x.start || "")].filter(Boolean).join(" · "), note: asked ? <span className="chip chip--sun">new</span> : x.done ? <span className="muted">done</span> : "", rank: asked ? RANK.going : x.done ? RANK.landed : RANK.open, at: sharedAt(x) });
   }
   for (const g of data.groups || []) {
     const needs = groupNeeds(g, rows);

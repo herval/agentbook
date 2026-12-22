@@ -10,6 +10,7 @@ import { go, groupHref, NO_SCOPE, SCOPE_KEYS, scopeHref } from "../../lib/route.
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { canEdit } from "../../lib/may.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
+import { sharedIn } from "../../lib/shared.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
 import { sessionById } from "../worktrees/wips.ts";
@@ -70,10 +71,14 @@ export const sentOn = (t: TaskRow) => !!t.sent?.length || (t.posts || []).some((
 export const taskThreads = (t: TaskRow) => [t.from, ...(t.posts || []).map((e) => e.post), t.done_post].map((id) => id && sessionById(id)).filter(Boolean);
 export const taskAgentIds = (t: TaskRow) => [t.agent, ...(t.sent || []).map((e) => e.agent), ...taskThreads(t).map((s) => s.agent)].filter((a) => a != null);
 export const TASK_STATES = { all: () => true, todo: (t: TaskRow) => ticked(t) && !sentOn(t), with: (t: TaskRow) => ticked(t) && sentOn(t), done: (t: TaskRow) => !ticked(t) };
+// The tasks of people on other agentbooks that you're on (SharedTask.tsx), in a status: To do or Done, as no agent of yours
+// has one. They're on no page, in no group or workspace, and for no agent of yours, so a narrowed list has none.
+export const theirTasks = (f = "all", scope: Scope = NO_SCOPE) => (scopeSet(scope) || f === "with" ? [] : sharedIn(data(), "tasks").filter((x) => f === "all" || !!x.done === (f === "done")));
 // How the filter bar reads the Tasks page (app.ts's LENS.tasks): its items, each one's agents, workspaces, pages and
 // groups, and its statuses, the first being what it shows with none picked.
 export const tasksLens = {
   items: () => tasksOf(),
+  also: (f: string, scope: Scope) => theirTasks(f, scope).length,
   of: { agent: taskAgentIds, workspace: (t: TaskRow) => [t.workspace], page: (t: TaskRow) => [...taskPageIds(t), ...taskThreads(t).map((s) => s.page)], group: (t: TaskRow) => [t.group, ...taskThreads(t).map((s) => s.group)] },
   keys: Object.keys(TASK_STATES),
   states: () => [["all", "Any status"], ["todo", "To do"], ["with", "Sent to an agent"], ["done", "Done"]],

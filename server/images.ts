@@ -18,6 +18,7 @@ import { LOG_PATH, changesOf, normalDef, scriptFor, stepsOf } from "./image-scri
 import type { DefInput, Seat } from "./image-script.ts";
 import type * as Boat from "./integrations/connectors/boat.ts";
 import type { Image, ImageBuild, ImageDef, State } from "../plugin/shared/types.ts";
+import { uuidv7 } from "../plugin/shared/ids.ts";
 
 type BoatCalls = Pick<typeof Boat, "create" | "remove" | "sandbox" | "readFile" | "saveSnapshot" | "snapshot" | "dropSnapshot">;
 // A person's boat connector, as connectors.ts's byId gives it: its key, and its settings (the boat org it uses).
@@ -63,13 +64,6 @@ const POLL_MS = Number(process.env.AGENTBOOK_IMAGE_POLL_MS || 10e3);
 const MAX_MS = Number(process.env.AGENTBOOK_IMAGE_MAX_MS || 3600e3);
 const KEEP = 2;
 const LOG_MAX = 200e3;
-const slug = (name: string) =>
-  String(name || "")
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 32) || "image";
 const fail = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 // Whether a sandbox on the internet could reach this server at `url`: over https, at a name that isn't this machine's
@@ -137,11 +131,7 @@ export function createImages({ state, commit, boat, connOf, publicUrl, host = "a
     if (mine(uid).some((i) => i.id !== was?.id && i.name.toLowerCase() === name.toLowerCase())) throw fail(409, `You have an image called ${name} already.`);
     const connector = String(input.connector || was?.connector || "");
     if (!connOf(uid, connector)) throw fail(400, "Pick the boat connector it's built with. Connect boat on Connectors first.");
-    let id = was?.id;
-    if (!id) {
-      id = slug(name);
-      for (let n = 2; state.images?.[id]; n++) id = `${slug(name)}-${n}`;
-    }
+    const id = was?.id || uuidv7();
     const { def, errors } = normalDef(input.def ?? was?.def ?? {});
     commit({ t: "image.save", image: id, owner: uid, connector, name, def });
     changed();

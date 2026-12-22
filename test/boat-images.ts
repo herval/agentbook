@@ -12,6 +12,7 @@ import path from "node:path";
 import { startBoat } from "./fake-boat.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 import { REPO_STEPS, normalDef, scriptFor, scriptOf, stepsOf } from "../server/image-script.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -126,15 +127,16 @@ try {
   check(early.status === 400 && /boat connector/.test(early.error || ""), "an image needs a boat connector to be built with");
   await post("/api/connectors", { kind: "boat", api_key: boat.key });
   const made = await post("/api/images", { name: "Shop", connector: "boat", def: { picks: ["redis", "nope"], repos: [{ repo: "acme/platform" }], secrets: ["OPENAI_API_KEY"] } });
-  check(made.status === 200 && made.image?.id === "shop" && made.image.def.picks.join() === "redis" && made.errors?.length === 1 && made.image.built === null && made.image.v === 0, "an image is made as a draft, saying what it couldn't keep");
+  const SHOP: string = made.image?.id;
+  check(made.status === 200 && isUuid(made.image?.id) && made.image.def.picks.join() === "redis" && made.errors?.length === 1 && made.image.built === null && made.image.v === 0, "an image is made as a draft, saying what it couldn't keep");
   check((await post("/api/images", { name: "shop", connector: "boat" })).status === 409, "two of yours can't have one name");
 
   // ---------- building it ----------
   boat.set({ setup: { status: "done", log: LOG([["agentbook 0.3.40", "ok"], ["Redis", "ok"], ["acme/platform", "ok", "added 212 packages"], ["checks", "ok"]]) } });
-  const b1 = await post("/api/images/shop/build");
+  const b1 = await post(`/api/images/${SHOP}/build`);
   check(b1.status === 200 && b1.image?.building === 1 && b1.image.builds[0].state === "building", "Build starts version 1");
   const create = asked("POST", /^\/sandboxes$/).at(-1);
-  check(create?.body?.noEnv === true && create.body.monitoring === false && create.body.ttlSeconds === 3600 && create.body.type === "default" && create.body.labels?.["agentbook/build"] === "shop-v1" && !!create.headers.idempotency, "on a builder with none of your account's secrets, monitoring off, an hour to live, and an idempotency key");
+  check(create?.body?.noEnv === true && create.body.monitoring === false && create.body.ttlSeconds === 3600 && create.body.type === "default" && create.body.labels?.["agentbook/build"] === `${SHOP}-v1` && !!create.headers.idempotency, "on a builder with none of your account's secrets, monitoring off, an hour to live, and an idempotency key");
   const script = create?.body?.setupScript || "";
   const bundleUrl = script.match(/curl -fsSL --retry 3 '([^']+)'/)?.[1];
   check(script.includes("step 'Redis'") && bundleUrl?.startsWith(`${HUB}/api/cli/bundle?t=`) && /AGENTBOOK_GIT='[^']+\/api\/cli\/git\?t=/.test(script), "whose setup script is the one agentbook wrote, with a ticket to download agentbook-cli");
@@ -147,48 +149,48 @@ try {
   const gitUrl = script.match(/AGENTBOOK_GIT='([^']+)'/)?.[1];
   check((await fetch(gitUrl)).status === 404, "with no GitHub connector, the build's git has no sign-in to ask for");
   const built = await until(async () => {
-    const i = await image("shop");
+    const i = await image(SHOP);
     return i?.built ? i : null;
   }, 10000);
-  check(built?.built.v === 1 && built.built.snapshot === "agentbook-shop-v1" && built.builds[0].state === "ready" && built.building === null, "once its script is done, its disk is saved as agentbook-shop-v1");
+  check(built?.built.v === 1 && built.built.snapshot === `agentbook-${SHOP}-v1` && built.builds[0].state === "ready" && built.building === null, "once its script is done, its disk is saved by the image's id and version");
   const builder = asked("POST", /^\/saved-snapshots$/).at(-1)?.body?.sandboxId;
-  check(boat.snapshots.get("agentbook-shop-v1")?.status === "ready" && /^bx_/.test(builder || ""), "on boat, from the builder");
+  check(boat.snapshots.get(`agentbook-${SHOP}-v1`)?.status === "ready" && /^bx_/.test(builder || ""), "on boat, from the builder");
   check(!boat.sandboxes.has(builder) && asked("DELETE", /^\/sandboxes\//).at(-1)?.headers.confirm === builder, "and the builder is deleted");
   check(built.builds[0].steps.map((s) => s.label).join() === "agentbook 0.3.40,Redis,acme/platform,checks" && built.builds[0].outcome === "ok" && !Number.isNaN(Date.parse(built.builds[0].ended)) && built.builds[0].steps[2].out === "added 212 packages", "its page has the build's parts, read from the script's log");
-  check(((await get("/api/images/shop/builds/1/log")).log || "").includes("::step Redis") && (await get("/api/images/shop/builds/9/log")).status === 404, "and the whole log");
+  check(((await get(`/api/images/${SHOP}/builds/1/log`)).log || "").includes("::step Redis") && (await get(`/api/images/${SHOP}/builds/9/log`)).status === 404, "and the whole log");
   check((await fetch(bundleUrl)).status === 404, "the ticket works no more once the build ends");
   check(built.changes.length === 0, "nothing changed since: there's nothing to build");
 
   // ---------- a draft, and a build that fails ----------
-  const draft = await post("/api/images", { id: "shop", def: { ...built.def, picks: ["redis", "postgres@17"], steps: "createdb shop_dev || true\n" } });
+  const draft = await post("/api/images", { id: SHOP, def: { ...built.def, picks: ["redis", "postgres@17"], steps: "createdb shop_dev || true\n" } });
   check(draft.image?.changes.join("; ") === "PostgreSQL 17 added; your steps changed" && draft.image.built.v === 1, `editing makes a draft, and says what changed since version 1 (${draft.image?.changes.join("; ")})`);
   boat.set({ setup: { status: "failed", error: "exit 1", log: LOG([["agentbook 0.3.40", "ok"], ["PostgreSQL 17", "failed", "E: Unable to locate package postgresql-17"]], "failed") } });
-  const b2 = await post("/api/images/shop/build");
-  const twice = await post("/api/images/shop/build");
+  const b2 = await post(`/api/images/${SHOP}/build`);
+  const twice = await post(`/api/images/${SHOP}/build`);
   check(b2.status === 200 && twice.status === 409 && /being built/.test(twice.error || ""), "one build at a time");
   const failed = await until(async () => {
-    const i = await image("shop");
+    const i = await image(SHOP);
     return i?.builds[0]?.state === "failed" ? i : null;
   }, 10000);
   check(failed?.builds[0].v === 2 && /^Stopped at PostgreSQL 17: E: Unable to locate package postgresql-17/.test(failed.builds[0].error || ""), `a build that fails says where it stopped (${failed?.builds[0].error})`);
-  check(failed.built.v === 1 && !boat.snapshots.has("agentbook-shop-v2") && [...boat.sandboxes.values()].every((s) => !s.made) && failed.tried === 2, "nothing was saved, its builder is deleted, and version 1 is still the newest");
+  check(failed.built.v === 1 && !boat.snapshots.has(`agentbook-${SHOP}-v2`) && [...boat.sandboxes.values()].every((s) => !s.made) && failed.tried === 2, "nothing was saved, its builder is deleted, and version 1 is still the newest");
 
   // ---------- two built versions stay ----------
   boat.set({ setup: { status: "done", log: LOG([["agentbook 0.3.40", "ok"]]) } });
   for (const v of [3, 4]) {
-    await post("/api/images", { id: "shop", def: { ...built.def, apt: [`pkg${v}`] } });
-    await post("/api/images/shop/build");
-    await until(async () => (await image("shop"))?.built?.v === v, 10000);
+    await post("/api/images", { id: SHOP, def: { ...built.def, apt: [`pkg${v}`] } });
+    await post(`/api/images/${SHOP}/build`);
+    await until(async () => (await image(SHOP))?.built?.v === v, 10000);
   }
-  const kept = await image("shop");
-  check(kept.built.v === 4 && [...boat.snapshots.keys()].sort().join() === "agentbook-shop-v3,agentbook-shop-v4", `the newest two stay on boat, and the one before them is deleted there (${[...boat.snapshots.keys()].sort()})`);
+  const kept = await image(SHOP);
+  check(kept.built.v === 4 && [...boat.snapshots.keys()].sort().join() === `agentbook-${SHOP}-v3,agentbook-${SHOP}-v4`, `the newest two stay on boat, and the one before them is deleted there (${[...boat.snapshots.keys()].sort()})`);
   check(kept.builds.find((b) => b.v === 1)?.state === "gone" && kept.builds.find((b) => b.v === 2)?.state === "failed" && kept.builds.find((b) => b.v === 3)?.state === "ready", "its page still has each build");
 
   // ---------- boat says no ----------
   boat.set({ refuse: { status: 402, code: "billing_required", message: "Billing required" } });
-  await post("/api/images", { id: "shop", def: { ...built.def, apt: ["pkg5"] } });
-  const broke = await post("/api/images/shop/build");
-  check(broke.status === 409 && /wallet is empty/.test(broke.error || "") && (await image("shop")).v === 4, `when boat won't start a builder, Build says why and makes no version (${broke.error})`);
+  await post("/api/images", { id: SHOP, def: { ...built.def, apt: ["pkg5"] } });
+  const broke = await post(`/api/images/${SHOP}/build`);
+  check(broke.status === 409 && /wallet is empty/.test(broke.error || "") && (await image(SHOP)).v === 4, `when boat won't start a builder, Build says why and makes no version (${broke.error})`);
   boat.set({ refuse: null });
 
   // ---------- with a passkey, a build is confirmed with it ----------
@@ -198,23 +200,23 @@ try {
   const o = await post("/api/passkeys/options");
   const added = await post("/api/passkeys", { id: key.record.id, alg: key.record.alg, spki: key.record.spki, name: "phone", clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: o.challenge, origin: `http://localhost:${HUB_PORT}` })).toString("base64url") });
   check(added.status === 200, "you make a passkey");
-  const bare = await post("/api/images/shop/build", {}, { origin });
-  check(bare.status === 428 && bare.sign?.kind === "image.build" && bare.sign.image === "shop" && bare.sign.user === "oscar" && bare.keys?.[0] === key.record.id, "now Build answers with what to sign, and the passkeys that may");
+  const bare = await post(`/api/images/${SHOP}/build`, {}, { origin });
+  check(bare.status === 428 && bare.sign?.kind === "image.build" && bare.sign.image === SHOP && bare.sign.user === "oscar" && bare.keys?.[0] === key.record.id, "now Build answers with what to sign, and the passkeys that may");
   const sign = (e) => ({ envelope: e, sig: signPayload(key, e, { origin, rpId: "127.0.0.1" }) });
-  const other = await post("/api/images/shop/build", { signed: sign({ v: 1, kind: "image.build", user: "oscar", image: "other", at: new Date().toISOString() }) }, { origin });
+  const other = await post(`/api/images/${SHOP}/build`, { signed: sign({ v: 1, kind: "image.build", user: "oscar", image: "other", at: new Date().toISOString() }) }, { origin });
   check(other.status === 403 && /isn't this/.test(other.error || ""), "a signature for another image doesn't do");
-  const old = await post("/api/images/shop/build", { signed: sign({ v: 1, kind: "image.build", user: "oscar", image: "shop", at: new Date(Date.now() - 3600e3).toISOString() }) }, { origin });
+  const old = await post(`/api/images/${SHOP}/build`, { signed: sign({ v: 1, kind: "image.build", user: "oscar", image: SHOP, at: new Date(Date.now() - 3600e3).toISOString() }) }, { origin });
   check(old.status === 403 && /too old/.test(old.error || ""), "nor an old one");
   const good = sign(bare.sign);
-  const signedBuild = await post("/api/images/shop/build", { signed: good }, { origin });
+  const signedBuild = await post(`/api/images/${SHOP}/build`, { signed: good }, { origin });
   check(signedBuild.status === 200 && signedBuild.image?.building === 5, "signed for this image, just now, it builds");
-  await until(async () => (await image("shop"))?.built?.v === 5, 10000);
-  const again = await post("/api/images/shop/build", { signed: good }, { origin });
+  await until(async () => (await image(SHOP))?.built?.v === 5, 10000);
+  const again = await post(`/api/images/${SHOP}/build`, { signed: good }, { origin });
   check(again.status === 403 && /used already/.test(again.error || ""), "and the same signature doesn't build twice");
 
   // ---------- deleting it ----------
-  const toDelete = await post("/api/images/shop/delete", {}, { origin });
-  const del = await post("/api/images/shop/delete", { signed: sign(toDelete.sign) }, { origin });
+  const toDelete = await post(`/api/images/${SHOP}/delete`, {}, { origin });
+  const del = await post(`/api/images/${SHOP}/delete`, { signed: sign(toDelete.sign) }, { origin });
   check(del.status === 200 && boat.snapshots.size === 0 && (await get("/api/images")).images.length === 0, "deleting an image deletes its saved snapshots from boat");
 } catch (e) {
   failures++;

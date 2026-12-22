@@ -17,6 +17,7 @@ import { parseToon, toolData } from "../plugin/cli/toon.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "plugin");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-routines-"));
@@ -183,7 +184,7 @@ try {
   // Saved: it waits for the owner's OK, asked on the agent's post.
   r = await claude.post(`/pages/${pid}/routines`, { ...base, code: NUMBERS, summary: "First version" });
   const rid = r.id;
-  check(r.status === 200 && rid === "numbers" && r.waiting === 1 && r.live_v === 0 && /Its test run worked/.test(r.test_words), "saving a routine makes v1, which waits for an OK, with its test run");
+  check(r.status === 200 && isUuid(rid) && r.waiting === 1 && r.live_v === 0 && /Its test run worked/.test(r.test_words), "saving a routine makes v1, which waits for an OK, with its test run");
   let q = (await stateOf(owner.get)).questions.find((x) => x.routine?.rid === rid && !x.answered);
   check(q && q.post === "sess-a" && q.kind === "approve" && q.options[0].label === "Turn it on" && /fake: stats/.test(q.detail) && /ctx\.tool/.test(q.preview), "the OK is a question on the agent's post, with what it reaches and its code");
   await sleep(800);

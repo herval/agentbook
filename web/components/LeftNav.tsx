@@ -13,6 +13,8 @@ import { ago, hueVars, plural } from "../lib/format.ts";
 import { usePref } from "../lib/hooks.ts";
 import { openInbox, useUnreadCounts } from "../lib/read.ts";
 import { typeOfPage } from "../lib/artifacts.ts";
+import { sharedAsks } from "../lib/shared.ts";
+import { NewCount } from "./people/SharedAsk.tsx";
 import { agentHref, groupHref, machineHref, NO_SCOPE, noteHref, pageHref, personHref, scopeHref, setupHref, threadHref, useRoute } from "../lib/route.ts";
 import { sidebarAgents, sidebarMachines, sidebarPlaces } from "../lib/sidebar.ts";
 import type { MachineThreads, Place, PlaceKind } from "../lib/sidebar.ts";
@@ -149,10 +151,12 @@ export function LeftNav({ phone = false }: { phone?: boolean }) {
   return (
     <ul className="nav nav--top">
       <NavRow k="feed" href={scopeHref("feed", feedHrefScope, feedFilter !== "all" ? feedFilter : null, feedSort !== "started" ? feedSort : null)} ico="home" label="Feed" n={feedBadge} on={r === "feed"} folded={folded} onFold={fold} />
-      {phone && <NavRow k="tasks" href={scopeHref("tasks")} ico="tasks" label="Tasks" on={["tasks", "task"].includes(r)} folded={folded} onFold={fold} />}
+      {phone && <NavRow k="tasks" href={scopeHref("tasks")} ico="tasks" label="Tasks" n={<NewCount n={sharedAsks(data, "tasks").length} />} on={["tasks", "task"].includes(r)} folded={folded} onFold={fold} />}
       {NAV_TABS.map((t) => {
         const sub = t.place ? places[t.place] : undefined;
-        return <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} on={t.on(route, me) && !sub?.holds} fold={sub ? t.key : ""} sub={sub} folded={folded} onFold={fold} />;
+        // What contacts shared that you haven't answered: how many.
+        const fresh = t.key === "artifacts" || t.key === "groups" ? sharedAsks(data, t.key).length : 0;
+        return <NavRow key={t.key} k={t.key} href={t.href} ico={t.ico} label={t.label} n={<NewCount n={fresh} />} on={t.on(route, me) && !sub?.holds} fold={sub ? t.key : ""} sub={sub} folded={folded} onFold={fold} />;
       })}
       <NavRow k="machines" href={personHref(me, "machines")} ico="laptop" label="Machines" title={trouble ? `Not syncing: ${trouble}` : "Your machines, each with its threads that are running or need you"} n={trouble ? <span className="nav-unread-pill nav-unread-pill--sun">!</span> : null} on={r === "machine" || (r === "person" && route.tab === "machines" && route.id === me)} fold="machines" sub={machines} folded={folded} onFold={fold} />
       <NavRow k="agents" href={personHref(me, "agents")} ico="bot" label="Agents" title="Your agents, each with its open threads" on={(r === "person" && route.tab === "agents" && route.id === me) || (["agent", "skill", "routine"].includes(r) && !agents.holds)} fold="agents" sub={agents} folded={folded} onFold={fold} />

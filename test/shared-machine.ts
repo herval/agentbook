@@ -318,8 +318,9 @@ try {
     const added2 = await oscar.post("/api/machines/boat-two/people", { user: "quinn", signed: sign(asked2.sign) });
     check(added2.status === 200 && did.filter((x) => x === "add quinn").length > 0 && added2.people?.[0]?.user === "quinn", `someone added to it gets their seat there (${added2.error || "added"})`);
     // An Update: its seat has no sudo, so the script goes to the helper, with the command as its owner signed it.
-    const build = await confirm("/api/images/basic/build");
-    check(build.status === 200 && (await until(async () => (await oscar.get("/api/images")).images?.find((i) => i.id === "basic")?.built?.v === 1, 15000)), `its image gets a built version (${build.error || "built"})`);
+    const basic = (await oscar.get("/api/images")).images?.find((i) => i.name === "Basic")?.id;
+    const build = await confirm(`/api/images/${basic}/build`);
+    check(build.status === 200 && (await until(async () => (await oscar.get("/api/images")).images?.find((i) => i.id === basic)?.built?.v === 1, 15000)), `its image gets a built version (${build.error || "built"})`);
     await until(async () => (await page2()).cloud?.setting === false, 10000);
     const up0 = await oscar.post("/api/machines/boat-two/cloud/update");
     check(up0.status === 428 && up0.sign?.kind === "cloud.setup" && up0.sign.machine === GATE2, `Update comes back as what to sign, for this machine (${up0.status} ${up0.error || ""})`);

@@ -174,6 +174,10 @@ export class PageSide extends ConnectionDb {
   waitingFor(to: string): number {
     return Number((this.db.prepare("select count(*) as n from outbox o where o.to_acct = ? and not exists (select 1 from sent s where s.outbox = o.n and s.to_acct = o.to_acct)").get(to) as Row).n);
   }
+  // Whether the row about `dedupe` (as send was told) still waits.
+  waitsFor(to: string, dedupe: string): boolean {
+    return !!this.db.prepare("select 1 from outbox o where o.dedupe = ? and not exists (select 1 from sent s where s.outbox = o.n and s.to_acct = o.to_acct)").get(`${to}|${dedupe}`);
+  }
   // Every row that waits, oldest first, with what it's about as send was told (`dedupe`): what a hub's copy of your
   // connection sends once it runs the connection (server/contacts-copy.ts).
   waiting(limit = 5000): (OutboxRow & { dedupe: string | null })[] {

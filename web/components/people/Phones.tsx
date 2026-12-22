@@ -42,7 +42,7 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
     if (r.ok && r.data.key) {
       const k = await post<Change>(`/api/passkeys/${encodeURIComponent(r.data.key)}/remove`);
       const left = k.ok ? (k.data.pending || []).map((x) => x.machine) : [];
-      toast(left.length ? `${p.name} removed. ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} the phone's key until back online.` : k.ok ? `${p.name} removed.` : `${p.name} is signed out. Remove the phone's key under Passkeys.`);
+      toast(left.length ? `${p.name} removed. ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} ${p.name}'s key until back online.` : k.ok ? `${p.name} removed.` : `${p.name} is signed out. Remove the key under Passkeys.`);
     }
     await Promise.all([reload(), reloadKeys()]);
   };
@@ -171,7 +171,7 @@ export function Pair({ mac, app, done }: { mac: boolean; app?: string; done: () 
       return r.data.passkey ? undefined : void fresh();
     }
     const left = [...(r.data.pending || []).map((p) => p.machine), ...(await handOver())];
-    toast(left.length ? `${at.name} added. Approve the phone for ${namesText(left)} under Passkeys.` : `${at.name} added.`);
+    toast(left.length ? `${at.name} added. Approve ${at.name} for ${namesText(left)} under Passkeys.` : `${at.name} added.`);
     done();
   };
 

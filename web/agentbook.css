@@ -190,6 +190,25 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 
 .top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); column-gap: 16px; align-items: center; height: 60px; padding: 0 16px; background: var(--card); box-shadow: 0 1px 0 var(--line); }
 .top-left { display: flex; align-items: center; gap: 12px; }
+/* agentbook for Mac, with the window's close, minimize and zoom buttons on the page's top bar (mac/App/Sources/PageTab.swift) */
+:root[data-mac-bar] :is(.top, .drawer-head) { padding-left: 88px; }
+/* and with more than one tab open, the tabs in a row of the top bar's own, under the rest of it (MacTabs.tsx). --tabs is
+   the row's height, for all that sticks below the bar */
+:root { --tabs: 0px; }
+:root[data-mac-tabs] { --tabs: 36px; }
+:root[data-mac-tabs] .top { grid-template-rows: 60px var(--tabs); height: calc(60px + var(--tabs)); }
+.mac-tabs { display: flex; position: absolute; top: 60px; right: 0; left: 0; box-sizing: border-box; height: var(--tabs); align-items: center; gap: 2px; padding: 0 10px; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); color: var(--ab-logo, var(--ink)); }
+.mac-tab { display: flex; flex: 0 1 220px; align-items: center; min-width: 44px; height: 28px; border-radius: var(--ab-mini, 8px); }
+.mac-tab:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
+.mac-tab.is-on { background: color-mix(in srgb, currentColor 12%, transparent); }
+.mac-tabs button { border: 0; background: none; color: inherit; font: inherit; }
+.mac-tab-t { flex: 1; min-width: 0; height: 100%; padding: 0 0 0 10px; overflow: hidden; font-size: 0.8125rem; text-align: left; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
+.mac-tab.is-on .mac-tab-t { font-weight: 600; opacity: 1; }
+.mac-tab-x, .mac-tab-new { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin: 0 3px; border-radius: 6px; }
+.mac-tab-x { opacity: 0; }
+.mac-tab:is(:hover, .is-on) .mac-tab-x, .mac-tab-x:focus-visible { opacity: 0.7; }
+.mac-tabs :is(.mac-tab-x, .mac-tab-new):hover { background: color-mix(in srgb, currentColor 12%, transparent); opacity: 1; }
+.mac-tabs svg.i { width: 14px; height: 14px; }
 .wordmark { font-size: 1.3125rem; font-weight: 750; letter-spacing: -0.035em; }
 .wordmark:hover { text-decoration: none; }
 .search { display: flex; align-items: center; gap: 4px; width: 200px; padding: 0 6px 0 12px; border-radius: 999px; background: var(--well); color: var(--ink-3); }
@@ -255,7 +274,7 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 /* ---------- three columns ---------- */
 
 .shell { display: grid; grid-template-columns: 280px minmax(0, 680px) 320px; justify-content: space-between; gap: 28px; max-width: 1440px; margin: 0 auto; padding: 18px 16px 60px; }
-.col-side { position: sticky; top: calc(78px - var(--rail-pad, 0px)); align-self: start; max-height: calc(100vh - 96px); overflow-y: auto; }
+.col-side { position: sticky; top: calc(78px + var(--tabs) - var(--rail-pad, 0px)); align-self: start; max-height: calc(100vh - 96px - var(--tabs)); overflow-y: auto; }
 /* Card columns scroll independently. Let their outlines and shadows extend into the gutters
    without moving the cards when the columns stick below the header. */
 @media (min-width: 861px) {
@@ -308,7 +327,7 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .list-head > .mp { flex: none; margin: 0 10px 0 -10px; }
 .list-head:has(> .mp > .mp-list) { z-index: 20; }
 /* beside another screen in the Workbench and the Chat: your threads, in the menu's place (components/SideColumn.tsx) */
-.col-side--threads { --wb-tint: transparent; --wb-fill: color-mix(in srgb, var(--ink) 7.5%, transparent); --wb-hover: color-mix(in srgb, var(--ink) 4.5%, transparent); --cm-bub: light-dark(#e6e9ee, #2a3441); display: flex; height: calc(100vh - 96px); overflow: visible; }
+.col-side--threads { --wb-tint: transparent; --wb-fill: color-mix(in srgb, var(--ink) 7.5%, transparent); --wb-hover: color-mix(in srgb, var(--ink) 4.5%, transparent); --cm-bub: light-dark(#e6e9ee, #2a3441); display: flex; height: calc(100vh - 96px - var(--tabs)); overflow: visible; }
 .col-side--threads > :is(.cm-list, .wb-railbox) { flex: 1; width: 100%; min-width: 0; border: 0; background: none; }
 .col-side--threads > .wb-railbox > .mp { margin: 0; }
 .col-side--threads .wb-rail-h { padding: 8px 0 6px; }
@@ -669,7 +688,7 @@ button.more-c:hover { text-decoration: underline; }
    how much each menu says (the container query below), and it never wraps. Above what follows it, so its menus
    open over the list. */
 .list-head { position: relative; z-index: 6; display: flex; align-items: center; gap: 2px; min-height: 52px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); border-radius: 18px 18px 0 0; background: var(--card); container-type: inline-size; }
-.list-head.is-sticky { position: sticky; top: 60px; }
+.list-head.is-sticky { position: sticky; top: calc(60px + var(--tabs)); }
 .list-head--bare { min-height: 40px; padding: 0 2px 0 6px; border-bottom: 0; border-radius: 0; background: var(--bg); }
 /* the cards it heads, edge to edge, under their padding */
 .feed-rows > .list-head { margin: -6px -16px 0; }
@@ -1407,7 +1426,7 @@ body.compose-sheet-open { overflow: hidden; }
 .stabs::-webkit-scrollbar { display: none; }
 /* edge to edge, whatever a theme gives a card's parts at the sides */
 :root .post > .stabs.stabs { margin: 10px 0 12px; }
-.post > .stabs--page { position: sticky; top: 60px; z-index: 5; background: var(--card); }
+.post > .stabs--page { position: sticky; top: calc(60px + var(--tabs)); z-index: 5; background: var(--card); }
 .stab { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 200px; min-height: 42px; margin-bottom: -1px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
 .stab:hover { color: var(--ink); }
 .stab[aria-selected="true"] { border-color: var(--ink); color: var(--ink); }
@@ -2288,12 +2307,12 @@ svg.rs-price .low { fill: var(--green); }
 .post-acts { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 4px; }
 
 .post--full { padding-bottom: 10px; }
-.sess-side { position: sticky; top: 78px; align-self: start; }
+.sess-side { position: sticky; top: calc(78px + var(--tabs)); align-self: start; }
 /* Beside the page it scrolls on its own, as .col-side does, so its lower cards are there however long the
    conversation is; the padding (and the margin that takes it back) keeps its cards' shadows. On a phone it's a
    drawer, which scrolls already. */
 @media (min-width: 861px) {
-  .sess-side { max-height: calc(100vh - 96px); margin: -6px -10px 0; padding: 6px 10px 18px; overflow-y: auto; scrollbar-width: thin; }
+  .sess-side { max-height: calc(100vh - 96px - var(--tabs)); margin: -6px -10px 0; padding: 6px 10px 18px; overflow-y: auto; scrollbar-width: thin; }
 }
 /* A thread's details as cards there (ThreadPage: Where the time went, Steps, Files, Tasks): the section's heading is
    the card's, the timeline loses its own box, and steps are a size down, without their folders. */
@@ -2512,7 +2531,7 @@ svg.rs-price .low { fill: var(--green); }
 .ag-row .now { grid-area: now; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 300px; }
 .box h3 a svg.i { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
 .prof-col:has(.set-nav) { align-self: stretch; align-content: start; }
-.prof-col:has(.set-nav) > div { position: sticky; top: 76px; }
+.prof-col:has(.set-nav) > div { position: sticky; top: calc(76px + var(--tabs)); }
 .prof-body--settings { grid-template-columns: 240px minmax(0, 1fr); }
 .set-nav { padding: 8px; }
 .set-nav a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; color: var(--ink-2); font-size: 0.90625rem; font-weight: 550; }
@@ -2520,7 +2539,7 @@ svg.rs-price .low { fill: var(--green); }
 .set-nav svg.i { color: var(--ink-3); }
 .set-nav .n { margin-left: auto; color: var(--ink-3); font-size: 0.8125rem; font-weight: 500; }
 .set-dot { width: 9px; height: 9px; margin-left: auto; border-radius: 50%; background: var(--sun); box-shadow: 0 0 0 1px var(--sun-edge); }
-.set { scroll-margin-top: 76px; }
+.set { scroll-margin-top: calc(76px + var(--tabs)); }
 /* A card in Settings (SetRows.tsx): its title, with what adds to it at right, and plain rows. */
 .box.set:has(> :is(.set-rows, .set-none)) { padding-bottom: 8px; }
 .box.set > h3 { align-items: center; margin-bottom: 4px; }
@@ -2589,7 +2608,7 @@ svg.rs-price .low { fill: var(--green); }
 /* On a phone the menu is a strip you can swipe, so Agents can be reached there too. */
 @media (max-width: 860px) {
   .prof-body--settings { grid-template-columns: minmax(0, 1fr); }
-  .prof-col:has(.set-nav) { position: sticky; top: 60px; z-index: 5; margin: -8px -12px; padding: 8px 12px; background: var(--bg); }
+  .prof-col:has(.set-nav) { position: sticky; top: calc(60px + var(--tabs)); z-index: 5; margin: -8px -12px; padding: 8px 12px; background: var(--bg); }
   .prof-col:has(.set-nav) > div { position: static; }
   .set { scroll-margin-top: 128px; }
   .set-nav { display: flex; gap: 2px; overflow-x: auto; padding: 6px; scrollbar-width: none; }
@@ -2621,7 +2640,7 @@ svg.rs-price .low { fill: var(--green); }
 .step-chg:hover > span:first-child { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .step-diff { flex-basis: 100%; min-width: 0; margin: 4px 0 6px; font-style: normal; }
 
-#changes, #convo, .sec-fold { scroll-margin-top: 72px; }
+#changes, #convo, .sec-fold { scroll-margin-top: calc(72px + var(--tabs)); }
 .sec-h .seg { margin-left: auto; }
 .sec-h { flex-wrap: wrap; }
 .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--well); }
@@ -2873,7 +2892,7 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .goto-q input { flex: 1; min-width: 0; padding: 16px 0; border: 0; outline: none; background: none; font: inherit; font-size: 1rem; color: var(--ink); }
 .goto-q input::placeholder { color: var(--ink-3); }
 .goto kbd { padding: 0 5px; border-radius: 5px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-3); font: 500 0.6875rem/1.6 var(--mono); }
-.goto-list { flex: 1; min-height: 0; max-height: min(432px, calc(100vh - 240px)); margin: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.goto-list { flex: 1 1 auto; min-height: 0; max-height: min(432px, calc(100vh - 240px)); margin: 0; padding: 6px; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
 .goto-list:empty { display: none; }
 .goto-row { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 46px; padding: 6px 10px; border: 0; border-radius: 11px; background: none; color: var(--ink); font: inherit; text-align: left; }
 .goto-row:hover { text-decoration: none; }
@@ -6064,7 +6083,7 @@ del.sg .mchip { text-decoration: line-through; }
 .cr-cards { position: relative; }
 .note-rail.is-margin .cr-cards .cc { position: absolute; right: 0; left: 0; }
 .cr-list { display: grid; gap: 8px; }
-@media (min-width: 861px) { .note-rail:not(.is-margin) > .cr-list-wrap { position: sticky; top: 78px; max-height: calc(100vh - 96px); margin: -4px; padding: 4px 4px 12px; overflow-y: auto; } }
+@media (min-width: 861px) { .note-rail:not(.is-margin) > .cr-list-wrap { position: sticky; top: calc(78px + var(--tabs)); max-height: calc(100vh - 96px - var(--tabs)); margin: -4px; padding: 4px 4px 12px; overflow-y: auto; } }
 @media (max-width: 860px) { .note-rail { margin-top: 4px; } }
 .cc { position: relative; padding: 10px 12px; border-radius: 14px; background: var(--card); box-shadow: var(--shadow); font-size: 0.84375rem; line-height: 1.45; cursor: pointer; transition: top 0.18s ease, transform 0.15s ease, box-shadow 0.12s; }
 .cc:hover { box-shadow: 0 0 0 1px var(--line-2), var(--shadow); }
@@ -6359,7 +6378,25 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 .at-show-b:hover { background: var(--well); }
 .at-show-b.is-on { background: var(--well); color: var(--ink); }
 .at-show-b svg.i { width: 15px; height: 15px; }
+.at-bar > .at-theirs { margin-left: auto; border: 0; background: none; font-family: inherit; cursor: pointer; }
+.at-bar > .at-theirs.is-on { background: var(--well); }
+.at-find + .at-theirs, .at-theirs + .at-show.at-show { margin-left: 0; }
+.at-theirs .n { color: var(--ink-3); font-weight: 550; }
 .at-show > .fb-menu { width: 216px; }
+/* What contacts shared that you haven't answered (people/SharedAsk.tsx): rows over Artifacts, and one alone at its address. */
+.shared-asks + .ls[hidden] { display: none; }
+.shared-asks { margin-bottom: 14px; }
+.tasks-shell .shared-asks { margin: 0; }
+.bcard[data-shared] { cursor: default; }
+.rail-t .nav-unread-pill { margin-left: 6px; }
+.task-sub .dot + span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shared-asks h3 { margin-bottom: 2px; }
+.shared-asks .ctb b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-acts { display: inline-flex; flex: none; gap: 6px; }
+.shared-wait { display: grid; justify-items: center; gap: 8px; padding: 40px 20px; text-align: center; }
+.shared-wait h2 { margin: 0; }
+.shared-wait p { margin: 0; }
+.shared-wait .shared-acts { margin-top: 8px; }
 .at-show .fb-nm { flex: 1; }
 .at-type { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-weight: 600; }
 .at-type svg.i { width: 13px; height: 13px; }
@@ -6676,8 +6713,8 @@ p.fl-invite--off { color: var(--ink-3); font-size: 0.8125rem; line-height: 1.4; 
 
 /* ---------- dashboards: a bar that stays on top, and panels that hold queries ---------- */
 .pg-dash { max-width: 1240px; }
-.db-bar { position: sticky; top: 60px; z-index: 15; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: -16px -16px 14px; padding: 10px 16px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-.pg-main .db-bar { top: 60px; margin: 0 0 14px; border-radius: 12px; border: 1px solid var(--line); }
+.db-bar { position: sticky; top: calc(60px + var(--tabs)); z-index: 15; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: -16px -16px 14px; padding: 10px 16px; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.pg-main .db-bar { top: calc(60px + var(--tabs)); margin: 0 0 14px; border-radius: 12px; border: 1px solid var(--line); }
 .db-range { position: relative; display: inline-flex; align-items: center; }
 .db-range > .btn { gap: 8px; padding-right: 10px; }
 .db-range > .btn .db-span { color: var(--ink-3); font-weight: 500; font-size: 0.78125rem; }

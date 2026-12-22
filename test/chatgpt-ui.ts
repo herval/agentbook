@@ -120,7 +120,7 @@ try {
   const went = await until(async () => ((x) => (/Open$/.test(x) ? x : null))((await rows(a))[4]), 10e3);
   check(/1 picture left out/.test(went || "") && (await a.js("window.accepts")) === ".pptx", "which comes in with what didn't said", String(went || (await rows(a))[4]));
   await a.click(`[data-gpt="${id(4)}"] .btn`);
-  await until(() => a.js(`/^#\\/pages\\/q3-deck/.test(location.hash)`));
+  await until(() => a.js(`/^#\\/pages\\/[0-9a-f-]{36}/.test(location.hash)`));
   const deck = await req("GET", `/api/pages/${await a.js(`location.hash.split("/")[2].split("?")[0]`)}`, { cookie });
   check(deck.title === "Q3 deck" && deck.from === `https://chatgpt.com/space/${id(4)}` && deck.screens?.length === 3, "as slides, by the name they have there and with where they're from", JSON.stringify([deck.title, deck.from, deck.screens]));
 
