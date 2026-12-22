@@ -167,7 +167,6 @@ try {
   await post("olga", `/api/notes/${made.doc}/agents`, { agent: claude });
   await post("olga", `/api/groups/${made.group}/threads`, { post: post1.claude });
   await post("olga", `/api/groups/${made.group}/files`, { path: "notes/secret.md", text: "SECRET file about zebras" });
-  await post("olga", `/api/groups/${made.group}/notes`, { text: "SECRET broadcast about zebras" });
   await post("olga", `/api/tasks/${made.task}/link`, { post: post1.claude });
   made.routine = ((r) => r.routine?.id || r.id)(await mac.claude("routines/write", { page: made.page, write: { name: "SECRET count", code: "export default () => ({}) // SECRET", keeps: ["live"], schedule: "1h" } }));
   made.post = (await mac.claude("fposts/put", { write: { id: "zebra", title: "SECRET zebra news", text: "SECRET news" } })).post;
@@ -306,8 +305,8 @@ try {
   const inside = await newDoc("SECRET inside", made.doc);
   check(!(await mac.codex("notes/read", { note: inside })).error, "and reads the docs inside it");
 
-  r = await post("olga", `/api/groups/${made.group}/notes`, { text: `${at} join us` });
-  check(added(r).join() === "Codex added to SECRET zebra crew." && (await onIt("groups", made.group)) === [`${claude}:edit`, `${codex}:view`].sort().join(), "named in a group's Broadcast, it's in the group as a Viewer", r.text);
+  r = await post("olga", `/api/groups/${made.group}/agents`, { agent: codex, role: "view" });
+  check((await onIt("groups", made.group)) === [`${claude}:edit`, `${codex}:view`].sort().join(), "put in the group as a Viewer, it's in it as one", r.text);
   const crew = JSON.stringify(await mac.codex("group/read", { gid: "SECRET zebra crew" }));
   check(/SECRET brief/.test(crew) && /secret\.md/.test(crew) && /SECRET file about zebras/.test(JSON.stringify(await mac.codex("group/read", { gid: made.group, file: "notes/secret.md" }))), "and reads the group by its name: its brief and its files", crew);
   check(/SECRET rollout/.test(JSON.stringify(await mac.codex("thread/read", { thread: post1.claude }))) && /SECRET rollout/.test(JSON.stringify(await mac.codex("thread/search", { q: "zebras" }))), "and the other threads in it, by a search too");

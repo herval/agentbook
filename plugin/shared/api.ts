@@ -323,14 +323,13 @@ export interface TheirCard {
   widgets?: { id: string; type: string; title: string | null; width: string | null; data: unknown; code?: { sha: string; size: number }; panel?: boolean; at?: string | null; thresholds?: { warn?: number; bad?: number } | null; cut?: boolean }[];
   kind?: "artifact" | null;
   files?: { n: number; bytes: number } | null;
-  // A task: done or not, who's on it, its threads; a group: its threads, how many people and notes; a note: who's
+  // A task: done or not, who's on it, its threads; a group: its threads, how many people; a note: who's
   // on it, how many comments.
   done?: boolean;
   done_at?: string | null;
   people?: string[];
   threads?: { id: string; title: string | null; by?: string | null }[];
   members?: number;
-  notes?: number;
   started?: string | null;
   updated?: string | null;
 }
@@ -642,7 +641,7 @@ export type NoteRow = Omit<Note, "text" | "comments" | "suggestions" | "people" 
 };
 
 // A group, with its threads, files and notes counted (groupSummary).
-export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; in?: boolean; role?: Role | null; agents_most?: Role | null; posts?: number; files?: number; last_file?: GroupFile | null; notes?: number };
+export type GroupRow = Partial<Omit<Group, "members" | "agents">> & { agents?: AgentOnRow[] } & { id: string; members?: Partial<GroupMember>[] } & { mine?: boolean; in?: boolean; role?: Role | null; agents_most?: Role | null; posts?: number; files?: number; last_file?: GroupFile | null };
 
 // A task, with its owner's username, and the parts of it that are WIPs when it ships more than one.
 // `moved`: when its card last moved up the feed (task-changes.ts); `feed_archived`: it's ticked off, or you archived
@@ -852,6 +851,16 @@ export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "ta
 export interface ContactsList {
   contacts: (ContactPerson & { since: string | null; following: boolean })[];
   asks: (ContactPerson & { at: string | null; yours: boolean; note: string | null })[];
+  // Your invites by email, waiting at the relay (the page's person's only).
+  emails?: EmailInvite[];
+}
+export interface EmailInvite {
+  code: string;
+  email: string;
+  at: string;
+  expires: string;
+  // The relay emailed them.
+  sent: boolean;
 }
 
 // Something new on your bell: someone put you on something, asked to be your contact, or said yes.

@@ -9,7 +9,7 @@ import { RUN_CODE_MAX } from "../../plugin/shared/protocol.ts";
 import { unaccepted } from "../../plugin/shared/full-access.ts";
 import type { Device } from "../relay.ts";
 import type { Session } from "../../plugin/shared/types.ts";
-import { blobs, commit, relay, state, work } from "../core/state.ts";
+import { blobs, commit, relay, work } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import type { Res, Viewer } from "../core/http.ts";
@@ -110,7 +110,7 @@ export const uploadsOf = (req: Viewer, ids: unknown) =>
 // A message from you, with any files you attached (uploaded first). On an ended post, it resumes the
 // conversation. On a machine that's off, it waits for it.
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
-  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; broadcast?: string; own?: string; browser?: boolean }>(req);
+  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; own?: string; browser?: boolean }>(req);
   const p = postOr404(req, res, params.id, "see");
   if (!p) return;
   if (b.browser === true && (!p.mine || p.s.archived || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
@@ -166,10 +166,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   noteRefs(links.notes, { post: p.id });
   // What the others in its conversation said since it last heard (its guests, or the thread it's a guest in) comes with
   // it: not with a slash command, which its agent runs as it's written.
-  // `broadcast`: the group it's in, whose page sent this to every thread in it (Broadcast).
-  const g = !command && b.broadcast && state.group_posts[p.id]?.group === b.broadcast ? state.groups[b.broadcast] : null;
-  const all = g ? `${viewerName(req) || "The person"} sent this message to every thread in the group "${g.name}", not only this one.` : null;
-  const note = [b.browser === true && browserNote, all, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
+  const note = [b.browser === true && browserNote, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
   await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });

@@ -9,7 +9,7 @@
 //   - What they may see of it goes as your things go to your contacts (./people-things.ts's feed): your threads in it, the
 //     page, the task through viewForReq as policy.ts says; here the group or note itself, and the threads the others
 //     put in it, passed on as their authors signed them.
-//   - What they send is checked against how they stand in it: notes, the brief, files, page versions, comments and
+//   - What they send is checked against how they stand in it: the brief, files, page versions, comments and
 //     suggestions (`propose`), applied as your ops by them (by.user, their username here); their threads in or out of
 //     a group or task (`put`, `take_out`), signed by them; leaving.
 //   - On a page or a note they have a role (plugin/shared/roles.ts), as anyone on it does: it goes with the ask, then with
@@ -21,8 +21,7 @@
 import crypto from "node:crypto";
 import { ACCOUNT } from "../config.ts";
 import { plainMd } from "../../plugin/shared/notes-md.ts";
-import { uuidv7 } from "../../plugin/shared/ids.ts";
-import { STEERS, cleanPath, notesOf, postsIn } from "../../plugin/shared/groups.ts";
+import { STEERS, cleanPath, postsIn } from "../../plugin/shared/groups.ts";
 import { contributes, pageRole } from "../../plugin/shared/pages.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
 import { aRole, atLeast, isRole, isRoleOn, roleFrom, roleOf, ROLE_WORDS, ROLES_ON } from "../../plugin/shared/roles.ts";
@@ -264,11 +263,7 @@ async function proposed(row: InboxRow, who: Who) {
       if (why) return refused(why);
       feedSoon();
     } else if (sp.kind === "group" && !atLeast(groupMay(who.user, state.groups[sp.id]), "edit")) return refused(mayNot(groupRole(state.groups[sp.id], who.user.username), "edit"));
-    else if (sp.kind === "group" && b.what === "note") {
-      const text = str(x.text, 4000).trim();
-      if (!text) return refused("no text");
-      commit({ t: "group.note", gid: sp.id, nid: uuidv7(), text, by });
-    } else if (sp.kind === "group" && b.what === "brief") commit({ t: "group.edit", gid: sp.id, brief: str(x.text, 8000), by });
+    else if (sp.kind === "group" && b.what === "brief") commit({ t: "group.edit", gid: sp.id, brief: str(x.text, 8000), by });
     else if (sp.kind === "group" && b.what === "file") {
       if (STEERS.test(cleanPath(x.path) || "")) return refused(OWNER_STEERS);
       const buf = Buffer.from(String(x.data || ""), "base64");
@@ -429,9 +424,6 @@ function groupRecord(g: Row, role: Role | null): Rec {
         return { id: it.id, acct: r.author, by: it.author?.handle, title: it.body?.title || "" };
       }),
     ],
-    notes: notesOf(gs, g.id)
-      .slice(-50)
-      .map((n) => ({ id: n.id, by: byText(n.by), text: n.text, at: n.at })),
     updated: g.updated || g.created,
   };
   return rec("group", g.id, body);
@@ -611,8 +603,8 @@ route("POST", "/api/people/:username/spaces/:kind/:id/leave", (req, res, { param
   syncRel();
   ok(res);
 });
-// A note, the brief, a file, a comment or a suggestion, to its home, which applies it if you may.
-const PROPOSALS: Record<Kind, string[]> = { group: ["note", "brief", "file"], task: [], page: [], note: ["comment", "suggestion"] };
+// The brief, a file, a comment or a suggestion, to its home, which applies it if you may.
+const PROPOSALS: Record<Kind, string[]> = { group: ["brief", "file"], task: [], page: [], note: ["comment", "suggestion"] };
 route("POST", "/api/people/:username/spaces/:kind/:id/propose", async (req, res, { params }) => {
   const s = spaceOr404(req, res, params);
   if (!s) return;

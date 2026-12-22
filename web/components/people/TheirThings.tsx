@@ -346,8 +346,7 @@ function threadHref(who: Person, gid: string, x: GroupThread) {
   if (x.you) return `#/threads/${enc(x.id)}`;
   return theirThingHref(who.username, x.username === who.username ? x.id : `group:${gid}/${x.id}`);
 }
-// A group of theirs you're in: its brief, its threads and notes, and who's in it; as an Editor, your notes and your
-// threads in it.
+// A group of theirs you're in: its brief, its threads, and who's in it; as an Editor, your threads in it.
 function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; who: Person; reload: () => unknown }) {
   const b = t.body;
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
@@ -410,20 +409,6 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
       )}
       {member && (
         <>
-          <h3>Notes</h3>
-          {(b.notes || []).length ? (
-            <ul className="their-comments">
-              {[...b.notes].reverse().map((n: { id: string; by: string; text: string; at: string }) => (
-                <li key={n.id}>
-                  <b>{n.by}</b> <time>{ago(n.at)}</time>
-                  <Text text={n.text} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No notes yet.</p>
-          )}
-          {adds ? <SendBox to={`${base}/propose`} body={(text) => ({ what: "note", body: { text } })} label="Send" placeholder="A note to everyone in the group, and their agents" sent={reload} /> : null}
           <TheirSharing kind="group" t={t} who={who} leave={leaveTheirs(who, "group", t.id, b.name || "the group", toPerson(who))} />
         </>
       )}

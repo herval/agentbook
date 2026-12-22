@@ -41,22 +41,43 @@ final class PageTab: NSObject {
         hub = nil
         showing = ""
         title = "agentbook"
-        guard let page = Runtime.shared.localPage, let site = Site(page) else {
+        guard let page = Runtime.shared.page, let site = Site(page) else {
             origin = nil
-            clear()
-            let say = NSTextField(labelWithString: Runtime.shared.state == .stopped ? "agentbook isn't running." : "Starting agentbook…")
-            say.textColor = .secondaryLabelColor
-            say.alignment = .center
-            say.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(say)
-            NSLayoutConstraint.activate([say.centerXAnchor.constraint(equalTo: view.centerXAnchor), say.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
-            return
+            return say(Runtime.shared.state == .stopped ? "agentbook isn't running." : "Starting agentbook…")
         }
         origin = site.origin
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .nonPersistent()
         put(c).load(URLRequest(url: URL(string: site.origin + "/")!, timeoutInterval: 20))
     }
+
+    /// Words in place of the page, which is made anew as the window next opens, or with `again`'s button.
+    private func say(_ text: String, again: Bool = false) {
+        clear()
+        let label = NSTextField(labelWithString: text)
+        label.textColor = .secondaryLabelColor
+        label.alignment = .center
+        let stack = NSStackView(views: [label] + (again ? [NSButton(title: "Try Again", target: self, action: #selector(tryAgain))] : []))
+        stack.orientation = .vertical
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: view.centerXAnchor), stack.centerYAnchor.constraint(equalTo: view.centerYAnchor)])
+    }
+
+    @objc private func tryAgain() {
+        if let hub { show(hub, at: place) } else { showLocal() }
+    }
+
+    #if DEBUG
+    var shown: String {
+        if let web { return "\(web.url?.absoluteString ?? "nothing yet") \(web.isLoading ? "(loading)" : "\"\(web.title ?? "")\"")" }
+        return (view.subviews.first as? NSStackView)?.views.compactMap { ($0 as? NSTextField)?.stringValue ?? ($0 as? NSButton)?.title }.joined(separator: " / ") ?? "closed"
+    }
+    #endif
+
+    /// Where to load the page again: where it was, if anywhere.
+    var place: String? { showing.isEmpty ? nil : showing }
 
     /// The page's web view, gone with what it was doing.
     func clear() {
@@ -278,7 +299,14 @@ extension PageTab: WKNavigationDelegate {
         return attached || !response.canShowMIMEType ? .download : .allow
     }
 
-    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { hub == nil ? showLocal() : load(at: showing.isEmpty ? nil : showing) }
+    /// Out of reach (Tailscale is off, say) with nothing on screen yet: said, not a blank window.
+    func webView(_ web: WKWebView, didFailProvisionalNavigation _: WKNavigation!, withError error: any Error) {
+        let e = error as NSError
+        guard web === self.web, e.domain == NSURLErrorDomain, e.code != NSURLErrorCancelled, web.backForwardList.currentItem == nil else { return }
+        say("\(origin.flatMap(URL.init(string:))?.host() ?? "The page") is out of reach.", again: true)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ web: WKWebView) { hub == nil ? showLocal() : load(at: place) }
     func webView(_ web: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { download.delegate = self }
     func webView(_ web: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { download.delegate = self }
 }

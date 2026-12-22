@@ -112,7 +112,7 @@ export const noteKeepers = (n: Note): string[] => [n.owner, ...[...noteRoles(n)]
 
 /* ---------- groups ---------- */
 
-// Someone in one sees all of it; to its brief, files, Broadcast and their own threads in it, they edit.
+// Someone in one sees all of it; to its brief, files and their own threads in it, they edit.
 export function groupMay(u: Who, g: Group | null | undefined): May | null {
   if (!u || !g) return null;
   const may = groupOwner(g) === u.id ? "manage" : groupRole(g, u.username);

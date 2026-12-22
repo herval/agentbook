@@ -30,7 +30,7 @@ if (process.argv[2] === "--in-process") {
   const health = await fetch(`${process.env.PAGE_URL}/api/health`).then((r) => r.json()).catch(() => null);
   // Whether it has a secret key to keep people's API keys with: the same module the page loaded.
   const { connectors } = await import(pathToFileURL(path.join(REPO, "server", "core", "services.ts")).href);
-  console.log(JSON.stringify({ served, health, keeps: !connectors.cantKeep(), key: process.env.AGENTBOOK_SECRET_KEY ?? null, port: process.env.AGENTBOOK_SERVER_PORT ?? null, umask: process.umask() === umask }));
+  console.log(JSON.stringify({ served, health, address: page.address(), keeps: !connectors.cantKeep(), key: process.env.AGENTBOOK_SECRET_KEY ?? null, port: process.env.AGENTBOOK_SERVER_PORT ?? null, umask: process.umask() === umask }));
   process.exit(0);
 }
 
@@ -38,6 +38,7 @@ const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-we
 const CLI_PORT = await freePort(6700, 40);
 const PAGE_PORT = await freePort(6750, 40);
 const PAGE = `http://127.0.0.1:${PAGE_PORT}`;
+const TAILNET = "https://studio.tail0000.ts.net:8443";
 const USER = path.join(BASE, "person");
 fs.mkdirSync(USER, { recursive: true });
 // The relay, and Pat's Google account. The data folder is the account's (AGENTBOOK_HOME), not ~/.agentbook's, whose
@@ -106,7 +107,7 @@ async function signIn(): Promise<{ to: string; cookie: string }> {
   return { to, cookie: `agentbook_session=${jar.get("agentbook_session") || ""}` };
 }
 const log = fs.openSync(path.join(BASE, "out.log"), "a");
-const detached = (args: string[]) => spawnTied(args[0], args.slice(1), { env, stdio: ["ignore", log, log], detached: true }).unref();
+const detached = (args: string[], more: Record<string, string> = {}) => spawnTied(args[0], args.slice(1), { env: { ...env, ...more }, stdio: ["ignore", log, log], detached: true }).unref();
 
 try {
   // The first run: logged in to Pat's account, one process, and the machine logged in to its page once Pat signs in.
@@ -142,9 +143,12 @@ try {
   check(!pidOn(CLI_PORT) && !pidOn(PAGE_PORT) && /page/.test(r.stdout), `agentbook stop stops both (${r.stdout.trim()})`);
 
   // What a session's hook starts (run, nothing more) serves the page too, logged in to it.
-  detached([process.execPath, path.join(REPO, "plugin", "cli", "main.mjs"), "run"]);
+  detached([process.execPath, path.join(REPO, "plugin", "cli", "main.mjs"), "run"], { AGENTBOOK_SERVER_URL: `${TAILNET}/` });
   st = await connected();
   check(st?.page === PAGE && pidOn(PAGE_PORT) === pidOn(CLI_PORT), "a hook's start serves the page and connects to it");
+  // Where its person opens the page, which agentbook for Mac opens too: their passkeys sign there and nowhere else.
+  const says = await get(CLI_PORT, "/api/health");
+  check(says?.page === PAGE && says.address === TAILNET, `with an https address of its own (AGENTBOOK_SERVER_URL), its health says that too (${says?.address})`);
   agentbook("stop");
 
   // The two processes of before become one, with the same login.
@@ -161,18 +165,20 @@ try {
   agentbook("stop");
 
   // Loaded into a process, the server leaves no secret in its environment, and its umask as it was.
-  const inner = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--in-process"], { env: { ...env, AGENTBOOK_HOME: path.join(BASE, "inner"), PAGE_URL: `http://127.0.0.1:${PAGE_PORT}`, AGENTBOOK_SECRET_KEY: KEY }, encoding: "utf8", timeout: 60e3 });
+  const inner = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--in-process"], { env: { ...env, AGENTBOOK_HOME: path.join(BASE, "inner"), PAGE_URL: `http://127.0.0.1:${PAGE_PORT}`, AGENTBOOK_SECRET_KEY: KEY, AGENTBOOK_SERVER_URL: `${TAILNET}/` }, encoding: "utf8", timeout: 60e3 });
   const out = JSON.parse(inner.stdout.trim().split("\n").pop() || "{}");
   check(out.served && out.health?.server && out.keeps, "the server loads into a process and serves, with the secret key it was given");
+  check(out.address === TAILNET, "it says its https address, where its person's passkeys sign");
   check(out.key === null, "and its secret key isn't left in that process's environment");
   check(out.port === String(PAGE_PORT) && out.umask, "what it was given otherwise is as it was, the umask too");
   // Given no key (here or in .env beside the checkout), it uses the machine's own, made the first time, outside its
   // data folder (plugin/shared/secret-key.ts).
   const keyFile = path.join(USER, "config", "agentbook", "secret-key");
   const dotenvKey = /^\s*AGENTBOOK_SECRET_KEY=/m.test(fs.existsSync(path.join(REPO, ".env")) ? fs.readFileSync(path.join(REPO, ".env"), "utf8") : "");
-  const own = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--in-process"], { env: { ...env, AGENTBOOK_HOME: path.join(BASE, "own-key"), PAGE_URL: `http://127.0.0.1:${PAGE_PORT}`, AGENTBOOK_SECRET_KEY_FILE: keyFile }, encoding: "utf8", timeout: 60e3 });
+  const own = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--in-process"], { env: { ...env, AGENTBOOK_HOME: path.join(BASE, "own-key"), PAGE_URL: `http://127.0.0.1:${PAGE_PORT}`, AGENTBOOK_SECRET_KEY_FILE: keyFile, AGENTBOOK_SERVER_URL: `http://studio.lan:${PAGE_PORT}` }, encoding: "utf8", timeout: 60e3 });
   const ownOut = JSON.parse(own.stdout.trim().split("\n").pop() || "{}");
   check(ownOut.served && ownOut.keeps && ownOut.key === null && fs.existsSync(keyFile) === !dotenvKey && (dotenvKey || (fs.statSync(keyFile).mode & 0o777) === 0o600), `given no secret key, it keeps people's keys with ${dotenvKey ? "the one in .env" : "one it made for this machine, outside its data folder, readable only by its user"}, and leaves it out of the environment`);
+  check(ownOut.served && ownOut.address === null, "and says no address when passkeys can't sign there (plain http)");
 } finally {
   agentbook("stop");
   if (failures) console.log(fs.readFileSync(path.join(BASE, "out.log"), "utf8").slice(-4000));

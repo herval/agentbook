@@ -15,6 +15,10 @@ final class PageWindow: NSObject, NSWindowDelegate {
 
     var isKey: Bool { window.isKeyWindow }
     var showing: String { front?.showing ?? "" }
+    #if DEBUG
+    /// For a test (MenuBar.dump): the page in the window, or the words in place of it.
+    var shown: String { front?.shown ?? "closed" }
+    #endif
     var canAddTab: Bool { Model.shared.hub != nil }
     var hasTabs: Bool { tabs.count > 1 }
     /// The page's own top bar is the window's: the close, minimize and zoom buttons are on it, and it moves the window.
@@ -39,7 +43,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
     /// The hub's page, at `hash` (the address after the #) or where it was.
     func show(_ hub: Hub, at hash: String?) {
         let tab = front ?? add()
-        if tab.hub?.id != hub.id || tab.empty { only(tab).show(hub, at: hash) } else if let hash { tab.go(hash) }
+        if tab.hub?.id != hub.id { only(tab).show(hub, at: hash) } else if tab.empty { tab.show(hub, at: hash ?? tab.place) } else if let hash { tab.go(hash) }
         told()
         Windows.show(window)
     }
@@ -86,9 +90,9 @@ final class PageWindow: NSObject, NSWindowDelegate {
 
     /// The hub's page again, in each tab where it was; another hub's page takes the place of them all.
     func reload(_ hub: Hub) {
-        guard let front, !front.empty else { return }
+        guard let front, !front.empty || window.isVisible else { return }
         if front.hub?.id != hub.id { only(front).show(hub, at: nil) } else {
-            for tab in tabs { tab.show(hub, at: tab.showing.isEmpty ? nil : tab.showing) }
+            for tab in tabs { tab.show(hub, at: tab.place) }
         }
         told()
     }
@@ -117,7 +121,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
 
     var list: JSON { .array(tabs.map { .object(["id": .string($0.id), "title": .string($0.title), "on": .bool($0 === front)]) }) }
 
-    private var localOrigin: String? { Runtime.shared.localPage.flatMap(Site.init)?.origin }
+    private var localOrigin: String? { Runtime.shared.page.flatMap(Site.init)?.origin }
 
     private func bring(_ tab: PageTab) {
         front = tab

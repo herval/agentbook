@@ -5585,16 +5585,11 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .fb-opt .gr-ico, .launch-opts .opt .gr-ico { width: 18px; height: 18px; border-radius: 5px; font-size: 11px; }
 .fb-row .gr-ico { width: 22px; height: 22px; border-radius: 6px; font-size: 12px; }
 .fb-menu.fb-menu--ctx { width: 290px; }
-.gnote-form { margin: 0 0 8px; }
-.gnote-form ab-box:empty { text-wrap: balance; }
-.gnote-form .compose-reach { margin: 6px 4px 0; }
 .gnote-ask { margin: 8px 2px 0; padding: 10px 12px; border-radius: 12px; background: var(--well); font-size: 0.8125rem; }
 .gnote-ask p { margin: 0 0 8px; color: var(--ink); line-height: 1.4; }
 .gnote-ask-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .gwip .gnote-ask { margin: 4px 0 10px; }
 .gr-add-files { margin-top: 10px; }
-.compose-reach { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: 0.8125rem; }
-.compose-reach svg.i { width: 15px; height: 15px; color: var(--ink-3); }
 .brief { font-size: 0.90625rem; line-height: 1.5; }
 .brief-by { margin: 10px 0 0; color: var(--ink-3); font-size: 0.78125rem; }
 .mem { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 0.875rem; }
@@ -5602,16 +5597,6 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .mem b { display: block; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .mem small { display: block; overflow: hidden; color: var(--ink-3); font-size: 0.78125rem; text-overflow: ellipsis; white-space: nowrap; }
 .mem small.sun { color: var(--sun-ink); font-weight: 600; }
-.gnotes h3 { flex-wrap: wrap; gap: 4px 10px; }
-.gnotes h3 small { color: var(--ink-3); font-size: 0.8125rem; font-weight: 500; letter-spacing: 0; }
-.gnote { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 0.875rem; }
-.gnote:first-of-type { padding-top: 2px; border-top: 0; }
-.gnote .av { grid-row: span 2; }
-.gnote-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--ink-3); font-size: 0.78125rem; }
-.gnote-who b { color: var(--ink); font-size: 0.84375rem; font-weight: 650; }
-.gnote-who .icon-btn { width: 24px; height: 24px; margin-left: auto; color: var(--ink-3); }
-.gnote-who .to { padding: 0 7px; border-radius: 6px; background: var(--tint); color: var(--hue); font-size: 0.75rem; font-weight: 650; }
-.gnote p { margin: 1px 0 0; line-height: 1.45; overflow-wrap: anywhere; }
 
 .gf-crumbs { margin: 0 0 -4px; }
 .gf-crumbs a { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 6px; color: var(--ink-2); font-weight: 550; }
@@ -5657,7 +5642,6 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .ctx { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--well); color: var(--ink-2); font: 0.78125rem/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ctx-h { margin: 14px 0 6px; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
 .ctx-h:first-of-type { margin-top: 2px; }
-.ctx-note { margin: 10px 0 0; font-size: 0.8125rem; }
 
 .gr-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .side-p { margin: 0 0 8px; font-size: 0.8125rem; }
@@ -6666,11 +6650,8 @@ a.pin-open:hover { text-decoration: none; }
 .fl-box .fb-row--warn > svg.i { color: var(--red); }
 /* Your invite link, at the top of your Contacts: the one you give, over the Add box where you paste theirs. */
 .fl-invite { margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--well); }
-.fl-invite p { margin: 0 0 8px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.4; }
-.fl-invite > div { display: flex; gap: 6px; }
-.fl-invite input { flex: 1; min-width: 0; height: 1.875rem; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-3); font: inherit; font-size: 0.78125rem; text-overflow: ellipsis; }
-.fl-invite input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
 p.fl-invite--off { color: var(--ink-3); font-size: 0.8125rem; line-height: 1.4; }
+.fl-mail { display: inline-grid; place-items: center; background: var(--well); color: var(--ink-3); }
 .fl-add { position: relative; margin: 2px 0 8px; padding: 12px; border-radius: 12px; background: var(--well); }
 .fl-add form { display: flex; gap: 6px; }
 .fl-add input { flex: 1; min-width: 0; height: 2rem; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font: inherit; font-size: 0.875rem; }
@@ -7878,7 +7859,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; user-s
 .wb-ptabs > button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-3); font: inherit; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
 .wb-ptabs > button:hover { color: var(--ink-2); }
 .wb-ptabs > button.is-on { border-bottom-color: currentColor; color: var(--ink); }
-.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 16px; text-align: center; }
+.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 1rem; text-align: center; }
 .wb-pacts { display: flex; gap: 2px; margin-left: auto; }
 .wb-pacts .icon-btn { width: 26px; height: 26px; color: var(--ink-3); }
 .wb-pacts svg.i { width: 15px; height: 15px; }

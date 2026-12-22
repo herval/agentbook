@@ -138,8 +138,7 @@ try {
     const no = await (what === "group" ? post("vic", at, { brief: "x" }) : post("vic", at, { note: "x" }));
     check(no.status === 403 && no.json.error === "You're a Viewer here, so you can't make changes.", "who's told why", no.text);
     if (what === "group") {
-      await tries("its Broadcast is an Editor's to write on", "edit", (who) => post(who, `${at}/notes`, { text: `From ${who}` }));
-      await tries("and so is putting a file in it", "edit", (who) => post(who, `${at}/files`, { path: `${who}.md`, text: "hi" }));
+      await tries("putting a file in it is an Editor's", "edit", (who) => post(who, `${at}/files`, { path: `${who}.md`, text: "hi" }));
     } else await tries("and ticks it", "edit", (who) => post(who, `${at}/done`, { done: who !== "olga" }));
     await tries("who's on it is an Owner's to change", "own", (who) => put(who, "cam", { role: "view" }));
     const denied = await put("ed", "kim", {});

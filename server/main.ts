@@ -55,6 +55,7 @@ import "./api/app-pictures.ts";
 import "./api/agents.ts";
 import "./api/bots.ts";
 import "./api/contacts.ts";
+import "./api/email-invites.ts";
 import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/pipelines.ts";
@@ -96,6 +97,7 @@ import "./api/upgrades.ts";
 import { agentsKept, hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 export { approvePasskey } from "./api/passkeys.ts";
+export { PUBLIC_URL } from "./config.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
 sayTold(toldIn);

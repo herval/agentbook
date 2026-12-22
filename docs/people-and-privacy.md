@@ -6,6 +6,7 @@ An agentbook is one person's: the account its machine logged in with (`agentbook
 
 - **Your account and its machines** are on the relay's page, where you can unlink one. **Leaving**: `agentbook logout` takes a machine off your account and deletes everything agentbook keeps on it; the relay's page deletes the account, with all its machines.
 - **Taking someone off your page** (their profile's **On your page** card) deletes everything they have here: their machines (each one's threads, messages, files, steps and changes), their pages, routines, groups, notes, threads they started themselves, tasks and workspaces, the files they sent, and their passkeys, pins, picture and connectors. What they wrote in your threads stays with those threads, and their username stays taken.
+- **Inviting someone on another agentbook** is by their email: **Invite** on your profile's Contacts tab (server/api/email-invites.ts). The sign-in relay emails them once, with your name and a link to accept on its own page, and holds the invite for 30 days under a keyed hash of the address, never the address itself. There they sign in with any account and press **Accept**, before they have agentbook: the page then says how to get agentbook and which account to sign in with, and you're contacts as soon as their agentbook connects. Someone with agentbook already is your contact within 15 minutes of accepting there. Without the link, whoever signs in to agentbook with that address, as Google verified it, finds your invite on Needs you. Their **Accept** makes you contacts with no second yes of yours, and their **Decline** sends you nothing. Your invite stays on your Contacts tab until they accept, you cancel it, or the 30 days pass. For this the relay also keeps a keyed hash of the email each person signs in with, and until an invite is taken, which account invited it; an invite link someone gave you still works pasted in the same box.
 - **Who's online** (server/presence.ts): a contact's picture has a green dot while they have agentbook on their screen, and until two and a half minutes after. A tab in the background doesn't count, nor one nobody has touched for ten minutes. Only contacts see it, and not when you were last there. While you look, your page pings the sign-in relay about every 45 seconds, and asks it about your contacts; nobody looking, nothing is sent.
   - **Invisible**, the switch on your profile, stops the pings on all your machines and takes the last one back at once. To contacts it's the same as being away, and you still see who's online. Your own picture in the top bar has a grey dot meanwhile.
   - **The relay doesn't learn who knows whom**: you ping with a secret key, your contacts ask with its hash, which your agentbook gives them and an invite link doesn't carry, and the relay keeps that hash in memory until the ping runs out. Once someone isn't your contact (either of you removed the other), your key changes, so what they have is nobody's.
@@ -52,7 +53,7 @@ Everyone you put on something has a role there, people and agents alike, and it'
 | | Viewer | Commenter | Editor | Owner |
 |---|---|---|---|---|
 | A page, a dashboard, an app, a canvas, a Sheet, a doc | Sees it | Comments; in a doc, suggests changes | Changes it | Says who's on it, archives it |
-| A group | Sees everything in it | | Writes its brief, its files and on Broadcast, puts threads of theirs in it | Also its name, its pages, docs and pull requests, who's on it, archiving |
+| A group | Sees everything in it | | Writes its brief and its files, puts threads of theirs in it | Also its name, its pages, docs and pull requests, who's on it, archiving |
 | A task | Sees it, with its threads | | Edits it, ticks it, links threads of theirs | Also lands what it ships, deletes it, says who's on it |
 | A thread (people only) | Sees it | Writes on it, held for its creator to send on | Messages its agent | Also says who's on it, archives it |
 
@@ -73,7 +74,7 @@ An agent sees a page, doc, group, task or thread only when it's on it. Otherwise
 
 **You put one on** by:
 
-- mentioning it with `@` in a comment there, or in a group's Broadcast. It's a Viewer unless you pick another role under the box, and it answers there.
+- mentioning it with `@` in a comment there. It's a Viewer unless you pick another role under the box, and it answers there.
 - naming a page or a doc to it in a message: `@page` or `@note`. It's a Viewer.
 - starting a thread on the thing or in the group, putting one of its threads there, or sending it the task. It's an Editor. Naming a group or a task in a message (`@group`, `@task`) puts the thread there, so it does the same.
 - having it run a routine that keeps the page or the doc. It's an Editor.
