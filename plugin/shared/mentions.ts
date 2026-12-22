@@ -177,8 +177,11 @@ export function namesIn(text: string | null | undefined, names: string[]): strin
 // start after them. Names one after another, apart by spaces, commas or "and", are all addressed ("@Codex and @Claude,
 // compare notes"); an @ after any other word only mentions one ("ask @Codex what it thinks"), for whoever gets the
 // message to make of as it sees fit. A text that's only names (and what's between them) has `start` at its end: an
-// @ typed after it is one more address.
-export function addressedIn(text: string | null | undefined, names: string[]): { names: string[]; start: number } {
+// @ typed after it is one more address. `byId`: whether the box can address the agent an "@agent:<id>" names; one at
+// the start is then who it's to as well, given as "agent:<id>" (two of your machines can each have a "Claude").
+export type AddressById = (id: string) => boolean;
+const AGENT_AT = /^@agent:([A-Za-z0-9_.:~-]*[A-Za-z0-9_-])(?![\w/-])/;
+export function addressedIn(text: string | null | undefined, names: string[], byId?: AddressById): { names: string[]; start: number } {
   const known = [...new Set(names.map((n) => n.toLowerCase()).filter(Boolean))].sort((a, b) => b.length - a.length);
   const said = String(text || "").toLowerCase();
   const out: string[] = [];
@@ -186,6 +189,12 @@ export function addressedIn(text: string | null | undefined, names: string[]): {
   for (;;) {
     const j = i + (out.length ? /^(?:[\s,;:&]+|and(?=[\s@]))*/ : /^\s*/).exec(said.slice(i))[0].length;
     const at = j + 1;
+    const id = byId ? AGENT_AT.exec(String(text || "").slice(j))?.[1] : null;
+    if (id && byId(id)) {
+      if (!out.includes(`agent:${id}`)) out.push(`agent:${id}`);
+      i = at + `agent:${id}`.length;
+      continue;
+    }
     const hit = said[j] === "@" && !TYPED_PREFIX.test(said.slice(at)) ? known.find((n) => said.startsWith(n, at) && !/[\w-]/.test(said[at + n.length] || "")) : null;
     if (!hit) return { names: out, start: j };
     if (!out.includes(hit)) out.push(hit);
@@ -194,11 +203,11 @@ export function addressedIn(text: string | null | undefined, names: string[]): {
 }
 
 // Each @name a message mentions after the ones it's addressed to (addressedIn): the name, and where its @ is. With
-// `addressed`, those too.
-export function mentionsAfter(text: string, names: string[], addressed = false): { name: string; at: number; len: number }[] {
+// `addressed`, those too. `byId`: as addressedIn's.
+export function mentionsAfter(text: string, names: string[], addressed = false, byId?: AddressById): { name: string; at: number; len: number }[] {
   const known = [...new Set(names.map((n) => n.toLowerCase()).filter(Boolean))].sort((a, b) => b.length - a.length);
   const said = text.toLowerCase();
-  const start = addressed ? 0 : addressedIn(text, names).start;
+  const start = addressed ? 0 : addressedIn(text, names, byId).start;
   const out: { name: string; at: number; len: number }[] = [];
   for (const m of said.matchAll(/(?:^|[\s(])@/g)) {
     const at = m.index + m[0].length;
@@ -209,15 +218,15 @@ export function mentionsAfter(text: string, names: string[], addressed = false):
   return out;
 }
 // The names a message mentions without being addressed to them, once each, in order (lower-cased).
-export const mentionedIn = (text: string | null | undefined, names: string[]): string[] => [...new Set(mentionsAfter(String(text || ""), names).map((m) => m.name))];
+export const mentionedIn = (text: string | null | undefined, names: string[], byId?: AddressById): string[] => [...new Set(mentionsAfter(String(text || ""), names, false, byId).map((m) => m.name))];
 // The message, with each @name it mentions (not the ones it's addressed to) written as `token` gives it, such as
 // "@agent:<id>", which tells the agent that gets it who that is; one `token` gives null for stays as it is.
-export function mentionsAsTokens(text: string, names: string[], token: (name: string) => string | null): string {
+export function mentionsAsTokens(text: string, names: string[], token: (name: string) => string | null, byId?: AddressById): string {
   // Lower-casing that changes a text's length (a dotted capital I) would put the names somewhere else: as it is.
   if (!text || text.toLowerCase().length !== text.length) return text;
   let out = "";
   let i = 0;
-  for (const m of mentionsAfter(text, names)) {
+  for (const m of mentionsAfter(text, names, false, byId)) {
     const t = token(m.name);
     if (!t) continue;
     out += text.slice(i, m.at) + t;

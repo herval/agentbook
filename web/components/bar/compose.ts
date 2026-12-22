@@ -3,13 +3,13 @@
 import { create } from "zustand";
 
 // The composer starts with what you last posted with, in this browser: the agent, the workspace, each agent's
-// model, effort and mode, and each folder's branch. A pick that no
+// model, effort and mode, each folder's branch, and the design system (Artifacts' New). A pick that no
 // longer fits (an agent gone, a branch deleted, a mode its agent doesn't offer) falls back to the
 // default, as the composer reads it.
 const COMPOSE_KEY = "agentbook.compose";
 // Only an explicit mode pick writes this key. A tab saving its workspace or agent can't overwrite another tab's mode.
 const MODE_PREFIX = COMPOSE_KEY + ".mode.";
-const COMPOSE_PICKS = { agentPick: "string", wsPick: "string", gatewayPick: "object", modelPick: "object", effortPick: "object", modePick: "object", branchPick: "object" } as const;
+const COMPOSE_PICKS = { agentPick: "string", wsPick: "string", gatewayPick: "object", modelPick: "object", effortPick: "object", modePick: "object", branchPick: "object", designPick: "string" } as const;
 
 // The workspace picker's row for an agent whose app has agentbook as a channel (Hermes's): the app's own gateway.
 export const GATEWAY_WS = "~gateway";
@@ -37,6 +37,8 @@ export interface ComposePicks {
   modePick: Record<string, string>;
   // The branch picked, per folder: its menu's value ("" for the folder's branch).
   branchPick: Record<string, string>;
+  // The design system a new page, canvas, deck or dashboard is drawn with, by its id ("" for none).
+  designPick: string;
 }
 
 // What this browser kept, as the old page kept it.
@@ -68,7 +70,7 @@ function saveCompose(s: ComposePicks) {
 
 export const useCompose = create<ComposePicks>(() => {
   const saved = loadCompose();
-  return { wsPick: null, gatewayPick: {}, agentPick: null, taskPicks: {}, presetPick: {}, pagePick: "", modelPick: {}, effortPick: {}, branchPick: {}, ...saved, modePick: savedModes(saved.modePick) };
+  return { wsPick: null, gatewayPick: {}, agentPick: null, taskPicks: {}, presetPick: {}, pagePick: "", modelPick: {}, effortPick: {}, branchPick: {}, designPick: "", ...saved, modePick: savedModes(saved.modePick) };
 });
 export const getCompose = useCompose.getState;
 // Pick something, and keep what's kept.

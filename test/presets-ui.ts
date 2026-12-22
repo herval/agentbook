@@ -158,6 +158,41 @@ try {
   await tab.key("ArrowDown");
   check(await until(() => tab.js("(() => { const l = document.querySelector('#mention-pop .mp-rows').getBoundingClientRect(); const r = document.querySelector('#mention-pop .is-on').getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; })()"), 3000), "an arrow key brings the picked row back into view");
   await tab.key("Escape");
+
+  // ---------- an agent your presets use, as it is, in another agent's thread ----------
+  // Its plain name was only under "Agents (as context)", so the message went to the thread's own agent (out of its
+  // usage) and no subthread started.
+  await t.hello({ proc: "box-other", label: "heron", agent: "Codex", session_id: "sess-other", cwd: t.project });
+  await tab.go("#/threads/sess-other");
+  await until(() => tab.js(`!!document.querySelector('[data-comment="sess-other"] ab-box, ${box}')`), 5000);
+  const saidThere = async () => ((await get("/api/sessions/sess-other")).messages || []).filter((m: Json) => m.from === "human" && !m.guest).map((m: Json) => m.text);
+  const hint = () => tab.js("document.querySelector('.cmt-form .to-hint')?.textContent || ''") as Promise<string>;
+  await tab.click(box);
+  await tab.type("@claude");
+  rows = await named("@claude");
+  check(rows.includes("# Agents") && rows[rows.indexOf("# Agents") + 1] === "Claude" && rows.filter((r) => r === "Claude").length === 1, "@claude lists plain Claude to bring in, once, though presets use it", rows.join(" | "));
+  await tab.js("[...document.querySelectorAll('#mention-pop .mp-row')].find((e) => e.querySelector('.mp-name').textContent === 'Claude').click()");
+  await tab.type("make the 3 videos");
+  check(/^Claude joins this thread/.test(await hint()), "the line under the box says Claude joins", await hint());
+  await tab.click(".cmt-form button[type=submit]");
+  const plain = await until(async () => (await stateOf(get)).launches.find((l: Json) => /make the 3 videos$/.test(l.prompt) && (l.session || l.error)), 8000);
+  check(plain?.session && plain.agent === "claude" && plain.guest_of === "sess-other", "sent, Claude starts as a guest in a thread of its own", JSON.stringify(plain));
+  check(!(await saidThere()).length, "and the thread's own agent isn't sent the message", JSON.stringify(await saidThere()));
+  // By its id, as the box writes an agent whose name another of yours has too.
+  await tab.click(box);
+  await tab.type("ask @agent:claude for a review");
+  check(!/joins|only/.test(await hint()), "an agent's id further on still brings nothing in", await hint());
+  await empty();
+  if (plain?.session) await t.hello({ proc: "box-plain", named: false, session_id: plain.session, launch: plain.id, cwd: plain.root });
+  await t.hello({ proc: "box-third", label: "plover", agent: "Codex", session_id: "sess-third", cwd: t.project });
+  await tab.go("#/threads/sess-third");
+  await until(() => tab.js("!!document.querySelector('.cmt-form ab-box')"), 5000);
+  await tab.click(box);
+  await tab.type("@agent:claude cut the intro");
+  check(/^Claude joins this thread/.test(await hint()), "a message that starts with an agent's id is to that agent", await hint());
+  await tab.click(".cmt-form button[type=submit]");
+  const byId = await until(async () => (await stateOf(get)).launches.find((l: Json) => /cut the intro$/.test(l.prompt) && (l.session || l.error)), 8000);
+  check(byId?.session && byId.guest_of === "sess-third", "which starts as a guest, not a message to the thread's agent", JSON.stringify(byId));
   check(!t.errors.length, "no browser errors", t.errors.join("\n"));
 } catch (e) {
   check(false, "presets in Chrome", String(e.stack || e));

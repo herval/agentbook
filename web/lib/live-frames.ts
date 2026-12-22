@@ -38,7 +38,7 @@ export function frameTheme(f: HTMLIFrameElement) {
   say(f, { type: "theme", theme: effectiveTheme(), ...(edition && { edition }) });
 }
 export function editorProps(kind: PageType) {
-  if (kind !== "sheet" && kind !== "whiteboard" && kind !== "slides" && kind !== "dashboard") return {};
+  if (kind !== "sheet" && kind !== "whiteboard" && kind !== "slides" && kind !== "dashboard" && kind !== "design system") return {};
   return { "data-editor": kind, onLoad: (e: { currentTarget: HTMLIFrameElement }) => frameTheme(e.currentTarget) };
 }
 

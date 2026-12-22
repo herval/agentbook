@@ -11,6 +11,7 @@
 
 import { artifactPath } from "./artifacts.ts";
 import { DECK_JSON, deckSays, slideFile } from "./deck.ts";
+import { DESIGN_JSON, designSays } from "./design-system.ts";
 import { SHEET_JSON, SHEET_ROWS } from "./sheet.ts";
 import { DOC_MD, docFrom } from "./doc-package.ts";
 import { GRID_JSON, isGrid } from "./grid-package.ts";
@@ -114,7 +115,7 @@ export function extOf(b: Uint8Array): string {
 export interface BroughtIn {
   files: Files;
   // A doc and a grid of widgets are records here, not files: the server makes them from these (server/api/packages.ts).
-  kind: "canvas" | "slides" | "sheet" | "whiteboard" | "page" | "doc" | "dashboard";
+  kind: "canvas" | "slides" | "sheet" | "whiteboard" | "design system" | "page" | "doc" | "dashboard";
   title: string;
   // What it names that isn't in what was given: its screens, and uploads kept on claude.ai.
   missing: string[];
@@ -131,6 +132,8 @@ export interface BroughtIn {
 // - A whiteboard: board.json and rows.json, as one downloaded from here is, or Open Artifacts' db/board/meta.json and
 //   db/elements/<id>.json. Its rows are kept as they come, with the pictures they name: an upload by its id, wherever it
 //   was saved, or a file by its path.
+// - A design system: design-system.json, its tokens, components, fonts and pictures, as one downloaded from here is, or as
+//   Claude's tools read one (project/…). A picture it keeps as an upload goes in assets/, by its name there.
 // - A doc (doc.md) or a dashboard of widgets (a dashboard.json with panels), as an Open Relics package has one.
 // - Anything else with an index.html: as it is.
 // Whichever it is, its relic.json says its title first, and the files beside its own come with it (relic.ts).
@@ -152,6 +155,7 @@ function beside(given: Files, under: string): Files {
 }
 const deep = (p: string) => p.split("/").length;
 const MARKERS = [CANVAS_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON];
+const OTHERS = [...MARKERS, GRID_JSON, DOC_MD];
 // The folder of the file called `name` nearest the top, when nothing that makes it something else is there or above.
 function folderOf(given: Files, name: string, others: string[]): string | null {
   const paths = Object.keys(given);
@@ -177,6 +181,9 @@ function broughtIn(given: Files): BroughtIn | { error: string } {
   }
   const board = boardIn(given);
   if (board) return board;
+  // Claude's own page is above its project folder.
+  const system = folderOf(given, DESIGN_JSON, OTHERS) ?? (given[`project/${DESIGN_JSON}`] ? "project/" : null);
+  if (system != null) return designIn(given, system);
   const deckAt = paths.filter((p) => /(^|\/)deck\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
   if (deckAt && paths.some((p) => p.startsWith(`${deckAt.slice(0, -DECK_JSON.length)}slides/`))) return deckIn(given, deckAt.slice(0, -DECK_JSON.length));
   // Where it starts: the folder of its canvas.json or index.html that's nearest the top.
@@ -186,7 +193,7 @@ function broughtIn(given: Files): BroughtIn | { error: string } {
   let root = canvasAt ?? roots[0];
   // One HTML file by itself is its index.html, whatever its name.
   const alone = !root && html.length === 1 ? html[0] : null;
-  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json, sheet.json, board.json, dashboard.json or doc.md there." };
+  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json, sheet.json, board.json, dashboard.json, design-system.json or doc.md there." };
   root = (alone || root).split("/").slice(0, -1).join("/");
   const under = root ? `${root}/` : "";
   const files: Files = {};
@@ -302,6 +309,59 @@ function uploadsIn(files: Files, given: Files, under: string, from: (path: strin
     if (now !== text) files[p] = bytes.encode(now);
   }
   return [...uploads];
+}
+
+// A design system's files, from the folder its design-system.json is in. claude.ai keeps its pictures as uploads, which that
+// file names by their ids: each one given goes in assets/<its group>/ by its name, and what names it is pointed there. One
+// that wasn't given stays named, so a later copy that has it brings it.
+function designIn(given: Files, under: string): BroughtIn | { error: string } {
+  const bytes = new TextEncoder();
+  const text = (b: Uint8Array) => new TextDecoder().decode(b);
+  const files = beside(given, under);
+  const says = designSays(text(files[DESIGN_JSON]));
+  if ("error" in says) return says;
+  const saved = new Map<string, string>();
+  for (const p of Object.keys(given)) ((id) => id && saved.set(id, p))(/(?:^|\/)([A-Za-z0-9_-]{16,64})(?:\.[a-z0-9]{2,5})?$/.exec(p)?.[1]);
+  const put = new Map<string, string>(); // an upload's id -> where it is now
+  const marker = JSON.parse(text(files[DESIGN_JSON])) as { assetGroups?: Record<string, { files?: Record<string, { blob?: string }>; order?: string[] }> };
+  const uploads = new Set<string>();
+  for (const [group, g] of Object.entries(says.assetGroups)) {
+    for (const f of g.files) {
+      const at = saved.get(f.blob);
+      if (!at) {
+        uploads.add(f.blob);
+        continue;
+      }
+      const kind = extOf(given[at]) || "bin";
+      const ext = /\.[a-z0-9]{2,5}$/i.test(f.name) ? "" : `.${kind}`;
+      const to = artifactPath(`assets/${group}/${f.name}${ext}`);
+      // A name an artifact can't have, or one that's taken: by its id, as the file names it.
+      if (!to || (files[to] && at !== under + to)) {
+        const kept = `_blob/${f.blob}.${/\.([a-z0-9]{2,5})$/i.exec(f.name)?.[1].toLowerCase() || kind}`;
+        files[kept] = given[at];
+        put.set(f.blob, kept);
+        continue;
+      }
+      files[to] = given[at];
+      put.set(f.blob, to);
+      const own = marker.assetGroups![group];
+      own.files = Object.fromEntries(Object.entries(own.files || {}).filter(([, x]) => x?.blob !== f.blob));
+      if (ext && own.order) own.order = own.order.map((x) => (x === f.name ? f.name + ext : x));
+    }
+  }
+  for (const to of put.values()) {
+    const at = Object.keys(files).find((p) => p !== to && files[p] === files[to] && !/^(assets|_blob)\//.test(p));
+    if (at) delete files[at];
+  }
+  if (put.size) files[DESIGN_JSON] = bytes.encode(`${JSON.stringify(marker, null, 2)}\n`);
+  for (const [p, b] of Object.entries(files)) {
+    if (!isText(p) || p === DESIGN_JSON) continue;
+    const was = text(b);
+    const now = was.replace(BLOB, (all, id) => (put.has(id) ? `${"../".repeat(p.split("/").length - 1)}${put.get(id)}` : all));
+    if (now !== was) files[p] = bytes.encode(now);
+  }
+  for (const id of uploadsIn(files, given, under, (p) => "../".repeat(p.split("/").length - 1))) uploads.add(id);
+  return { files, kind: "design system", title: says.title, missing: [], uploads: [...uploads] };
 }
 
 // A deck's files, from the folder its deck.json is in (`under`, "project/" in claude.ai's). Its slides name a file from

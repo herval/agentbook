@@ -1,8 +1,9 @@
 // What type an artifact is (design/unified-artifacts.md): a doc is a note, and the rest are a page record's. A grid of
 // widgets is a dashboard, and one kept as files (kind "artifact") is what the file that marks them says: a canvas lays
 // out screens (canvas.json), slides are a deck (deck.json), a sheet is a workbook (sheet.json), a whiteboard is a board
-// (board.json), and a dashboard with a layout of its own names its datasets (dashboard.json). A page, HTML of its own, has
-// none. (Its type was "app" until 2026-12-21: only old addresses still say so, web/lib/route.ts.)
+// (board.json), a dashboard with a layout of its own names its datasets (dashboard.json), and a design system names itself
+// and its parts (design-system.json). A page, HTML of its own, has none. (Its type was "app" until 2026-12-21: only old
+// addresses still say so, web/lib/route.ts.)
 //
 // This is the one place that says so: the page, the server and agentbook-cli all ask here. No Node here.
 
@@ -10,9 +11,10 @@ import { BOARD_JSON } from "./board.ts";
 import { CANVAS_JSON } from "./canvas.ts";
 import { DASH_JSON } from "./dash-page.ts";
 import { DECK_JSON } from "./deck.ts";
+import { DESIGN_JSON } from "./design-system.ts";
 import { SHEET_JSON } from "./sheet.ts";
 
-export type PageType = "page" | "canvas" | "slides" | "sheet" | "whiteboard" | "dashboard";
+export type PageType = "page" | "canvas" | "slides" | "sheet" | "whiteboard" | "dashboard" | "design system";
 
 // The files that mark a type, first one there wins.
 const MARKS: [string, PageType][] = [
@@ -21,6 +23,7 @@ const MARKS: [string, PageType][] = [
   [SHEET_JSON, "sheet"],
   [BOARD_JSON, "whiteboard"],
   [DASH_JSON, "dashboard"],
+  [DESIGN_JSON, "design system"],
 ];
 // An artifact's, by its files: a map of them by their paths, or a contact's list of them.
 export function typeOfFiles(files: Record<string, unknown> | { path?: unknown }[] | null | undefined): PageType {

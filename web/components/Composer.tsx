@@ -12,6 +12,7 @@ import { pickFile, post, sendStaged } from "../lib/api.ts";
 import { PHONE, useChrome, useMedia } from "../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../lib/hooks.ts";
 import { GROUP_MENTION, TASK_MENTION, groupNamed, taskNamed } from "../lib/mentions.tsx";
+import { typeOfPage } from "../lib/artifacts.ts";
 import { canEdit } from "../lib/may.ts";
 import { go, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
 import { agentOf, getApp } from "../lib/store.ts";
@@ -60,8 +61,8 @@ import { groupStyle, pageStyle } from "../lib/format.ts";
 // what you pick there kept for it alone. In its group, when it's in one of yours.
 // `wip`: a branch's or a pull request's page, for a thread on it (`box`, its placeholder): the agents on the machine
 // that has it, the branch said rather than picked, and the agent you pick there kept for it alone.
-// `dash`: a new page that's a dashboard (Dashboards' own composer); `art`, one that's an app, `canvas` a canvas, `slides` a deck, and
-// `take` one brought in from a claude.ai link (Artifacts' New and Import).
+// `dash`: a new page that's a dashboard (Dashboards' own composer); `art`, one that's an app, `canvas` a canvas, `slides` a deck,
+// `design` a design system, and `take` one brought in from a claude.ai link (Artifacts' New and Import).
 // `routine`: a routine's page, for a thread on it (routine-threads.ts): an agent's own ("<agent>/<job>", with `agent`
 // its agent), or one of agentbook's (its id), with its agent picked to start with and what you pick there kept for it
 // alone. It starts with no workspace unless you pick one, and goes on your feed.
@@ -82,6 +83,7 @@ export interface ComposerProps {
   art?: boolean;
   canvas?: boolean;
   slides?: boolean;
+  design?: boolean;
   take?: boolean;
   routine?: string | null;
   // On phones (<= 560px), collapse behind a bottom-right FAB that opens a full-width bottom sheet; in a page's threads
@@ -195,7 +197,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   if (agentId && inactiveAgent(data.agents?.find((a) => a.id === agentId))) {
     return { kind: "empty" as const, empty: <Empty><p>{agentName(agentId)} is deactivated. Activate it on its profile to start new threads.</p></Empty> };
   }
-  const { bar = false, dash = false, art = false, canvas = false, slides = false, take = false, box = "" } = props;
+  const { bar = false, dash = false, art = false, canvas = false, slides = false, design = false, take = false, box = "" } = props;
   const task: TaskRow | null = props.task ? taskById(props.task) || ({ id: props.task, text: "" } as TaskRow) : null;
   const wip: Wip | null = props.wip ? wipById(props.wip) : null;
   const routine = props.routine ? routineOf(props.routine, props.agent, data) : null;
@@ -301,7 +303,7 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   if (agentId) agents = data.agents.filter((a) => a.id === agentId);
   const agentGroups = groupAgents(agents, data.machine);
   const machineGroup = agentGroups.find((g) => g.agents.some((a) => a.id === pick));
-  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && slides ? "slides:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
+  const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && slides ? "slides:new" : page === "new" && design ? "design:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
   const machine = agentOf(pick).machine || data.machine;
   const folders = !you && !wip && agentOf(pick).folders !== false;
   // An agent that runs in its vendor's cloud has no folder here: it clones one of your repos there, or starts empty.
@@ -357,6 +359,9 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
       : null;
   // What a menu has picked: its ticked row, else its first (as the old hidden input held).
   const valueOf = (rows: MenuRow[] | null) => (rows ? ((rows.find((r) => r.on) || rows.find((r) => "value" in r))?.value ?? "") : undefined);
+  // What a new page, canvas, deck or dashboard can be drawn with: your design systems, and the one you picked last.
+  const systems = page === "new" && (dash || art || canvas || slides) ? (data.pages || []).filter((p) => !p.archived && typeOfPage(p) === "design system").sort((a, b) => a.title.localeCompare(b.title)) : [];
+  const system = systems.find((p) => p.id === picks.designPick) || null;
   const pageValue = places.length || circles.length ? (onto ? onto.id : into ? `group:${into.id}` : "") : page ? (page === "new" ? "new" : page.id) : "";
   // Where a preset starts here, even if saved elsewhere. "new" is a launch instruction, never a saved page id.
   const place: PresetPlace = {};
@@ -375,7 +380,10 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     art,
     canvas,
     slides,
+    design,
     take,
+    systems,
+    system,
     box,
     task,
     wip,
@@ -427,7 +435,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
 function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void; onOwn?: (id: string) => void; onPoll?: () => void }) {
-  const { agentId, bar, dash, art, canvas, slides, take, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
+  const { agentId, bar, dash, art, canvas, slides, design, take, systems, system, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
   const cloudOpen = useComposeUi((s) => s.cloudOpen);
@@ -700,15 +708,27 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
       const artNew = pageId === "new" && art;
       const canvasNew = pageId === "new" && canvas;
       const slidesNew = pageId === "new" && slides;
+      const designNew = pageId === "new" && design;
       const taking = pageId === "new" && take;
-      const asked = dashNew
+      // Its @ puts the agent on the system, so it can read it. A grid of panels has no look of its own to draw: a
+      // dashboard that follows one has a layout of its own.
+      const drawn = system
+        ? ` Draw it with my design system @${system.id}: read the guide's design-system topic, go by its Following one, and give ab_artifact_write design: "${system.id}".`
+        : systems.length
+          ? " Don't draw it with a design system of mine, unless I name one below."
+          : "";
+      const asked = dashNew && system
+        ? `Make a dashboard with a layout of its own (ab_artifact_write): read ab_artifact_guide's dashboard topic first, write the dashboard.json and the index.html in a folder, save it, then look at it once with ab_artifact_check and fix what that finds.${drawn} Use ab_source to check any connector queries.\n\n${prompt}`
+        : dashNew
         ? `Make a dashboard with ab_dashboard_write. Use data for saved widgets and query for panels backed by a connector. Use ab_source to check any connector queries.\n\n${prompt}`
         : artNew
-          ? `Make a page, HTML of its own (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
+          ? `Make a page, HTML of its own (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds.${drawn} It should be: ${prompt}`
           : canvasNew
-            ? `Make a canvas, screens side by side (ab_artifact_write): read ab_artifact_guide first, then its canvas topic, write the canvas.json and a file for each screen in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should show: ${prompt}`
+            ? `Make a canvas, screens side by side (ab_artifact_write): read ab_artifact_guide first, then its canvas topic, write the canvas.json and a file for each screen in a folder, save it, then look at it once with ab_artifact_check and fix what that finds.${drawn} It should show: ${prompt}`
             : slidesNew
-              ? `Make slides, a deck to present (ab_artifact_write): read ab_artifact_guide's slides topic first, write the deck.json, the deck.css and a file for each slide in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should cover: ${prompt}`
+              ? `Make slides, a deck to present (ab_artifact_write): read ab_artifact_guide's slides topic first, write the deck.json, the deck.css and a file for each slide in a folder, save it, then look at it once with ab_artifact_check and fix what that finds.${drawn} It should cover: ${prompt}`
+            : designNew
+              ? `Make a design system, what other artifacts are drawn with (ab_artifact_write): read ab_artifact_guide, topic design-system, first, write the design-system.json, the design.tokens.json, the README.md and a folder for each component in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. Take it from what's there (a site, a repository, files), not from a guess. It's this one: ${prompt}`
             : taking && /\.chatgpt\.site\b|\bChatGPT site\b/i.test(prompt)
               ? `Import this site of mine from ChatGPT into agentbook, as a page: read ab_artifact_guide, topic site, and go by it. ${prompt}`
             : taking
@@ -730,7 +750,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
         const who = agentName(agentIdNow) || "Claude";
         const onTasks = tasksNamedIn.length ? `, on ${tasksNamedIn.map((t) => `“${t.text.length > 60 ? `${t.text.slice(0, 59)}…` : t.text}”`).join(" and ")}` : "";
         const route = getApp().route;
-        if (pageId === "new") toast(taking ? `${who} started the import.` : `${who} started on the ${dashNew ? "dashboard" : canvasNew ? "canvas" : slidesNew ? "slides" : "page"}.`);
+        if (pageId === "new") toast(taking ? `${who} started the import.` : `${who} started on the ${dashNew ? "dashboard" : canvasNew ? "canvas" : slidesNew ? "slides" : designNew ? "design system" : "page"}.`);
         else if (pageId && route.name === "page" && route.id === pageId) location.hash = barHref({ id: pageId }, `launch:${r.data.lid}`);
         else if (own) toast(`Started. ${who} is on it, in a thread beside the page.`);
         // From a routine's page it stays there: the thread shows up under Threads on it, starting.
@@ -974,8 +994,26 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
     <MenuPick key="page" id={`${draft}:page`} label="Where it goes" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
   ) : null;
 
+  const systemChip = systems.length ? (
+    <MenuPick
+      key="system"
+      id={`${draft}:system`}
+      label="Design system"
+      face={
+        <>
+          <Icon name="swatches" />
+          <span className="opt-v">{system?.title || "No design system"}</span>
+        </>
+      }
+      rows={[{ value: "", text: "No design system", face: <Icon name="swatches" />, on: !system }, ...systems.map((p) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === system }))]}
+      set={!!system}
+      keepFocus={asSheet}
+      onPick={(v) => setCompose({ designPick: v })}
+    />
+  ) : null;
+
   // The sheet moves the bookmark, agent and destination above the box.
-  const options = [modelPair, modeChip, wsPair, onWip];
+  const options = [systemChip, modelPair, modeChip, wsPair, onWip];
   const line = (asSheet ? options : [presetChip, agentChip, ...options, whereChip]).filter(Boolean);
   const settings = line.length ? (
     <div className="compose-bar">
@@ -1002,6 +1040,8 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
                 ? "What screens should it show? “Three directions for the pricing page”…"
                 : slides
                 ? "What are the slides about? “The Q3 results, for the board, in 10 minutes”"
+                : design
+                ? "Whose design system? “Acme's, from acme.com and the attached logo”"
                 : take
                   ? "Paste the link: https://claude.ai/artifact/…"
                   : "What should the dashboard track?"

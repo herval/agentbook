@@ -9,7 +9,7 @@ import type { Preset } from "../../../plugin/shared/types.ts";
 import type { SaidMsg } from "./types.ts";
 import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
 import { reEsc } from "../../lib/format.ts";
-import { addressedIn, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
+import { addressedIn, agentById, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
 import { getPresets, presetAsPicked, presetItems, repoWords, settingsWords } from "../bar/presets.tsx";
 import type { PresetItem } from "../bar/presets.tsx";
 import { placeRequest, presetHomeIn } from "../../../plugin/shared/presets.ts";
@@ -23,13 +23,15 @@ export type Guest = Thread & { removed?: string | null };
 // A row of the @ list in a thread's box: who's in it ("in"), an agent it can bring in ("bring"), or a thread of yours
 // that can join it as it is ("join"). `to`: "thread:<id>", "agent:<id>", "preset:<bird>" (an agent with a preset's
 // settings) or "join:<id>". `preset`: one of your presets (its `used` time, `full` for one with Full access), first
-// among those it can bring in; `bare`: an agent none of them uses, under them.
+// among those it can bring in; `bare`: an agent as it is, under them. `byId`: picked, it goes in the box as
+// "@agent:<id>", since another of your agents has its name.
 export interface GuestRow {
   kind: "in" | "bring" | "join";
   preset?: boolean;
   used?: string;
   full?: boolean;
   bare?: boolean;
+  byId?: boolean;
   to: string;
   agent: string | null;
   name: string;
@@ -160,10 +162,12 @@ export function guestRows(id: string, words: string[], menu = false): GuestRow[]
     return { kind: "in", to: `thread:${x.id}`, agent: x.agent, name: x.name, sub, hay: `${x.name} ${x.label} ${agentOf(x.agent).name} ${machine || ""}`, machine, ...(where ? { parent: where } : {}) };
   });
   const yours = sortAgents((dataOf()?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && guestKind(a.kind)));
-  const agentRow = (a: AgentSeen): GuestRow => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.id === host.agent || guestsOn(host).some((g) => g.agent === a.id) ? `${a.name} (new)` : a.name, sub: guestPlaceWords(host, a, where), hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a), ...(where ? { parent: where } : {}) });
+  const shared = (a: AgentSeen) => yours.some((x) => x.id !== a.id && x.name === a.name);
+  const isNew = (a: AgentSeen) => a.id === host.agent || guestsOn(host).some((g) => g.agent === a.id);
+  const agentRow = (a: AgentSeen): GuestRow => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: isNew(a) ? `${a.name} (new)` : a.name, ...(shared(a) && !isNew(a) ? { byId: true } : {}), sub: guestPlaceWords(host, a, where), hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a), ...(where ? { parent: where } : {}) });
   const bring = yours.filter((a) => a.id === host.agent || !guestsOn(host).some((g) => g.agent === a.id)).map(agentRow);
   const joins = joinRows(host, words, menu).map((r) => (where ? { ...r, parent: where } : r));
-  return [...inIt, ...(menu ? presetRows(host, yours, bring, where) : [...presetRows(host, yours, [], where), ...bring]), ...joins].filter((r) => hit(r.hay));
+  return [...inIt, ...(menu ? presetRows(host, yours, bring, where, words.length > 0) : [...presetRows(host, yours, [], where), ...bring]), ...joins].filter((r) => hit(r.hay));
 }
 // A preset you saved, as a row to bring in: its agent and machine, where it works (its workspace, as the composer's
 // bookmark says it, else the place `host` has for it; null for a thread of yours), then how it runs.
@@ -182,8 +186,8 @@ export function presetPicks(s: Thread): GuestRow[] {
 }
 // What the @ list can bring in, with presets (bar/presets.tsx): your presets, last used first, each a thread of its own
 // with its settings (an agent that starts the same way every time by its own name), then the agents (`bring`) none of
-// them uses. Typed by hand, an agent's name still brings it in as it is (`bring`, which boxTargets reads).
-function presetRows(host: Thread, yours: AgentSeen[], bring: GuestRow[], where: string | null): GuestRow[] {
+// them uses, or with a name being typed (`typed`), each agent as it is, which nothing else in the list brings in.
+function presetRows(host: Thread, yours: AgentSeen[], bring: GuestRow[], where: string | null, typed = false): GuestRow[] {
   const presets = getPresets();
   const items = presetItems(presets, yours, false);
   if (!items.length) return bring;
@@ -192,7 +196,7 @@ function presetRows(host: Thread, yours: AgentSeen[], bring: GuestRow[], where: 
     if (x.kind === "agent") return { ...(bring.find((r) => r.agent === a.id) || { kind: "bring", to: `agent:${a.id}`, agent: a.id, name: a.name, hay: `${a.name} ${machineOf(a) || ""}`, ...(where ? { parent: where } : {}) }), sub: settingsWords({ agent: a.id }).join(" · "), machine: null, preset: true, used: x.used };
     return savedRow(x, host, where);
   });
-  const taken = new Set([...presets.list.map((p) => p.agent), ...items.map((x) => x.agent)]);
+  const taken = new Set([...(typed ? [] : presets.list.map((p) => p.agent)), ...items.filter((x) => !typed || x.kind === "agent").map((x) => x.agent)]);
   return [...rows, ...bring.filter((r) => !taken.has(r.agent)).map((r) => ({ ...r, bare: true }))];
 }
 // The agent of yours a handover (ab_draft kind "handover") goes to, as its `to` names it: by its id (as its machine
@@ -236,7 +240,17 @@ function rowsNamed(id: string, rows: GuestRow[], name: string): GuestRow[] {
   const one = (placeHost && bring.find((r) => guestPlace(placeHost, agentOf(r.agent)) === "same")) || bring[0];
   return matches.filter((r) => r.kind !== "bring" || r === one);
 }
-// Who a thread's box is to: the @names its message starts with (addressedIn), with `host` when its own agent is one.
+// The rows of a thread's box an "@agent:<id>" at its start is: that agent in its conversation (this thread's own agent
+// first), else that agent to bring in. None for one it can't bring in, which is only context.
+function rowsById(id: string, rows: GuestRow[], agentId: string): GuestRow[] {
+  const a = agentById(dataOf()?.agents, agentId);
+  if (!a) return [];
+  const here = rows.filter((r) => r.kind === "in" && r.agent === a.id);
+  const one = here.find((r) => r.to === `thread:${id}`) || here[0] || rows.find((r) => r.to === `agent:${a.id}`);
+  return one ? [one] : [];
+}
+const byIdIn = (id: string, rows: GuestRow[]) => (agentId: string) => rowsById(id, rows, agentId).length > 0;
+// Who a thread's box is to: the @names and "@agent:<id>"s its message starts with (addressedIn), with `host` when its own agent is one.
 // An @ further on only mentions an agent (boxMentions), and doesn't bring it in. With none, replyTargets uses the picker.
 export function boxTargets(id: string, text: string): { to: string[]; host: boolean } {
   // No @, nobody named: every reply box asks on each render (three times), and the rows are every running thread you
@@ -244,19 +258,23 @@ export function boxTargets(id: string, text: string): { to: string[]; host: bool
   if (!text?.includes("@")) return { to: [], host: false };
   const rows = guestRows(id, []);
   const to: string[] = [];
-  for (const name of addressedIn(text, rows.map((r) => r.name)).names) for (const r of rowsNamed(id, rows, name)) if (!to.includes(r.to)) to.push(r.to);
+  for (const name of addressedIn(text, rows.map((r) => r.name), byIdIn(id, rows)).names) for (const r of name.startsWith("agent:") ? rowsById(id, rows, name.slice(6)) : rowsNamed(id, rows, name)) if (!to.includes(r.to)) to.push(r.to);
   return { to: to.filter((t) => t !== `thread:${id}`), host: to.includes(`thread:${id}`) };
 }
 // Whether an @ typed after `before` (the box's text up to it) is who the message is to, rather than a mention: it is
 // when only @names come before it. The @ list offers to bring agents in only there.
-export const addressing = (id: string, before: string) => !before.includes("@") ? !before.trim() : addressedIn(before, guestRows(id, []).map((r) => r.name)).start >= before.length;
+export function addressing(id: string, before: string): boolean {
+  if (!before.includes("@")) return !before.trim();
+  const rows = guestRows(id, []);
+  return addressedIn(before, rows.map((r) => r.name), byIdIn(id, rows)).start >= before.length;
+}
 // The agents and running threads a thread's box mentions after the ones it's to: not in its conversation, so naming them
 // brings nothing in. Whoever gets the message is told who they are (asMentions), and can bring one in with ab_ping.
 export function boxMentions(id: string, text: string): GuestRow[] {
   if (!text?.includes("@") || text.startsWith("/")) return [];
   const rows = guestRows(id, []);
   const out: GuestRow[] = [];
-  for (const name of mentionedIn(text, rows.map((r) => r.name))) {
+  for (const name of mentionedIn(text, rows.map((r) => r.name), byIdIn(id, rows))) {
     const r = rowsNamed(id, rows, name)[0];
     if (r && r.kind !== "in" && !out.includes(r)) out.push(r);
   }
@@ -271,7 +289,7 @@ export function asMentions(id: string, text: string): string {
   return mentionsAsTokens(text, rows.map((r) => r.name), (name) => {
     const r = rowsNamed(id, rows, name)[0];
     return !r || r.kind === "in" || r.to.startsWith("preset:") ? null : r.kind === "join" ? `@thread:${r.to.slice(5)}` : r.agent ? `@agent:${r.agent}` : null;
-  });
+  }, byIdIn(id, rows));
 }
 
 // The composer keeps an explicit recipient per thread. Unlike a handover, this changes only where its messages

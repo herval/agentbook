@@ -1,0 +1,44 @@
+{
+  "color": {
+    "$type": "color",
+    "deck": { "$value": { "colorSpace": "srgb", "components": [0.9098, 0.9373, 0.9137], "hex": "#e8efe9" }, "$description": "Page background." },
+    "panel": { "$value": { "colorSpace": "srgb", "components": [1, 1, 1], "hex": "#ffffff" }, "$description": "Cards, rows and dialogs, on deck." },
+    "ink": { "$value": { "colorSpace": "srgb", "components": [0.0588, 0.1647, 0.1804], "hex": "#0f2a2e" }, "$description": "Text on deck and panel." },
+    "ink-quiet": { "$value": { "colorSpace": "srgb", "components": [0.2824, 0.3804, 0.3725], "hex": "#48615f" }, "$description": "Secondary text on deck and panel, 14px and up." },
+    "rope": { "$value": { "colorSpace": "srgb", "components": [0.7608, 0.8118, 0.7804], "hex": "#c2cfc7" }, "$description": "Lines between rows. Never the only edge of a control." },
+    "buoy": { "$value": { "colorSpace": "srgb", "components": [1, 0.7216, 0.1098], "hex": "#ffb81c" }, "$description": "The one main action on a screen, and nothing else." },
+    "on-buoy": { "$value": { "colorSpace": "srgb", "components": [0.0588, 0.1647, 0.1804], "hex": "#0f2a2e" }, "$description": "Text on buoy." },
+    "late": { "$value": { "colorSpace": "srgb", "components": [0.6588, 0.1961, 0.102], "hex": "#a8321a" }, "$description": "A late or canceled sailing, always with the word." },
+    "focus": { "$value": "{color.ink}", "$description": "The ring around what has the keyboard." }
+  },
+  "font": {
+    "$type": "fontFamily",
+    "sans": { "$value": ["Avenir Next", "Avenir", "Segoe UI", "system-ui", "sans-serif"] },
+    "board": { "$value": ["ui-monospace", "SF Mono", "Menlo", "Consolas", "monospace"] }
+  },
+  "type": {
+    "$type": "typography",
+    "title": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 34, "unit": "px" }, "fontWeight": 700, "letterSpacing": { "value": -0.3, "unit": "px" }, "lineHeight": 1.2 }, "$description": "One a screen.", "$extensions": { "open-relics": { "sample": "Next boat to Seal Island" } } },
+    "heading": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 20, "unit": "px" }, "fontWeight": 600, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.4 }, "$extensions": { "open-relics": { "sample": "Sailings today" } } },
+    "body": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 16, "unit": "px" }, "fontWeight": 400, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.5 }, "$extensions": { "open-relics": { "sample": "Boarding closes five minutes before the boat leaves." } } },
+    "label": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 14, "unit": "px" }, "fontWeight": 600, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.4 }, "$description": "Buttons, and words beside a time.", "$extensions": { "open-relics": { "sample": "Pier 2" } } },
+    "time": { "$value": { "fontFamily": "{font.board}", "fontSize": { "value": 26, "unit": "px" }, "fontWeight": 500, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.25 }, "$description": "Times only, on a 24-hour clock.", "$extensions": { "open-relics": { "sample": "14:05" } } }
+  },
+  "space": {
+    "$type": "dimension",
+    "$description": "Steps of 4px.",
+    "1": { "$value": { "value": 4, "unit": "px" }, "$description": "Between a label and its icon." },
+    "2": { "$value": { "value": 8, "unit": "px" }, "$description": "Inside a control." },
+    "4": { "$value": { "value": 16, "unit": "px" }, "$description": "Inside a row or a card." },
+    "8": { "$value": { "value": 32, "unit": "px" }, "$description": "Between sections." }
+  },
+  "radius": {
+    "$type": "dimension",
+    "control": { "$value": { "value": 10, "unit": "px" }, "$description": "Buttons and inputs." },
+    "panel": { "$value": { "value": 18, "unit": "px" }, "$description": "Cards and dialogs." }
+  },
+  "shadow": {
+    "$type": "shadow",
+    "afloat": { "$value": { "color": "{color.rope}", "offsetX": { "value": 0, "unit": "px" }, "offsetY": { "value": 2, "unit": "px" }, "blur": { "value": 0, "unit": "px" }, "spread": { "value": 0, "unit": "px" } }, "$description": "A panel that can be pressed." }
+  }
+}

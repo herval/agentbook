@@ -185,8 +185,17 @@ export const inOrder = (a: SheetRow, b: SheetRow): number => (a.at < b.at ? -1 :
 
 /* ---------- its shape ---------- */
 
-// What a sheet.json, a tab, a column, an option or a row says that isn't known here: kept as it came (relic.ts).
+// What a sheet.json, a tab, what's frozen on one, a column, an option or a row says that isn't known here: kept as it came
+// (relic.ts).
 const others = (v: Record<string, unknown>, known: string[]): object => Object.fromEntries(Object.entries(v).filter(([k]) => !known.includes(k)));
+
+// How many rows and columns a tab holds in place, with what its `frozen` said besides; none, when there's nothing to say.
+export function held(rows: number, columns: number, was: object = {}): Pick<Tab, "frozen"> {
+  const at = (n: number, max: number) => Math.max(0, Math.min(max, Math.floor(Number(n) || 0)));
+  const [r, c] = [at(rows, 50), at(columns, 20)];
+  const frozen = { ...(r ? { rows: r } : {}), ...(c ? { columns: c } : {}), ...others({ ...was }, ["rows", "columns"]) };
+  return Object.keys(frozen).length ? { frozen } : {};
+}
 
 const color = (v: unknown): string | null => (typeof v === "string" && ((HUES as readonly string[]).includes(v) || /^#[0-9a-f]{6}$/i.test(v)) ? v.toLowerCase() : null);
 export function optionsFrom(v: unknown, where: string): Option[] | { error: string } {
@@ -256,9 +265,7 @@ export function shapeFrom(v: unknown): Shape | { error: string } {
       tab.columns.push(col);
     }
     const f = isObj(t.frozen) ? t.frozen : {};
-    const at = (n: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(n) || 0)));
-    const frozen = { rows: at(f.rows, 50), columns: at(f.columns, 20) };
-    if (frozen.rows || frozen.columns) tab.frozen = { ...(frozen.rows ? { rows: frozen.rows } : {}), ...(frozen.columns ? { columns: frozen.columns } : {}) };
+    Object.assign(tab, held(Number(f.rows), Number(f.columns), f));
     out.tabs.push(tab);
   }
   return out;

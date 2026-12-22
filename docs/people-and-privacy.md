@@ -85,7 +85,7 @@ It's also on whatever it makes. Only a person's mention counts: an agent naming 
 
 | On | It can |
 |---|---|
-| A dashboard, a page, a canvas, a deck, a Sheet, a whiteboard | What its role says. Never more than you can yourself |
+| A dashboard, a page, a canvas, a deck, a Sheet, a whiteboard, a design system | What its role says. Never more than you can yourself |
 | A doc | What its role says: an Editor writes it, a Commenter comments and suggests. On one, it's on the docs inside |
 | A group | See everything in it. An Editor writes its files and puts its threads in, an Owner renames and archives it |
 | A task | See it, with its threads. An Editor ticks it |

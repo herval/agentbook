@@ -6,6 +6,7 @@
 
 import { isObj } from "./app-rows.ts";
 import { lookFrom, noteFileName } from "./notes.ts";
+import { putBack } from "./put-back.ts";
 import type { NoteLook } from "./types.ts";
 
 export const DOC_MD = "doc.md";
@@ -117,7 +118,8 @@ export function docOut(first: TabOut & { look?: NoteLook; guide?: string }, othe
     texts[file] = words(t);
     return { ...same, id: same && typeof same.id === "string" ? same.id : TAB.exec(file)![1], title: t.title, file };
   });
-  const { title: _, look: __, guide: ___, tabs: ____, ...more } = old;
-  texts[DOC_JSON] = `${JSON.stringify({ title: first.title, ...(first.look && Object.keys(first.look).length ? { look: first.look } : {}), ...(first.guide ? { guide: first.guide } : {}), ...(tabs.length ? { tabs } : {}), ...more }, null, 2)}\n`;
+  const { title: _, look: seen, guide: ___, tabs: ____, ...more } = old;
+  const look = isObj(seen) ? (putBack(seen, lookFrom(seen), first.look || {}) as object) : first.look || {};
+  texts[DOC_JSON] = `${JSON.stringify({ title: first.title, ...(Object.keys(look).length ? { look } : {}), ...(first.guide ? { guide: first.guide } : {}), ...(tabs.length ? { tabs } : {}), ...more }, null, 2)}\n`;
   return { texts, files, at: [DOC_MD, ...tabs.map((t) => t.file)] };
 }

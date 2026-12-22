@@ -1,0 +1,29 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "version": "2025.10",
+  "sets": {
+    "base": { "sources": [{ "$ref": "design.tokens.json" }] }
+  },
+  "modifiers": {
+    "theme": {
+      "default": "light",
+      "contexts": {
+        "light": [],
+        "dark": [
+          {
+            "color": {
+              "$type": "color",
+              "deck": { "$value": { "colorSpace": "srgb", "components": [0.0471, 0.102, 0.1098], "hex": "#0c1a1c" } },
+              "panel": { "$value": { "colorSpace": "srgb", "components": [0.0824, 0.1647, 0.1765], "hex": "#152a2d" } },
+              "ink": { "$value": { "colorSpace": "srgb", "components": [0.902, 0.9412, 0.9255], "hex": "#e6f0ec" } },
+              "ink-quiet": { "$value": { "colorSpace": "srgb", "components": [0.6157, 0.7098, 0.6863], "hex": "#9db5af" } },
+              "rope": { "$value": { "colorSpace": "srgb", "components": [0.1843, 0.2902, 0.298], "hex": "#2f4a4c" } },
+              "late": { "$value": { "colorSpace": "srgb", "components": [1, 0.6078, 0.502], "hex": "#ff9b80" } }
+            }
+          }
+        ]
+      }
+    }
+  },
+  "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/theme" }]
+}

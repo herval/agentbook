@@ -9,19 +9,21 @@
 //   says what its filters may be. It comes back as the panel's own.
 // - A dataset that's a query is one here. One that's a file, or an answer saved with the package, is drawn as it's
 //   brought in: its panels keep the numbers as their own data.
-// - What nobody changed since it was brought in goes out in the package's own words.
+// - What nobody changed since it was brought in goes out in the package's own words, and so does every field there's no
+//   place for here, in what somebody did (put-back.ts).
 //
 // Plain values and text, no Node here.
 
 import { isObj } from "./app-rows.ts";
 import { cellsIn, separatorOf } from "./csv.ts";
-import { ALL, BUILT_IN, DEFAULT_RANGE, QUERY_FIELDS, isPanelType, rangeLabel, relative, shapeAnswer, varsIn } from "./dashboards.ts";
+import { ALL, BUILT_IN, DEFAULT_RANGE, QUERY_FIELDS, isPanelType, rangeLabel, relative, shapeAnswer, shapeFrom, thresholdsFrom, varsIn } from "./dashboards.ts";
 import type { Frame, Thresholds } from "./dashboards.ts";
 import { isNumber, pins, ruleAllows, ruleAllowsText, ruleProblem } from "./filter-rules.ts";
 import type { Rule } from "./filter-rules.ts";
-import { widgetFrom } from "./pages.ts";
+import { taskItems, widgetFrom } from "./pages.ts";
+import { putBack } from "./put-back.ts";
 import type { DashQuery, DashVar, PageDash, PanelQuery, PanelShape } from "./types.ts";
-import { WIDGETS } from "./widgets.ts";
+import { WIDGETS, isStatus } from "./widgets.ts";
 
 type Obj = Record<string, unknown>;
 export const GRID_JSON = "dashboard.json";
@@ -178,8 +180,8 @@ export function gridFrom(text: string, read: (path: string) => string | null): G
     }
     // A variable's own control sets it, unless saved numbers follow it too.
     if (type === "filter" && (called.has(id) || (id === "range" && Object.keys(datasets).length + own.size)) && !wanted.has(id)) continue;
-    const { dataset, query, markers, ...rest } = w;
-    const base = { ...rest, id };
+    const { dataset, query, markers, ...rest } = drawable(w);
+    const base: Obj = { ...rest, id };
     const marked = isObj(markers) ? { markers: setOf(markers.dataset) || queryIn(markers) } : {};
     if (isObj(query)) out.push({ ...without(base, ["data"]), query: setOf(query.dataset) || queryIn(query), ...marked });
     else if (typeof dataset !== "string") out.push(without(base, ["shape", "thresholds"]));
@@ -194,6 +196,14 @@ export function gridFrom(text: string, read: (path: string) => string | null): G
   const range = relative(params.range) ? params.range : DEFAULT_RANGE;
   if (params.range != null && range !== params.range) notes.push(`Opens on ${rangeLabel(range).toLowerCase()}, not ${str(params.range, 60)}: agentbook has no fixed dates for a dashboard to open on.`);
   return { title: str(v.title, 120).trim(), dash: { vars, range, datasets }, panels: out, notes };
+}
+// A panel with only what a widget here can take: a cell with nothing to read in it is blank, and limits that give no
+// number are none. What they said goes out again with the rest.
+function drawable(w: Obj): Obj {
+  const cell = (c: unknown): unknown => (!isObj(c) || (c.meter != null && Number.isFinite(Number(c.meter))) || isStatus(c.status) || (c.status == null && c.text != null) ? c : c.text != null ? { text: c.text } : "");
+  const row = (r: unknown): unknown => (Array.isArray(r) ? r.map(cell) : isObj(r) ? Object.fromEntries(Object.entries(r).map(([k, c]) => [k, cell(c)])) : r);
+  const data = w.type === "table" && isObj(w.data) && Array.isArray(w.data.rows) ? { data: { ...w.data, rows: w.data.rows.map(row) } } : {};
+  return { ...(isObj(w.thresholds) && w.thresholds.warn == null && w.thresholds.bad == null ? without(w, ["thresholds"]) : w), ...data };
 }
 const without = (o: Obj, keys: string[]): Obj => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 // A panel's answer that came with the package, as the widget's own data.
@@ -257,14 +267,31 @@ function ruleOf(v: DashVar, was?: Rule): Rule {
   const one: Rule = v.rule && v.values.every((x) => ruleAllowsText(v.rule!, x)) ? v.rule : { enum: [...v.values.map((x) => typed(was, x)), ...(all && !v.multi ? [null] : [])], description: `one of ${v.values.join(", ")}`.slice(0, 200) };
   return v.multi ? { items: one, ...(all ? {} : { minItems: 1 }) } : one;
 }
-// A widget's data as it's kept, from what a package's panel said of it.
+// A widget's data as it's kept, from what a package's panel said of it. A checklist's is its person's tasks, as they go
+// out (server/api/packages.ts).
 function dataAs(panel: Obj): unknown {
   try {
-    return widgetFrom(panel as Parameters<typeof widgetFrom>[0]).data;
+    if (panel.type !== "tasks") return widgetFrom(panel as Parameters<typeof widgetFrom>[0]).data;
+    const items = isObj(panel.data) && Array.isArray(panel.data.items) ? panel.data.items : [];
+    return { items: items.map((it) => taskItems({ data: { items: [it] } }).map(({ text, note, done }) => ({ text, ...(note ? { note } : {}), ...(done ? { done } : {}) }))[0] ?? null) };
   } catch {
     return undefined;
   }
 }
+// The fields of a panel there are, and how a query panel draws its answer as it's kept.
+const said = (o: Obj): Obj => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && !(isObj(v) && !Object.keys(v).length)));
+function drawsAs(panel: Obj | undefined): Obj {
+  try {
+    return panel && isPanelType(panel.type) ? said({ shape: shapeFrom(panel.type, panel.shape, []), thresholds: thresholdsFrom(panel.thresholds) }) : {};
+  } catch {
+    return {};
+  }
+}
+// A query, with what the package's said besides what a query says here.
+const queryBack = (was: unknown, q: PanelQuery): PanelQuery => ({ ...(isObj(was) ? without(was, ["dataset", "queries", ...Object.keys(QUERY_FIELDS)]) : {}), ...q });
+// What's told of a field that wasn't kept (widgets.ts, dashboards.ts), which whoever brings a package in isn't: it stays
+// with the dashboard, and goes back out.
+export const isUnkept = (note: string): boolean => /: left out (data|shape)\.[^:]*: (there's no such field|there are no such fields|an? \w+'s shape takes )/.test(note);
 // A variable as its filter panel shows it: its values (60 at most: its rule has them all), and a word for all of them
 // where the rule has no way to say so.
 const shownAs = (v: DashVar): Obj => ({ ...(v.values.length ? { values: v.values.slice(0, 60) } : {}), ...(v.rule && !v.multi && v.all !== false ? { all: "All" } : {}) });
@@ -289,7 +316,10 @@ export function gridOut(p: { title: string; dash?: PageDash | null; widgets: Wid
   const before = (id: string) => Object.values(oldData).map((d) => oldRule(isObj(d) && isObj(d.source) ? d.source.rules : null, id)).find(Boolean);
   const ruled = (q: Obj, from: Obj): Obj => {
     const rules = Object.fromEntries(vars.filter((v) => varsIn(textsOf(q)).includes(v.id)).map((v) => [v.id, (still(v) && oldRule(from.rules, v.id)) || ruleOf(v, before(v.id))]));
-    return { ...without(from, SOURCE_FIELDS), kind: "query", ...without(q, ["dataset"]), ...(Object.keys(rules).length ? { rules } : {}) };
+    // And the ones its query as it came didn't ask by, unless it does now.
+    const idle = Object.entries(isObj(from.rules) ? from.rules : {}).filter(([k]) => !asksBy(from).includes(k) && !Object.hasOwn(rules, varName(k)));
+    const all = { ...rules, ...Object.fromEntries(idle) };
+    return { ...without(from, SOURCE_FIELDS), kind: "query", ...without(q, ["dataset", "kind", "rules"]), ...(Object.keys(all).length ? { rules: all } : {}) };
   };
   const wasSet = (name: string): { had: Obj; from: Obj } => {
     const had = isObj(oldData[name]) ? (oldData[name] as Obj) : {};
@@ -315,22 +345,36 @@ export function gridOut(p: { title: string; dash?: PageDash | null; widgets: Wid
   const ids = new Set(p.widgets.map((w) => w.id));
   // The filter panels that became variables as it was brought in.
   const taken = oldPanels.filter((x) => came && x.type === "filter" && !ids.has(String(x.id)) && !came.panels.some((w) => w.id === x.id));
+  // One of a type there's no widget for goes back out below, and may have a filter's name: that's the filter's panel then.
+  const unknown = new Set(oldPanels.filter((x) => !Object.hasOwn(WIDGETS, String(x.type))).map((x) => x.id));
   const panels: Obj[] = vars
-    .filter((v) => !ids.has(v.id) && !taken.some((x) => varName(String(x.id)) === v.id))
+    .filter((v) => !ids.has(v.id) && !unknown.has(v.id) && !taken.some((x) => varName(String(x.id)) === v.id))
     .map((v) => ({ id: v.id, type: "filter", title: v.label, width: "full", data: shownAs(v) }));
   for (const w of p.widgets) {
     const had = oldPanels.find((x) => x.id === w.id && x.type === w.type) || {};
-    const own = { ...without(had, PANEL_FIELDS), id: w.id, type: w.type, ...(w.title ? { title: w.title } : {}), ...(w.width ? { width: w.width } : {}), ...(w.stack ? { stack: w.stack } : {}) };
+    const brought = came?.panels.find((x) => x.id === w.id && x.type === w.type);
+    const own = { ...without(had, PANEL_FIELDS), id: w.id, type: w.type, ...(w.title ? { title: w.title } : {}), ...(w.width && !(brought && had.width == null && w.width === WIDGETS[w.type].width) ? { width: w.width } : {}), ...(w.stack ? { stack: w.stack } : {}) };
     if (!w.query) {
+      const only = (keys: string[]) => Object.fromEntries(Object.entries(had).filter(([k]) => keys.includes(k)));
+      const kept = brought ? dataAs(brought) : undefined;
+      const ofSet = typeof had.dataset === "string";
+      // How it's drawn stays with numbers it came with, not with ones that took a query's place.
+      const draws = !brought || brought.query ? [] : ofSet ? ["thresholds"] : ["shape", "thresholds", "markers"];
       // Drawn from a file or a saved answer, and as it was then: it's still that dataset's.
-      const drawn = typeof had.dataset === "string" ? came?.panels.find((x) => x.id === w.id) : null;
-      panels.push({ ...own, ...(drawn && same(dataAs(drawn), w.data) ? Object.fromEntries(Object.entries(had).filter(([k]) => ["data", "dataset", "shape", "thresholds", "markers"].includes(k))) : { data: w.data || {} }) });
+      if (brought && ofSet && same(kept, w.data)) panels.push({ ...own, ...only(["data", "dataset", "shape", "thresholds", "markers"]) });
+      // Someone who isn't given a checklist's tasks isn't given what the package said of them.
+      else panels.push({ ...own, data: brought && isObj(had.data) && (w.type !== "tasks" || (isObj(w.data) && w.data.items)) ? putBack(had.data, kept, w.data || {}) : w.data || {}, ...only(draws) });
       continue;
     }
     const title = w.title || w.id;
-    const set = w.query.dataset || ownSet(w.query, w.id, title);
-    const marks = w.markers ? ownSet(w.markers, `${w.id}_markers`, `${title}: markers`) : null;
-    panels.push({ ...own, ...(set ? { dataset: set } : { query: w.query }), ...(w.shape && Object.keys(w.shape).length ? { shape: w.shape } : {}), ...(w.thresholds ? { thresholds: w.thresholds } : {}), ...(w.markers ? { markers: { ...w.markers, ...(marks ? { dataset: marks } : {}) } } : {}) });
+    const query = queryBack(had.query, w.query);
+    const markers = w.markers ? queryBack(had.markers, w.markers) : null;
+    // One that came with a copy of its dataset's query goes out with one.
+    const copy = isObj(had.query) && !!had.query.dataset && !!w.query.dataset;
+    const set = copy ? null : w.query.dataset || ownSet(query, w.id, title);
+    const marks = markers ? ownSet(markers, `${w.id}_markers`, `${title}: markers`) : null;
+    const draws = putBack(Object.fromEntries(Object.entries(had).filter(([k]) => k === "shape" || k === "thresholds")), drawsAs(brought), said({ shape: w.shape, thresholds: w.thresholds })) as Obj;
+    panels.push({ ...own, ...(set ? { dataset: set } : { query }), ...draws, ...(markers ? { markers: { ...markers, ...(marks ? { dataset: marks } : {}) } } : {}) });
   }
   // One agentbook has no widget for, or has as a variable, goes back after the one it was after.
   for (const [i, x] of oldPanels.entries()) {
