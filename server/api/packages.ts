@@ -293,7 +293,7 @@ async function gridPackage(req: Viewer, p: Page): Promise<Entry[] | Bad> {
   const seen = asSeen(req, p);
   // Its tasks are its owner's: in the package they take home, and no one else's.
   const mine = (w: Page["widgets"][number]) => (w.type === "tasks" && p.owner === req.user?.id ? { ...w, data: { items: pageTaskRows(p.owner, p.id, null).map(({ text, note, done }) => ({ text, ...(note ? { note } : {}), ...(done ? { done } : {}) })) } } : w);
-  out.set(GRID_JSON, text(gridOut({ title: p.title, dash: seen.dash, widgets: seen.widgets.map(mine) }, words(out.get(GRID_JSON)))));
+  out.set(GRID_JSON, text(gridOut({ title: p.title, dash: seen.dash, widgets: seen.widgets.map(mine) }, words(out.get(GRID_JSON)), (path) => words(out.get(path)))));
   return closed(out, p, saidOut(seen.comments || [], (c) => placeOf(c, "widget")));
 }
 // A doc, and its tabs.

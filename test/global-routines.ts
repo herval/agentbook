@@ -221,7 +221,7 @@ try {
 
   // A code routine for the agent's own thread: its line goes there.
   r = await claude.post("/routines", { name: "Ping", thread: "this", schedule: "1m", code: 'export default async () => ({ widgets: [{ id: "x", data: {} }] })', test: true });
-  check(r.status === 200 && !r.test.ok && /isn't for a page/.test(r.test.error), "a code routine that isn't for a page writes no widgets");
+  check(r.status === 200 && !r.test.ok && /isn't for a dashboard/.test(r.test.error), "a code routine that isn't for a page writes no widgets");
   r = await claude.post("/routines", { name: "Ping", thread: "this", schedule: "1m", code: 'export default async () => ({ summary: "pong" })' });
   const ping = r.id;
   check(r.status === 200 && r.waiting === 1 && r.thread === "sess-a", "an agent makes a code routine for its own thread, which waits for an OK");
@@ -242,7 +242,7 @@ try {
     const id = (await owner.get(`/api/routines/${inbox}`)).runs?.[0]?.lid;
     return id && (await stateOf(owner.get)).launches.find((l) => l.id === id);
   });
-  check(pl && pl.page === made.id && /linked to the pages "Inbox" \(inbox\), "Inbox archive"/.test(pl.prompt) && /linked to the thread/.test(pl.prompt), "its run starts from its first page, told about every page and thread it's linked to");
+  check(pl && pl.page === made.id && /linked to the artifacts "Inbox" \(inbox\), "Inbox archive"/.test(pl.prompt) && /linked to the thread/.test(pl.prompt), "its run starts from its first page, told about every page and thread it's linked to");
   check((await owner.get(`/api/pages/${made.id}/routines`)).routines.some((x) => x.id === inbox) && (await owner.get(`/api/pages/${other.id}/routines`)).routines.some((x) => x.id === inbox), "and it's on each page's Routines tab");
   r = await owner.post(`/api/routines/${inbox}`, { links: [{ kind: "page", id: made.id }] });
   check(r.status === 200 && r.links.filter((l) => l.kind !== "agent").length === 1, "you change what it's linked to");

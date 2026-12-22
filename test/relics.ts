@@ -13,9 +13,11 @@ import writeTool from "../plugin/cli/tools/artifact-write.ts";
 import bringTool from "../plugin/cli/tools/artifact.ts";
 import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { bringIn } from "../plugin/shared/canvas.ts";
+import { dashFrom, queryOf, varTakes } from "../plugin/shared/dashboards.ts";
 import { docFrom, docOut } from "../plugin/shared/doc-package.ts";
 import { gridFrom, gridOut } from "../plugin/shared/grid-package.ts";
 import { commentsIn, manifestProblem, relicText, rulesFile, startingRows } from "../plugin/shared/relic.ts";
+import type { DashVar, PageDash } from "../plugin/shared/types.ts";
 import { unzip } from "../plugin/shared/unzip.ts";
 import { zipOf } from "../server/api/artifacts.ts";
 import { png } from "./board-sample.ts";
@@ -73,6 +75,69 @@ const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOut
   if ("error" in g) throw new Error(g.error);
   check(same(g.dash.vars.map((v) => [v.id, v.values, v.default]), [["service", ["api", "web", "worker"], "api"]]) && g.dash.range === "7d" && !g.panels.some((p) => p.id === "service"), "a grid's filter that a query asks by is a variable here", g.dash);
   check(same(g.notes, ['Left out "Where": agentbook has no globe widget.']) && JSON.stringify(g.panels.at(-1)?.data).includes("Tue") && (g.panels.find((p) => p.id === "errors")?.query as Json)?.dataset === "errors", "a file's rows are drawn into their panel, and a widget agentbook hasn't is said", g.panels.at(-1));
+}
+{
+  // A grid's filters: what one may be is never more than its package says, and comes back in the package's words.
+  type Out = { params: Json; datasets: Record<string, Json>; panels: Json[] };
+  const pack = (rule: unknown, params: Json = {}, data: Json = {}, more: Json = {}) =>
+    JSON.stringify({ title: "T", layout: "grid", params, datasets: { a: { title: "A", source: { kind: "query", source: "datadog", lang: "metrics", text: "sum:x{s:$s}", ...(rule ? { rules: { s: rule } } : {}) } }, ...more }, panels: [{ id: "s", type: "filter", title: "Service", hint: "kept", data }, { id: "p", type: "chart", title: "P", dataset: "a" }] });
+  // As a server keeps one: what's wrong with it, or its variables.
+  const kept = (text: string) => {
+    const g = gridFrom(text, () => null);
+    if ("error" in g) return { error: g.error, vars: [] };
+    try {
+      return { dash: dashFrom(g.dash), vars: dashFrom(g.dash).vars, panels: g.panels };
+    } catch (e) {
+      return { error: (e as Error).message, vars: [] };
+    }
+  };
+  const one = (...a: Parameters<typeof pack>) => kept(pack(...a)).vars[0];
+  const no = (...a: Parameters<typeof pack>) => kept(pack(...a)).error || "";
+  const takes = (v: DashVar, ...xs: string[]) => xs.map((x) => varTakes(v, x));
+  const out = (text: string, change: (d: PageDash) => PageDash = (d) => d): Out => {
+    const k = kept(text);
+    const widgets = k.panels!.map((w) => ({ ...w, query: queryOf(w.query, k.dash!.datasets) })) as unknown as Parameters<typeof gridOut>[0]["widgets"];
+    return JSON.parse(gridOut({ title: "T", dash: change(k.dash!), widgets }, text));
+  };
+
+  check(/asks by \$s, which no rule limits/.test(no(null, { s: "api" })) && /limits nothing/.test(no({ type: "string" }, { s: "api" })) && /limits nothing/.test(no({}, { s: "api" })), "a grid whose query names a filter with no limit is refused", no(null, { s: "api" }));
+  check(/panels\.q asks by \$s/.test(kept(JSON.stringify({ layout: "grid", panels: [{ id: "q", type: "chart", query: { source: "datadog", lang: "metrics", text: "x{s:$s}" } }] })).error || ""), "in a panel's own query too");
+  const yes = one({ type: "boolean" }, { s: true });
+  check(same(yes?.values, ["true", "false"]) && yes.default === "true" && out(pack({ type: "boolean" }, { s: true })).params.s === true, "a yes or no filter that starts on is taken, and goes out as a yes", yes);
+  const listed = one({ enum: ["api", "web"] });
+  check(listed?.default === "api" && same(takes(listed, "web", "*", "db"), [true, false, false]) && same(takes(one({ enum: ["api", null] }), "*"), [true]), "a list of values lets All only when null is one of them", listed);
+  check(/no value to begin with/.test(no({ pattern: "[a-z]+" })) && same(takes(one({ pattern: "[a-z]+" }, { s: "api" }), "web", "*", "A1"), [true, false, false]), "and a typed one doesn't either", no({ pattern: "[a-z]+" }));
+  const typed = one({ pattern: "[a-z]+" }, { s: "api" }, { values: ["web", "DROP 1"] });
+  check(same(typed?.values, ["web"]) && same(takes(typed, "DROP 1"), [false]), "a value its panel offers and its rule doesn't let is left out", typed);
+  const above = one({ type: "number", exclusiveMinimum: 0, exclusiveMaximum: 10 }, { s: 5 });
+  check(same(takes(above, "1", "0", "10", "-3"), [true, false, false, false]), "a number has to be above an exclusiveMinimum and below an exclusiveMaximum", above);
+  const second = (rule: Json) => ({ b: { title: "B", source: { kind: "query", source: "datadog", lang: "metrics", text: "sum:y{s:$s}", rules: { s: rule } } } });
+  const narrow = pack({ enum: ["api", "web", "db"] }, { s: "web" }, {}, second({ enum: ["web", "db", "job"] }));
+  check(same(kept(narrow).vars[0]?.values, ["web", "db"]) && /limits \$s in another way/.test(no({ pattern: "[a-z]+" }, { s: "web" }, {}, second({ type: "number" }))), "where two datasets limit one filter, only what both let is let", kept(narrow));
+
+  for (const [label, text] of Object.entries({
+    list: pack({ enum: ["api", "web", null], description: "a service" }, { s: null, other: 3 }, { values: ["api", "web"], all: "All services" }),
+    numbers: pack({ enum: [1, 2, 3], type: "integer" }, { s: 2 }),
+    several: pack({ items: { enum: ["api", "web"] }, minItems: 1, maxItems: 2 }, { s: ["web"] }),
+    typed: pack({ pattern: "[a-z]{1,20}" }, { s: "api" }),
+    "two that differ": narrow,
+  })) {
+    const [a, b] = [JSON.parse(text), out(text)];
+    check(same(a.datasets, b.datasets) && same(a.params, { ...b.params, range: undefined }) && same(a.panels[0], b.panels[0]), `a filter nobody changed goes home as it came (${label})`, b);
+  }
+  const changed = out(pack({ enum: [1, 2, 3] }, { s: 2 }), (d) => ({ ...d, vars: [{ ...d.vars[0], values: ["1", "2"] }] }));
+  check(same(changed.datasets.a.source.rules.s.enum, [1, 2]) && changed.params.s === 2 && same(changed.panels[0].data.values, ["1", "2"]) && changed.panels[0].hint === "kept", "one somebody changed goes out changed, its numbers still numbers", changed);
+
+  // The commonest dashboard made here: a panel's own query that names a variable.
+  const vars = [{ id: "env", values: ["prod", "dev"], default: "prod", all: false }, { id: "team", values: ["a", "b"], multi: true }, { id: "host", rule: { pattern: "[a-z0-9-]+" } }];
+  const dash = dashFrom({ vars, range: "24h" });
+  const query = { source: "datadog", lang: "metrics", text: "sum:errors{env:$env,team:$team,host:$host}" };
+  const home = gridOut({ title: "Mine", dash, widgets: [{ id: "x", type: "chart", title: "Errors", query, markers: { ...query, text: "deploys{env:$env}" } }] } as unknown as Parameters<typeof gridOut>[0]);
+  const sent = JSON.parse(home) as Out;
+  const again = kept(home);
+  check(sent.panels.find((w) => w.id === "x")?.dataset === "x" && same(Object.keys(sent.datasets.x.source.rules), ["env", "team", "host"]) && same(sent.datasets.x.source.rules.env.enum, ["prod", "dev"]), "a panel's own query that names a variable goes out as a dataset, which says what the variable may be", sent);
+  const mine = again.panels?.find((w) => w.id === "x") as Json;
+  check(same(again.vars, dash.vars) && mine?.query?.text === query.text && mine?.markers?.text === "deploys{env:$env}" && !Object.keys(again.dash?.datasets || {}).length, "and comes back as the panel's own, with the same variables", again);
 }
 
 /* ---------- on a server ---------- */
