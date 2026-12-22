@@ -1,0 +1,9 @@
+{
+  "title": "Q3 plan",
+  "order": ["cover", "plan"],
+  "size": "16:9",
+  "format": 1,
+  "faces": {
+    "inter": { "family": "Inter", "href": "https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap" }
+  }
+}

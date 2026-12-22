@@ -528,7 +528,7 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
   useApp((s) => s.rows);
   const [typed, setTyped] = useState("");
   const { list, gone } = groupThings(g, kind);
-  const words = kind === "page" ? "Dashboards & apps" : "Docs";
+  const words = kind === "page" ? "Dashboards & pages" : "Docs";
   const one = kind === "page" ? "dashboard" : "doc";
   const href = (id: string) => (kind === "page" ? pageHref(id) : noteHref(id));
   const mine = groupMine(g);
@@ -603,7 +603,7 @@ function GroupThingsCard({ g, kind }: { g: GroupRow; kind: "page" | "note" }) {
           ))}
         </ul>
       ) : (
-        <p className="muted rail-empty">{kind === "page" ? "No dashboards or apps yet." : "No docs yet."}</p>
+        <p className="muted rail-empty">{kind === "page" ? "No dashboards or pages yet." : "No docs yet."}</p>
       )}
     </section>
   );

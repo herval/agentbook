@@ -129,7 +129,7 @@ const FIGURE_LOOK = look(":not([class])");
 const LIVE_JS = `(() => {
   const top = parent;
   const send = top.postMessage.bind(top);
-  const post = (m) => send({ agentbook: 1, ...m }, "*");
+  const post = (m) => send({ relic: 1, agentbook: 1, ...m }, "*");
   const root = document.documentElement;
   const theme = (t) => { if (t === "light" || t === "dark") root.dataset.theme = t; };
   try { theme(new URLSearchParams(location.search).get("theme")); } catch {}
@@ -168,6 +168,7 @@ const LIVE_JS = `(() => {
     ask,
     open,
   });
+  window.relic = Object.freeze(Object.defineProperties({ use: async () => null }, Object.getOwnPropertyDescriptors(window.agentbook)));
   if (!window.openai) window.openai = Object.freeze({
     get widgetState() { return state; },
     setWidgetState: setState,
@@ -184,7 +185,7 @@ const LIVE_JS = `(() => {
   if (!window.claude) window.claude = Object.freeze({ use: async () => null });
   addEventListener("message", (e) => {
     const m = e.data;
-    if (e.source !== top || !m || m.agentbook !== 1) return;
+    if (e.source !== top || !m || (m.relic !== 1 && m.agentbook !== 1)) return;
     if (m.type === "answer") {
       const a = asked.get(m.id);
       asked.delete(m.id);

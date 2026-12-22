@@ -342,7 +342,7 @@ export async function sheetAt(p: Page, v: number): Promise<Book | null> {
 // (plugin/shared/sheet.ts), which make it again where they're brought in.
 export function homeOf(given: Book): [string, Buffer][] {
   const book = byAddresses(given);
-  const each = book.shape.tabs.map((t) => [t.id, (book.rows.get(t.id) || []).map(({ id, cells, head }) => ({ id, cells, ...(head ? { head } : {}) }))]);
+  const each = book.shape.tabs.map((t) => [t.id, (book.rows.get(t.id) || []).map(({ id, at: _, cells, head, ...more }) => ({ id, cells, ...(head ? { head } : {}), ...more }))]);
   return [
     [SHEET_JSON, Buffer.from(shapeText(book.shape), "utf8")],
     [SHEET_ROWS, Buffer.from(JSON.stringify(Object.fromEntries(each)), "utf8")],

@@ -89,7 +89,7 @@ function newest(dir = WEB): number {
 // the page loads only once a terminal may show), mermaid/ from web/lib/mermaid.ts (once a Mermaid diagram shows),
 // tex/ from web/lib/tex.ts (once a formula does), pptx/ from web/lib/pptx.ts (once a PowerPoint file is picked),
 // xlsx/ from web/lib/xlsx.ts (once an Excel file or a CSV is), dash/ from web/dash/ (a dashboard's frame), deck/ from web/deck/ (a deck's), sheet/ from web/sheet/ (a Sheet's),
-// calc/ from web/calc/ (what calculates a Sheet, which the server loads: ./sheet-engine.ts), and the files served as
+// design/ from web/design/ (a design system's), calc/ from web/calc/ (what calculates a Sheet, which the server loads: ./sheet-engine.ts), and the files served as
 // they are.
 // Always as it's sent to a browser, minified and with React's production build (the development one is eight times
 // the size, too much for a phone on every load). `map`: with its source map beside it (app.js.map), which only
@@ -189,7 +189,22 @@ export async function buildWeb({ map = false, dir = "" }: { map?: boolean; dir?:
     minify: true,
     logLevel: "silent",
   });
+  // A design system's page, in its frame (web/design/, server/design-frame.ts): the same.
+  const design = await esbuild.build({
+    entryPoints: { design: path.join(WEB, "design", "main.tsx"), style: path.join(WEB, "design", "design.css") },
+    bundle: true,
+    format: "iife",
+    platform: "browser",
+    target: "es2022",
+    jsx: "automatic",
+    write: false,
+    outdir: "/design",
+    minify: true,
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    logLevel: "silent",
+  });
   const assets: WebAssets = new Map(await buildCalc(esbuild));
+  for (const f of design.outputFiles) assets.set(`design/design${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of board.outputFiles) assets.set(`board/board${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of sheet.outputFiles) assets.set(`sheet/sheet${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });
   for (const f of deck.outputFiles) assets.set(`deck/deck${path.extname(f.path)}`, { type: TYPES[path.extname(f.path)] || "application/octet-stream", body: Buffer.from(f.contents) });

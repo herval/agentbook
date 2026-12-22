@@ -33,7 +33,7 @@ export const FEED_SORTS = ["started", "activity", "needs", "oldest"] as const;
 export type FeedSort = (typeof FEED_SORTS)[number];
 const HERE_KEYS = ["all", ...FILTERS.map(([k]) => k)];
 // People's: their threads by how they go, then each kind of thing they share (server/feed.ts's people states).
-const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Dashboards & apps"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Docs"]];
+const PEOPLE_STATES: [string, string][] = [["all", "Everything"], ["working", "Running"], ["needs", "Needs them"], ["idle", "Idle"], ["done", "Done"], ["threads", "Threads"], ["pages", "Dashboards & pages"], ["tasks", "Tasks"], ["groups", "Groups"], ["notes", "Docs"]];
 const PEOPLE_KINDS = ["threads", "pages", "tasks", "groups", "notes"];
 
 // What the bar keeps while you're on a screen: the menu open (fbOpen) and what's typed in its find box (fbFind),
@@ -136,7 +136,7 @@ export function lensOf(name: ScopeName, F: FeedList | null, status: string): Len
   if (name === "feed")
     return {
       keys: FEED_KEYS,
-      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Dashboards & apps"], ["tasks", "Tasks"], ["posts", "Posts"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "posts", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
+      states: () => ([["all", "Any status"], ...FILTERS.slice(0, 5), ["pages", "Dashboards & pages"], ["tasks", "Tasks"], ["posts", "Posts"], ...FILTERS.slice(5)] as [string, string][]).filter(([k]) => !["pages", "tasks", "posts", "hidden"].includes(k) || k === status || (!!F && k in F.counts.states)),
     };
   if (name === "people")
     return {

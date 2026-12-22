@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signups</title>
+<style>
+  body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; }
+  .bars { display: grid; gap: 6px; max-width: 560px; }
+  .bar { height: 22px; border-radius: 4px; background: var(--cds-chart-categorical-1, #2a78d6); color: #fff; font-size: 12px; padding: 0 8px; line-height: 22px; }
+  select { font: inherit; }
+</style>
+</head>
+<body>
+<h1>Signups</h1>
+<label>Plan <select id="plan"><option>all</option><option>free</option><option>team</option></select></label>
+<!-- data-draw names a drawing; data-source names the dataset behind what's drawn, which the host opens on a click. -->
+<div class="bars" data-draw="signups" data-source="signups"></div>
+<script>
+  // The host's dash runtime: dash.data(id) → { status, data: { columns, rows }, message }; dash.draw(name, fn) runs fn on
+  // each element marked data-draw="name", again when data, a filter or its width changes. dash.params() and setParams()
+  // are the filters.
+  const select = document.getElementById("plan");
+  select.onchange = () => dash.setParams({ plan: select.value });
+  dash.draw("signups", (el) => {
+    const d = dash.data("signups");
+    if (d.status !== "ok") { el.textContent = d.message || "Loading…"; return; }
+    const plan = dash.params().plan;
+    const byDay = {};
+    for (const r of d.data.rows) if (plan === "all" || r.plan === plan) byDay[r.day] = (byDay[r.day] || 0) + Number(r.signups);
+    const top = Math.max(...Object.values(byDay), 1);
+    el.textContent = "";
+    for (const [day, n] of Object.entries(byDay)) {
+      const b = document.createElement("div");
+      b.className = "bar";
+      b.style.width = (100 * n) / top + "%";
+      b.textContent = `${day}: ${n}`;
+      el.append(b);
+    }
+  });
+</script>
+</body>
+</html>

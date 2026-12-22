@@ -437,7 +437,7 @@ try {
   const heardOn = await hears();
   await pick("olga", { agent: codex, remove: true }, partly);
   const heardOff = await hears();
-  check(/SECRET partly/.test(heardOn) && !/SECRET partly/.test(heardOff) && /@ed, through a page/.test(heardOff), "nor is it told the name of a page its thread is still on", [heardOn.slice(0, 1500), heardOff.slice(0, 1500)]);
+  check(/SECRET partly/.test(heardOn) && !/SECRET partly/.test(heardOff) && /@ed, through an artifact/.test(heardOff), "nor is it told the name of a page its thread is still on", [heardOn.slice(0, 1500), heardOff.slice(0, 1500)]);
   const innermost = await newDoc("SECRET innermost", made.doc);
   // Naming the group to its thread put the thread in it.
   const inIt = async () => (await seenBy("olga")).sessions.find((s: Json) => s.id === post1.codex)?.group || null;

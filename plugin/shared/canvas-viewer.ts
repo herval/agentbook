@@ -267,7 +267,7 @@ phone.addEventListener("change", resize);
 // What its screens say comes here: a link or a question goes on to agentbook, and the open one going to another
 // screen is the address going there. agentbook's theme goes to them as it changes.
 addEventListener("message", (e) => {
-  const m = e.data; if (!m || m.agentbook !== 1) return;
+  const m = e.data; if (!m || (m.relic !== 1 && m.agentbook !== 1)) return;
   if (e.source === parent) { if (m.type === "go" && typeof m.at === "string") location.hash = nameOf({ file: m.at }); if (m.type === "theme") for (const f of document.querySelectorAll("iframe")) f.contentWindow.postMessage(m, "*"); return; }
   const from = [...document.querySelectorAll("iframe")].find((f) => f.contentWindow === e.source);
   if (!from || !window.agentbook) return;

@@ -718,13 +718,13 @@ try {
   const tool = async (name: string, args: Json) => (await post(bob, `/api/mcp?proc=bob-box&cwd=${encodeURIComponent(project)}`, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).result;
   const bobs = (await until(async () => (await stateOf((p) => get(bob, p))).agents.find((a: Json) => a.mine)))?.id as string;
   const unseen = JSON.stringify([await tool("ab_page_list", {}), await tool("ab_page_read", { page: `@alice/${pid}` })]);
-  check(!/PAGE-shared|v1 by alice/.test(unseen) && /No page /.test(unseen), `bob's agent doesn't see alice's page before he puts it on (${unseen.slice(0, 300)})`);
+  check(!/PAGE-shared|v1 by alice/.test(unseen) && /No artifact /.test(unseen), `bob's agent doesn't see alice's page before he puts it on (${unseen.slice(0, 300)})`);
   const bobOn = await post(bob, `/api/people/alice/spaces/page/${pid}/agents`, { agent: bobs });
   check(bobOn.agents?.some((a: Json) => a.id === bobs && a.role === "edit") && !JSON.stringify(await get(alice, `/api/pages/${pid}`)).includes(`"agents":[{"agent":"${bobs}"`), `he puts it on, on his own agentbook (${JSON.stringify(bobOn)})`);
   const listed = await tool("ab_page_list", {});
   check(JSON.stringify(listed).includes(`@alice/${pid}`), `bob's agent finds alice's page among its pages (${JSON.stringify(listed)?.slice(0, 300)})`);
   const read = await tool("ab_page_read", { page: `@alice/${pid}` });
-  check(/v1 by alice/.test(JSON.stringify(read)) && !/hers/.test(JSON.stringify(read)) && /alice's page/.test(JSON.stringify(read)), "and reads its copy, labeled as hers, without her html widget");
+  check(/v1 by alice/.test(JSON.stringify(read)) && !/hers/.test(JSON.stringify(read)) && /alice's dashboard/.test(JSON.stringify(read)), "and reads its copy, labeled as hers, without her html widget");
   const html = await tool("ab_page_write", { page: `@alice/${pid}`, widgets: [{ id: "w9", type: "html", title: "Mine", data: { html: "<script>1</script>" } }] });
   check(html?.isError && /Nothing was sent/.test(JSON.stringify(html)), `an html widget from it is refused (${JSON.stringify(html)?.slice(0, 200)})`);
   const wrote2 = await tool("ab_page_write", { page: `@alice/${pid}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "v2 by bob's agent" } }] });

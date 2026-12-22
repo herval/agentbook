@@ -2,7 +2,7 @@ import { tool, text, served, clip } from "./tool.ts";
 
 function taskList(d) {
   const who = d.person || "the person";
-  const tags = (t) => [t.workspace, t.page && `on the page "${t.page}"`, t.group && t.for !== "group" && `in the group "${t.group}"`, t.source && `${t.source}${t.closes ? `, ticking it closes it in ${t.closes}` : ""}`, t.mine ? (t.thread ? "your to-do for them, on your thread" : "your to-do for them") : t.from && `from ${t.from}`, t.owner ? `${t.owner}'s, shared with ${who}: only ${t.owner} ticks it off` : t.with?.length && `shared with ${t.with.map((u) => `@${u}`).join(", ")}`].filter(Boolean).map((x) => `  [${x}]`).join("");
+  const tags = (t) => [t.workspace, t.page && `on "${t.page}"`, t.group && t.for !== "group" && `in the group "${t.group}"`, t.source && `${t.source}${t.closes ? `, ticking it closes it in ${t.closes}` : ""}`, t.mine ? (t.thread ? "your to-do for them, on your thread" : "your to-do for them") : t.from && `from ${t.from}`, t.owner ? `${t.owner}'s, shared with ${who}: only ${t.owner} ticks it off` : t.with?.length && `shared with ${t.with.map((u) => `@${u}`).join(", ")}`].filter(Boolean).map((x) => `  [${x}]`).join("");
   const row = (t) => `  ${t.id}  ${clip(t.text)}${tags(t)}${t.note ? `\n      ${clip(t.note.replace(/\s+/g, " "), 200)}` : ""}`;
   const byWhom = (t) => (t.by_me ? "you" : t.done_by === "agent" ? "another agent" : t.done_by === "sync" ? "its connector" : who);
   const sections = [

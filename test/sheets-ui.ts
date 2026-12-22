@@ -104,7 +104,8 @@ await tabMenu(0, "Download CSV");
 const saved = await until(() => a.js(`(async () => window.saved && [window.saved.name, await window.saved.text])()`), 4000);
 check(saved?.[0] === "Orders.csv" && /^\ufeff?Item,State,/.test(saved[1]) && /\r\nBlue kayak,Sent,TRUE,"\$1,240\.50",4 Mar 2027,/.test(saved[1]) && /"Waits on the supplier\nCall on Monday"/.test(saved[1]), "a tab is saved as a CSV from its menu, its cells as they're shown", JSON.stringify([saved, await f.js(`document.querySelector("#say")?.textContent`), await a.js(`document.querySelector(".toast, dialog[open]")?.textContent`)]));
 await a.shot("csv-out");
-check((await a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href")`)) === `/api/pages/${id}/download`, "and Download has the whole of it");
+await a.click('button[aria-label="Download"]');
+check((await a.js(`[...document.querySelectorAll('.at-down [role="menuitem"]')].map((x) => x.textContent + " " + x.getAttribute("href")).join()`)) === `Excel (.xlsx) /api/pages/${id}/download,Open Relics (.relic) /api/pages/${id}/download?as=relic`, "and Download has the whole of it, as an Excel file or a package");
 
 await a.go("#/artifacts");
 await until(() => a.js(`!!document.querySelector(".at-menu, .ls-page .row-acts")`), 5000);

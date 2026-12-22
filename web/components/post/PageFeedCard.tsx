@@ -269,8 +269,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
   const thread = pagePost(p, by);
   const art = p.kind === "artifact";
   const kind = typeOfPage(p);
-  const a = art ? "an" : "a";
-  const verb = p.version === 1 ? `made ${a} ${kind}` : p.last?.restored ? `restored v${p.last.restored} of ${a} ${kind}` : `updated ${a} ${kind}`;
+  const verb = p.version === 1 ? `made a ${kind}` : p.last?.restored ? `restored v${p.last.restored} of a ${kind}` : `updated a ${kind}`;
   const agent = by?.agent ? onPageMachine(p, by.agent) : null;
   const name = by?.user ? (by.user === me?.username ? "You" : `@${by.user}`) : by?.routine ? routineName(p, by.routine) : byName(p, by);
   const changed = (p.last?.changes || []).filter((c) => c.id);
@@ -353,7 +352,7 @@ export function PageFeedCard({ page }: { page: PageRow }) {
       <div className="post-acts">
         <a href={pageHref(p)}>
           <Icon name={art ? "code" : "page"} />
-          Open {art ? kind : "page"}
+          Open {kind}
         </a>
         <FollowBtn p={page} />
         <FeedArchiveBtn p={p} />

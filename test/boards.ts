@@ -101,7 +101,7 @@ check(same(linesIn("- **Cart** and `x`\n2. see [a](https://b.co/c)")[0].runs.map
   check(same(drawnLine([[5, 5]], 2).points, [0, 0, 0, 0]), "and a tap is a dot");
   const off = checked(b, (src: string) => (src === "/_blob/abc" ? { w: 100, h: 100 } : null)).lines.join("\n");
   check(/e3:? .*cuts off 60% of the picture\. Make h 100, or w 40\./.test(off) && /isn't on this whiteboard/.test(checked(b, () => "lost").lines.join()), "a look says what of a picture is cut off, and which isn't there", off);
-  check(!boardProblem('{"v":1}', ["board.json", "_blob/abc.png", "img/shop.webp"]) && /a\.js can't be in one/.test(boardProblem('{"v":1}', ["board.json", "a.js"]) || ""), "its files may be pictures too");
+  check(!boardProblem('{"v":1}') && /isn't JSON/.test(boardProblem("{") || ""), "its board.json is checked, whatever files are beside it");
 }
 check(nextId(["e1", "e12", "e3.abcd"]) === "e13" && /^e13\.[a-z0-9]{4}$/.test(nextId(["e12"], true)), "a new element's id is the next one, its own when made by hand");
 check(/Order|How an order goes/.test(boardWords(sample())) && boardWords(sample()).indexOf("Back in a box") > boardWords(sample()).indexOf("Blue"), "its words, page by page", boardWords(sample()).slice(0, 200));

@@ -8,7 +8,7 @@ import { Icon } from "./Icon.tsx";
 // What each kind is called in words, where its list is, and where one of it is.
 const KINDS = {
   note: { list: artifactsHref("doc"), where: "Artifacts", href: noteHref },
-  page: { list: artifactsHref("page"), where: "Artifacts", href: pageHref },
+  page: { list: artifactsHref("dashboard"), where: "Artifacts", href: pageHref },
   group: { list: "#/groups", where: "Groups", href: groupHref },
 } as const;
 
@@ -17,7 +17,7 @@ const KINDS = {
 // it back where you were; Unarchive leaves you on it. `tip` says what archiving it does. A page's or a doc's routines
 // go and come back with it, and the toast says how many did.
 export function ArchiveBtn({ kind, id, archived, tip, className = "icon-btn" }: { kind: keyof typeof KINDS; id: string; archived: boolean; tip: string; className?: string }) {
-  // A page goes to Artifacts at its own type (a dashboard's, an app's).
+  // A page goes to Artifacts at its own type (a dashboard's, a canvas's).
   const type = kind === "page" ? typeOfPage(getApp().data?.pages?.find((p) => p.id === id)) : null;
   const k = { ...KINDS[kind], ...(type ? { list: artifactsHref(artType(type).key) } : {}) };
   const url = `/api/${kind}s/${encodeURIComponent(id)}/archive`;
