@@ -170,7 +170,7 @@ export function agentsNamed(req: Viewer, text: string | null | undefined, fromPo
       bio: a.a.bio || null,
       online: mine ? relay.online(a.D) : undefined,
       threads,
-      ...(itself ? { self: true } : ping && mine && capsOf(a.a.kind).guests ? { joins: true, to: agentByMachine(req.user.id, a) || a.id } : {}),
+      ...(itself ? { self: true, to: agentByMachine(req.user.id, a) || a.id } : ping && mine && capsOf(a.a.kind).guests ? { joins: true, to: agentByMachine(req.user.id, a) || a.id } : {}),
     };
   }
   return out;
