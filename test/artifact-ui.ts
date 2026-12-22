@@ -273,6 +273,7 @@ try {
     await tab.js("document.querySelector('.at-new .menu-btn-x').click()");
     await until(() => tab.js(`document.querySelector('[data-new=${type}]') ? true : null`));
     if (type === "dashboard") check(await tab.js("document.querySelectorAll('[data-new=page]').length === 1 && !document.querySelector('[data-new=app]')"), "the New menu offers one Page");
+    if (type === "dashboard") await tab.shot("artifact-new");
     await tab.js(`document.querySelector('[data-new=${type}]').click()`);
   };
   await tab.go("#/artifacts");
