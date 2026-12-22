@@ -342,8 +342,10 @@ export function gridOut(p: { title: string; dash?: PageDash | null; widgets: Wid
   const ids = new Set(p.widgets.map((w) => w.id));
   // The filter panels that became variables as it was brought in.
   const taken = oldPanels.filter((x) => came && x.type === "filter" && !ids.has(String(x.id)) && !came.panels.some((w) => w.id === x.id));
+  // One of a type there's no widget for goes back out below, and may have a filter's name: that's the filter's panel then.
+  const unknown = new Set(oldPanels.filter((x) => !Object.hasOwn(WIDGETS, String(x.type))).map((x) => x.id));
   const panels: Obj[] = vars
-    .filter((v) => !ids.has(v.id) && !taken.some((x) => varName(String(x.id)) === v.id))
+    .filter((v) => !ids.has(v.id) && !unknown.has(v.id) && !taken.some((x) => varName(String(x.id)) === v.id))
     .map((v) => ({ id: v.id, type: "filter", title: v.label, width: "full", data: shownAs(v) }));
   for (const w of p.widgets) {
     const had = oldPanels.find((x) => x.id === w.id && x.type === w.type) || {};

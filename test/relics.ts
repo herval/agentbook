@@ -158,6 +158,15 @@ const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOut
   check(same(panel(asks, { query: { ...q, text: "y{*}" }, shape: { good: "up" }, thresholds: { bad: 3 } }), { id: "p", type: "metric", query: { ...x(1), ...q, text: "y{*}" }, shape: { good: "up", ...x(2) }, thresholds: { bad: 3, ...x(3) } }), "a query panel somebody changed has the rest of what was said of it", panel(asks, { query: q, shape: { good: "up" }, thresholds: { bad: 3 } }));
   check(!panel(asks, { query: q, shape: { unit: "ms" } }).thresholds && same(Object.keys(panel(asks, { data: { value: "1" } })), ["id", "type", "data"]), "limits somebody took off stay off, and so does how a query was drawn once numbers take its place", panel(asks, { data: { value: "1" } }));
   check(same(panel({ query: q, markers: { dataset: "d", ...x(4) } }, { query: q, markers: { ...q, text: "z{*}" } }).markers, { ...x(4), ...q, text: "z{*}" }), "and markers that ask something else no longer name the dataset they asked");
+  {
+    // A filter drawn by a widget of a type agentbook doesn't have.
+    const grid = JSON.parse(example("dashboard-grid")["dashboard.json"].toString());
+    const text = JSON.stringify({ ...grid, panels: grid.panels.map((x: Json) => (x.type === "filter" ? { ...x, type: "globe" } : x)) });
+    const g = gridFrom(text, () => null);
+    if ("error" in g) throw new Error(g.error);
+    const out = JSON.parse(gridOut({ title: g.title, dash: g.dash, widgets: g.panels } as unknown as Parameters<typeof gridOut>[0], text));
+    check(same(out.panels.map((x: Json) => [x.id, x.type]), JSON.parse(text).panels.map((x: Json) => [x.id, x.type])), "a filter whose panel agentbook can't draw goes out once", out.panels);
+  }
   const doc = (look: NoteLook, was: object) => JSON.parse(docOut({ title: "D", text: "Hi", files: {}, look }, [], JSON.stringify(was)).texts["doc.json"]).look;
   check(same(doc({ width: "full" }, { look: { width: "wide", ...x(1) } }), { width: "full", ...x(1) }) && same(doc({}, { look: { width: "wide", ...x(1) } }), x(1)) && same(doc({ font: "mono" }, {}), { font: "mono" }) && doc({}, {}) === undefined, "a doc whose look somebody changed has the new one, with the rest of what was said of it");
 }
