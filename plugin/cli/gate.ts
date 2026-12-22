@@ -228,6 +228,9 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     if (s.signed.includes("remote.connect")) for (const kind of ["bot.add", "bot.change", "bot.address"]) if (!s.signed.includes(kind)) s.signed = [...s.signed, kind];
     // Full access answers every question a thread would have asked, as Allow does: a list saved before it signs it alike.
     if (s.signed.includes("post.answer") && !s.signed.includes("post.mode")) s.signed = [...s.signed, "post.mode"];
+    // An agent answering for its person says what they would: a list saved before it signs it alike, so it's refused where
+    // they sign theirs.
+    if (s.signed.includes("post.answer") && !s.signed.includes("post.agent_answer")) s.signed = [...s.signed, "post.agent_answer"];
     // And accepting Claude Code's warning about it, without which none of its threads go in it.
     if (s.signed.includes("post.mode") && !s.signed.includes("claude.full")) s.signed = [...s.signed, "claude.full"];
     // Reading its owner's ChatGPT reaches past every folder here: a list saved before it signs it as it does a start.
@@ -738,7 +741,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
       if (recent.length >= s.starts_per_hour) return refuse(`it's past this machine's ${s.starts_per_hour} new threads an hour (its gate.json)`);
       recent.push({ at: now, key, cid: c.cid });
     }
-    if (s.ask_here.some((k) => k === c.kind || k === sw || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
+    if (s.ask_here.some((k) => k === c.kind || k === sw || (c.kind === "post.agent_answer" && k === "post.answer") || (pipeline && ((launches && k === "post.start") || k === "post.deliver" || k === "post.answer")))) {
       audit(c, "asked");
       try {
         notify(c);

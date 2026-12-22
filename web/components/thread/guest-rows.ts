@@ -21,7 +21,7 @@ export { guestsOn, guestWords, together };
 // A guest of a thread: a thread of its own, and when it was taken out (`removed`).
 export type Guest = Thread & { removed?: string | null };
 // A row of the @ list in a thread's box: who's in it ("in"), an agent it can bring in ("bring"), or a thread of yours
-// that can join it as it is ("join"). `to`: "thread:<id>", "agent:<id>", "preset:<bird>" (an agent with a preset's
+// that can join it as it is ("join"). `beside`: one that's in it as a tab of its own (besideOf), not in its conversation. `to`: "thread:<id>", "agent:<id>", "preset:<bird>" (an agent with a preset's
 // settings) or "join:<id>". `preset`: one of your presets (its `used` time, `full` for one with Full access), first
 // among those it can bring in; `bare`: an agent as it is, under them. `byId`: picked, it goes in the box as
 // "@agent:<id>", since another of your agents has its name.
@@ -32,6 +32,7 @@ export interface GuestRow {
   full?: boolean;
   bare?: boolean;
   byId?: boolean;
+  beside?: boolean;
   to: string;
   agent: string | null;
   name: string;
@@ -135,6 +136,33 @@ export function presetGuestBody(p: Preset, how: { model?: string; effort?: strin
 }
 const hitter = (words: string[]) => (hay: string) => words.every((x) => new RegExp(`(^|[\\s_,(:/.-])${reEsc(x)}`).test(hay.toLowerCase()));
 
+// What @ lists in a thread's box, for the words typed after it and the box's text before it. Where the message is to who
+// it names (addressing): everyone it can be to (guestRows). Further on an @ only mentions one, so nobody to bring in:
+// who's in the thread, the box's own agent last (it's the one reading), and nobody where that agent is alone in it.
+export function atRows(id: string, words: string[], before: string): GuestRow[] {
+  if (addressing(id, before)) return guestRows(id, words, true);
+  const own = `thread:${id}`;
+  const here = (w: string[]) => guestRows(id, w, true).filter((r) => r.kind === "in");
+  if (!here([]).some((r) => r.to !== own)) return [];
+  const rows = here(words);
+  return [...rows.filter((r) => r.to !== own), ...rows.filter((r) => r.to === own)];
+}
+// The rows of those in a thread as a tab of its own rather than in its conversation (besideOf), by their threads' names:
+// those that need you first. The menu has the first few until you type; a name typed by hand finds any.
+const BESIDE = 6;
+function besideRows(s: Thread, conversation: string[], menu: boolean): GuestRow[] {
+  const needs = (r: Thread) => Number(r.effective === "needs");
+  const rows = besideOf(s)
+    .filter((r) => !conversation.includes(r.id))
+    .sort((a, b) => needs(b) - needs(a))
+    .map((r): GuestRow => {
+      const agent = agentOf(r.agent).name;
+      const what = r.id === s.started_from ? "parent thread" : r.guest_of ? "guest" : r.side_at ? "side thread" : "task";
+      return { kind: "in", beside: true, to: `thread:${r.id}`, agent: r.agent, name: r.label, sub: `${agent} · ${what}, ${guestWords(r)}`, hay: `${r.label} ${r.title || ""} ${agent} ${machineOf(r) || ""}`, machine: machineOf(r) };
+    });
+  return menu ? rows.slice(0, BESIDE) : rows;
+}
+
 // The rows @ lists in a thread's box: who's in it, then your agents it can bring in. A guest thread routes @ into
 // its parent conversation so you can address peers or bring agents into that shared room directly from the guest's box.
 export function guestRows(id: string, words: string[], menu = false): GuestRow[] {
@@ -147,11 +175,13 @@ export function guestRows(id: string, words: string[], menu = false): GuestRow[]
   const hit = hitter(words);
   if (parent?.talk) {
     const where = parentTitle(parent);
-    return talkRows(parent, words, menu).map((r) => ({
+    const rows = talkRows(parent, words, menu).map((r) => ({
       ...r,
       parent: where,
       ...(r.to === `thread:${s.id}` ? { sub: `${s.label || "its thread"} · this thread` } : {}),
     }));
+    const apart = besideRows(s, guestsOn(parent).map((g) => g.id), menu && !words.length).map((r) => ({ ...r, parent: where })).filter((r) => hit(r.hay));
+    return [...rows.filter((r) => r.kind === "in"), ...apart, ...rows.filter((r) => r.kind !== "in" && !apart.some((x) => sameThread(x, r)))];
   }
   const host = parent || s;
   const where = parent ? parentTitle(parent) : null;
@@ -161,14 +191,16 @@ export function guestRows(id: string, words: string[], menu = false): GuestRow[]
     const sub = x.id === s.id ? `${x.label} · ${parent ? "this thread" : "this thread's agent"}` : isHost ? `${x.label} · parent thread` : `${x.label} · guest, ${guestWords(x as Thread)}`;
     return { kind: "in", to: `thread:${x.id}`, agent: x.agent, name: x.name, sub, hay: `${x.name} ${x.label} ${agentOf(x.agent).name} ${machine || ""}`, machine, ...(where ? { parent: where } : {}) };
   });
+  const apart = besideRows(s, together(host).map((x) => x.id), menu && !words.length).map((r) => (where ? { ...r, parent: where } : r));
   const yours = sortAgents((dataOf()?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && guestKind(a.kind)));
   const shared = (a: AgentSeen) => yours.some((x) => x.id !== a.id && x.name === a.name);
   const isNew = (a: AgentSeen) => a.id === host.agent || guestsOn(host).some((g) => g.agent === a.id);
   const agentRow = (a: AgentSeen): GuestRow => ({ kind: "bring", to: `agent:${a.id}`, agent: a.id, name: isNew(a) ? `${a.name} (new)` : a.name, ...(shared(a) && !isNew(a) ? { byId: true } : {}), sub: guestPlaceWords(host, a, where), hay: `${a.name} ${machineOf(a) || ""}`, machine: machineOf(a), ...(where ? { parent: where } : {}) });
   const bring = yours.filter((a) => a.id === host.agent || !guestsOn(host).some((g) => g.agent === a.id)).map(agentRow);
-  const joins = joinRows(host, words, menu).map((r) => (where ? { ...r, parent: where } : r));
-  return [...inIt, ...(menu ? presetRows(host, yours, bring, where, words.length > 0) : [...presetRows(host, yours, [], where), ...bring]), ...joins].filter((r) => hit(r.hay));
+  const joins = joinRows(host, words, menu).filter((r) => !apart.some((x) => sameThread(x, r))).map((r) => (where ? { ...r, parent: where } : r));
+  return [...inIt, ...apart, ...(menu ? presetRows(host, yours, bring, where, words.length > 0) : [...presetRows(host, yours, [], where), ...bring]), ...joins].filter((r) => hit(r.hay));
 }
+const sameThread = (a: GuestRow, b: GuestRow) => a.to.slice(a.to.indexOf(":") + 1) === b.to.slice(b.to.indexOf(":") + 1);
 // A preset you saved, as a row to bring in: its agent and machine, where it works (its workspace, as the composer's
 // bookmark says it, else the place `host` has for it; null for a thread of yours), then how it runs.
 function savedRow(x: PresetItem, host: Thread | null, where: string | null): GuestRow {
@@ -283,11 +315,17 @@ export function boxMentions(id: string, text: string): GuestRow[] {
 // What a thread's box sends: each agent it mentions (boxMentions) as @agent:<id>, and each running thread as
 // @thread:<id>, which tell the agent that gets it who and what they are, and how ab_ping reaches them. Who's in its
 // conversation stays by the name it has there, which ab_ping takes, and a preset by its own: the server says what it is.
+// One beside the conversation (besideOf) goes as @thread:<id> too, and so does everyone when the message is to one that
+// is: it isn't in the conversation those names are from.
 export function asMentions(id: string, text: string): string {
   if (!text?.includes("@") || text.startsWith("/")) return text;
   const rows = guestRows(id, []);
+  const s = threadForReply(id);
+  const apart = new Set(rows.filter((r) => r.beside).map((r) => r.to));
+  const away = !!s && !s.talk && !!replyTargets(s, text)?.to.some((t) => apart.has(t));
   return mentionsAsTokens(text, rows.map((r) => r.name), (name) => {
     const r = rowsNamed(id, rows, name)[0];
+    if (r?.kind === "in" && (r.beside || away)) return `@${r.to}`;
     return !r || r.kind === "in" || r.to.startsWith("preset:") ? null : r.kind === "join" ? `@thread:${r.to.slice(5)}` : r.agent ? `@agent:${r.agent}` : null;
   }, byIdIn(id, rows));
 }
@@ -352,6 +390,17 @@ function startedOf(s: Thread, st: AppState): Thread[] {
   const rows = new Map<string, Thread>(read.map((r) => [r.id, { ...r, ...threadRow(r.id, st) }]));
   for (const r of rowsKin(st).started.get(s.id) || []) rows.set(r.id, r);
   return [...rows.values()].filter((r) => r.mine !== false && r.label && !r.archived && !r.hidden && !r.cloud).sort((a, b) => (b.updated || b.started || "").localeCompare(a.updated || a.started || ""));
+}
+// Who else is in a thread the way its tabs have them (SubTabs.tsx), beside its conversation: the threads it started, and,
+// for one that another started, that thread, its guests and the others it started.
+function besideOf(s: Thread, st: AppState = getApp()): Thread[] {
+  const out = startedOf(s, st);
+  const from = s.started_from ? threadForReply(s.started_from, st) : null;
+  if (from && from.mine !== false && !from.talk && from.label && !from.archived && !from.hidden && !from.cloud) {
+    const guests = [...guestsOn(from).map((g) => ({ ...g, ...threadRow(g.id, st) })), ...(rowsKin(st).guests.get(from.id) || [])];
+    out.push(from, ...guests.filter((g) => g.label && !g.archived), ...startedOf(from, st));
+  }
+  return [...new Map(out.filter((r) => r.id !== s.id).map((r) => [r.id, r])).values()];
 }
 // What the agent menu reads of the page (callPeople, and the agents a subthread can start with), item by item, so it
 // draws again only when one of them changes.

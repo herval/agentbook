@@ -296,6 +296,9 @@ export async function sendToGuests(id: string, { to, host }: { to: string[]; hos
       if (parent && !host && to.length === 1) {
         const who = tid === parent.id ? `${agentOf(g?.agent).name} (${where})` : `${g?.label || agentOf(g?.agent).name} in ${where}`;
         toast(`Sent to ${who}.`, openParent);
+      } else if (!parent && !guestsOn(s).some((x) => x.id === tid)) {
+        // One beside the conversation (besideOf): what you wrote shows only there.
+        toast(`Sent to ${g?.label || agentOf(g?.agent).name}.`, { label: "Open", run: () => go(threadHref(tid)) });
       }
     }
   }

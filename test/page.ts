@@ -2353,13 +2353,15 @@ if (talkInfo.withGuestId) {
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
 
-  // An @ further on in a message only mentions an agent: the @ list there offers agents as context, not to bring in;
+  // An @ further on in a message only mentions an agent: the @ list there has who's in the conversation first, kite's own
+  // agent last, then agents as context, and nobody to bring in;
   // the hint says it's mentioned; and it goes to kite as @agent:codex, which tells kite who that is, bringing nothing in.
   await desktop.type(editor, "ask ");
   await press("@", { text: "@" });
   await sleep(250);
   const midPop = await popSections();
-  check(!midPop.headings.some((h) => h.startsWith("Bring into") || h.startsWith("In ")) && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence offers agents as context, not to bring in (got: ${JSON.stringify(midPop.headings)})`);
+  const midIn = midPop.bySection["In egret"] || [];
+  check(!midPop.headings.some((h) => h.startsWith("Bring ")) && midPop.headings[0] === "In egret" && midIn[0] === "egret" && midIn.at(-1) === "kite" && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence lists who's in the thread, then agents as context, none to bring in (got: ${JSON.stringify(midPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
   await desktop.js(`window.__posts.length = 0`);

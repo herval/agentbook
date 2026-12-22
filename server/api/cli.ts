@@ -50,6 +50,7 @@ import { atLeast } from "../../plugin/shared/roles.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts, seesGroup } from "./groups.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
+import { threadAnswerFor } from "./answers.ts";
 import { whenFor } from "./hooks.ts";
 import { searchThreadsFor } from "./thread-search.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
@@ -80,6 +81,10 @@ interface AskBody {
   emoji?: string;
   reset_picture?: boolean;
   blob?: string;
+  // A question another thread asks, and what to answer (ab_answer).
+  thread?: unknown;
+  question?: unknown;
+  answer?: unknown;
   // Tasks to tick off or link, and a to-do to leave (`was`: one it had before).
   ids?: unknown[];
   done?: boolean;
@@ -313,7 +318,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // A machine that's a spoke asking this page, a hub, for its agents (it has no page of its own): they see only what
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
-// (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
+// (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
 const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
@@ -606,6 +611,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return threadReadFor(D, o, me, b);
     case "thread/ping":
       return threadPingFor(D, o, me, b);
+    case "thread/answer":
+      return threadAnswerFor(o, me, b);
     // ab_when: what a thread waits for, found (hooks.ts).
     case "thread/when":
       return whenFor(D, o, me, b);

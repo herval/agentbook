@@ -30,9 +30,9 @@ import { FullAccessBox, startAcceptPath } from "../FullAccess.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { ThemedThread } from "./page-ui.ts";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
-import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
+import { ToHint, guestParent, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
-import { addressing, asMentions, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
+import { asMentions, atRows, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sayToThread, sentToast } from "./send.ts";
@@ -711,7 +711,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   // Who its button can send to: the agents here, and one of the threads it started while that's who it writes to.
   const people = !showRecipient && !fresh ? [] : [...replyPeople(s), ...(selected && !replyPeople(s).some((p) => p.id === selected.id) ? [selected] : [])];
   const canPickRecipient = (showRecipient && !hasMentions) || !!fresh;
-  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || agentOf(fallbackAgent).name;
+  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || threadForReply(id)?.label || agentOf(fallbackAgent).name;
   const recipient = targets ? [...(targets.host ? [personName(s.id, s.agent)] : []), ...targets.to.map((t) => t.startsWith("thread:") ? personName(t.slice(7), receivers.find((r) => r.id === t.slice(7))?.agent) : targetName(t))].join(" and ") : "";
   const recipientRows: SendRecipient[] = canPickRecipient
     ? people.map((p) => {
@@ -788,7 +788,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         }}
       >
         {unavailable}
-        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
+        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
           {q || sideTo || canPickRecipient ? (
             <SendSplit
               off={off}
