@@ -6,10 +6,9 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { drivenBy, machineOf, postOwner, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
+import { drivenBy, machineOf, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { atLeast } from "../../../plugin/shared/roles.ts";
 import { sendingDone, sendingStarted, useMedia } from "../../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
 import { dvQuote, saidShort } from "../../lib/said.ts";
@@ -674,29 +673,6 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
   return r.ok || !!r.data?.lid;
 }
 
-// On someone else's thread where you're an Editor: what you write goes to its agent, as yours. Its machine and its
-// settings are its owner's, so there's none of those here.
-function EditorBox({ s }: { s: Thread }) {
-  const key = `editor:${s.id}`;
-  const [text, setText] = useDraft(key);
-  const [busy, setBusy] = useState(false);
-  const send = async () => {
-    const words = text.trim();
-    if (!words || busy) return;
-    setBusy(true);
-    const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: words, files: [] });
-    setBusy(false);
-    if (r.ok) setText("");
-  };
-  return (
-    <form className="editor-box" onSubmit={(e) => (e.preventDefault(), void send())}>
-      <textarea rows={2} value={text} aria-label="Message" placeholder={`Message ${s.agent ? agentOf(s.agent).name : `@${postOwner(s)}'s agent`}`} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), void send())} />
-      <button className="btn btn--dark btn--sm" type="submit" disabled={busy || !text.trim()}>
-        Send
-      </button>
-    </form>
-  );
-}
 // The same box wherever a thread is written to: its page, the Workbench, its card and its row on the feed, the Inbox,
 // the Chat, a page's bar and a subthread's tab, with who it goes to and what they run on under it (Switch.tsx).
 // `wide`: one with room to say which key does what (a thread's own page, on a wide screen). `plain`: a chat's
@@ -750,7 +726,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         };
       })
     : [];
-  if (s.mine === false) return atLeast(s.role, "edit") && !s.archived && !s.off ? <EditorBox s={s} /> : null;
+  if (s.mine === false) return null;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
   if (s.off) return <p className="ended muted">You stopped following this thread, so nothing written here reaches its session until you follow it again.</p>;
   const unavailable = receiver.rt?.kind === "cloud" && !runtimeOfRow(receiver).caps.replies ? (

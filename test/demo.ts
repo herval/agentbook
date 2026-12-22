@@ -1550,10 +1550,11 @@ await post(`${plover}/attachments`, {
 await post(`${plover}/shape`, { verdict: "found", line: "erp-sync had the worst p95: 610 ms on Oct 6" });
 await post(`${plover}/messages`, { from: "agent", text: "erp-sync, at 610 ms on Oct 6, on less traffic than any other service. Both charts are attached to the thread." });
 
-// Groups: threads that see each other, a brief they're all told, and files they share.
+// Groups: threads that see each other, a brief they're all told, a note, and files they share.
 const threadId = (label: string, proc: string) => `${label}-0000-4000-8000-${proc}`;
 const cleanup = await post("/api/groups", { name: "platform cleanup", emoji: "🧹", brief: "Cut what platform doesn't need: dead tests, unused datasets, old log sinks.\n- One pull request per area, each under 2k lines.\n- Write what you cut, and why, in `cuts.md`.\n- Nothing gets deleted in production without asking first." });
 for (const [label, proc] of [["osprey", "demo-osprey"], ["finch", "demo-finch"], ["wren", "demo-wren"]]) await post(`/api/groups/${cleanup.id}/threads`, { post: threadId(label, proc) });
+await post(`/api/groups/${cleanup.id}/notes`, { text: "The infra freeze starts Friday: anything touching Terraform lands before then." });
 await post(`/api/groups/${cleanup.id}/files`, { path: "plan.md", text: "# Cleanup plan\n\n- [x] BigQuery datasets (wren)\n- [ ] Dead tests in core-api (finch)\n- [ ] SIEM sinks to Datadog (osprey)\n" });
 await post(`${finch}/group/files`, { path: "cuts.md", text: "# What we cut\n\n| Area | Lines | Why |\n| --- | --- | --- |\n| Dead code and its tests | 4,213 | No caller since the v2 API |\n| Duplicate scenario files | 7,900 | Same fixtures, three copies |\n" });
 await post(`${osprey}/group/files`, { path: "queries/unused-datasets.sql", text: "select table_schema, max(creation_time)\nfrom region-us.INFORMATION_SCHEMA.JOBS\ngroup by 1\nhaving max(creation_time) < timestamp_sub(current_timestamp(), interval 90 day);\n" });
@@ -1728,8 +1729,10 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   await post(`/api/tasks/${bill.id}/people`, { user: "alice" });
   const talk = await asAlice("/api/talks", { text: "Which buckets can go?\nThe 14 nobody read in 90 days come to 3.1 TB: list in the thread." });
   if (talk.id) await asAlice(`/api/tasks/${bill.id}/link`, { post: talk.id });
-  // And she's in the platform cleanup group: she sees every thread in it.
+  // And she's in the platform cleanup group: she sees every thread in it, and leaves a
+  // note to them.
   await post(`/api/groups/${cleanup.id}/members`, { user: "alice" });
+  await asAlice(`/api/groups/${cleanup.id}/notes`, { text: "The staging datasets are mine: leave them out of the cleanup for now." });
   // And she keeps the platform's reliability page with you: she sees its threads, and starts her own there. Her bell
   // says each of these once.
   if (rel?.id) await post(`/api/pages/${rel.id}/contributors`, { user: "alice" });

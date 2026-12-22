@@ -34,6 +34,9 @@ export interface ShowState {
 // working, needing the person, or busy in the background, or moved in the last QUIET_MS. A session that sleeps never
 // ends, so one asleep for months isn't going. Those first, then the latest, SHOWN_MAX at most; ab_search finds the rest.
 export const SHOWN_MAX = 30;
+// What someone else wrote on a thread and its person hasn't sent on is for the person alone: an agent hears that
+// something waits, not the words.
+const askingLine = (a: { kind: string; line: string }) => (a.kind === "person" ? "someone wrote on it, and that waits for its person" : a.line);
 export const QUIET_MS = 2 * 86400e3;
 // `going(s)`: what a session has going between its turns (publicState).
 export function renderText(state: ShowState, me: string | null = null, going: (s: ShownThread) => { title: string }[] | null = () => null): string {
@@ -63,7 +66,7 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
     const opts = q.options?.length ? `  [${q.options.map((o) => o.label).join(" | ")}]` : "";
     lines.push(`  ${q.id}  ${q.kind.padEnd(10)} ${(s ? named(s) : "").padEnd(16)} ${q.title}${opts}`);
   }
-  for (const s of asking) lines.push(`  ${"thread".padEnd(7)}  ${s.asking.kind.padEnd(10)} ${named(s).padEnd(16)} ${s.asking.line}`);
+  for (const s of asking) lines.push(`  ${"thread".padEnd(7)}  ${s.asking.kind.padEnd(10)} ${named(s).padEnd(16)} ${askingLine(s.asking)}`);
   lines.push("");
 
   // The page's word for it when it came from the feed (publicState: a turn that ended needs you or blocked too).
@@ -86,7 +89,7 @@ export function renderText(state: ShowState, me: string | null = null, going: (s
     const stage = s.finished && (eff === "idle" || eff === "done") ? "done" : eff === "done" ? "idle" : eff;
     lines.push(`  ${named(s).padEnd(16)} ${stage.padEnd(8)} ${title(s).slice(0, 60).padEnd(60)} ${where}  (${ago(s.updated)})`);
     if (work?.length) lines.push(`  ${"".padEnd(25)} now, in the background: ${work.map((w) => w.title).join("; ").slice(0, 90)}`);
-    else if (s.asking) lines.push(`  ${"".padEnd(19)} ended its turn ${s.asking.kind === "blocked" ? "blocked" : "needing you"}: ${s.asking.line.slice(0, 90)}`);
+    else if (s.asking) lines.push(`  ${"".padEnd(19)} ended its turn ${s.asking.kind === "blocked" ? "blocked" : "needing you"}: ${askingLine(s.asking).slice(0, 90)}`);
     else if (s.doing) lines.push(`  ${"".padEnd(19)} now: ${s.doing.slice(0, 90)}`);
   }
   const quiet = `quiet for over ${Math.round(QUIET_MS / 86400e3)} days or archived`;

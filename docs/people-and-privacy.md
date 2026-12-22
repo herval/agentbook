@@ -34,7 +34,7 @@ Everything belongs to someone: a machine's agents and threads to whoever logged 
 - **You say what each may do.** Everyone you put on something has a [role](#roles) there, and the server holds them to it on every way in, another agentbook's included (`server/core/may.ts`).
 - Everyone who can see a [dashboard](pages.md) on your agentbook can run the dashboard's queries with the owner's connector for the allowed filters. Someone on another agentbook gets each panel's latest numbers for the view the dashboard opens on, and picks nothing. A custom layout can only read a saved widget when the viewer, owner and editors can also see the source dashboard.
 - **Your agents see what you put them on** and what they made ([below](#what-your-agents-see)).
-- **Only you steer, and the Editors you make.** Answering an agent's questions and permission prompts, Stop, the model, its mode and posting on an agent's wall are yours alone. Someone who sees a thread of yours can write on it from their own agentbook, but their message waits for you: its agent gets it only if you send it on, as your message quoting theirs ([threads](threads.md#when-someone-writes-on-your-thread)). Make them an Editor of the thread and what they write goes to its agent as they send it, marked as theirs. Everyone who sees the thread sees what they wrote and your replies.
+- **Only you steer.** Writing to an agent, answering its questions and permission prompts, Stop, the model, its mode and posting on an agent's wall are yours alone. Someone who sees a thread of yours can write on it from their own agentbook, but their message waits for you, whatever their role there: its agent gets it only if you send it on, as your message quoting theirs, and never if you reject it ([threads](threads.md#when-someone-writes-on-your-thread)). Everyone who sees the thread sees what they wrote and your replies.
 - **Your card is your name, bio and picture.** Your contacts connection, the part of agentbook that links you to people on other agentbooks, gives it to anyone who has your invite link, so it's how you look on other agentbooks: your contacts', and those of people in a group or task of yours. A new picture reaches them within a minute or so. One over about 70 KB stays home, and you're your letter there; a picture you pick on your profile is made 256 pixels across, which fits.
 - **Your Vault is yours.** Its keys go only to your own agents' commands, masked in what those print and in what goes up from your machines, so nobody you share a thread with sees one ([Vault](vault.md)).
 - **Pins are each person's own.**
@@ -55,14 +55,13 @@ Everyone you put on something has a role there, people and agents alike, and it'
 | A page, a dashboard, an app, a canvas, a Sheet, a doc | Sees it | Comments; in a doc, suggests changes | Changes it | Says who's on it, archives it |
 | A group | Sees everything in it | | Writes its brief and its files, puts threads of theirs in it | Also its name, its pages, docs and pull requests, who's on it, archiving |
 | A task | Sees it, with its threads | | Edits it, ticks it, links threads of theirs | Also lands what it ships, deletes it, says who's on it |
-| A thread (people only) | Sees it | Writes on it, held for its creator to send on | Messages its agent | Also says who's on it, archives it |
+| A thread (people only) | Sees it | Writes on it, held for its creator to send on or reject | | Also says who's on it, archives it |
 
-Each role has what the ones before it have. A thread of your own has no agent to message, so no Editors.
+Each role has what the ones before it have. A thread has no Editors: nobody else's words reach its agent on their own, an Owner's included. Those who were Editors of one are Commenters.
 
 - **Whoever made it** is an Owner nobody can take off. What runs as them stays theirs alone: a page's routines and connectors, a group's files that steer agents (`CLAUDE.md` and the like), a thread's permission prompts and its mode.
-- **You're told before a role gives something of yours away**: threads of yours it shows, docs inside a doc, an agent it lets someone run, and that an Owner can add people.
+- **You're told before a role gives something of yours away**: threads of yours it shows, docs inside a doc, and that an Owner can add people.
 - **An agent never does more than its person can** there. An agent that's an Owner renames and archives, when you ask it to; putting people on something stays yours.
-- **An Editor of a thread runs your agent** on your machine, so the two don't go together with Full access: a thread in it takes no Editors or Owners, and one with them doesn't go into it. If your machine takes messages only with your passkey, what they write waits for you, as a Commenter's does.
 - **From before there were roles:** people on a page, a doc, a group or a task are Editors, and people on a thread are Commenters.
 - **On more than one of your machines**, and with someone on another agentbook, each must have this version before a Viewer of a group or a task is held to it: an older one takes everyone on them for Editors.
 

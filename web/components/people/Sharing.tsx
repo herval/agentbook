@@ -14,7 +14,7 @@ import { ROLES_ON, ROLE_WORDS, aRole, atLeast } from "../../../plugin/shared/rol
 import type { May, Role } from "../../../plugin/shared/roles.ts";
 import { inactiveAgent, many, sortAgents } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
-import { agoText, isTalkId, listText, plural } from "../../lib/format.ts";
+import { agoText, listText, plural } from "../../lib/format.ts";
 import { agentHref, noteHref, personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { personOf, setApp, useApp } from "../../lib/store.ts";
@@ -60,8 +60,8 @@ const ROUTES: Record<ShareKind, (id: string) => string> = {
   thread: (id) => `/api/threads/${id}/people`,
   agent: (id) => `/api/agents/${id}/people`,
 };
-// The roles there are on one. A thread of a person's own has no agent to message, so no Editors.
-export const rolesFor = (kind: ShareKind, id: string): Role[] => (kind === "thread" && isTalkId(id) ? ROLES_ON.thread.filter((r) => r !== "edit") : ROLES_ON[kind === "agent" ? "thread" : kind]);
+// The roles there are on one: an agent's are what its new threads start with.
+export const rolesFor = (kind: ShareKind): Role[] => ROLES_ON[kind === "agent" ? "thread" : kind];
 
 // The copies of a thread the page holds take its people at once.
 export function patchPeople(id: string, people: NonNullable<Thread["people"]>) {
@@ -149,7 +149,7 @@ function SharingOf({ kind, id, home, pick, head = "Shared with", roles: some, ro
   }, [everyone]);
 
   const it: Shared = { kind, id, home, pick };
-  const roles = some || rolesFor(kind, id);
+  const roles = some || rolesFor(kind);
   const rolesOf = (user: string | undefined) => (rolesAway && personOf(user)?.elsewhere ? rolesAway : roles);
   const size = small ? "av--sm" : "";
   const bots = (now && now.of === agents ? now.rows : agents) || [];
