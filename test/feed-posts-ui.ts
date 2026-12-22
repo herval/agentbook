@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Replying under a post on your feed, in a real browser (web/components/post/FeedPostCard.tsx): what you say shows as
 // soon as it's sent, on the feed and on the post's own page (web/views/feed/PostPage.tsx), and so does what its poster
-// says back while you look.
+// says back while you look. And what a post says is drawn as markdown.
 // Run: node test/feed-posts-ui.ts   (needs Chrome: CHROME=<path>)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
@@ -51,5 +51,18 @@ await say({ id: "hello", title: "Not this one" });
 await say({ id: "second", reply: "On the second" });
 check(await until(() => tab.js(`document.querySelector(".fp-said")?.textContent.includes("On the second")`), 3000), "on another post's page, its own news comes");
 check((await tab.js(`document.querySelector(".post-title").textContent`)) === "Second", "and the first one's doesn't");
+// What it says under its headline is markdown (ab_feed_post's `text`): drawn, not shown as it was typed.
+const brief = (await say({ id: "brief", title: "Daily brief", text: "**Clio:** 32.7K followers.\nUp from 31K.\n\n- Video on Dec 27\n- [Next slot](https://example.com/slot)\n\nAll on https://example.com/all." })) as { post: string };
+for (const [where, hash] of [
+  ["the post's own page", `#/feed/posts/${brief.post}`],
+  ["the feed", "#/"],
+] as const) {
+  await tab.go(hash);
+  const card = `[...document.querySelectorAll(".fp-post")].find((c) => c.querySelector(".post-title")?.textContent === "Daily brief")?.querySelector(".fp-in")`;
+  await until(() => tab.js(`!!${card}`));
+  const drawn = await tab.js(`(() => { const e = ${card}; const all = (q) => [...e.querySelectorAll(q)]; return JSON.stringify({ bold: all("strong").map((x) => x.textContent), items: all("li").map((x) => x.textContent), paragraphs: all("p").length, breaks: all("br").length, links: all("a").map((x) => x.getAttribute("href")), raw: /\\*\\*|\\]\\(/.test(e.textContent) }); })()`);
+  const want = JSON.stringify({ bold: ["Clio:"], items: ["Video on Dec 27", "Next slot"], paragraphs: 2, breaks: 1, links: ["https://example.com/slot", "https://example.com/all"], raw: false });
+  check(drawn === want, `on ${where}, a post's markdown is drawn: bold, a list, paragraphs and links`, `${drawn}\n      not ${want}`);
+}
 check(!t.errors.length, "no errors on the page", t.errors.join("\n"));
 await t.end();
