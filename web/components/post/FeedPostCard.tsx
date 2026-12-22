@@ -12,6 +12,7 @@ import type { FPostRow, PollRow, Thread } from "../../lib/types.ts";
 import type { Attachment as AttachmentRec } from "../../../plugin/shared/types.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { Markdown } from "../Markdown.tsx";
 import { Attachment } from "../thread/Results.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { Hl } from "./util.tsx";
@@ -329,7 +330,7 @@ export function FeedPostCard({ fpost: p }: { fpost: FPostRow }) {
         )}
       </h2>
       <div className="fp-in">
-        {body.trim() ? <p className="post-text">{linked(body.trim())}</p> : null}
+        {body.trim() ? <Markdown className="post-text md" text={body.trim()} /> : null}
         <Progress p={p} />
         <Steps p={p} />
         <Facts p={p} />
