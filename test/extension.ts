@@ -253,6 +253,32 @@ try {
   const groupOf = (id: number) => js(`chrome.tabs.get(${id}).then(t => t.groupId)`);
   assert(!(await screen()).includes("Search report"));
   console.log("PASS  The drawing alone before a thread, and the Feed's chips under the box: agent, mode, workspace and browser");
+  // With Agentbook in front, a new thread is still about the page before.
+  const front = (id: number) => js(`chrome.tabs.update(${id}, {active:true}).then(() => 1)`);
+  const inFront = () => js(`chrome.tabs.query({active:true, windowId:${tab.windowId}}).then(t => t[0].id)`);
+  const asks = () => js('document.querySelector("ab-box").dataset.ph');
+  await front(await js(`chrome.tabs.query({windowId:${tab.windowId}}).then(all => all.find(t => t.url.startsWith(${JSON.stringify(origin)})).id)`));
+  await choose("Threads", "New thread");
+  assert(await until(async () => await asks() === "Ask about " + new URL(site).host, 3000), await asks());
+  await click('[aria-label="Point to page"]');
+  assert(await sees(".picking"), await screen());
+  assert(await until(async () => await inFront() === tab.id, 3000), "pointing goes to the page: " + await screen());
+  await click('[aria-label="Stop picking"]');
+  assert(await until(() => js('!document.querySelector(".picking")')));
+  // A page of Chrome's own: both buttons say so.
+  const chromes = await js(`chrome.tabs.create({url: "chrome://extensions/", active: true, windowId: ${tab.windowId}}).then(t => t.id)`);
+  assert(await until(() => js(`chrome.tabs.get(${chromes}).then(t => t.title === "Extensions" && t.status === "complete")`), 8000));
+  assert(await until(async () => await asks() === "Ask"));
+  for (const label of ["Point to page", "Screenshot"]) {
+    await click(`[aria-label="${label}"]`);
+    assert(await until(async () => (await screen()).includes("Can't read “Extensions”. Open a web page."), 3000), label + ": " + await screen());
+    if (label === "Screenshot") await shot("no-page");
+    await click('[aria-label="Dismiss"]');
+  }
+  await js(`chrome.tabs.remove(${chromes})`);
+  await front(tab.id);
+  assert(await until(async () => await asks() === "Ask about " + new URL(site).host));
+  console.log("PASS  Before a thread, pointing goes back to the page from Agentbook, and a page of Chrome's own says why not");
   await click('[aria-label="Point to page"]');
   assert(await sees(".picking"));
   await sleep(450);
@@ -551,7 +577,7 @@ try {
   assert(await js('[...document.querySelectorAll(".pk-menu .pk-div")].some(e => !e.hidden && /Needs you|Working|Earlier/.test(e.textContent))'));
   await shot("threads");
   await type("[data-pk-q]", "zzz");
-  assert(await until(() => js('document.querySelector(".fb-none:not([hidden])")?.textContent === "No thread called that."')));
+  assert(await until(() => js('document.querySelector(".fb-none:not([hidden])")?.textContent === "No thread found."')));
   assert(await js(`${menuRows("Threads")}.every(e => e.hidden)`));
   await type("[data-pk-q]", "december");
   assert(await until(() => js(`${menuRows("Threads")}.filter(e => !e.hidden).length === 1`)));
@@ -559,6 +585,23 @@ try {
   assert(await sees(".answer"));
   assert.match(await js('document.querySelector(".cp-pick").innerText'), /December release/);
   console.log("PASS  The thread selector finds a thread by name and brings the real conversation in");
+
+  // By what's in a thread: words of a message, and a pull request's link as the page's address has one.
+  await req("POST", "/api/procs/box-chrome/messages", { body: { from: "agent", text: "The fix waits on https://github.com/acme/search/pull/71 for review." } });
+  const shown = `${menuRows("Threads")}.filter(e => !e.hidden)`;
+  for (const [typed, marked] of [["drafted quoted", "drafted"], ["https://github.com/acme/search/pull/71/files", "/pull/71"]]) {
+    await click('[aria-label="New thread"]');
+    assert(await sees(".art"));
+    await open("Threads");
+    await type("[data-pk-q]", typed);
+    assert(await until(() => js(`${shown}.length === 1 && ${shown}[0].querySelector(".cp-hit mark")?.textContent === ${JSON.stringify(marked)}`)), typed + ": " + await js('document.querySelector(".pk-menu").innerText'));
+    assert(await js('[...document.querySelectorAll(".pk-menu .pk-div")].filter(e => !e.hidden).map(e => e.textContent).join() === "In messages"'));
+    await shot(marked === "drafted" ? "threads-words" : "threads-pull");
+    await js(`${shown}[0].click()`);
+    assert(await sees(".answer"));
+    assert.match(await js('document.querySelector(".cp-pick").innerText'), /December release/);
+  }
+  console.log("PASS  The thread selector finds a thread by a message's words, and by a pull request's link");
 
   // The real web picker changes the paired account's edition. Keep the thread
   // and an unsent draft in the panel while the settings page changes.
@@ -741,6 +784,28 @@ try {
   await js(`chrome.tabs.update(${pinned.id},{active:true})`);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+
+  // An archived thread is found too, and read. A message brings the thread back, and the browser goes with it.
+  const archived = async () => (await req("GET", "/api/sessions/th-new-1", { cookie })).archived;
+  assert.equal((await req("POST", "/api/sessions/th-new-1/flag", { cookie, body: { archived: true } })).status, 200);
+  assert.equal(await archived(), true);
+  await click('[aria-label="New thread"]');
+  assert(await sees(".art"));
+  await open("Threads");
+  assert(await until(() => js(`${menuRows("Threads")}.length > 1 && !${menuRows("Threads")}.some(e => e.dataset.pkValue === "th-new-1")`)), "an archived thread isn't in the list: " + await js('document.querySelector(".pk-menu").innerText'));
+  await type("[data-pk-q]", "across reconnect");
+  assert(await until(() => js(`${shown}.length === 1 && !!${shown}[0].querySelector('.cp-arch[aria-label="Archived"]')`)), await js('document.querySelector(".pk-menu").innerText'));
+  await shot("threads-archived");
+  await js(`${shown}[0].click()`);
+  assert(await sees(".answer"), await screen());
+  assert.equal(await archived(), true, "reading leaves the thread archived");
+  await type("ab-box", "Is the heading right?");
+  await click(".compose-send:not(.cp-stop)");
+  assert(await until(async () => !await archived(), 8000), "a message brings the thread back: " + await screen());
+  assert(await until(async () => (await tool({ action: "tabs" }, proc)).startsWith("Untrusted browser data."), 5000), "with the browser: " + await screen());
+  assert(!(await screen()).includes("private thread"), await screen());
+  console.log("PASS  An archived thread is found and read, and a message brings the thread back with the browser");
+  if (await js('!!document.querySelector(".cp-stop")')) await click(".cp-stop");
   await click('[aria-label="New thread"]');
   assert(await sees(".art"));
   await choose("Agent", "Codex");

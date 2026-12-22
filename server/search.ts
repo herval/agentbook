@@ -586,16 +586,18 @@ export function createSearch({ file, relay, state, log = () => {} }: SearchOptio
     {
       kinds,
       limit = 15,
+      fts = ftsQuery(q),
       allow,
       archived,
     }: {
       kinds?: SearchKind[];
       limit?: number;
+      // An FTS5 query in place of the words' own.
+      fts?: string | null;
       allow: (row: SearchDocRow) => boolean;
       archived?: (row: SearchDocRow) => boolean;
     },
   ): { fts: string; indexing: boolean; hits: SearchCandidate[] } {
-    const fts = ftsQuery(q);
     if (!fts) return { fts: "", indexing: isIndexing(), hits: [] };
     catchUp();
 

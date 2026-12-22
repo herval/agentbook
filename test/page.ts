@@ -1275,7 +1275,7 @@ const feedBack = await iphone.js<number>(`scrollY`);
 check(feedAt > 0 && feedBack === feedAt, `closing the sheet puts the page back where it was before the keyboard moved it (${feedAt}px, now ${feedBack}px)`);
 
 // Enough groups that the sheet's Where it goes menu, and the feed's, get a box to find one in.
-await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember"].map((name) => fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })))`);
+await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember", "Flint", "Grove"].map((name) => fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })))`);
 await sleep(600);
 await iphone.click("[data-compose-fab]");
 await sleep(120);

@@ -1,6 +1,6 @@
 // app.ts menu1: a chip that opens a menu of rows to pick one (or several, `set`), with a field to find one (`find`),
 // as the filter bar's and the composer's menus are.
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { useDismiss } from "../lib/hooks.ts";
@@ -13,7 +13,7 @@ export interface MenuRow {
   text?: string;
   find?: string;
   face?: ReactNode;
-  note?: string;
+  note?: ReactNode;
   title?: string;
   on?: boolean;
   off?: boolean;
@@ -22,9 +22,9 @@ export interface MenuRow {
   of?: string;
   divider?: string;
   hint?: string;
-  // A second line under its name (what a preset sets), and × to take it out of the menu (`remove`, its title), which
+  // A second line under its name (what a preset sets, the words a search found), and × to take it out of the menu (`remove`, its title), which
   // the menu's onRemove hears.
-  sub?: string;
+  sub?: ReactNode;
   remove?: string;
   // A pencil that puts a box where its name is, which takes this many letters: the menu's onRename hears the new one.
   rename?: number;
@@ -47,6 +47,9 @@ export interface MenuPickProps {
   unpick?: boolean;
   // Keep focus in the editor that's open (e.g. mobile compose sheet) so tapping chips doesn't dismiss the virtual keyboard.
   keepFocus?: boolean;
+  // Rows from the server for what's typed (threads by what's in them), under the ones the find box finds here, less any
+  // of those. Rejects with why there are none.
+  onFind?: (typed: string) => Promise<MenuRow[]>;
   // The span's extra class ("put-pk").
   cls?: string;
   // A row's × (one with `remove`) heard.
@@ -66,7 +69,7 @@ export interface MenuPickProps {
 // value is then its own plus ":" and what you typed. With `of` ("group"), only a row of that kind (its value
 // "group|…") with that very name hides it, where the menu has several kinds. A row with `later` shows only when what
 // you type finds it, and { hint } is a line that shows until you type ("12 more: type to find one").
-export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onRemove, onRename, back = false }: MenuPickProps) {
+export function MenuPick({ id, label, title, face, rows, set = false, none = false, find = false, onPick, what, btnClass, menuClass = "", unpick = false, keepFocus = false, cls = "", onFind, onRemove, onRename, back = false }: MenuPickProps) {
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const close = useCallback((refocus?: boolean) => {
@@ -122,7 +125,7 @@ export function MenuPick({ id, label, title, face, rows, set = false, none = fal
       >
         {face}
       </button>
-      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onRemove={onRemove} onRename={onRename} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
+      {open && <PkMenu label={label} rows={rows} findAlways={find} what={what} menuClass={menuClass} unpick={unpick} keepFocus={keepFocus} back={back && keepFocus} onFind={onFind} onRemove={onRemove} onRename={onRename} onChoose={choose} onClose={() => { close(true); if (keepFocus) restoreEditor(); }} />}
     </span>
   );
 }
@@ -167,8 +170,30 @@ function RenameRow({ r, onSave, onDone }: { r: MenuRow; onSave: (name: string) =
   );
 }
 
+const FIND_DELAY_MS = 180;
+// What onFind has for the find box's words. While the next ones are looked for (`asking`), the last ones' rows stay.
+function useFound(typed: string, onFind: MenuPickProps["onFind"]) {
+  const [got, setGot] = useState<{ typed: string; rows: MenuRow[]; error?: string }>({ typed: "", rows: [] });
+  const on = !!onFind && typed.length > 1;
+  useEffect(() => {
+    if (!on) return;
+    let stale = false;
+    const t = setTimeout(() => {
+      onFind(typed)
+        .then((rows) => ({ rows }), (e) => ({ rows: [], error: e.message }))
+        .then((r) => !stale && setGot({ typed, ...r }));
+    }, FIND_DELAY_MS);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [on, typed]);
+  const asking = on && got.typed !== typed;
+  return { rows: on ? got.rows : [], asking, error: on && !asking ? got.error : undefined };
+}
+
 // The menu itself: its find box when it's long (or always, with `find`), its rows, and "No … called that".
-export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, back = false, onRemove, onRename, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; back?: boolean; onRemove?: (value: string) => void; onRename?: MenuPickProps["onRename"]; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
+export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", unpick = false, keepFocus = false, back = false, onFind, onRemove, onRename, onChoose, onClose }: { label: string; rows: MenuRow[]; findAlways?: boolean; what?: string; menuClass?: string; unpick?: boolean; keepFocus?: boolean; back?: boolean; onFind?: MenuPickProps["onFind"]; onRemove?: (value: string) => void; onRename?: MenuPickProps["onRename"]; onChoose: (r: MenuRow, byKey: boolean) => void; onClose: () => void }) {
   what ||= label.toLowerCase();
   const [typed, setTyped] = useState("");
   const menu = useRef<HTMLDivElement>(null);
@@ -180,6 +205,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
     if (value === null) (menu.current?.querySelector(".fb-list")?.children[i] as HTMLElement | undefined)?.focus({ preventScroll: true });
   };
   const words = typed.trim().toLowerCase();
+  const far = useFound(typed.trim(), onFind);
   const hasFind = findAlways || rows.filter((r) => "value" in r).length > 10;
   // A row that makes one stays, named after what's typed, unless a row (of its kind, with `of`) has that very name.
   const same = (of?: string) => rows.some((r) => "value" in r && !r.make && (r.find || r.text || "").toLowerCase() === words && (!of || String(r.value).startsWith(`${of}|`)));
@@ -191,8 +217,9 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
   let div: { r: MenuRow; hidden: boolean } | null = null;
   let any = false;
   let above = 0;
+  const here = new Set<string | undefined>();
   const end = () => div && (div.hidden = !any || (!div.r.divider && !above));
-  for (const r of rows) {
+  for (const [i, r] of [...rows, ...far.rows].entries()) {
     if ("divider" in r) {
       end();
       div = { r, hidden: false };
@@ -200,7 +227,8 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
       drawn.push(div);
     } else if ("hint" in r) drawn.push({ r, hidden: !!words });
     else {
-      const hidden = !shownOf(r);
+      const hidden = i < rows.length ? !shownOf(r) : here.has(r.value);
+      if (!hidden && i < rows.length) here.add(r.value);
       if (!hidden) [any, shown] = [true, shown + 1];
       drawn.push({ r, hidden });
     }
@@ -238,6 +266,7 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
         }
         if (e.key === "Enter" && (e.target as HTMLElement).matches("[data-pk-q]")) {
           e.preventDefault(); // rather than send the composer
+          if (far.asking && !here.size) return; // what's under the box is what the last words found
           return rowsNow()[0]?.click();
         }
         if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
@@ -337,8 +366,8 @@ export function PkMenu({ label, rows, findAlways = false, what, menuClass = "", 
             </button>
           ),
         )}
-        <p className="fb-none" hidden={shown > 0}>
-          No {what} called that.
+        <p className="fb-none" hidden={shown > 0 && !far.error}>
+          {far.error || (far.asking ? "Searching…" : onFind ? `No ${what} found.` : `No ${what} called that.`)}
         </p>
       </div>
     </div>

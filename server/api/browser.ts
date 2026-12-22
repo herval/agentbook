@@ -1,6 +1,6 @@
 // A paired profile or the older signed-in tab can serve a private thread.
 import { browserAction, browserProtocol } from "../../plugin/shared/browser.ts";
-import type { BrowserHome } from "../../plugin/shared/browser.ts";
+import type { BrowserFound, BrowserHome } from "../../plugin/shared/browser.ts";
 import { browserChannels } from "../browser.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { postOr404, threadPeople, throughOf } from "../core/follows.ts";
@@ -13,6 +13,7 @@ import { workspacesOf } from "../feed.ts";
 import { browserApp } from "./browser-app.ts";
 import { guestRecord } from "./guests.ts";
 import { prefsOf } from "./prefs.ts";
+import { threadsWith } from "./search.ts";
 import { viewForReq } from "./views.ts";
 
 const panels = browserChannels();
@@ -59,16 +60,18 @@ route("GET", "/api/browser", (req, res, { query }) => {
   const ids = new Set(agents.map((a) => a.id));
   const ws = workspacesOf(view);
   const wsName = new Map((view.workspaces || []).map((w) => [w.id, w.name]));
-  const threads = view.sessions
-    .filter((s) => s.mine !== false && ids.has(s.agent) && !s.archived && !s.hidden && !s.people?.length && !s.through?.length && !s.guest_of && !s.cloud)
-    .sort((a, b) => b.updated.localeCompare(a.updated))
-    .slice(0, 100)
-    .map((s) => ({
-      id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated,
-      label: s.label,
-      where: wsName.get(ws.of(s)[0]),
-      state: s.effective === "needs" || s.open_questions ? "needs" as const : s.busy || s.effective === "working" ? "working" as const : s.effective === "done" ? "done" as const : undefined,
-    }));
+  const mine = view.sessions
+    .filter((s) => s.mine !== false && ids.has(s.agent) && !s.hidden && !s.off && !s.people?.length && !s.through?.length && !s.guest_of && !s.cloud);
+  const row = (s: typeof mine[number]): BrowserHome["threads"][number] => ({
+    id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated,
+    label: s.label,
+    where: wsName.get(ws.of(s)[0]),
+    state: s.effective === "needs" || s.open_questions ? "needs" : s.busy || s.effective === "working" ? "working" : s.effective === "done" ? "done" : undefined,
+  });
+  // What the thread list's box finds, by what's in them: past the newest hundred, and the archived ones too.
+  const q = query.get("q");
+  if (q !== null) return ok(res, { threads: threadsWith(mine, q).map(({ s, ...found }) => ({ ...row(s), ...(s.archived ? { archived: true } : {}), ...found })) } satisfies BrowserFound);
+  const threads = mine.filter((s) => !s.archived).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 100).map(row);
   ok(res, {
     protocol: browserProtocol, user: req.user.id, username: req.user.username, theme: prefsOf(req.user.id).theme, agents, threads, app: browserApp(req.user, view, ids),
   } satisfies BrowserHome);
