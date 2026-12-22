@@ -9,7 +9,10 @@ import type { TaskRow } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 import { BrandMark, closeForm, goConnect, taskConnectorsOf } from "./tasks/connectors.tsx";
 import { TaskPicks, TaskRowItem } from "./tasks/TaskRow.tsx";
-import { addTask, doneTasks, oneOf, openTasks, pageById, SCOPED, setUi, taskGroups, tasksLens, useTasksUi } from "./tasks/tasks.ts";
+import { SharedTaskItem } from "./tasks/SharedTask.tsx";
+import { addTask, doneTasks, oneOf, openTasks, pageById, SCOPED, setUi, taskGroups, tasksLens, theirTasks, useTasksUi } from "./tasks/tasks.ts";
+import { NewCount } from "./people/SharedAsk.tsx";
+import { sharedAsks } from "../lib/shared.ts";
 
 const TASKS_SHOWN = 8;
 
@@ -145,6 +148,8 @@ export function TasksCard({ own = null }: { own?: string | null }) {
   const all = own ? `#/tasks?workspace=${encodeURIComponent(own)}` : scopeHref("tasks");
   const mine = openTasks();
   const rows = mine.filter(shown);
+  // The ones of contacts you're on, after yours.
+  const theirs = own ? [] : theirTasks("todo", scope);
   const elsewhere = own ? 0 : mine.filter((t) => !t.done && !shown(t)).length;
   const today = doneTasks().filter((t) => new Date(t.done_at).toDateString() === new Date().toDateString() && (!own || inWs(t)) && onPages(t));
   const away = groups.length ? (ws.length || pages.length ? "elsewhere" : "not in this group") : !pages.length ? "in other workspaces" : ws.length ? "elsewhere" : pages.length > 1 ? "not on these pages" : "not on this page";
@@ -154,7 +159,7 @@ export function TasksCard({ own = null }: { own?: string | null }) {
   const addGroup = taskGroups().find((g) => scoped && g.id === oneOf(scope, "group"))?.id || null;
   const addWs = route.name === "workspace" ? route.id : scoped ? oneOf(scope, "workspace") : null;
   const addAgent = scoped ? oneOf(scope, "agent") : null;
-  const unfilteredEmpty = !rows.length && !own && !groups.length && !pages.length && !elsewhere;
+  const unfilteredEmpty = !rows.length && !theirs.length && !own && !groups.length && !pages.length && !elsewhere;
   const activeConns = taskConnectorsOf(data?.connectors);
   const hasLinear = activeConns.some((c) => c.kind === "linear");
   const hasGithub = activeConns.some((c) => c.kind === "github");
@@ -170,6 +175,7 @@ export function TasksCard({ own = null }: { own?: string | null }) {
       <h3 className="rail-h">
         <a className="rail-t" href={all}>
           Tasks
+          <NewCount n={own ? 0 : sharedAsks(data, "tasks").length} />
         </a>
         <span className="rail-acts">
           <a href={all}>See all</a>
@@ -185,10 +191,13 @@ export function TasksCard({ own = null }: { own?: string | null }) {
       ) : (
         <>
           {adding ? <TaskAdd page={addPage} ws={addWs} agent={addAgent} group={addGroup} /> : null}
-          {rows.length ? (
+          {rows.length || theirs.length ? (
             <ul className="task-list">
               {rows.slice(0, TASKS_SHOWN).map((t) => (
                 <TaskRowItem key={t.id} t={t} chip={ws.length !== 1} short on={pages.length === 1 ? pages[0] : null} />
+              ))}
+              {theirs.slice(0, Math.max(0, TASKS_SHOWN - rows.length)).map((x) => (
+                <SharedTaskItem key={`${x.by}/${x.id}`} x={x} />
               ))}
             </ul>
           ) : adding ? null : (
@@ -196,9 +205,9 @@ export function TasksCard({ own = null }: { own?: string | null }) {
           )}
         </>
       )}
-      {rows.length > TASKS_SHOWN || elsewhere || today.length ? (
+      {rows.length + theirs.length > TASKS_SHOWN || elsewhere || today.length ? (
         <div className="tasks-foot">
-          {rows.length > TASKS_SHOWN ? <a href={all}>and {rows.length - TASKS_SHOWN} more</a> : null}
+          {rows.length + theirs.length > TASKS_SHOWN ? <a href={all}>and {rows.length + theirs.length - TASKS_SHOWN} more</a> : null}
           {elsewhere ? (
             <a href={scopeHref("tasks", NO_SCOPE)}>
               {elsewhere} {away}

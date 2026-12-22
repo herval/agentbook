@@ -220,7 +220,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
       >
         <option value="">+ Link an artifact or thread</option>
         {pages.length ? (
-          <optgroup label="Dashboards & apps">
+          <optgroup label="Dashboards & pages">
             {pages.map((p) => (
               <option key={p.id} value={`page:${p.id}`}>
                 {`${p.emoji ? `${p.emoji} ` : ""}${p.title}`}

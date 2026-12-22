@@ -6,10 +6,9 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { drivenBy, machineOf, postOwner, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
+import { drivenBy, machineOf, resumable, runtimeOfRow, tildeOn, waits } from "../../lib/agents.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { atLeast } from "../../../plugin/shared/roles.ts";
 import { sendingDone, sendingStarted, useMedia } from "../../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
 import { dvQuote, saidShort } from "../../lib/said.ts";
@@ -25,15 +24,15 @@ import { SendBox, SendButton } from "../SendBox.tsx";
 import { kindWords } from "../machines/words.ts";
 import { NextBar } from "../post/Loops.tsx";
 import { ShareAsk, askToShare } from "../people/ShareAsk.tsx";
-import { resumable, sideOk, typedText, untrustedIn } from "./Bubble.tsx";
+import { sideOk, typedText, untrustedIn } from "./Bubble.tsx";
 import { unaccepted } from "../../../plugin/shared/full-access.ts";
 import { FullAccessBox, startAcceptPath } from "../FullAccess.tsx";
 import { CmdNote, CmdPop, cmdToSend } from "./Commands.tsx";
 import { ThemedThread } from "./page-ui.ts";
 import { Cover, FileChip, isPicFile } from "./FileChip.tsx";
-import { ToHint, guestParent, guestRows, sendToGuests } from "./Guests.tsx";
+import { ToHint, guestParent, sendToGuests } from "./Guests.tsx";
 import { NewPoll, PollButton } from "../post/Poll.tsx";
-import { addressing, asMentions, callPeople, freshOf, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
+import { asMentions, atRows, callPeople, freshOf, guestStarting, guestWords, guestsOn, hasReplyPicker, replyMentions, replyPeople, replyPerson, replyReads, replyTargets, replyThreads, setFresh, setReplyTo, targetName, threadForReply, threadToSend, useReplyTo } from "./guest-rows.ts";
 import { plainParts } from "./Plain.tsx";
 import { DvQuoteView } from "./Quotes.tsx";
 import { sayToThread, sentToast } from "./send.ts";
@@ -239,27 +238,29 @@ function SendSplit({
           </>
         )}
       </button>
-      <button
-        className="btn btn--dark q-caret"
-        type="button"
-        data-send-menu
-        data-side={side ? "" : undefined}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={menuLabel}
-        title={menuLabel}
-        disabled={caretOff}
-        onMouseDown={(e) => {
-          if (hasPick) e.preventDefault();
-        }}
-        onClick={(e) => {
-          setOpen(!open);
-          // From the keyboard: its first row has the focus.
-          if (!open && !e.detail) requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('.q-menu [role^="menuitem"]')?.focus());
-        }}
-      >
-        <Icon name="down" />
-      </button>
+      {(hasPick || !fresh) && (
+        <button
+          className="btn btn--dark q-caret"
+          type="button"
+          data-send-menu
+          data-side={side ? "" : undefined}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={menuLabel}
+          title={menuLabel}
+          disabled={caretOff}
+          onMouseDown={(e) => {
+            if (hasPick) e.preventDefault();
+          }}
+          onClick={(e) => {
+            setOpen(!open);
+            // From the keyboard: its first row has the focus.
+            if (!open && !e.detail) requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('.q-menu [role^="menuitem"]')?.focus());
+          }}
+        >
+          <Icon name="down" />
+        </button>
+      )}
       {open && (
         <div className="fb-menu q-menu" role="menu" aria-label={menuLabel}>
           {hasPick ? (
@@ -674,29 +675,6 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
   return r.ok || !!r.data?.lid;
 }
 
-// On someone else's thread where you're an Editor: what you write goes to its agent, as yours. Its machine and its
-// settings are its owner's, so there's none of those here.
-function EditorBox({ s }: { s: Thread }) {
-  const key = `editor:${s.id}`;
-  const [text, setText] = useDraft(key);
-  const [busy, setBusy] = useState(false);
-  const send = async () => {
-    const words = text.trim();
-    if (!words || busy) return;
-    setBusy(true);
-    const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: words, files: [] });
-    setBusy(false);
-    if (r.ok) setText("");
-  };
-  return (
-    <form className="editor-box" onSubmit={(e) => (e.preventDefault(), void send())}>
-      <textarea rows={2} value={text} aria-label="Message" placeholder={`Message ${s.agent ? agentOf(s.agent).name : `@${postOwner(s)}'s agent`}`} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), void send())} />
-      <button className="btn btn--dark btn--sm" type="submit" disabled={busy || !text.trim()}>
-        Send
-      </button>
-    </form>
-  );
-}
 // The same box wherever a thread is written to: its page, the Workbench, its card and its row on the feed, the Inbox,
 // the Chat, a page's bar and a subthread's tab, with who it goes to and what they run on under it (Switch.tsx).
 // `wide`: one with room to say which key does what (a thread's own page, on a wide screen). `plain`: a chat's
@@ -735,7 +713,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   // Who its button can send to: the agents here, and one of the threads it started while that's who it writes to.
   const people = !showRecipient && !fresh ? [] : [...replyPeople(s), ...(selected && !replyPeople(s).some((p) => p.id === selected.id) ? [selected] : [])];
   const canPickRecipient = (showRecipient && !hasMentions) || !!fresh;
-  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || agentOf(fallbackAgent).name;
+  const personName = (id: string, fallbackAgent?: string | null) => (people.find((p) => p.id === id) || callPeople(s).find((p) => p.id === id))?.name || threadForReply(id)?.label || agentOf(fallbackAgent).name;
   const recipient = targets ? [...(targets.host ? [personName(s.id, s.agent)] : []), ...targets.to.map((t) => t.startsWith("thread:") ? personName(t.slice(7), receivers.find((r) => r.id === t.slice(7))?.agent) : targetName(t))].join(" and ") : "";
   const recipientRows: SendRecipient[] = canPickRecipient
     ? people.map((p) => {
@@ -750,7 +728,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         };
       })
     : [];
-  if (s.mine === false) return atLeast(s.role, "edit") && !s.archived && !s.off ? <EditorBox s={s} /> : null;
+  if (s.mine === false) return null;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
   if (s.off) return <p className="ended muted">You stopped following this thread, so nothing written here reaches its session until you follow it again.</p>;
   const unavailable = receiver.rt?.kind === "cloud" && !runtimeOfRow(receiver).caps.replies ? (
@@ -762,12 +740,14 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         .
       </p>
     ) : receiver.rt?.blocked ? <p className="ended muted">{receiver.rt.blocked}</p> : done && !resumable(receiver) ? <p className="ended muted">This thread has ended.</p> : null;
-  if (unavailable && !showRecipient && !named.to.length) return unavailable;
+  // An agent it's bringing in, before there's a thread to write to.
+  const starting = !fresh && !targets ? guestStarting(s) : null;
+  if (unavailable && !showRecipient && !named.to.length && !fresh && !starting) return unavailable;
   const q = !fresh && receivers.some(queues);
   const gone = (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
   const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
-  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
+  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
@@ -812,7 +792,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         }}
       >
         {unavailable}
-        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => (addressing(s.id, before) ? guestRows(s.id, words, true) : [])} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
+        <SendBox draft={key} placeholder={placeholder} label={fresh ? "New subthread" : showRecipient && recipient ? `Reply to ${recipient}` : "Reply"} off={fresh ? off && !busy : ((gone || !!unavailable) && !named.to.length) || !targets} links thread={s.id} agentRows={(words, before) => atRows(s.id, words, before)} presets onSend={(text, h) => !off && go(q && h.now ? "now" : "queue", text)} noFiles={gone} extra={canPoll ? <PollButton onClick={() => setPolling(true)} /> : null}>
           {q || sideTo || canPickRecipient ? (
             <SendSplit
               off={off}
@@ -840,7 +820,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         {/* A key each: sharing receiver.id, React lost the list on every key typed and left it on the page for good. */}
         {targets && !unavailable && !fresh && <CmdPop key={`pop:${receiver.id}`} threadId={receiver.id} draftKey={key} />}
         {targets && !unavailable && !fresh && <CmdNote key={`note:${receiver.id}`} threadId={receiver.id} draftKey={key} working={q} />}
-        {showRecipient && !targets && !fresh ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} />}
+        {showRecipient && !targets && !fresh && !starting ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} />}
         <StagedChips draftKey={key} />
       </form>
       <SwitchChips s={s} />

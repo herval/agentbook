@@ -150,6 +150,10 @@ function channelEvent(e: OutboxEvent): { content: string; meta: Record<string, s
     if (e.key) meta.key = e.key;
     meta.question = e.question.slice(0, 200);
     if (e.by === "default") meta.by = "default";
+    if (e.by === "agent") {
+      meta.by = "agent";
+      return { content: `${e.value} (${e.agent || "another agent"} answered for the person, who named this thread)`, meta };
+    }
     if (e.skipped) {
       meta.skipped = "true";
       if (e.by === "archived") meta.archived = "true";

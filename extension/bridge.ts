@@ -24,7 +24,7 @@ async function serve(call: Call): Promise<BookReply> {
   const { origin } = call;
   if (origin !== location.origin || location.pathname !== "/") throw new Error("Reopen Agentbook.");
   if (call.op === "sign") {
-    if (!["post.start", "post.deliver", "post.answer", "post.stop"].includes(call.sign?.kind)) throw new Error("Unknown signing request.");
+    if (!["post.start", "post.deliver", "post.answer", "post.stop", "post.model", "post.effort", "post.mode"].includes(call.sign?.kind)) throw new Error("Unknown signing request.");
     const sig = await signWithPasskey(call.sign, call.keys);
     return { status: 200, data: { sig } };
   }

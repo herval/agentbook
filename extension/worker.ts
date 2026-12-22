@@ -82,11 +82,11 @@ function begin(input: StartRun) {
       if (!t?.mine || t.agent !== agent || t.busy || t.effective === "working" || t.questions?.some(v => !v.answered)) throw new Error("Wait for the current turn.");
       for (const key of q.messages) prior.add(key);
       if (!active()) return;
-      const sent = await book.reply(post, text);
+      const sent = await book.reply(post, text, input.files);
       if (sent.queued && sent.offline) throw new Error("Message queued. Agent offline.");
     } else {
       if (!active()) return;
-      const lid = await book.start(agent, text);
+      const lid = await book.start(agent, text, input.how, input.files);
       post = await book.waitForThread(lid, active);
     }
     if (!active()) return;

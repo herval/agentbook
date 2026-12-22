@@ -117,8 +117,9 @@ export interface ChatLine {
 }
 const A_WHILE = 15 * 60e3;
 const noted = (x: Sub) => !!x.started && (!!x.thread || x.kind === "person" || (!!x.launch && runs(x)) || (!!x.launch && x.state === "failed"));
-// Whether what you answered is words of yours: not a permission's, nor one that closed or answered itself.
-export const answeredByYou = (q: Question) => q.kind !== "permission" && q.value != null && q.by !== "default" && q.by !== "mode";
+// Whether what you answered is words of yours: not a permission's, nor one that closed or answered itself, nor one an
+// agent of yours answered (ab_answer).
+export const answeredByYou = (q: Question) => q.kind !== "permission" && q.value != null && q.by !== "default" && q.by !== "mode" && q.by !== "agent";
 // `id`: the thread's. `at`: where a question goes (askSpot, components/post/Ask.tsx). `whoOf`: who wrote a message. Of
 // its open questions the first one shows, last, wherever it was asked: its answers are right under it. The next comes
 // once that's answered.

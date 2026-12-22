@@ -103,14 +103,11 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
             <pre className="ctx">{told?.start || "Loading…"}</pre>
             <p className="ctx-h">Then, with each message it gets: what changed in the group</p>
             <pre className="ctx">{told?.news ? `From the group "${g.name}" since your last turn:\n${told.news}` : "Nothing has happened in it yet."}</pre>
-            <p className="muted ctx-note">
-              Results, files, your broadcasts and the brief: never another thread's steps. agentbook never wakes a thread just to tell it this. The tools: <code>ab_group_read</code> reads the group, a thread in it, or a file; <code>ab_group_write</code> writes a file.
-            </p>
           </section>
         ) : (
           <section className="card box">
             <h3>What a thread in it is told</h3>
-            <p className="muted">The brief, who's in it, the other threads in it and where each stands, the latest broadcasts, its pages, notes and files, when it starts and after compacting; then what changed in it, with each message it gets. Never another thread's steps.</p>
+            <p className="muted">At the start and after compacting: the brief, the people, the other threads and where each stands, and the pages, docs and files. With each message: what changed. Never another thread's steps.</p>
           </section>
         )}
       </div>

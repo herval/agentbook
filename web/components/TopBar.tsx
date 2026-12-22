@@ -1,6 +1,6 @@
-// The top bar: ☰ for the menu, the wordmark, unified search trigger (opens ⌘K, and shows an active feed
-// filter chip when set), the connection when it's down, the bell (Needs you), ▥ for the side column, and you. Its
-// middle is empty, but for a screen that puts its own bar there (the Workbench's filters, so the window has one bar).
+// The top bar: ☰ for the menu and the wordmark; in the middle of the window, the search button (opens ⌘K, and shows an
+// active feed filter when set); then the connection when it's down, ▥ for the side column, and you. A screen can put its
+// own bar between search and those (the Workbench's filters, so the window has one bar).
 // On a phone (below 860px): you, who open the menu, the wordmark in the middle, and search, with ▥ beside it on a screen
 // with a side column. On a thread: Back, its agent and how it's doing, and ▥ (PhoneBar).
 import { useEffect } from "react";
@@ -12,12 +12,15 @@ import { closeDrawer, MENU, NARROW, openDrawer, setChrome, useChrome, useMedia }
 import { agentHref, goBack, personHref, threadHref, useRoute } from "../lib/route.ts";
 import { useUnreadCounts } from "../lib/read.ts";
 import { useApp, useThreadRow } from "../lib/store.ts";
+import { shell } from "../lib/shell.ts";
 import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import type { Thread } from "../lib/types.ts";
 import { PersonAvatar } from "./Avatar.tsx";
 import { waitingRoutines } from "./bar/bell.ts";
+import { placeName } from "./bar/goto-rows.tsx";
 import { GOTO_KEY, openGoto } from "./Goto.tsx";
 import { Icon } from "./Icon.tsx";
+import { MacTabs } from "./MacTabs.tsx";
 
 let drawerFrom: Element | null = null;
 // One function, so React hands it the middle once rather than on every render.
@@ -49,9 +52,11 @@ export function TopBar() {
     if (inside && drawerFrom?.isConnected) (drawerFrom as HTMLElement).focus({ preventScroll: true });
     drawerFrom = null;
   }, [drawer]);
+  // agentbook for Mac names its tabs by the page's title: there, the place on screen.
+  const title = useApp((s) => (shell()?.platform === "macos" && placeName(s.route, s)) || "agentbook");
   useEffect(() => {
-    document.title = counts.needs ? `(${counts.needs}) agentbook` : counts.updates ? "• agentbook" : "agentbook";
-  }, [counts.needs, counts.updates]);
+    document.title = counts.needs ? `(${counts.needs}) ${title}` : counts.updates ? `• ${title}` : title;
+  }, [counts.needs, counts.updates, title]);
 
   const waits = waitingRoutines(data).length;
   const head = panel?.title || "Side column";
@@ -88,21 +93,21 @@ export function TopBar() {
         <a className="wordmark" href="#/">
           agentbook
         </a>
-        <div className={`search search--btn${q ? " has-q" : ""}`}>
-          <button className="search-trigger" type="button" data-search aria-label="Search" title="Search threads, messages, notes and pages" onClick={() => openGoto(q)}>
-            <Icon name="search" />
-            <span className="search-label">{q || "Search"}</span>
-            {!q && <kbd>{GOTO_KEY}</kbd>}
-          </button>
-          {q ? (
-            <button className="search-clear" type="button" aria-label="Clear feed filter" title="Clear feed filter" onClick={() => setChrome({ q: "" })}>
-              <Icon name="x" />
-            </button>
-          ) : null}
-        </div>
       </div>
-      <div className="top-mid" ref={keepTopMid} />
+      <div className={`search search--btn${q ? " has-q" : ""}`}>
+        <button className="search-trigger" type="button" data-search aria-label="Search" title="Search threads, messages, notes and pages" onClick={() => openGoto(q)}>
+          <Icon name="search" />
+          <span className="search-label">{q || "Search"}</span>
+          {!q && <kbd>{GOTO_KEY}</kbd>}
+        </button>
+        {q ? (
+          <button className="search-clear" type="button" aria-label="Clear feed filter" title="Clear feed filter" onClick={() => setChrome({ q: "" })}>
+            <Icon name="x" />
+          </button>
+        ) : null}
+      </div>
       <div className="top-right">
+        <div className="top-mid" ref={keepTopMid} />
         {connNote}
         {searchBtn}
         {panelBtn}
@@ -121,6 +126,7 @@ export function TopBar() {
           ) : null}
         </span>
       </div>
+      <MacTabs />
     </header>
   );
 }
@@ -178,6 +184,7 @@ function PhoneBar({ waits, menuOpen, children }: { waits: number; menuOpen: bool
         <span />
       )}
       <div className="top-right">{children}</div>
+      <MacTabs />
     </header>
   );
 }

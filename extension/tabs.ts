@@ -3,15 +3,18 @@ import { onPage } from "./page.ts";
 import type { PageOp, Target } from "./page.ts";
 import { hostAccess, pause } from "./connection.ts";
 
+// Agentbook's own page, at the hub's address or on this machine.
+const isBook = (u: URL, book: string) => u.origin === book || (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && ["4310", "4320"].includes(u.port));
+export const bookTab = (t: chrome.tabs.Tab, book: string) => !!t.url && URL.canParse(t.url) && isBook(new URL(t.url), book);
+
 // Only HTTP(S) top-level pages. The Agentbook tab is a control surface and
 // stays outside the agent's reach.
 export function site(url: string | undefined, book: string) {
   if (!url) return null;
   try {
     const u = new URL(url);
-    if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.origin === book) return null;
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || isBook(u, book)) return null;
     if (u.hostname === "chromewebstore.google.com" || (u.hostname === "chrome.google.com" && u.pathname.startsWith("/webstore"))) return null;
-    if (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && ["4310", "4320"].includes(u.port)) return null;
     return u;
   } catch {
     return null;

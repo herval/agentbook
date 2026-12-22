@@ -850,7 +850,7 @@ export function createCodex(): Runtime {
     ensurePost(t, { lid });
     ctx.emit({ e: "message", thread: t.id, from: "human", via: "dash", text: shown, resume: lid });
     await sendTurn(t.id, prompt, { effort });
-    return { id: t.id };
+    return { id: t.id, model: th.settings?.model, effort: effort || th.settings?.effort };
   }
 
   // A side thread: the thread forked as it is, its copy going on with what you sent while the

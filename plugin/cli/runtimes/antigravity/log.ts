@@ -55,14 +55,24 @@ const TOOLS: Record<string, (a: Record<string, any>) => [string, Record<string, 
 // Whether a tool is one of agentbook's own (ab_post, ab_ask…), by the name agy gives it: mcp_agentbook_ab_post,
 // or mcp_agentbook_<8hex>_ab_post in sessions started before --process-per-session isolated its MCP pool.
 export const bookName = (name: unknown) => /^mcp_agentbook_(?:[0-9a-f]{8}_)?(ab_\w+)$/.exec(String(name || ""))?.[1] || null;
+// A call to one of agentbook's tools, with the tool's own input: by that name, or through agy's call_mcp_tool, which
+// says the server and the tool in its input (ServerName, ToolName, Arguments), and which agy calls by those. Null for
+// any other call.
+export function bookCall(name: unknown, args: Record<string, any> | null | undefined): { tool: string; args: Record<string, any> } | null {
+  const a = args && typeof args === "object" ? args : {};
+  const named = bookName(name);
+  if (named) return { tool: named, args: a };
+  if (name !== "call_mcp_tool" || a.ServerName !== "agentbook" || !/^ab_\w+$/.test(String(a.ToolName || ""))) return null;
+  return { tool: a.ToolName, args: a.Arguments && typeof a.Arguments === "object" ? a.Arguments : {} };
+}
 // A tool call as a step's tool and input, and whether it stays off the steps (agentbook's own tools, but for those
 // that read other threads). Null when agy didn't name it.
 export function namedTool(name: unknown, args: Record<string, any> | null | undefined) {
   const n = String(name || "");
   if (!n) return null;
   const a = args && typeof args === "object" ? args : {};
-  const book = bookName(n);
-  if (book) return { name: `mcp__agentbook__${book}`, args: a, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book}`) };
+  const book = bookCall(n, a);
+  if (book) return { name: `mcp__agentbook__${book.tool}`, args: book.args, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book.tool}`) };
   const [tool, input] = TOOLS[n]?.(a) || [n, a];
   return { name: tool, args: input, quiet: false };
 }
@@ -138,10 +148,11 @@ export function unansweredBookCall(id: string, name: string, want: string): bool
   for (const r of records) {
     if (r.type === "USER_INPUT") open = [];
     else if (r.type === "PLANNER_RESPONSE") {
-      open = (Array.isArray(r.tool_calls) ? r.tool_calls : []).map((c) => ({
-        name: bookName(c?.name),
-        key: callArgsKey(decoded(c?.args)),
-      }));
+      open = (Array.isArray(r.tool_calls) ? r.tool_calls : []).map((c) => {
+        const args = decoded(c?.args);
+        const book = bookCall(c?.name, args);
+        return { name: book?.tool || null, key: callArgsKey(book?.args || args) };
+      });
     } else if (r.type === "GENERIC" && open.length) {
       open.shift();
     }

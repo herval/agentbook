@@ -198,7 +198,7 @@ export function AgentPage() {
                 <Icon name={a.hidden ? "eye" : "eyeOff"} />
                 {a.hidden ? "Activate" : "Deactivate"}
               </button>
-              <AgentShare a={a} signed={view.data?.agent?.waits_signed} />
+              <AgentShare a={a} />
               {/* Beside the list of threads in the Workbench and the Chat, that list has the button. */}
               {startable(a) && !(slim && boxed) && (
                 <button className="btn btn--dark" type="button" onClick={newThread}>

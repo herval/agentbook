@@ -1,0 +1,68 @@
+/* The last of the rules for a Kit (kit.tsx), after the app's stylesheet: what a page's root and body give the app, and
+   how its parts sit in a side panel. The build scopes the file, and a Kit is the :root here as there. */
+:root {
+  color: var(--ink); font: 400 .9375rem/1.45 var(--font); overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased; font-feature-settings: "tnum" 1;
+}
+.fb-menu { color: var(--ink); }
+
+/* The top: the account, and which thread. */
+:root.cp-top {
+  position: relative; z-index: 12; display: flex; flex: none; align-items: center; gap: 3px; height: 55px; padding: 0 8px 0 9px;
+  background: var(--ab-top); color: var(--ab-logo); box-shadow: 0 1px color-mix(in srgb, var(--ab-logo) 18%, transparent);
+}
+:root[data-edition=cutout].cp-top { box-shadow: 0 1.5px var(--ink); }
+:root.cp-top > .pk { flex: none; }
+.cp-me { display: grid; flex: none; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: var(--ab-mini); background: none; }
+.cp-me img { width: 34px; height: 34px; padding: 2px; border-radius: 23%; background: var(--ab-tile, transparent); }
+.cp-threads, .cp-threads > .pk { display: flex; flex: 0 1 auto; min-width: 0; }
+.cp-pick {
+  display: flex; align-items: center; gap: 8px; min-width: 0; height: 38px; padding: 0 8px; border: 0; border-radius: var(--ab-mini);
+  background: none; font-size: 1rem; font-weight: 650; letter-spacing: -.015em;
+}
+:is(.cp-me, .cp-pick):is(:hover, [aria-expanded=true]) { background: var(--ab-press); }
+.cp-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-pick > svg.i { flex: none; width: 16px; height: 16px; opacity: .7; }
+.cp-acts { display: flex; flex: none; margin-left: auto; }
+.cp-acts .icon-btn { color: inherit; }
+.cp-acts .icon-btn:enabled:hover { background: var(--ab-press); color: inherit; }
+.cp-acts .icon-btn:disabled { opacity: .45; cursor: default; }
+:is(.cp-me, .cp-pick, .cp-acts .icon-btn):focus-visible { outline-color: currentColor; outline-offset: -2px; }
+
+/* The threads, as wide as the panel. */
+.cp-threads .fb-menu { width: calc(100vw - 16px); max-width: 520px; }
+.cp-threads .fb-list { max-height: min(620px, calc(100dvh - 130px)); }
+.cp-threads .fb-row { padding: 7px 8px; }
+.cp-threads .fb-row > svg.i { width: 28px; padding: 0 5px; }
+.cp-threads .fb-nm-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The words a search found, in two lines. */
+.cp-hit { display: -webkit-box; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.cp-hit mark { color: var(--ink); }
+.cp-threads .fb-n { align-self: flex-start; padding-top: 2px; }
+.cp-arch { margin-right: 4px; }
+.cp-arch svg.i { width: 13px; height: 13px; vertical-align: -2px; }
+.cp-threads .fb-on:empty { display: none; }
+.av .on--needs { background: var(--sun); }
+
+/* The box. The buttons go under the words, and the chips wrap: nothing to scroll sideways for. */
+.compose.card { padding: 12px; }
+.compose .text-box { flex-wrap: wrap; }
+.compose ab-box { flex: 1 0 100%; min-height: 62px; max-height: 180px; padding: 11px 14px 4px; scrollbar-width: thin; }
+.compose ab-box:empty::before { color: var(--ink-2); }
+.compose .text-acts { justify-content: flex-start; align-items: center; padding-left: 5px; }
+.compose .text-acts .icon-btn { color: var(--ink-2); }
+.compose .text-acts .icon-btn:disabled { opacity: .4; pointer-events: none; }
+.cp-gap { flex: 1; }
+.compose--rail .cp-stop { padding: 0; }
+.compose--rail .launch-opts { flex-wrap: wrap; overflow: visible; }
+.compose--rail .launch-opts .opt-sub { display: inline; }
+.compose--rail .opt--static:hover { background: var(--well); }
+
+/* A thread's own chips, in one row with the panel's. */
+.launch-opts > .cmt-opts { display: contents; }
+
+/* What goes with the message. */
+.staged-pic .cp-pic { position: static; display: block; width: auto; height: auto; border-radius: 10px; background: none; }
+.cp-at { max-width: 100%; padding: 0; overflow: hidden; text-overflow: ellipsis; }
+.staged-file .cp-at { width: auto; height: auto; color: inherit; font-size: inherit; line-height: inherit; }
+.staged-file .ext svg.i { width: 15px; height: 15px; }

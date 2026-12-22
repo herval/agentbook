@@ -17,6 +17,8 @@
 //                                "Fail: signed out" says why over ACP alone, "Fail: key refused" says a reply first and
 //                                keeps that the request wasn't processed (display_kind "failed_turn"), and "Fail: cut
 //                                off" breaks off its reply, kept, with no reason given.
+//   hermes plugins enable|disable agentbook, hermes config set platforms.agentbook.enabled true|false
+//                                noted for the stand-in gateway; "plugins" fails while FAKE_HERMES_DIR/plugins-fail exists.
 //   hermes chat --resume <id> …  the prompt on stdin continues that session: it replies "Resumed: <prompt>".
 //   hermes cron <action> <job>   pause and resume change $HERMES_HOME/cron/jobs.json; run fires it then and there, as
 //                                Hermes does: a row in cron/executions.db, and a session of its own (source "cron",
@@ -73,8 +75,18 @@ const ranCommand = (sid: string, cmd: string) => {
   say(sid, "tool", "ok", { tool_call_id: id, tool_name: "terminal" });
 };
 
-if (args[0] === "config") {
+// What a plugin's install says, for the stand-in gateway (fake-hermes-gateway.py): the plugin, and its platform.
+const marked = (name: string, on: boolean) => (on ? fs.writeFileSync(path.join(process.env.FAKE_HERMES_DIR, name), "") : fs.rmSync(path.join(process.env.FAKE_HERMES_DIR, name), { force: true }));
+if (args[0] === "plugins") {
+  log({ cmd: "plugins", args });
+  if (fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "plugins-fail"))) {
+    console.error("Plugin 'agentbook' was refused.");
+    process.exit(1);
+  }
+  marked("plugin-on", args[1] === "enable");
+} else if (args[0] === "config") {
   log({ cmd: "config", args });
+  if (args[2] === "platforms.agentbook.enabled") marked("platform-on", args[3] === "true");
   const wait = setInterval(() => {
     if (!fs.existsSync(path.join(process.env.FAKE_HERMES_DIR, "config-hold"))) { clearInterval(wait); process.exit(0); }
   }, 20);

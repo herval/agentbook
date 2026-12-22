@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+  body { margin: 0 auto; max-width: 760px; padding: var(--space-8) var(--space-4); background: var(--color-deck); color: var(--color-ink) }
+  .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-4); margin: 0 0 var(--space-8); padding: 0; list-style: none }
+  .colors i { display: block; height: 64px; border-radius: var(--radius-control); border: 1px solid var(--color-rope) }
+  iframe { display: block; width: 100%; border: 0; margin: 0 0 var(--space-4) }
+</style>
+<!-- What a 1.0 reader opens: the colors, then each component. -->
+<img src="assets/Logo/mark.svg" alt="" width="64">
+<h1 class="type-title">Harbor</h1>
+<ul class="colors type-label" id="colors"></ul>
+<iframe src="components/Button/preview.html" title="Button" height="76"></iframe>
+<iframe src="components/Sailing/preview.html" title="Sailing" height="162"></iframe>
+<script>
+  fetch("design.tokens.json").then((r) => r.json()).then((tokens) => {
+    for (const name of Object.keys(tokens.color).filter((k) => k[0] !== "$")) {
+      const li = document.createElement("li"), swatch = document.createElement("i");
+      swatch.style.background = `var(--color-${name})`;
+      li.append(swatch, name);
+      document.querySelector("#colors").append(li);
+    }
+  });
+</script>

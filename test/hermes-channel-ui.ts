@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+// agentbook's channel in Hermes, in Chrome: the machine's Agents table has a Channel button beside Hermes, whose dialog
+// installs the plugin and says how the channel is; with it on, the composer sends Hermes's threads to the gateway unless
+// another place is picked or named, and what Hermes asks there can be allowed from then on. Another machine has a Hermes
+// too, on the page first, so this one's is "tower~hermes" there.
+// Run: node test/hermes-channel-ui.ts
+import fs from "node:fs";
+import path from "node:path";
+import { check, start, until } from "./harness-chrome.ts";
+import { hermesHome } from "./harness-hermes.ts";
+
+let H: ReturnType<typeof hermesHome>;
+const t = await start("hermes-channel", 7840, 25, (home) => {
+  H = hermesHome(home, path.join(home, "dev", "app"));
+  fs.renameSync(H.HERMES_HOME, `${H.HERMES_HOME}-later`); // until laptop's Hermes is on the page
+  return { AGENTBOOK_MACHINE: "tower", ...H.env };
+});
+let gateway: ReturnType<typeof H.gateway>;
+try {
+  const open = `document.querySelector('dialog[open][aria-label="agentbook channel"]')`;
+  const has = (words: string) => `${open}?.textContent.includes(${JSON.stringify(words)})`;
+  const press = (label: string) => `(() => { const b = [...(${open}?.querySelectorAll("button") || [])].find((x) => x.textContent === ${JSON.stringify(label)} && !x.disabled); return b ? (b.click(), true) : null; })()`;
+  const asked = await t.req("POST", "/api/devices/start", { body: { name: "laptop" } });
+  await t.req("POST", "/api/devices/approve", { cookie: t.cookie, body: { code: asked.code } });
+  const { token } = await t.req("GET", `/api/devices/poll?poll=${encodeURIComponent(asked.poll)}`);
+  const hello = { kind: "agent.hello", seq: 1, at: new Date().toISOString(), args: { agent: "hermes", agent_name: "Hermes", kind: "hermes" } };
+  await fetch(`${t.URL}/api/cli/ops`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ ops: [hello] }) });
+  fs.renameSync(`${H.HERMES_HOME}-later`, H.HERMES_HOME);
+  const ids = async () => (await t.req("GET", "/api/people/oscar", { cookie: t.cookie })).agents?.filter((a: { kind: string }) => a.kind === "hermes").map((a: { id: string }) => a.id).sort().join();
+  check(await until(async () => (await ids()) === "hermes,tower~hermes"), "two machines have a Hermes, and this one's id has its machine in front", String(await ids()));
+
+  const tab = await t.openTab();
+  await tab.go("#/people/oscar/agents");
+  const button = `[...document.querySelectorAll('.machine-agents-table tr')].filter((x) => [...x.querySelectorAll("button")].some((b) => b.textContent === "Channel"))`;
+  check(await until(() => tab.js(`${button}.length === 1 && ${button}[0].textContent.includes("Hermes")`)), "Hermes has a Channel button, and nothing else does", String(await tab.js("document.body.innerText.slice(0, 700)")));
+  await tab.shot("channel-table");
+  await tab.js(`[...${button}[0].querySelectorAll("button")].find((b) => b.textContent === "Channel").click()`);
+  check(await until(() => tab.js(has("Not installed"))), "its dialog says the channel isn't installed");
+  check(await tab.js(`${open}.querySelectorAll(".modal-body button").length === 1`), "with one button");
+  await tab.shot("channel-off");
+  fs.writeFileSync(path.join(H.FAKE, "plugins-fail"), "");
+  await tab.js(press("Install"));
+  check(await until(() => tab.js(has("Plugin 'agentbook' was refused."))), "an install Hermes refuses says why");
+  check(!(await tab.js(has("Gateway off"))) && !fs.existsSync(H.PLUGIN), "and leaves nothing in Hermes's plugins folder");
+  await tab.shot("channel-refused");
+  fs.renameSync(path.join(H.FAKE, "plugins-fail"), path.join(H.FAKE, "plugins-failed"));
+  gateway = H.gateway();
+  check(await until(() => tab.js(press("Install"))), "Install can be pressed again");
+  check(await until(() => tab.js(`${has("On")} && !${has("Not installed")} && ${has("Remove")}`)), "and the channel is on", String(await tab.js(`${open}?.innerText`)));
+  await tab.shot("channel-on");
+
+  // ---------- a thread in the gateway ----------
+  const shop = await t.req("POST", "/api/workspaces", { cookie: t.cookie, body: { name: "Shop", folder: { machine: "tower", path: t.project } } });
+  await tab.go("#/");
+  const pick = (id: string) => `document.querySelector('.launch-opts [data-pk$=":${id}"] button')`;
+  const row = (words: string) => `[...document.querySelectorAll('[role="menu"] [data-pk-value]')].find((x) => x.textContent.includes(${JSON.stringify(words)}))`;
+  await until(() => tab.js(`!!${pick("agent")}`));
+  await tab.js(`${pick("agent")}.click()`);
+  check(await until(() => tab.js(`${row("Hermes")} ? (${row("Hermes")}.click(), true) : null`)), "Hermes can be picked for a thread");
+  const at = `document.querySelector('.launch-opts [data-pk$=":ws"]')?.textContent`;
+  const goes = (where: string) => until(() => tab.js(`${at} === ${JSON.stringify(where)} && !!${pick("mode")} === ${where !== "Hermes gateway"}`), 8000);
+  const choose = async (kind: string, words: string) => {
+    await until(() => tab.js(`${pick(kind)} ? (${pick(kind)}.click(), true) : null`));
+    return until(() => tab.js(`${row(words)} ? (${row(words)}.click(), true) : null`));
+  };
+  check(await goes("Hermes gateway"), "and goes to the gateway unless told otherwise, with no mode to set", String(await tab.js(at)));
+  await tab.shot("gateway-default");
+  await tab.js(`${pick("ws")}.click()`);
+  check(await until(() => tab.js(`!!${row("Hermes gateway")} && !!${row("Shop")}`)), "the workspaces are beside it");
+  await tab.shot("gateway-menu");
+  await tab.js(`${row("Shop")}.click()`);
+  check(await goes("Shop"), "one you pick is where the thread goes, with a mode");
+  await tab.go("#/");
+  check(await goes("Shop"), "and still is after a reload");
+  await choose("ws", "Hermes gateway");
+  check(await goes("Hermes gateway"), "picking the gateway goes back to it");
+  await tab.go(`#/workspaces/${shop.id}`);
+  check(await choose("agent", "Hermes") && await goes("Shop"), "a workspace's own page starts threads in that workspace", String(await tab.js(at)));
+  await tab.shot("gateway-workspace-page");
+  await choose("ws", "Hermes gateway");
+  check(await goes("Hermes gateway"), "unless you pick the gateway there");
+  await choose("agent", "Claude");
+  check(await goes("Shop"), "where another agent still has that workspace", String(await tab.js(at)));
+  await choose("agent", "Hermes");
+  const plan = await t.req("POST", "/api/pages", { cookie: t.cookie, body: { title: "Plan" } });
+  await tab.go(`#/pages/${plan.id}`);
+  check(await until(() => tab.js(`!!${pick("agent")} && !!${at}`), 8000) && !/gateway/.test(String(await tab.js(at))), "a page's threads work in a folder", String(await tab.js(at)));
+  await tab.go("#/");
+  check(await goes("Hermes gateway"), "and the feed in the gateway still", String(await tab.js(at)));
+  await choose("agent", "Claude");
+  check(await goes("Shop"), "another agent keeps its workspace", String(await tab.js(at)));
+  await choose("agent", "Hermes");
+  await goes("Hermes gateway");
+  await tab.click(".compose ab-box, .compose [contenteditable], .compose textarea");
+  await tab.type("Delete the build folder");
+  await tab.shot("gateway-typed");
+  await tab.js(`[...document.querySelectorAll('.compose button')].find((b) => /Start/.test(b.textContent + (b.getAttribute("aria-label") || ""))).click()`);
+  const heard = await until(async () => H.lines("gateway.jsonl").find((x) => x.text?.startsWith("Delete the build folder")));
+  check(heard, "Start thread goes to the gateway");
+  const id = await until(async () => (await t.req("GET", "/api/state", { cookie: t.cookie })).sessions?.find((s: { id: string }) => s.id.startsWith("gw_"))?.id);
+  await tab.go(`#/s/${id}`);
+  check(await until(() => tab.js(`document.body.innerText.includes("rm -rf build")`)), "and what Hermes asks is on its thread", String(await tab.js("document.body.innerText.slice(0, 700)")));
+  await tab.shot("gateway-asks");
+  const card = `document.querySelector('.ask-acts')`;
+  const said = String(await tab.js(`${card}?.innerText`));
+  check(/Allow\s+Always allow\s+Deny/.test(said) && said.includes("Always allow covers every “recursive delete” in Hermes"), "with Always allow, and what that covers", said);
+
+  const phone = await t.openTab(t.cookie, 390, 844);
+  await phone.go("#/people/oscar/agents");
+  await until(() => phone.js(`${button}.length === 1`));
+  await phone.shot("channel-phone");
+  check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "the table fits a phone");
+  await phone.go(`#/s/${id}`);
+  await until(() => phone.js(`!!${card}`));
+  await phone.js(`${card}.scrollIntoView({ block: "center" })`);
+  await phone.shot("always-phone");
+  check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "and so does the card that asks");
+  await tab.js(`[...${card}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Always allow").click()`);
+  check(await until(async () => H.lines("gateway.jsonl").some((x) => x.choice === "always")), "pressing it tells Hermes always");
+  gateway.kill();
+  await tab.go("#/people/oscar/agents");
+  await until(() => tab.js(`${button}.length === 1`));
+  await tab.js(`[...${button}[0].querySelectorAll("button")].find((b) => b.textContent === "Channel").click()`);
+  check(await until(() => tab.js(`${has("Gateway off")} && ${has("hermes gateway start")}`)), "with its gateway off, the dialog has the command that starts one");
+  await tab.shot("channel-waiting");
+  await tab.go("#/");
+  check(await goes("Shop"), "and new threads go to a workspace again, over ACP", String(await tab.js(at)));
+  check(!t.errors.length, "no browser exceptions", t.errors.join("\n"));
+} catch (e) {
+  check(false, `it ran to the end (${e.stack})`);
+} finally {
+  gateway?.kill();
+  await t.end();
+}

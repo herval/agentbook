@@ -1,0 +1,13 @@
+<!-- @dsCard group="Actions" height=76 -->
+<!doctype html>
+<meta charset="utf-8">
+<title>Button</title>
+<link rel="stylesheet" href="../../tokens.css">
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--color-deck); display: flex; gap: var(--space-2) }
+  button { min-height: 44px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-control); background: var(--color-panel); color: var(--color-ink) }
+  button.main { background: var(--color-buoy); color: var(--color-on-buoy) }
+  button:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px }
+</style>
+<button class="type-label main">Buy ticket</button>
+<button class="type-label">Timetable</button>

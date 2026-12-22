@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Message, ThreadQ } from "../plugin/shared/api.ts";
+import type { ChromeStart } from "../plugin/shared/chrome.ts";
 import type { Tabs } from "./tabs.ts";
 import type { Book } from "./connection.ts";
+import { useDraft } from "../web/lib/hooks.ts";
 import { listen } from "./actions.ts";
 import { watchThread } from "./watch.ts";
 import type { Activity, Mode, Review } from "./actions.ts";
@@ -14,7 +16,9 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
   const [events, setEvents] = useState<Activity[]>([]);
   const [sending, setSending] = useState(false);
   const [opening, setOpening] = useState("");
-  const [draft, setDraft] = useState("");
+  // The box's text and files, kept for each thread (web/lib/hooks.ts, web/components/thread/staged.tsx).
+  const box = book.id + ":" + (post || "new");
+  const [draft, setDraft] = useDraft(box);
   const [live, setLive] = useState(false);
   const [stopping, setStopping] = useState(false);
   const permission = useRef(mode);
@@ -92,21 +96,25 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
     setOlder((xs) => [...result.messages.map((key) => result.records[key]), ...xs]);
   }
 
-  async function send(agent: string) {
+  // `sent` runs once the hub has the message: until then the text and its files stay in the box.
+  async function send(agent: string, files: File[], how: ChromeStart | undefined, sent: () => void) {
     const text = draft.trim();
     if (!text || !agent || sending || review || opening) return;
     setSending(true);
     try {
+      const ids = files.length ? await book.upload(files) : undefined;
       if (post) {
-        const r = await book.reply(post, text);
+        const r = await book.reply(post, text, ids);
+        setDraft("");
+        sent();
         if (r.queued && r.offline) throw new Error("Message queued. Agent offline.");
         attach(post);
-        setDraft("");
         return;
       }
-      const lid = await book.start(agent, text);
+      const lid = await book.start(agent, text, how, ids);
       setOpening(text);
       setDraft("");
+      sent();
       const id = await book.waitForThread(lid, () => !disposed.current);
       if (disposed.current) return;
       attach(id);
@@ -125,7 +133,7 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
     try {
       await book.stop(post);
     } catch (e) {
-      report.current(e);
+      if (!disposed.current) report.current(e);
     } finally {
       setStopping(false);
     }
@@ -139,5 +147,5 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
     chrome.runtime.onMessage.addListener(fromPage);
     return () => chrome.runtime.onMessage.removeListener(fromPage);
   }, [tabs]);
-  return { post, current, question, messages, events, review, step: thread?.live?.step, busy, live, sending, opening, draft, setDraft, send, stop, stopping, more, hasMore: !!(behind.current ?? thread?.older) };
+  return { post, current, question, messages, events, review, step: thread?.live?.step, busy, live, sending, opening, box, draft, setDraft, send, stop, stopping, more, hasMore: !!(behind.current ?? thread?.older) };
 }

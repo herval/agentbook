@@ -167,7 +167,6 @@ try {
   await post("olga", `/api/notes/${made.doc}/agents`, { agent: claude });
   await post("olga", `/api/groups/${made.group}/threads`, { post: post1.claude });
   await post("olga", `/api/groups/${made.group}/files`, { path: "notes/secret.md", text: "SECRET file about zebras" });
-  await post("olga", `/api/groups/${made.group}/notes`, { text: "SECRET broadcast about zebras" });
   await post("olga", `/api/tasks/${made.task}/link`, { post: post1.claude });
   made.routine = ((r) => r.routine?.id || r.id)(await mac.claude("routines/write", { page: made.page, write: { name: "SECRET count", code: "export default () => ({}) // SECRET", keeps: ["live"], schedule: "1h" } }));
   made.post = (await mac.claude("fposts/put", { write: { id: "zebra", title: "SECRET zebra news", text: "SECRET news" } })).post;
@@ -217,6 +216,7 @@ try {
     "notes/list": () => [{}],
     "thread/read": (x) => [{ thread: x.thread }, { thread: "wren" }],
     "thread/ping": (x) => [{ to: x.thread, text: "hello" }, { to: "wren", text: "hello" }],
+    "thread/answer": (x) => [{ thread: x.thread }, { thread: "wren" }, { thread: x.thread, answer: "Yes" }],
     "thread/archive": (x) => [{ thread: x.thread }, { thread: "wren" }],
     "thread/search": () => [{ q: "zebras" }, { q: "zebras", everyone: true }],
     "thread/when": (x) => [{ threads: [x.thread] }, { tasks: [x.task] }, { tasks: ["feed the zebras"] }],
@@ -263,7 +263,7 @@ try {
       const other = JSON.parse(JSON.stringify(tries(nothing)[i]).replaceAll('"wren"', '"nobody 9"').replaceAll("feed the zebras", "feed the lions").replaceAll('"zebra"', '"lion"').replaceAll("notes/secret.md", "notes/none.md"));
       const none = await mac.codex(what, other);
       if (/SECRET/.test(JSON.stringify(there))) wrong.push(`${JSON.stringify(b)} tells it: ${JSON.stringify(there).slice(0, 400)}`);
-      const same = (x: Json, ids: Ids) => plain(x, ids).replaceAll("feed the lions", "feed the zebras").replaceAll('\\"lion\\"', '\\"zebra\\"').replaceAll("notes/none.md", "notes/secret.md").replace(/"(at|id)":"[^"]*"/g, "");
+      const same = (x: Json, ids: Ids) => plain(x, ids).replaceAll("feed the lions", "feed the zebras").replaceAll('\\"lion\\"', '\\"zebra\\"').replaceAll("notes/none.md", "notes/secret.md").replace(/"(at|id)":"[^"]*"/g, "").replace(/\d+:\d\d:\d\d [AP]M/g, "");
       if (same(there, made) !== same(none, nothing)) wrong.push(`${JSON.stringify(b)}\n        got ${same(there, made).slice(0, 400)}\n        and nothing got ${same(none, nothing).slice(0, 400)}`);
     }
     const now = await looks();
@@ -306,8 +306,8 @@ try {
   const inside = await newDoc("SECRET inside", made.doc);
   check(!(await mac.codex("notes/read", { note: inside })).error, "and reads the docs inside it");
 
-  r = await post("olga", `/api/groups/${made.group}/notes`, { text: `${at} join us` });
-  check(added(r).join() === "Codex added to SECRET zebra crew." && (await onIt("groups", made.group)) === [`${claude}:edit`, `${codex}:view`].sort().join(), "named in a group's Broadcast, it's in the group as a Viewer", r.text);
+  r = await post("olga", `/api/groups/${made.group}/agents`, { agent: codex, role: "view" });
+  check((await onIt("groups", made.group)) === [`${claude}:edit`, `${codex}:view`].sort().join(), "put in the group as a Viewer, it's in it as one", r.text);
   const crew = JSON.stringify(await mac.codex("group/read", { gid: "SECRET zebra crew" }));
   check(/SECRET brief/.test(crew) && /secret\.md/.test(crew) && /SECRET file about zebras/.test(JSON.stringify(await mac.codex("group/read", { gid: made.group, file: "notes/secret.md" }))), "and reads the group by its name: its brief and its files", crew);
   check(/SECRET rollout/.test(JSON.stringify(await mac.codex("thread/read", { thread: post1.claude }))) && /SECRET rollout/.test(JSON.stringify(await mac.codex("thread/search", { q: "zebras" }))), "and the other threads in it, by a search too");
@@ -438,7 +438,7 @@ try {
   const heardOn = await hears();
   await pick("olga", { agent: codex, remove: true }, partly);
   const heardOff = await hears();
-  check(/SECRET partly/.test(heardOn) && !/SECRET partly/.test(heardOff) && /@ed, through a page/.test(heardOff), "nor is it told the name of a page its thread is still on", [heardOn.slice(0, 1500), heardOff.slice(0, 1500)]);
+  check(/SECRET partly/.test(heardOn) && !/SECRET partly/.test(heardOff) && /@ed, through an artifact/.test(heardOff), "nor is it told the name of a page its thread is still on", [heardOn.slice(0, 1500), heardOff.slice(0, 1500)]);
   const innermost = await newDoc("SECRET innermost", made.doc);
   // Naming the group to its thread put the thread in it.
   const inIt = async () => (await seenBy("olga")).sessions.find((s: Json) => s.id === post1.codex)?.group || null;

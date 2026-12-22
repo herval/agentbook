@@ -45,7 +45,7 @@ import { learnRelayLinear } from "./integrations/linear-app.ts";
 import "./api/prs.ts";
 import "./api/passkeys.ts";
 import { phoneOf } from "./api/phones.ts";
-import { chromeRequest } from "./api/browsers.ts";
+import { chromeFile, chromeRequest } from "./api/browsers.ts";
 import { isMac } from "../plugin/shared/phones.ts";
 import "./api/machines.ts";
 import "./api/images.ts";
@@ -55,6 +55,7 @@ import "./api/app-pictures.ts";
 import "./api/agents.ts";
 import "./api/bots.ts";
 import "./api/contacts.ts";
+import "./api/email-invites.ts";
 import "./api/feed.ts";
 import "./api/workspaces.ts";
 import "./api/pipelines.ts";
@@ -96,6 +97,7 @@ import "./api/upgrades.ts";
 import { agentsKept, hubsHeard, hubsListed, pictureFromPages } from "./api/mesh.ts";
 export { logInMachine } from "./api/people.ts";
 export { approvePasskey } from "./api/passkeys.ts";
+export { PUBLIC_URL } from "./config.ts";
 
 // What goes between you and people elsewhere, once every module is loaded.
 sayTold(toldIn);
@@ -261,9 +263,10 @@ const server = http.createServer(async (req: Req, res) => {
   }
   if (PREVIEW_HOST && (req.headers.host === PREVIEW_HOST ? !previewServes(req, url) : url.pathname.startsWith("/api/peek/") || url.pathname.startsWith("/api/artifact/"))) return fail(res, 404, "No such endpoint");
   try {
-    // The extension cannot borrow the page's cookies. This single endpoint
-    // only accepts an independently paired Chrome credential or enrollment.
+    // The extension cannot borrow the page's cookies. These two only accept
+    // an independently paired Chrome credential, or its enrollment.
     if (req.method === "POST" && url.pathname === "/api/chrome") return await chromeRequest(req, res, pageOrigin);
+    if (req.method === "POST" && url.pathname === "/api/chrome/file") return await chromeFile(req, res, url.searchParams.get("name"), pageOrigin);
     const refused = admit(req, url);
     if (refused) return fail(res, refused[0], refused[1], refused[0] === 401 ? { code: "signin" } : {});
     if (!url.pathname.startsWith("/api/")) return serveStatic(req, res, url.pathname);

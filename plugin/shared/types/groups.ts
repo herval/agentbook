@@ -35,7 +35,7 @@ export interface Group {
   archived: Iso | null;
   wips?: GroupWip[];
   // Its owner's pages and notes (Notes) put in it, each in one group at most. `docs` are its notes, named apart from
-  // `group_notes`, the messages people send every thread in it (Broadcast).
+  // `group_notes` (GroupNote).
   pages?: GroupItem[];
   docs?: GroupItem[];
 }
@@ -65,8 +65,7 @@ export interface GroupWip {
   at: Iso;
   by: By | null;
 }
-// A note people left in a group, which reaches every thread in it. `for`: the thread it's mostly for. `told`: the
-// threads it was sent to as a message (Broadcast), which aren't told it again as the group's news.
+// A message someone sent every thread in a group, from when groups had Broadcast: kept, and shown to nobody.
 export interface GroupNote {
   id: string;
   group: string;
@@ -91,8 +90,8 @@ export interface GroupFile {
   restored: number | null;
   replaced: string | null;
 }
-// A line in a group's feed. `post`: the thread it's about or from, which isn't told its own news; `told`: threads
-// that heard it already (a message sent to them), which aren't either.
+// A line in a group's feed. `post`: the thread it's about or from, which isn't told its own news; `told`: on
+// a Broadcast's line from when groups had them, the threads it was sent to, which aren't either.
 export interface GroupEvent {
   id: string;
   group: string;

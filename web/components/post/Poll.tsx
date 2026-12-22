@@ -125,7 +125,7 @@ export function PollInConvo({ p }: { p: FPostRow }) {
 
 /* ---------- a new one ---------- */
 
-// Asking more idle threads than this takes a second press: each is a turn (Broadcast's BROADCAST_ASK).
+// Asking more idle threads than this takes a second press: each is a turn.
 const ASK_TWICE = 10;
 // When it may close, besides once all have voted: what the server takes (a while, or a time).
 function closings(now = new Date()): { value: string; label: string }[] {

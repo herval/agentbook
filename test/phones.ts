@@ -35,6 +35,7 @@ const LAP = `http://127.0.0.1:${LAP_PORT}`;
 const project = path.join(BASE, "dev", "app");
 fs.mkdirSync(project, { recursive: true });
 spawnSync("git", ["-C", project, "init", "-q", "-b", "main"]);
+spawnSync("git", ["-C", project, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", "Start"]);
 const site = { origin: `http://localhost:${HUB_PORT}`, rpId: "localhost" };
 
 let failures = 0;
@@ -195,6 +196,65 @@ try {
     (await clean.send("watch", { post: "s-1" })).status === 403 &&
     (await other.post("/api/browsers/" + enrolled.id + "/remove")).status === 404,
     "another person cannot read, follow or post in the owner's thread, or remove the owner's profile");
+
+  // The thread list's box: their own threads by what's in them.
+  await toCli("/api/procs/box-1/messages", { from: "agent", text: "Rebased on https://github.com/acme/web/pull/71, tests next." });
+  const seeks = async (q: unknown, profile = chrome) => profile.send("search", { q });
+  const sought = await until(async () => { const r = await seeks("https://github.com/acme/web/pull/71/files"); return r.threads?.length ? r : null; });
+  check(sought?.threads.length === 1 && sought.threads[0].id === "s-1" && /pull\/71/.test(sought.threads[0].hit) && !sought.threads[0].messages, `Chrome finds a thread by a pull request named in it, with the words around it (${JSON.stringify(sought?.threads?.[0]?.hit)})`);
+  check((await seeks("rebased", clean)).threads?.length === 0 && (await seeks({ $: 1 })).status === 403 && (await seeks("rebased", chromeProfile())).status === 401, "another person finds nothing of theirs, and an unpaired profile can't search");
+
+  // ---------- the panel's box: what a new thread starts as, and what a thread runs on ----------
+  const box = await until(async () => {
+    const { app } = await chrome.send("home");
+    return app?.machines?.[0]?.online && app.folders.some((f) => f.root === project) ? app : null;
+  });
+  check(box?.agents?.length === 1 && box.agents[0].models?.list?.length && box.folders.some((f) => f.root === project) && box.machines[0].name === "laptop",
+    "Chrome gets the agents a thread starts with, their models, and the folders the page offers");
+  check(!(await clean.send("home")).app?.agents?.length && !(await clean.send("home")).app?.folders?.length, "and none of them for someone else");
+  const opens = (fields: object, profile = chrome) => profile.send("start", { agent: box.agents[0].id, prompt: "Look", ...fields });
+  const made = await opens({ with: { root: project, mode: "plan", worktree: true, branch: "main" } });
+  check(made.status === 428 && made.sign.kind === "post.start" && made.sign.args.root === project && made.sign.args.mode === "plan" && made.sign.args.worktree === true && made.sign.args.branch === "main",
+    "a thread's folder, branch and mode are in the command the passkey signs");
+  check((await opens({ with: { root: "/etc" } })).status === 409 && (await opens({ with: { clone: "https://example.com/other.git" } })).status === 409,
+    "a folder or a repository the page doesn't offer is refused");
+  check((await opens({ with: { page: "not-a-page" } })).status === 409 && (await opens({ with: { group: "not-a-group" } })).status === 409, "and so is a page or a group");
+  check((await opens({}, clean)).status === 403, "another person cannot start the owner's agent");
+  // Naming a task or a group puts the thread on it, so one someone else is on would show them the thread.
+  await browser.post("/api/people/alice/contact", { act: "ask" });
+  await other.post(`/api/people/${account.username}/contact`, { act: "yes" });
+  const chore = await browser.post("/api/tasks", { text: "Book the room" });
+  const naming = { prompt: `Look at @task:${chore.id}` };
+  check((await opens(naming)).status === 428 && (await chrome.send("home")).app.tasks?.some((t) => t.id === chore.id), "a task of their own can be named from Chrome");
+  const joins = await browser.post(`/api/tasks/${chore.id}/people`, { user: "alice" });
+  const refused = [await opens(naming), await chrome.send("say", { post: "s-1", text: naming.prompt })];
+  check(joins.status === 200 && refused.every((r) => r.status === 409 && /Someone else is on the task "Book the room"/.test(r.error)), `and not once someone else is on it (${joins.error || refused.map((r) => r.error || r.status).join(", ")})`);
+  // Naming a contact puts nobody on the thread, so that one goes.
+  const greets = await opens({ prompt: "Look at what @alice wrote" });
+  check(greets.status === 428 && !greets.sign.args.people && (await chrome.send("home")).app.people?.map((p) => p.username).join() === "alice", `a contact can be named, and isn't put on the thread (${greets.error || greets.status})`);
+  const listed = await chrome.send("branches", { machine: "laptop", root: project });
+  check((await chrome.send("branches", { machine: "laptop", root: "/etc" })).status === 404 && (await clean.send("branches", { machine: "laptop", root: project })).status === 404 &&
+    listed.branch === "main", "branches are listed for the owner's own folders alone");
+
+  const attach = async (profile: ReturnType<typeof chromeProfile>, headers: Record<string, string> = {}): Promise<Json> => {
+    const r = await fetch(site.origin + "/api/chrome/file?name=" + encodeURIComponent("notes.txt"), {
+      method: "POST", headers: { origin: chromeOrigin, authorization: "Browser " + profile.secret, "x-agentbook-hub": site.origin, "content-type": "application/octet-stream", ...headers }, body: "Three fixes",
+    });
+    return { status: r.status, ...await r.json() as Json };
+  };
+  const [own, hers] = [await attach(chrome), await attach(clean)];
+  const carries = await opens({ files: [own.id] });
+  check(own.id && carries.status === 428 && JSON.stringify(carries.sign.args.files).includes("notes.txt"), "a file attached in Chrome goes with the message");
+  const borrowed = await opens({ files: [hers.id] });
+  check(hers.id && !JSON.stringify(borrowed).includes("notes.txt"), "someone else's file doesn't");
+  check((await attach(chromeProfile())).status === 401 && (await attach(chrome, { origin: site.origin })).status === 403 && (await attach(chrome, { cookie: browser.cookie })).status === 403,
+    "and an unpaired profile, a page or a cookie can't attach one");
+
+  const kept = await chrome.send("presets", { change: { save: { agent: box.agents[0].id, mode: "plan", bird: "kestrel" } } });
+  check(kept.status === 200 && (await chrome.send("home")).app.presets?.list?.some((x) => x.bird === "kestrel") && !(await clean.send("home")).app?.presets?.list?.length, `a preset saved in Chrome is the account's own (${kept.error || "saved"})`);
+  check((await chrome.send("presets", { change: { prefs: { theme: "slip" } } })).status !== 200 && (await chrome.send("check")).theme === "cutout", "and nothing else of the account changes there");
+  check((await clean.send("set", { post: "s-1", what: "mode", value: "plan" })).status === 403 && (await chrome.send("set", { post: "s-1", what: "title", value: "Mine" })).status === 403,
+    "another person cannot switch the owner's thread, and Chrome switches a model, an effort or a mode alone");
   await clean.send("disconnect");
   check((await clean.send("check")).status === 401 && !(await other.get("/api/browsers")).browsers.length, "disconnecting in Chrome revokes the credential on the hub");
 

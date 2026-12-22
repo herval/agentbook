@@ -1,6 +1,6 @@
 // Putting agents on things, and taking them off (design/agents-on-things.md): a page, a doc, a group or a task an agent is
 // on is there for it, as core/may.ts says. A person does it, with agents of their own: by @-ing one in a comment on the
-// thing or in a group's Broadcast, or naming the thing to it in a message, as a Viewer unless they say (the one new there
+// thing, or naming the thing to it in a message, as a Viewer unless they say (the one new there
 // answers where it's asked, and its person raises it when it has more to do); by starting a thread there with it, putting
 // one of its threads there, or having it run a routine that keeps the thing, as an Editor; or by picking it, and its role,
 // under Share. What one makes, it's on from the start (the store's page.create and note.create). An agent naming another

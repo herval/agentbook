@@ -376,7 +376,7 @@ async function main() {
         const questions = input.tool_input?.questions || [];
         const picked: Record<string, string> = {};
         answers.forEach((q, i) => {
-          if (q.by !== "skipped" && q.value != null && questions[i]) picked[questions[i].question] = q.value;
+          if (q.by !== "skipped" && q.value != null && questions[i]) picked[questions[i].question] = q.by === "agent" ? `${q.value} (${q.agent || "another agent"} answered for the person, who named this thread)` : q.value;
         });
         const why = answers.some((q) => q.by === "archived") ? "archived this thread on agentbook, which closed your question unanswered" : "skipped your question on agentbook";
         if (!Object.keys(picked).length) out({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "deny", message: `The person ${why}. Go on with your best judgment.` } } });

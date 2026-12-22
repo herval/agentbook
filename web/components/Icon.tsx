@@ -97,6 +97,7 @@ export const ICONS = {
   slides: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M12 16.5v3.5M8.5 20h7M7 8.5h6M7 12h3.5"/>',
   sheet: '<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M3 9.5h18M3 14.5h18M9.5 4.5v15"/>',
   whiteboard: '<rect x="3" y="4" width="7" height="6" rx="1.5"/><rect x="14" y="14" width="7" height="6" rx="1.5"/><path d="M6.5 10v5.5A1.5 1.5 0 0 0 8 17h6"/>',
+  swatches: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h4A1.5 1.5 0 0 1 11 5.5v11a3.5 3.5 0 0 1-7 0z"/><path d="m11 8.6 2.9-2.9a1.5 1.5 0 0 1 2.1 0l2.8 2.8a1.5 1.5 0 0 1 0 2.1L10 19.4"/><path d="M16.4 13h2.1a1.5 1.5 0 0 1 1.5 1.5v4a1.5 1.5 0 0 1-1.5 1.5h-11"/><path d="M7.5 16.5h.01"/>',
   board: '<rect x="3.5" y="4" width="4.6" height="16" rx="1.4"/><rect x="9.7" y="4" width="4.6" height="11" rx="1.4"/><rect x="15.9" y="4" width="4.6" height="7" rx="1.4"/>',
   timeline: '<path d="M12 3v18"/><circle cx="12" cy="7" r="1.8"/><circle cx="12" cy="16" r="1.8"/><path d="M10.2 7H4.5M13.8 16h5.7"/>',
   filter: '<path d="M4 7h16M7 12h10M10 17h4"/>',

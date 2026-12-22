@@ -2,6 +2,8 @@
 // A picture shows as itself, from the browser's own copy of it (nothing is uploaded until you send); a click opens it
 // whole in the viewer, its arrows going through the box's other pictures, where a click on it comments on that spot
 // (the viewer's marks). Its address is dropped once the picture is on no box.
+import { Children } from "react";
+import type { ReactNode } from "react";
 import { create } from "zustand";
 import { kb, ext, plural } from "../../lib/format.ts";
 import { isImage } from "../../lib/markdown.ts";
@@ -54,10 +56,10 @@ let onUnstage: ((orig: File) => void) | null = null;
 export const whenUnstaged = (fn: (orig: File) => void) => void (onUnstage = fn);
 
 // The chips of a box's files, under it: a picture as itself (a click opens it in the viewer), any other file by its
-// name and size, each with × to take it off.
-export function StagedChips({ draftKey }: { draftKey: string }) {
+// name and size, each with × to take it off. `children`: what else goes with the message, in front of them.
+export function StagedChips({ draftKey, children }: { draftKey: string; children?: ReactNode }) {
   const files = useStaged(draftKey);
-  if (!files.length) return <div data-staged-for={draftKey} />;
+  if (!files.length && !Children.toArray(children).length) return <div data-staged-for={draftKey} />;
   const x = (f: File, i: number) => (
     <button
       type="button"
@@ -76,6 +78,7 @@ export function StagedChips({ draftKey }: { draftKey: string }) {
   return (
     <div data-staged-for={draftKey}>
       <div className="staged">
+        {children}
         {files.map((f, i) =>
           isPicFile(f) ? (
             <span className="staged-pic" key={i} title={`${(stagedMarks.get(f)?.orig || f).name}, ${kb(f.size)}`}>
@@ -86,8 +89,7 @@ export function StagedChips({ draftKey }: { draftKey: string }) {
                 aria-label={`Open ${f.name}`}
                 onClick={(e) => {
                   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  e.preventDefault();
-                  openStagedPic(draftKey, i);
+                  if (openStagedPic(draftKey, i)) e.preventDefault();
                 }}
               >
                 <img src={stagedPic(f)} alt={f.name} />

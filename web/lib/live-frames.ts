@@ -6,6 +6,7 @@
 // - Its localStorage, kept in this browser (frame-store.ts).
 // - Its state, what readers set in it, kept on its page or doc: sent as it changes, the latest of several together, and
 //   told to it when it's changed elsewhere. Someone who may not keep it moves it for themselves.
+import { isRelicMessage } from "../../plugin/shared/relic.ts";
 import { keep } from "./frame-store.ts";
 import { openWeb } from "./links.ts";
 import { effectiveTheme, onThemeChange } from "./theme.ts";
@@ -27,7 +28,7 @@ export interface LiveFrame {
 
 const frames = new Map<HTMLIFrameElement, LiveFrame>();
 export const liveFrames = () => frames.keys();
-const say = (f: HTMLIFrameElement, m: object) => f.contentWindow?.postMessage({ agentbook: 1, ...m }, "*");
+const say = (f: HTMLIFrameElement, m: object) => f.contentWindow?.postMessage({ relic: 1, agentbook: 1, ...m }, "*");
 export { say as tellFrame };
 
 // Native editors draw their own toolbars, and dashboard layouts can use the app's
@@ -37,7 +38,7 @@ export function frameTheme(f: HTMLIFrameElement) {
   say(f, { type: "theme", theme: effectiveTheme(), ...(edition && { edition }) });
 }
 export function editorProps(kind: PageType) {
-  if (kind !== "sheet" && kind !== "whiteboard" && kind !== "slides" && kind !== "dashboard") return {};
+  if (kind !== "sheet" && kind !== "whiteboard" && kind !== "slides" && kind !== "dashboard" && kind !== "design system") return {};
   return { "data-editor": kind, onLoad: (e: { currentTarget: HTMLIFrameElement }) => frameTheme(e.currentTarget) };
 }
 
@@ -115,7 +116,7 @@ export function tellStates() {
 
 addEventListener("message", (e) => {
   const m = e.data as Said & { agentbook?: number };
-  if (!m || m.agentbook !== 1 || typeof m.type !== "string") return;
+  if (!isRelicMessage(m) || typeof m.type !== "string") return;
   const f = [...frames.keys()].find((x) => x.contentWindow === e.source);
   if (!f) return;
   const it = frames.get(f)!;

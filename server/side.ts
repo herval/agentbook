@@ -61,6 +61,7 @@ export interface SideView extends FeedView {
   machines_gone?: string[];
   prefs?: PageData["prefs"];
   online?: PageData["online"];
+  shared?: PageData["shared"];
   presets?: PageData["presets"];
 }
 // The chrome (sideOf): its records by `type:id`, each kind's keys in order, and what isn't a record.
@@ -269,10 +270,10 @@ export function sideOf(v: SideView): Side {
   const needsTotal = needsThreads + failedRoutines + asksYou;
   const unread_counts = { total: needsTotal + unreadUpdates, needs: needsTotal, updates: unreadUpdates };
 
-  // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`:
-  // the routines' failures they took off Needs you. `mesh_trouble`: only for the page's own person (views.ts), and
-  // null rather than left out once it clears, since the page merges `data` into what it had.
-  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], online: v.online || [], ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
+  // `added`: the bell's notifications, each `seen` or not (main.ts, addedFor). `dismissed`: the routines' failures they
+  // took off Needs you. `shared` and `mesh_trouble`: only for the page's own person (people-spaces.ts, views.ts), and
+  // `mesh_trouble` is null rather than left out once it clears, since the page merges `data` into what it had.
+  return { records, order, data: { machine: v.machine || null, github: v.github || null, preview: v.preview || null, ws_running: wsRunning, cloning: v.cloning || [], added: v.added || [], ui: v.ui || null, dismissed: v.dismissed || {}, unread_counts, images: v.images || [], boxes: v.boxes || [], machines_gone: v.machines_gone || [], online: v.online || [], ...(v.shared ? { shared: v.shared } : {}), ...(v.prefs ? { prefs: v.prefs } : {}), ...(v.presets ? { presets: v.presets } : {}), ...(v.mesh_trouble !== undefined ? { mesh_trouble: v.mesh_trouble } : {}) } };
 }
 
 // A page as the chrome has it: its widgets without what they show, which its own screen asks for with the page

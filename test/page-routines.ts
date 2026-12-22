@@ -17,6 +17,7 @@ import { parseToon, toolData } from "../plugin/cli/toon.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "plugin");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-routines-"));
@@ -183,7 +184,7 @@ try {
   // Saved: it waits for the owner's OK, asked on the agent's post.
   r = await claude.post(`/pages/${pid}/routines`, { ...base, code: NUMBERS, summary: "First version" });
   const rid = r.id;
-  check(r.status === 200 && rid === "numbers" && r.waiting === 1 && r.live_v === 0 && /Its test run worked/.test(r.test_words), "saving a routine makes v1, which waits for an OK, with its test run");
+  check(r.status === 200 && isUuid(rid) && r.waiting === 1 && r.live_v === 0 && /Its test run worked/.test(r.test_words), "saving a routine makes v1, which waits for an OK, with its test run");
   let q = (await stateOf(owner.get)).questions.find((x) => x.routine?.rid === rid && !x.answered);
   check(q && q.post === "sess-a" && q.kind === "approve" && q.options[0].label === "Turn it on" && /fake: stats/.test(q.detail) && /ctx\.tool/.test(q.preview), "the OK is a question on the agent's post, with what it reaches and its code");
   await sleep(800);
@@ -219,7 +220,7 @@ try {
   r = await claude.post(`/pages/${pid}/routines`, { routine: rid, code: V2, summary: "Says 'is'" });
   check(r.waiting === 2 && r.live_v === 1, "a change to its code makes v2, waiting, while v1 runs");
   const nowhere = await claude.post("/routines", { routine: rid, code: V2 });
-  check(nowhere.status === 404 && new RegExp(`is on the page ".*": send page: "${pid}"`).test(nowhere.error || ""), `changed without its page, it says which page it's on (${nowhere.error})`);
+  check(nowhere.status === 404 && new RegExp(`is on ".*": send page: "${pid}"`).test(nowhere.error || ""), `changed without its page, it says which page it's on (${nowhere.error})`);
   q = (await stateOf(owner.get)).questions.find((x) => x.routine?.rid === rid && !x.answered);
   check(q && q.options[0].label === "Use v2" && q.options[1].label === "Keep v1" && /\+.*p95 is/.test(q.preview), "its OK shows the change as a diff, with Use v2 and Keep v1");
   p95 = 130;

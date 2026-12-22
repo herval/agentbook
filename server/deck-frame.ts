@@ -3,6 +3,8 @@
 // has the newest viewer. And a deck in one file (Download), which opens from a disk and presents with no network.
 
 import { DECK_CSS, DECK_JSON, deckPath, deckSays, deckShell, slideFile } from "../plugin/shared/deck.ts";
+import { TOKENS_CSS, cssFrom, followsIn } from "../plugin/shared/design-system.ts";
+import { RELIC_JSON } from "../plugin/shared/relic.ts";
 import type { ArtifactFiles } from "../plugin/shared/types.ts";
 import { webAssets } from "./web-assets.ts";
 
@@ -20,6 +22,8 @@ export interface DeckData {
   css: string;
   slides: { id: string; html: string }[];
   shas: Record<string, string>;
+  // The CSS of the design system it follows, under its own: a deck loads no stylesheet by itself.
+  system?: string;
   // In a deck in one file, each picture, font and clip by its path, as data.
   files?: Record<string, string>;
 }
@@ -28,7 +32,9 @@ function dataOf(files: ArtifactFiles, read: Read): { data: DeckData; says: Exclu
   const says = deckSays(text(DECK_JSON), Object.keys(files));
   if ("error" in says) return null;
   const own = [DECK_JSON, ...says.slides.map(slideFile)];
-  return { says, data: { deck: text(DECK_JSON), css: text(DECK_CSS), slides: says.slides.map((id) => ({ id, html: text(slideFile(id)) })), shas: Object.fromEntries(own.map((p) => [p, files[p].sha])) } };
+  const follows = followsIn(files[RELIC_JSON] ? text(RELIC_JSON) : null);
+  const system = follows && cssFrom(text(`${follows.files}/${TOKENS_CSS}`), follows.files);
+  return { says, data: { ...(system ? { system } : {}), deck: text(DECK_JSON), css: text(DECK_CSS), slides: says.slides.map((id) => ({ id, html: text(slideFile(id)) })), shas: Object.fromEntries(own.map((p) => [p, files[p].sha])) } };
 }
 const inScript = (v: unknown) => JSON.stringify(v).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 // Its page is made again from what it has (a contact's deck comes with theirs), and what's put in goes first.
@@ -49,7 +55,7 @@ export async function deckAlone(html: string, files: ArtifactFiles, read: Read):
     return b ? `data:${files[path].type.split(";")[0]};base64,${b.toString("base64")}` : null;
   };
   const named = new Set<string>();
-  const texts = [got.data.css, ...got.data.slides.map((s) => s.html)];
+  const texts = [got.data.css, got.data.system || "", ...got.data.slides.map((s) => s.html)];
   for (const t of texts) for (const m of t.matchAll(/(?:\b(?:src|href|poster|data-video)\s*=\s*|url\(\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'<>)]+))/gi)) named.add(deckPath(m[1] ?? m[2] ?? m[3] ?? "") || "");
   for (const f of got.says.faces) for (const x of f.files || []) named.add(x.src);
   got.data.files = {};

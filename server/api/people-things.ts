@@ -57,6 +57,13 @@ const recordWaiters = new Set<RecordWaiter>();
 const WANT_COOLDOWN_MS = 10e3;
 const lastWantAt = new Map<string, number>();
 
+// What they took back since this server started, by whose and its id, until sent again: something you're in with no copy
+// is one they archived, not one still on its way (people-spaces.ts's shared pages and docs).
+export const takenBack = new Set<string>();
+function dropTheirs(uid: string, id: string) {
+  people().dropRecord(uid, id);
+  takenBack.add(`${uid} ${id}`);
+}
 export function requestWant(uid: string, id: string): boolean {
   const k = `${uid}\0${id}`;
   const nowMs = Date.now();
@@ -552,7 +559,7 @@ function theirCards(): Card[] {
         continue;
       }
       if (r.type === "group") {
-        list.push({ ...base, type: "group", title: b.name ?? null, text: clip(b.brief, 600), emoji: b.emoji || null, members: (b.members || []).length, notes: (b.notes || []).length, threads: (b.threads || []).slice(-4).reverse().map((t: Record<string, any>) => ({ id: t.id, title: t.title || null, by: nameOf(t) })), updated: b.updated || r.got });
+        list.push({ ...base, type: "group", title: b.name ?? null, text: clip(b.brief, 600), emoji: b.emoji || null, members: (b.members || []).length, threads: (b.threads || []).slice(-4).reverse().map((t: Record<string, any>) => ({ id: t.id, title: t.title || null, by: nameOf(t) })), updated: b.updated || r.got });
         continue;
       }
       if (r.type === "note") {
@@ -695,6 +702,7 @@ export function wirePeopleThings() {
       if (it.space ? !homeOf(who.user_id, it.space) : !(isContact(who.user_id) || homeOfAny(who.user_id))) continue;
       if (await keepRecord(who, it)) {
         n++;
+        takenBack.delete(`${who.user_id} ${keyOf(it)}`);
         pages ||= it.type === "page";
         notifyWaiters(who.user_id, keyOf(it));
       }
@@ -706,14 +714,14 @@ export function wirePeopleThings() {
     if (n) pushLive();
   });
   connection.on("withdraw", (row, who) => {
-    for (const id of (row.body as { ids: string[] }).ids || []) people().dropRecord(who.user_id, id);
+    for (const id of (row.body as { ids: string[] }).ids || []) dropTheirs(who.user_id, id);
     sweepFiles();
     pushLive();
   });
   // What you may see of theirs now: the rest goes, and what's on it is yours to keep 14 days more.
   connection.on("all", (row, who) => {
     const ids = new Map((row.body as { ids: [string, string][] }).ids || []);
-    for (const r of people().records({ owner: who.user_id })) if (!ids.has(r.rid)) people().dropRecord(who.user_id, r.rid);
+    for (const r of people().records({ owner: who.user_id })) if (!ids.has(r.rid)) dropTheirs(who.user_id, r.rid);
     people().stillSeen(who.user_id, [...ids.keys()], now());
     sweepFiles();
     pushLive();

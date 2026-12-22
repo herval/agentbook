@@ -140,7 +140,7 @@ try {
   const asAgent = agents?.find((a) => a.id === "claude-agent");
   check((await get("/api/q/side")).records?.["agent:claude-agent"]?.repos === true, "the page hears that it works on repos, which is what its row in the workspace picker says");
   // One picker for every agent: a second menu shares its id, so a tap opens both, and one cut down to repos hides your folders.
-  check(fs.readFileSync(path.join(TEST, "..", "web", "components", "Composer.tsx"), "utf8").split("id={`${draft}:ws`}").length === 2, "the composer has one workspace picker");
+  check(["Composer.tsx", "bar/launch-opts.tsx"].map((f) => fs.readFileSync(path.join(TEST, "..", "web", "components", f), "utf8")).join("").split("id={`${draft}:ws`}").length === 2, "the composer has one workspace picker");
   check(asAgent?.kind === "claude-agent" && asAgent.folders === false && asAgent.repos && asAgent.models?.list?.some((m) => m.id === "claude-opus-5-5"), "connected, each is an agent of yours that works on repos rather than folders, with its models");
 
   // ---------- starting a Claude Agent thread ----------

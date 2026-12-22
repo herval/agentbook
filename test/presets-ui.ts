@@ -4,7 +4,7 @@
 // Run: node test/presets-ui.ts
 import fs from "node:fs";
 import path from "node:path";
-import { check, start, until } from "./harness-chrome.ts";
+import { check, sleep, start, until } from "./harness-chrome.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -140,6 +140,80 @@ try {
     const guest = await t.hello({ proc: "box-sub", named: false, session_id: sub.session, launch: sub.id, cwd: sub.root });
     check(guest.label.startsWith(`${p} `) && (await get("/api/sessions/sess-host")).guests?.length === 1, `a guest of the thread, under the preset's name (${guest.label})`);
   }
+
+  // ---------- the list stays where you scroll it ----------
+  for (let i = 0; i < 8; i++) await t.hello({ proc: `box-f${i}`, label: `finch${i}`, session_id: `sess-f${i}`, cwd: t.project });
+  await tab.click(box);
+  await tab.type("@");
+  await named("@");
+  const scrolled = () => tab.js("document.querySelector('#mention-pop .mp-rows')?.scrollTop") as Promise<number>;
+  const [x, y] = await tab.js("(() => { const r = document.querySelector('#mention-pop .mp-rows').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()") as number[];
+  await tab.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: 200 });
+  check(await until(async () => (await scrolled()) === 200, 3000), "the @ list scrolls", String(await scrolled()));
+  await tab.js("window.draws = 0; new MutationObserver(() => window.draws++).observe(document.querySelector('#app') || document.body, { subtree: true, childList: true, characterData: true })");
+  await t.hello({ proc: "box-late", label: "wren", session_id: "sess-late", cwd: t.project });
+  check(await until(() => tab.js("window.draws > 0"), 5000), "a thread that starts meanwhile reaches the page");
+  await sleep(300);
+  check((await scrolled()) === 200, "and leaves the @ list where it was scrolled", String(await scrolled()));
+  await tab.key("ArrowDown");
+  check(await until(() => tab.js("(() => { const l = document.querySelector('#mention-pop .mp-rows').getBoundingClientRect(); const r = document.querySelector('#mention-pop .is-on').getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; })()"), 3000), "an arrow key brings the picked row back into view");
+  await tab.key("Escape");
+
+  // ---------- and on an iPhone with its keyboard up ----------
+  // Safari there shows only part of the window, and draws a fixed box higher than its numbers by as much as the keyboard
+  // panned the page (web/lib/screen.ts), which put the list off the top of the screen: nothing showed for an @.
+  const phone = await t.openTab(t.cookie, 390, 844);
+  await phone.go("#/threads/sess-host");
+  await until(() => phone.js(`!!document.querySelector('${box}')`), 5000);
+  await phone.js(`(() => {
+    const shown = { width: innerWidth, height: 420, pageLeft: 0, get pageTop() { return scrollY; }, scale: 1, addEventListener() {}, removeEventListener() {} };
+    Object.defineProperty(window, "visualViewport", { value: shown, configurable: true });
+    document.head.appendChild(document.createElement("style")).textContent = ".mention-pop, .cmd-pop { margin-top: -320px; } body { padding-bottom: 900px; }";
+    const b = document.querySelector('${box}');
+    b.focus({ preventScroll: true });
+    scrollBy(0, b.getBoundingClientRect().top - 300);
+  })()`);
+  for (const [typed, pop] of [["@", ".mention-pop"], ["/", ".cmd-pop"]]) {
+    await phone.type(typed);
+    const at = await until(() => phone.js(`(() => { const p = document.querySelector('${pop}'); if (!p) return null; const r = p.getBoundingClientRect(); const b = document.querySelector('.cmt-form .text-box').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), box: [Math.round(b.top), Math.round(b.bottom)] }; })()`), 4000) as { top: number; bottom: number; box: number[] } | null;
+    check(at && at.top >= 0 && at.bottom <= 420 && (at.bottom <= at.box[0] || at.top >= at.box[1]), `on an iPhone with its keyboard up, the ${typed} list is on screen, clear of the box`, JSON.stringify(at));
+    await phone.js("document.execCommand('selectAll'); document.execCommand('delete')");
+  }
+
+  // ---------- an agent your presets use, as it is, in another agent's thread ----------
+  // Its plain name was only under "Agents (as context)", so the message went to the thread's own agent (out of its
+  // usage) and no subthread started.
+  await t.hello({ proc: "box-other", label: "heron", agent: "Codex", session_id: "sess-other", cwd: t.project });
+  await tab.go("#/threads/sess-other");
+  await until(() => tab.js(`!!document.querySelector('[data-comment="sess-other"] ab-box, ${box}')`), 5000);
+  const saidThere = async () => ((await get("/api/sessions/sess-other")).messages || []).filter((m: Json) => m.from === "human" && !m.guest).map((m: Json) => m.text);
+  const hint = () => tab.js("document.querySelector('.cmt-form .to-hint')?.textContent || ''") as Promise<string>;
+  await tab.click(box);
+  await tab.type("@claude");
+  rows = await named("@claude");
+  check(rows.includes("# Agents") && rows[rows.indexOf("# Agents") + 1] === "Claude" && rows.filter((r) => r === "Claude").length === 1, "@claude lists plain Claude to bring in, once, though presets use it", rows.join(" | "));
+  await tab.js("[...document.querySelectorAll('#mention-pop .mp-row')].find((e) => e.querySelector('.mp-name').textContent === 'Claude').click()");
+  await tab.type("make the 3 videos");
+  check(/^Claude joins this thread/.test(await hint()), "the line under the box says Claude joins", await hint());
+  await tab.click(".cmt-form button[type=submit]");
+  const plain = await until(async () => (await stateOf(get)).launches.find((l: Json) => /make the 3 videos$/.test(l.prompt) && (l.session || l.error)), 8000);
+  check(plain?.session && plain.agent === "claude" && plain.guest_of === "sess-other", "sent, Claude starts as a guest in a thread of its own", JSON.stringify(plain));
+  check(!(await saidThere()).length, "and the thread's own agent isn't sent the message", JSON.stringify(await saidThere()));
+  // By its id, as the box writes an agent whose name another of yours has too.
+  await tab.click(box);
+  await tab.type("ask @agent:claude for a review");
+  check(!/joins|only/.test(await hint()), "an agent's id further on still brings nothing in", await hint());
+  await empty();
+  if (plain?.session) await t.hello({ proc: "box-plain", named: false, session_id: plain.session, launch: plain.id, cwd: plain.root });
+  await t.hello({ proc: "box-third", label: "plover", agent: "Codex", session_id: "sess-third", cwd: t.project });
+  await tab.go("#/threads/sess-third");
+  await until(() => tab.js("!!document.querySelector('.cmt-form ab-box')"), 5000);
+  await tab.click(box);
+  await tab.type("@agent:claude cut the intro");
+  check(/^Claude joins this thread/.test(await hint()), "a message that starts with an agent's id is to that agent", await hint());
+  await tab.click(".cmt-form button[type=submit]");
+  const byId = await until(async () => (await stateOf(get)).launches.find((l: Json) => /cut the intro$/.test(l.prompt) && (l.session || l.error)), 8000);
+  check(byId?.session && byId.guest_of === "sess-third", "which starts as a guest, not a message to the thread's agent", JSON.stringify(byId));
   check(!t.errors.length, "no browser errors", t.errors.join("\n"));
 } catch (e) {
   check(false, "presets in Chrome", String(e.stack || e));

@@ -31,6 +31,7 @@ import { threadName } from "../../lib/agents.ts";
 import { ROLE_WORDS, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
+import { SharedWait } from "./SharedAsk.tsx";
 import { Sharing } from "./Sharing.tsx";
 import type { ShareKind } from "./Sharing.tsx";
 
@@ -102,14 +103,14 @@ function SendBox({ to, body, label, placeholder, sent }: { to: string; body: (te
   );
 }
 // Comments on a thread of theirs, each by whoever wrote it, and their replies, in the order they came. Under each
-// comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or waiting for them,
-// since its agent gets none until they send it on.
+// comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or neither. One they
+// rejected isn't told apart from one they haven't got to.
 function CommentsOf({ comments, heard = [], owner, agent }: { comments: TheirThing[]; heard?: { id: string; at: string }[]; owner: string; agent: string | null }) {
   if (!comments.length) return null;
   const sent = new Map(heard.map((h) => [h.id, h.at]));
   const list = [...comments].sort((a, b) => String(a.body.at).localeCompare(String(b.body.at)));
   const replied = (c: TheirThing) => list.some((r) => r.body.to && String(r.body.at) > String(c.body.at) && (r.body.to === c.id || list.find((x) => x.id === r.body.to)?.author === c.author));
-  const standing = (c: TheirThing) => (sent.has(c.id) ? `${owner} sent it to ${agent || "their agent"} · ${ago(sent.get(c.id))}` : replied(c) ? `${owner} replied` : `Waiting for ${owner}: ${agent || "their agent"} hasn't seen it`);
+  const standing = (c: TheirThing) => (sent.has(c.id) ? `Sent to ${agent || "their agent"} · ${ago(sent.get(c.id))}` : replied(c) ? `${owner} replied` : agent ? `Not sent to ${agent}` : `No reply from ${owner} yet`);
   return (
     <ul className="their-comments">
       {list.map((c) =>
@@ -259,7 +260,7 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
       {t.passed_on ? <p className="their-foot">{t.yours ? "Yours" : `@${t.author || "someone"}'s`}, passed on by {who.display_name.split(" ")[0]}.</p> : null}
       <CommentsOf comments={comments} heard={b.heard} owner={who.display_name.split(" ")[0]} agent={b.talk ? null : agent} />
       {!t.space && !t.passed_on && reload && b.role !== "view" ? (
-        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Send" placeholder={!b.talk && atLeast(b.role, "edit") ? `Message ${agent || "the agent"}` : "Comment"} sent={reload} />
+        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Send" placeholder="Comment" sent={reload} />
       ) : null}
       {b.role && reload ? <TheirSharing kind="thread" t={t} who={who} /> : null}
     </section>
@@ -346,8 +347,7 @@ function threadHref(who: Person, gid: string, x: GroupThread) {
   if (x.you) return `#/threads/${enc(x.id)}`;
   return theirThingHref(who.username, x.username === who.username ? x.id : `group:${gid}/${x.id}`);
 }
-// A group of theirs you're in: its brief, its threads and notes, and who's in it; as an Editor, your notes and your
-// threads in it.
+// A group of theirs you're in: its brief, its threads, and who's in it; as an Editor, your threads in it.
 function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; who: Person; reload: () => unknown }) {
   const b = t.body;
   const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
@@ -410,20 +410,6 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
       )}
       {member && (
         <>
-          <h3>Notes</h3>
-          {(b.notes || []).length ? (
-            <ul className="their-comments">
-              {[...b.notes].reverse().map((n: { id: string; by: string; text: string; at: string }) => (
-                <li key={n.id}>
-                  <b>{n.by}</b> <time>{ago(n.at)}</time>
-                  <Text text={n.text} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No notes yet.</p>
-          )}
-          {adds ? <SendBox to={`${base}/propose`} body={(text) => ({ what: "note", body: { text } })} label="Send" placeholder="A note to everyone in the group, and their agents" sent={reload} /> : null}
           <TheirSharing kind="group" t={t} who={who} leave={leaveTheirs(who, "group", t.id, b.name || "the group", toPerson(who))} />
         </>
       )}
@@ -490,7 +476,7 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
             {x.state === "asked" ? (
               <>
                 <button className="btn btn--sm" type="button" onClick={() => act(x, "", { yes: true }, `You're on ${x.name || `their ${KIND_WORD[x.kind]}`}.`)}>
-                  Accept invitation
+                  Accept
                 </button>
                 <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "", { yes: false }, "Declined.")}>
                   Decline
@@ -531,11 +517,11 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
         </p>
         <h2>
           {b.emoji ? `${b.emoji} ` : ""}
-          {b.title || "An app"}
+          {b.title || "Untitled page"}
         </h2>
         {b.about ? <Text text={b.about} /> : null}
         <Names t={t} />
-        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "An app"} runs={!isItsRows(b)} kind={typeOfFiles(b.files)} />
+        <TheirArtifactFrame username={who.username} id={t.id} title={b.title || "Untitled page"} runs={!isItsRows(b)} kind={typeOfFiles(b.files)} />
         {sharing}
       </section>
     );
@@ -598,7 +584,10 @@ function TheirPrs({ prs }: { prs?: Record<string, string>[] }) {
 // One thing of theirs, opened (#/people/<them>/things/<id>).
 export function TheirThing({ who, id, things }: { who: Person; id: string; things: Things }) {
   const url = `/api/people/${enc(who.username)}/things/${enc(id)}`;
-  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url);
+  // A page or a doc you were asked into, or said yes to, whose first copy may still be on the way: asked for again as that
+  // changes.
+  const shared = useApp((s) => s.data?.shared?.find((x) => x.by === who.username && x.id === id));
+  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url, shared ? `${shared.state} ${shared.here}` : null);
   // A connector's numbers: their agentbook is asked for newer ones as you open the dashboard, and each minute while you
   // look. What came last shows meanwhile.
   const asks = !!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.panel);
@@ -627,6 +616,7 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
       clearInterval(timer);
     };
   }, [asks, url, set, reload]);
+  if (shared && !one.data && (shared.state === "asked" || !shared.here)) return <SharedWait x={shared} />;
   if (one.missing) return <p className="list-empty">They haven't sent that, or took it back.</p>;
   if (!one.data) return <p className="muted">{one.error || "Loading…"}</p>;
   const t = one.data.thing;
@@ -667,8 +657,8 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
         )
       : tab === "pages"
         ? card(
-            "Dashboards & apps",
-            `${first} hasn't shared a dashboard or app with you.`,
+            "Dashboards & pages",
+            `${first} hasn't shared a dashboard or page with you.`,
             things.pages.map((p) => (
               <li key={p.id}>
                 <a className="act-row" href={theirThingHref(who.username, p.id)}>

@@ -30,8 +30,8 @@ export const check = (cond: unknown, label: string, more = "") => {
 const KEYS: Record<string, number> = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, ArrowDown: 40, ArrowUp: 38 };
 
 // `name`: the test's, for its folders. `port` and `span`: its band of ports (harness-ports.ts). `more`: what else its
-// agentbook has in its environment, given its folder, before it starts.
-export async function start(name: string, port: number, span = 30, more: (home: string) => NodeJS.ProcessEnv = () => ({}), extension?: string) {
+// agentbook has in its environment, given its folder, before it starts. `args`: what else Chrome starts with.
+export async function start(name: string, port: number, span = 30, more: (home: string) => NodeJS.ProcessEnv = () => ({}), extension?: string, args: string[] = []) {
   if (!hasChrome) {
     console.log("SKIP  no Chrome here (set CHROME to its path)");
     process.exit(process.env.GITHUB_ACTIONS ? 1 : 0);
@@ -63,7 +63,7 @@ export async function start(name: string, port: number, span = 30, more: (home: 
   const hello = (more: object = {}) => req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project, ...more } });
   await hello();
 
-  const { openTab, frame, errors, close, send } = await browserFor(name, URL, cookie, extension);
+  const { openTab, frame, errors, close, send } = await browserFor(name, URL, cookie, extension, args);
   // `stop` alone: for a test with another of these after.
   const stop = async () => {
     try {
@@ -81,10 +81,10 @@ export async function start(name: string, port: number, span = 30, more: (home: 
 }
 
 // Tests with more than one agentbook can open a tab on a server they already started.
-export async function browserFor(name: string, URL: string, cookie: string, extension?: string) {
+export async function browserFor(name: string, URL: string, cookie: string, extension?: string, args: string[] = []) {
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `agentbook-${name}-chrome-`)));
   const load = extension ? ["--use-mock-keychain", "--disable-background-networking", "--disable-sync", `--load-extension=${extension}`, `--disable-extensions-except=${extension}`] : [];
-  const chrome = spawnTied(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, "about:blank"], { stdio: "ignore", detached: true });
+  const chrome = spawnTied(CHROME!, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--disable-features=MacAppCodeSignClone,OverlayScrollbar", "--disable-backgrounding-occluded-windows", "--no-first-run", "--no-default-browser-check", "--mute-audio", ...(process.platform === "linux" ? ["--no-sandbox"] : []), ...load, ...args, "about:blank"], { stdio: "ignore", detached: true });
   const endpoint = await until(async () => {
     const [p, ep] = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n");
     return p && ep ? `ws://127.0.0.1:${p}${ep}` : null;

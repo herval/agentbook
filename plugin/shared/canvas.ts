@@ -11,7 +11,11 @@
 
 import { artifactPath } from "./artifacts.ts";
 import { DECK_JSON, deckSays, slideFile } from "./deck.ts";
+import { DESIGN_JSON, designSays } from "./design-system.ts";
 import { SHEET_JSON, SHEET_ROWS } from "./sheet.ts";
+import { DOC_MD, docFrom } from "./doc-package.ts";
+import { GRID_JSON, isGrid } from "./grid-package.ts";
+import { COMMENTS_JSON, RELIC_JSON, relicSays } from "./relic.ts";
 import { BOARD_JSON, ELEMENTS_MAX, META, PAGES, PICTURES, PICTURE_TYPES, boardFiles, boardSays, boardText, isElement, pictureId } from "./board.ts";
 
 export const CANVAS_JSON = "canvas.json";
@@ -110,7 +114,8 @@ export function extOf(b: Uint8Array): string {
 
 export interface BroughtIn {
   files: Files;
-  kind: "canvas" | "slides" | "sheet" | "whiteboard" | "app";
+  // A doc and a grid of widgets are records here, not files: the server makes them from these (server/api/packages.ts).
+  kind: "canvas" | "slides" | "sheet" | "whiteboard" | "design system" | "page" | "doc" | "dashboard";
   title: string;
   // What it names that isn't in what was given: its screens, and uploads kept on claude.ai.
   missing: string[];
@@ -127,16 +132,58 @@ export interface BroughtIn {
 // - A whiteboard: board.json and rows.json, as one downloaded from here is, or Open Artifacts' db/board/meta.json and
 //   db/elements/<id>.json. Its rows are kept as they come, with the pictures they name: an upload by its id, wherever it
 //   was saved, or a file by its path.
+// - A design system: design-system.json, its tokens, components, fonts and pictures, as one downloaded from here is, or as
+//   Claude's tools read one (project/…). A picture it keeps as an upload goes in assets/, by its name there.
+// - A doc (doc.md) or a dashboard of widgets (a dashboard.json with panels), as an Open Relics package has one.
 // - Anything else with an index.html: as it is.
+// Whichever it is, its relic.json says its title first, and the files beside its own come with it (relic.ts).
 export function bringIn(given: Files): BroughtIn | { error: string } {
+  const r = broughtIn(given);
+  if ("error" in r) return r;
+  const says = r.files[RELIC_JSON] ? relicSays(new TextDecoder().decode(r.files[RELIC_JSON])) : null;
+  return says?.title ? { ...r, title: says.title } : r;
+}
+// What's in a package's folder besides what its type makes of it, but for claude.ai's own viewer.
+function beside(given: Files, under: string): Files {
+  const files: Files = {};
+  const claudes = !!given["SKILL.md"] || Object.keys(given).some((p) => p.startsWith("artifact-type/"));
+  for (const p of Object.keys(given)) {
+    const to = p.startsWith(under) ? artifactPath(p.slice(under.length)) : null;
+    if (to && !/^(SKILL\.md|artifact-type\/)/.test(to) && !(claudes && to === "index.html")) files[to] = given[p];
+  }
+  return files;
+}
+const deep = (p: string) => p.split("/").length;
+const MARKERS = [CANVAS_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON];
+const OTHERS = [...MARKERS, GRID_JSON, DOC_MD];
+// The folder of the file called `name` nearest the top, when nothing that makes it something else is there or above.
+function folderOf(given: Files, name: string, others: string[]): string | null {
   const paths = Object.keys(given);
+  const at = paths.filter((p) => p === name || p.endsWith(`/${name}`)).sort((a, b) => deep(a) - deep(b))[0];
+  if (!at) return null;
+  const under = at.slice(0, -name.length);
+  const above = paths.some((p) => deep(p) < deep(at) && [...others, "index.html"].includes(p.slice(p.lastIndexOf("/") + 1)));
+  return above || others.some((x) => given[under + x]) ? null : under;
+}
+function broughtIn(given: Files): BroughtIn | { error: string } {
+  const paths = Object.keys(given);
+  const read = (p: string) => (given[p] ? new TextDecoder().decode(given[p]) : null);
   const sheetAt = paths.find((p) => /(^|\/)sheet\.json$/.test(p) && given[p.slice(0, -SHEET_JSON.length) + SHEET_ROWS]);
-  if (sheetAt) {
-    const under = sheetAt.slice(0, -SHEET_JSON.length);
-    return { files: { [SHEET_JSON]: given[sheetAt], [SHEET_ROWS]: given[under + SHEET_ROWS] }, kind: "sheet", title: "", missing: [], uploads: [] };
+  const empty = sheetAt ? null : folderOf(given, SHEET_JSON, [CANVAS_JSON, DECK_JSON]);
+  if (sheetAt || empty != null) return { files: beside(given, sheetAt ? sheetAt.slice(0, -SHEET_JSON.length) : empty!), kind: "sheet", title: "", missing: [], uploads: [] };
+  const grid = folderOf(given, GRID_JSON, MARKERS);
+  if (grid != null && isGrid(read(grid + GRID_JSON))) return { files: beside(given, grid), kind: "dashboard", title: String((JSON.parse(read(grid + GRID_JSON)!) as { title?: unknown }).title || "").trim(), missing: [], uploads: [] };
+  const doc = folderOf(given, DOC_MD, [...MARKERS, GRID_JSON]);
+  if (doc != null) {
+    const files = beside(given, doc);
+    const d = docFrom(Object.keys(files), (p) => read(doc + p), "", [COMMENTS_JSON]);
+    return "error" in d ? d : { files, kind: "doc", title: d.title, missing: [], uploads: [] };
   }
   const board = boardIn(given);
   if (board) return board;
+  // Claude's own page is above its project folder.
+  const system = folderOf(given, DESIGN_JSON, OTHERS) ?? (given[`project/${DESIGN_JSON}`] ? "project/" : null);
+  if (system != null) return designIn(given, system);
   const deckAt = paths.filter((p) => /(^|\/)deck\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
   if (deckAt && paths.some((p) => p.startsWith(`${deckAt.slice(0, -DECK_JSON.length)}slides/`))) return deckIn(given, deckAt.slice(0, -DECK_JSON.length));
   // Where it starts: the folder of its canvas.json or index.html that's nearest the top.
@@ -146,7 +193,7 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
   let root = canvasAt ?? roots[0];
   // One HTML file by itself is its index.html, whatever its name.
   const alone = !root && html.length === 1 ? html[0] : null;
-  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json, sheet.json or board.json there." };
+  if (!root && !alone) return { error: "No index.html, canvas.json, deck.json, sheet.json, board.json, dashboard.json, design-system.json or doc.md there." };
   root = (alone || root).split("/").slice(0, -1).join("/");
   const under = root ? `${root}/` : "";
   const files: Files = {};
@@ -191,20 +238,20 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
   const uploads = uploadsIn(files, given, under, (p) => "../".repeat(p.split("/").length - 1));
   const index = files["index.html"] ? utf8.decode(files["index.html"]) : "";
   const title = canvas ? String((canvas as { title?: unknown }).title || "").trim() : (/<title[^>]*>([^<]{1,200})<\/title>/i.exec(index)?.[1] || "").replace(/\s+/g, " ").trim();
-  return { files, kind: canvas ? "canvas" : "app", title, missing, uploads };
+  return { files, kind: canvas ? "canvas" : "page", title, missing, uploads };
 }
 
 
 function boardIn(given: Files): BroughtIn | { error: string } | null {
+  const at = Object.keys(given).filter((p) => /(^|\/)board\.json$/.test(p)).sort((a, b) => a.length - b.length)[0];
   const text = (p: string) => new TextDecoder().decode(given[p]);
   const made = (meta: string, rows: string, under: string): BroughtIn | { error: string } => {
     const says = boardSays(meta);
     if ("error" in says) return says;
     const bytes = new TextEncoder();
     const { files, uploads } = picturesIn(given, under, rows);
-    return { files: { [BOARD_JSON]: bytes.encode(boardText({ ...says.meta, asIs: true })), [SHEET_ROWS]: bytes.encode(rows), ...files }, kind: "whiteboard", title: String(says.meta.title || "").trim(), missing: [], uploads };
+    return { files: { ...(at ? beside(given, under) : {}), [BOARD_JSON]: bytes.encode(boardText({ ...says.meta, asIs: true })), [SHEET_ROWS]: bytes.encode(rows), ...files }, kind: "whiteboard", title: String(says.meta.title || "").trim(), missing: [], uploads };
   };
-  const at = Object.keys(given).filter((p) => /(^|\/)board\.json$/.test(p)).sort((a, b) => a.length - b.length)[0];
   if (at) {
     const under = at.slice(0, -BOARD_JSON.length);
     return made(text(at), given[under + SHEET_ROWS] ? text(under + SHEET_ROWS) : "{}", under);
@@ -262,6 +309,59 @@ function uploadsIn(files: Files, given: Files, under: string, from: (path: strin
     if (now !== text) files[p] = bytes.encode(now);
   }
   return [...uploads];
+}
+
+// A design system's files, from the folder its design-system.json is in. claude.ai keeps its pictures as uploads, which that
+// file names by their ids: each one given goes in assets/<its group>/ by its name, and what names it is pointed there. One
+// that wasn't given stays named, so a later copy that has it brings it.
+function designIn(given: Files, under: string): BroughtIn | { error: string } {
+  const bytes = new TextEncoder();
+  const text = (b: Uint8Array) => new TextDecoder().decode(b);
+  const files = beside(given, under);
+  const says = designSays(text(files[DESIGN_JSON]));
+  if ("error" in says) return says;
+  const saved = new Map<string, string>();
+  for (const p of Object.keys(given)) ((id) => id && saved.set(id, p))(/(?:^|\/)([A-Za-z0-9_-]{16,64})(?:\.[a-z0-9]{2,5})?$/.exec(p)?.[1]);
+  const put = new Map<string, string>(); // an upload's id -> where it is now
+  const marker = JSON.parse(text(files[DESIGN_JSON])) as { assetGroups?: Record<string, { files?: Record<string, { blob?: string }>; order?: string[] }> };
+  const uploads = new Set<string>();
+  for (const [group, g] of Object.entries(says.assetGroups)) {
+    for (const f of g.files) {
+      const at = saved.get(f.blob);
+      if (!at) {
+        uploads.add(f.blob);
+        continue;
+      }
+      const kind = extOf(given[at]) || "bin";
+      const ext = /\.[a-z0-9]{2,5}$/i.test(f.name) ? "" : `.${kind}`;
+      const to = artifactPath(`assets/${group}/${f.name}${ext}`);
+      // A name an artifact can't have, or one that's taken: by its id, as the file names it.
+      if (!to || (files[to] && at !== under + to)) {
+        const kept = `_blob/${f.blob}.${/\.([a-z0-9]{2,5})$/i.exec(f.name)?.[1].toLowerCase() || kind}`;
+        files[kept] = given[at];
+        put.set(f.blob, kept);
+        continue;
+      }
+      files[to] = given[at];
+      put.set(f.blob, to);
+      const own = marker.assetGroups![group];
+      own.files = Object.fromEntries(Object.entries(own.files || {}).filter(([, x]) => x?.blob !== f.blob));
+      if (ext && own.order) own.order = own.order.map((x) => (x === f.name ? f.name + ext : x));
+    }
+  }
+  for (const to of put.values()) {
+    const at = Object.keys(files).find((p) => p !== to && files[p] === files[to] && !/^(assets|_blob)\//.test(p));
+    if (at) delete files[at];
+  }
+  if (put.size) files[DESIGN_JSON] = bytes.encode(`${JSON.stringify(marker, null, 2)}\n`);
+  for (const [p, b] of Object.entries(files)) {
+    if (!isText(p) || p === DESIGN_JSON) continue;
+    const was = text(b);
+    const now = was.replace(BLOB, (all, id) => (put.has(id) ? `${"../".repeat(p.split("/").length - 1)}${put.get(id)}` : all));
+    if (now !== was) files[p] = bytes.encode(now);
+  }
+  for (const id of uploadsIn(files, given, under, (p) => "../".repeat(p.split("/").length - 1))) uploads.add(id);
+  return { files, kind: "design system", title: says.title, missing: [], uploads: [...uploads] };
 }
 
 // A deck's files, from the folder its deck.json is in (`under`, "project/" in claude.ai's). Its slides name a file from

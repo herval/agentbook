@@ -36,6 +36,33 @@ export function prOfUrl(url: string | null | undefined): { repo: string; number:
   const m = String(url || "").match(PR_URL);
   return m ? { repo: m[1], number: Number(m[2]) } : null;
 }
+// The pull request a browser's page is, at any of its tabs, or null: a link to one inside another address doesn't count.
+export const prOfPage = (url: string | null | undefined): { repo: string; number: number } | null => (String(url || "").search(PR_URL) === 0 ? prOfUrl(url) : null);
+// The pull request a search asks for: a link to one, at any of its tabs, "acme/core-api#12", "#12", "PR 12" or a number
+// alone, or null. `repo` null: any repo's.
+export interface PrAsked {
+  repo: string | null;
+  number: number;
+}
+export function prAsked(q: string): PrAsked | null {
+  const s = q.trim();
+  const link = !/\s/.test(s) && prOfUrl(`https://${s.replace(/^https?:\/\//i, "")}`);
+  if (link) return link;
+  const m = s.match(/^(?:([\w.-]+\/[\w.-]+)(?=#)|pr|pull(?: request)?)?[\s/]*#?(\d{1,7})$/i);
+  return m ? { repo: m[1] || null, number: Number(m[2]) } : null;
+}
+// Where a text first names that pull request, as [start, end), or null: a link, "acme/core-api#12", "core-api#12", "#12"
+// or "PR 12". When a repo is asked for, a number with no repo counts only `here`, in a thread of that repo.
+const PR_SAID = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)|(?:(?<![\w./-])([\w.-]+(?:\/[\w.-]+)?)#|#|\bPR[\s-]*#?|\bpull(?: request)?[\s/]*#?)(\d+)\b/gi;
+export function prSaid(text: string, { repo, number }: PrAsked, here = true): [number, number] | null {
+  const asked = repo?.toLowerCase();
+  for (const m of text.matchAll(PR_SAID)) {
+    if (Number(m[2] || m[4]) !== number) continue;
+    const said = (m[1] || m[3])?.toLowerCase();
+    if (!asked || (said ? said === asked || said === asked.split("/")[1] : here)) return [m.index, m.index + m[0].length];
+  }
+  return null;
+}
 // How a post came to link one, strongest first: it opened it, worked on it (merged, checked out, reviewed…), you
 // linked it, its agent did (a result's link), or it's the one on the post's branch.
 export const HOW: PrHow[] = ["opened", "worked", "you", "agent", "branch"];

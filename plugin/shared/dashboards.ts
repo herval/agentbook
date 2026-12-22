@@ -268,7 +268,7 @@ export function panelQueryFrom(q: unknown, at: string, errors: string[]): PanelQ
   // A query, unless `errors` says what it lacks (and the panel isn't written).
   return out as PanelQuery;
 }
-function shapeFrom(type: string, s: unknown, notes: string[]): PanelShape {
+export function shapeFrom(type: string, s: unknown, notes: string[]): PanelShape {
   const fields = SHAPES[type];
   if (s == null) return {};
   if (!isObj(s)) throw new Error("shape is an object.");
@@ -296,7 +296,7 @@ function shapeFrom(type: string, s: unknown, notes: string[]): PanelShape {
   return out;
 }
 // A panel's thresholds: { warn, bad }. Higher is worse, unless bad is below warn (a conversion rate).
-function thresholdsFrom(t: unknown): Thresholds | null {
+export function thresholdsFrom(t: unknown): Thresholds | null {
   if (t == null) return null;
   if (!isObj(t)) throw new Error("thresholds is { warn, bad }.");
   const warn = num(t.warn);

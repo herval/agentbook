@@ -1,0 +1,6 @@
+name: agentbook
+label: agentbook
+kind: platform
+version: 1.0.0
+description: agentbook as one of Hermes's channels. Each thread is a chat of its own, with its approvals and questions answered there and agentbook's tools.
+author: agentbook

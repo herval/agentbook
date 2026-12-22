@@ -1,11 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { BrowserHome } from "../plugin/shared/browser.ts";
+import type { ChromeStart } from "../plugin/shared/chrome.ts";
+import { prOfPage } from "../plugin/shared/prs.ts";
+import { IconSprite } from "../web/components/Icon.tsx";
+import { MenuPick } from "../web/components/MenuPick.tsx";
+import { Toaster } from "../web/components/Toaster.tsx";
+import { plainMentions } from "../web/lib/mentions.tsx";
+import { setStaged, useStaged } from "../web/components/thread/staged.tsx";
 import { Pairing } from "./pairing.tsx";
 import type { Connection } from "./pairing.tsx";
-import { Book, BookError, grant, hostAccess } from "./connection.ts";
-import { Answer, Approval, Brand, History, Icon, QuestionBox, Small } from "./parts.tsx";
+import { Book, BookError, grant, hostAccess, pause } from "./connection.ts";
+import { Answer, Approval, Icon, QuestionBox, Said, Small } from "./parts.tsx";
 import type { Mode } from "./actions.ts";
+import { answerWith } from "./app-api.ts";
+import { Art } from "./art.tsx";
+import { Composer } from "./composer.tsx";
+import { Kit, takeHome } from "./kit.tsx";
+import { useLaunch } from "./launch.ts";
+import { Top } from "./threads.tsx";
 import { useTabs } from "./use-tabs.ts";
 import { useThread } from "./use-thread.ts";
 import { requestRun } from "./run.ts";
@@ -14,20 +27,21 @@ import { ConfirmRun, RunBar, useRun } from "./unattended.tsx";
 import { ScreenshotReview } from "./screenshot.tsx";
 import type { Tabs, Snapshot } from "./tabs.ts";
 
-const shortcuts = ["Summarize the current page.", "Compare my open tabs.", "Group my tabs by topic."];
-const menus = ["Add context", "Threads", "Permissions", "Agent", "Shortcuts", "Account", "Frames"] as const;
-type Menu = typeof menus[number];
+type Frame = Awaited<ReturnType<Tabs["frames"]>>[number];
 function App() {
-  return <Pairing>{(session, disconnect) => <Panel session={session} disconnect={disconnect} />}</Pairing>;
+  return <Pairing>{(session, disconnect) => <Panel key={session.book.id} session={session} disconnect={disconnect} />}</Pairing>;
 }
 
 function Panel({ session, disconnect }: { session: Connection; disconnect: (e?: Error) => void }) {
   const { book, windowId } = session;
-  const [data, setData] = useState(session.home);
+  // The chips read the app's store from their first draw.
+  const [data, setData] = useState(() => {
+    answerWith(book);
+    takeHome(session.home);
+    return session.home;
+  });
   const [start, setStart] = useState<{ n: number; id?: string }>({ n: 0 });
   const [mode, setMode] = useState<Mode>("Auto");
-  const [agent, setAgent] = useState("");
-  const [menu, setMenu] = useState<Menu>();
   const [run, setRun] = useState<RunStatus>();
   const [error, setError] = useState("");
   useEffect(() => {
@@ -41,10 +55,20 @@ function Panel({ session, disconnect }: { session: Connection; disconnect: (e?: 
     if (e instanceof BookError && (e.status === 401 || e.status === 0 || e.message.startsWith("Account changed"))) disconnect(e);
     else setError(e.message);
   };
+  const refresh = () => void book.home().then((home) => { takeHome(home); setData(home); }, fail);
+  // What changed in agentbook since the panel was last in front: a new workspace, an agent back online.
+  useEffect(() => {
+    const seen = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", seen);
+    window.addEventListener("focus", seen);
+    return () => {
+      document.removeEventListener("visibilitychange", seen);
+      window.removeEventListener("focus", seen);
+    };
+  }, [book]);
   const updateRun = (s: RunStatus) => {
     setRun(s);
     setMode("Auto");
-    setMenu(undefined);
     if (s.error) setError(s.error);
     if (s.post) setStart(prev => prev.id === s.post ? prev : { n: prev.n + 1, id: s.post });
   };
@@ -53,24 +77,9 @@ function Panel({ session, disconnect }: { session: Connection; disconnect: (e?: 
     setRun(undefined);
     if (mode === "Unattended") setMode("Auto");
     setError("");
-    setMenu(undefined);
     setStart((s) => ({ n: s.n + 1, id }));
   };
-  const show = (name?: Menu) => {
-    setMenu(name);
-    if (name === "Threads" || name === "Agent") void book.home().then(setData, fail);
-  };
-  const heading = <Brand>
-    <Small name="history" label="Threads" disabled={run?.active} onClick={() => show("Threads")} />
-    <Small name="write" label="New thread" disabled={run?.active} onClick={() => select()} />
-    <Small name="close" label="Close sidebar" onClick={() => {
-      if (chrome.sidePanel.close) void chrome.sidePanel.close({ windowId });
-      else window.close();
-    }} />
-  </Brand>;
-  return <>{heading}
-    <Conversation key={start.n} {...{ book, data, windowId, run, updateRun, mode, setMode, agent, setAgent, menu, show, fail, error, setError, select, disconnect }} initial={start.id} />
-  </>;
+  return <Conversation key={start.n} {...{ book, data, refresh, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect }} initial={start.id} />;
 }
 
 interface Props {
@@ -78,13 +87,10 @@ interface Props {
   run?: RunStatus;
   updateRun: (s: RunStatus) => void;
   data: BrowserHome;
+  refresh: () => void;
   windowId: number;
   mode: Mode;
   setMode: (m: Mode) => void;
-  agent: string;
-  setAgent: (id: string) => void;
-  menu?: Menu;
-  show: (name?: Menu) => void;
   fail: (e: Error) => void;
   error: string;
   setError: (value: string) => void;
@@ -93,37 +99,48 @@ interface Props {
   initial?: string;
 }
 
-function Conversation({ book, data, windowId, run, updateRun, mode, setMode, agent, setAgent, menu, show, fail, error, setError, select, disconnect, initial }: Props) {
-  const { tabs, web, current, changed } = useTabs(book, windowId);
+function Conversation({ book, data, refresh, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect, initial }: Props) {
+  const { tabs, web, current, none, changed } = useTabs(book, windowId);
   const t = useThread(book, tabs, initial, mode, fail);
+  const launch = useLaunch(!!data.app, () => void book.addWorkspace().catch(fail));
+  const files = useStaged(t.box);
   const [picking, setPicking] = useState(false);
   const [adding, setAdding] = useState(false);
   const [preview, setPreview] = useState<Snapshot>();
   const [plan, setPlan] = useState<{
-    pages: chrome.tabs.Tab[]; docs: string[]; agent: BrowserHome["agents"][number]; text: string;
+    pages: chrome.tabs.Tab[]; docs: string[]; agent: BrowserHome["agents"][number]; text: string; how?: ChromeStart;
   }>();
-  const [frameTab, setFrameTab] = useState<chrome.tabs.Tab>();
-  const [frames, setFrames] = useState<Awaited<ReturnType<Tabs["frames"]>>>([]);
+  // While pointing: the page's frames, the one pointed in, and the one to move to.
+  const [frames, setFrames] = useState<Frame[]>([]);
+  const [inside, setInside] = useState("");
+  const moving = useRef<string>(undefined);
   const chat = useRef<HTMLDivElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLElement>(null);
   const bottom = useRef(true);
   const oldHeight = useRef(0);
-  const agentId = run?.agent || t.current?.agent || data.threads.find((s) => s.id === initial)?.agent || agent;
-  const who = data.agents.find((a) => a.id === agentId) || data.agents.find((a) => !a.offline) || data.agents[0];
+  const listed = data.threads.find((s) => s.id === (t.post || initial));
+  const agentId = run?.agent || t.current?.agent || listed?.agent || launch?.agent;
+  const who = data.agents.find((a) => a.id === agentId);
   const selected = tabs.selected;
   const running = t.busy || t.live || !!run?.active;
   const events = run ? [...run.events, ...t.events] : t.events;
-  const title = t.current?.title || t.current?.prompt || t.current?.label || t.opening;
-  const canPoint = !!current && !running && !t.sending;
+  const title = plainMentions(t.current?.title || t.current?.prompt || t.current?.label || listed?.title || t.opening);
+  const going = !!(t.post || initial || t.opening);
+  const canPoint = !running && !t.sending && !adding && !preview;
   const blocked = run?.active || !!plan || t.sending || picking || adding || !!preview || !!t.review || !who || who.offline;
   const canSend = !blocked && !!t.draft.trim();
   const focus = (tab: number) => void tabs.focus(tab).catch(fail);
+  const sent = () => {
+    setStaged(t.box, []);
+    if (!t.post) launch?.started();
+  };
   const send = () => {
     if (!canSend) return;
+    // What the hub takes of a message: past that, the end would be cut off.
+    const size = t.draft.trim().length, most = t.post ? 12_000 : 8_000;
+    if (size > most) return setError(`Message too long: ${size.toLocaleString()} of ${most.toLocaleString()} characters.`);
     bottom.current = true;
     setError("");
-    show();
     if (mode === "Unattended") {
       if (running) return setError("Wait for the current turn.");
       if (!web.length) return setError("No web tabs in the window.");
@@ -132,8 +149,8 @@ function Conversation({ book, data, windowId, run, updateRun, mode, setMode, age
         const root = await chrome.webNavigation.getFrame({ tabId: tab.id!, frameId: 0 });
         if (!root?.documentId || root.url !== tab.url) throw new Error("Page changed. Review the tabs again.");
         return root.documentId;
-      })).then(docs => setPlan({ pages: web, docs, agent: who!, text: t.draft.trim() }), fail).finally(() => setAdding(false));
-    } else void t.send(who!.id);
+      })).then(docs => setPlan({ pages: web, docs, agent: who!, text: t.draft.trim(), how: launch?.how }), fail).finally(() => setAdding(false));
+    } else void t.send(who!.id, files, launch?.how, sent);
   };
   const startRun = async () => {
     if (!plan || adding || running || !who) return;
@@ -141,6 +158,7 @@ function Conversation({ book, data, windowId, run, updateRun, mode, setMode, age
     try {
       if (plan.agent.id !== who.id || plan.pages.some(p => !web.some(t => t.id === p.id && t.url === p.url))) throw new Error("Tabs changed. Review the tabs again.");
       if (!await grant(...plan.pages.map(p => p.url!))) throw new Error("Chrome denied site access.");
+      const ids = files.length ? await book.upload(files) : undefined;
       const valid = await Promise.all(plan.pages.map(async (tab, i) => {
         const root = await chrome.webNavigation.getFrame({ tabId: tab.id!, frameId: 0 });
         return root?.documentId === plan.docs[i] && root.url === tab.url;
@@ -149,37 +167,17 @@ function Conversation({ book, data, windowId, run, updateRun, mode, setMode, age
       const scope = await tabs.handoff(plan.pages, plan.docs);
       const started = await requestRun({
         op: "run", account: { id: book.id, origin: book.origin, user: book.user },
-        windowId, agent: plan.agent.id, post: t.post, text: plan.text, scope,
+        windowId, agent: plan.agent.id, post: t.post, text: plan.text, how: plan.how, files: ids, scope,
       });
       if (started) {
         t.setDraft("");
+        sent();
         updateRun(started);
       }
     } catch (e) { fail(e); }
     finally { setAdding(false); setPlan(undefined); }
   };
-  const fill = (value: string) => {
-    show();
-    t.setDraft(value);
-    input.current?.focus();
-  };
 
-  useEffect(() => {
-    if (!menu) return;
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { show(); input.current?.focus(); }
-    };
-    const outside = (e: PointerEvent) => {
-      if (!popup.current?.contains(e.target as Node)) show();
-    };
-    window.addEventListener("keydown", key);
-    window.addEventListener("pointerdown", outside);
-    return () => {
-      window.removeEventListener("keydown", key);
-      window.removeEventListener("pointerdown", outside);
-    };
-  }, [menu]);
-  useEffect(() => { if (t.review) show(); }, [t.review]);
   useLayoutEffect(() => {
     const el = chat.current!;
     if (oldHeight.current) {
@@ -187,71 +185,55 @@ function Conversation({ book, data, windowId, run, updateRun, mode, setMode, age
       oldHeight.current = 0;
     } else if (bottom.current) el.scrollTop = el.scrollHeight;
   }, [plan, t.messages.length, events.length, t.step?.id, t.review, t.question, t.opening, error]);
-  useLayoutEffect(() => {
-    const el = input.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 160) + "px";
-  }, [t.draft, run?.active, plan]);
 
-  async function use(tab: chrome.tabs.Tab, action: "point" | "screenshot" | "frames", frame?: { frame: string; site: string }) {
-    if (adding) return;
+  // Both buttons stay on without a page, and say why there's none.
+  const onPage = (act: (tab: chrome.tabs.Tab) => Promise<void>) => {
+    setError(none);
+    if (current) void act(current);
+  };
+  async function screenshot(tab: chrome.tabs.Tab) {
     setAdding(true);
     try {
-      if (action === "point") setPicking(true);
-      if (!await grant(tab.url!, ...(frame ? [frame.site] : []))) throw new Error("Chrome denied site access.");
-      if (action === "frames") {
-        setFrameTab(tab);
-        setFrames(await tabs.frames(await tabs.snapshot(tab.id!)));
-        show("Frames");
-      } else if (action === "screenshot") {
-        show();
-        setPreview(await tabs.snapshot(tab.id!));
-      } else {
-        show();
-        await tabs.focus(tab.id!);
-        await tabs.point(tab.id!, frame?.frame);
-        input.current?.focus();
-      }
-    } catch (e) { fail(e); show(); }
-    finally { setPicking(false); setAdding(false); changed(); }
+      if (!await grant(tab.url!)) throw new Error("Chrome denied site access.");
+      setPreview(await tabs.snapshot(tab.id!));
+    } catch (e) { fail(e); }
+    finally { setAdding(false); }
   }
-  const popupBody = () => {
-    switch (menu) {
-      case "Threads": return <History data={data} choose={select} />;
-      case "Permissions": return (["Auto", "Manual", "Unattended"] as const).map((m) =>
-        <button key={m} disabled={m === "Unattended" && running} aria-pressed={m === mode} onClick={() => { setMode(m); show(); }}><Icon name={m === "Auto" ? "fast" : m === "Unattended" ? "clock" : "hand"} />{m}{m === mode && <Icon name="check" />}</button>);
-      case "Agent": return <>
-        {data.agents.map((a) => <button key={a.id} disabled={a.offline} aria-pressed={a === who} onClick={() => {
-          setAgent(a.id);
-          if (t.post && a !== who) select();
-          show();
-        }}><Icon name="code" /><span className="clip">{a.name} @ {a.machine}</span>{a.offline ? "Offline" : a === who ? <Icon name="check" /> : null}</button>)}
-        {!data.agents.length && <p>No Claude or Codex agents.</p>}
-      </>;
-      case "Shortcuts": return shortcuts.map((s) => <button key={s} onClick={() => fill(s)}>{s}</button>);
-      case "Frames": return <>
-        {frames.map((f, i) => <button key={f.frame} disabled={adding || !canPoint || frameTab?.id !== current?.id || frameTab?.url !== current?.url} onClick={() => void use(frameTab!, "point", f)}>
-          <Icon name="frame" /><span className="clip">{f.site}</span><span className="count">Frame {i + 1}</span>
-        </button>)}
-        {!frames.length && <p>No web frames.</p>}
-      </>;
-      case "Account": return <>
-        <button onClick={() => book.show(t.post)}><Icon name="open" />@{data.username}<span className="clip">{new URL(book.origin).host}</span></button>
-        <button onClick={() => disconnect()}>Disconnect</button>
-      </>;
-      case "Add context": return <>
-        <button disabled={!canPoint} onClick={() => void use(current!, "point")}><Icon name="target" />Point to page</button>
-        <button disabled={!canPoint} onClick={() => void use(current!, "frames")}><Icon name="frame" />Point in frame</button>
-        <button disabled={!canPoint} onClick={() => void use(current!, "screenshot")}><Icon name="camera" />Screenshot</button>
-        <button onClick={() => show("Shortcuts")}><Icon name="slash" />Shortcuts</button>
-        <hr />
-        <button onClick={() => show("Account")}><Icon name="screen" />Account</button>
-      </>;
-    }
-  };
+  async function point(tab: chrome.tabs.Tab) {
+    setAdding(true);
+    setPicking(true);
+    moving.current = undefined;
+    try {
+      if (!await grant(tab.url!)) throw new Error("Chrome denied site access.");
+      await tabs.focus(tab.id!);
+      setFrames(await tabs.frames(await tabs.snapshot(tab.id!)));
+      let at = "";
+      for (;;) {
+        setInside(at);
+        await tabs.point(tab.id!, at || undefined);
+        if (moving.current === undefined) break;
+        at = moving.current;
+        moving.current = undefined;
+      }
+      input.current?.focus();
+    } catch (e) { fail(e); }
+    finally { setPicking(false); setAdding(false); setFrames([]); changed(); }
+  }
+  // Pointing starts on the page. Moving to one of its frames ends that, and starts again inside.
+  async function pointIn(frame: string) {
+    try {
+      const site = frames.find((f) => f.frame === frame)?.site;
+      if (site && !await grant(site)) throw new Error("Chrome denied site access.");
+      moving.current = frame;
+      while (moving.current !== undefined) {
+        await tabs.cancel();
+        await pause(80);
+      }
+    } catch (e) { fail(e); }
+  }
+
   const feed = [
-    ...t.messages.map((m) => ({ at: m.at, key: m.id, step: false, item: m.from === "human" ? <div className="user">{m.text}</div> : <Answer text={m.text} name={who?.name || "Agent"} /> })),
+    ...t.messages.map((m) => ({ at: m.at, key: m.id, step: false, item: m.from === "human" ? <Said text={m.text} book={book} /> : <Answer text={m.text} /> })),
     ...events.map((e, i) => ({ at: e.at, key: "event" + i, step: true, item: <button className="event" disabled={!e.tab || !web.some((s) => s.id === e.tab)} onClick={() => focus(e.tab!)}>
       <Icon name={e.blocked ? "alert" : e.tab ? "screen" : "tabs"} /><span className="clip">{e.label}</span>{e.tab && <Icon name="right" />}
     </button> })),
@@ -270,20 +252,20 @@ function Conversation({ book, data, windowId, run, updateRun, mode, setMode, age
     entries.push(...feed.slice(recent, i).map(row));
   }
 
-  return <main>
+  return <>
+    <Top home={data} host={new URL(book.origin).host} off={!!run?.active} refresh={refresh} select={select} search={(typed) => book.search(typed)} pr={prOfPage(current?.url)}
+      thread={going ? { id: t.post || initial || "", title: title || "Thread", agent: agentId || "", state: t.question || t.current?.effective === "needs" ? "needs" : running || t.opening ? "working" : undefined } : undefined}
+      open={() => void book.show(t.post).catch(fail)} disconnect={() => disconnect()} />
+    <main>
     <div className="chat" ref={chat} tabIndex={0} aria-label="Conversation" onScroll={(e) => {
       const el = e.currentTarget;
       bottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
     }}>
-      {t.post && <button className="thread" onClick={() => book.show(t.post)}><span className="clip">{title || "Thread"}</span><Icon name="open" /></button>}
       {t.hasMore && <button className="earlier" onClick={() => { oldHeight.current = chat.current!.scrollHeight; void t.more().catch(fail); }}>Earlier messages</button>}
-      {!plan && !run?.active && !t.post && !t.opening && <div className="empty">
-        <h1>{current ? new URL(current.url!).hostname : "New thread"}</h1>
-        {shortcuts.filter((_, i) => i ? web.length > 1 : !!current).map((s) => <button key={s} className="outline" onClick={() => fill(s)}>{s}</button>)}
-      </div>}
-      {t.opening && <div className="user">{t.opening}</div>}
+      {!plan && !run?.active && !going && <Art />}
+      {t.opening && <Said text={t.opening} book={book} />}
       {entries}
-      {plan && <div className="user">{plan.text}</div>}
+      {plan && <Said text={plan.text} book={book} />}
       {t.current?.failed && <div role="alert">{t.current.failed.error}</div>}
       {(t.opening || (running && !t.question && !t.review)) && <div className="progress" role="status"><span className="dot" /><span className="clip">{t.opening || (run?.active && !run.post) ? "Starting…" : t.step?.title || t.current?.doing || "Working…"}</span></div>}
     </div>
@@ -298,34 +280,22 @@ function Conversation({ book, data, windowId, run, updateRun, mode, setMode, age
       }} /> : t.review?.preview ? <ScreenshotReview source={t.review.preview} tabs={tabs} finish={(image) => t.review?.decide(!!image, image)} /> :
         t.review ? <Approval key={t.review.verb} review={t.review} focus={focus} /> :
         t.question ? <QuestionBox key={t.question.id} question={t.question} book={book} fail={fail} /> : null}
-      {picking && <div className="row picking"><Icon name="target" />Choose an element<Small name="close" label="Stop picking" onClick={() => void tabs.cancel()} /></div>}
+      {picking && <div className="row picking"><Icon name="target" /><span>Choose an element</span>
+        {frames.length > 0 && <Kit><MenuPick id="frame" label="Frame" onPick={(v) => void pointIn(v)}
+          face={<span className="opt-v">{inside ? "Frame " + (frames.findIndex((f) => f.frame === inside) + 1) : "Page"}</span>}
+          rows={[{ value: "", text: "Page", on: !inside }, ...frames.map((f, i) => ({ value: f.frame, text: "Frame " + (i + 1), note: new URL(f.site).host, on: f.frame === inside }))]} /></Kit>}
+        <Small name="close" label="Stop picking" onClick={() => void tabs.cancel()} /></div>}
       {run?.active ? <RunBar run={run} fail={fail} /> : plan ?
         <ConfirmRun pages={plan.pages} agent={plan.agent.name + " @ " + plan.agent.machine} attached={!!tabs.attachment} frame={selected?.tab.frame?.url} pending={adding} close={() => setPlan(undefined)} start={() => void startRun()} /> :
-      <div className="composer">
-        <div className="chips">
-          {tabs.attachment && <div className="chip">
-            <button disabled={running} onClick={() => setPreview(tabs.attachment!.tab)}><Icon name="camera" />Screenshot</button>
-            <Small name="close" label="Remove screenshot" onClick={() => { tabs.attachment = undefined; changed(); }} /></div>}
-          {selected && <div className="chip"><button onClick={() => focus(selected.tab.tab)}><Icon name="target" /><span className="clip">{selected.target.label}</span></button>
-            <Small name="close" label="Remove selection" onClick={() => { tabs.selected = undefined; changed(); }} /></div>}
-        </div>
-        <textarea ref={input} rows={2} placeholder="Ask about the page" aria-label="Message" disabled={t.sending || picking} value={t.draft} maxLength={t.post ? 12000 : 8000}
-          onChange={(e) => { t.setDraft(e.target.value); if (e.target.value === "/") show("Shortcuts"); else if (menu === "Shortcuts") show(); }}
-          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
-        <div className="tools">
-          <Small name="plus" label="Add context" disabled={!!preview || picking || adding} onClick={() => show("Add context")} />
-          <button aria-label="Permissions" disabled={!!t.review || t.sending || adding || !!preview} onClick={() => show("Permissions")}><Icon name={mode === "Auto" ? "fast" : mode === "Unattended" ? "clock" : "hand"} />{mode}</button>
-          <button aria-label="Agent" className="agent" disabled={running || t.sending || adding || !!preview} onClick={() => show("Agent")}><span className="clip">{who?.name || "Agent"}</span><Icon name="down" /></button>
-          {running && <button className="halt" title="Stop" aria-label="Stop" disabled={t.stopping} onClick={() => void t.stop()}><Icon name="stop" /></button>}
-          {(!running || canSend) && <button className="send" title="Send" aria-label="Send" disabled={!canSend} onClick={send}><Icon name="send" /></button>}
-        </div>
-      </div>}
+        <Composer input={input} draft={t.box} site={current && new URL(current.url!).host} thread={t.current} launch={going ? undefined : launch}
+          busy={t.sending || picking} running={running} stopping={t.stopping} canPoint={canPoint} canSend={canSend} tabs={tabs}
+          mode={mode} setMode={setMode} full={!!data.app} locked={!!t.review || t.sending || adding || !!preview}
+          point={() => onPage(point)} screenshot={() => onPage(screenshot)} review={() => setPreview(tabs.attachment!.tab)}
+          focus={focus} changed={changed} send={send} stop={() => void t.stop()} />}
     </footer>
-    {menu && <div ref={popup} className={"popup " + (menu === "Threads" ? "top" : "")} role="dialog" aria-label={menu}>
-      <div className="row heading">{menu}<Small name="close" label="Close" onClick={() => show()} /></div>
-      {popupBody()}
-    </div>}
-  </main>;
+    </main>
+    <Kit><IconSprite /><Toaster /></Kit>
+  </>;
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

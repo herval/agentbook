@@ -162,6 +162,7 @@ final class Runtime {
 
     struct Health {
         var version: String
+        /// Where you open its page (AGENTBOOK_SERVER_URL, a tailnet's https address, say), else where it is on this Mac.
         var page: String?
         var root: String?
     }
@@ -170,7 +171,7 @@ final class Runtime {
         r.cachePolicy = .reloadIgnoringLocalCacheData
         guard let (data, _) = try? await URLSession.shared.data(for: r), let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], j["cli"] as? Bool == true else { return nil }
         if let h = j["home"] as? String { home = URL(fileURLWithPath: h) }
-        return Health(version: j["version"] as? String ?? "", page: j["page"] as? String, root: j["root"] as? String)
+        return Health(version: j["version"] as? String ?? "", page: j["address"] as? String ?? j["page"] as? String, root: j["root"] as? String)
     }
 
     /// `keep`: a trouble or a wait stays said while something runs.
@@ -183,8 +184,9 @@ final class Runtime {
         state = h.map { .running(version: $0.version, page: $0.page) } ?? .stopped
     }
 
-    /// The page this Mac serves, when it serves one (http://localhost:4310, where passkeys work).
-    var localPage: URL? {
+    /// The page this Mac serves, when it serves one, at the address you use: a passkey signs only at the one it was made
+    /// at, and your other machines take only what's signed there. With no address of its own, http://localhost:4310.
+    var page: URL? {
         guard case .running(_, let page?) = state, let u = URL(string: page) else { return nil }
         var c = URLComponents(url: u, resolvingAgainstBaseURL: false)
         if c?.host == "127.0.0.1" { c?.host = "localhost" }

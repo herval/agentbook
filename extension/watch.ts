@@ -42,7 +42,7 @@ export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void
   }
   function publish(next: ThreadQ) {
     const t = next.records[next.thread];
-    if (!t?.mine || t.people?.length || t.through?.length || t.archived || t.guest_of) throw new Error("Chrome needs a private thread.");
+    if (!t?.mine || t.people?.length || t.through?.length || t.guest_of) throw new Error("Chrome needs a private thread.");
     show(next);
   }
   // Some reverse proxies buffer streamed responses. Fetch a snapshot in

@@ -2,7 +2,7 @@
 // knows the random credential. Neither the authorizing page nor a phone gets
 // that secret, and knowing a QR link cannot retrieve the connection.
 import crypto from "node:crypto";
-import { chromeNames, chromePairVersion } from "../../plugin/shared/chrome.ts";
+import { chromeNames, chromePairVersion, threadSettings } from "../../plugin/shared/chrome.ts";
 import type { BrowserApproval, ChromeAccount, ChromeCall, ChromeName } from "../../plugin/shared/chrome.ts";
 import { browserProtocol } from "../../plugin/shared/browser.ts";
 import { sha256 } from "../../plugin/shared/hash.ts";
@@ -10,17 +10,19 @@ import { PAIR_MS, pairNumber } from "../../plugin/shared/phones.ts";
 import { assertionRefusal } from "../../plugin/shared/signed.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
 import { live } from "../core/services.ts";
-import { accounts, relay, storage } from "../core/state.ts";
+import { accounts, blobs, relay, storage } from "../core/state.ts";
 import { agentRef, ownerOf, postRef } from "../core/refs.ts";
-import { askRoute, fail, ok, PUBLIC_ORIGIN, readBody, route, send } from "../core/http.ts";
+import { askRoute, fail, ok, PUBLIC_ORIGIN, readBody, route, safeName, send } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
 import { BrowserTables } from "../storage/browsers.ts";
 import type { BrowserRow } from "../storage/browsers.ts";
 import { panelCall, privateBrowserThread, revokeBrowser } from "./browser.ts";
+import { chromeStart, knownRoot, namesShared } from "./browser-app.ts";
 import { confirmed } from "./images.ts";
 import { phoneOf, phones } from "./phones.ts";
 import { prefsOf } from "./prefs.ts";
+import { viewForReq } from "./views.ts";
 
 const browsers = storage.use(BrowserTables);
 interface Pending {
@@ -148,20 +150,44 @@ function enroll(res: Res, b: ChromeCall, p: Pending) {
   ok(res, { id: row.id, name });
 }
 
-// One credential-only entry point. A paired browser has no web session, no
-// general route proxy, and no way to manufacture a signed machine command.
-export async function chromeRequest(req: Req, res: Res, pageOrigin: (origin: string, host?: string) => boolean) {
+// Who asks: the credential, extension and address each call carries in its headers, or null once refused.
+type PageOrigin = (origin: string, host?: string) => boolean;
+function chromeCaller(req: Req, res: Res, pageOrigin: PageOrigin) {
   const origin = req.headers["x-agentbook-hub"];
   const extension = /^chrome-extension:\/\/([a-p]{32})$/.exec(req.headers.origin || "")?.[1];
   const token = /^Browser ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || "")?.[1];
   if (!extension || !token || req.headers.cookie || typeof origin !== "string" || origin.length > 300 ||
       !/^https?:\/\//.test(origin) || !URL.canParse(origin) || new URL(origin).origin !== origin || !pageOrigin(origin, req.headers.host) ||
       (!origin.startsWith("https:") && !["127.0.0.1", "localhost", "[::1]"].includes(new URL(origin).hostname))) {
-    return fail(res, 403, "Check the Agentbook address and Chrome permissions.");
+    return void fail(res, 403, "Check the Agentbook address and Chrome permissions.");
   }
+  return { origin, extension, hash: sha256(token) };
+}
+const accountOf = (row: BrowserRow | undefined | null) => {
+  const user = row && accounts.byId(row.user_id);
+  return user && !user.disabled && !user.deleted ? user : null;
+};
+
+// A file attached in the panel, kept as the page keeps one until the message goes: its bytes are the body, so they
+// can't share the JSON entry point below. Nothing else is taken here, and nothing is given back but its id.
+export async function chromeFile(req: Req, res: Res, name: string | null, pageOrigin: PageOrigin) {
+  const who = chromeCaller(req, res, pageOrigin);
+  if (!who) return;
+  const user = accountOf(browsers.get(who.hash, who.origin, who.extension));
+  if (!user) return fail(res, 401, removed);
+  const bytes = await readBody(req, true);
+  if (!browsers.get(who.hash, who.origin, who.extension)) return fail(res, 401, removed);
+  ok(res, { id: blobs.upload(bytes, { name: safeName(name), owner: user.id }).id });
+}
+
+// One credential-only entry point. A paired browser has no web session, no
+// general route proxy, and no way to manufacture a signed machine command.
+export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) {
+  const who = chromeCaller(req, res, pageOrigin);
+  if (!who) return;
+  const { origin, extension, hash } = who;
   const b = await readBody<ChromeCall & SignedBody & { version: number; protocol: number }>(req);
   if (b?.version !== chromePairVersion || b.protocol !== browserProtocol) return fail(res, 409, "Update Agentbook for Chrome.");
-  const hash = sha256(token);
   const row = browsers.get(hash, origin, extension);
   if (!row) {
     if (b.op === "begin") return begin(res, hash, origin, extension, b);
@@ -173,8 +199,8 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: (origin: str
     }
     return fail(res, 401, removed);
   }
-  const user = accounts.byId(row.user_id);
-  if (!user || user.disabled || user.deleted) return fail(res, 401, removed);
+  const user = accountOf(row);
+  if (!user) return fail(res, 401, removed);
   req.user = user;
   browsers.seen(row);
   if (b.op === "disconnect") {
@@ -190,15 +216,28 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: (origin: str
   const bad = () => fail(res, 403, "Chrome needs a private thread with your own agent.");
   const canRead = (id: string) => {
     const ref = typeof id === "string" && postRef(id);
-    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.archived && !ref.s.cloud && privateBrowserThread(user.id, ref.id) &&
+    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.off && !ref.s.cloud && privateBrowserThread(user.id, ref.id) &&
       ["claude-code", "codex"].includes(ref.agent?.kind || "");
   };
   if (b.op === "home") return call("GET", "/api/browser");
+  if (b.op === "search" && typeof b.q === "string") return call("GET", "/api/browser?" + new URLSearchParams({ q: b.q.slice(0, 300) }));
   if (b.op === "launch" && typeof b.lid === "string" && b.lid) return call("GET", "/api/browser?launch=" + encodeURIComponent(b.lid));
   if (b.op === "start") {
     const a = typeof b.agent === "string" && agentRef(b.agent);
     if (!a || ownerOf(a.D)?.id !== user.id || !["claude-code", "codex"].includes(a.a.kind || "") || typeof b.prompt !== "string") return bad();
-    return call("POST", "/api/launch", { agent: a.id, prompt: b.prompt, browser: true, people: [], signed: b.signed });
+    const how = chromeStart(user, viewForReq(req), a.D.name, b.with);
+    if (typeof how === "string") return fail(res, 409, how);
+    const shared = namesShared(user, b.prompt);
+    if (shared) return fail(res, 409, shared);
+    return call("POST", "/api/launch", { ...how, agent: a.id, prompt: b.prompt, files: b.files, browser: true, people: [], signed: b.signed });
+  }
+  if (b.op === "branches") {
+    if (typeof b.machine !== "string" || typeof b.root !== "string" || !knownRoot(viewForReq(req), b.machine, b.root)) return fail(res, 404, "Folder missing.");
+    return call("GET", "/api/branches?" + new URLSearchParams({ machine: b.machine, root: b.root }));
+  }
+  if (b.op === "presets") {
+    const { save, remove, rename, to, used } = (b.change || {}) as Record<string, unknown>;
+    return call("POST", "/api/me/presets", { save, remove, rename, to, used });
   }
   if (b.op === "answer") {
     const r = typeof b.question === "string" && relay.resolve(b.question);
@@ -238,7 +277,10 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: (origin: str
     res.write(JSON.stringify({ event: "snapshot", data }) + "\n");
     return;
   }
-  if (b.op === "say" && typeof b.text === "string") return call("POST", "/api/sessions/" + id + "/messages", { text: b.text, browser: true, signed: b.signed });
+  const shared = b.op === "say" && typeof b.text === "string" && namesShared(user, b.text);
+  if (shared) return fail(res, 409, shared);
+  if (b.op === "say" && typeof b.text === "string") return call("POST", "/api/sessions/" + id + "/messages", { text: b.text, files: b.files, browser: true, signed: b.signed });
+  if (b.op === "set" && threadSettings.includes(b.what) && typeof b.value === "string") return call("POST", "/api/sessions/" + id + "/" + b.what, { [b.what]: b.value, signed: b.signed });
   if (b.op === "stop") return call("POST", "/api/sessions/" + id + "/stop", { signed: b.signed });
   if (b.op === "channel") return panelCall(req, res, b.post, { protocol: b.protocol, client: b.client, op: b.action, id: b.id, value: b.value }, row.id);
   return bad();

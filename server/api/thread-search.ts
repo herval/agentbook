@@ -23,6 +23,7 @@ import { titleOf } from "./cli.ts";
 import { wsThreadIds } from "./workspaces.ts";
 import { groupState } from "./groups.ts";
 import { filesIn, together } from "./guests.ts";
+import { openQuestions } from "./answers.ts";
 import { fileBytes } from "./files.ts";
 import { talkOf, talkPerson, talkReadText, talkSeen } from "./talks.ts";
 import { candidateThreadsFor } from "./search.ts";
@@ -61,7 +62,7 @@ export function keptOutFrom(post: string | null | undefined): Set<string> {
   return out;
 }
 // What a thread may reach: what its person sees and it does too (core/acting.ts), less what's kept out, but a thread they
-// named to it with @thread:<id>.
+// named to it with @thread:<id> or a link.
 // `found(id)` is for a search, `read(id)` for one thread, and `quick(id)` is what's cheap to know, to leave out before
 // matching.
 function searchReach(D: Device, o: User, me: Asker, local: string) {
@@ -181,7 +182,7 @@ export function foundThreadRead(D: Device, o: User, me: Asker, local: string, wa
   const lines = shown.map((m) => `  ${m.from === "human" ? person || "the person" : t.record.label || "the agent"}: ${saidWith(quoted(m), filesOf(m))}`);
   const of = at && i < 0 ? `, no message ${at} in it, so the latest ${shown.length}` : i >= 0 ? `, around that message` : said.length > shown.length ? `, the latest ${shown.length} of ${said.length}` : "";
   const files = shown.some((m) => filesOf(m).length) ? [READ_FILES] : [];
-  return { text: [head, "", postForGroup({ ...groupState(), messages: [] }, t.record, { person, steps }), `The conversation${of}:\n${lines.join("\n")}`, ...files].join("\n") };
+  return { text: [head, "", postForGroup({ ...groupState(), messages: [] }, t.record, { person, steps }), ...openQuestions(p, o), `The conversation${of}:\n${lines.join("\n")}`, ...files].join("\n") };
 }
 // What ab_thread_read({ file }) gives a session: a file handed over in a thread it may read (its conversation's, or
 // one ab_search found), by the page's id, from wherever that thread's machine is. A text file comes back as it is.

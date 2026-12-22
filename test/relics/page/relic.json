@@ -1,0 +1,16 @@
+{
+  "spec": "1.0",
+  "title": "Lunch poll",
+  "description": "One question, one vote each, results for everyone.",
+  "icon": "🌮",
+  "capabilities": {
+    "db": {
+      "rules": [
+        { "path": "poll", "read": "view", "write": "admin" },
+        { "path": "votes", "read": "view", "write": "self" },
+        { "path": "votes/{self}", "read": "view", "write": "interact" }
+      ]
+    },
+    "self": { "publish": false }
+  }
+}

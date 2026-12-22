@@ -1,0 +1,73 @@
+/* The mock's own: everything else is web/agentbook.css. */
+body { padding: 0 0 110px; }
+.mk { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: #121821; color: #fff; font-size: 0.8125rem; }
+.mk > span { color: #ffd23f; font-weight: 600; white-space: nowrap; }
+.mk-seg { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(255, 255, 255, 0.1); }
+.mk-seg button { min-height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; color: #d5dce5; font-size: 0.8125rem; font-weight: 550; }
+.mk-seg button[aria-pressed="true"] { background: #fff; color: #121821; }
+.mk-reset { margin-left: auto; border: 0; background: none; color: #a9b4c2; font-size: 0.8125rem; text-decoration: underline; text-underline-offset: 3px; }
+.mk-page { display: grid; gap: 14px; width: min(680px, 100% - 24px); margin: 16px auto 0; }
+.mk-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.mk-head h1 { margin: 0; font-size: 1.0625rem; font-weight: 650; }
+.mk-head small { display: block; color: var(--ink-3); font-size: 0.8125rem; }
+.mk-head .gi { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--well); }
+.mk-head .avs { margin-left: auto; }
+.mk-thread .mk-head { border-bottom: 1px solid var(--line); }
+.convo { display: grid; gap: 12px; padding: 14px 16px 16px; }
+
+/* ---------- what would go in agentbook.css ---------- */
+
+/* Someone else's messages on your thread, under their name: each held, with a batch for all of them. */
+.person-card { display: grid; gap: 10px; padding: 12px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+.held-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.held-head > b { font-size: 0.875rem; }
+.held-head .acts, .rail-h .acts { display: flex; gap: 6px; margin-left: auto; }
+.subx-bub .plain { margin: 0; white-space: pre-wrap; }
+.subx-msg.is-rejected .subx-bub > :not(.held-done) { opacity: 0.5; }
+.held-done { display: flex; align-items: center; gap: 5px; margin: 6px 0 0; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
+.held-done.is-sent { color: var(--green-ink); }
+.held-done .i { width: 13px; height: 13px; }
+
+/* In a group: what someone else or their agents post, held for your threads there. */
+.held-card { background: var(--sun-card); box-shadow: inset 0 0 0 1px var(--sun-edge), var(--shadow); }
+.held-card .rail-h { align-items: center; }
+.reach { margin: -4px 2px 4px; color: var(--ink-2); font-size: 0.8125rem; }
+.hitem { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 11px 2px; border-top: 1px solid var(--line); }
+.held-card .hitem { border-top-color: var(--sun-edge); }
+.rail-h + .hitem { border-top: 0; }
+.hitem .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; font-size: 0.8125rem; }
+.hitem .who > span:not(.chip), .hitem .who time { color: var(--ink-3); }
+.hitem p { margin: 3px 0 0; font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.hitem .opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.hitem .opts span { padding: 3px 10px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line); font-size: 0.8125rem; }
+.hitem p.add { width: fit-content; padding: 1px 8px; border-radius: 6px; background: light-dark(#e4f2ea, rgba(58, 170, 110, 0.18)); color: var(--green-ink); }
+.hitem .acts { display: flex; gap: 6px; margin-top: 9px; }
+.hitem.is-rejected > :not(div), .hitem.is-rejected > div > :not(.held-done) { opacity: 0.5; }
+
+/* Held: everything held for your agents, by where each would go. */
+.hl { padding: 4px 0 6px; overflow: hidden; }
+.hl input[type="checkbox"] { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+.hl-h { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 16px; font-size: 1rem; font-weight: 650; }
+.hl-h .n { color: var(--ink-3); font-weight: 500; }
+.hl-empty { margin: 0; padding: 4px 16px 14px; color: var(--ink-2); }
+.hl-sec { border-top: 1px solid var(--line); }
+.hl-place { display: flex; align-items: center; gap: 10px; padding: 11px 16px 4px; font-size: 0.8125rem; }
+.hl-place > span { overflow: hidden; color: var(--ink-3); text-overflow: ellipsis; white-space: nowrap; }
+.hl-place .i { flex: none; width: 15px; height: 15px; color: var(--ink-2); }
+.hl-row { display: grid; grid-template-columns: 18px 28px 1fr; gap: 2px 10px; align-items: start; padding: 8px 16px; cursor: pointer; }
+.hl-row:hover { background: var(--well); }
+.hl-row > input { margin-top: 5px; }
+.hl-row > .who { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 7px; font-size: 0.8125rem; }
+.hl-row > .who > span:not(.chip), .hl-row > .who time { color: var(--ink-3); }
+.hl-row > p { display: -webkit-box; grid-column: 3; overflow: hidden; margin: 0; font-size: 0.875rem; line-height: 1.42; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.hl-go { position: fixed; bottom: 18px; left: 50%; z-index: 40; display: flex; gap: 8px; padding: 8px; border-radius: 14px; background: var(--card); box-shadow: 0 10px 30px rgba(18, 24, 33, 0.18), inset 0 0 0 1px var(--line); transform: translateX(-50%); }
+.hl-go .btn { min-height: 36px; padding: 6px 16px; }
+body[data-view="held"] .toast { bottom: 84px; }
+
+@media (max-width: 640px) {
+  .mk { flex-wrap: wrap; gap: 6px 10px; }
+  .mk > span { flex-basis: 100%; }
+  .btn--sm { min-height: 34px; padding: 5px 13px; }
+  .held-head .acts, .rail-h .acts { flex-basis: 100%; margin-left: 0; }
+  .held-card .rail-h { flex-wrap: wrap; gap: 8px; }
+}

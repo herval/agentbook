@@ -1,5 +1,6 @@
 import { createContext, useLayoutEffect } from "react";
 import { isTheme, type ThemeId } from "../plugin/shared/themes.ts";
+import { findEdition } from "../web/themes/catalog.ts";
 import { hostAccess } from "./account.ts";
 import type { Book } from "./connection.ts";
 
@@ -10,7 +11,11 @@ export const icon = (id: ThemeId) => `themes/icons/${id}.png`;
 export function useEdition(theme: unknown) {
   const id = isTheme(theme) ? theme : "slip";
   useLayoutEffect(() => {
-    document.documentElement.dataset.edition = id;
+    const root = document.documentElement;
+    const form = findEdition(id)?.font.form;
+    root.dataset.edition = id;
+    if (form) root.dataset.form = form;
+    else delete root.dataset.form;
     document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = icon(id);
   }, [id]);
   return id;

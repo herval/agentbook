@@ -100,15 +100,6 @@ export const PAGE_WIDGETS = 60; // saved widgets and connector panels combined
 
 const str = (v: unknown, max?: number): string => (v == null ? "" : String(v).slice(0, max));
 
-// A page's id, from its title: "Reliability: platform" is "reliability-platform", and the next one with that
-// title "reliability-platform-2".
-export function pageId(title: string | null | undefined, taken: (id: string) => boolean): string {
-  const base = String(title || "page").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48).replace(/-$/, "") || "page";
-  let id = base;
-  for (let i = 2; taken(id); i++) id = `${base}-${i}`;
-  return id;
-}
-
 /* ---------- widgets ---------- */
 
 // A checklist on a page is the person's tasks, not a list of its own: a "tasks" widget shows the tasks on the
@@ -498,10 +489,11 @@ export function applyPage(state: Pick<State, "pages" | "page_versions"> & Partia
     case "page.create": {
       if (p) break;
       // `owner`: the person whose page it is (who made it, or whose agent did), on a server many people use.
-      // A dashboard adds variables and a range (`dash`) to a widget grid, used by connector panels.
-      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], ...madeBy(op.by?.agent, now), widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" } } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.rows ? { rows: op.rows } : {}), ...(op.from ? { from: op.from } : {}) } : {}) };
+      // A dashboard adds variables and a range (`dash`) to a widget grid, used by connector panels. One brought in as a
+      // package has a file too, what there was no place for in it (server/api/packages.ts).
+      const page: Page = { id: op.pid, title: op.title, emoji: op.emoji || "📄", color: op.color || null, about: op.about || "", visibility: levelOf(op.visibility), by: op.by, owner: op.owner || null, contributors: op.contributors || [], ...madeBy(op.by?.agent, now), widgets: [], version: 0, created: now, updated: now, archived: null, ...(op.kind === "dashboard" ? { kind: "dashboard", dash: op.dash || { vars: [], range: "24h" }, ...(op.files ? { files: { ...op.files } } : {}) } : op.kind === "artifact" ? { kind: "artifact", files: { ...(op.files || {}) }, ...(op.rows ? { rows: op.rows } : {}), ...(op.from ? { from: op.from } : {}) } : {}) };
       state.pages[op.pid] = page;
-      const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}), ...(page.files ? { files: {} } : {}) };
+      const empty = { title: page.title, emoji: page.emoji, about: page.about, widgets: [], ...(page.dash ? { dash: page.dash } : {}), ...(page.files ? { files: page.kind === "artifact" ? {} : page.files } : {}) };
       // Stamped with this version as it's saved (addVersion).
       page.widgets = (op.widgets || []).map((w) => ({ ...w }) as Widget);
       addVersion(state, page, { at: now, by: op.by, summary: op.summary || "Made the page", changes: changesBetween(empty, snapshot(page)).filter((c) => c.id || c.file), hand: !!op.hand });

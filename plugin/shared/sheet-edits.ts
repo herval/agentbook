@@ -7,7 +7,7 @@
 // changed here: a range whose end is gone, and what a sort moves.
 
 import { ROWS_MAX } from "./app-rows.ts";
-import { COLUMNS_MAX, TABS_MAX, cellProblem, columnFrom, isFormula, isSpill, keysBetween, nameProblem, shapeFrom, shown, valueOf } from "./sheet.ts";
+import { COLUMNS_MAX, TABS_MAX, cellProblem, columnFrom, held, isFormula, isSpill, keysBetween, nameProblem, shapeFrom, shown, valueOf } from "./sheet.ts";
 import type { Cell, Column, SheetRow, Tab, Value } from "./sheet.ts";
 import { msFrom, serialOf } from "./sheet-values.ts";
 import { rowsIn } from "./sheet-book.ts";
@@ -200,7 +200,7 @@ class Work {
       const end = !!e.end && Math.min(...gone) === rows.length - gone.size;
       this.#set(t.id, rows.filter((_, y) => !gone.has(y)));
       this.moved = true;
-      const back: Edit[] = runsOf(gone).map(([a, b]) => ({ kind: "insertRows", tab: t.id, after: rows[a - 1]?.id ?? null, rows: rows.slice(a, b + 1).map((r) => ({ id: r.id, cells: ownOf(r.cells), ...(r.head ? { head: true } : {}) })) }));
+      const back: Edit[] = runsOf(gone).map(([a, b]) => ({ kind: "insertRows", tab: t.id, after: rows[a - 1]?.id ?? null, rows: rows.slice(a, b + 1).map(asNew) }));
       return [...back, ...blanks(t.id, [...gone].map((y) => rows[y])), ...this.#formulas((f, own) => (end ? again(f, own, was, this.now) : placed(mended(f, own, was, this.now) ?? f, own, this.now, t.id, -gone.size, 0)))];
     }
     if (e?.kind === "moveRows") {
@@ -287,10 +287,9 @@ class Work {
       if (gone.size === t.columns.length) no("A tab keeps one column at least.");
       const end = !!e.end && Math.min(...gone) === t.columns.length - gone.size;
       const ids = new Set([...gone].map((x) => t.columns[x].id));
-      const held = t.frozen?.columns ? t.frozen.columns - [...gone].filter((x) => x < t.frozen!.columns!).length : 0;
+      const still = t.frozen?.columns ? t.frozen.columns - [...gone].filter((x) => x < t.frozen!.columns!).length : 0;
       const { frozen: f, ...bare } = t;
-      const frozen = { ...(f?.rows ? { rows: f.rows } : {}), ...(held ? { columns: held } : {}) };
-      this.#change({ ...bare, columns: t.columns.filter((_, x) => !gone.has(x)), ...(Object.keys(frozen).length ? { frozen } : {}) });
+      this.#change({ ...bare, columns: t.columns.filter((_, x) => !gone.has(x)), ...held(f?.rows || 0, still, f) });
       const cells = new Map<string, CellAt[]>();
       const rows = rowsIn(was, t.id).map((r) => {
         const out = Object.keys(r.cells).filter((c) => ids.has(c));
@@ -371,14 +370,12 @@ class Work {
       rows.delete(t.id);
       this.now = { shape: { ...was.shape, tabs: tabs.filter((x) => x !== t) }, rows };
       this.moved = true;
-      return [{ kind: "addTab", tab: t, after: tabs[tabs.indexOf(t) - 1]?.id ?? null, rows: rowsIn(was, t.id).map((r) => ({ id: r.id, cells: ownOf(r.cells), ...(r.head ? { head: true } : {}) })) }, ...this.#formulas((f, own) => mended(f, own, was, this.now))];
+      return [{ kind: "addTab", tab: t, after: tabs[tabs.indexOf(t) - 1]?.id ?? null, rows: rowsIn(was, t.id).map(asNew) }, ...this.#formulas((f, own) => mended(f, own, was, this.now))];
     }
     if (e?.kind === "setFrozen") {
       const t = this.#tab(e.tab);
-      const at = (n: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(n) || 0)));
-      const frozen = { rows: e.rows == null ? t.frozen?.rows || 0 : at(e.rows, 50), columns: e.columns == null ? t.frozen?.columns || 0 : at(e.columns, 20) };
-      const { frozen: _, ...bare } = t;
-      this.#change({ ...bare, ...(frozen.rows || frozen.columns ? { frozen: { ...(frozen.rows ? { rows: frozen.rows } : {}), ...(frozen.columns ? { columns: frozen.columns } : {}) } } : {}) });
+      const { frozen: f, ...bare } = t;
+      this.#change({ ...bare, ...held(e.rows ?? (f?.rows || 0), e.columns ?? (f?.columns || 0), f) });
       return [froze(t)];
     }
     if (e?.kind === "setPlace") {
@@ -445,7 +442,8 @@ class Work {
         cells[c] = v;
         this.cells.push({ tab: t.id, row: r.id, column: c });
       }
-      return { id: r.id, at: "", cells, ...(r.head ? { head: true as const } : {}) };
+      const { at: _, head, ...more } = r as SheetRow;
+      return { ...more, id: r.id, at: "", cells, ...(head ? { head: true as const } : {}) };
     });
   }
   // Formulas that name a tab there wasn't, now that there is.
@@ -470,6 +468,8 @@ const blanks = (tab: string, rows: SheetRow[], columns?: Set<string>): Edit[] =>
   const cells = rows.flatMap((r) => Object.entries(r.cells).flatMap(([c, v]): CellAt[] => (isFormula(v) && v.formula.includes("#") && (!columns || columns.has(c)) ? [[r.id, c, v]] : [])));
   return cells.length ? [{ kind: "writeCells", tab, cells }] : [];
 };
+// A row as an edit puts one in: this one again, whatever else it says (sheet.ts, others).
+const asNew = ({ at: _, ...r }: SheetRow): NewRow => ({ ...r, cells: ownOf(r.cells) });
 const ownOf = (cells: Record<string, Cell>): Record<string, Cell> => Object.fromEntries(Object.entries(cells).filter(([, c]) => !isSpill(c)));
 const same = (a: Cell | undefined, b: Cell): boolean => a === b || (a != null && (isFormula(a) && isFormula(b) ? a.formula === b.formula : typeof a === "object" && JSON.stringify(a) === JSON.stringify(b)));
 // Places next to each other, as runs: [first, last].

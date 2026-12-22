@@ -81,7 +81,7 @@ export const COMMENT_MAX = 8000;
 export const NOTE_FILES = 200; // a note's files: how many, and how big one is, and all of them
 export const NOTE_FILE_MAX = 48 * 1024 * 1024;
 export const NOTE_FILES_BYTES = 256 * 1024 * 1024;
-export const GUIDE_MAX = 8000; // its instructions for agents
+export const GUIDE_MAX = 20000; // its instructions for agents
 // How a doc is set, from what's given: only what it may be.
 export const lookFrom = (v: unknown): NoteLook => {
   const { font, width } = (v && typeof v === "object" ? v : {}) as NoteLook;
@@ -99,15 +99,6 @@ export function noteFileName(name: unknown, taken: (n: string) => boolean = () =
 export const VERSIONS_KEPT = 300; // per note; older ones go
 export const REFS_KEPT = 200; // the threads that named or read a note, the latest ones
 const SITTING_MS = 5 * 60e3; // your edits this close together are one version
-
-// A note's id, from its title, as a page's is ("Soft launch: the first 20" is "soft-launch-the-first-20"), and the
-// next one with that title "...-2". It stays when the title changes: links and agents use it.
-// `taken`: whether a note has that id already.
-export function noteId(title: unknown, taken: (id: string) => boolean): string {
-  const base = String(title || "note").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "note";
-  if (!taken(base)) return base;
-  for (let n = 2; ; n++) if (!taken(`${base}-${n}`)) return `${base}-${n}`;
-}
 
 export const openComments = (n: Pick<Note, "comments">): NoteComment[] => openIn(n.comments);
 export const openSuggestions = (n: Pick<Note, "suggestions">): NoteSuggestion[] => (n.suggestions || []).filter((s) => s.state === "open");

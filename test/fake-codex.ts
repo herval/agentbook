@@ -173,7 +173,8 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { ...item, status: ok ? "completed" : "declined", exitCode: ok ? 0 : null } });
     say = ok ? "Deployed." : "Skipped the deploy.";
   }
-  if (/ask/.test(text)) {
+  // "ask" as a word: a message naming a task has "task" in its note.
+  if (/\bask/.test(text)) {
     const r = await ask("item/tool/requestUserInput", { threadId: t.id, turnId, itemId: `q-${turnId}`, isBlocking: true, questions: [{ id: "color", header: "Theme", question: "Which color?", options: [{ label: "Blue", description: "calm" }, { label: "Red", description: "loud" }] }] });
     log({ answer: "input", result: r });
     say = `You picked ${r?.answers?.color?.answers?.[0] || "nothing"}`;
@@ -287,10 +288,13 @@ async function handle(c: Client, m: RpcMessage) {
     case "thread/start": {
       const nt = thread(`th-new-${++made}`, { cwd: p.cwd, source: "appServer", status: { type: "idle" }, createdAt: now(), updatedAt: now(), ...(p.model ? { model: p.model } : {}) });
       threads.set(nt.id, nt);
-      reply({ thread: plain(nt) });
+      // What it runs on, as Codex says it: the model it was given (one that doesn't exist too), or its config's.
+      reply({ thread: plain(nt), model: nt.model, reasoningEffort: "medium" });
       return broadcast("thread/started", { thread: plain(nt) });
     }
     case "turn/start": {
+      // A model given with a turn is the thread's from then on, as Codex keeps it.
+      if (t && p.model) t.model = p.model;
       const turnId = `turn-${crypto.randomUUID().slice(0, 6)}`;
       const text = p.input?.filter((i) => i.type === "text").map((i) => i.text).join("\n") || "";
       const started = { turn: { id: turnId, items: [], status: "inProgress" } };

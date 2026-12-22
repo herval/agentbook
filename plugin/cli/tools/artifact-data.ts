@@ -41,15 +41,15 @@ const FILTER_PART = { anyOf: [...VALUE.anyOf, { type: "array", items: VALUE }] }
 
 export default tool({
   name: "ab_artifact_data",
-  description: `Read or write the rows an app keeps: what its page stores with \`await claude.use("db")\`, outside its files, so they stay through its versions (ab_artifact_guide, topic data). Use it to read what people put in an app (votes, a checklist, a form's answers), to fill one you made, or to bring over an app's rows from claude.ai. A whiteboard's elements are its rows too (ab_artifact_guide, topic whiteboard), and a picture's src there is its file's path where you work. Whoever has the app open sees a change at once.
+  description: `Read or write the rows a page keeps: what its scripts store with \`await relic.use("db")\`, outside its files, so they stay through its versions (ab_artifact_guide, topic data). Use it to read what people put in a page (votes, a checklist, a form's answers), to fill one you made, or to bring over a page's rows from claude.ai. A whiteboard's elements are its rows too (ab_artifact_guide, topic whiteboard), and a picture's src there is its file's path where you work. Whoever has the page open sees a change at once.
 - artifact alone: what it keeps (each collection, how many rows), its rules, and me, your person's id in it.
 - path: a row ("tasks/t1", an even number of parts) or a collection ("tasks", odd), with where: [["done", "==", false]] (==, !=, <, <=, >, >=, in, not-in, array-contains), order: ["due", "desc"], limit, and offset: the next_offset of the answer before, when there were more.
 - writes: [{ path, data }] puts each row in whole, { path, data, merge: true } changes some of a row's fields (one set to { "__delete__": true } is taken out), { path, delete: true } takes one out: all of them or none, up to 2000. Or file: a JSON file where you work, [{ path, data }] or { "tasks/t1": { … } }, for many.
-You read and write as your person does: what the app's rules keep from them, and other people's own rows (data/users/<id>/…), you don't get either.`,
+You read and write as your person does: what the page's rules keep from them, and other people's own rows (data/users/<id>/…), you don't get either.`,
   inputSchema: {
     type: "object",
     properties: {
-      artifact: { type: "string", description: "The app's id." },
+      artifact: { type: "string", description: "The page's id." },
       path: { type: "string", description: "A row's path or a collection's, to read it." },
       where: { type: "array", items: { type: "array", items: FILTER_PART }, description: 'Filters on a collection: [field, op, value].' },
       order: { type: "array", items: { type: "string" }, description: '[field, "asc" or "desc"].' },
@@ -60,9 +60,9 @@ You read and write as your person does: what the app's rules keep from them, and
     },
     required: ["artifact"],
   },
-  brief: "ab_artifact_data: read or write the rows an app keeps (claude.use(\"db\") in its page).",
+  brief: "ab_artifact_data: read or write the rows a page keeps (relic.use(\"db\") in its scripts).",
   async run(args, { call, disk, where }) {
-    if (!args.artifact) return err("Which app? artifact: its id.");
+    if (!args.artifact) return err("Which page? artifact: its id.");
     let writes: Write[] | undefined = Array.isArray(args.writes) ? (args.writes as Write[]) : undefined;
     if (args.file) {
       if (writes) return err("Give the rows one way: writes or file.");

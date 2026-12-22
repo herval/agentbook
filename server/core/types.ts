@@ -66,6 +66,12 @@ export interface Answer extends Reply {
   offline?: boolean;
   // A start's, or what was sent a thread that started one: its launch's id, as its machine has it.
   lid?: string;
+  // A start's too: what the thread runs on, when its runtime says as it starts, and whether its folder is still being
+  // made (a worktree, a clone), so it hasn't started yet.
+  model?: string;
+  effort?: string;
+  making?: boolean;
+  cloning?: boolean;
 }
 // A thread's steps, as its machine reads them (read.steps): each one's kind and title.
 export interface StepsAnswer extends Answer {

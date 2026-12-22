@@ -1,0 +1,18 @@
+{
+  "locale": "en-US",
+  "timeZone": "America/Sao_Paulo",
+  "tabs": [
+    {
+      "id": "t1",
+      "name": "Tasks",
+      "frozen": { "rows": 1 },
+      "columns": [
+        { "id": "a", "width": 240 },
+        { "id": "b", "type": "dropdown", "options": [{ "label": "To do" }, { "label": "Doing", "color": "blue" }, { "label": "Done", "color": "green" }] },
+        { "id": "c", "type": "number", "format": "#,##0" },
+        { "id": "d", "type": "checkbox" },
+        { "id": "e", "type": "number", "format": "$#,##0.00" }
+      ]
+    }
+  ]
+}

@@ -28,7 +28,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { RoleAsk, roleOpens } from "../people/RolePick.tsx";
 import { contactsOf, rolesFor, share, whoIs } from "../people/Sharing.tsx";
-import { ThreadShare, threadOpens } from "../people/Share.tsx";
+import { ThreadShare } from "../people/Share.tsx";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
@@ -477,7 +477,7 @@ function PutMenu({ thread: s }: { thread: Thread }) {
   return (
     <span className="put-at" ref={at}>
       <MenuPick id={`put:${s.id}`} label="Task, group, page or person" title="Add to" face={<Icon name="plus" />} rows={rows} none find what="task, group, page or person" btnClass="put-add" menuClass="put-menu" unpick onPick={pick} />
-      {who ? <RoleAsk at={at} who={whoIs(who, people?.find((u) => u.username === who))} roles={rolesFor("thread", s.id)} on={null} sure={(r) => roleOpens(`@${who}`, r, null, threadOpens(s))} onGive={(r) => void share(it, who, r)} onClose={() => setWho(null)} /> : null}
+      {who ? <RoleAsk at={at} who={whoIs(who, people?.find((u) => u.username === who))} roles={rolesFor("thread")} on={null} sure={(r) => roleOpens(`@${who}`, r, null, {})} onGive={(r) => void share(it, who, r)} onClose={() => setWho(null)} /> : null}
     </span>
   );
 }

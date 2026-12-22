@@ -1,10 +1,12 @@
 // The @ list of a message box (MsgBox): what it can name, just above the box (below it when there's no room), in
-// one .mention-pop on the page's body. Its rows are lib/mentions.tsx's mentionRows; the box keeps which is picked and
+// one .mention-pop on the page's body, or in what the box is in that holds its pops (`data-pops`: Chrome's side panel,
+// where the app's styles reach only there). Its rows are lib/mentions.tsx's mentionRows; the box keeps which is picked and
 // its keys (↑ ↓ move, Enter or Tab picks, Esc closes). Ported from the old page's mentionDraw.
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { isAgentPick, namedStyle, NamedRow } from "../../lib/mentions.tsx";
 import type { MentionRow } from "../../lib/mentions.tsx";
+import { follow, putByBox } from "../../lib/screen.ts";
 
 export interface MentionPopProps {
   // The box it's for, which it sits by.
@@ -23,26 +25,17 @@ export interface MentionPopProps {
 export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPopProps) {
   const ref = useRef<HTMLDivElement>(null);
   const pagesH = here ? "Widgets and artifacts" : "Artifacts";
-  // Above the box (or the .text-box it's in), as wide as it, or below it when there's no room above.
+  // By the box, or the .text-box it's in.
   const place = useCallback(() => {
-    const pop = ref.current;
-    if (!pop) return;
-    const r = (box.closest(".text-box") || box).getBoundingClientRect();
-    const width = Math.min(Math.max(320, r.width), innerWidth - 24);
-    pop.style.width = `${width}px`;
-    pop.style.left = `${Math.max(12, Math.min(r.left, innerWidth - width - 12))}px`;
-    const h = pop.offsetHeight;
-    pop.style.top = `${r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8}px`;
+    if (ref.current) putByBox(ref.current, box.closest<HTMLElement>(".text-box") || box, 320);
   }, [box]);
+  useLayoutEffect(place);
+  // The picked row comes into view as the pick or the words change, not on each draw: the box draws again with every
+  // live update, which would take a list you scrolled back to its top.
   useLayoutEffect(() => {
-    place();
     ref.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
-  });
-  // It follows the box as the page scrolls.
-  useEffect(() => {
-    document.addEventListener("scroll", place, true);
-    return () => document.removeEventListener("scroll", place, true);
-  }, [place]);
+  }, [sel, q]);
+  useEffect(() => follow(() => ref.current, place), [place]);
 
   const sectionOf = (x: MentionRow | undefined): string => {
     if (!x) return "pages";
@@ -56,7 +49,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   const headingOf = (sec: string): string => {
     if (sec === "in") return parentName ? `In ${parentName}` : "In this thread";
     if (sec === "bring") return parentName ? `Bring into ${parentName}` : "Bring into this thread";
-    if (sec === "bare") return "Agents without a preset";
+    if (sec === "bare") return "Agents";
     if (sec === "mention") return "Presets";
     if (sec === "join") return parentName ? `Bring a running thread into ${parentName}` : "Bring a running thread in as a guest";
     if (sec === "ctx-agent") return "Agents (as context)";
@@ -89,13 +82,13 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   return createPortal(
     <div className="mention-pop" role="listbox" id="mention-pop" ref={ref} onMouseDown={(e) => e.preventDefault()}>
       {q ? <div className="mp-h">Matching “{q}”</div> : hasSections ? null : <div className="mp-h">{pagesH}</div>}
-      <div className="mp-rows">{rows.length ? rows.map(row) : <p className="mp-none">Nothing matches. Keep typing, or a space leaves it as text.</p>}</div>
+      <div className="mp-rows">{rows.length ? rows.map(row) : <p className="mp-none">No match.</p>}</div>
       <div className="mp-keys">
         <span>↑↓ move</span>
         <span>Enter or Tab picks</span>
         <span>Esc closes</span>
       </div>
     </div>,
-    document.body,
+    box.closest("[data-pops]") || document.body,
   );
 }

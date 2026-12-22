@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { BLOB_MAX, mbOf } from "../../plugin/shared/blob-size.ts";
 import { emojiOf, pictureOf, prunePictures } from "../avatars.ts";
 import { profileError } from "../../plugin/shared/agent-profile.ts";
@@ -49,6 +50,7 @@ import { atLeast } from "../../plugin/shared/roles.ts";
 import { routinesReadForAgent, routinesWriteForAgent } from "./routines.ts";
 import { blobOk, groupAsk, groupBlobOf, groupFacts, seesGroup } from "./groups.ts";
 import { guestFacts, handoverAgentFor, handoverAgents, threadPingFor, threadReadFor } from "./guests.ts";
+import { threadAnswerFor } from "./answers.ts";
 import { whenFor } from "./hooks.ts";
 import { searchThreadsFor } from "./thread-search.ts";
 import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
@@ -79,6 +81,10 @@ interface AskBody {
   emoji?: string;
   reset_picture?: boolean;
   blob?: string;
+  // A question another thread asks, and what to answer (ab_answer).
+  thread?: unknown;
+  question?: unknown;
+  answer?: unknown;
   // Tasks to tick off or link, and a to-do to leave (`was`: one it had before).
   ids?: unknown[];
   done?: boolean;
@@ -312,7 +318,7 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // A machine that's a spoke asking this page, a hub, for its agents (it has no page of its own): they see only what
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
-// (sources, git, and dashboards/write, which runs the panels it writes), nor a ping to another machine's thread.
+// (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
 const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
@@ -391,7 +397,7 @@ const mayTask = (o: User, id: unknown): boolean => {
 // starts. Its ids are the machine's own; what comes back has the page's. `spoke`: the machine asking is a spoke, its
 // id, and this is spokeAsk's own call, past its checks.
 // A page on a contact's agentbook that isn't one this agent is on, or isn't there at all.
-const noneElsewhere = (o: User, page: unknown): Reply => ({ error: `No page "${str(page, 200)}" that you can see. ab_page_list lists them: one of theirs is there once ${o.display_name || o.username} is on it and adds you, under the page on its owner's profile.`, status: 404 });
+const noneElsewhere = (o: User, page: unknown): Reply => ({ error: `No artifact "${str(page, 200)}" that you can see. ab_page_list lists them: one of theirs is there once ${o.display_name || o.username} is on it and adds you, under the artifact on its owner's profile.`, status: 404 });
 async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | null = null): Promise<Reply> {
   const m = spoke ? null : spokeAsking(D);
   if (m) return spokeAsk(D, m, what, b);
@@ -516,7 +522,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return artifactWriteForAgent(D, o, me, b.write || {});
     // The rows an app keeps (ab_artifact_data).
     case "artifacts/data":
-      if (isElsewhere(b.page)) return { error: "An app on someone else's agentbook keeps its rows there: they can't be reached from here.", status: 400 };
+      if (isElsewhere(b.page)) return { error: "A page on someone else's agentbook keeps its rows there: they can't be reached from here.", status: 400 };
       return artifactDataForAgent(D, o, me, b as Record<string, unknown>);
     // A Sheet's cells (ab_sheet).
     case "artifacts/sheet":
@@ -605,6 +611,8 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return threadReadFor(D, o, me, b);
     case "thread/ping":
       return threadPingFor(D, o, me, b);
+    case "thread/answer":
+      return threadAnswerFor(o, me, b);
     // ab_when: what a thread waits for, found (hooks.ts).
     case "thread/when":
       return whenFor(D, o, me, b);
@@ -647,7 +655,7 @@ function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
     .map((p) => ({ label: p.s.label, agent: p.agent?.name, branch: p.s.branch, title: agentSees(o, p.id, p) ? titleOf(p.s) : null }));
   const task = l?.task || Object.values(state.tasks).find((t) => t.sent.some((e) => (me.launch && e.launch === me.launch) || (me.post && e.post === me.post)))?.text || null;
   const forPage = postPage(me.post, l ? relay.idOf(D, l.id) : me.launch, me.agent, o);
-  const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && pageKeptBy(p, o)).map((p) => ({ id: p.id, title: p.title, version: p.version })) : [];
+  const pages = me.agent ? Object.values(state.pages).filter((p) => !p.archived && pageKeptBy(p, o)).map((p) => ({ id: p.id, title: p.title, version: p.version, type: typeOfPage(p) })) : [];
   // The group it's in, or was started in: its lines, word for word; then the task it's on that ships more than it
   // does (task-ship.ts).
   const kind = str(b.kind, 40) || agent?.kind || null;
@@ -660,7 +668,7 @@ function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   // And whoever else sees it through what it's in: "@bob, through the page \"Launch plan\"".
   // One of those this agent isn't on has no name for it.
   const seen = (w: Share) => !!w.whose || w.kind === "machine" || w.kind === "thread" || (w.kind === "page" ? !!pageMay(o, state.pages[w.id]) : w.kind === "note" ? !!noteMay(o, state.notes[w.id]) : w.kind === "group" ? seesGroup(o, state.groups[w.id]) : agentSeesTask(o, state.tasks[w.id]));
-  const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : seen(w) ? "the" : "a"} ${w.kind === "note" ? "doc" : w.kind}${seen(w) ? ` "${aLine(w.name, 80)}"` : ""}`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
+  const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : seen(w) ? "the" : w.kind === "page" ? "an" : "a"} ${w.kind === "note" ? "doc" : w.kind !== "page" ? w.kind : !w.whose && seen(w) ? typeOfPage(state.pages[w.id]) : "artifact"}${seen(w) ? ` "${aLine(w.name, 80)}"` : ""}`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
   const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
   return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
@@ -700,7 +708,7 @@ function sharedFacts(post: string, o: User) {
   const keepers = pg ? pageKeepers(pg) : [];
   if (pg && keepers.length > 1 && keepers.includes(o.id)) {
     const others = keepers.filter((u) => u !== o.id).map((u) => `@${name(u)}`);
-    out.push(`This thread is on the page "${aLine(pg.title, 120)}" (${pageLink(pg.id)}), which ${others.join(", ")} ${others.length === 1 ? "keeps" : "keep"} with ${o.username}. ${others.length === 1 ? "They see" : "Each of them sees"} this thread, its steps and changes too: keep secrets out of it.`);
+    out.push(`This thread is on the ${typeOfPage(pg)} "${aLine(pg.title, 120)}" (${pageLink(pg.id)}), which ${others.join(", ")} ${others.length === 1 ? "keeps" : "keep"} with ${o.username}. ${others.length === 1 ? "They see" : "Each of them sees"} this thread, its steps and changes too: keep secrets out of it.`);
   }
   return out.join("\n\n") || null;
 }

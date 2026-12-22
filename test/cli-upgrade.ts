@@ -43,7 +43,7 @@ const NEW = pluginAt("new", "0.0.2");
 
 // A machine's agentbook-cli, with no agents of its own here, and not logged in to a server. As a session's hook has
 // it: that session's own variables, which agentbook-cli mustn't keep.
-const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_CODEX_MCP: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_CLONE_DIR: path.join(BASE, "clones"), CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "a-session", AGENTBOOK_LAUNCH_ID: "l-stale", AGENTBOOK_LABEL: "gull 3" };
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_CODEX_MCP: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_TERMINAL: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_CLONE_DIR: path.join(BASE, "clones"), CLAUDE_CONFIG_DIR: path.join(BASE, "claude"), CLAUDECODE: "1", CLAUDE_CODE_SESSION_ID: "a-session", AGENTBOOK_LAUNCH_ID: "l-stale", AGENTBOOK_LABEL: "gull 3", REX_BLOCK: "block:a-pane", REX_SESSION: "session:a-session", REX_SERVER: "unix:///tmp/rex.sock" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_HUB_TOKEN", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_TOKEN", "CLAUDE_JOB_DIR"]) delete env[k];
 fs.mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
 
@@ -71,6 +71,7 @@ try {
   check(!outdated({ name: "agentbook" }, NEW) && !outdated(null, NEW), "something else on its port isn't");
   const clean = cleanEnv({}, env);
   check(!["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL"].some((k) => k in clean), "agentbook-cli starts without the session's own variables");
+  check(!("REX_BLOCK" in clean) && !("REX_SESSION" in clean) && clean.REX_SERVER === env.REX_SERVER, "nor the Rex pane it was started in, which would send its threads' commands there");
   check(clean.AGENTBOOK_HOME === HOME && clean.CLAUDE_CONFIG_DIR === env.CLAUDE_CONFIG_DIR && clean.PATH === env.PATH, "and with the person's");
 
   // ---------- an old agentbook-cli, running ----------
