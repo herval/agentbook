@@ -229,8 +229,9 @@ export function chipHtml(x: NamedPick): string {
   return `<span class="mchip${n.gone ? " mchip--gone" : ""}" data-ref="${esc(mentionRef(n))}" style="${pageCss(n.p)}" title="${escAttr(tip)}" contenteditable="false">${face}</span>`;
 }
 // An agent named in a box: a chip that sends what you write to it (`to`: "thread:<id>", "agent:<id>", "preset:<name>" or
-// "join:<id>"), or, past where a message says who it's to, only names it.
-export const guestChipHtml = (r: AgentPick) => `<span class="mchip" contenteditable="false" data-to="${esc(r.to)}" style="${hueCss(r.agent)}">@${esc(r.name)}</span>`;
+// "join:<id>"), or, past where a message says who it's to, only names it. One that shares its name (`byId`) is a chip
+// with its id, which says its machine too.
+export const guestChipHtml = (r: AgentPick) => r.byId && agentNamed(r.agent) ? chipHtml({ agent: agentNamed(r.agent) }) : `<span class="mchip" contenteditable="false" data-to="${esc(r.to)}" style="${hueCss(r.agent)}">@${esc(r.name)}</span>`;
 // Workspaces, tasks, groups, notes, threads and agents, named by their ids, as box chips, in escaped text.
 export const wsMentionsHtml = (html: string) =>
   html
@@ -302,6 +303,7 @@ export interface AgentPick {
   used?: string;
   full?: boolean;
   bare?: boolean;
+  byId?: boolean;
   to: string;
   agent: string | null;
   name: string;
@@ -362,10 +364,12 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
   const agents = (opts.agents ? opts.agents(words) : []).filter((r) => !r.hay || hit(r.hay));
   const presets = opts.presets && !agents.some((r) => r.preset) ? opts.presets(words) : [];
   // Context agents: shown right at the top when no guest-addressing agents are offered (post box, or a thread without
-  // guest rows), and when searching in reply boxes too so an agent can be mentioned as context without bringing it in.
+  // guest rows), and when searching in reply boxes too, but for the agents the list addresses or brings in as they are:
+  // at a message's start an @ is who it's to, and a second row by the same name sent it to the thread's own agent.
+  const offered = new Set(agents.filter((r) => r.kind === "in" || r.to.startsWith("agent:")).map((r) => r.agent));
   const ctxAgents: NamedPick[] =
     data && (!agents.length || words.length > 0)
-      ? sortAgents((data.agents || []).filter((a) => !hiddenAgent(a) && !inactiveAgent(a) && (words.length > 0 || a.mine !== false)))
+      ? sortAgents((data.agents || []).filter((a) => !offered.has(a.id) && !hiddenAgent(a) && !inactiveAgent(a) && (words.length > 0 || a.mine !== false)))
           .filter((a) => !words.length || hit(`${a.name} ${a.id} ${a.kind || ""} ${a.machine || data.machine || ""} ${a.host || ""} ${a.bio || ""} agent`))
           .slice(0, words.length ? 12 : 8)
           .map((agent) => ({ agent }))

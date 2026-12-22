@@ -2340,14 +2340,14 @@ if (talkInfo.withGuestId) {
     `guest of a regular thread shows In egret (egret + kite) and Bring into egret (Codex, by its preset raven) on @ (got: ${JSON.stringify(hostPop.bySection)})`,
   );
 
-  // Typing @c caps running threads to <= 6 and keeps Agents (as context) ahead of Threads (as context):
+  // Typing @c caps running threads to <= 6, and lists each agent as it is, to bring in, once: not again as context, which
+  // sent the message to the thread's own agent.
   await press("c", { text: "c" });
   await sleep(250);
   const searchPop = await popSections();
   const joinCount = (searchPop.bySection["Bring a running thread into egret"] || []).length;
-  const ctxAgentIdx = searchPop.headings.indexOf("Agents (as context)");
-  const ctxThreadIdx = searchPop.headings.indexOf("Threads (as context)");
-  check(joinCount <= 6 && ctxAgentIdx >= 0 && (ctxThreadIdx < 0 || ctxAgentIdx < ctxThreadIdx), `searching @c caps join rows (${joinCount}) and shows Agents (as context) before Threads (as context)`);
+  const plainAgents = searchPop.bySection["Agents"] || [];
+  check(joinCount <= 6 && plainAgents.includes("Codex") && !(searchPop.bySection["Agents (as context)"] || []).includes("Codex"), `searching @c caps join rows (${joinCount}) and lists Codex to bring in, not as context (got: ${JSON.stringify(searchPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
 
