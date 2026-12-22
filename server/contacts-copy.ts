@@ -28,7 +28,7 @@ import type { Contact } from "../plugin/shared/types.ts";
 import type { createAccounts } from "./accounts.ts";
 import type { ContactsConnection, ConnectionKey } from "./contacts-connection.ts";
 import type { Secrets } from "./secrets.ts";
-import type { CommentReplyRow, ContactSeesRow, PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
+import type { CommentReplyRow, ContactSeesRow, EmailInviteRow, InviteInRow, PeopleTables, RemoteCommentRow, RemotePersonRow, RemoteRecordRow, SpaceInRow, SpacePersonRow } from "./storage/people.ts";
 
 export const CONTACTS_COPY_PATH = "/api/cli/mesh/door-copy";
 export const HANDOVER_PATH = "/api/cli/mesh/door-handover";
@@ -56,6 +56,9 @@ export interface ContactsCopy {
   sees?: ContactSeesRow[];
   // What your pages ping agentbook-relay with as you're online (a home before that has none).
   presence?: string;
+  // Your invites by email waiting at the relay, and theirs to you not answered yet (a home before these has none).
+  email_invites?: EmailInviteRow[];
+  invites_in?: InviteInRow[];
   records: RemoteRecordRow[];
   outbox: Out[];
 }
@@ -135,6 +138,8 @@ export function createContactsCopy(d: Deps) {
       comments: d.people.comments(),
       replies: d.people.replies(),
       sees: d.people.contactSees().filter((r) => ids.has(r.user_id)),
+      email_invites: d.people.emailInvites(),
+      invites_in: d.people.invitesIn().filter((r) => ids.has(r.user_id)),
       records: d.people.records(),
       ...(presence ? { presence } : {}),
       outbox: db.waiting().map(({ to_acct, kind, body, dedupe }) => ({ to_acct, kind, body, dedupe })),
@@ -304,6 +309,26 @@ export function createContactsCopy(d: Deps) {
         d.people.putContactSees({ user_id: uid, kind: x.kind, id: x.id, at: str(x.at) ? x.at : null, way: str(x.way) ? x.way : null, done: x.done ? 1 : 0 });
       }
       for (const x of d.people.contactSees()) if (!se.has(`${x.user_id} ${x.kind} ${x.id}`)) d.people.dropContactSees(x);
+    }
+
+    if (c.email_invites) {
+      const ei = new Set<string>();
+      for (const x of list<EmailInviteRow>(c.email_invites)) {
+        if (!str(x.code) || !str(x.email) || !str(x.at) || !str(x.expires)) continue;
+        ei.add(x.code);
+        d.people.putEmailInvite({ code: x.code, email: x.email, relay_id: str(x.relay_id) ? x.relay_id : null, at: x.at, expires: x.expires, sent: x.sent ? 1 : 0 });
+      }
+      for (const x of d.people.emailInvites()) if (!ei.has(x.code)) d.people.dropEmailInvite(x.code);
+    }
+    if (c.invites_in) {
+      const ii = new Set<string>();
+      for (const x of list<InviteInRow>(c.invites_in)) {
+        const uid = L(x.user_id);
+        if (!uid || !str(x.code) || !str(x.at)) continue;
+        ii.add(uid);
+        d.people.putInviteIn({ user_id: uid, code: x.code, at: x.at, answered: x.answered ? 1 : 0 });
+      }
+      for (const x of d.people.invitesIn()) if (!ii.has(x.user_id)) d.people.dropInviteIn(x.user_id);
     }
 
     // The key, sealed with this page's own secret key; without one, people and contacts only.

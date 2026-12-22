@@ -21,6 +21,11 @@
 //   contact_sees    what each person sees of yours (server/api/sees.ts), a row a thing: since when (`at`; null: before
 //                   this was kept), what shows it to them (`way`, as JSON), and whether you've been told and dealt with
 //                   it (`done`)
+//   email_invites   your invites by email (server/api/email-invites.ts), waiting at the relay for whoever signs in with
+//                   the address: the code your agentbook made up, which their answer brings back, and the relay's id
+//   invites_in      an invite by email someone left for you, as your contacts connection took it from the relay: their
+//                   row (user_id), the code your yes takes back to them, and whether you've answered (`answered`),
+//                   until the relay has let go of it
 // A record that came to be passed on (a thread someone put in a group of yours) keeps it as it came (`item`): its
 // author's signature holds only over what they signed.
 
@@ -67,6 +72,8 @@ export type RemoteCommentRow = {
 export type CommentReplyRow = { id: string; thread: string; user_id: string; comment: string; text: string; at: string };
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
 export type ContactSeesRow = { user_id: string; kind: string; id: string; at: string | null; way: string | null; done: number };
+export type EmailInviteRow = { code: string; email: string; relay_id: string | null; at: string; expires: string; sent: number };
+export type InviteInRow = { user_id: string; code: string; at: string; answered?: number };
 export type SpaceInRow = { home: string; space: string; name: string | null; state: "asked" | "in"; at: string; role: string | null; agents?: string | null };
 
 export class PeopleTables {
@@ -107,6 +114,9 @@ export class PeopleTables {
     `alter table spaces_in add column agents text;`,
     // What each person sees of yours, so what's new to one can be told from what they saw already.
     `create table contact_sees (user_id text not null, kind text not null, id text not null, at text, way text, done integer not null default 0, primary key (user_id, kind, id));`,
+    // Invites by email: yours, waiting at the relay, and someone's to you, taken from it.
+    `create table email_invites (code text primary key, email text not null unique, relay_id text, at text not null, expires text not null, sent integer not null default 0);
+     create table invites_in (user_id text primary key, code text not null, at text not null, answered integer not null default 0);`,
     // When you rejected one, which its agent never gets.
     `alter table remote_comments add column rejected text;`,
   ];
@@ -306,5 +316,37 @@ export class PeopleTables {
   }
   dropContactSeesOf(userId: string): void {
     this.#db.prepare("delete from contact_sees where user_id = ?").run(userId);
+  }
+  // ---------- invites by email ----------
+  emailInvites(): EmailInviteRow[] {
+    return (this.#db.prepare("select * from email_invites order by at desc, code").all() as EmailInviteRow[]).map((r) => ({ ...r }));
+  }
+  emailInvite(code: string): EmailInviteRow | null {
+    const r = this.#db.prepare("select * from email_invites where code = ?").get(code) as EmailInviteRow | undefined;
+    return r ? { ...r } : null;
+  }
+  // One an address: a new one takes the place of what was there for it.
+  putEmailInvite(r: EmailInviteRow): void {
+    this.#db.prepare("delete from email_invites where email = ? and code != ?").run(r.email, r.code);
+    this.#db.prepare("insert into email_invites (code, email, relay_id, at, expires, sent) values (?, ?, ?, ?, ?, ?) on conflict (code) do update set email = excluded.email, relay_id = excluded.relay_id, at = excluded.at, expires = excluded.expires, sent = excluded.sent").run(r.code, r.email, r.relay_id, r.at, r.expires, r.sent);
+  }
+  dropEmailInvite(code: string): void {
+    this.#db.prepare("delete from email_invites where code = ?").run(code);
+  }
+  invitesIn(): InviteInRow[] {
+    return (this.#db.prepare("select * from invites_in order by at, user_id").all() as InviteInRow[]).map((r) => ({ ...r }));
+  }
+  inviteIn(userId: string): InviteInRow | null {
+    const r = this.#db.prepare("select * from invites_in where user_id = ?").get(userId) as InviteInRow | undefined;
+    return r ? { ...r } : null;
+  }
+  putInviteIn(r: InviteInRow): void {
+    this.#db.prepare("insert into invites_in (user_id, code, at, answered) values (?, ?, ?, ?) on conflict (user_id) do update set code = excluded.code, at = excluded.at, answered = excluded.answered").run(r.user_id, r.code, r.at, r.answered ? 1 : 0);
+  }
+  answerInviteIn(userId: string): void {
+    this.#db.prepare("update invites_in set answered = 1 where user_id = ?").run(userId);
+  }
+  dropInviteIn(userId: string): void {
+    this.#db.prepare("delete from invites_in where user_id = ?").run(userId);
   }
 }
