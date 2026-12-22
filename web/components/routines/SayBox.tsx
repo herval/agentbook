@@ -207,10 +207,11 @@ function SayPop({ box, q, rows, sel, onPick }: { box: HTMLElement; q: string; ro
     const h = pop.offsetHeight;
     pop.style.top = `${r.bottom + h + 8 < innerHeight || r.top - h - 8 < 8 ? r.bottom + 6 : r.top - h - 6}px`;
   }, [box]);
+  useLayoutEffect(place);
+  // Only as the pick or the words change: a draw in between leaves the list where you scrolled it.
   useLayoutEffect(() => {
-    place();
     ref.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
-  });
+  }, [sel, q]);
   useEffect(() => {
     document.addEventListener("scroll", place, true);
     addEventListener("resize", place);
