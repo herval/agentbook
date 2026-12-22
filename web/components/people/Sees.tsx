@@ -99,7 +99,7 @@ function TakeOut({ x, t, reload }: { x: Sees["on"][number]; t: SeenThread; reloa
 // Their role on one of yours, and the menu that takes them off it or lets them do less. More is given on the thing itself,
 // which says what of yours that would open (Sharing.tsx).
 const Their = ({ who, role, of, done }: { who: Person; role: Role; of: { kind: ShareKind; id: string }; done: () => unknown }) => (
-  <RolePick who={whoIs(who.username, who)} roles={rolesFor(of.kind, of.id)} most={role} on={role} onGive={(to) => void share(of, who.username, to, { was: role, done })} off={{ run: () => void share(of, who.username, null, { was: role, done }) }} />
+  <RolePick who={whoIs(who.username, who)} roles={rolesFor(of.kind)} most={role} on={role} onGive={(to) => void share(of, who.username, to, { was: role, done })} off={{ run: () => void share(of, who.username, null, { was: role, done }) }} />
 );
 // Something they're on, and what of yours that shows them.
 function OnOf({ who, x, reload }: { who: Person; x: Sees["on"][number]; reload: () => unknown }) {

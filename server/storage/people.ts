@@ -10,7 +10,8 @@
 //                   doesn't), `seen` when their agentbook last said it's still yours to see (a copy not heard of for 14
 //                   days goes)
 //   remote_comments what people elsewhere wrote on your threads, each in its person's card there: never sent to its
-//                   agent unless you send it on (`passed`); held until you do, reply to them (`kept`) or take it down
+//                   agent unless you send it on (`passed`); held until you do, reject it (`rejected`) or take it down,
+//                   or, on a thread of your own, which has no agent, reply to them (`kept`)
 //   comment_replies what you wrote back in someone's card on a thread of yours (`user_id` theirs; `comment` the
 //                   latest of theirs it answers), which everyone who gets the thread gets
 //   space_people    people elsewhere you asked into a group, task, page or note of yours (`space`: group:<id>, …),
@@ -66,6 +67,7 @@ export type RemoteCommentRow = {
   author: string | null;
   answer_at: string | null;
   kept: string | null;
+  rejected?: string | null;
 };
 export type CommentReplyRow = { id: string; thread: string; user_id: string; comment: string; text: string; at: string };
 export type SpacePersonRow = { space: string; user_id: string; state: "asked" | "in"; at: string; role: string | null };
@@ -115,6 +117,8 @@ export class PeopleTables {
     // Invites by email: yours, waiting at the relay, and someone's to you, taken from it.
     `create table email_invites (code text primary key, email text not null unique, relay_id text, at text not null, expires text not null, sent integer not null default 0);
      create table invites_in (user_id text primary key, code text not null, at text not null, answered integer not null default 0);`,
+    // When you rejected one, which its agent never gets.
+    `alter table remote_comments add column rejected text;`,
   ];
 
   #db: DatabaseSync;
@@ -211,18 +215,22 @@ export class PeopleTables {
     return Number(this.#db.prepare("insert or ignore into remote_comments (id, thread, user_id, text, at, author) values (?, ?, ?, ?, ?, ?)").run(c.id, c.thread, c.user_id, c.text, c.at, c.author).changes) === 1;
   }
   passed(id: string, at: string): void {
-    this.#db.prepare("update remote_comments set passed = ? where id = ?").run(at, id);
+    this.#db.prepare("update remote_comments set passed = ?, rejected = null where id = ?").run(at, id);
+  }
+  // Rejected at `at`, or held again (null).
+  setRejected(id: string, at: string | null): void {
+    this.#db.prepare("update remote_comments set rejected = ? where id = ?").run(at, id);
   }
   setKept(id: string, at: string): void {
     this.#db.prepare("update remote_comments set kept = ? where id = ?").run(at, id);
   }
-  // Held no more, without its agent seeing it: you replied to them.
+  // Held no more: you replied to them on a thread of your own.
   keep(thread: string, uid: string, at: string): void {
     this.#db.prepare("update remote_comments set kept = ? where thread = ? and user_id = ? and passed is null and kept is null").run(at, thread, uid);
   }
   // Comments held for you, on one thread or all of them, oldest first.
   held(thread: string | null = null): RemoteCommentRow[] {
-    const q = "select * from remote_comments where passed is null and kept is null";
+    const q = "select * from remote_comments where passed is null and kept is null and rejected is null";
     const rows = thread ? this.#db.prepare(`${q} and thread = ? order by at`).all(thread) : this.#db.prepare(`${q} order by at`).all();
     return (rows as RemoteCommentRow[]).map((r) => ({ ...r }));
   }

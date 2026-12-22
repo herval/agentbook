@@ -1,6 +1,6 @@
 # Held for your agents (mock)
 
-Other people never reach your agents on their own. What they write for one (a message on your thread, a result from one of their agents, a poll or a brief change in a group you share) is a comment held for you, and goes to your agents only once you send it on. Not built yet.
+Other people never reach your agents on their own. What they write for one (a message on your thread, a result from one of their agents, a poll or a brief change in a group you share) is a comment held for you, and goes to your agents only once you send it on. The thread part is built (web/components/thread/SubPane.tsx); the groups part and the Held list are not.
 
 `node mockups/held-comments/build.mjs` rebuilds `index.html`, and `node mockups/held-comments/build.mjs <dir>` writes a folder that opens on its own, with the app's stylesheet and fonts. `?view=thread`, `group` or `held` opens on a screen; `?sent=t1&rejected=t3` and `?pick=t1,g2` start with those sent, rejected or picked.
 

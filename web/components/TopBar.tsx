@@ -1,6 +1,6 @@
-// The top bar: ☰ for the menu, the wordmark, unified search trigger (opens ⌘K, and shows an active feed
-// filter chip when set), the connection when it's down, the bell (Needs you), ▥ for the side column, and you. Its
-// middle is empty, but for a screen that puts its own bar there (the Workbench's filters, so the window has one bar).
+// The top bar: ☰ for the menu and the wordmark; in the middle of the window, the search button (opens ⌘K, and shows an
+// active feed filter when set); then the connection when it's down, ▥ for the side column, and you. A screen can put its
+// own bar between search and those (the Workbench's filters, so the window has one bar).
 // On a phone (below 860px): you, who open the menu, the wordmark in the middle, and search, with ▥ beside it on a screen
 // with a side column. On a thread: Back, its agent and how it's doing, and ▥ (PhoneBar).
 import { useEffect } from "react";
@@ -93,21 +93,21 @@ export function TopBar() {
         <a className="wordmark" href="#/">
           agentbook
         </a>
-        <div className={`search search--btn${q ? " has-q" : ""}`}>
-          <button className="search-trigger" type="button" data-search aria-label="Search" title="Search threads, messages, notes and pages" onClick={() => openGoto(q)}>
-            <Icon name="search" />
-            <span className="search-label">{q || "Search"}</span>
-            {!q && <kbd>{GOTO_KEY}</kbd>}
-          </button>
-          {q ? (
-            <button className="search-clear" type="button" aria-label="Clear feed filter" title="Clear feed filter" onClick={() => setChrome({ q: "" })}>
-              <Icon name="x" />
-            </button>
-          ) : null}
-        </div>
       </div>
-      <div className="top-mid" ref={keepTopMid} />
+      <div className={`search search--btn${q ? " has-q" : ""}`}>
+        <button className="search-trigger" type="button" data-search aria-label="Search" title="Search threads, messages, notes and pages" onClick={() => openGoto(q)}>
+          <Icon name="search" />
+          <span className="search-label">{q || "Search"}</span>
+          {!q && <kbd>{GOTO_KEY}</kbd>}
+        </button>
+        {q ? (
+          <button className="search-clear" type="button" aria-label="Clear feed filter" title="Clear feed filter" onClick={() => setChrome({ q: "" })}>
+            <Icon name="x" />
+          </button>
+        ) : null}
+      </div>
       <div className="top-right">
+        <div className="top-mid" ref={keepTopMid} />
         {connNote}
         {searchBtn}
         {panelBtn}
