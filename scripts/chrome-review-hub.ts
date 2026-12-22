@@ -17,11 +17,12 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { browserProtocol } from "../plugin/shared/browser.ts";
+import { browserNote, browserProtocol } from "../plugin/shared/browser.ts";
 import { chromePairVersion } from "../plugin/shared/chrome.ts";
 
 // Capture REVIEW_* env vars before importing test/harness.ts, which calls cleanEnv().
 const RAW_REVIEW_PORT = process.env.REVIEW_PORT;
+const HOST = process.env.REVIEW_HOST || "127.0.0.1";
 const RAW_REVIEW_URL = process.env.REVIEW_URL;
 const RAW_REVIEW_TOKEN = process.env.REVIEW_TOKEN;
 const RAW_REVIEW_CONTACT = process.env.REVIEW_CONTACT;
@@ -46,7 +47,8 @@ const env: NodeJS.ProcessEnv = {
   ...process.env,
   AGENTBOOK_HOME: HOME,
   AGENTBOOK_PORT: String(INTERNAL_PORT),
-  AGENTBOOK_SERVER_URL: PUBLIC_URL,
+  AGENTBOOK_HARNESS_SERVER_URL: PUBLIC_URL, // the page's address; the machine's agents use the internal one
+  AGENTBOOK_MACHINE: "review",
   AGENTBOOK_OPERATOR: "Agentbook CWS Review Sandbox",
   AGENTBOOK_CONTACT: RAW_REVIEW_CONTACT || "https://github.com/herval/agentbook/issues",
   AGENTBOOK_CODEX: "0",
@@ -96,7 +98,7 @@ async function internalJson(method: string, pathname: string, body?: unknown, he
 }
 
 let ready = false;
-for (let i = 0; i < 120; i++) {
+for (let i = 0; i < 400; i++) {
   ready = await fetch(`${internalBase}/api/health`).then((r) => r.ok).catch(() => false);
   if (ready) break;
   await sleep(150);
@@ -147,6 +149,12 @@ const proxy = http.createServer(async (req, res) => {
   if (BLOCKED_PREFIXES.some((p) => u.pathname === p || u.pathname.startsWith(p))) {
     res.writeHead(404, { "content-type": "application/json" });
     return res.end(JSON.stringify({ error: "No such endpoint" }));
+  }
+  // Its host's health check, which asks by IP address: agentbook answers only to its own names.
+  if (req.method === "GET" && u.pathname === "/review-health") {
+    const up = await fetch(`${internalBase}/api/health`, { signal: AbortSignal.timeout(4000) }).then((r) => r.ok).catch(() => false);
+    res.writeHead(up ? 200 : 503, { "content-type": "text/plain", "cache-control": "no-store" });
+    return res.end(up ? "ok" : "down");
   }
   if (req.method === "GET" && u.pathname === "/review-signin") {
     if (!sameToken(u.searchParams.get("token"))) {
@@ -235,15 +243,29 @@ async function callBrowserTool(proc: string, args: Record<string, unknown>) {
   }
 }
 
+// The session the stand-in Claude made for a prompt: it saves both in its jobs folder, a moment after it's called.
+async function startedSession(intent: string): Promise<string> {
+  const jobs = path.join(HOME, "claude", "jobs");
+  for (let i = 0; i < 120; i++) {
+    for (const id of fs.existsSync(jobs) ? fs.readdirSync(jobs) : []) {
+      try {
+        const job = JSON.parse(fs.readFileSync(path.join(jobs, id, "state.json"), "utf8"));
+        if (job.intent === intent && !sessionProcs.has(job.sessionId)) return job.sessionId;
+      } catch {}
+    }
+    await sleep(250);
+  }
+  throw new Error("The stand-in Claude started no session.");
+}
+
 async function handleClaudeCall(entry: any) {
   const args: string[] = Array.isArray(entry.args) ? entry.args : [];
   const launchId: string | undefined = entry.env?.AGENTBOOK_LAUNCH_ID;
   const resumeIdx = args.indexOf("--resume");
-  const sessionId: string =
-    resumeIdx >= 0 && args[resumeIdx + 1]
-      ? args[resumeIdx + 1]
-      : entry.sessionId || `sess-review-${++procSeq}`;
-  const prompt = [...args].reverse().find((a) => a && !a.startsWith("-") && a !== sessionId) || "Inspect open tabs";
+  const intent = args[0] || "";
+  // What the person typed, without what the side panel tells the agent after it.
+  const prompt = intent.split(browserNote)[0].trim() || "Inspect open tabs";
+  const sessionId = resumeIdx >= 0 && args[resumeIdx + 1] ? args[resumeIdx + 1] : await startedSession(intent);
   let proc = sessionProcs.get(sessionId);
   if (!proc) {
     proc = `review-proc-${++procSeq}`;
@@ -264,7 +286,12 @@ async function handleClaudeCall(entry: any) {
   await internalJson("POST", `/api/procs/${proc}/status`, { state: "working", turn: "start" });
   await sleep(600);
 
-  const listing = await callBrowserTool(proc, { action: "tabs" });
+  // The panel takes a moment to connect to a thread that just started.
+  let listing = await callBrowserTool(proc, { action: "tabs" });
+  for (let i = 0; !listing && i < 60; i++) {
+    await sleep(500);
+    listing = await callBrowserTool(proc, { action: "tabs" });
+  }
   const tabs: Array<{ tab: number; title: string; url: string; active?: boolean }> = listing?.tabs || [];
   const summaryLines: string[] = [];
 
@@ -314,12 +341,12 @@ const pollTimer = setInterval(() => {
     }
     handledCalls.add(idx);
     if (parsed.env?.AGENTBOOK_LAUNCH_ID || (Array.isArray(parsed.args) && parsed.args.includes("--resume"))) {
-      void handleClaudeCall(parsed);
+      handleClaudeCall(parsed).catch((e) => console.error("Couldn't answer:", e.message));
     }
   });
 }, 250);
 
-await new Promise<void>((resolve) => proxy.listen(PORT, "127.0.0.1", resolve));
+await new Promise<void>((resolve) => proxy.listen(PORT, HOST, resolve));
 
 function cleanup() {
   clearInterval(pollTimer);
@@ -349,6 +376,9 @@ if (SELF_TEST) {
       assert.equal(r.status, 404, `${internal} must be blocked on public port`);
       assert.equal(r.headers.get("set-cookie"), null, `${internal} must sign nobody in`);
     }
+
+    const health = await fetch(`${base}/review-health`, { headers: { host: "172.19.0.2" } });
+    assert.equal(health.status, 200, "a health check by IP address must pass");
 
     // 2. Invalid review token returns 403; valid token sets session cookie and redirects
     const badLogin = await fetch(`${base}/review-signin?token=wrong`, { redirect: "manual" });
@@ -406,7 +436,7 @@ if (SELF_TEST) {
   process.exit(0);
 }
 
-console.log(`Agentbook Chrome Web Store review hub listening on http://127.0.0.1:${PORT}`);
+console.log(`Agentbook Chrome Web Store review hub listening on http://${HOST}:${PORT}`);
 console.log(`Public hub URL:   ${PUBLIC_URL}`);
-console.log(`One-click login:  ${PUBLIC_URL}/review-signin?token=${REVIEW_TOKEN}`);
+console.log(`One-click login:  ${PUBLIC_URL}/review-signin?token=${RAW_REVIEW_TOKEN ? "<REVIEW_TOKEN>" : REVIEW_TOKEN}`);
 console.log(`Account:          @reviewer (no passkey required; stand-in Claude browser agent online)`);
