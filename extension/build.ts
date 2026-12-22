@@ -47,6 +47,10 @@ export async function buildExtension(outdir = path.resolve(import.meta.dirname, 
   for (const name of ["manifest.json", "panel.html"]) {
     await copyFile(path.join(here, name), path.join(outdir, name));
   }
+  await mkdir(path.join(outdir, "icons"), { recursive: true });
+  for (const file of await readdir(path.join(here, "icons"))) {
+    if (file.endsWith(".png")) await copyFile(path.join(here, "icons", file), path.join(outdir, "icons", file));
+  }
   // Keep the web app's relative asset paths. No remote fonts, scripts or inline styles.
   const web = path.resolve(here, "../web");
   for (const dir of ["fonts", "themes/fonts", "themes/licenses", "themes/art", "themes/icons", "themes/type"]) {

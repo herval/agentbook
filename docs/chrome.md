@@ -126,4 +126,4 @@ AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extens
 
 Set `AGENTBOOK_TEST_RUN_EXPIRY=1` as well to exercise a real ten-minute run after closing the panel and detaching the worker debugger.
 
-The last command uses a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts and includes a launcher for the native side panel. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`.
+The last command uses a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts and includes a launcher for the native side panel. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).

@@ -23,10 +23,17 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-"));
 const out = await buildExtension(path.join(dir, "unpacked"));
 const manifest = path.join(out, "manifest.json");
 const extension = JSON.parse(fs.readFileSync(manifest, "utf8"));
-assert.equal(extension.action.default_icon, "themes/icons/slip.png");
-assert.equal(extension.icons["128"], extension.action.default_icon);
-assert.deepEqual(fs.readFileSync(path.join(out, extension.action.default_icon)),
-  fs.readFileSync(path.join(import.meta.dirname, "../web/themes/icons/slip.png")));
+assert.equal(extension.homepage_url, "https://useagentbook.com");
+assert.deepEqual(extension.action.default_icon, extension.icons);
+for (const size of [16, 32, 48, 128]) {
+  const rel = extension.icons[String(size)];
+  assert.equal(rel, `icons/slip-${size}.png`);
+  const bytes = fs.readFileSync(path.join(out, rel));
+  assert.deepEqual(bytes, fs.readFileSync(path.join(import.meta.dirname, "../extension", rel)));
+  assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+  assert.equal(bytes.readUInt32BE(16), size);
+  assert.equal(bytes.readUInt32BE(20), size);
+}
 // Limit the temporary test copy to the local fixtures.
 fs.writeFileSync(manifest, JSON.stringify({ ...extension, host_permissions: ["http://127.0.0.1/*", "http://localhost/*"] }));
 // A toolbar click isn't exposed by CDP. Click a test-only extension button
