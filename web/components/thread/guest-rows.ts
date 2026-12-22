@@ -2,7 +2,7 @@
 // data: who's in a thread, who its box can bring in, and who what you write goes to. Guests.tsx draws them, talk.ts
 // sends to them.
 import { create } from "zustand";
-import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, workspaces } from "../../lib/agents.ts";
+import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, takesWords, workspaces } from "../../lib/agents.ts";
 import { agentOf, allRows, getApp, threadRow, type AppState } from "../../lib/store.ts";
 import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
@@ -13,6 +13,7 @@ import { addressedIn, agentById, mentionedIn, mentionsAsTokens, namesIn } from "
 import { getPresets, presetAsPicked, presetItems, repoWords, settingsWords } from "../bar/presets.tsx";
 import type { PresetItem } from "../bar/presets.tsx";
 import { placeRequest, presetHomeIn } from "../../../plugin/shared/presets.ts";
+import { composeAgents } from "../bar/compose-state.ts";
 import { useSides } from "./side-read.ts";
 
 // Who's in a thread, and how each is doing: the core area's (post/PostHead.tsx), as the thread's head shows them.
@@ -364,7 +365,9 @@ export function presetSub(name: string): NewSub | null {
   const { model = "", effort = "", mode = "" } = presetAsPicked(p);
   return { agent: p.agent, preset: p.bird, from: null, by: "agent", model, effort, mode };
 }
-export const replyPeople = (s: Thread) => together(s).filter((x) => x.id === s.id || s.mine !== false);
+export const replyPeople = (s: Thread) => together(s).filter((x) => (x.id === s.id ? takesWords(s) || s.mine === false : s.mine !== false));
+// An agent brought in whose thread isn't there yet: nothing can be written to it until it is.
+export const guestStarting = (s: Thread) => guestsOn(s).find((g) => g.effective === "starting" && !g.label) || null;
 // Who's in a thread's conversation, for its box's agent menu: who a reply can go to (replyPeople), for a guest's the
 // others in the conversation it's in, then the threads it started, the latest first.
 export interface CallPerson {
@@ -406,15 +409,25 @@ function besideOf(s: Thread, st: AppState = getApp()): Thread[] {
 // draws again only when one of them changes.
 export const callReads = (s: Thread, st: AppState = getApp()): unknown[] => [...replyReads(s, "", st), ...startedOf(s, st).map((r) => threadRow(r.id, st)), st.data?.agents, st.auth.presets];
 export const replyPerson = (s: Thread, picked = useReplyTo.getState().to) => {
-  const id = picked[s.id] || s.id;
+  const takes = takesWords(s);
+  const own = picked[s.id] === s.id && !takes ? null : picked[s.id];
+  const id = own || (takes ? s.id : guestsOn(s).filter((g) => g.label && takesWords(g)).at(-1)?.id);
+  if (!id) return null;
   return replyPeople(s).find((x) => x.id === id) || (id === s.id ? null : callPeople(s).find((x) => x.id === id)) || null;
 };
+// What the box of a thread that takes no messages starts with nothing picked: a subthread with the thread's own agent,
+// which gets the conversation so far. Null while somebody in the thread takes them, and where that agent can't start one.
+function nextSub(s: Thread): NewSub | null {
+  if (takesWords(s) || s.off || s.talk || s.mine === false || guestParent(s) || guestStarting(s) || replyPerson(s)) return null;
+  if (!guestKind(agentOf(s.agent).kind) || !composeAgents().some((a) => a.id === s.agent)) return null;
+  return { agent: s.agent, from: null, by: "agent", model: "", effort: "", mode: "" };
+}
 // The subthread a box is set to start, while the thread it goes on from is still in the conversation.
 export const freshOf = (s: Thread): NewSub | null => {
   const sub = useReplyTo.getState().fresh[s.id];
-  return sub && (!sub.from || sub.from === s.id || callPeople(s).some((x) => x.id === sub.from)) ? sub : null;
+  return sub && (!sub.from || sub.from === s.id || callPeople(s).some((x) => x.id === sub.from)) ? sub : nextSub(s);
 };
-export const hasReplyPicker = (s: Thread) => replyPeople(s).length > 1 || !!useReplyTo.getState().to[s.id];
+export const hasReplyPicker = (s: Thread) => replyPeople(s).length > (takesWords(s) ? 1 : 0) || !!useReplyTo.getState().to[s.id];
 // @mentions remain explicit addresses, and can name several agents or bring a new one in. Slash command arguments
 // aren't addresses: commands belong to the selected recipient, even when their arguments contain an @name.
 export const replyMentions = (id: string, text: string) => text.startsWith("/") ? { to: [], host: false } : boxTargets(id, text);
