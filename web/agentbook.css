@@ -6345,7 +6345,21 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 .at-show-b:hover { background: var(--well); }
 .at-show-b.is-on { background: var(--well); color: var(--ink); }
 .at-show-b svg.i { width: 15px; height: 15px; }
+.at-bar > .at-theirs { margin-left: auto; border: 0; background: none; font-family: inherit; cursor: pointer; }
+.at-bar > .at-theirs.is-on { background: var(--well); }
+.at-find + .at-theirs, .at-theirs + .at-show.at-show { margin-left: 0; }
+.at-theirs .n { color: var(--ink-3); font-weight: 550; }
 .at-show > .fb-menu { width: 216px; }
+/* What contacts shared that you haven't answered (people/SharedAsk.tsx): rows over Artifacts, and one alone at its address. */
+.shared-asks + .ls[hidden] { display: none; }
+.shared-asks { margin-bottom: 14px; }
+.shared-asks h3 { margin-bottom: 2px; }
+.shared-asks .ctb b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shared-acts { display: inline-flex; flex: none; gap: 6px; }
+.shared-wait { display: grid; justify-items: center; gap: 8px; padding: 40px 20px; text-align: center; }
+.shared-wait h2 { margin: 0; }
+.shared-wait p { margin: 0; }
+.shared-wait .shared-acts { margin-top: 8px; }
 .at-show .fb-nm { flex: 1; }
 .at-type { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-weight: 600; }
 .at-type svg.i { width: 13px; height: 13px; }

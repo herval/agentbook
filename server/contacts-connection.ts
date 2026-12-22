@@ -542,6 +542,11 @@ export function createConnection(d: ConnectionDeps) {
     const r = people.person(uid);
     return r && db ? db.waitingFor(r.acct) : 0;
   };
+  // Whether what was sent them about `dedupe` still waits to go.
+  const waitsFor = (uid: string, dedupe: string) => {
+    const r = people.person(uid);
+    return !!r && !!db && db.waitsFor(r.acct, dedupe);
+  };
 
   // Asked of the home by your primary hub as it takes the connection (./contacts-copy.ts): its process stops at once,
   // so the two never run with one key, and `last` makes the copy the hub takes from what it left. The relay still names
@@ -596,6 +601,7 @@ export function createConnection(d: ConnectionDeps) {
     remote,
     reachOf,
     waitingFor,
+    waitsFor,
     writeCard,
     profileChanged,
     people,

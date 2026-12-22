@@ -5,7 +5,7 @@
 // where it is, and goes once you answer it (Accept or Decline, for an ask), open it, or dismiss it. Dismissing an ask
 // leaves it waiting where it was asked (their profile, your Contacts), off Needs you.
 import { post } from "../../lib/api.ts";
-import { groupHref, pageHref, personHref, taskHref, threadHref } from "../../lib/route.ts";
+import { go, groupHref, pageHref, personHref, taskHref, theirThingHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import { addedKey, dismiss } from "./bell.ts";
 import type { BellLine } from "./bell.ts";
@@ -59,7 +59,10 @@ export async function answerInvite(x: BellLine, yes: boolean): Promise<boolean> 
   }
   if (!r.ok) return false;
   void dismissInvite(x);
-  toast(yes ? (x.kind === "contact-ask" ? `You and @${x.by} are contacts now.` : `You're in "${x.title}". What's in it comes from their agentbook.`) : "Declined.");
+  const at = /^(group|task|page|note):(.+)$/.exec(x.kind === "contact-ask" ? "" : x.space || "");
+  if (!yes) toast("Declined.");
+  else if (!at) toast(`You and @${x.by} are contacts now.`);
+  else toast(at[1] === "page" || at[1] === "note" ? `"${x.title}" is in Artifacts now.` : `You're in "${x.title}".`, { label: "Open", run: () => go(theirThingHref(x.by!, at[2])) });
   return true;
 }
 

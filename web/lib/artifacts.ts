@@ -4,8 +4,9 @@
 // pages the chrome has. A note and a page are still two records, so a row says which (`rec`).
 import { typeOfPage as recordType } from "../../plugin/shared/artifact-type.ts";
 import type { PageType } from "../../plugin/shared/artifact-type.ts";
-import { noteHref, pageHref } from "./route.ts";
+import { noteHref, pageHref, theirThingHref } from "./route.ts";
 import type { IconName } from "../components/Icon.tsx";
+import type { SharedRow } from "../../plugin/shared/api.ts";
 import type { NoteRow, PageRow } from "./types.ts";
 
 // The stored kind and the old list URLs stay valid. Both kinds of widget grid share a library type.
@@ -51,16 +52,22 @@ export interface ArtRow {
   words: string;
   note?: NoteRow;
   page?: PageRow;
+  // Someone's on another agentbook, shared with you.
+  shared?: SharedRow;
 }
 // Where a link something was copied from goes: claude.ai, or ChatGPT (a page of it, or a site made there).
 export const cameFrom = (url: string | null | undefined): ArtRow["came"] => (/^https:\/\/claude\.ai\//.test(url || "") ? "claude" : /^https:\/\/(chatgpt\.com\/|[\w.-]+\.chatgpt\.site\b)/.test(url || "") ? "chatgpt" : "");
 export const CAME_WORDS = { claude: "From claude.ai", chatgpt: "From ChatGPT" };
 export const noteRowOf = (n: NoteRow): ArtRow => ({ key: `note:${n.id}`, id: n.id, type: "doc", title: n.title || "Untitled", href: noteHref(n.id), updated: String(n.updated || ""), archived: !!n.archived, mine: n.mine !== false, byAgent: !!n.made, followed: false, comments: n.comments || 0, came: cameFrom(n.from), words: `${n.title} ${n.start || ""}`, note: n });
 export const pageRowOf = (p: PageRow): ArtRow => ({ key: `page:${p.id}`, id: p.id, type: typeOfPage(p), title: p.title || "Untitled", href: pageHref(p), updated: String(p.updated || ""), archived: !!p.archived, mine: !!p.mine, byAgent: false, followed: !!p.followed, comments: p.talk?.open || 0, came: cameFrom(p.from), words: `${p.title} ${p.about || ""}`, page: p });
-export const artRows = (d: { notes?: NoteRow[]; pages?: PageRow[] } | null | undefined): ArtRow[] => [
+export const sharedRowOf = (x: SharedRow): ArtRow => ({ key: `shared:${x.by}/${x.kind}:${x.id}`, id: x.id, type: x.kind === "note" ? "doc" : displayType((x.type as PageType) || "page"), title: x.title || "Untitled", href: theirThingHref(x.by, x.id), updated: x.updated || x.at, archived: false, mine: false, byAgent: false, followed: false, comments: 0, came: "", words: `${x.title} ${x.start || ""} @${x.by}`, shared: x });
+// The ones you're asked into, which Artifacts lists first, each with Accept and Decline: they join the rest once you accept.
+export const askedRows = (d: { shared?: SharedRow[] } | null | undefined): SharedRow[] => (d?.shared || []).filter((x) => x.state === "asked").sort((a, b) => b.at.localeCompare(a.at));
+export const artRows = (d: { notes?: NoteRow[]; pages?: PageRow[]; shared?: SharedRow[] } | null | undefined): ArtRow[] => [
   // A doc's tabs are listed as the doc they're in.
   ...(d?.notes || []).filter((n) => n.tab == null || !d?.notes?.some((x) => x.id === n.parent)).map(noteRowOf),
   ...(d?.pages || []).map(pageRowOf),
+  ...(d?.shared || []).filter((x) => x.state === "in").map(sharedRowOf),
 ].sort((a, b) => b.updated.localeCompare(a.updated));
 
 // What the list narrows to, besides a type. `waits`: which rows wait on you, which the screen knows (a note's thread

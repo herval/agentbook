@@ -8,6 +8,7 @@ import { artType } from "../../lib/artifacts.ts";
 import type { ArtRow } from "../../lib/artifacts.ts";
 import { pageHref } from "../../lib/route.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
+import type { SharedRow } from "../../../plugin/shared/api.ts";
 import type { NoteRow, Question, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
@@ -102,6 +103,50 @@ export function PageTile({ p, type }: { p: PageRec; type: ArtRow["type"] }) {
             <PageAvatars p={p} />
           </span>
           <time>{ago(p.updated)}</time>
+        </span>
+      </span>
+    </a>
+  );
+}
+
+// A page or a doc of someone on another agentbook, shared with you: how a doc starts, or a page's emoji in its window.
+export function SharedTile({ x, type, href }: { x: SharedRow; type: ArtRow["type"]; href: string }) {
+  const title = x.title || "Untitled";
+  return (
+    <a className="pg-tile" href={href} data-shared={x.id}>
+      {x.kind === "note" ? (
+        <span className="vz-pt-thumb at-doc">
+          <span className="at-sheet">
+            <b>{title}</b>
+            <span>{x.start || ""}</span>
+          </span>
+        </span>
+      ) : (
+        <span className="vz-pt-thumb vz-pt-art">
+          <span className="win">
+            <i />
+            <i />
+            <i />
+          </span>
+          <ThingFace kind="page" of={x} className="vz-pt-empty" />
+        </span>
+      )}
+      <span className="pg-tile-b">
+        <span className="ls-t">
+          <ThingFace kind={x.kind} of={x} className="pg-ico" />
+          <b>{title}</b>
+        </span>
+        <span className="ls-sub">
+          @{x.by}'s{x.here ? (x.kind === "page" && x.start ? ` · ${x.start}` : "") : x.off ? " · agentbook offline" : " · on the way"}
+        </span>
+        <span className="pg-tile-f">
+          {x.here ? <TypeWord type={type} /> : null}
+          <span className="ls-avs">
+            <span className="avs">
+              <PersonAvatar who={x.by} size="av--xs" />
+            </span>
+          </span>
+          <time>{ago(x.updated || x.at)}</time>
         </span>
       </span>
     </a>

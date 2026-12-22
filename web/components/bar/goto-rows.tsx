@@ -6,7 +6,7 @@ import { artType, typeOfPage } from "../../lib/artifacts.ts";
 import { firstLine, groupStyle, hueVars, pageStyle } from "../../lib/format.ts";
 import { RANK, rankPlaces } from "../../lib/goto.ts";
 import type { Place, Ranked } from "../../lib/goto.ts";
-import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
+import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, theirThingHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import type { Term } from "../../lib/search.ts";
 import { allRows, getApp, threadRow } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -141,6 +141,7 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const note = n.archived ? ARCHIVED : asks ? NEEDS : working ? PULSE : "";
     add({ key: `note:${n.id}`, kind: "Doc", name: n.title || "Untitled", href: noteHref(n.id), face: <ThingFace kind="note" of={n} className="goto-ico" />, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
   }
+  for (const x of data.shared || []) add({ key: `shared:${x.by}/${x.kind}:${x.id}`, kind: x.kind === "note" ? "Doc" : x.type ? artType(x.type)!.one : "Page", name: x.title || "Untitled", href: theirThingHref(x.by, x.id), face: <ThingFace kind={x.kind} of={x} className="pg-ico" />, sub: [`@${x.by}`, firstLine(x.start || "")].filter(Boolean).join(" · "), note: x.state === "asked" ? <span className="chip chip--sun">new</span> : "", rank: x.state === "asked" ? RANK.going : RANK.open, at: x.updated || x.at });
   for (const g of data.groups || []) {
     const needs = groupNeeds(g, rows);
     const live = groupLive(g, rows);

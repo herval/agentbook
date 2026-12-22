@@ -31,6 +31,7 @@ import { threadName } from "../../lib/agents.ts";
 import { ROLE_WORDS, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
+import { SharedWait } from "./SharedAsk.tsx";
 import { Sharing } from "./Sharing.tsx";
 import type { ShareKind } from "./Sharing.tsx";
 
@@ -475,7 +476,7 @@ function TheirSpaces({ who, things, reload }: { who: Person; things: Things; rel
             {x.state === "asked" ? (
               <>
                 <button className="btn btn--sm" type="button" onClick={() => act(x, "", { yes: true }, `You're on ${x.name || `their ${KIND_WORD[x.kind]}`}.`)}>
-                  Accept invitation
+                  Accept
                 </button>
                 <button className="btn btn--sm btn--line" type="button" onClick={() => act(x, "", { yes: false }, "Declined.")}>
                   Decline
@@ -583,7 +584,10 @@ function TheirPrs({ prs }: { prs?: Record<string, string>[] }) {
 // One thing of theirs, opened (#/people/<them>/things/<id>).
 export function TheirThing({ who, id, things }: { who: Person; id: string; things: Things }) {
   const url = `/api/people/${enc(who.username)}/things/${enc(id)}`;
-  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url);
+  // A page or a doc you were asked into, or said yes to, whose first copy may still be on the way: asked for again as that
+  // changes.
+  const shared = useApp((s) => s.data?.shared?.find((x) => x.by === who.username && x.id === id));
+  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url, shared ? `${shared.state} ${shared.here}` : null);
   // A connector's numbers: their agentbook is asked for newer ones as you open the dashboard, and each minute while you
   // look. What came last shows meanwhile.
   const asks = !!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.panel);
@@ -612,6 +616,7 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
       clearInterval(timer);
     };
   }, [asks, url, set, reload]);
+  if (shared && !one.data && (shared.state === "asked" || !shared.here)) return <SharedWait x={shared} />;
   if (one.missing) return <p className="list-empty">They haven't sent that, or took it back.</p>;
   if (!one.data) return <p className="muted">{one.error || "Loading…"}</p>;
   const t = one.data.thing;
