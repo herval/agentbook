@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lunch poll</title>
+<style>
+  :root { color-scheme: light dark; --ink: light-dark(#121821, #e7ecf3); --line: light-dark(#e5e8ec, #2b3441); --accent: light-dark(#2a78d6, #5b9ef0); }
+  :root[data-theme="light"] { color-scheme: light; } :root[data-theme="dark"] { color-scheme: dark; }
+  body { margin: 0; padding: 24px; font: 15px/1.5 system-ui, sans-serif; color: var(--ink); }
+  button { display: flex; justify-content: space-between; width: 100%; max-width: 420px; margin: 0 0 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: none; color: inherit; font: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--accent); }
+  #off { color: GrayText; }
+</style>
+</head>
+<body>
+<h1 id="q">…</h1>
+<div id="options"></div>
+<p id="off" hidden>Open in an Open Relics host to vote.</p>
+<script type="module">
+  // The host's bridge: window.relic (hosts may also expose it as window.claude). Every ability may be null.
+  const host = window.relic || window.claude;
+  const db = host ? await host.use("db") : null;
+  const user = host ? await host.use("user") : null;
+  if (!db || !user) document.getElementById("off").hidden = false;
+  else {
+    const me = await user.me();
+    let question = { text: "", options: [] }, votes = {};
+    const draw = () => {
+      document.getElementById("q").textContent = question.text;
+      const box = document.getElementById("options");
+      box.textContent = "";
+      for (const option of question.options) {
+        const b = document.createElement("button");
+        const n = Object.values(votes).filter((v) => v.pick === option).length;
+        b.innerHTML = `<span></span><b>${n}</b>`;
+        b.firstChild.textContent = option;
+        b.setAttribute("aria-pressed", String(votes[me.id]?.pick === option));
+        // Each person writes only their own row: votes/{self} in relic.json.
+        b.onclick = () => db.doc(`votes/${me.id}`).set({ pick: option });
+        box.append(b);
+      }
+    };
+    db.doc("poll/question").onSnapshot((s) => { if (s.exists) question = s.data(); draw(); });
+    db.collection("votes").onSnapshot((list) => { votes = Object.fromEntries(list.docs.map((d) => [d.id, d.data()])); draw(); });
+  }
+</script>
+</body>
+</html>

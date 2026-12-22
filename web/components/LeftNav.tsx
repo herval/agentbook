@@ -428,7 +428,7 @@ function usePlacesNav(folded: Folded, fold: (key: string) => void): Partial<Reco
             return (
               <Fragment key={`${p.kind}:${p.id}`}>
                 <li className="has-fold">
-                  <a className={isOn(p) ? "is-on" : undefined} href={x.href} title={`${x.name}, ${x.what === "app" ? "an" : "a"} ${x.what}: ${says}${agents ? `, by ${plural(agents, "agent")}` : ""}`}>
+                  <a className={isOn(p) ? "is-on" : undefined} href={x.href} title={`${x.name}, a ${x.what}: ${says}${agents ? `, by ${plural(agents, "agent")}` : ""}`}>
                     {x.face}
                     <span className="ag-name">
                       <b>{x.name}</b>

@@ -41,7 +41,7 @@ const wrong: [string, unknown, RegExp][] = [
   ["a type there isn't", [{ id: "a", name: "T", columns: [{ id: "a", type: "money" }] }], /no type "money"/],
 ];
 for (const [label, tabs, re] of wrong) check(re.test(says(tabs).error || ""), `refused, with why: ${label}`, says(tabs));
-check(/isn't JSON/.test(sheetProblem("{", []) || "") && /not notes\.txt/.test(sheetProblem(JSON.stringify(SHAPE_SAID), ["sheet.json", "notes.txt"]) || "") && sheetProblem(JSON.stringify(SHAPE_SAID), ["sheet.json", "rows.json", "index.html"]) === null, "and so is a file that's none of a Sheet's");
+check(/isn't JSON/.test(sheetProblem("{") || "") && sheetProblem(JSON.stringify(SHAPE_SAID)) === null, "and so is a sheet.json that isn't JSON");
 const shape = shapeSays(JSON.stringify(SHAPE_SAID)) as Shape;
 const given = rowsGiven(JSON.stringify(ROWS_SAID), shape);
 check(Array.isArray(given) && given.length === 5005 && given[0][0] === "t1/r1" && given[0][1].head, "its rows are each a row of the app's", Array.isArray(given) ? given[0] : given);

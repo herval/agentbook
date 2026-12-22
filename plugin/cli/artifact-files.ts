@@ -1,4 +1,4 @@
-// An artifact's files, where the agent works (`disk`): an HTML file, a folder, a .zip, a PowerPoint file as the deck
+// An artifact's files, where the agent works (`disk`): an HTML file, a folder, a .zip or a .relic (an Open Relics package), a PowerPoint file as the deck
 // it becomes, or an Excel file or a CSV as the Sheet it does, read whole for a write (ab_artifact_write) or an import (ab_artifact). A folder's hidden files, its node_modules, files that look like
 // secrets and names an artifact can't have are left out, and named (`skipped`).
 
@@ -7,6 +7,7 @@ import zlib from "node:zlib";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, mb } from "../shared/artifacts.ts";
 import { boardFiles } from "../shared/board.ts";
 import { READ_FILES } from "../shared/canvas.ts";
+import { PACKAGE_FILE } from "../shared/relic.ts";
 import { PPTX_LIMITS, pptxDeck } from "../shared/pptx.ts";
 import { SHEET_FILE } from "../shared/sheet.ts";
 import { sheetFromFile } from "../shared/sheet-import.ts";
@@ -31,7 +32,7 @@ export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
   const st = await disk.stat(where);
   if (st) {
     if (st.size > ARTIFACT_BYTES) return { error: `${where} is ${mb(st.size)}, over the ${mb(ARTIFACT_BYTES)} an artifact may hold.` };
-    if (/\.zip$/i.test(where)) {
+    if (PACKAGE_FILE.test(where)) {
       const r = await unzip(await disk.read(where), inflate, { max: ARTIFACT_BYTES, files: READ_FILES });
       if ("error" in r) return r;
       const kept = Object.entries(r.files).filter(([p]) => artifactPath(p) && !secretFileRefusal(`/${p}`));
@@ -50,7 +51,7 @@ export async function filesFromDisk(disk: Disk, where: string): Promise<Read> {
       if ("error" in r) return { error: `${where}: ${r.error}` };
       return { files: Object.fromEntries(Object.entries(r.files).map(([p, text]) => [p, Buffer.from(text)])), notes: r.notes };
     }
-    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file, a .zip, a .pptx, an .xlsx or a .csv. Give one of those, or the folder its index.html is in.` };
+    if (!/\.html?$/i.test(where)) return { error: `${where} isn't an HTML file, a .relic, a .zip, a .pptx, an .xlsx or a .csv. Give one of those, or the folder its index.html is in.` };
     return { files: { [ARTIFACT_INDEX]: await disk.read(where) } };
   }
   if (!disk.list) return { error: `The files where you work can't be listed from here: give the HTML file's path, or its html.` };

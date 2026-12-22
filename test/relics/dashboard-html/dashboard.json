@@ -1,0 +1,12 @@
+{
+  "title": "Signups",
+  "params": { "plan": "all" },
+  "datasets": {
+    "signups": {
+      "title": "Signups by day",
+      "description": "From the weekly export.",
+      "source": { "kind": "file", "path": "data/signups.csv" },
+      "updated": { "at": "2026-12-21T09:00:00Z" }
+    }
+  }
+}

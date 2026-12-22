@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A thread put on a page by hand, from its card's + menu: it's one of the page's threads
+// A thread put on a page by hand, from its card's + menu: it's one of the dashboard's threads
 // ahead of the page it worked out (the one it was started from, made or changed last), and taken off, it's on none.
 // Only the thread's person puts it there, on a page they may change; on a page of theirs, its agent becomes a
 // contributor, as for a thread started there. Its agent has the page's lines in its context, and hears it was put on
@@ -98,12 +98,12 @@ try {
   check((await pageOf("sess-b")) === list && (await threadsOf(list)).includes("sess-b") && (await owner.get("/api/sessions/sess-b")).page === list, "it's on that page, on the feed and on its own, and among the page's threads");
   check((await stateOf(owner.get)).pages.find((p) => p.id === list).contributors.length === 0, "its agent isn't made a contributor: every agent of the page's people changes it");
   let ctx = (await lark.get("/context")).text || "";
-  check(/oscar put this thread on the page "Reading list" \(reading-list, http[^)]*\): it's one of the page's threads\./.test(ctx) && !/started this thread from the page/.test(ctx), "its agent is told which page it's on, and that it was put there, not started there");
+  check(/oscar put this thread on the dashboard "Reading list" \(reading-list, http[^)]*\): it's one of the dashboard's threads\./.test(ctx) && !/started this thread from the/.test(ctx), "its agent is told which page it's on, and that it was put there, not started there");
   check(/It has no widgets yet\./.test(ctx) && /keeps it, so you can change it\./.test(ctx), "and what's on it, and that it can change it");
   check(!((await lark.get("/events?ack=1")).events || []).length, "it doesn't make a message of its own (nothing to wake a thread for)");
   let news = await prompted(lark);
-  check(/oscar put this thread on the page "Reading list" \(reading-list, v1\): it's one of the page's threads now\. ab_page_read reads it; ab_page_write with page: "reading-list" changes it\./.test(news), "with its next prompt, it hears it was put there, and that it can change it");
-  check(!/put this thread on the page/.test(await prompted(lark)), "and hears it once");
+  check(/oscar put this thread on the dashboard "Reading list" \(reading-list, v1\): it's one of the dashboard's threads now\. ab_page_read reads it; ab_page_write with that id changes it\./.test(news), "with its next prompt, it hears it was put there, and that it can change it");
+  check(!/put this thread on the/.test(await prompted(lark)), "and hears it once");
   check((await owner.post(`/api/pages/${list}/threads`, { post: "sess-b" })).status === 200 && !/put this thread/.test(await prompted(lark)), "putting it where it is already changes nothing, and says nothing");
 
   // ---------- ahead of the page it worked out ----------
@@ -115,16 +115,16 @@ try {
   await owner.post(`/api/pages/${rel}/threads`, { post: "sess-b" });
   check((await pageOf("sess-b")) === rel && !(await threadsOf(list)).includes("sess-b") && (await threadsOf(rel)).includes("sess-b"), "a thread is on one page at most: putting it on another moves it");
   news = await prompted(lark);
-  check(/oscar put this thread on the page "Reliability: platform" \(reliability-platform, v1\)/.test(news), "and it hears where it went");
+  check(/oscar put this thread on the dashboard "Reliability: platform" \(reliability-platform, v1\)/.test(news), "and it hears where it went");
   ctx = (await lark.get("/context")).text || "";
-  check(/put this thread on the page "Reliability: platform"/.test(ctx) && /p95 \("p95 latency", a number, 412 ms\)/.test(ctx), "and its context is the new page's");
+  check(/put this thread on the dashboard "Reliability: platform"/.test(ctx) && /p95 \("p95 latency", a number, 412 ms\)/.test(ctx), "and its context is the new page's");
 
   // ---------- taking it off ----------
   check((await owner.post(`/api/pages/${list}/threads`, { post: "sess-a", remove: true })).status === 200, "its person takes a thread off a page");
   check((await pageOf("sess-a")) === null && !(await threadsOf(list)).includes("sess-a") && !(await threadsOf(rel)).includes("sess-a"), "taken off, it's on no page, not even the one it made");
   news = await prompted(osprey);
-  check(/oscar took this thread off the page "Reading list" \(reading-list\): it isn't one of the page's threads any more\./.test(news) && !/put this thread on/.test(news), "it hears it was taken off (only the latest, once)");
-  check(!/the page "Reading list"|put this thread on the page/.test((await osprey.get("/context")).text || ""), "and its context names no page");
+  check(/oscar took this thread off the dashboard "Reading list" \(reading-list\): it isn't one of the dashboard's threads any more\./.test(news) && !/put this thread on/.test(news), "it hears it was taken off (only the latest, once)");
+  check(!/the dashboard "Reading list"|put this thread on the/.test((await osprey.get("/context")).text || ""), "and its context names no page");
   await osprey.post("/pages", { page: rel, widgets: [{ id: "p95", data: { value: 388 } }] });
   check((await pageOf("sess-a")) === null && (await owner.get(`/api/pages/${rel}`)).posts?.some((x) => x.post === "sess-a"), "changing a page again doesn't put it back on it (the page's versions still say it did)");
   check((await owner.post(`/api/pages/${rel}/threads`, { post: "sess-c", remove: true })).status === 200 && (await pageOf("sess-c")) === null && !(await prompted(gull)), "taking one off a page it isn't on changes nothing, and says nothing");
@@ -152,7 +152,7 @@ try {
   await stop();
   await start();
   check((await pageOf("sess-c")) === list && (await pageOf("sess-b")) === rel && (await pageOf("sess-a")) === null, "where each thread was put, or taken off, survives a restart");
-  check(/oscar put this thread on the page "Reading list"/.test((await gull.get("/context")).text || "") && !/put this thread on the page/.test(await prompted(gull)), "and so does its context, and what it was already told");
+  check(/oscar put this thread on the dashboard "Reading list"/.test((await gull.get("/context")).text || "") && !/put this thread on the/.test(await prompted(gull)), "and so does its context, and what it was already told");
 } finally {
   await stop().catch(() => {});
   fs.rmSync(HOME, { recursive: true, force: true });

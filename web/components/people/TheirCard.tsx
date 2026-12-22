@@ -247,7 +247,7 @@ function PageOf({ c }: { c: TheirCard }) {
         </Fold>
         <a className="their-card-open" href={theirThingHref(c.username, c.rid)}>
           <Icon name="page" />
-          {`Open the app${c.version ? `, v${c.version}` : ""}`}
+          {`Open the page${c.version ? `, v${c.version}` : ""}`}
         </a>
       </>
     );

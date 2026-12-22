@@ -127,7 +127,7 @@ try {
   await until(async () => (await tab.js(`(${tiles}).filter((x) => x.drawn).length >= 4`)) || null);
   await tab.shot("app-pictures-types");
   const phone = await t.openTab(t.cookie, 390, 844);
-  await phone.go("#/artifacts?type=app");
+  await phone.go("#/artifacts?type=page");
   check(await until(async () => (await phone.js(`(${tiles}).some((x) => x.drawn) && document.documentElement.scrollWidth <= innerWidth`)) || null), "on a phone too");
   await phone.shot("app-pictures-phone");
 

@@ -1,4 +1,4 @@
-// Artifacts (#/artifacts): everything kept here, in one list: docs, dashboards, apps, canvases and
+// Artifacts (#/artifacts): everything kept here, in one list: docs, dashboards, pages, canvases and
 // slides (lib/artifacts.ts). Its type pills narrow it to one type, Show to yours, what waits on you, archived and the rest,
 // and its box to what you type; the type and Show are in the address (?type=doc&show=archived), so a link or Back keeps
 // them. New makes one of a type: a doc or a Sheet by its title, the others by asking an agent. Import takes a file of yours, as
@@ -28,7 +28,7 @@ import { go, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 
 // What an agent makes, from the composer, and its draft's key there.
-const ASKED: Partial<Record<ArtType | "take", string>> = { dashboard: "dash:new", app: "art:new", canvas: "canvas:new", slides: "slides:new", take: "take:new" };
+const ASKED: Partial<Record<ArtType | "take", string>> = { dashboard: "dash:new", page: "art:new", canvas: "canvas:new", slides: "slides:new", take: "take:new" };
 // A list this long gets a box to find one by its words.
 const FIND_FROM = 8;
 
@@ -123,7 +123,7 @@ export function Artifacts() {
                 </button>
                 <button className="fb-row" type="button" role="menuitem" data-import="file" onClick={() => (close(), uploadArtifact(false))}>
                   <Icon name="code" />
-                  <span className="fb-nm">Excel, PowerPoint, .zip, HTML</span>
+                  <span className="fb-nm">Excel, PowerPoint, .relic, .zip, HTML</span>
                 </button>
                 <button className="fb-row" type="button" role="menuitem" onClick={() => (close(), uploadArtifact(true))}>
                   <Icon name="folder" />
@@ -163,7 +163,7 @@ export function Artifacts() {
           start("take");
         }}
       />
-      {isTitled(open) ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "app"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
+      {isTitled(open) ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "page"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
       <SharedAsks list={asks} />
       <section className="card ls" hidden={!all.length && !!asks.length}>
         {all.length ? (

@@ -14,6 +14,8 @@ export interface Rule {
   pattern?: string;
   minimum?: number;
   maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
   minLength?: number;
   maxLength?: number;
   items?: Rule;
@@ -49,8 +51,10 @@ export function ruleAllows(r: Rule, v: ParamValue): boolean {
   if (r.items) return false;
   if (r.enum && !r.enum.includes(v)) return false;
   if (r.pattern !== undefined && (typeof v !== "string" || !new RegExp(`^(?:${r.pattern})$`, "u").test(v))) return false;
-  const numeric = r.type === "number" || r.type === "integer" || r.minimum !== undefined || r.maximum !== undefined;
-  if (numeric && (typeof v !== "number" || !Number.isFinite(v) || (r.type === "integer" && !Number.isInteger(v)) || v < (r.minimum ?? -Infinity) || v > (r.maximum ?? Infinity))) return false;
+  if (isNumber(r)) {
+    if (typeof v !== "number" || !Number.isFinite(v) || (r.type === "integer" && !Number.isInteger(v)) || v < (r.minimum ?? -Infinity) || v > (r.maximum ?? Infinity)) return false;
+    if (v <= (r.exclusiveMinimum ?? -Infinity) || v >= (r.exclusiveMaximum ?? Infinity)) return false;
+  }
   if (r.type === "boolean" && typeof v !== "boolean") return false;
   if (r.type === "string" && typeof v !== "string") return false;
   if (typeof v === "string" && (v.length > (r.maxLength ?? 1000) || v.length < (r.minLength ?? 0) || /[\r\n\0]/.test(v))) return false;
@@ -64,7 +68,7 @@ export function paramFrom(v: unknown): ParamValue | undefined {
 }
 // The same for a value that travels as text, as a grid's do (in its address): a number's rule takes one written out.
 export const ruleAllowsText = (r: Rule, v: string): boolean => ruleAllows(r, isNumber(r) && /^-?\d{1,15}(\.\d{1,10})?$/.test(v) ? Number(v) : v);
-export const isNumber = (r: Rule): boolean => r.type === "number" || r.type === "integer" || r.minimum !== undefined || r.maximum !== undefined;
+export const isNumber = (r: Rule): boolean => r.type === "number" || r.type === "integer" || [r.minimum, r.maximum, r.exclusiveMinimum, r.exclusiveMaximum].some((x) => x !== undefined);
 // What a rule lets, in words, for whoever typed something it doesn't.
 export const ruleText = (r: Rule): string =>
   r.description ||

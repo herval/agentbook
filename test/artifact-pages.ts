@@ -290,7 +290,7 @@ try {
   check((await req("GET", `/api/artifact/${"0".repeat(32)}/index.html`)).status === 404 && (await req("GET", "/api/artifact/x/index.html")).status === 404, "a token that isn't one serves nothing");
   const alone = await req("GET", link.url, { headers: { "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36" } });
   const inSafari = await req("GET", link.url, { headers: { "sec-fetch-dest": "document", "user-agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15" } });
-  check(inSafari.status === 200 && inSafari.body.includes("Safari can&#39;t stop @oscar&#39;s app") && !inSafari.body.includes("<iframe"), "in a browser that can't hold its code, someone who isn't its owner is asked first, signed in or not", inSafari.body.slice(0, 200));
+  check(inSafari.status === 200 && inSafari.body.includes("Safari can&#39;t stop @oscar&#39;s page") && !inSafari.body.includes("<iframe"), "in a browser that can't hold its code, someone who isn't its owner is asked first, signed in or not", inSafari.body.slice(0, 200));
   const aloneCsp = alone.headers["content-security-policy"] || "";
   check(alone.status === 200 && /<iframe src="\/api\/artifact\/[0-9a-f]{32}\/index\.html\?alone=1" sandbox="allow-scripts"/.test(alone.body) && aloneCsp.includes(`frame-src ${base}`) && /default-src 'none'/.test(aloneCsp) && !/script-src/.test(aloneCsp), "opened alone in a tab, it's put in a frame of its own first, so its code can't take the tab elsewhere", alone.body.slice(0, 200));
   const old = await oscar.get("/api/pages/demo/artifact?v=2");
@@ -338,11 +338,11 @@ try {
   // ab_artifact keep: a claude.ai artifact kept as one of the person's, with its link back.
   const kept = await artifactTool.run({ url: "https://claude.ai/artifact/abc123-def", path: path.join(demo, "index.html"), keep: true, title: "From Claude" }, { call, disk: localDisk, where: project } as never);
   const fromClaude = await page("from-claude");
-  check(!kept.isError && /Imported it as the app "from-claude"/.test(say(kept)) && fromClaude?.kind === "artifact" && fromClaude.from === "https://claude.ai/artifact/abc123-def" && (await versions("from-claude"))[0]?.summary === "Imported from Claude", "ab_artifact keep makes a claude.ai artifact one of theirs, with its link back", say(kept));
+  check(!kept.isError && /Imported it as the page "from-claude"/.test(say(kept)) && fromClaude?.kind === "artifact" && fromClaude.from === "https://claude.ai/artifact/abc123-def" && (await versions("from-claude"))[0]?.summary === "Imported from Claude", "ab_artifact keep makes a claude.ai artifact one of theirs, with its link back", say(kept));
   // One whose page keeps rows there is kept as an app without being asked to, and the answer says what's left to bring.
   fs.writeFileSync(path.join(project, "poll.html"), '<!doctype html><title>Poll</title><script>claude.use("db").then(() => claude.use("sample"));</script>');
   const poll = await artifactTool.run({ url: "https://claude.ai/artifact/poll-1", path: path.join(project, "poll.html") }, { call, disk: localDisk, where: project } as never);
-  check(!poll.isError && /as the app "poll"/.test(say(poll)) && /db_list/.test(say(poll)) && /ab_artifact_data with artifact "poll"/.test(say(poll)) && /read_declaration/.test(say(poll)) && /uses sample, which agentbook doesn't have/.test(say(poll)), "one that keeps rows comes in as an app, and its agent is told to bring its rows and rules too", say(poll));
+  check(!poll.isError && /as the page "poll"/.test(say(poll)) && /db_list/.test(say(poll)) && /ab_artifact_data with artifact "poll"/.test(say(poll)) && /read_declaration/.test(say(poll)) && /uses sample, which agentbook doesn't have/.test(say(poll)), "one that keeps rows comes in as a page, and its agent is told to bring its rows and rules too", say(poll));
   const notClaude = await claude.post("/artifacts", { title: "Elsewhere", from: "https://example.com/artifact/abc123", files: { "index.html": b64("<p>") } });
   check(notClaude.status === 200 && !(await page("elsewhere")).from, "a link that isn't a claude.ai artifact's isn't kept as where it came from");
 

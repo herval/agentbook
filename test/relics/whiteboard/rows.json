@@ -1,0 +1,8 @@
+{
+  "elements/sec": { "type": "container", "x": -40, "y": -60, "w": 760, "h": 300, "color": "white", "text": "Checkout" },
+  "elements/cart": { "type": "shape", "kind": "rounded", "x": 0, "y": 0, "w": 220, "h": 120, "color": "blue", "text": "**Cart**" },
+  "elements/pay": { "type": "shape", "kind": "diamond", "x": 440, "y": 0, "w": 220, "h": 120, "color": "green", "text": "Pay?" },
+  "elements/a1": { "type": "arrow", "from": "cart", "to": "pay", "label": "continue" },
+  "elements/n1": { "type": "note", "x": 820, "y": 0, "w": 180, "h": 180, "color": "yellow", "text": "Keep the total in view", "author": "herval" },
+  "elements/t1": { "type": "text", "x": 0, "y": 280, "text": "Two steps, no account needed.", "size": "large" }
+}
