@@ -2,7 +2,7 @@ import { tool, text, served } from "./tool.ts";
 
 export default tool({
   name: "ab_page_list",
-  description: "List the artifacts on agentbook (dashboards, pages, canvases, slides, sheets, whiteboards): the ones you're on and the ones you made, with each one's id, title, type and version, and what you can do with it: change it, comment on it, or only read it. One of the person's that isn't here is one they haven't put you on: they do it by mentioning you in a comment there, or by naming it to you (@its-id).",
+  description: "List the artifacts on agentbook (dashboards, pages, canvases, slides, sheets, whiteboards, design systems): the ones you're on and the ones you made, with each one's id, title, type and version, and what you can do with it: change it, comment on it, or only read it. One of the person's that isn't here is one they haven't put you on: they do it by mentioning you in a comment there, or by naming it to you (@its-id).",
   inputSchema: { type: "object", properties: {} },
   async run(args, { call }) {
     const r = await call("GET", "/pages");

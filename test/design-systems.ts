@@ -1,0 +1,224 @@
+#!/usr/bin/env node
+// Design systems (plugin/shared/design-system.ts, server/design-frame.ts): one brought in from claude.ai, one an agent
+// makes from a folder and changes, the tokens.css and AGENTS.md agentbook writes for it, what's refused and what's only
+// said, how a page follows one and takes its next version, what's served of one, and a look at it.
+// Its page in the app is test/design-systems-ui.ts's; its package in and out, test/relics.ts's.
+// Run: node test/design-systems.ts   (the look needs Chrome: AGENTBOOK_CHROME=<path> if it isn't where it usually is)
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import bringTool from "../plugin/cli/tools/artifact.ts";
+import checkTool from "../plugin/cli/tools/artifact-check.ts";
+import guideTool from "../plugin/cli/tools/artifact-guide.ts";
+import writeTool from "../plugin/cli/tools/artifact-write.ts";
+import readTool from "../plugin/cli/tools/page-read.ts";
+import { localDisk } from "../plugin/cli/tools/disk.ts";
+import { chromePath } from "../plugin/cli/artifact-look.ts";
+import { bringIn } from "../plugin/shared/canvas.ts";
+import { designData, designWrite, followsIn } from "../plugin/shared/design-system.ts";
+import { png } from "./board-sample.ts";
+import { spawnAgentbook, testPort } from "./harness.ts";
+import type { Json } from "./harness-types.ts";
+
+let failures = 0;
+const check = (cond: unknown, label: string, more: unknown = "") => {
+  console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && more ? `\n      ${typeof more === "string" ? more.slice(0, 1500) : JSON.stringify(more)?.slice(0, 1500)}` : ""}`);
+  if (!cond) failures++;
+};
+type Texts = Record<string, string>;
+const HARBOR = path.join(import.meta.dirname, "relics", "design-system");
+const harbor = (): Texts => Object.fromEntries((fs.readdirSync(HARBOR, { recursive: true }) as string[]).filter((p) => fs.statSync(path.join(HARBOR, p)).isFile()).map((p) => [p.split(path.sep).join("/"), fs.readFileSync(path.join(HARBOR, p), "utf8")]));
+const reads = (files: Texts) => (p: string) => files[p] ?? null;
+const written = (files: Texts, was: Texts | null = null, brought = false) => designWrite(Object.keys(files), reads(files), was && { paths: Object.keys(was), read: reads(was) }, brought);
+
+/* ---------- the files, on their own ---------- */
+{
+  const all = harbor();
+  const { "tokens.css": css, "AGENTS.md": agents, "index.html": _, ...own } = all;
+  const r = written(own);
+  check(!("error" in r) && r.write["tokens.css"] === css && r.write["AGENTS.md"] === agents && !r.drop.length, "the standard's own example gets the tokens.css and AGENTS.md the standard's scripts wrote for it", r);
+  // What the guide shows an agent is what works: its tokens, its second theme and its preview, as written there.
+  const guide = String(((await guideTool.run({ topic: "design-system" }, {} as never)).content[0] as { text: string }).text);
+  const blocks = guide.split("\n\n").filter((x) => x.startsWith("{") || x.startsWith("<!-- @dsCard"));
+  const [tokens, resolver, preview] = [blocks.find((x) => x.includes('"radius"'))!, blocks.find((x) => x.includes("resolutionOrder"))!, blocks.find((x) => x.startsWith("<!-- @dsCard"))!];
+  const marker = JSON.parse(/design-system\.json: (\{.*\})\. Only title/.exec(guide)![1]);
+  const made = { "design-system.json": JSON.stringify({ title: marker.title, components: ["Button"] }), "design.tokens.json": tokens, "design.resolver.json": resolver, "README.md": "# Harbor\n", "components/Button/preview.html": preview };
+  const g = written(made);
+  const d = "error" in g ? g : designData([...Object.keys(made), ...Object.keys(g.write)], reads({ ...made, ...g.write }));
+  check(!("error" in g) && !("error" in d) && !d.wrong.length && d.themes.join() === "light,dark" && d.components[0].height === 76, "the guide's own examples make a design system with nothing wrong", [g, "error" in d ? d : d.wrong]);
+  check(!("error" in g) && !g.notes.length, "and nothing an agent has to hear", "error" in g ? g : g.notes);
+}
+{
+  // As Claude's tools save one: under project/, its tokens in claude.ai's own shape, its logo an upload.
+  const id = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+  const gone = "ffffffffffffffffffffffffffffffff";
+  const odd = "abababababababababababababababab";
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const given = {
+    "index.html": enc("<title>Claude's viewer</title>"),
+    "SKILL.md": enc("x"),
+    "artifact-type/viewer.js": enc("x"),
+    "project/design-system.json": enc(JSON.stringify({ title: "Kiln", components: ["Tag"], assetGroups: { Logo: { name: "Logo", tile: "l", files: { "kiln.png": { name: "kiln.png", blob: id }, "old.png": { name: "old.png", blob: gone }, "Kiln (1).png": { name: "Kiln (1).png", blob: odd } } } } })),
+    "project/README.md": enc("# Kiln\n\n![mark](/_blob/" + id + ")\n"),
+    "project/components/Tag/preview.html": enc(`<!-- @dsCard group="Labels" height=40 -->\n<img src="/_blob/${id}">`),
+    [`${id}.png`]: png(8, 8, [200, 60, 20]),
+    [`project/${odd}.png`]: png(8, 8, [20, 60, 200]),
+  };
+  const b = bringIn(given);
+  if ("error" in b) throw new Error(b.error);
+  const text = (p: string) => new TextDecoder().decode(b.files[p]);
+  check(b.kind === "design system" && b.title === "Kiln" && !b.files["index.html"] && !b.files["SKILL.md"] && Buffer.from(b.files["assets/Logo/kiln.png"]).equals(Buffer.from(given[`${id}.png`])), "one from claude.ai is brought in without claude.ai's viewer, its logo by its own name", Object.keys(b.files));
+  check(text("components/Tag/preview.html").includes('src="../../assets/Logo/kiln.png"') && text("README.md").includes("(assets/Logo/kiln.png)"), "and what named the upload names that file", text("components/Tag/preview.html"));
+  check(!!b.files[`_blob/${odd}.png`] && !b.files[`${odd}.png`] && JSON.parse(text("design-system.json")).assetGroups.Logo.files["Kiln (1).png"].blob === odd, "one whose name a file here can't have is kept by its id", Object.keys(b.files));
+  check(b.uploads.join() === gone && JSON.parse(text("design-system.json")).assetGroups.Logo.files["old.png"].blob === gone && !JSON.parse(text("design-system.json")).assetGroups.Logo.files["kiln.png"], "an upload that wasn't read is said, and still named", [b.uploads, text("design-system.json")]);
+  check(bringIn({ "x/design-system.json": enc('{"title":"A"}'), "x/README.md": enc("# A") }) && (bringIn({ "x/design-system.json": enc('{"title":"A"}'), "x/README.md": enc("# A") }) as Json).kind === "design system" && (bringIn({ "index.html": enc("<title>P</title>"), "ds/a/design-system.json": enc("{}") }) as Json).kind === "page", "a folder of one is one, and a page that carries one is a page");
+}
+
+/* ---------- on a server ---------- */
+
+const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-design-")));
+const PORT = testPort(7600, 25);
+const URL_ = `http://127.0.0.1:${PORT}`;
+fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
+fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], starts_per_hour: 1000 }));
+const project = path.join(HOME, "dev", "app");
+fs.mkdirSync(project, { recursive: true });
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_TEST_PEOPLE: "1" };
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_FILES", "AGENTBOOK_PREVIEW_URL", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR"]) delete env[k];
+const server = spawnAgentbook({ env });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const req = async (method: string, p: string, body?: unknown, cookie = "", headers: Record<string, string> = {}): Promise<Json> => {
+  const r = await fetch(URL_ + p, { method, headers: { ...(body ? { "content-type": "application/json" } : {}), ...(cookie ? { cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text();
+  let data: Json = {};
+  try {
+    data = JSON.parse(text);
+  } catch {}
+  return { status: r.status, cookie: (r.headers.get("set-cookie") || "").split(";")[0], body: text, type: r.headers.get("content-type") || "", ...data };
+};
+type Out = { content: { type: string; text?: string; data?: string }[]; isError?: boolean };
+try {
+  for (let i = 0; i < 200 && !(await fetch(`${URL_}/api/health`).then((r) => r.ok, () => false)); i++) await sleep(100);
+  const me = (await req("POST", "/api/auth/test-person", { username: "oscar", display_name: "Oscar" })).cookie;
+  await req("POST", "/api/hello", { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project });
+  const call = async (method: string, at: string, body?: unknown) => {
+    const r = await req(method, `/api/procs/box-1${at}`, body);
+    if (r.status >= 400) throw new Error(String(r.error));
+    return r;
+  };
+  const run = async (t: { run: (args: never, ctx: never) => unknown }, args: Json) => {
+    const r = (await Promise.resolve(t.run(args as never, { call, disk: localDisk, where: project } as never)).catch((e: Error) => ({ content: [{ type: "text", text: e.message }], isError: true }))) as Out;
+    return { text: r.content.map((c) => c.text || "").join("\n"), pictures: r.content.filter((c) => c.type === "image").map((c) => c.data!), isError: !!r.isError };
+  };
+  const folder = (name: string, files: Record<string, string | Buffer>) => {
+    fs.rmSync(path.join(project, name), { recursive: true, force: true });
+    for (const [p, x] of Object.entries(files)) (fs.mkdirSync(path.dirname(path.join(project, name, p)), { recursive: true }), fs.writeFileSync(path.join(project, name, p), x));
+    return name;
+  };
+  const page = (id: string) => req("GET", `/api/pages/${id}`, undefined, me);
+  // One of its files, as an agent reads it.
+  const file = async (id: string, p: string) => (await call("GET", `/pages/${id}?file=${encodeURIComponent(p)}`)).text as string | null;
+
+  /* Made from a folder, and changed. */
+  const { "tokens.css": css, "AGENTS.md": agents, "index.html": _, ...own } = harbor();
+  const made = await run(writeTool, { path: folder("harbor", own) });
+  check(!made.isError && /Made the artifact "harbor"/.test(made.text) && /It's a design system: 9 colors, 5 type styles, 9 other tokens, 2 themes \(light, dark\), 2 components, 2 pictures/.test(made.text) && /as design/.test(made.text), "an agent makes one from a folder, named by itself, and hears what's in it", made.text);
+  const p = await page("harbor");
+  check(p.title === "Harbor" && p.emoji === "🖌️" && (await file("harbor", "tokens.css")) === css && (await file("harbor", "AGENTS.md")) === agents, "with the tokens.css and AGENTS.md agentbook writes", [p.title, p.emoji]);
+  const seen = await run(readTool, { page: "harbor" });
+  check(/"type": "design system"/.test(seen.text) && /"design": "9 colors/.test(seen.text) && /--- README\.md ---\n# Harbor/.test(seen.text), "read, it says what it is, and starts with its README.md", seen.text.slice(0, 1500));
+  const amber = await run(writeTool, { artifact: "harbor", edits: [{ file: "design.tokens.json", find: '"components": [1, 0.7216, 0.1098], "hex": "#ffb81c"', replace: '"components": [1, 0.6, 0], "hex": "#ff9900"' }], summary: "Deeper buoy" });
+  check(!amber.isError && /Saved v2/.test(amber.text) && /--color-buoy:\s*#ff9900/i.test((await file("harbor", "tokens.css"))!), "a value changed in its tokens is changed in tokens.css", [amber.text, await file("harbor", "tokens.css")]);
+  const direct = await run(writeTool, { artifact: "harbor", edits: [{ file: "tokens.css", find: "#ff9900", replace: "#112233" }] });
+  check(direct.isError && /is written from design\.tokens\.json, so change the value there/.test(direct.text) && (await page("harbor")).version === 2, "one changed in tokens.css is refused, with where it goes", direct.text);
+  const bad = await run(writeTool, { artifact: "harbor", edits: [{ file: "design.tokens.json", find: '"$value": "{color.ink}"', replace: '"$value": "{color.inkk}"' }] });
+  check(bad.isError && /color\.inkk/.test(bad.text) && /Nothing was saved/.test(bad.text), "a name that isn't there is refused", bad.text);
+  const none = await run(writeTool, { path: folder("empty", { "design-system.json": '{"title":"Empty"}' }) });
+  check(none.isError && /has a design\.tokens\.json, a README\.md or both/.test(none.text), "and so is one with nothing in it", none.text);
+
+  /* From claude.ai: its tokens become the standard's, and what's wrong in it is said, not refused. */
+  const claude = await run(bringTool, { url: "https://claude.ai/artifact/kiln-0a1b2c3d", path: folder("kiln", {
+    "project/design-system.json": JSON.stringify({ title: "Kiln", components: ["Tag", "Gone"] }),
+    "project/tokens.json": JSON.stringify({ version: 1, color: { themes: [{ id: "light", name: "Light" }, { id: "dark", name: "Dark" }], tokens: [{ name: "clay", value: { light: "#b3532e", dark: "#e08a63" }, usage: "What's fired." }] } }),
+    "project/README.md": "# Kiln\n\nClay for what's fired.\n",
+    "project/components/Tag/preview.html": '<!-- @dsCard group="Labels" height=40 -->\n<link rel="stylesheet" href="../../tokens.css"><b>Fired</b>',
+  }) });
+  check(!claude.isError && /Imported it as the design system "kiln"/.test(claude.text) && /names the component Gone/.test(claude.text), "one from claude.ai comes in with what's wrong in it said", claude.text);
+  const kiln = await page("kiln");
+  check(!!kiln.files["design.tokens.json"] && !!kiln.files["design.resolver.json"] && !kiln.files["tokens.json"] && /--clay:\s*#b3532e/.test((await file("kiln", "tokens.css"))!) && kiln.from === "https://claude.ai/artifact/kiln-0a1b2c3d", "its tokens in the standard's format, and where it came from", Object.keys(kiln.files || {}));
+
+  const other = await run(writeTool, { title: "Other", path: folder("other", { "design-system.json": '{"title":"Other"}', "README.md": "# Other\n", "tokens.json": '{"brand":{"red":"#f00"}}' }) });
+  check(!other.isError && /tokens\.json has no tokens agentbook can read, so nothing is drawn from the file/.test(other.text) && !!(await page("other")).files["tokens.json"], "a tokens.json in another shape is kept, and said", other.text);
+
+  /* A page that follows it. */
+  const HTML = (head: string, color: string) => `<!doctype html><html><head><meta charset="utf-8"><title>Today</title>${head}<style>body{margin:0;background:var(--color-deck);color:${color}}</style></head><body><h1 class="type-title">Sailings today, from pier 2</h1></body></html>`;
+  const LINK = '<link rel="stylesheet" href="ds/harbor/tokens.css">';
+  const today = await run(writeTool, { title: "Today", html: HTML("", "#0f2a2e"), design: "harbor" });
+  check(!today.isError && /It follows "Harbor" \(v2\), whose files are its ds\/harbor\//.test(today.text) && /index\.html doesn't load ds\/harbor\/tokens\.css/.test(today.text) && /A color is written out in the artifact's own files \(#0f2a2e\)/.test(today.text), "an agent draws a page with it, and hears what of the page isn't drawn with it", today.text);
+  const t1 = await page("today");
+  const copy = Object.keys(t1.files).filter((f) => f.startsWith("ds/harbor/"));
+  check(copy.includes("ds/harbor/tokens.css") && copy.includes("ds/harbor/components/Button/preview.html") && copy.includes("ds/harbor/assets/Logo/mark.svg") && !copy.includes("ds/harbor/index.html") && t1.files["ds/harbor/tokens.css"].sha === (await page("harbor")).files["tokens.css"].sha, "the page has a copy of it", copy);
+  const relic = followsIn(await file("today", "relic.json"));
+  check(relic?.files === "ds/harbor" && relic.title === "Harbor" && Number(relic.version) === 2 && /harbor/.test(relic.url) && /ds\/harbor\//.test((await file("today", "AGENTS.md"))!), "named by its relic.json, and by an AGENTS.md at its top", relic);
+  const fixed = await run(writeTool, { artifact: "today", html: HTML(LINK, "var(--color-ink)") });
+  check(!fixed.isError && /Saved v2/.test(fixed.text) && !/doesn't load|written out/.test(fixed.text) && Object.keys((await page("today")).files).some((f) => f.startsWith("ds/harbor/")), "written again whole, it still follows, and there's nothing to say", fixed.text);
+  const inside = await run(writeTool, { artifact: "today", edits: [{ file: "ds/harbor/README.md", find: "# Harbor", replace: "# Mine" }] });
+  check(inside.isError && /is a copy of the design system "Harbor"/.test(inside.text), "the copy isn't changed by hand", inside.text);
+  const sheet = await run(writeTool, { title: "Rows", path: (fs.writeFileSync(path.join(project, "rows.csv"), "a,b\n1,2\n"), "rows.csv"), design: "harbor" });
+  check(sheet.isError && /a sheet doesn't follow a design system/.test(sheet.text), "a Sheet doesn't follow one", sheet.text);
+  check((await run(writeTool, { artifact: "today", design: "today" })).text.includes("is a page, not a design system") && (await run(writeTool, { artifact: "today", design: "nowhere" })).isError, "nor does anything follow what isn't one");
+
+  /* Its next version: said, and taken when somebody says so. */
+  await run(writeTool, { artifact: "harbor", edits: [{ file: "design.tokens.json", find: '"components": [0.9098, 0.9373, 0.9137], "hex": "#e8efe9"', replace: '"components": [1, 1, 1], "hex": "#ffffff"' }] });
+  const deck = async () => /--color-deck:\s*([^;]+);/.exec((await file("today", "ds/harbor/tokens.css"))!)?.[1];
+  const waits = await run(readTool, { page: "today" });
+  check(/"newer": 3/.test(waits.text) && (await deck()) === "#e8efe9", "a newer version of it is said, and changes nothing on the page by itself", [await deck(), waits.text.slice(0, 1500)]);
+  const took = await run(writeTool, { artifact: "today", design: "harbor" });
+  check(!took.isError && /Saved v3/.test(took.text) && (await deck()) === "#ffffff" && !/"newer"/.test((await run(readTool, { page: "today" })).text), "taken, the page is drawn with that", took.text);
+  const left = await run(writeTool, { artifact: "today", design: "none" });
+  const after = Object.keys((await page("today")).files);
+  check(!left.isError && !after.some((f) => f.startsWith("ds/")) && !after.includes("AGENTS.md") && !followsIn((await file("today", "relic.json")) || null), "and with none, the copy goes", after);
+
+  /* What's served of it. */
+  const link = (await req("GET", "/api/pages/harbor/artifact", undefined, me)).url as string;
+  const at = new URL(link, URL_).pathname.replace(/[^/]*$/, "");
+  const frame = (await req("GET", `${at}index.html`, undefined, me, { "sec-fetch-dest": "iframe" })).body as string;
+  check(/_design\/design\.js/.test(frame) && /_design\/design\.css/.test(frame) && /"title":"Harbor"/.test(frame.replace(/\\u0022/g, '"')), "its page is agentbook's viewer, with what's in it", frame.slice(0, 600));
+  await run(writeTool, { title: "Own page", path: folder("ownpage", harbor()) });
+  const link2 = (await req("GET", "/api/pages/own-page/artifact", undefined, me)).url as string;
+  const theirs = (await req("GET", new URL(link2, URL_).pathname, undefined, me, { "sec-fetch-dest": "iframe" })).body as string;
+  check(/What a 1\.0 reader opens/.test(theirs) && !/_design\/design\.js/.test(theirs), "one with a page of its own is served that page", theirs.slice(0, 600));
+  const js = await req("GET", `${at}_design/design.js`, undefined, me);
+  check(js.status === 200 && /javascript/.test(js.type) && (await req("GET", `${at}_design/other.js`, undefined, me)).status === 404, "whose script is served beside its files");
+  const preview = (await req("GET", `${at}components/Button/preview.html`, undefined, me, { "sec-fetch-dest": "iframe" })).body as string;
+  check(/Buy ticket/.test(preview) && /dataset\.theme/.test(preview), "a component's preview hears which theme the page is in", preview.slice(0, 400));
+
+  /* A comment on one of its components. */
+  const said = await req("POST", "/api/pages/harbor/comments", { text: "Rounder?", place: "Button" }, me);
+  check(said.status === 200 && (await page("harbor")).comments?.[0]?.quote === "Button" && (await req("POST", "/api/pages/harbor/comments", { text: "x", place: "Nope" }, me)).status === 404, "a comment can be on one of its components", said.body);
+
+  /* A look. */
+  if (!chromePath()) console.log("SKIP  the look: no Chrome here (AGENTBOOK_CHROME names one)");
+  else {
+    const good = await run(checkTool, { artifact: "harbor" });
+    check(!good.isError && /with its 2 component previews, light and dark/.test(good.text) && /Nothing went wrong/.test(good.text) && good.pictures.length >= 2, "a look opens each component, light and dark, and gives pictures of its page", good.text);
+    if (process.env.AGENTBOOK_SHOT_DIR) fs.mkdirSync(process.env.AGENTBOOK_SHOT_DIR, { recursive: true });
+    if (process.env.AGENTBOOK_SHOT_DIR) good.pictures.forEach((x, i) => fs.writeFileSync(path.join(process.env.AGENTBOOK_SHOT_DIR!, `design-look-${i}.jpg`), Buffer.from(x, "base64")));
+    const theirOwn = await run(checkTool, { artifact: "own-page", all: true });
+    check(!theirOwn.isError && !/component previews/.test(theirOwn.text) && theirOwn.pictures.length > 2, "one with a page of its own is looked at as any page is, on a phone too", theirOwn.text);
+    await run(writeTool, { title: "Broken", path: folder("broken", { ...own,
+      "components/Blank/preview.html": '<!-- @dsCard group="Actions" height=60 -->\n<!doctype html><title>Blank</title><script src="gone.js"></script>',
+      "components/Tall/preview.html": '<!-- @dsCard group="Actions" height=40 -->\n<!doctype html><title>Tall</title><p style="height:200px;margin:0">Tall</p>',
+      "components/Wide/preview.html": '<!-- @dsCard group="Actions" width=300 -->\n<!doctype html><title>Wide</title><p style="width:700px;margin:0">Wide</p>' }) });
+    const off = await run(checkTool, { artifact: "broken" });
+    check(/Blank draws nothing/.test(off.text) && /Tall is 216 px tall, and its first line says height=40/.test(off.text) && /Wide needs 708 px across, and its first line says width=300/.test(off.text) && /gone\.js \(404\)/.test(off.text) && !/- (Button|Sailing) /.test(off.text), "and says which draw nothing, are cut off or name what isn't there", off.text);
+  }
+} catch (e) {
+  check(false, "it ran to its end", (e as Error).stack || String(e));
+} finally {
+  server.kill();
+  fs.rmSync(HOME, { recursive: true, force: true });
+}
+console.log(failures ? `\n${failures} failed` : "\nAll passed");
+process.exit(failures ? 1 : 0);

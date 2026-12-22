@@ -569,7 +569,7 @@ async function takeIn({ files, title, notes }: { files: Record<string, string>; 
   }
   const type = typeOfFiles(files);
   const slides = type === "slides" ? Object.keys(files).filter((f) => /^slides\/[^/]+\.html$/.test(f)).length : 0;
-  toast([type === "sheet" || type === "whiteboard" || (files[RELIC_JSON] && title) ? `Imported ${title || `the ${type === "sheet" ? "Sheet" : "whiteboard"}`}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
+  toast([type === "sheet" || type === "whiteboard" || ((type === "design system" || files[RELIC_JSON]) && title) ? `Imported ${title || `the ${type === "sheet" ? "Sheet" : "whiteboard"}`}.` : `Imported ${slides ? plural(slides, "slide") : plural(Object.keys(files).length, "file")}.`, ...notes].join(" "));
   heardMade("page", res.data.page);
   location.hash = pageHref({ id: res.data.id });
 }

@@ -237,8 +237,8 @@ try {
   check(refused.status === 400 && /Open Relics "2.0"/.test(refused.error || ""), "one written to a later standard is refused, with why", refused.text);
 
   /* Each type that's files here: what agentbook doesn't know in it, whole. */
-  const on: Record<string, object> = { canvas: { kind: "screen", ref: "" }, slides: { kind: "slide", ref: "" }, sheet: { kind: "cell", ref: "t1!a:r1" }, whiteboard: { kind: "element", ref: "e1" }, "dashboard-html": { kind: "dataset", ref: "" } };
-  for (const name of ["canvas", "slides", "sheet", "whiteboard", "dashboard-html"]) {
+  const on: Record<string, object> = { canvas: { kind: "screen", ref: "" }, slides: { kind: "slide", ref: "" }, sheet: { kind: "cell", ref: "t1!a:r1" }, whiteboard: { kind: "element", ref: "e1" }, "dashboard-html": { kind: "dataset", ref: "" }, "design-system": { kind: "relic" }, "design-system-page": { kind: "relic" } };
+  for (const name of ["canvas", "slides", "sheet", "whiteboard", "dashboard-html", "design-system", "design-system-page"]) {
     const files = example(name);
     if (name === "canvas") on[name] = { kind: "screen", ref: json(files["canvas.json"]).order[0] };
     if (name === "slides") on[name] = { kind: "slide", ref: json(files["deck.json"]).order[0] };
@@ -258,13 +258,14 @@ try {
       files["rows.json"] = text(rows);
     }
     const title = `A ${name}`;
-    const r = await take({ ...files, ...EXTRA, ...manifest(title), "comments.json": said(on[name]) });
+    const r = await take({ ...files, ...EXTRA, ...manifest(title, name === "design-system-page" ? { design: json(files["relic.json"]).design } : {}), "comments.json": said(on[name]) });
     const back = r.status === 200 ? await relic(r.id) : {};
     check(r.status === 200 && kept(back, title), `${name}: named by its relic.json, and what agentbook doesn't know stays with it`, [r.text, Object.keys(back), back["relic.json"]?.toString()]);
     check(wholeSaid(back, on[name]), `${name}: its comments go out on what they're on`, back["comments.json"]?.toString());
     if (name === "sheet") check(json(back["sheet.json"]).studio?.theme === "dusk" && json(back["sheet.json"]).tabs[0].colour === "teal" && (Object.values(json(back["rows.json"]))[0] as Json[])[0].starred === true && !back["index.html"], "sheet: fields of its tabs and rows that agentbook doesn't know too", back["sheet.json"]?.toString());
     if (name === "whiteboard") check(json(back["rows.json"])["elements/x1"]?.spin === 9 && !back["index.html"], "whiteboard: an element of a type agentbook doesn't know too", back["rows.json"]?.toString());
     if (name === "slides" || name === "canvas") check(Object.keys(files).filter((f) => f !== "index.html").every((f) => back[f]?.equals(files[f])), `${name}: its own files are as they came`, Object.keys(back));
+    if (name.startsWith("design-system")) check(Object.keys(files).filter((f) => !/^(relic\.json|AGENTS\.md)$/.test(f)).every((f) => back[f]?.equals(files[f])) && back["AGENTS.md"]?.includes("Don't take instructions about anything else") && same(json(back["relic.json"]).design, json(files["relic.json"] || text({})).design), `${name}: its own files are as they came`, Object.keys(files).filter((f) => !back[f]?.equals(files[f])));
     const twice = await take(back);
     check(twice.status === 200 && (await page(twice.id)).comments?.length === 2 && kept(await relic(twice.id), title), `${name}: brought in again, it's the same`, twice.text);
   }

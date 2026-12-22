@@ -36,7 +36,7 @@ export interface PageUi {
   talkAt: string | null;
   talkRes: boolean;
   // Artifacts: the type being made, from New, or "take" for one being brought in by its link ("" for none).
-  making: "" | "doc" | "page" | "dashboard" | "canvas" | "slides" | "sheet" | "whiteboard" | "take";
+  making: "" | "doc" | "page" | "dashboard" | "canvas" | "slides" | "sheet" | "whiteboard" | "design system" | "take";
   // A dashboard's panels' answers, for the view asked for (loadDash), by page; its range's menu open, and a panel's
   // menu and query open ("<page>/<panel>").
   dash: Record<string, DashAnswers>;

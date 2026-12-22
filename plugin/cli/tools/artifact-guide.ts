@@ -307,20 +307,111 @@ A site made in ChatGPT is a project: plain files, or a page rendered by a small 
 
 At the end tell the person, in a few lines, what works, and each thing that doesn't and why.`;
 
-const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, site: SITE };
+const SYSTEM = `# A design system
+
+What a brand or a product looks like, kept once and used by the rest: its colors, type, sizes, corners, shadows, components, logos and the words on how they're used. Other artifacts are drawn with it (Following one, below), and coding agents read it from its files. For one page's own look, write that page: a system is worth it when several things should match.
+
+Take it from what's there: the person's site, repository, brand book, files. Read the real values (its CSS, its theme file, its components' code), and copy them. Never guess a hex from a picture when the code has it, never fill gaps with a palette of your own, and say what you couldn't find. If there's nothing to take it from, ask what it's for before you invent one.
+
+## Making one
+
+A folder with no index.html (agentbook draws the page: one of your own would be shown in place of it), handed to ab_artifact_write with a title:
+
+- design-system.json: { "title": "Harbor", "components": ["Button", "Sailing"], "groups": ["Logo"], "assetGroups": { "Logo": { "name": "Logo", "tile": "l", "order": ["mark.svg"] } }, "fonts": [{ "family": "Inter", "file": "fonts/inter.woff2", "weight": "400 700", "style": "normal" }] }. Only title is required. components and groups say the order; tile is how large a group's pictures show: xs, s, m, l or xl.
+- design.tokens.json: the values, in the W3C community group's format (2025.10).
+- design.resolver.json: what a second theme changes, when there is one.
+- README.md: how it's used, in words: what it's for, when each color and type style is used, what never to do. Rules someone can follow ("Buoy is the one main action on a screen"), not adjectives.
+- components/<Name>/preview.html, which draws one, and README.md there, which says when to use it, its states and its code. A name is letters, digits and _, from a letter. What several share goes in components/bundle.css (and bundle.js).
+- assets/<Group>/: logos, icons, pictures, by their own names, with a README.md there on how they're used. fonts/: the font files, .woff2 best.
+
+agentbook writes tokens.css from the tokens, and AGENTS.md for coding agents. Don't write either.
+
+design.tokens.json, in groups, whose names join into the CSS's: color.ink is var(--color-ink).
+
+{
+  "color": {
+    "$type": "color",
+    "deck": { "$value": { "colorSpace": "srgb", "components": [0.9098, 0.9373, 0.9137], "hex": "#e8efe9" }, "$description": "Page background." },
+    "ink": { "$value": { "colorSpace": "srgb", "components": [0.0588, 0.1647, 0.1804], "hex": "#0f2a2e" }, "$description": "Text on deck." },
+    "focus": { "$value": "{color.ink}", "$description": "The ring around what has the keyboard." }
+  },
+  "font": { "$type": "fontFamily", "sans": { "$value": ["Inter", "system-ui", "sans-serif"] } },
+  "type": {
+    "$type": "typography",
+    "title": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 34, "unit": "px" }, "fontWeight": 700, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.2 }, "$description": "One a screen.", "$extensions": { "open-relics": { "sample": "Next boat to Seal Island" } } },
+    "label": { "$value": { "fontFamily": "{font.sans}", "fontSize": { "value": 14, "unit": "px" }, "fontWeight": 600, "letterSpacing": { "value": 0, "unit": "px" }, "lineHeight": 1.4 }, "$description": "Buttons.", "$extensions": { "open-relics": { "sample": "Buy ticket" } } }
+  },
+  "space": { "$type": "dimension", "4": { "$value": { "value": 16, "unit": "px" }, "$description": "Inside a card." } },
+  "radius": { "$type": "dimension", "control": { "$value": { "value": 10, "unit": "px" }, "$description": "Buttons and inputs." } },
+  "shadow": { "$type": "shadow", "afloat": { "$value": { "color": "{color.ink}", "offsetX": { "value": 0, "unit": "px" }, "offsetY": { "value": 2, "unit": "px" }, "blur": { "value": 0, "unit": "px" }, "spread": { "value": 0, "unit": "px" } } } }
+}
+
+- components are 0 to 1, a hex's parts over 255; hex says the same for people. alpha, when it isn't 1, goes beside them.
+- "{color.ink}" is that token's value. Name a color by its job (ink, panel, late), and give it a $description that says where it goes. That description is what people and agents read.
+- A type style is a class too: class="type-title". Its sample is what the page shows it in: words of the product's own.
+- Also: duration ({ "value": 200, "unit": "ms" }), cubicBezier, number, fontWeight, border, gradient, strokeStyle, transition.
+
+design.resolver.json, for a light and a dark theme (only what differs goes in the second):
+
+{ "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json", "version": "2025.10",
+  "sets": { "base": { "sources": [{ "$ref": "design.tokens.json" }] } },
+  "modifiers": { "theme": { "default": "light", "contexts": { "light": [], "dark": [{ "color": { "$type": "color", "ink": { "$value": { "colorSpace": "srgb", "components": [0.902, 0.9412, 0.9255], "hex": "#e6f0ec" } } } }] } } },
+  "resolutionOrder": [{ "$ref": "#/sets/base" }, { "$ref": "#/modifiers/theme" }] }
+
+It becomes :root[data-theme=dark] in tokens.css. Name them light and dark, and the page follows the person's own.
+
+A preview is a small HTML document of its own, drawn with the system's names:
+
+<!-- @dsCard group="Actions" height=76 -->
+<!doctype html>
+<meta charset="utf-8">
+<title>Button</title>
+<link rel="stylesheet" href="../../tokens.css">
+<style>
+  body { margin: 0; padding: var(--space-4); background: var(--color-deck) }
+  button { min-height: 44px; border: 0; border-radius: var(--radius-control); background: var(--color-ink); color: var(--color-deck) }
+</style>
+<button class="type-label">Buy ticket</button>
+
+- Its first line says where it goes: group, height and width in px (leave out either and it takes what it needs), subtitle="…". A poster, a post or a slide gives both.
+- Show the states side by side (rest, hover, off, an error), with the product's own words, in what it's really placed on. Every color and size by its name, so that it follows both themes.
+- It has no network, as any artifact's frame: fonts and pictures by a relative path, from its own folder. React components run from components/bundle.js, with libraries in design-system.json.
+- A component called Cover opens the page: the system's look in one picture.
+
+The person sees colors, type, sizes, components, pictures and the README on one page. Then look once with ab_artifact_check: it opens every preview, light and dark, and says which draw nothing, are cut off or name what isn't there.
+
+## Changing one
+
+Read what you're changing first (ab_page_read, with file), then edits: { file: "design.tokens.json", find, replace }. A value is changed there, never in tokens.css, which is written again from it. Change what a name is worth rather than add a second name for nearly the same; before you take a name out, look for who uses it in components/. Every write is a version. What follows it stays on the copy it has until its own next version is taken (below), so nothing changes behind anyone's back: tell the person which of theirs follow it, if you know.
+
+## Following one
+
+When the person has a design system for what you're making (ab_page_list says which there are) or names one, draw with it: ab_artifact_write with design: its id, and your own files as ever. A page, a canvas, slides and a dashboard with a layout of its own can. A copy of it comes in as ds/<id>/, and your files load it from there.
+
+1. Read it first: ab_page_read with its id, then file: "README.md", "tokens.css", and the README.md of each component you'll use.
+2. <link rel="stylesheet" href="ds/<id>/tokens.css"> in each document (and ds/<id>/components/bundle.css, if there's one), by its path from that document. A deck has it before deck.css by itself.
+3. Its names for every color, size and type style: var(--color-ink), class="type-title". Not one hex of your own. If something you need has no name there, use the nearest that has, and tell the person what's missing.
+4. Start a component from its preview.html, not from memory. Logos and pictures from ds/<id>/assets/, as they are.
+5. The design topic still holds for layout and for what the first screen says. Where the two differ on color, type or shape, the system wins.
+
+Never write in ds/<id>/: a newer version takes the place of all of it. ab_page_read says when there is one (newer), and ab_artifact_write with the artifact and design: that id takes it in. Look again after that. design: "none" takes the copy out.
+
+One from claude.ai comes in with ab_artifact, whole, and its tokens become these files.`;
+
+const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial: EDITORIAL, diagrams: DIAGRAMS, check: CHECK, canvas: CANVAS, slides: SLIDES, data: DATA, dashboard: DASHBOARD, sheets: SHEETS, whiteboard: WHITEBOARD, "design-system": SYSTEM, site: SITE };
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), design-system (a brand's colors, type and components kept once, and how to draw with one), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
   inputSchema: {
     type: "object",
     properties: {
-      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "site", "check"], description: "One topic. Leave it out for frame and design together." },
+      topic: { type: "string", enum: ["frame", "design", "editorial", "diagrams", "canvas", "slides", "data", "dashboard", "sheets", "whiteboard", "design-system", "site", "check"], description: "One topic. Leave it out for frame and design together." },
     },
   },
   brief: "ab_artifact_guide: read before writing an artifact: the frame's rules and how to design it well.",
   async run(args) {
     const t = typeof args.topic === "string" ? TOPICS[args.topic] : null;
-    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), site (one made in ChatGPT, brought over), check.`);
+    return text(t || `${FRAME}\n\n${DESIGN}\n\nMore: topic editorial (a landing page, game, app or tool), diagrams, canvas (several screens side by side), slides (a deck to present), data (what it keeps between visits, who's looking), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas), whiteboard (shapes and arrows people move and add to), design-system (making one, and drawing with one the person has), site (one made in ChatGPT, brought over), check.`);
   },
 });

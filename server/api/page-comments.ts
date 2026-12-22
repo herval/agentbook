@@ -10,6 +10,7 @@ import { COMMENT_MAX } from "../../plugin/shared/notes.ts";
 import { boardsOf, CANVAS_JSON, screenName } from "../../plugin/shared/canvas.ts";
 import { DASH_JSON, dashSays } from "../../plugin/shared/dash-page.ts";
 import { DECK_JSON, deckSays, slideFile, slideName } from "../../plugin/shared/deck.ts";
+import { DESIGN_JSON, componentsIn, designSays } from "../../plugin/shared/design-system.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import type { NoteComment, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
@@ -29,8 +30,8 @@ import type { Device } from "../relay.ts";
 const OPEN_MAX = 200; // open comments on one page
 
 const isFiles = (p: Page) => p.kind === "artifact";
-// A canvas's screens, by their files, a deck's slides, by their ids, or the datasets of a dashboard with a layout of its own, by their ids; none for
-// any other type.
+// A canvas's screens, by their files, a deck's slides, the datasets of a dashboard with a layout of its own and a design
+// system's components, by their ids; none for any other type.
 export function screensOf(p: Page): { file: string; title: string }[] {
   if (!isFiles(p)) return [];
   const type = typeOfPage(p);
@@ -46,6 +47,11 @@ export function screensOf(p: Page): { file: string; title: string }[] {
     const says = dashSays(blobs.read(d.sha)?.toString("utf8") || "");
     return "error" in says ? [] : Object.entries(says.datasets).map(([file, x]) => ({ file, title: x.title }));
   }
+  if (type === "design system") {
+    const says = designSays(blobs.read(p.files![DESIGN_JSON].sha)?.toString("utf8") || "");
+    const there = componentsIn(Object.keys(p.files!));
+    return [...new Set([...("error" in says ? [] : says.components.filter((c) => there.includes(c))), ...there])].map((c) => ({ file: c, title: c }));
+  }
   if (!f) return [];
   try {
     return (boardsOf(JSON.parse(blobs.read(f.sha)?.toString("utf8") || "")) || []).map((b) => ({ file: b.file, title: b.title || screenName(b.file) }));
@@ -53,7 +59,7 @@ export function screensOf(p: Page): { file: string; title: string }[] {
     return [];
   }
 }
-// What on it a comment can be on, by its id in it: a widget's id, a screen's file, a slide's id, or a dataset's id. -> its name, or null when it has none.
+// What on it a comment can be on, by its id in it: a widget's id, a screen's file, a slide's id, a dataset's id, or a component's name. -> its name, or null when it has none.
 function placeName(p: Page, place: string): string | null {
   const w = p.widgets.find((x) => x.id === place);
   if (w) return w.title || w.id;
@@ -66,7 +72,7 @@ function brief(p: Page, c: NoteComment, o: User, { reply = false, agent = null }
   const type = typeOfPage(p);
   const may = pageMay(agent ? actingAs(o, { agent, post: null, launch: null }) : o, p);
   if (!atLeast(may, "comment")) return viewerBrief(`the ${type} "${p.title}"`, `page "${p.id}", comment "${c.id}"`, "ab_page_read", pageLink(p.id), who, c, reply);
-  const on = c.place ? `on its ${type === "canvas" ? "screen" : type === "slides" ? "slide" : p.kind === "dashboard" ? "panel" : isFiles(p) ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
+  const on = c.place ? `on its ${type === "canvas" ? "screen" : type === "slides" ? "slide" : type === "design system" ? "component" : p.kind === "dashboard" ? "panel" : isFiles(p) ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
   const answer = `Answer in the comment with ab_note_comment (page "${p.id}", comment "${c.id}"), briefly: it shows beside the ${type}.`;
   if (reply) return `[A reply in comment ${c.id} on the ${type} "${p.title}" (${p.id}), ${on}. ${answer}]`;
   // Its person can only comment on it, and so can it.

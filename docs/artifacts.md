@@ -11,16 +11,17 @@ Everything kept in agentbook that's made to be read, used or looked at is an **a
 | **Slides** | A deck to page through, present and edit, one slide at a time |
 | **Sheet** | A workbook of tabs, its cells in a grid: numbers, dates, checkboxes, dropdowns, formulas |
 | **Whiteboard** | Shapes, text, sections, tables, pictures, pen lines and sticky notes on a page without edges, joined by arrows |
+| **Design system** | A brand's colors, type, sizes, components, fonts and pictures, which your agents follow in what they make |
 
 The pills on top narrow the list to one type, and **Show** to yours, the ones shared with you, the ones waiting on you, the ones with open comments, the ones copied from Claude or ChatGPT, or the archived ones. Both are in the address (`#/artifacts?type=doc&show=archived`), so a link opens the same list. With eight or more, a box finds one by its words.
 
-Each page, canvas, deck, sheet and whiteboard shows a **picture** of what it opens on, and slides their first slide, in your light or dark theme. A machine of yours takes it with its own Chrome, with no window, about 15 seconds after the last change. The ones with none yet are taken one at a time when you open Artifacts, and each shows up as it's done. The pictures are for you alone, since a page can show each person something different: whoever you share one with sees its emoji. It's the emoji too while no machine of yours with Chrome is on, and for one with nothing on its first screen.
+Each page, canvas, deck, sheet, whiteboard and design system shows a **picture** of what it opens on, and slides their first slide, in your light or dark theme. A machine of yours takes it with its own Chrome, with no window, about 15 seconds after the last change. The ones with none yet are taken one at a time when you open Artifacts, and each shows up as it's done. The pictures are for you alone, since a page can show each person something different: whoever you share one with sees its emoji. It's the emoji too while no machine of yours with Chrome is on, and for one with nothing on its first screen.
 
 **New** starts one: a doc by its title, the others by asking an agent. **Import** brings in one made elsewhere, yours alone until you share it:
 
 - **From a claude.ai link**: an agent of yours signed in to claude.ai reads it and hands it over, since claude.ai has nothing agentbook's server could ask. Web pages and Design canvases come whole, with their files and fonts. Docs come as docs you can write in, with their tabs, pictures, charts and comments (each comment under the name of whoever made it, marked as brought in). Dashboards come as dashboards, with their page, filters, files and the rows typed on them (more under Dashboards, below). Slides come as slides you can present and edit, with their pictures, fonts, speaker notes, steps and transitions; their comments don't come. Sheets come as sheets, with their tabs, header rows, dropdowns, checkboxes, people, formats and formulas; charts, pivot tables, merged cells and comments don't, and the answer says which a sheet had. Whiteboards come as whiteboards, with their pages, groups and stacking order (more under Whiteboards, below); their comments don't. It's a copy: what changes on claude.ai later doesn't reach it.
 - **From ChatGPT**: a list of the pages, sites and slides in your ChatGPT, to pick from, read through Codex on a machine of yours where it's signed in with ChatGPT. No agent and no model is asked, and agentbook only reads: nothing on ChatGPT changes. A ChatGPT **page** comes as a doc, with its callouts, tables, formulas, pictures, live figures as they were set, prompts (as questions with an Ask button), comments, what it tells the agent that keeps it (as the doc's instructions), and the pages inside it as docs inside. Paste a link to bring one that's shared with you. A **site** that's only built files comes as a page. One with a server of its own goes to an agent, which builds a copy where its code is and tells you what can't work here. A site whose code isn't on any of your machines can't come, since ChatGPT hands its code only to what may also change it. **Slides** come through PowerPoint, since agentbook can't read a deck there directly: download the deck as PowerPoint in ChatGPT, then choose the file on its row. Videos, sounds, PDFs and Office files stay on ChatGPT, with a link. Sheets and whiteboards don't come yet. The row says what didn't come.
-- **A .zip or an HTML file**, or **a folder**: no agent needed. What a build names from the root of its site (`/assets/app.js`) is found where it is. The .zip claude.ai gives for a Design canvas comes as a canvas.
+- **A .zip or an HTML file**, or **a folder**: no agent needed. What a build names from the root of its site (`/assets/app.js`) is found where it is. The .zip claude.ai gives for a Design canvas comes as a canvas, and a design system's files as a design system.
 - **A PowerPoint file** (.pptx), wherever it was made: it comes as slides (more under Slides, below).
 - **An Excel file** (.xlsx, .xlsm) or a **CSV** (.csv, .tsv), one of Google's too: it comes as a sheet (more under Sheets, below).
 
@@ -52,7 +53,7 @@ It's kept as files: a `deck.json` with the title and the order, a `deck.css` for
 
 A **PowerPoint** file is read in your browser, not sent anywhere to be converted. Text, pictures, shapes, lines, tables, charts (bars, lines, areas, pies), speaker notes, hidden slides and links come, at their places and in their colours. Animations, transitions, sound, video and SmartArt that has no picture of its own don't, and the notice after the import says what was left out. agentbook doesn't save a deck as PowerPoint yet.
 
-A page, a canvas or a deck holds up to 512 files and 48 MB.
+A page, a canvas, a deck or a design system holds up to 512 files and 48 MB.
 
 ## Sheets
 
@@ -101,6 +102,22 @@ What others change shows as they do it. A save sends only what changed, so two p
 It's kept as a `board.json` (its title and order) and one row for each element, as a page's rows are, so each version has them as they were then. Its pictures are files of each version that shows them, so an old version, a contact's copy and your other machines have them. Download gives all of it, which Import takes back. A whiteboard holds up to 3,000 elements and 3.5 MB, and 400 pictures of up to 10 MB each, 40 MB in all.
 
 Adding and renaming pages, comments on one element, and saving a board as a picture aren't there yet. An agent can add a page.
+
+## Design systems
+
+A design system opens as one page: its colors with their values, its type set in its own fonts, its sizes, corners and shadows, each component drawn live with how it's used, its pictures, and its guide. The names down the side go to each part. Light and Dark there switch the system's own themes, and it starts in agentbook's. A comment can be on one component.
+
+A system that comes with a page of its own (an `index.html`) opens on that page instead, with its components in agentbook's light or dark. To have agentbook's page, ask an agent to take the `index.html` out.
+
+**New → Design system** asks an agent for one: name the brand and give it what there is (a site, a logo, a folder of code). It writes one with `ab_artifact_write` (`ab_artifact_guide`, topic design-system) and looks at each component with `ab_artifact_check`, which says which one draws nothing or runs off its frame.
+
+**Following one.** Once you have a design system, **New** has a **Design system** menu under the box for a page, a canvas, slides and a dashboard. It starts at the one you picked last in that browser, or at **No design system**. A dashboard with a system picked gets a layout of its own rather than a grid of panels, which has no look of its own to change. Anywhere else, name the system as you ask an agent: "make a pricing page that follows @harbor". What it makes gets a copy of the system in a folder of its own (`ds/<id>/`) and is drawn from that copy alone, so it looks the same when it's shared, downloaded or opened elsewhere, and a change to the system doesn't restyle what's already made. Ask for the newest version and the copy is replaced whole. An `AGENTS.md` at the top of the page's files says which folder it follows, so an agent that opens the files outside agentbook, Codex say, follows it too.
+
+**From claude.ai** a design system comes through an agent of yours that's signed in there, or as its files in a .zip or a folder. Its `tokens.json` becomes the standard's tokens, and its components, fonts and pictures come as they are. What couldn't be read is said in the answer.
+
+It's kept as files: a `design-system.json` that names its parts; its values in the W3C's Design Tokens format (`design.tokens.json`, with a second file for what the dark theme changes and `design.resolver.json` to say which goes when), which Figma and Style Dictionary read too; a `tokens.css` made from those at each save; a `README.md` with the rules; and a folder for each component, with how it's used and a preview. Download gives all of it as a `.relic`.
+
+Changing a color by hand isn't there yet: ask an agent, or comment on what should change.
 
 ## Dashboards
 

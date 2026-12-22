@@ -19,6 +19,7 @@ import { BOARD_JSON, BOARD_MARK } from "../../plugin/shared/board.ts";
 import { CANVAS_JSON, extOf } from "../../plugin/shared/canvas.ts";
 import { dashFrom, queryOf } from "../../plugin/shared/dashboards.ts";
 import { DECK_JSON, DECK_MARK } from "../../plugin/shared/deck.ts";
+import { DESIGN_JSON, DESIGN_MARK } from "../../plugin/shared/design-system.ts";
 import { DOC_JSON, DOC_MD, DOC_REST, docFrom, docOut } from "../../plugin/shared/doc-package.ts";
 import type { TabOut } from "../../plugin/shared/doc-package.ts";
 import { GRID_JSON, gridFrom, gridOut, isGrid } from "../../plugin/shared/grid-package.ts";
@@ -58,7 +59,7 @@ const reads = (files: Named) => (path: string) => (files[path] ? (blobs.read(fil
 
 // Whether these are a doc's or a grid of widgets', whose records are made here; null: files, as any artifact's are.
 export function recordKind(files: Named): "doc" | "dashboard" | null {
-  if ([CANVAS_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON].some((m) => files[m])) return null;
+  if ([CANVAS_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON, DESIGN_JSON].some((m) => files[m])) return null;
   if (files[GRID_JSON]) return isGrid(reads(files)(GRID_JSON)) ? "dashboard" : null;
   return files[DOC_MD] ? "doc" : null;
 }
@@ -253,8 +254,8 @@ export async function artifactPackage(req: Viewer, p: Page, v: number, files: Ar
   const got = await bytesOf(p, files);
   if ("error" in got) return got as Bad;
   const out = got as Map<string, Buffer>;
-  // The page around a Sheet, a whiteboard or a deck that only agentbook can run isn't part of one.
-  if ([SHEET_MARK, BOARD_MARK, DECK_MARK].some((m) => words(out.get(ARTIFACT_INDEX))?.startsWith(m))) out.delete(ARTIFACT_INDEX);
+  // The page around a Sheet, a whiteboard, a deck or a design system that only agentbook can run isn't part of one.
+  if ([SHEET_MARK, BOARD_MARK, DECK_MARK, DESIGN_MARK].some((m) => words(out.get(ARTIFACT_INDEX))?.startsWith(m))) out.delete(ARTIFACT_INDEX);
   const away = () => bad(`Couldn't download ${p.title}: ${machineName(recordMachine(p)) || "the machine"} has the rows.`, 503);
   if (type === "sheet") {
     const book = await sheetAt(p, v);
@@ -281,9 +282,10 @@ export async function artifactPackage(req: Viewer, p: Page, v: number, files: Ar
       if (![...out.keys()].some((path) => path.startsWith(`_blob/${a.id}.`))) out.set(`_blob/${a.id}.${ext}`, a.bytes);
     }
   }
+  // The standard has no place for one on a design system's component: it goes out on all of it, with the component's name.
   const at = type === "canvas" ? "screen" : type === "slides" ? "slide" : "dataset";
   const said = asSeen(req, p).comments || [];
-  return closed(out, p, saidOut(said, (c) => placeOf(c, at)));
+  return closed(out, p, saidOut(said, (c) => (type === "design system" && c.place ? { kind: "relic", quote: c.place } : placeOf(c, at))));
 }
 // A dashboard that's a grid of widgets.
 async function gridPackage(req: Viewer, p: Page): Promise<Entry[] | Bad> {
