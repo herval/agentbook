@@ -14,7 +14,7 @@ import type { Message, Question, Thread } from "../../lib/types.ts";
 import { seen } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
-import { modesOf, switchesHere } from "../thread/Switch.tsx";
+import { modesOf, switchesHere } from "../thread/switches.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";

@@ -1,4 +1,6 @@
+import type { PageData } from "./api.ts";
 import type { ThemeId } from "./themes.ts";
+import type { Avatar } from "./types.ts";
 
 // Commands are validated at both ends. Frame handles identify documents, never
 // reusable frame numbers. Refusing a malformed handle must not target the top page.
@@ -107,8 +109,17 @@ export interface BrowserHome {
   username: string;
   theme?: ThemeId;
   agents: { id: string; name: string; machine: string; kind: string; offline: boolean }[];
-  threads: { id: string; title: string; agent: string; updated: string }[];
+  // `label`, `where`, `state`: the thread's own name, the workspace, and whether the thread needs the person, is running
+  // or has ended.
+  threads: { id: string; title: string; agent: string; updated: string; label?: string | null; where?: string; state?: "needs" | "working" | "done" }[];
+  // What the panel's box picks from. A hub from before the box had chips sends none.
+  app?: BrowserApp;
 }
+// The part of the page's data the box's menus and its @ list read (server/api/browser-app.ts).
+export type BrowserApp = Pick<PageData, "agents" | "machines" | "machine" | "machines_gone" | "workspaces" | "folders" | "cloning" | "pages" | "groups" | "notes" | "tasks" | "presets"> & {
+  // The person's contacts, for @.
+  people?: { username: string; display_name: string; avatar: Avatar | null; contact: true }[];
+};
 
 // A note the agent gets with a message from the panel. No page content goes in
 // anyone's prompt, in a thread title or through @mention expansion.

@@ -14,7 +14,7 @@ import type { MdContext } from "./markdown.ts";
 import { agentHref, groupHref, noteHref, personHref, threadHref, taskHref, workspaceHref } from "./route.ts";
 import { agentOf, allRows, getApp, threadRow, useApp } from "./store.ts";
 import type { AgentRow, GroupRow, NameRef, NoteRow, PageData, PageRow, Person, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
-import { AgentFace, Avatar, faceHtml, PersonAvatar, ThingFace } from "../components/Avatar.tsx";
+import { AgentFace, Avatar, faceHtml, PersonAvatar, personPic, ThingFace } from "../components/Avatar.tsx";
 import { Icon } from "../components/Icon.tsx";
 import type { IconName } from "../components/Icon.tsx";
 
@@ -117,7 +117,6 @@ export const agentChipText = (a: AgentRow): string => {
 export const agentChipTip = (a: AgentRow): string => `The agent ${agentName(a.id)}${a.bio ? `\n${a.bio}` : ""}`;
 // No "@" in it: a box's chips are HTML its tokens are found in again (boxHtml).
 const personChipTip = (u: Person): string => `${u.display_name || u.username}, your contact`;
-const personPic = (u: Person) => (u.avatar?.image ? `/api/people/${encodeURIComponent(u.username)}/avatar?v=${encodeURIComponent(u.avatar.image)}` : null);
 const personLetter = (u: Person) => u.avatar?.emoji || (u.display_name || u.username)[0].toUpperCase();
 const personFaceHtml = (u: Person) => `<span class="mchip-av">${personPic(u) ? `<img src="${esc(personPic(u))}" alt="" draggable="false">` : esc(personLetter(u))}</span>`;
 

@@ -8,7 +8,7 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 
-**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.4.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
+**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.5.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
 
 ## Connect Chrome
 
@@ -22,33 +22,43 @@ Pairing alone shares no tabs. Each Chrome profile has a separate connection. The
 
 ## Appearance
 
-Choose **Settings → Appearance → Theme** in Agentbook. The sidebar uses the paired account’s mascot, wordmark, colors, type and controls. The toolbar and connection screen keep Slip. If the connected sidebar stays on Slip after you change themes, update the hub as well as the extension.
+Choose **Settings → Appearance → Theme** in Agentbook. The sidebar uses the paired account’s mascot, colors, type and controls. The toolbar and connection screen keep Slip. If the connected sidebar stays on Slip after you change themes, update the hub as well as the extension.
 
 With the panel open, the extension checks for changes every ten seconds, even with all Agentbook tabs closed. A change on an open Agentbook page triggers an earlier check. All artwork and fonts ship with the extension.
 
 **Color mode** is local to Chrome. Open your hub in the same Chrome profile with the panel open to pick up **Light**, **Dark** or **System**. The panel remembers the last mode until you disconnect and follows the system by default.
 
+## Threads
+
+The name at the top of the panel says which thread is in the panel. Click the name to pick another: threads that need you come first, then the ones at work, then the rest, with a box to find one by title or agent. A thread you pick opens on the page in front. **New thread** starts over, and **Open in agentbook** opens the full page.
+
+The box under the conversation is the Feed’s. A new thread takes the same settings: preset, agent and machine, model, effort, mode, workspace, branch, and a page or group. Chrome works in private threads, so a page or group someone else is on isn’t offered. Type @ to name an agent, a thread, a page or a widget, a doc, a task, a group, a workspace or a contact, as in agentbook. A name in a message opens that item in agentbook. Naming a task or a group puts the thread there, so the ones other people are on aren’t listed, and a message that names one is refused. Naming a contact only tells the agent who they are: they don’t see the thread or hear about the message. **Attach files** sends files from your computer, and you can paste a picture. In a thread, model, effort and mode switch from the box wherever they switch from the thread’s own page.
+
+**Browser** is separate from the agent’s mode. Browser says what the agent may do in the window’s tabs: **Auto**, **Manual** or **Unattended**. Mode says what the agent may do on its machine.
+
 ## Disconnect
 
-Use **+ → Account → Disconnect** in the panel, or **Settings → Browsers** in Agentbook. Select the profile by name and last use, then choose **Disconnect**. The same list appears under **Connectors**. Removing a profile ends browser control and leaves other profiles connected. **Sign out everywhere else** removes all paired Chrome profiles.
+Click the mascot at the top of the panel and choose **Disconnect**, or use **Settings → Browsers** in Agentbook. Select the profile by name and last use, then choose **Disconnect**. The same list appears under **Connectors**. Removing a profile ends browser control and leaves other profiles connected. **Sign out everywhere else** removes all paired Chrome profiles.
+
+The panel gets the names of your agents, threads, pages and their widgets, docs, tasks, groups and workspaces, and the names and pictures of your contacts, for the lists in the box. What’s inside a doc, a page or a task stays on the hub.
 
 Chrome stores the profile credential locally, restricted to trusted extension contexts. The hub keeps a hash, the hub address, extension ID, profile name, creation time and last use. The QR code contains the address and a one-time request code. Disconnect before uninstalling. If Chrome can’t reach the hub, **Forget on Chrome** clears local storage. Remove the profile from the hub in Settings as well.
 
 ## Try two tabs
 
-1. Open two articles in the same window. On the first, open Agentbook. Pick an agent at the bottom of the panel.
-2. Choose **+ → Point to page** and click a heading.
+1. Open two articles in the same window. On the first, open Agentbook. Pick an agent under the box.
+2. Click **Point to page** in the box, then a heading.
 3. Ask “Compare the two articles. Where do the authors disagree about the highlighted topic?” Watch the agent read each tab. Click a step to visit the corresponding page.
 4. Ask “Group my tabs by topic.” The agent puts the tabs in named, colored Chrome groups. Closing a tab always asks first.
 5. To try a write on a page with a text box, ask “Draft a short reply in the comment box. Leave the reply unsent.” Check the site, field and replacement text before approving. A site can autosave as soon as the field changes.
 
 The agent sees every web tab in the window, pinned and grouped ones included: the title, the site and path without a query string or fragment, the group and which tab is in front. The Agentbook tab, Chrome pages, the Chrome Web Store and incognito windows stay out. Moving between tabs keeps the same thread.
 
-Use **Threads** to reopen a private thread. Sending a message reconnects the agent to the window’s tabs. Choosing a different agent starts a new conversation.
+Bringing a private thread into the panel gives no control on its own. Sending a message reconnects the agent to the window’s tabs.
 
 ## Show the agent a screenshot
 
-1. Select a page and choose **+ → Screenshot**. When Chrome asks, press **Alt+Shift+V** (**Option+Shift+V** on Mac) with the page active. Check the assigned shortcut at `chrome://extensions/shortcuts` if another extension uses the same keys.
+1. Select a page and click **Screenshot** in the box. When Chrome asks, press **Alt+Shift+V** (**Option+Shift+V** on Mac) with the page active. Check the assigned shortcut at `chrome://extensions/shortcuts` if another extension uses the same keys.
 2. Inspect the preview. Click the image to enlarge. Click **Attach**, then ask a visual question such as “Where does the chart fall most sharply?” The agent retrieves the attached image once through `ab_browser`.
 3. When an agent requests another screenshot, choose **Show tab** if needed. Review the new image and choose **Share once** or **Decline**.
 
@@ -56,14 +66,14 @@ The image covers the visible page only. Chrome grants temporary capture access t
 
 ## Use an embedded frame
 
-Choose **+ → Point in frame**, select an embedded site and click a control in the frame. Ask “Explain the selected chart” or “Fill the selected field with a draft.” The agent can also list the frame origins in any tab and read a frame like a page.
+Click **Point to page**. On a page with frames, **Page** beside “Choose an element” lists them: pick **Frame 1** and click a control in the frame. Ask “Explain the selected chart” or “Fill the selected field with a draft.” The agent can also list the frame origins in any tab and read a frame like a page.
 
 Each frame has separate text, controls and references. A reload invalidates the handle, including at the same address. Embedded content stays out of the parent page’s text. Only ordinary HTTP and HTTPS documents with eligible ancestors participate. Chrome’s [webNavigation API](https://developer.chrome.com/docs/extensions/reference/api/webNavigation) identifies the loaded document and [scripting API](https://developer.chrome.com/docs/extensions/reference/api/scripting) targets that document.
 
 ## Run without the sidebar
 
 1. Close or move to another window the tabs you want to keep from the agent. Point in a frame or attach a screenshot first if needed.
-2. Switch **Auto → Unattended**. Enter a bounded task, for example “Filter for December, expand the results and summarize the first three reports.” Click **Send**.
+2. Switch **Browser** to **Unattended**. Enter a bounded task, for example “Filter for December, expand the results and summarize the first three reports.” Click **Start**.
 3. Check the exact message, agent, machine, tabs and sites. Choose **Run once**. The toolbar shows **ON** and the panel shows the time left. Once the run starts you can close the panel. Keep Chrome running.
 4. Reopen the panel to see progress. Use **Stop** in the panel or on a page the agent is using. You can also assign **Stop unattended browsing** at `chrome://extensions/shortcuts`.
 
@@ -89,7 +99,7 @@ Automatic link opens require the exact path without a query or fragment, discove
 
 Agentbook can use every http and https site from installation. To keep the agent off some sites, restrict Agentbook under **Extensions → Agentbook → Details → Site access**. The agent then asks before using a tab on a restricted site, and **Allow site** asks Chrome for that site. An approval expires after about 38 seconds. A navigation or changed control can invalidate an approval sooner.
 
-**Stop** ends browser access and asks the agent to stop. In Auto or Manual, closing the panel or changing threads disconnects the browser. A running agent can continue other work. Opening a thread from history alone grants no control. A shared or archived thread cannot use the browser tool.
+**Stop** ends browser access and asks the agent to stop. In Auto or Manual, closing the panel or changing threads disconnects the browser. A running agent can continue other work. A shared or archived thread cannot use the browser tool.
 
 The tool reads rendered text and controls in the selected document. Hidden and editable content and form values are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and the connected Agentbook site are excluded.
 

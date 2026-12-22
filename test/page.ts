@@ -1288,7 +1288,7 @@ check(whereFind.focused && whereFind.placeholder === "Find a page or group", `a 
 await iphone.cdp("Input.insertText", { text: "cobalt" });
 await iphone.click('.compose--sheet .pk-menu [data-pk-value^="group:"]:not([hidden])');
 const wherePicked = await iphone.js<{ editor: boolean; chip: string }>(`({ editor: document.activeElement === document.querySelector('.compose--sheet ab-box'), chip: document.querySelector('.compose--sheet [data-pk$=":page"] > button')?.getAttribute('aria-label') || '' })`);
-check(wherePicked.editor && wherePicked.chip === "Where it goes: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
+check(wherePicked.editor && wherePicked.chip === "Destination: Cobalt", `picking from it puts the cursor back in the message box (${JSON.stringify(wherePicked)})`);
 await iphone.click('.compose--sheet [data-pk$=":page"] > button');
 await iphone.click('.compose--sheet .pk-menu [data-pk-value=""]');
 const modeMenuFits = (await iphone.click('.compose--sheet [data-pk$=":mode"] > button')) && await iphone.js<boolean>(`(() => {

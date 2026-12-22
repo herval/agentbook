@@ -9,6 +9,8 @@ import { ownerOf, postRef } from "../core/refs.ts";
 import { relay } from "../core/state.ts";
 import type { Reply } from "../core/types.ts";
 import type { Device } from "../relay.ts";
+import { workspacesOf } from "../feed.ts";
+import { browserApp } from "./browser-app.ts";
 import { guestRecord } from "./guests.ts";
 import { prefsOf } from "./prefs.ts";
 import { viewForReq } from "./views.ts";
@@ -55,13 +57,20 @@ route("GET", "/api/browser", (req, res, { query }) => {
     .filter((a) => a.mine && !a.hidden && !a.gone && !a.inactive && !a.machine_gone && ["claude-code", "codex"].includes(a.kind))
     .map(({ id, name, machine, kind, offline }) => ({ id, name, machine, kind, offline: !!offline }));
   const ids = new Set(agents.map((a) => a.id));
+  const ws = workspacesOf(view);
+  const wsName = new Map((view.workspaces || []).map((w) => [w.id, w.name]));
   const threads = view.sessions
     .filter((s) => s.mine !== false && ids.has(s.agent) && !s.archived && !s.hidden && !s.people?.length && !s.through?.length && !s.guest_of && !s.cloud)
     .sort((a, b) => b.updated.localeCompare(a.updated))
     .slice(0, 100)
-    .map((s) => ({ id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated }));
+    .map((s) => ({
+      id: s.id, title: (s.title || s.prompt || s.label).split("\n")[0].slice(0, 140), agent: s.agent, updated: s.updated,
+      label: s.label,
+      where: wsName.get(ws.of(s)[0]),
+      state: s.effective === "needs" || s.open_questions ? "needs" as const : s.busy || s.effective === "working" ? "working" as const : s.effective === "done" ? "done" as const : undefined,
+    }));
   ok(res, {
-    protocol: browserProtocol, user: req.user.id, username: req.user.username, theme: prefsOf(req.user.id).theme, agents, threads,
+    protocol: browserProtocol, user: req.user.id, username: req.user.username, theme: prefsOf(req.user.id).theme, agents, threads, app: browserApp(req.user, view, ids),
   } satisfies BrowserHome);
 });
 

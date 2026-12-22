@@ -10,7 +10,10 @@ import { offlineWhy } from "../lib/agents.ts";
 
 const EMOJI = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
 export const avatarOf = (a: AgentSeen | null | undefined) => a?.avatar || a?.avatar_default || null;
+// Chrome's side panel is sent the picture itself.
+const sent = (pic: Pic | null | undefined) => !!pic?.image?.startsWith("data:");
 export function avatarUrl(agentId: string, pic: Pic | null | undefined): string | undefined {
+  if (sent(pic)) return pic.image;
   if (pic?.image) return `/api/agents/${encodeURIComponent(agentId)}/avatar?v=${encodeURIComponent(pic.image)}`;
   if (pic?.emoji) return undefined;
   return birdSrc(isAvatarBird(pic?.bird) ? { name: pic.bird } : birdFor(agentId));
@@ -92,6 +95,8 @@ export function AgentFace({ agent, size = "av--xs" }: { agent: string; size?: st
   return <Avatar agent={agent} size={size} on={off ? "offline" : true} onTitle={why} />;
 }
 
+export const personPic = (u: Person | null | undefined): string | undefined =>
+  sent(u?.avatar) ? u.avatar.image : u?.avatar?.image ? `/api/people/${encodeURIComponent(u.username)}/avatar?v=${encodeURIComponent(u.avatar.image)}` : undefined;
 // A person's avatar, with a green dot in its corner while they're online (your contacts: server/presence.ts), but for
 // the smallest, which the dot would cover. `who`: a username, or the person; `letter`: the one to show when they have no
 // picture. `self`: yours, with a grey dot while you're invisible.
@@ -103,7 +108,7 @@ export function PersonAvatar({ who, size = "av--sm", letter = "", self = false }
   const dot = useApp((s) => (you ? (self && s.auth.prefs?.invisible ? "Invisible" : "") : size !== "av--xs" && u?.username && s.data?.online?.includes(u.username) ? "Online" : ""));
   return (
     <span className={`av ${size}${pic?.image ? " av--pic" : ""}${you ? " you" : ""}`} style={you ? undefined : ({ "--hue": "#4a5462", "--tint": "#eef0f3" } as React.CSSProperties)} title={u?.username ? (you ? "You" : `@${u.username}`) : undefined}>
-      <Face pic={pic} src={pic?.image ? `/api/people/${encodeURIComponent(u.username)}/avatar?v=${encodeURIComponent(pic.image)}` : undefined} letter={letter || (u?.display_name || u?.username || "?")[0].toUpperCase()} />
+      <Face pic={pic} src={personPic(u)} letter={letter || (u?.display_name || u?.username || "?")[0].toUpperCase()} />
       {dot && <i className={you ? "on on--offline" : "on"} role="img" aria-label={dot} title={dot} />}
     </span>
   );

@@ -142,6 +142,36 @@ try {
     "sharing a thread cancels the pending Chrome action and keeps the participant out");
   check(!(await owner.get("/api/browser")).threads?.length && !(await alice.get("/api/browser")).threads?.length,
     "shared threads disappear from both Chrome histories");
+  // The box offers a page or a group only while a thread there stays private.
+  const solo = await owner.post("/api/groups", { name: "Launch" });
+  const offered = async () => (await owner.get("/api/browser")).app?.groups?.map((g) => g.name) as string[] | undefined;
+  check((await offered())?.includes("Launch") && !(await alice.get("/api/browser")).app?.groups?.length, "a group of their own is offered in Chrome, to its owner");
+  const joined = await owner.post(`/api/groups/${solo.id}/members`, { user: "alice", role: "view" });
+  check(joined.status === 200 && !(await offered())?.includes("Launch"), `and not once someone else is in it (${joined.error || "added"})`);
+  await owner.post(`/api/groups/${solo.id}/archive`, { archived: true });
+  // Contacts can be named there, by who they are alone: nobody else here, and not oneself.
+  {
+    await req("POST", "/api/auth/test-person", { body: { username: "mallory" } });
+    const people = (await owner.get("/api/browser")).app.people as Json[];
+    check(people.length === 1 && people[0].username === "alice" && people[0].avatar?.emoji === "🦊" && Object.keys(people[0]).sort().join() === "avatar,contact,display_name,username", `Chrome gets a person's contacts and nobody else (${people.map((p) => p.username).join()})`);
+  }
+  // What @ names there: docs by their names alone, and a task only while nobody else is on it, since naming one puts the
+  // thread on it.
+  {
+    const doc = await owner.post("/api/notes", { title: "Launch plan", text: "Only in the doc" });
+    const task = await owner.post("/api/tasks", { text: "Book the room", note: "Only in the task" });
+    const named = async (by = owner) => (await by.get("/api/browser")).app as { notes?: { id: string; title: string }[]; tasks?: { id: string; text: string }[] };
+    const mine = await named();
+    check(mine.notes?.some((n) => n.id === doc.id && n.title === "Launch plan") && mine.tasks?.some((t) => t.id === task.id && t.text === "Book the room"), "their docs and tasks can be named in Chrome");
+    check(!/Only in the/.test(JSON.stringify(mine)), "by name alone: nothing of what's in them goes along");
+    const hers = await named(alice);
+    check(!hers.notes?.some((n) => n.id === doc.id) && !hers.tasks?.some((t) => t.id === task.id), "and nobody else's");
+    const put = await owner.post(`/api/tasks/${task.id}/people`, { user: "alice" });
+    check(put.status === 200 && !(await named()).tasks?.some((t) => t.id === task.id), `nor a task someone else is on (${put.error || "added"})`);
+    await owner.post(`/api/tasks/${task.id}/delete`, {});
+    await owner.post(`/api/notes/${doc.id}/archive`, { archived: true });
+    check(!(await named()).notes?.some((n) => n.id === doc.id), "nor an archived doc");
+  }
   const pub = await stateOf(alice.get);
   const a = pub.sessions.find((s) => s.id === "sess-a");
   check(pub.sessions.length === 2 && pub.agents[0]?.id === "claude" && pub.agents[0].owner === "oscar" && pub.agents[0].mine === false, "shared too, she sees them, and whose agent writes them");

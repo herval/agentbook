@@ -1,5 +1,6 @@
 import type { Activity } from "./actions.ts";
 import type { RunScope } from "./tabs.ts";
+import type { ChromeStart } from "../plugin/shared/chrome.ts";
 
 // Only the panel can create a run. The agent sees its remaining budget via
 // tabs, but has no command for starting, extending or broadening a run.
@@ -10,6 +11,9 @@ export interface StartRun {
   agent: string;
   text: string;
   post?: string;
+  // A new thread's settings, and the files the hub already has.
+  how?: ChromeStart;
+  files?: string[];
   scope: RunScope;
 }
 

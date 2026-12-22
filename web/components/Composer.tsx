@@ -6,8 +6,7 @@ import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { useCallback, useEffect, useRef } from "react";
 import type { ComponentProps, ReactNode, TouchEvent as ReactTouchEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
-import { groupAgents } from "../lib/agent-groups.ts";
-import { agentName, gitHubOf, inactiveAgent, offlineWhy, repoName, startable, hiddenAgent, tildeOn, waits, workspaces, wsWhere } from "../lib/agents.ts";
+import { agentName, inactiveAgent, offlineWhy, startable, hiddenAgent, tildeOn, waits } from "../lib/agents.ts";
 import { pickFile, post, sendStaged } from "../lib/api.ts";
 import { PHONE, useChrome, useMedia } from "../lib/chrome.ts";
 import { getDraft, setDraft, useDraft } from "../lib/hooks.ts";
@@ -18,24 +17,21 @@ import { go, NO_SCOPE, scopeHref, useRoute } from "../lib/route.ts";
 import { agentOf, getApp } from "../lib/store.ts";
 import { toast } from "../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../lib/types.ts";
-import { Avatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
-import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, putBack, sending, setComposeUi, startWithOf, useComposeUi, useStartWith, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
-import type { LaunchItem, Project, StartWith } from "./bar/compose-state.ts";
-import { GATEWAY_WS, setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
+import { branchRequest, cloudOf, FEED_DRAFT, pickedGroup, putBack, sending, setComposeUi, startWithOf, useComposeUi, useStartWith, wantBranches, writesPage } from "./bar/compose-state.ts";
+import type { StartWith } from "./bar/compose-state.ts";
+import { setCompose, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
+import { agentFor, agentsFor, goesTo, launchAt, launchChips, PgIco } from "./bar/launch-opts.tsx";
 import { hereScopeOf, useBar } from "./bar/scope.ts";
 import { groupById, groupMine, groupThreads } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
-import type { MenuRow } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
 import { PollButton } from "./post/Poll.tsx";
-import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, presetUsed, removePreset, renamePreset, SAVE_AS, savePreset, usePresets, wsPicked } from "./bar/presets.tsx";
-import type { PresetPicks, PresetPlace } from "./bar/presets.tsx";
-import { presetId, samePreset } from "../../plugin/shared/presets.ts";
-import { RUNTIMES, isRuntimeId } from "../../plugin/shared/runtimes.ts";
+import { applyPreset, presetUsed, usePresets } from "./bar/presets.tsx";
+import type { PresetPlace } from "./bar/presets.tsx";
 import type { AbBox } from "./MsgBox.tsx";
 import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
@@ -49,7 +45,6 @@ import { openAddWs } from "./workspaces/addws.ts";
 import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch, wipWs } from "./worktrees/wips.ts";
 import type { Wip } from "./worktrees/wips.ts";
 import { startTalk } from "../views/thread/talk.ts";
-import { groupStyle, pageStyle } from "../lib/format.ts";
 
 // Machine and agent have separate menus. Their picks name one agent on that machine, which decides the projects
 // it can work in. Switching machines keeps the agent's kind when one is available there.
@@ -95,13 +90,6 @@ export interface ComposerProps {
   onOwn?: (id: string) => void;
 }
 
-const ADD_WS = "~add"; // the workspace picker's last row
-const gatewayName = (id: string) => {
-  const { kind } = agentOf(id);
-  return `${isRuntimeId(kind) ? RUNTIMES[kind].name : agentName(id)} gateway`;
-};
-const ADD_WS_TITLE = "Connect a repo or pick a folder";
-
 // A routine's composer: its key (where its picks are kept, and its box's draft), its job, the agent it runs as, and
 // for one of agentbook's (`mine`), the page it keeps.
 interface RoutineAt {
@@ -121,39 +109,6 @@ function routineOf(id: string, agentId: string | undefined, data: PageData): Rou
   return { key: id, job: id, agent: r ? routineAgent(r) : null, mine: true, page, name: r?.name || "" };
 }
 
-const PgIco = ({ p }: { p: PageRow }) => (
-  <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />
-);
-const GrIco = ({ g }: { g: GroupRow }) => (
-  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
-);
-// Signal-bar effort meter: one ascending bar per level the model offers, filled through the active level.
-function EffortMeter({ levels, at }: { levels: number; at: number }) {
-  const n = Math.max(2, levels);
-  const w = 15;
-  const gap = 1.2;
-  const bw = (w - gap * (n - 1)) / n;
-  return (
-    <svg className="meter" viewBox={`0 0 ${w} 11`} aria-hidden="true">
-      {Array.from({ length: n }, (_, i) => {
-        const h = 2.6 + (8.4 * i) / (n - 1);
-        return <rect key={i} x={(i * (bw + gap)).toFixed(2)} y={(11 - h).toFixed(2)} width={bw.toFixed(2)} height={h.toFixed(2)} rx="0.65" className={i <= at ? "on" : undefined} />;
-      })}
-    </svg>
-  );
-}
-// Two options that belong together (folder + branch, model + effort) share one compact pill chip.
-function pair(key: string, sep: ReactNode, ...xs: ReactNode[]): ReactNode {
-  const on = xs.filter(Boolean);
-  if (on.length <= 1) return on[0] || null;
-  return (
-    <span className="opt-pair" key={key}>
-      {on[0]}
-      {sep}
-      {on[1]}
-    </span>
-  );
-}
 // A box saying why no thread can start here, with the way to add agents where that's the fix.
 function Empty({ children }: { children: ReactNode }) {
   return <section className="card compose compose--empty">{children}</section>;
@@ -215,20 +170,11 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   // agents you @ in it join it; it runs nowhere itself, and goes on your feed, not on a page or in a group.
   const canYou = !agentId && !page && !group && !task && !wip && !routine;
   const you = canYou && agentPick === "~you";
-  const places = page || group || you || task || wip || routine ? [] : postPages(agentId || undefined);
-  const circles = page || group || you || task || wip || routine ? [] : postGroups();
-  const onto = places.find((x) => x.page.id === picks.pagePick && !x.why)?.page || null;
-  const into = circles.find((g) => g.id === pickedGroup(picks.pagePick)?.id) || null;
+  const { places, circles, onto, into, value: goes } = goesTo(page || group || you || task || wip || routine ? null : picks.pagePick, agentId || undefined);
   const pg: PageRow | "new" | null = page || onto;
   // In a group: its own composer's, or the one picked as where it goes.
   const grp = group || into;
-  // An agent whose machine is off can take a thread all the same: it starts when its machine is back.
-  let agents: AgentRow[] = composeAgents();
-  // In a group, the agents of the threads in it first.
-  if (grp) {
-    const members = new Set(groupThreads(grp).map((s) => s.agent));
-    agents = agents.sort((a, b) => Number(members.has(b.id)) - Number(members.has(a.id)));
-  }
+  let agents: AgentRow[] = agentsFor(pg, grp);
   // On a branch or a pull request: the agents that work in folders, on the machine that has it.
   if (wip) {
     agents = agents.filter((a) => at && a.machine === at.machine && a.folders !== false && !a.offline);
@@ -247,22 +193,17 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   // On one of agentbook's routines: the agents with agentbook's tools (ab_routine_write), and the one it runs as. One of
   // a page's: those that can write the page, as its thread goes on the page (routine-threads.ts).
   if (routine?.mine) agents = agents.filter((a) => (routine.page ? writesPage(a, routine.page) : writesPages(a.kind) || a.id === routine.agent));
-  if (pg) {
-    // The agents on its machine first.
-    const first = (a: AgentRow) => Number(onItsMachine(a, pg));
-    agents = agents.filter((a) => writesPage(a, pg)).sort((a, b) => first(b) - first(a));
-    if (!agents.length)
-      return {
-        kind: "empty" as const,
-        empty: (
-          <Empty>
-            <p>
-              <b>No agent here can write pages.</b> Claude Code's and Codex's can, once a machine of yours runs one.
-            </p>
-          </Empty>
-        ),
-      };
-  }
+  if (pg && !agents.length)
+    return {
+      kind: "empty" as const,
+      empty: (
+        <Empty>
+          <p>
+            <b>No agent here can write pages.</b> Claude Code's and Codex's can, once a machine of yours runs one.
+          </p>
+        </Empty>
+      ),
+    };
   // Agents you have, all of them offline: say why, rather than that there are none.
   const mineAll = (data.agents || []).filter((a) => startable(a) && !hiddenAgent(a));
   const off = !agents.length && !agentId && !page && mineAll.find((a) => a.offline);
@@ -299,70 +240,16 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
         </Empty>
       ),
     };
-  const pick = you ? "~you" : agentId || (agents.some((a) => a.id === agentPick) ? agentPick : agents.find((a) => pg && pg !== "new" && a.id === pg.by?.agent)?.id || agents[0]?.id) || "claude";
+  const pick = you ? "~you" : agentId || agentFor(agents, agentPick, pg) || "claude";
   if (agentId) agents = data.agents.filter((a) => a.id === agentId);
-  const agentGroups = groupAgents(agents, data.machine);
-  const machineGroup = agentGroups.find((g) => g.agents.some((a) => a.id === pick));
   const draft = task ? `task:${task.id}` : wip ? `wip:${wip.id}` : routine ? `routine:${routine.key}` : page ? (page === "new" && dash ? "dash:new" : page === "new" && art ? "art:new" : page === "new" && canvas ? "canvas:new" : page === "new" && slides ? "slides:new" : page === "new" && design ? "design:new" : page === "new" && take ? "take:new" : `page:${page === "new" ? "new" : page.id}`) : group ? `group:${group.id}` : FEED_DRAFT;
-  const machine = agentOf(pick).machine || data.machine;
-  const folders = !you && !wip && agentOf(pick).folders !== false;
-  // An agent that runs in its vendor's cloud has no folder here: it clones one of your repos there, or starts empty.
-  const repoed = !you && !wip && agentOf(pick).repos === true;
-  // The workspaces it can work in: those checked out on its machine, and repos it can clone there. The feed's
-  // workspace goes first. A thread of yours: any, for its agents to work in on theirs. One in the cloud: any too,
-  // your folders here with the rest, since what it clones is their repo; those not on GitHub show, but can't be picked.
-  const usable = you || repoed ? workspaces() : workspaces().filter((w) => w.repo || w.checkouts.some((c) => c.machine === machine));
-  const pickable = repoed ? usable.filter(gitHubOf) : usable;
-  // In a group, it can work in the group's own folder instead of a workspace ("~group").
-  const gatewayUp = folders ? agentOf(pick).gateway : undefined;
-  // It's where that agent's threads go, unless you picked another place for them or something here names one: a workspace's
-  // page, a filter, a page's folder, a group's you picked, a task's own, a routine's composer (it starts in none). With the
-  // gateway off, they go where they would without it.
-  const pageId = pg === "new" ? "new" : pg?.id || null;
-  const namedAt = placeAt(draft, hereWs, pageId);
-  const own = picks.gatewayPick[pick] !== false;
-  const inGateway = !!gatewayUp && (tp ? wsPick === GATEWAY_WS || (own && !routine && tp.ws == null && !task?.workspace) : namedAt ? gatewayAt === `${namedAt}|${pick}` : own && !(grp && wsPick === "~group"));
-  const inGroupDir = !!grp && folders && !inGateway && (wsPick === "~group" || !usable.length);
-  // None is needed. Without one, each agent you @ in a thread of yours works in a folder of the thread's own, one on a
-  // page in the page's, one in the cloud starts empty and never clones a repo nobody picked, and the others start in a
-  // temp folder. In a group, the group's folder is that none.
-  const wsId = inGateway ? GATEWAY_WS : inGroupDir ? "~group" : wsPick != null && ((wsPick === "" && !(grp && folders)) || pickable.some((w) => w.id === wsPick)) ? wsPick : you || repoed ? pickable.find((w) => w.id === hereWs)?.id || "" : (pickable.find((w) => w.id === hereWs) || pickable[0])?.id || "";
-  const ws = usable.find((w) => w.id === wsId);
-  const checkout = ws?.checkouts.find((c) => c.machine === machine) || null;
-  const project: Project | null = checkout && withBranches(checkout, lists);
-  const name = agentName(pick) || "Claude";
-  const onRepo = repoed && ws ? gitHubOf(ws) : "";
-  const branch = folders && project?.branches ? launchBranch(project, picks.branchPick) : null;
-  const model = you ? null : launchModel(pick, picks.modelPick);
-  const effort = you ? null : launchEffort(pick, picks.modelPick, picks.effortPick);
-  // A gateway's threads run by its app's own approvals.
-  const mode = you || inGateway ? null : launchMode(pick, picks.modePick);
-  // A workspace in the picker: the same list for everyone, and what picking one does said on its row.
-  const wsRow = (w: (typeof usable)[number]): MenuRow => {
-    const row: MenuRow = { value: w.id, text: w.name, face: <Icon name={w.repo ? "repo" : "folder"} />, on: w.id === wsId };
-    if (you) return row;
-    if (repoed) return gitHubOf(w) ? { ...row, title: `${name} clones ${repoName(gitHubOf(w))} where it runs` } : { ...row, off: true, note: "not on GitHub", title: `${name} can only clone what's on GitHub` };
-    const here = w.checkouts.some((c) => c.machine === machine);
-    return { ...row, note: here ? "" : "clone", title: here ? wsWhere(w) : cloneTitle(w, machine) };
-  };
-  const noWsWhere = you ? "The agents you @ each work in a folder of the thread's own" : repoed ? "It starts with nothing checked out" : pg ? "It works in a folder of the page's own" : "It starts in a temp folder";
-  const wsRows: MenuRow[] | null =
-    you || repoed || folders
-      ? [
-          grp && folders ? { value: "~group", text: "The group's folder", face: <Icon name="group" />, on: inGroupDir } : { value: "", text: "No workspace", face: <Icon name="folder" />, on: !ws && !inGateway, title: noWsWhere },
-          ...(gatewayUp != null ? [{ value: GATEWAY_WS, text: gatewayName(pick), face: <Icon name="plug" />, on: inGateway, off: !gatewayUp, note: gatewayUp ? "" : "off" }] : []),
-          { divider: "" },
-          ...usable.map(wsRow),
-          ...(usable.length ? [{ divider: "" }] : []),
-          { value: ADD_WS, text: "Add a workspace…", face: <Icon name="plus" />, title: ADD_WS_TITLE },
-        ]
-      : null;
-  // What a menu has picked: its ticked row, else its first (as the old hidden input held).
-  const valueOf = (rows: MenuRow[] | null) => (rows ? ((rows.find((r) => r.on) || rows.find((r) => "value" in r))?.value ?? "") : undefined);
+  // A task's own workspace, one picked for its composer, and a routine's (none) come before an agent's gateway.
+  const gateway = tp ? !routine && tp.ws == null && !task?.workspace : undefined;
+  const place_ = launchAt({ data, picks, lists, hereWs, gatewayAt, gateway, draft, pick, wsPick, you, wip: !!wip, pg, grp });
   // What a new page, canvas, deck or dashboard can be drawn with: your design systems, and the one you picked last.
   const systems = page === "new" && (dash || art || canvas || slides) ? (data.pages || []).filter((p) => !p.archived && typeOfPage(p) === "design system").sort((a, b) => a.title.localeCompare(b.title)) : [];
   const system = systems.find((p) => p.id === picks.designPick) || null;
-  const pageValue = places.length || circles.length ? (onto ? onto.id : into ? `group:${into.id}` : "") : page ? (page === "new" ? "new" : page.id) : "";
+  const pageValue = places.length || circles.length ? goes : page ? (page === "new" ? "new" : page.id) : "";
   // Where a preset starts here, even if saved elsewhere. "new" is a launch instruction, never a saved page id.
   const place: PresetPlace = {};
   if (group) place.where = `group:${group.id}`;
@@ -398,36 +285,14 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     into,
     pg,
     grp,
-    agentGroups,
-    machineGroup,
     pick,
     draft,
     tpKey,
-    machine,
-    folders,
-    ws,
-    wsRows,
-    wsValue: valueOf(wsRows),
-    inGroupDir,
-    inGateway,
-    hereWs,
-    pageId,
-    checkout,
-    name,
-    onRepo,
-    branch,
-    model,
-    effort,
-    mode,
-    noWsWhere,
+    ...place_,
     pageValue,
-    root: (folders && checkout?.root) || "",
-    clone: folders && ws && !checkout ? ws.url || ws.repo : undefined,
     agents,
     place,
     chosen: picks.presetPick[draft],
-    // The branch as it's picked, for a preset: its menu's value, or while its folder's branches are asked for, the pick.
-    branchValue: branch ? branch.pick.value : folders && checkout?.root ? picks.branchPick[checkout.root] || "" : "",
   };
 }
 type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
@@ -435,7 +300,7 @@ type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 // The composer's form: the box, its buttons (pull from the cloud, attach, who can see it), the line under it naming who
 // or what it brings in, the cloud box, "For task", what's attached, and the options with Start thread.
 function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model; sheet?: boolean; onStarted?: (lid?: string) => void; onOwn?: (id: string) => void; onPoll?: () => void }) {
-  const { agentId, bar, dash, art, canvas, slides, design, take, systems, system, box, task, wip, routine, page, group, canYou, you, places, circles, onto, into, pg, grp, agentGroups, machineGroup, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
+  const { agentId, bar, dash, art, canvas, slides, design, take, systems, system, box, task, wip, routine, page, group, you, pg, grp, pick, draft, ws, checkout, name, branch, model, effort, mode, pageValue } = m;
   const [text] = useDraft(draft);
   const on = useComposeUi((s) => !!s.sending[draft]);
   const cloudOpen = useComposeUi((s) => s.cloudOpen);
@@ -539,45 +404,11 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
   const groupPicked = group?.id || pickedGroup(pageValue)?.id || null;
   const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick };
 
-  // Offer exactly the agents in this box's Agent menu. Two presets can differ only in where they start. Keep the
-  // one picked here while its settings match, otherwise only light up a preset saved for this destination.
-  const available = presetItems(presets, m.agents, false).flatMap((x) => x.preset ? [x.preset] : []);
-  const choices = available.map((p) => presetHere(p, m.place));
-  const current: PresetPicks = {
-    agent: pick, model: model?.pick || "", effort: effort?.pick || "", mode: mode && mode.pick !== mode.def ? mode.pick : "",
-    ws: m.wsValue || "", branch: m.branchValue, where: pageValue, ...m.place,
-  };
-  const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
-  const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
-  const newBird = nextBird(presets.list);
-  const canSave = !you && !fixedAgent(agentOf(pick));
-
-  // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
-  // task's, a worktree's or a routine's own composer keeps its picks for it alone.
-  const picked = (kind: "page" | "agent" | "ws" | "branch" | "model" | "effort" | "mode", value: string) => {
-    const toWs = (s: ComposePicks, ws: string) => wsPicked(s, pick, ws, placeAt(draft, m.hereWs, m.pageId));
-    // Not a pick: what it adds is. What you add is picked here.
-    if (kind === "ws" && value === ADD_WS) {
-      const tid = m.tpKey;
-      return openAddWs({ task: task?.id || null, machine: agentOf(pick).machine || null, onAdded: (id) => setCompose((s) => (tid ? { taskPicks: { ...s.taskPicks, [tid]: { ...s.taskPicks[tid], ws: id } } } : toWs(s, id))) });
-    }
-    if (kind === "mode") return setComposeMode(pick, value === mode?.def ? "" : value);
-    const agent = pick;
-    setCompose((s) => {
-      const next: Partial<ComposePicks> = {};
-      let taskPicks = s.taskPicks;
-      const tid = m.tpKey;
-      if (kind === "page") next.pagePick = value;
-      if (tid && (kind === "agent" || kind === "ws")) taskPicks = { ...taskPicks, [tid]: { ...taskPicks[tid], [kind]: value } };
-      else if (kind === "agent") next.agentPick = value;
-      else if (kind === "ws") Object.assign(next, toWs(s, value));
-      if (kind === "branch") next.branchPick = { ...s.branchPick, [m.root]: value };
-      if (kind === "model") next.modelPick = { ...s.modelPick, [agent]: value };
-      if (kind === "effort") next.effortPick = { ...s.effortPick, [agent]: value };
-      if (taskPicks !== s.taskPicks) next.taskPicks = taskPicks;
-      return next;
-    });
-  };
+  // The row under the box, and the presets as they'd start here.
+  const { choices, savedNow, presetChip, agentChip, modelPair, modeChip, wsPair, whereChip } = launchChips(m, presets, {
+    keepFocus: asSheet,
+    addWorkspace: (onAdded) => openAddWs({ task: task?.id || null, machine: agentOf(pick).machine || null, onAdded }),
+  });
 
   const boxEl = () => boxRef.current as AbBox | null;
   // The box, ready to type in again, when there's nothing to send.
@@ -778,19 +609,6 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
     }
   };
 
-  const named = agentOf(pick).name;
-  const who = you ? (
-    <>
-      <YouAvatar size="av--xs" />
-      <span className="opt-v opt-v--strong">You</span>
-    </>
-  ) : (
-    <>
-      <Avatar agent={pick} size="av--xs" />
-      <span className="opt-v opt-v--strong">{named || name}</span>
-      {machineGroup?.machine ? <span className="opt-sub">@ {machineGroup.machine}</span> : null}
-    </>
-  );
   // The branch it works on, said rather than picked: its worktree, or the pull request's.
   const wipAt = wip ? (wip.kind === "pr" ? prPlace(wip) : wip) : null;
   const onWip = wip ? (
@@ -798,200 +616,6 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
       <Icon name={wip.kind === "pr" ? "pr" : "branch"} />
       <span className="opt-v">{wip.kind === "pr" ? `#${wip.number}` : wip.branch}</span>
     </span>
-  ) : null;
-  const branchRows = (list: LaunchItem[]): MenuRow[] => list.map((i) => ({ value: i.value, text: i.text, face: <Icon name={i.tree ? "worktree" : "branch"} />, title: i.title, on: i === branch?.pick }));
-  const branchGroup = (label: string, list: LaunchItem[]): MenuRow[] => (list.length ? [{ divider: label }, ...branchRows(list)] : []);
-  const agentRows: MenuRow[] = [
-    ...(canYou ? [{ value: "~you", text: "You", face: <YouAvatar size="av--xs" />, on: you, title: "A thread of yours: the agents you @ in it join it" }] : []),
-    ...agentGroups.flatMap((g) => [
-      ...(agentGroups.length > 1 || canYou ? [{ divider: g.machine || "Cloud" }] : []),
-      ...g.agents.map((a) => ({ value: a.id, text: a.name, face: <Avatar agent={a.id} size="av--xs" />, note: a.machine_off ? "offline" : a.host && a.host !== a.machine ? a.host : "", title: agentName(a.id), on: a.id === pick })),
-    ]),
-  ];
-  const ws_ = ws;
-  // The bookmark, first in the composer's row, opens your presets. One picked sets each available field, and
-  // its bird is on the bookmark. Change a field and it follows: off when no preset matches (its menu then has Save as a
-  // preset), on with the other bird when one does. × on one is the only way out of your presets, and Undo puts it back.
-  // With none yet, it only saves one.
-  const presetRows = presetMenuRows(choices, savedNow?.bird || null, canSave && !savedNow);
-  const savePicks = () => void savePreset(newBird, current).then((r) => r.ok && toast(`Saved as a preset: ${newBird}`));
-  const dropPreset = (v: string) => {
-    const p = presets.list.find((x) => `${PRESET}${x.bird}` === v);
-    if (!p) return;
-    const { bird, made: _, ...picks } = p;
-    void removePreset(bird).then((r) => r.ok && toast(`${bird} removed.`, { label: "Undo", run: () => void savePreset(bird, picks) }));
-  };
-  const namePreset = async (v: string, name: string) => {
-    const r = await renamePreset(v.slice(PRESET.length), name);
-    return r.ok ? null : r.data.error || "Couldn't rename the preset.";
-  };
-  const pickPreset = (v: string) => {
-    if (v === SAVE_AS) return savePicks();
-    const p = choices.find((x) => `${PRESET}${x.bird}` === v);
-    if (p) applyPreset(p, m);
-  };
-  const agentChip = (
-    <MenuPick
-      key="agent"
-      id={`${draft}:agent`}
-      label="Agent"
-      title={you ? "A thread of yours: the agents you @ in it join it" : agentName(pick)}
-      face={who}
-      rows={agentRows}
-      set={you}
-      keepFocus={asSheet}
-      back
-      onPick={(v) => picked("agent", v)}
-    />
-  );
-  const presetChip = presetRows.length ? (
-    <MenuPick
-      key="preset"
-      id={`${draft}:preset`}
-      label="Preset"
-      cls="ps-pk"
-      btnClass={`opt ps-save${savedNow ? " is-on" : ""}`}
-      menuClass="ps-menu"
-      face={
-        <>
-          <Icon name={savedNow ? "bookmark" : "bookmarkOff"} />
-          {savedNow && <span className="opt-v">{savedNow.bird}</span>}
-        </>
-      }
-      rows={presetRows}
-      none={!savedNow}
-      keepFocus={asSheet}
-      back
-      onRemove={dropPreset}
-      onRename={namePreset}
-      onPick={pickPreset}
-    />
-  ) : canSave ? (
-    <button key="save" className="opt ps-save" type="button" title="Save as a preset" aria-label="Save as a preset" data-save-preset="" onMouseDown={asSheet ? (e) => e.preventDefault() : undefined} onClick={savePicks}>
-      <Icon name="bookmarkAdd" />
-    </button>
-  ) : null;
-  const modelPair = pair(
-    "model-options",
-    null,
-    model && (
-      <MenuPick
-        key="model"
-        id={`${draft}:model`}
-        label="Model"
-        face={<span className="opt-v opt-v--strong">{model.shown}</span>}
-        rows={model.rows}
-        set={!!model.pick}
-        keepFocus={asSheet}
-        onPick={(v) => picked("model", v)}
-      />
-    ),
-    effort && (
-      <MenuPick
-        key="effort"
-        id={`${draft}:effort`}
-        label="Effort"
-        title={`Effort: ${effort.shown}`}
-        face={
-          effort.at >= 0 ? (
-            <EffortMeter levels={effort.levels} at={effort.at} />
-          ) : (
-            <>
-              <Icon name="gauge" />
-              <span className="opt-v">{effort.shown}</span>
-            </>
-          )
-        }
-        rows={effort.rows}
-        set={!!effort.pick}
-        keepFocus={asSheet}
-        onPick={(v) => picked("effort", v)}
-      />
-    ),
-  );
-  const modeChip = mode && (
-    <MenuPick
-      key="mode"
-      id={`${draft}:mode`}
-      label="Mode"
-      title={mode.full ? "Full access · never asks: runs commands and edits without asking you" : "Mode: how much it does without asking you"}
-      cls={mode.full ? "pk--full" : ""}
-      face={
-        <>
-          <Icon name="hand" />
-          <span className="opt-v">{mode.shown}</span>
-        </>
-      }
-      rows={mode.rows}
-      set={mode.pick !== mode.def}
-      keepFocus={asSheet}
-      onPick={(v) => picked("mode", v)}
-    />
-  );
-  const wsPair = pair(
-    "workspace",
-    <span className="opt-slash" aria-hidden="true">/</span>,
-    m.wsRows && (
-      <MenuPick
-        key="ws"
-        id={`${draft}:ws`}
-        label="Workspace"
-        title={you && ws_ ? `The agents you @ work in ${ws_.name}, on their machines` : m.onRepo ? `${name} clones ${repoName(m.onRepo)} where it runs` : ws_ ? (checkout ? wsWhere(ws_) : cloneTitle(ws_, m.machine)) : m.inGroupDir ? "The group's own folder" : m.inGateway ? undefined : m.noWsWhere}
-        face={
-          <>
-            <Icon name={ws_?.repo ? "repo" : m.inGroupDir ? "group" : m.inGateway ? "plug" : "folder"} />
-            <span className="opt-v opt-v--strong">{ws_ ? `${ws_.name}${checkout || !m.folders ? "" : " (clone)"}` : m.inGroupDir ? "The group's folder" : m.inGateway ? gatewayName(pick) : "No workspace"}</span>
-          </>
-        }
-        rows={m.wsRows}
-        keepFocus={asSheet}
-        onPick={(v) => picked("ws", v)}
-      />
-    ),
-    branch && (
-      <MenuPick
-        key="branch"
-        id={`${draft}:branch`}
-        label="Branch"
-        title={branch.pick.title}
-        face={
-          <>
-            <Icon name={branch.pick.tree ? "worktree" : "branch"} />
-            <span className="opt-v">{branch.pick.value === "tree" ? "new" : branch.pick.face}</span>
-          </>
-        }
-        rows={[...branchRows(branch.items), ...branchGroup("In progress", branch.wip), ...branchGroup(branch.wip.length ? "Other existing branches" : "Existing branches", branch.rest)]}
-        set={branch.pick.value !== ""}
-        keepFocus={asSheet}
-        onPick={(v) => picked("branch", v)}
-      />
-    ),
-  );
-  const whereTitle = onto ? `On ${onto.title}: its agent is told it's about the page, and keeps it` : into ? `In ${into.name}: it's told the group's brief and the others in it, and shares its files` : "On your feed. Pick a page you follow, or a group, to start it there";
-  const whereFace = (cls: string) =>
-    onto ? (
-      <>
-        <PgIco p={onto} />
-        <span className={cls}>{onto.title}</span>
-      </>
-    ) : into ? (
-      <>
-        <GrIco g={into} />
-        <span className={cls}>{into.name}</span>
-      </>
-    ) : (
-      <>
-        <Icon name="home" />
-        <span className={cls}>Feed</span>
-      </>
-    );
-  const whereRows: MenuRow[] = [
-    { value: "", text: "Your feed", face: <Icon name="home" />, on: !onto && !into },
-    ...(places.length ? [{ divider: "Artifacts you follow" }, ...places.map(({ page: p, why }) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, on: p === onto, off: !!why, note: why && "offline", title: why }))] : []),
-    ...(circles.length ? [{ divider: "Groups" }, ...circles.map((g) => ({ value: `group:${g.id}`, text: g.name, face: <GrIco g={g} />, on: g === into }))] : []),
-  ];
-  const whereChip = places.length > 0 || circles.length > 0 ? (
-    <MenuPick key="page" id={`${draft}:page`} label="Where it goes" what="page or group" title={whereTitle} face={whereFace("opt-v")} rows={whereRows} set={!!onto || !!into} keepFocus={asSheet} onPick={(v) => picked("page", v)} />
   ) : null;
 
   const systemChip = systems.length ? (

@@ -173,7 +173,8 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: { ...item, status: ok ? "completed" : "declined", exitCode: ok ? 0 : null } });
     say = ok ? "Deployed." : "Skipped the deploy.";
   }
-  if (/ask/.test(text)) {
+  // "ask" as a word: a message naming a task has "task" in its note.
+  if (/\bask/.test(text)) {
     const r = await ask("item/tool/requestUserInput", { threadId: t.id, turnId, itemId: `q-${turnId}`, isBlocking: true, questions: [{ id: "color", header: "Theme", question: "Which color?", options: [{ label: "Blue", description: "calm" }, { label: "Red", description: "loud" }] }] });
     log({ answer: "input", result: r });
     say = `You picked ${r?.answers?.color?.answers?.[0] || "nothing"}`;

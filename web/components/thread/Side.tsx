@@ -24,7 +24,7 @@ import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
-import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./Switch.tsx";
+import { modesOf, modeWaits, ranOn, switchesHere, switchTo } from "./switches.ts";
 import { PR_CHIP, openPrLink, prReady, prsOf, subPrsOf } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard, useSubs } from "./Subs.tsx";
