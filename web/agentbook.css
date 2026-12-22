@@ -2732,6 +2732,8 @@ body.signed-out .search, body.signed-out .top-right { visibility: hidden; }
 .provider-setup .field { margin: 12px 0; }
 .provider-setup input { min-width: 0; }
 .runtime-install details { margin: 12px 0; }
+.runtime-channel { display: flex; align-items: center; gap: 12px; }
+.runtime-channel .btn { margin-left: auto; }
 .setup-body { padding: 2px 0 16px 40px; }
 .setup-body > .muted, .setup-body > p { margin: 8px 0 0; font-size: 0.875rem; }
 .setup-body > .small { margin-top: 12px; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.5; max-width: 560px; }

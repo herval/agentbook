@@ -42,6 +42,7 @@ node test/full-access.ts # Claude Code's warning about Full access, accepted fro
 node test/gate.ts     # the gate: a fake server sends a real CLI good and bad commands
 node test/offline.ts  # a machine that's off: its threads whole, what you send it waits
 node test/main-branch.ts # a workspace's main branch kept up to date: only forward, never over a change, off when its switch is
+node test/hermes-channel.ts # agentbook as a channel of Hermes's gateway: the plugin installed, talked over and removed, with a stand-in gateway that loads it (it takes python3); hermes-channel-ui.ts (Install and the composer, in a real browser)
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
 node test/relay.ts    # what the server keeps of what it reads from a machine
 node test/migrate.ts  # moving in: an old data folder imported, its CLI bringing its threads

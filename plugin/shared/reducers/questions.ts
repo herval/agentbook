@@ -30,6 +30,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         hook: !!op.hook, // a hook waits for the answer itself (Claude's AskUserQuestion in a background session)
         blocks: !!op.blocks, // its turn can't go on without the answer (Codex's and OpenClaw's questions)
         other: !!op.other, // takes an answer of your own besides its options
+        ...(op.always ? { always: op.always } : {}), // a permission its agent can keep: what "always" covers (Hermes's gateway's)
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
         ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}), // a subagent of its agent asked it
         asked: now,
@@ -50,7 +51,8 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
       if (q.hook || op.by === "expired") {
         // The hook that asked takes the answer from here; nothing to send.
       } else if (q.kind === "permission") {
-        if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" ? "allow" : "deny" });
+        const always = !!q.always && op.value === "always";
+        if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" || always ? "allow" : "deny", ...(always ? { always } : {}) });
       } else if (op.by !== "terminal" && op.by !== "gone") {
         // Closed unanswered: skipped, archived, or set aside by a reply of yours (`comment`), which comes right after.
         deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });

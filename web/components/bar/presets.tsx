@@ -20,9 +20,9 @@ import { groupById } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
 import { pageById } from "../pages/pages.ts";
-import { setCompose, setComposeMode } from "./compose.ts";
+import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
-import { effortName, launchEffort, launchMode, launchModel, modelName } from "./compose-state.ts";
+import { effortName, launchEffort, launchMode, launchModel, modelName, placeAt, setComposeUi } from "./compose-state.ts";
 
 // What a preset sets, without its name and when it was made: the composer's picks as it keeps them.
 export type PresetPicks = Omit<Preset, "bird" | "made">;
@@ -63,9 +63,21 @@ export function presetHere(p: Preset, place: PresetPlace): Preset {
   return here;
 }
 
+const pickedPage = (where?: string | null) => (where && !where.startsWith("group:") ? where : null);
+// What picking a workspace for an agent changes, at a place that names one or not (placeAt). The gateway of its app isn't
+// a workspace: it's kept for that agent, and the other agents keep theirs.
+export function wsPicked(s: ComposePicks, agent: string, ws: string, at: string | null): Partial<ComposePicks> {
+  const gateway = ws === GATEWAY_WS;
+  const next: Partial<ComposePicks> = !gateway ? { wsPick: ws } : s.wsPick === "~group" ? { wsPick: null } : {};
+  if (agentOf(agent).gateway == null) return next;
+  if (at) setComposeUi({ gatewayAt: gateway ? `${at}|${agent}` : "" });
+  else next.gatewayPick = { ...s.gatewayPick, [agent]: gateway };
+  return next;
+}
+
 // Apply the same picks as the individual menus. Tasks, routines and worktrees remember their own agent and workspace.
 // Fields fixed here mustn't change what the feed will start next.
-export function applyPreset(p: Preset, { place, agentId, tpKey, draft }: { place: PresetPlace; agentId: string | null; tpKey: string | null; draft: string }) {
+export function applyPreset(p: Preset, { place, agentId, tpKey, draft, hereWs, pageId }: { place: PresetPlace; agentId: string | null; tpKey: string | null; draft: string; hereWs: string | null; pageId: string | null }) {
   const machine = agentOf(p.agent).machine || getApp().data?.machine;
   const ws = place.ws == null ? p.ws || "" : undefined;
   const root = ws && workspaces().find((w) => w.id === ws)?.checkouts.find((c) => c.machine === machine)?.root;
@@ -78,7 +90,7 @@ export function applyPreset(p: Preset, { place, agentId, tpKey, draft }: { place
     if (tpKey) next.taskPicks = { ...s.taskPicks, [tpKey]: { agent: p.agent, ws } };
     else {
       if (!agentId) next.agentPick = p.agent;
-      if (ws != null) next.wsPick = ws;
+      if (ws != null) Object.assign(next, wsPicked(s, p.agent, ws, placeAt(draft, hereWs, place.where == null ? pickedPage(p.where) : pageId)));
     }
     if (place.where == null) next.pagePick = p.where || "";
     if (root) next.branchPick = { ...s.branchPick, [root]: p.branch || "" };

@@ -13,12 +13,14 @@ import type { AgentRow } from "../agents/types.ts";
 import { Dialog } from "../Dialog.tsx";
 import { ErrorBox } from "../ErrorBox.tsx";
 import { Icon } from "../Icon.tsx";
+import { MODAL_FORM } from "../ModalForm.tsx";
 import { AddAgentButton } from "../agents/AddAgentDialog.tsx";
 import { AcpManageForm } from "../agents/AcpCatalog.tsx";
 import { AgentActivation } from "../agents/AgentList.tsx";
 import { AgentNameCell } from "../agents/AgentName.tsx";
 import { doneOf, idleOf } from "../agents/words.ts";
 import { cloudAct } from "../machines/Machine.tsx";
+import { RuntimeChannel } from "../machines/RuntimeChannel.tsx";
 import { openAddWs } from "../workspaces/addws.ts";
 import { wipGroups } from "../worktrees/wips.ts";
 import type { Ws } from "../worktrees/wips.ts";
@@ -68,7 +70,7 @@ function agentStatusChips(a: AgentRow, cloudAsleep = false) {
 
 // Only fresh reports from this machine can offer Remove. An offline cache or an
 // older CLI without the explicit flag still shows the normal agent controls.
-function useMachineRuntimes(machine: string, read: boolean) {
+function useMachineRuntimes(machine: string, read: boolean, gateways: string) {
   const [rows, setRows] = useState<Record<string, RuntimeRow>>({});
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -85,7 +87,7 @@ function useMachineRuntimes(machine: string, read: boolean) {
         if (!alive) return;
         const next = !r || r.offline || r.machine !== machine ? [] : r.runtimes || [];
         setRows(Object.fromEntries(next.map((x) => [x.kind, x])));
-        if (next.some((x) => x.update?.state === "updating" || x.install?.state === "installing")) again = setTimeout(refresh, 2000);
+        if (next.some((x) => x.update?.state === "updating" || x.install?.state === "installing" || ["installing", "removing"].includes(x.channel?.state))) again = setTimeout(refresh, 2000);
       })
       .catch(() => { if (alive) setRows({}); });
     return () => {
@@ -93,7 +95,7 @@ function useMachineRuntimes(machine: string, read: boolean) {
       window.removeEventListener("focus", refresh);
       clearTimeout(again);
     };
-  }, [machine, read, tick]);
+  }, [machine, read, tick, gateways]);
   return { rows, reread: () => setTick((t) => t + 1) };
 }
 
@@ -160,7 +162,9 @@ function AcpUpdatePill({ a, machine }: { a: AgentRow; machine: string }) {
 }
 
 function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: { agents: AgentRow[]; machine: string; cloudAsleep?: boolean; online?: boolean }) {
-  const { rows, reread } = useMachineRuntimes(machine, online && agents.some((a) => capsOf(a.kind).installs));
+  // Read again as an app's gateway comes or goes (Hermes's, with agentbook's channel).
+  const gateways = agents.map((a) => a.gateway).join();
+  const { rows, reread } = useMachineRuntimes(machine, online && agents.some((a) => capsOf(a.kind).installs), gateways);
   const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const removable = (a: AgentRow) => online && a.mine !== false && !a.working && !a.gone && rows[a.kind]?.uninstalled === true;
@@ -178,6 +182,8 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
       reread();
     }
   }
+  const [channelOf, setChannelOf] = useState<string | null>(null);
+  const channeled = channelOf && rows[channelOf]?.channel ? rows[channelOf] : null;
   const [managingAcp, setManagingAcp] = useState<AgentRow | null>(null);
   const [showDisabled, setShowDisabled] = useState(false);
   if (!agents.length) return <p className="list-empty">No agents on this machine yet.</p>;
@@ -222,6 +228,12 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
             </button>
           )}
           <div className="row-acts">
+            {/* Its app's one channel: beside its main agent, not its profiles. */}
+            {a.id === a.kind && a.mine !== false && !missing && rows[a.kind]?.channel && (
+              <button type="button" className="btn btn--sm btn--line" aria-haspopup="dialog" onClick={() => setChannelOf(a.kind)}>
+                Channel
+              </button>
+            )}
             <AgentActivation agent={a} concise />
             {removable(a) && (
               <button type="button" className="btn btn--sm btn--line" aria-label={`Remove ${a.name} from ${machine}`} onClick={() => setRemoving(a.id)}>Remove</button>
@@ -273,6 +285,19 @@ function AgentsTable({ agents, machine, cloudAsleep = false, online = false }: {
           <section className="modal-sec">
             <p>Past threads stay in agentbook.</p>
             <button type="button" className="btn btn--dark" disabled={busy} onClick={() => void remove(selected)}>Remove</button>
+          </section>
+        </div>
+      </>}
+    </Dialog>
+    <Dialog open={!!channeled} onClose={() => setChannelOf(null)} label="agentbook channel" className={MODAL_FORM}>
+      {channeled && <>
+        <header className="viewer-h">
+          <span className="viewer-t"><b>agentbook channel in {channeled.name} on {machine}</b></span>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={() => setChannelOf(null)}><Icon name="x" /></button>
+        </header>
+        <div className="modal-body">
+          <section className="modal-sec">
+            <RuntimeChannel runtime={channeled} machine={machine} reread={reread} />
           </section>
         </div>
       </>}

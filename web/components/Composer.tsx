@@ -20,19 +20,21 @@ import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../l
 import { Avatar, ThingFace, YouAvatar } from "./Avatar.tsx";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
-import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, postGroups, postPages, putBack, sending, setComposeUi, startWithOf, useComposeUi, useStartWith, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
+import { branchRequest, cloneTitle, cloudOf, composeAgents, FEED_DRAFT, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, putBack, sending, setComposeUi, startWithOf, useComposeUi, useStartWith, wantBranches, withBranches, writesPage } from "./bar/compose-state.ts";
 import type { LaunchItem, Project, StartWith } from "./bar/compose-state.ts";
-import { setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
+import { GATEWAY_WS, setCompose, setComposeMode, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
+import { hereScopeOf, useBar } from "./bar/scope.ts";
 import { groupById, groupMine, groupThreads } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
 import { MenuPick } from "./MenuPick.tsx";
 import type { MenuRow } from "./MenuPick.tsx";
 import { MsgBox } from "./MsgBox.tsx";
 import { PollButton } from "./post/Poll.tsx";
-import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, presetUsed, removePreset, renamePreset, SAVE_AS, savePreset, usePresets } from "./bar/presets.tsx";
+import { applyPreset, fixedAgent, nextBird, PRESET, presetAsPicked, presetHere, presetItems, presetMenuRows, presetUsed, removePreset, renamePreset, SAVE_AS, savePreset, usePresets, wsPicked } from "./bar/presets.tsx";
 import type { PresetPicks, PresetPlace } from "./bar/presets.tsx";
 import { presetId, samePreset } from "../../plugin/shared/presets.ts";
+import { RUNTIMES, isRuntimeId } from "../../plugin/shared/runtimes.ts";
 import type { AbBox } from "./MsgBox.tsx";
 import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
@@ -92,6 +94,10 @@ export interface ComposerProps {
 }
 
 const ADD_WS = "~add"; // the workspace picker's last row
+const gatewayName = (id: string) => {
+  const { kind } = agentOf(id);
+  return `${isRuntimeId(kind) ? RUNTIMES[kind].name : agentName(id)} gateway`;
+};
 const ADD_WS_TITLE = "Connect a repo or pick a folder";
 
 // A routine's composer: its key (where its picks are kept, and its box's draft), its job, the agent it runs as, and
@@ -171,15 +177,20 @@ export function Composer(props: ComposerProps) {
   const route = useRoute();
   const picks = useCompose();
   const lists = useComposeUi((s) => s.branchLists);
+  const here = useBar((s) => oneOf(hereScopeOf(s, route), "workspace"));
+  const gatewayAt = useComposeUi((s) => s.gatewayAt);
+  const sendingTask = useSendTask((s) => s.forTask);
   if (!data) return null;
-  const m = composeModel(props, data, route, picks, lists);
+  // The workspace where you are names: its page, a filter, or that of the task being sent.
+  const hereWs = oneOf(route.scope, "workspace") || (route.name === "workspace" ? route.id : null) || here || (sendingTask && taskById(sendingTask)?.workspace) || null;
+  const m = composeModel(props, data, route, picks, lists, hereWs, gatewayAt);
   if (m.kind === "empty") return <>{m.empty}</>;
   return <ComposeForm key={m.draft} m={m} sheet={!!props.sheet} onStarted={props.onStarted} onOwn={props.onOwn} onPoll={props.onPoll} />;
 }
 
 // Everything the composer shows, and what starting a thread from it sends: a port of the old composer(), with what
 // its form's hidden inputs held as values.
-function composeModel(props: ComposerProps, data: PageData, route: Route, picks: ComposePicks, lists: ReturnType<typeof useComposeUi.getState>["branchLists"]) {
+function composeModel(props: ComposerProps, data: PageData, route: Route, picks: ComposePicks, lists: ReturnType<typeof useComposeUi.getState>["branchLists"], hereWs: string | null, gatewayAt: string) {
   const agentId = props.agent || null;
   if (agentId && inactiveAgent(data.agents?.find((a) => a.id === agentId))) {
     return { kind: "empty" as const, empty: <Empty><p>{agentName(agentId)} is deactivated. Activate it on its profile to start new threads.</p></Empty> };
@@ -301,12 +312,19 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   const usable = you || repoed ? workspaces() : workspaces().filter((w) => w.repo || w.checkouts.some((c) => c.machine === machine));
   const pickable = repoed ? usable.filter(gitHubOf) : usable;
   // In a group, it can work in the group's own folder instead of a workspace ("~group").
-  const inGroupDir = !!grp && folders && (wsPick === "~group" || !usable.length);
+  const gatewayUp = folders ? agentOf(pick).gateway : undefined;
+  // It's where that agent's threads go, unless you picked another place for them or something here names one: a workspace's
+  // page, a filter, a page's folder, a group's you picked, a task's own, a routine's composer (it starts in none). With the
+  // gateway off, they go where they would without it.
+  const pageId = pg === "new" ? "new" : pg?.id || null;
+  const namedAt = placeAt(draft, hereWs, pageId);
+  const own = picks.gatewayPick[pick] !== false;
+  const inGateway = !!gatewayUp && (tp ? wsPick === GATEWAY_WS || (own && !routine && tp.ws == null && !task?.workspace) : namedAt ? gatewayAt === `${namedAt}|${pick}` : own && !(grp && wsPick === "~group"));
+  const inGroupDir = !!grp && folders && !inGateway && (wsPick === "~group" || !usable.length);
   // None is needed. Without one, each agent you @ in a thread of yours works in a folder of the thread's own, one on a
   // page in the page's, one in the cloud starts empty and never clones a repo nobody picked, and the others start in a
   // temp folder. In a group, the group's folder is that none.
-  const scopeWs = oneOf(route.scope, "workspace");
-  const wsId = inGroupDir ? "~group" : wsPick != null && ((wsPick === "" && !(grp && folders)) || pickable.some((w) => w.id === wsPick)) ? wsPick : you || repoed ? pickable.find((w) => w.id === scopeWs)?.id || "" : (pickable.find((w) => w.id === scopeWs) || pickable[0])?.id || "";
+  const wsId = inGateway ? GATEWAY_WS : inGroupDir ? "~group" : wsPick != null && ((wsPick === "" && !(grp && folders)) || pickable.some((w) => w.id === wsPick)) ? wsPick : you || repoed ? pickable.find((w) => w.id === hereWs)?.id || "" : (pickable.find((w) => w.id === hereWs) || pickable[0])?.id || "";
   const ws = usable.find((w) => w.id === wsId);
   const checkout = ws?.checkouts.find((c) => c.machine === machine) || null;
   const project: Project | null = checkout && withBranches(checkout, lists);
@@ -315,7 +333,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   const branch = folders && project?.branches ? launchBranch(project, picks.branchPick) : null;
   const model = you ? null : launchModel(pick, picks.modelPick);
   const effort = you ? null : launchEffort(pick, picks.modelPick, picks.effortPick);
-  const mode = you ? null : launchMode(pick, picks.modePick);
+  // A gateway's threads run by its app's own approvals.
+  const mode = you || inGateway ? null : launchMode(pick, picks.modePick);
   // A workspace in the picker: the same list for everyone, and what picking one does said on its row.
   const wsRow = (w: (typeof usable)[number]): MenuRow => {
     const row: MenuRow = { value: w.id, text: w.name, face: <Icon name={w.repo ? "repo" : "folder"} />, on: w.id === wsId };
@@ -328,7 +347,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
   const wsRows: MenuRow[] | null =
     you || repoed || folders
       ? [
-          grp && folders ? { value: "~group", text: "The group's folder", face: <Icon name="group" />, on: inGroupDir } : { value: "", text: "No workspace", face: <Icon name="folder" />, on: !ws, title: noWsWhere },
+          grp && folders ? { value: "~group", text: "The group's folder", face: <Icon name="group" />, on: inGroupDir } : { value: "", text: "No workspace", face: <Icon name="folder" />, on: !ws && !inGateway, title: noWsWhere },
+          ...(gatewayUp != null ? [{ value: GATEWAY_WS, text: gatewayName(pick), face: <Icon name="plug" />, on: inGateway, off: !gatewayUp, note: gatewayUp ? "" : "off" }] : []),
           { divider: "" },
           ...usable.map(wsRow),
           ...(usable.length ? [{ divider: "" }] : []),
@@ -381,6 +401,9 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
     wsRows,
     wsValue: valueOf(wsRows),
     inGroupDir,
+    inGateway,
+    hereWs,
+    pageId,
     checkout,
     name,
     onRepo,
@@ -524,10 +547,11 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
   // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
   // task's, a worktree's or a routine's own composer keeps its picks for it alone.
   const picked = (kind: "page" | "agent" | "ws" | "branch" | "model" | "effort" | "mode", value: string) => {
+    const toWs = (s: ComposePicks, ws: string) => wsPicked(s, pick, ws, placeAt(draft, m.hereWs, m.pageId));
     // Not a pick: what it adds is. What you add is picked here.
     if (kind === "ws" && value === ADD_WS) {
       const tid = m.tpKey;
-      return openAddWs({ task: task?.id || null, machine: agentOf(pick).machine || null, onAdded: (id) => setCompose((s) => (tid ? { taskPicks: { ...s.taskPicks, [tid]: { ...s.taskPicks[tid], ws: id } } } : { wsPick: id })) });
+      return openAddWs({ task: task?.id || null, machine: agentOf(pick).machine || null, onAdded: (id) => setCompose((s) => (tid ? { taskPicks: { ...s.taskPicks, [tid]: { ...s.taskPicks[tid], ws: id } } } : toWs(s, id))) });
     }
     if (kind === "mode") return setComposeMode(pick, value === mode?.def ? "" : value);
     const agent = pick;
@@ -538,7 +562,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
       if (kind === "page") next.pagePick = value;
       if (tid && (kind === "agent" || kind === "ws")) taskPicks = { ...taskPicks, [tid]: { ...taskPicks[tid], [kind]: value } };
       else if (kind === "agent") next.agentPick = value;
-      else if (kind === "ws") next.wsPick = value;
+      else if (kind === "ws") Object.assign(next, toWs(s, value));
       if (kind === "branch") next.branchPick = { ...s.branchPick, [m.root]: value };
       if (kind === "model") next.modelPick = { ...s.modelPick, [agent]: value };
       if (kind === "effort") next.effortPick = { ...s.effortPick, [agent]: value };
@@ -647,6 +671,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
     const groupNamedIn = [...prompt.matchAll(GROUP_MENTION)].map((x) => groupNamed(x[2])).find((g) => g && canEdit(g) && !g.archived);
     const tasksNamedIn = [...new Set([...prompt.matchAll(TASK_MENTION)].map((x) => x[2]))].map(taskNamed).filter(Boolean);
     const groupId = group?.id || pickedGroup(where)?.id || groupNamedIn?.id || undefined;
+    const gateway = m.inGateway || undefined;
     const groupDir = !!groupId && m.wsValue === "~group";
     const root = clone || groupDir ? "" : m.root;
     const machine = agentOf(agentIdNow).machine || undefined;
@@ -689,7 +714,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
             : taking
               ? `Import this claude.ai artifact into agentbook with ab_artifact (its description says which files to read first), with keep: true, so it's mine here. If it's of a kind ab_artifact can't bring in, say which it is and stop. ${prompt}`
               : prompt;
-      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, people, task: taskText, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir ? {} : branchRequest(pickedBranch)) });
+      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, gateway, people, task: taskText, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir || gateway ? {} : branchRequest(pickedBranch)) });
       ok = r.ok;
       if (r.ok) {
         useStartWith.setState({ [pick]: undefined });
@@ -701,7 +726,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
         // The agent and workspace it went out with, even when the composer picked them for you; a task's, for it.
         if (onTask) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [onTask.id]: { agent: agentIdNow, ws: wsNow ?? null } } }));
         else if (routine) setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`routine:${routine.key}`]: { agent: agentIdNow, ws: wsNow ?? null } } }));
-        else setCompose({ agentPick: agentIdNow, ...(wsNow != null && !(groupDir && !group) ? { wsPick: wsNow } : {}) });
+        else setCompose({ agentPick: agentIdNow, ...(wsNow != null && !gateway && !(groupDir && !group) ? { wsPick: wsNow } : {}) });
         const who = agentName(agentIdNow) || "Claude";
         const onTasks = tasksNamedIn.length ? `, on ${tasksNamedIn.map((t) => `“${t.text.length > 60 ? `${t.text.slice(0, 59)}…` : t.text}”`).join(" and ")}` : "";
         const route = getApp().route;
@@ -891,11 +916,11 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
         key="ws"
         id={`${draft}:ws`}
         label="Workspace"
-        title={you && ws_ ? `The agents you @ work in ${ws_.name}, on their machines` : m.onRepo ? `${name} clones ${repoName(m.onRepo)} where it runs` : ws_ ? (checkout ? wsWhere(ws_) : cloneTitle(ws_, m.machine)) : m.inGroupDir ? "The group's own folder" : m.noWsWhere}
+        title={you && ws_ ? `The agents you @ work in ${ws_.name}, on their machines` : m.onRepo ? `${name} clones ${repoName(m.onRepo)} where it runs` : ws_ ? (checkout ? wsWhere(ws_) : cloneTitle(ws_, m.machine)) : m.inGroupDir ? "The group's own folder" : m.inGateway ? undefined : m.noWsWhere}
         face={
           <>
-            <Icon name={ws_?.repo ? "repo" : m.inGroupDir ? "group" : "folder"} />
-            <span className="opt-v opt-v--strong">{ws_ ? `${ws_.name}${checkout || !m.folders ? "" : " (clone)"}` : m.inGroupDir ? "The group's folder" : "No workspace"}</span>
+            <Icon name={ws_?.repo ? "repo" : m.inGroupDir ? "group" : m.inGateway ? "plug" : "folder"} />
+            <span className="opt-v opt-v--strong">{ws_ ? `${ws_.name}${checkout || !m.folders ? "" : " (clone)"}` : m.inGroupDir ? "The group's folder" : m.inGateway ? gatewayName(pick) : "No workspace"}</span>
           </>
         }
         rows={m.wsRows}

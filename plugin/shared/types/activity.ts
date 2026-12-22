@@ -93,6 +93,8 @@ export interface Question {
   blocks?: boolean;
   // It takes an answer of your own besides its options.
   other?: boolean;
+  // A permission its agent can keep, too ("always"): what that covers, in its agent's words ("recursive delete").
+  always?: string | null;
   // The OK for a page routine's version.
   routine?: QuestionRoutine | null;
   // One of its agent's subagents asked it: its answer goes to the agent, to pass on.
@@ -251,6 +253,8 @@ export interface PermissionEvent {
   type: "permission";
   request_id: string | null;
   behavior: "allow" | "deny";
+  // Allowed from now on, for one that can be (Question.always).
+  always?: boolean;
 }
 export interface AnswerEvent {
   type: "answer";

@@ -836,6 +836,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     offline?: boolean;
     // A bot's setup, how it's reached and when it last called (shared/bots.ts).
     bot?: BotView | null;
+    // With agentbook's channel in its app (Hermes's): whether a thread can start in the app's gateway now.
+    gateway?: boolean;
   }
   interface Info {
     machine?: MachineInfo;
@@ -913,6 +915,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       x.link = d?.remote?.link() || null;
       if (x.link && x.link.state !== "connected") x.offline = true;
       if (a.kind === "bot") x.bot = bots.view(a.id);
+      if (d?.channel && ["on", "waiting"].includes(d.channel.state().state)) x.gateway = d.channel.on();
       out[`agent:${a.id}`] = x;
     }
     return out;
@@ -4544,6 +4547,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     try { return { update: runtimeUpdates.start(kind) }; }
     catch (e) { return no(e.status || 500, e.message); }
   };
+  // agentbook put in its app as a chat channel, or taken out: it goes on in the background, and its row says how.
+  commands["runtime.channel"] = async ({ kind, on }) => {
+    const channel = byId(kind)?.channel;
+    if (!channel) return no(400, "That runtime takes no channel.");
+    if (!byId(kind).row?.().ok) return no(409, `${byId(kind).info.name} isn't set up on ${MACHINE}.`);
+    if (on) channel.install();
+    else channel.remove();
+    return { channel: channel.state() };
+  };
   // Each runtime's row there, until its runtime says it.
   const envOff = (k) => process.env[k] === "0";
   const claudeRow = () => {
@@ -5145,13 +5157,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // the pages and widgets its prompt names showed (from the server); `dirs`: folders it can write besides its own
   // (its group's).
   // `routine`: the routine it's a run of, whose name it's called by from the start.
-  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, dirs = [], repo, routine = null }) {
+  async function startSession({ agent, cwd, prompt, note = null, files = [], lid, model, effort, mode, dirs = [], repo, routine = null, gateway = false }) {
     const said = [prompt, note].filter(Boolean).join("\n\n");
     const rt = threads.runtimeOfAgent(agent) || byId("claude-code");
     const title = String(routine?.name || prompt.split("\n")[0]).trim().slice(0, 120) || undefined;
     // Its thread shows what you wrote (`shown`), not the note it was told with it.
     if (rt.info.caps.attach === "upload") await rt.start({ agent, cwd, prompt: said, ...(note ? { shown: prompt } : {}), title, files: filesOf(files), lid, model, effort, mode, dirs, repo });
-    else await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs });
+    else await rt.start({ agent, cwd, prompt: withFiles(said, files), ...(note ? { shown: withFiles(prompt, files) } : {}), title, lid, model, effort, mode, dirs, ...(gateway ? { gateway } : {}) });
   }
   // A start the server sent again: what it said the first time, once the session its runtime started then is found
   // (Claude Code's), or null to start it now, when it never got it. One whose runtime can't say, cloning or making
@@ -5259,7 +5271,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const ownDir = !b.root && !b.clone && !(b.page && b.page !== "new" && b.page_root);
     let root = str(b.root, 2000) || (b.page ? (b.page !== "new" && b.page_root) || pageDir(b.page) : "") || (b.for_note ? noteDir(b.for_note) : "") || (b.for_talk ? talkDir(b.for_talk) : "") || (group ? dirs[0] : "");
     // With none of those it starts in a temp folder, if it works in folders at all. Not when it's to be on a branch.
-    const inTemp = !root && !b.clone && (rtOfAgent(agent)?.info.caps.where ?? "folder") === "folder";
+    // Or in its app's own gateway (Hermes's), which has no folder.
+    const gateway = !!b.gateway;
+    if (gateway && !rtOfAgent(agent)?.channel?.on()) return no(409, `${rtOfAgent(agent)?.info.name || "Its app"}'s gateway isn't running on ${MACHINE}.`);
+    if (gateway && (b.root || b.clone || b.worktree || b.branch || b.base || b.fresh)) return no(400, "A thread in the gateway works in no folder of yours.");
+    if (gateway) root = "";
+    const inTemp = !gateway && !root && !b.clone && (rtOfAgent(agent)?.info.caps.where ?? "folder") === "folder";
     if (inTemp && (b.worktree || b.branch || b.base || b.fresh)) return no(400, "Pick a folder for it to work in.");
     const lid = b.lid;
     // The server sends a start again when agentbook-cli stopped before answering it (restarted while `claude --bg`
@@ -5276,7 +5293,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const effort = b.effort ? str(b.effort, 20).trim() : undefined;
     if (effort && !/^[a-z]+$/.test(effort)) return no(400, "That isn't an effort level.");
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
-    const mode = b.mode || undefined;
+    const mode = (!gateway && b.mode) || undefined;
     const startModes = rtOfAgent(agent)?.modes?.() ?? capsOf(state.agents[agent]?.kind).modes;
     if (mode && !(isMode(mode) && startModes.includes(mode))) return no(400, "The agent can't start in that mode.");
     const task = str(b.task, 500).trim() || undefined;
@@ -5286,7 +5303,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const bird = presetNameFrom(b.bird) || undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
-    const start = (cwd) => startSession({ agent, cwd, prompt, note: b.note || null, files, lid, model, effort, mode, dirs, repo, routine });
+    const start = (cwd) => startSession({ agent, cwd, prompt, note: b.note || null, files, lid, model, effort, mode, dirs, repo, routine, gateway });
     // A repo this machine has no checkout of: clone it into the clone folder (or use a checkout of it already
     // there, or wait for the clone adding its workspace started), then start in it. A clone can take minutes, so
     // this answers right away and the post shows it cloning, then starting, or why it couldn't.

@@ -265,6 +265,8 @@ export type AgentInfo = {
   offline?: boolean;
   // A bot's (shared/bots.ts): of what it shows, whose it is.
   bot?: { maker: BotMaker } | null;
+  // With agentbook's channel in its app (Hermes's): whether a thread can start in the app's gateway now.
+  gateway?: boolean;
 };
 // An op as onChange hears of it: of a machine's store (`t`, its kind there), or a post's work.
 export type ChangeOp = { t: string; at?: Iso; post?: string; [field: string]: unknown };

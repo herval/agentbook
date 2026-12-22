@@ -328,6 +328,8 @@ export interface RuntimeRow {
   install?: import("../../plugin/shared/runtimes.ts").RuntimeInstall;
   provider?: import("../../plugin/shared/runtime-providers.ts").RuntimeProvider;
   update?: import("../../plugin/shared/runtimes.ts").RuntimeUpdate;
+  // agentbook as a chat channel of its app's, for one that takes that (Hermes).
+  channel?: import("../../plugin/shared/runtimes.ts").ChannelState;
 }
 export interface RemoteAgentSetup {
   connected?: boolean;

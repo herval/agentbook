@@ -8,7 +8,7 @@
 
 import type { AnswerEvent, AnswerFile, FileEvent, FileRemote, HookWake, PollWake, Launch, McpServerSeen, OutboxEntry, PingRef, RoutineRef, OutboxEvent, PermissionEvent, Session, State } from "../../shared/types.ts";
 import type { Op, OpOf } from "../../shared/ops.ts";
-import type { Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
+import type { ChannelState, Mode, RuntimeId, RuntimeInfo } from "../../shared/runtimes.ts";
 import type { Digest, Live, Summary } from "./kit/steps.ts";
 import type { Worker } from "../workers.ts";
 
@@ -181,6 +181,8 @@ export interface StartRequest {
   mode?: Mode;
   dirs?: string[];
   repo?: string;
+  // Start in its app's gateway, over agentbook's channel there (`channel`), with no folder and no mode of agentbook's.
+  gateway?: boolean;
 }
 
 // A side thread off thread `id` (its session id): a copy of it that goes on with `prompt`, in the thread's mode.
@@ -425,6 +427,9 @@ export interface Runtime {
   setup?: { configure(values: unknown): unknown; connection(): unknown; admin?(): Promise<unknown> };
   // Its row on Add agents: whether agentbook found it here, and what it says of it.
   row?(): RuntimeRow;
+  // agentbook as a chat channel of its app's (caps.channel): how that is, whether a thread can start over it now, and
+  // putting it in or taking it out, which go on in the background (`state` says how).
+  channel?: { state(): ChannelState; on(): boolean; install(): void; remove(): void };
   // Its app updated here (caps.updates, runtime-update.ts): the npm package whose dist-tag (`tag`, "latest" unless it
   // follows another channel) names the newest version, whichever way the app was installed, or, for an app that isn't
   // on npm, the newest version as the app itself says it (`newest`, Grok's `grok update --check`); the version its

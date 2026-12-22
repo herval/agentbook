@@ -9,11 +9,17 @@ import { create } from "zustand";
 const COMPOSE_KEY = "agentbook.compose";
 // Only an explicit mode pick writes this key. A tab saving its workspace or agent can't overwrite another tab's mode.
 const MODE_PREFIX = COMPOSE_KEY + ".mode.";
-const COMPOSE_PICKS = { agentPick: "string", wsPick: "string", modelPick: "object", effortPick: "object", modePick: "object", branchPick: "object" } as const;
+const COMPOSE_PICKS = { agentPick: "string", wsPick: "string", gatewayPick: "object", modelPick: "object", effortPick: "object", modePick: "object", branchPick: "object" } as const;
+
+// The workspace picker's row for an agent whose app has agentbook as a channel (Hermes's): the app's own gateway.
+export const GATEWAY_WS = "~gateway";
 
 export interface ComposePicks {
   // The workspace picked in the composer, or "" for none; null: not picked yet.
   wsPick: string | null;
+  // Per agent whose app has agentbook as a channel: whether its threads go to the app's gateway. They do until you pick
+  // a workspace, or none, for that agent (false), and again once you pick the gateway.
+  gatewayPick: Record<string, boolean>;
   // The agent picked in the feed's composer ("~you": a thread of yours).
   agentPick: string | null;
   // A task's, a worktree's or a routine's own composer, on its page: its key ("<task>", "wip:<id>", "routine:<key>")
@@ -62,7 +68,7 @@ function saveCompose(s: ComposePicks) {
 
 export const useCompose = create<ComposePicks>(() => {
   const saved = loadCompose();
-  return { wsPick: null, agentPick: null, taskPicks: {}, presetPick: {}, pagePick: "", modelPick: {}, effortPick: {}, branchPick: {}, ...saved, modePick: savedModes(saved.modePick) };
+  return { wsPick: null, gatewayPick: {}, agentPick: null, taskPicks: {}, presetPick: {}, pagePick: "", modelPick: {}, effortPick: {}, branchPick: {}, ...saved, modePick: savedModes(saved.modePick) };
 });
 export const getCompose = useCompose.getState;
 // Pick something, and keep what's kept.

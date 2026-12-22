@@ -30,14 +30,20 @@ type BranchRow = { name: string; at?: string; worktree?: string | boolean | null
 // What the composer keeps while it's on screen (the old S.cloudOpen, S.branchLists, S.sending): the "pull from cloud"
 // box open; the branches of folders the state doesn't list them for, per "machine|folder" (fetched, false when they
 // couldn't be, null while they're asked for); the boxes sending now, by their draft key; and the phone's bottom sheet
-// that's open, by its composer's draft key, so the feed's and a page's can't open or close each other.
+// that's open, by its composer's draft key, so the feed's and a page's can't open or close each other; and the place
+// where you picked an agent's gateway over the folder named there (placeAt).
 interface ComposeUi {
   cloudOpen: boolean;
   sheetOpen: string | null;
   branchLists: Record<string, BranchList | false | null>;
   sending: Record<string, boolean>;
+  gatewayAt: string;
 }
-export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, sheetOpen: null, branchLists: {}, sending: {} }));
+export const useComposeUi = create<ComposeUi>(() => ({ cloudOpen: false, sheetOpen: null, branchLists: {}, sending: {}, gatewayAt: "" }));
+// Where a composer is, when that names a folder of its own (a workspace's page or filter, a page): a thread goes there
+// unless you pick the agent's gateway, which `gatewayAt` keeps for that place and agent alone, until a reload. Null
+// where nothing does, and the agent's own pick decides (compose.ts's gatewayPick).
+export const placeAt = (draft: string, ws: string | null, page: string | null): string | null => (ws || page ? `${draft}|${ws || ""}|${page || ""}` : null);
 // The feed's composer's draft key, whose sheet opens for what's sent its way from elsewhere.
 export const FEED_DRAFT = "launch";
 export const setComposeUi = (p: Partial<ComposeUi>) => useComposeUi.setState(p);

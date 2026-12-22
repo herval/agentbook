@@ -16,7 +16,7 @@ import { withPeek } from "./queries.ts";
 import { threadsOn } from "./routines.ts";
 import { agentFollowFor } from "./contacts.ts";
 import { SIGN_IN, isProviderRuntime } from "../../plugin/shared/runtime-providers.ts";
-import { INSTALLABLE, UPDATABLE } from "../../plugin/shared/runtimes.ts";
+import { INSTALLABLE, UPDATABLE, CHANNELED } from "../../plugin/shared/runtimes.ts";
 import { AGENT_CONFIGS } from "../../plugin/shared/agent-config.ts";
 import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
 
@@ -74,6 +74,15 @@ route("POST", "/api/runtimes/update", async (req, res, { query }) => {
   if (!(UPDATABLE as string[]).includes(b.kind)) return fail(res, 400, "agentbook can't update that agent.");
   if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Update once it is back.`);
   await steer(req, res, D, "runtime.update", { kind: b.kind });
+});
+// agentbook put in its app there as a chat channel, or taken out (Hermes's).
+route("POST", "/api/runtimes/channel", async (req, res, { query }) => {
+  const b = await readBody<{ machine?: string; kind?: string; on?: boolean }>(req);
+  const D = deviceFor(req, query.get("machine") || b.machine);
+  if (!D) return fail(res, 403, "Only a machine's owner can change its agents.");
+  if (!(CHANNELED as string[]).includes(b.kind) || typeof b.on !== "boolean") return fail(res, 400, "That runtime takes no channel.");
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is off.`);
+  await steer(req, res, D, "runtime.channel", { kind: b.kind, on: b.on });
 });
 for (const action of ["configure", "login"] as const) route("POST", `/api/runtimes/${action}`, async (req, res, { query }) => {
   const b = await readBody<Record<string, string>>(req);

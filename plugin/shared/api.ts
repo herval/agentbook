@@ -574,6 +574,8 @@ export type AgentRow = Agent & {
   // It works on a repo it clones where it runs (Claude Agent, Devin), not in a folder.
   repos?: boolean;
   folders?: boolean;
+  // With agentbook's channel in its app (Hermes's): whether a thread can start in the app's gateway now.
+  gateway?: boolean;
   sessions?: number;
 };
 
