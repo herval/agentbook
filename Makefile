@@ -46,7 +46,7 @@ help:
 	@echo "make web         build the page (web/) as the server does, to see what esbuild says"
 	@echo "make extension   build the Chrome side panel in dist/chrome"
 	@echo "make extension-zip  package the side panel in dist/agentbook-chrome.zip"
-	@echo "make extension-store  render Chrome Web Store icons and 24-bit graphics in dist/chrome-web-store"
+	@echo "make extension-store  the Chrome Web Store's icons, tiles and screenshots in dist/chrome-web-store (CHROME: Chrome for Testing)"
 	@echo "make mac         agentbook for Mac, dist/mac/agentbook.app, with the agentbook it carries; signed for this Mac"
 	@echo "                 (OPEN=1 opens it; AGENTBOOK_KIT: agentbook-ios's Packages/AgentbookKit, docs/mac.md)"
 	@echo "make mac-runtime the agentbook it carries alone, in dist/mac/runtime: Node 24, the one-file build, iroh"
@@ -122,6 +122,7 @@ extension-zip: extension
 
 extension-store: node
 	@node scripts/chrome-store-assets.ts
+	@node scripts/chrome-store-shots.ts
 	@$(MAKE) --no-print-directory extension
 
 # agentbook for Mac (mac/, docs/mac.md): the menu bar app, which carries agentbook (scripts/mac-runtime.ts) and runs it.

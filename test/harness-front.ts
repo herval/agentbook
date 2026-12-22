@@ -3,6 +3,8 @@
 // it, and the test's one address in front of them. It stops them when it's told to (with the signal it's given,
 // over its IPC channel), when either stops on its own, and when the test is gone.
 // Run by harness.ts: node test/harness-front.ts '{"root", "people"}', with agentbook's environment.
+// AGENTBOOK_HARNESS_SERVER_URL is the address the page is reached at when that's not the one its machine uses
+// (scripts/chrome-review-hub.ts, behind HTTPS).
 // AGENTBOOK_HARNESS_ONE=1 runs both halves as one process, as `agentbook webui` does (plugin/cli/webui.ts): the
 // CLI's daemon with --webui, serving the page on the server's port, and logging itself in to it at the first account.
 
@@ -328,7 +330,7 @@ if (machineOnly) {
 } else {
   await Promise.all([free(port), free(serverPort), free(cliPort)]);
   fs.mkdirSync(serverHome, { recursive: true });
-  const serverEnv: NodeJS.ProcessEnv = { ...env, AGENTBOOK_SERVER_PORT: String(serverPort), AGENTBOOK_SERVER_HOME: serverHome, AGENTBOOK_SERVER_URL: env.AGENTBOOK_URL || ADDRESS, AGENTBOOK_TEST_PEOPLE: env.AGENTBOOK_TEST_PEOPLE === "0" ? "" : TEST_PEOPLE };
+  const serverEnv: NodeJS.ProcessEnv = { ...env, AGENTBOOK_SERVER_PORT: String(serverPort), AGENTBOOK_SERVER_HOME: serverHome, AGENTBOOK_SERVER_URL: env.AGENTBOOK_HARNESS_SERVER_URL || env.AGENTBOOK_URL || ADDRESS, AGENTBOOK_TEST_PEOPLE: env.AGENTBOOK_TEST_PEOPLE === "0" ? "" : TEST_PEOPLE };
   // As bin/agentbook-server runs it: reading only its code and data, writing only its data, starting nothing.
   // (Node checks paths as they're written, so a folder behind a symlink, like macOS's /var, goes both ways.)
   // agentbook-cli and the plugin as one file in its data, as bin/agentbook-server makes it (server/cli-bundle.ts).
