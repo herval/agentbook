@@ -34,6 +34,7 @@ import { pagesSeenBy } from "./pages.ts";
 import { noteRefs, notesNamed } from "./notes.ts";
 import { groupState, whoOf } from "./groups.ts";
 import { foundThreadRead, keptOutFrom, threadFileFor } from "./thread-search.ts";
+import { openQuestions } from "./answers.ts";
 import { namesIn, namesNear } from "../names.ts";
 import { sentTexts, sentTo, talkOf, talkReadText } from "./talks.ts";
 import { launchId, modeFor } from "./launch.ts";
@@ -406,7 +407,7 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
   const person = o.display_name || o.username || null;
   const r = (await relay.read(p.D, "read.steps", { post: p.local })) as ReadAnswer<StepsAnswer>;
   const steps = (r?.data?.steps || []).filter((st) => st.kind !== "say").map((st) => st.title).filter(Boolean);
-  const out = [postForGroup(groupState({ messagesOf: id }), { ...p.s, id }, { person, steps, filesOf: (m) => filesIn(p.D, m) })];
+  const out = [postForGroup(groupState({ messagesOf: id }), { ...p.s, id }, { person, steps, filesOf: (m) => filesIn(p.D, m) }), ...openQuestions(p, o)];
   if (p.s.cwd || p.s.root) out.push(`It works in ${p.s.cwd || p.s.root}${p.s.branch ? `, on ${p.s.branch}` : ""}: git there has what it changed.`);
   if (id === all[0]) {
     // The conversation, with what its guests said among its own: the latest 30.

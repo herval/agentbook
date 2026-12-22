@@ -370,16 +370,19 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
   // Context agents: shown right at the top when no guest-addressing agents are offered (post box, or a thread without
   // guest rows), and when searching in reply boxes too, but for the agents the list addresses or brings in as they are:
   // at a message's start an @ is who it's to, and a second row by the same name sent it to the thread's own agent.
-  const offered = new Set(agents.filter((r) => r.kind === "in" || r.to.startsWith("agent:")).map((r) => r.agent));
+  // Further on, the rows are only who's in the thread: one there by its thread's name leaves its agent to be named too.
+  const only = agents.every((r) => r.kind === "in");
+  const offered = new Set(agents.filter((r) => (r.kind === "in" && (!only || r.name === agentOf(r.agent).name)) || r.to.startsWith("agent:")).map((r) => r.agent));
   const ctxAgents: NamedPick[] =
-    data && (!agents.length || words.length > 0)
+    data && (only || words.length > 0)
       ? sortAgents((data.agents || []).filter((a) => !offered.has(a.id) && !hiddenAgent(a) && !inactiveAgent(a) && (words.length > 0 || a.mine !== false)))
           .filter((a) => !words.length || hit(`${a.name} ${a.id} ${a.kind || ""} ${a.machine || data.machine || ""} ${a.host || ""} ${a.bio || ""} agent`))
           .slice(0, words.length ? 12 : 8)
           .map((agent) => ({ agent }))
       : [];
   // Context threads: every visible thread (active, ended, talk, plus FTS5-matched archived threads), excluding the
-  // current thread. Naming one attaches its context without joining it as a guest.
+  // current thread and those in it, which are listed by name. Naming one attaches its context without joining it as a guest.
+  const listed = new Set(agents.filter((r) => r.kind === "in").map((r) => r.to.slice("thread:".length)));
   const seenThreads = new Map<string, { t: Thread; searched: boolean }>();
   const feedThreads = Object.entries(app.feed?.records || {})
     .filter(([k]) => k.startsWith("thread:"))
@@ -388,7 +391,7 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
   for (const t of opts.extraThreads || []) if (t?.id && !seenThreads.has(t.id)) seenThreads.set(t.id, { t, searched: true });
   const ctxThreads: NamedPick[] = [...seenThreads.values()]
     .filter(({ t, searched }) => {
-      if (t.id === opts.thread || t.hidden) return false;
+      if (t.id === opts.thread || t.hidden || listed.has(t.id)) return false;
       if (!words.length) return !t.archived;
       if (searched) return true;
       return hit(`${t.label || ""} ${t.title || ""} ${t.talk ? "your thread" : agentOf(t.agent).name} ${t.branch || ""} ${t.repo || ""} ${t.machine || ""} thread`);

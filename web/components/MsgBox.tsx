@@ -60,8 +60,8 @@ export interface MsgBoxProps {
   links?: boolean;
   // The agents @ offers first (a thread's guests, guestRows; a thread of yours, talkRows), for the words typed after
   // the @ (rows with `hay` are narrowed to them here), and `before`, the box's text before it: a thread's box offers
-  // them only where the message is to them, not further on, where an @ mentions one. A pick is a chip with `data-to`,
-  // which reads as its name.
+  // to bring one in only where the message is to them; further on, where an @ mentions one, only who's in it (atRows).
+  // A pick is a chip with `data-to`, which reads as its name.
   agentRows?: (words: string[], before: string) => AgentPick[];
   // Whether @ offers your presets where `agentRows` has none: a box an agent of yours reads, which can bring one in.
   // `onPreset`: one picked at the start of the box, by its name. -> whether the box's owner took it (the composer, which

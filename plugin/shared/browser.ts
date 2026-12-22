@@ -115,6 +115,11 @@ export interface BrowserHome {
   // What the panel's box picks from. A hub from before the box had chips sends none.
   app?: BrowserApp;
 }
+// The threads that hold what's typed in the list's box: `pr` where the thread has the pull request asked for, `hit` the
+// words around the match, neither where the title or the name matches. `archived`: a message brings the thread back.
+export interface BrowserFound {
+  threads: (BrowserHome["threads"][number] & { archived?: true; pr?: { number: number; title?: string }; hit?: string })[];
+}
 // The part of the page's data the box's menus and its @ list read (server/api/browser-app.ts).
 export type BrowserApp = Pick<PageData, "agents" | "machines" | "machine" | "machines_gone" | "workspaces" | "folders" | "cloning" | "pages" | "groups" | "notes" | "tasks" | "presets"> & {
   // The person's contacts, for @.

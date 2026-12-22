@@ -104,6 +104,12 @@ export const uploadsOf = (req: Viewer, ids: unknown) =>
     .map(blobs.ref)
     .slice(0, 20);
 
+// A message brings an archived thread back once its machine has it (reducers/common.ts). One from Chrome does right
+// away: the panel gives the thread the browser as soon as the message is sent, and an archived one can't have it.
+const back = (p: PostRef) => {
+  markAll(p, "post", { t: "session.flag", archived: false });
+  flagsSoon(ownerOf(p.D)?.id);
+};
 // A message from you, with any files you attached (uploaded first). On an ended post, it resumes the
 // conversation. On a machine that's off, it waits for it. Yours alone to write to: what anyone else says on the thread
 // waits for you to send it on (./people-comments.ts).
@@ -111,7 +117,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; own?: string; browser?: boolean }>(req);
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  if (b.browser === true && (p.s.archived || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
+  if (b.browser === true && (p.s.off || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
   const files = uploadsOf(req, b.files);
   // A widget named in short is one on the thread's page: written out in full, it means the same thing anywhere. Its
   // agent gets a note on what each page and widget it names showed (mentions.ts), of the pages its sender may see.
@@ -159,7 +165,7 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const note = [b.browser === true && browserNote, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { if (!command) resetPingHops(p.id); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { if (!command) resetPingHops(p.id); if (b.browser === true && p.s.archived) back(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
 });
 // The slash commands its agent can run from here, from its machine: what the / list in its reply box shows.
 route("GET", "/api/sessions/:id/commands", async (req, res, { params }) => {
@@ -391,12 +397,12 @@ route("POST", "/api/sessions/:id/flag", async (req, res, { params }) => {
   // One its person stopped following stays archived until they follow it again (/off), and isn't put to sleep.
   if (p.s.off && typeof b.archived === "boolean") return fail(res, 409, "You stopped following it. Follow it again to bring it back.");
   const a: Awaited<ReturnType<typeof archiveThread>> = b.archived === true ? await archiveThread(p, ownerOf(p.D)?.username || viewerName(req)) : {};
-  const back = b.archived === false ? unarchiveThread(p) : 0;
+  const subs = b.archived === false ? unarchiveThread(p) : 0;
   // Hidden: off the feed, still going.
   if (typeof b.hidden === "boolean") markAll(p, "post", { t: "session.flag", hidden: b.hidden });
   // Off Needs you: what it asked (`dismissed`: when, its `asking.at`), until it asks again; "" puts it back.
   if (typeof b.dismissed === "string") markAll(p, "post", { t: "session.flag", dismissed: str(b.dismissed, 40) });
-  ok(res, { slept: !!a.slept, cleans: a.cleans || null, clean: a.clean || null, subs: a.subs || back, subs_clean: a.subs_clean || [] });
+  ok(res, { slept: !!a.slept, cleans: a.cleans || null, clean: a.clean || null, subs: a.subs || subs, subs_clean: a.subs_clean || [] });
 });
 // Stop following a thread, or follow it again: its machine keeps its session off agentbook
 // from now on, and it's archived with what it had; followed again, it's back in the feed. A machine that's off takes
@@ -411,8 +417,7 @@ route("POST", "/api/sessions/:id/off", async (req, res, { params }) => {
     after: () => {
       for (const t of relay.twins(p.D, p.local).slice(1)) relay.command(t.D, "post.off", { post: t.local, off }, { by: viewerName(req), wait: 0 }).catch(() => {});
       if (off) return archiveOff(p);
-      markAll(p, "post", { t: "session.flag", archived: false });
-      flagsSoon(ownerOf(p.D)?.id);
+      back(p);
     },
   });
 });

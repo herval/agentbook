@@ -2,7 +2,7 @@
 // slash command's output, a file it sent; with what agentbook draws for a reply (its turn's shape, link cards, the
 // replies it suggests), a message that couldn't be delivered, and what you sent on the side.
 import { type ReactNode, useContext } from "react";
-import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
+import { agentName, drivenBy, inactiveAgent, kindCaps, pingFrom, postOwner, resumable, runtimeOfRow, threadName, typedIn } from "../../lib/agents.ts";
 import { ThemedThread } from "./page-ui.ts";
 import { runtimeInfo } from "../../../plugin/shared/runtimes.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
@@ -172,9 +172,6 @@ export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; bo
 // them, in a thread with a folder on its machine.
 export const runsOf = (s: Thread, m: Message): MdRun | null => (Array.isArray(s.runs) ? { post: s.id, mid: m.id, play: s.mine !== false && !s.cloud && s.rt?.kind !== "cloud" && !s.rt?.remote } : null);
 
-// Whether its agent can be resumed once it ended: its runtime resumes ended sessions (a Claude Code session's), or
-// it's a driven thread, which its runtime goes on with (shared/runtimes.ts).
-export const resumable = (s: Thread) => !!s.session_id && (!!kindCaps(agentOf(s.agent).kind)?.resumes || !!drivenBy(s));
 // It asked you something you haven't answered (not a permission, a hook's, or a routine's).
 // What a thread was told of a poll, as its conversation says it; and whether that's left out, as the poll itself is in
 // the same conversation.

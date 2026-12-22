@@ -10,8 +10,8 @@
 // what it runs and where to switch it, and one open in Claude Desktop can be taken over from there.
 // ReplyBox draws them, so they're wherever a thread is written to.
 import { useShallow } from "zustand/react/shallow";
-import { runtimeOfRow } from "../../lib/agents.ts";
 import { agentMachine, groupAgents } from "../../lib/agent-groups.ts";
+import { takesWords } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
 import { agentOf, threadRow, useApp, useThreadRow } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
@@ -22,7 +22,7 @@ import { composeAgents, launchEffort, launchMode, launchModel } from "../bar/com
 import { MenuPick } from "../MenuPick.tsx";
 import { SureButton } from "../people/Settings.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
-import { resumable, sideOk } from "./Bubble.tsx";
+import { sideOk } from "./Bubble.tsx";
 import { callPeople, callReads, clearReplyTo, freshOf, guestKind, guestParent, guestsOn, guestWords, hasReplyPicker, presetPicks, presetSub, replyPeople, replyPerson, setFresh, setReplyTo, useReplyTo } from "./guest-rows.ts";
 import type { NewSub } from "./guest-rows.ts";
 import { capsOf } from "./switches.ts";
@@ -40,8 +40,6 @@ const TakeOver = ({ r }: { r: Thread }) => (
 
 /* ---------- who it goes to ---------- */
 
-// Whether what you write in a thread's box goes anywhere: the box isn't there otherwise (ReplyBox).
-const writable = (s: Thread) => !s.off && !(s.rt?.kind === "cloud" && !runtimeOfRow(s).caps.replies) && !s.rt?.blocked && (s.state !== "done" || resumable(s));
 // The agents a subthread can start with from a thread's box: yours that take guests, this machine's first, and the
 // thread's own where it can go on in a side thread. A guest in a thread of a person's own starts only the latter.
 function startsWith(s: Thread) {
@@ -88,7 +86,7 @@ function AgentChip({ s, fresh }: { s: Thread; fresh: NewSub | null }) {
           <span className="opt-v">{fresh ? fresh.preset || agentOf(fresh.agent).name : at?.name || "Choose agent"}</span>
         </>
       }
-      rows={[{ divider: "In this thread" }, ...here, ...(more ? [{ hint: `${more} more: type to find one` }] : []), ...(saved.length ? [{ divider: "Presets" }, ...saved] : []), ...(rest.length ? [{ divider: "New subthread" }, ...rest] : [])]}
+      rows={[...(here.length ? [{ divider: "In this thread" }] : []), ...here, ...(more ? [{ hint: `${more} more: type to find one` }] : []), ...(saved.length ? [{ divider: "Presets" }, ...saved] : []), ...(rest.length ? [{ divider: "New subthread" }, ...rest] : [])]}
       find={more > 0}
       menuClass="ps-menu"
       set={!!fresh || (!!at && at.id !== s.id)}
@@ -108,7 +106,7 @@ export function SwitchChips({ s }: { s: Thread }) {
   const row = useThreadRow(id === s.id ? null : id);
   const rec = useSideRead(row || null)?.rec;
   if (s.mine === false) return null;
-  const agent = writable(s) || hasReplyPicker(s) ? <AgentChip key="agent" s={s} fresh={fresh} /> : null;
+  const agent = takesWords(s) || fresh || hasReplyPicker(s) ? <AgentChip key="agent" s={s} fresh={fresh} /> : null;
   if (fresh && !fresh.from) return <NewChips s={s} fresh={fresh} agent={agent} />;
   if (id !== s.id && !rec) return agent && <Chips>{agent}</Chips>;
   const r = id === s.id ? s : ({ ...rec, ...row } as Thread);

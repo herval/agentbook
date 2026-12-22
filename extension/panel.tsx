@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { BrowserHome } from "../plugin/shared/browser.ts";
 import type { ChromeStart } from "../plugin/shared/chrome.ts";
+import { prOfPage } from "../plugin/shared/prs.ts";
 import { IconSprite } from "../web/components/Icon.tsx";
 import { MenuPick } from "../web/components/MenuPick.tsx";
 import { Toaster } from "../web/components/Toaster.tsx";
@@ -99,7 +100,7 @@ interface Props {
 }
 
 function Conversation({ book, data, refresh, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect, initial }: Props) {
-  const { tabs, web, current, changed } = useTabs(book, windowId);
+  const { tabs, web, current, none, changed } = useTabs(book, windowId);
   const t = useThread(book, tabs, initial, mode, fail);
   const launch = useLaunch(!!data.app, () => void book.addWorkspace().catch(fail));
   const files = useStaged(t.box);
@@ -125,7 +126,7 @@ function Conversation({ book, data, refresh, windowId, run, updateRun, mode, set
   const events = run ? [...run.events, ...t.events] : t.events;
   const title = plainMentions(t.current?.title || t.current?.prompt || t.current?.label || listed?.title || t.opening);
   const going = !!(t.post || initial || t.opening);
-  const canPoint = !!current && !running && !t.sending && !adding && !preview;
+  const canPoint = !running && !t.sending && !adding && !preview;
   const blocked = run?.active || !!plan || t.sending || picking || adding || !!preview || !!t.review || !who || who.offline;
   const canSend = !blocked && !!t.draft.trim();
   const focus = (tab: number) => void tabs.focus(tab).catch(fail);
@@ -185,6 +186,11 @@ function Conversation({ book, data, refresh, windowId, run, updateRun, mode, set
     } else if (bottom.current) el.scrollTop = el.scrollHeight;
   }, [plan, t.messages.length, events.length, t.step?.id, t.review, t.question, t.opening, error]);
 
+  // Both buttons stay on without a page, and say why there's none.
+  const onPage = (act: (tab: chrome.tabs.Tab) => Promise<void>) => {
+    setError(none);
+    if (current) void act(current);
+  };
   async function screenshot(tab: chrome.tabs.Tab) {
     setAdding(true);
     try {
@@ -247,7 +253,7 @@ function Conversation({ book, data, refresh, windowId, run, updateRun, mode, set
   }
 
   return <>
-    <Top home={data} host={new URL(book.origin).host} off={!!run?.active} refresh={refresh} select={select}
+    <Top home={data} host={new URL(book.origin).host} off={!!run?.active} refresh={refresh} select={select} search={(typed) => book.search(typed)} pr={prOfPage(current?.url)}
       thread={going ? { id: t.post || initial || "", title: title || "Thread", agent: agentId || "", state: t.question || t.current?.effective === "needs" ? "needs" : running || t.opening ? "working" : undefined } : undefined}
       open={() => void book.show(t.post).catch(fail)} disconnect={() => disconnect()} />
     <main>
@@ -284,7 +290,7 @@ function Conversation({ book, data, refresh, windowId, run, updateRun, mode, set
         <Composer input={input} draft={t.box} site={current && new URL(current.url!).host} thread={t.current} launch={going ? undefined : launch}
           busy={t.sending || picking} running={running} stopping={t.stopping} canPoint={canPoint} canSend={canSend} tabs={tabs}
           mode={mode} setMode={setMode} full={!!data.app} locked={!!t.review || t.sending || adding || !!preview}
-          point={() => void point(current!)} screenshot={() => void screenshot(current!)} review={() => setPreview(tabs.attachment!.tab)}
+          point={() => onPage(point)} screenshot={() => onPage(screenshot)} review={() => setPreview(tabs.attachment!.tab)}
           focus={focus} changed={changed} send={send} stop={() => void t.stop()} />}
     </footer>
     </main>

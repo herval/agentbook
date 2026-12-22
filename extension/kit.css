@@ -35,7 +35,12 @@
 .cp-threads .fb-row { padding: 7px 8px; }
 .cp-threads .fb-row > svg.i { width: 28px; padding: 0 5px; }
 .cp-threads .fb-nm-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The words a search found, in two lines. */
+.cp-hit { display: -webkit-box; overflow: hidden; line-height: 1.35; overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.cp-hit mark { color: var(--ink); }
 .cp-threads .fb-n { align-self: flex-start; padding-top: 2px; }
+.cp-arch { margin-right: 4px; }
+.cp-arch svg.i { width: 13px; height: 13px; vertical-align: -2px; }
 .cp-threads .fb-on:empty { display: none; }
 .av .on--needs { background: var(--sun); }
 

@@ -44,7 +44,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
     case "question.answer": {
       const q = state.questions.find((x) => x.id === op.qid);
       if (!q || q.answered) break;
-      Object.assign(q, { answered: now, value: op.value, by: op.by || "human", file_id: op.file_id || null, file: op.file || null, ...(op.mode ? { mode: op.mode } : {}) });
+      Object.assign(q, { answered: now, value: op.value, by: op.by || "human", file_id: op.file_id || null, file: op.file || null, ...(op.mode ? { mode: op.mode } : {}), ...(op.by === "agent" ? { agent: op.user || "Another agent" } : {}) });
       if (q.by === "human") unarchive(state.sessions[q.post], now);
       // The OK for a routine's version: its first option uses it, the other keeps the one that runs.
       if (q.routine && op.by === "human") applyRoutine(state, { t: "routine.ok", rid: q.routine.rid, v: q.routine.v, use: op.value === q.routine.yes, by: { user: op.user || null } }, now);
@@ -55,7 +55,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         if (op.by !== "terminal" && op.value) deliver(state, ctx, q.post, { type: "permission", request_id: q.request_id, behavior: op.value === "allow" || always ? "allow" : "deny", ...(always ? { always } : {}) });
       } else if (op.by !== "terminal" && op.by !== "gone") {
         // Closed unanswered: skipped, archived, or set aside by a reply of yours (`comment`), which comes right after.
-        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
+        deliver(state, ctx, q.post, { type: "answer", question_id: q.id, key: q.key, question: q.title, value: op.value, by: q.by, ...(q.agent ? { agent: q.agent } : {}), skipped: op.by === "skipped" || op.by === "archived" || op.by === "comment", file: op.file || null });
       }
       const s = state.sessions[q.post];
       // Its last open question answered, a session that was waiting on you carries on.

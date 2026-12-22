@@ -698,7 +698,7 @@ function ran(e: RunEvent): string {
 
 // How describe() tells an agent about an answer to its question, whoever answered it: agentbook's words, which the
 // question shows answered, never a message of yours.
-export const ANSWER_WORDS = /^(The person answered "|The person skipped your question "|The person replied instead of answering your question "|Your question "[\s\S]*" timed out, so its default answer applies: |The person archived this thread, which closed your question ")/;
+export const ANSWER_WORDS = /^(The person answered "|The person skipped your question "|The person replied instead of answering your question "|Your question "[\s\S]*" timed out, so its default answer applies: |The person archived this thread, which closed your question "|[^\n"]+ answered your question "[\s\S]*" for the person, who named this thread: )/;
 
 // Plain-language lines for events from agentbook, for hooks and ab_inbox.
 // A group's news for one of its threads, in agentbook's words.
@@ -714,6 +714,7 @@ export function describe(event: OutboxEvent | GroupNews): string {
       if (event.by === "comment") return `The person replied instead of answering your question "${event.question}", which closed it. Go by their reply.`;
       if (event.skipped) return `The person skipped your question "${event.question}". Decide yourself if it's safe to, or carry on without it.`;
       if (event.by === "default") return `Your question "${event.question}" timed out, so its default answer applies: ${event.value}`;
+      if (event.by === "agent") return `${event.agent || "Another agent"} answered your question "${event.question}" for the person, who named this thread: ${event.value}`;
       if (event.file) return `The person answered "${event.question}" with a file: ${event.file.name}, saved at ${event.file.path} (read it from there)`;
       // A key it asked for (kind "secret"): only where it went, and how to use it.
       if (secretName(event.key)) return `The person answered "${event.question}": ${event.value} ${savedHowTo(secretName(event.key), path.join(HOME, "bin", "agentbook-cli").replace(os.homedir(), "~"))}`;

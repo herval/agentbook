@@ -1,5 +1,5 @@
 import { browserProtocol } from "../plugin/shared/browser.ts";
-import type { BrowserHome, BrowserRequest } from "../plugin/shared/browser.ts";
+import type { BrowserFound, BrowserHome, BrowserRequest } from "../plugin/shared/browser.ts";
 import type { ChromeCall, ChromeStart, PresetChange, ThreadSetting } from "../plugin/shared/chrome.ts";
 import type { ThreadQ, Said } from "../plugin/shared/api.ts";
 import { BookError, fetchChrome, fetchFile, forget, onHub, pause, reply, result, saved, showHub } from "./account.ts";
@@ -65,6 +65,14 @@ export class Book {
     if (data.protocol !== browserProtocol || !data.user || !Array.isArray(data.agents) || !Array.isArray(data.threads)) throw new Error("Update Agentbook to connect Chrome.");
     if (this.user !== data.user) throw new BookError("Account changed. Reconnect Chrome.", 403);
     return data;
+  }
+  // Threads by what's in them. A hub from before the search refuses the call.
+  async search(q: string) {
+    try {
+      return (await this.request<BrowserFound>({ op: "search", q })).threads;
+    } catch (e) {
+      throw e.status === 403 ? new Error("Update Agentbook to search messages.") : e;
+    }
   }
   async start(agent: string, prompt: string, how?: ChromeStart, files?: string[]) {
     const r = await this.request<Said>({ op: "start", agent, prompt, with: how, files });

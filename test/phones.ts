@@ -197,6 +197,13 @@ try {
     (await other.post("/api/browsers/" + enrolled.id + "/remove")).status === 404,
     "another person cannot read, follow or post in the owner's thread, or remove the owner's profile");
 
+  // The thread list's box: their own threads by what's in them.
+  await toCli("/api/procs/box-1/messages", { from: "agent", text: "Rebased on https://github.com/acme/web/pull/71, tests next." });
+  const seeks = async (q: unknown, profile = chrome) => profile.send("search", { q });
+  const sought = await until(async () => { const r = await seeks("https://github.com/acme/web/pull/71/files"); return r.threads?.length ? r : null; });
+  check(sought?.threads.length === 1 && sought.threads[0].id === "s-1" && /pull\/71/.test(sought.threads[0].hit) && !sought.threads[0].messages, `Chrome finds a thread by a pull request named in it, with the words around it (${JSON.stringify(sought?.threads?.[0]?.hit)})`);
+  check((await seeks("rebased", clean)).threads?.length === 0 && (await seeks({ $: 1 })).status === 403 && (await seeks("rebased", chromeProfile())).status === 401, "another person finds nothing of theirs, and an unpaired profile can't search");
+
   // ---------- the panel's box: what a new thread starts as, and what a thread runs on ----------
   const box = await until(async () => {
     const { app } = await chrome.send("home");

@@ -8,7 +8,7 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 
-**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.5.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
+**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.7.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
 
 ## Connect Chrome
 
@@ -30,7 +30,7 @@ With the panel open, the extension checks for changes every ten seconds, even wi
 
 ## Threads
 
-The name at the top of the panel says which thread is in the panel. Click the name to pick another: threads that need you come first, then the ones at work, then the rest, with a box to find one by title or agent. A thread you pick opens on the page in front. **New thread** starts over, and **Open in agentbook** opens the full page.
+The name at the top of the panel says which thread is in the panel. Click the name to pick another: threads that need you come first, then the ones at work, then the rest, with a box to find one. The box finds a thread by title, agent or workspace, and by any words in the conversation. A pull request’s address, `#71` or `acme/web#71` finds the threads that work on that pull request first, then the ones that mention the pull request. Archived threads are found too, with a box icon by the time: read one, or send a message to bring the thread back. With a pull request’s page in front, up to 5 of its threads come before the others, with nothing typed. A thread you pick opens on the page in front. **New thread** starts over, and **Open in agentbook** opens the full page.
 
 The box under the conversation is the Feed’s. A new thread takes the same settings: preset, agent and machine, model, effort, mode, workspace, branch, and a page or group. Chrome works in private threads, so a page or group someone else is on isn’t offered. Type @ to name an agent, a thread, a page or a widget, a doc, a task, a group, a workspace or a contact, as in agentbook. A name in a message opens that item in agentbook. Naming a task or a group puts the thread there, so the ones other people are on aren’t listed, and a message that names one is refused. Naming a contact only tells the agent who they are: they don’t see the thread or hear about the message. **Attach files** sends files from your computer, and you can paste a picture. In a thread, model, effort and mode switch from the box wherever they switch from the thread’s own page.
 
@@ -40,7 +40,7 @@ The box under the conversation is the Feed’s. A new thread takes the same sett
 
 Click the mascot at the top of the panel and choose **Disconnect**, or use **Settings → Browsers** in Agentbook. Select the profile by name and last use, then choose **Disconnect**. The same list appears under **Connectors**. Removing a profile ends browser control and leaves other profiles connected. **Sign out everywhere else** removes all paired Chrome profiles.
 
-The panel gets the names of your agents, threads, pages and their widgets, docs, tasks, groups and workspaces, and the names and pictures of your contacts, for the lists in the box. What’s inside a doc, a page or a task stays on the hub.
+The panel gets the names of your agents, threads, pages and their widgets, docs, tasks, groups and workspaces, and the names and pictures of your contacts, for the lists in the box. What’s inside a doc, a page or a task stays on the hub. A search sends what you typed to the hub, and gets the matching threads with a few words around each match. Opening the thread list on a GitHub pull request’s page sends the pull request’s repo and number.
 
 Chrome stores the profile credential locally, restricted to trusted extension contexts. The hub keeps a hash, the hub address, extension ID, profile name, creation time and last use. The QR code contains the address and a one-time request code. Disconnect before uninstalling. If Chrome can’t reach the hub, **Forget on Chrome** clears local storage. Remove the profile from the hub in Settings as well.
 
@@ -52,7 +52,7 @@ Chrome stores the profile credential locally, restricted to trusted extension co
 4. Ask “Group my tabs by topic.” The agent puts the tabs in named, colored Chrome groups. Closing a tab always asks first.
 5. To try a write on a page with a text box, ask “Draft a short reply in the comment box. Leave the reply unsent.” Check the site, field and replacement text before approving. A site can autosave as soon as the field changes.
 
-The agent sees every web tab in the window, pinned and grouped ones included: the title, the site and path without a query string or fragment, the group and which tab is in front. The Agentbook tab, Chrome pages, the Chrome Web Store and incognito windows stay out. Moving between tabs keeps the same thread.
+The agent sees every web tab in the window, pinned and grouped ones included: the title, the site and path without a query string or fragment, the group and which tab is in front. The Agentbook tab, Chrome pages, the Chrome Web Store and incognito windows stay out. Moving between tabs keeps the same thread. With the Agentbook tab in front, **Point to page** and **Screenshot** use the web page you looked at last.
 
 Bringing a private thread into the panel gives no control on its own. Sending a message reconnects the agent to the window’s tabs.
 
@@ -126,4 +126,4 @@ AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extens
 
 Set `AGENTBOOK_TEST_RUN_EXPIRY=1` as well to exercise a real ten-minute run after closing the panel and detaching the worker debugger.
 
-The last command uses a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts and includes a launcher for the native side panel. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`.
+The last command uses a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts and includes a launcher for the native side panel. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).

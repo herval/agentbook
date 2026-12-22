@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip mac mac-runtime mac-icons mac-release demo node cli release-notes release
+TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store mac mac-runtime mac-icons mac-release demo node cli release-notes release
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -46,6 +46,7 @@ help:
 	@echo "make web         build the page (web/) as the server does, to see what esbuild says"
 	@echo "make extension   build the Chrome side panel in dist/chrome"
 	@echo "make extension-zip  package the side panel in dist/agentbook-chrome.zip"
+	@echo "make extension-store  render Chrome Web Store icons and 24-bit graphics in dist/chrome-web-store"
 	@echo "make mac         agentbook for Mac, dist/mac/agentbook.app, with the agentbook it carries; signed for this Mac"
 	@echo "                 (OPEN=1 opens it; AGENTBOOK_KIT: agentbook-ios's Packages/AgentbookKit, docs/mac.md)"
 	@echo "make mac-runtime the agentbook it carries alone, in dist/mac/runtime: Node 24, the one-file build, iroh"
@@ -116,8 +117,12 @@ extension: node
 
 extension-zip: extension
 	@cd dist/chrome && zip -q -X -FS ../agentbook-chrome.zip manifest.json worker.js bridge.js panel.html panel.js panel.css panel.js.LEGAL.txt \
-		fonts/*.woff2 fonts/fonts.css fonts/LICENSE.txt themes/fonts.css themes/fonts/*.woff2 themes/licenses/*.txt \
+		icons/*.png fonts/*.woff2 fonts/fonts.css fonts/LICENSE.txt themes/fonts.css themes/fonts/*.woff2 themes/licenses/*.txt \
 		themes/art/*.svg themes/type/*.svg themes/icons/*.png
+
+extension-store: node
+	@node scripts/chrome-store-assets.ts
+	@$(MAKE) --no-print-directory extension
 
 # agentbook for Mac (mac/, docs/mac.md): the menu bar app, which carries agentbook (scripts/mac-runtime.ts) and runs it.
 mac-runtime: node

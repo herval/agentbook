@@ -216,10 +216,11 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   const bad = () => fail(res, 403, "Chrome needs a private thread with your own agent.");
   const canRead = (id: string) => {
     const ref = typeof id === "string" && postRef(id);
-    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.archived && !ref.s.cloud && privateBrowserThread(user.id, ref.id) &&
+    return ref && ownerOf(ref.D)?.id === user.id && !ref.s.off && !ref.s.cloud && privateBrowserThread(user.id, ref.id) &&
       ["claude-code", "codex"].includes(ref.agent?.kind || "");
   };
   if (b.op === "home") return call("GET", "/api/browser");
+  if (b.op === "search" && typeof b.q === "string") return call("GET", "/api/browser?" + new URLSearchParams({ q: b.q.slice(0, 300) }));
   if (b.op === "launch" && typeof b.lid === "string" && b.lid) return call("GET", "/api/browser?launch=" + encodeURIComponent(b.lid));
   if (b.op === "start") {
     const a = typeof b.agent === "string" && agentRef(b.agent);

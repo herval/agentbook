@@ -484,6 +484,10 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // `queue`: while its turn runs, it waits for the turn to end.
   "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "own?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10), "saved?": S(64) } },
+  // An agent of its person's answers one of its questions (ab_answer), once they named the thread to it: `who`, that
+  // agent's thread by its whole name. A kind of its own, not a field of post.answer: a machine that doesn't know the field
+  // would leave it off, and take the answer as its person's.
+  "post.agent_answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, value: S(2000), who: S(80) } },
   "post.notify": { steer: true, expires: 7 * 86400e3, fields: { post: ID, event: OBJ(16 * 1024), "ok?": OK } },
   // A side thread: what you wrote, to a new session that goes on from the thread's conversation so far, in its folder,
   // on the thread's model, effort and mode, or the ones picked for it.

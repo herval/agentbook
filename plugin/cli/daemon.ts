@@ -76,6 +76,7 @@ import { MAIN_CHECK_MS, checkMain, installOf, mainAhead, mainSaid, maybeUpdate, 
 import { newestOf } from "../shared/versions.ts";
 import { createGroupFiles } from "./group-files.ts";
 import { forgetLeftovers } from "./leftovers.ts";
+import { agentMayAnswer, answerFrom } from "../shared/agent-answers.ts";
 import { artifactLinks } from "../shared/mentions.ts";
 import { docExports } from "./artifact.ts";
 import { claudeBoard, readsBoard } from "./claude-board.ts";
@@ -3091,6 +3092,15 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
     ok(res, r);
   });
+  // ab_answer: answer a question open on another thread of its person's, which they named to this one.
+  route("POST", "/api/procs/:proc/thread/answer", async (req, res, { params }) => {
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const b = await readBody(req);
+    const r = await ask("POST", "/thread/answer", { post, agent: state.sessions[post].agent, thread: b.thread, question: b.question, answer: b.answer });
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    ok(res, r);
+  });
   // ab_when: what this thread waits for (plugin/shared/hooks.ts). The server finds what it names and says whether it's so
   // already; the hook is then this thread's, here, where the gate takes a wake only with it (gate.ts). With `stop`, one
   // of its hooks (or "all") ends; with nothing named, it lists them.
@@ -4159,6 +4169,18 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       if (s && rtOf(s)?.switches?.withAllow) commit({ t: "session.mode", post: q.post, mode });
       else if (s) return switchMode(s, mode).then((r) => ("error" in r ? { switched: r.error } : {}));
     } else commit({ t: "question.answer", qid, value: str(value, 2000), by: "human", user });
+    return {};
+  };
+  // Another agent of its person's answers for them (ab_answer): a pick or words only, whatever the server says, and as that
+  // agent's, never theirs.
+  commands["post.agent_answer"] = async ({ post, qid, value, who }) => {
+    const q = state.questions.find((x) => x.id === qid && x.post === post);
+    if (!q) return no(404, "No such question");
+    if (q.answered) return no(409, "Already answered");
+    if (!agentMayAnswer(q)) return no(403, "Only its person answers that question.");
+    const a = answerFrom(q, value);
+    if ("error" in a) return no(400, a.error);
+    commit({ t: "question.answer", qid, value: a.value, by: "agent", user: str(who, 80) || "Another agent" });
     return {};
   };
   // Stop following a thread, or follow it again: from its page, or its own session's

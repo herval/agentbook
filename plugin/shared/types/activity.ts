@@ -102,8 +102,10 @@ export interface Question {
   asked: Iso;
   answered: Iso | null;
   value: string | null;
-  // Who answered: "human", "default", "skipped", "gone", "replaced", "expired"…
+  // Who answered: "human", "agent", "default", "skipped", "gone", "replaced", "expired"…
   by: string | null;
+  // The agent that answered for its person (ab_answer), by its thread's name: "Hermes grosbeak 3".
+  agent?: string;
   // A file sent as the answer.
   file_id?: string | null;
   file?: AnswerFile | null;
@@ -263,6 +265,7 @@ export interface AnswerEvent {
   question: string;
   value: string | null;
   by: string | null;
+  agent?: string;
   skipped?: boolean;
   file?: AnswerFile | null;
 }

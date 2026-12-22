@@ -60,6 +60,7 @@ export type ChromeCall =
   | { op: "finish"; user: string }
   | { op: "home" | "check" | "disconnect" }
   | { op: "launch"; lid: string }
+  | { op: "search"; q: string }
   | { op: "start"; agent: string; prompt: string; with?: ChromeStart; files?: string[] }
   | { op: "branches"; machine: string; root: string }
   | { op: "presets"; change: PresetChange }

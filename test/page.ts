@@ -1275,7 +1275,7 @@ const feedBack = await iphone.js<number>(`scrollY`);
 check(feedAt > 0 && feedBack === feedAt, `closing the sheet puts the page back where it was before the keyboard moved it (${feedAt}px, now ${feedBack}px)`);
 
 // Enough groups that the sheet's Where it goes menu, and the feed's, get a box to find one in.
-await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember"].map((name) => fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })))`);
+await iphone.js(`Promise.all(["Atlas", "Beacon", "Cobalt", "Delta", "Ember", "Flint", "Grove"].map((name) => fetch("/api/groups", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name }) })))`);
 await sleep(600);
 await iphone.click("[data-compose-fab]");
 await sleep(120);
@@ -2353,13 +2353,15 @@ if (talkInfo.withGuestId) {
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
 
-  // An @ further on in a message only mentions an agent: the @ list there offers agents as context, not to bring in;
+  // An @ further on in a message only mentions an agent: the @ list there has who's in the conversation first, kite's own
+  // agent last, then agents as context, and nobody to bring in;
   // the hint says it's mentioned; and it goes to kite as @agent:codex, which tells kite who that is, bringing nothing in.
   await desktop.type(editor, "ask ");
   await press("@", { text: "@" });
   await sleep(250);
   const midPop = await popSections();
-  check(!midPop.headings.some((h) => h.startsWith("Bring into") || h.startsWith("In ")) && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence offers agents as context, not to bring in (got: ${JSON.stringify(midPop.headings)})`);
+  const midIn = midPop.bySection["In egret"] || [];
+  check(!midPop.headings.some((h) => h.startsWith("Bring ")) && midPop.headings[0] === "In egret" && midIn[0] === "egret" && midIn.at(-1) === "kite" && midPop.headings.includes("Agents (as context)"), `an @ mid-sentence lists who's in the thread, then agents as context, none to bring in (got: ${JSON.stringify(midPop.bySection)})`);
   await press("Escape", { code: "Escape", windowsVirtualKeyCode: 27 });
   await clearEditor();
   await desktop.js(`window.__posts.length = 0`);

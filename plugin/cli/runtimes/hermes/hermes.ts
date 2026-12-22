@@ -56,6 +56,7 @@ import { poll } from "../kit/poll.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
 import { uuidv7 } from "../../../shared/ids.ts";
+import { CONFIRM_KEY } from "../../../shared/agent-answers.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import { createChannel } from "./channel.ts";
@@ -97,7 +98,7 @@ const NOT_IN_CHAT: Record<string, string> = {
 const CHANNEL = "agentbook";
 const HOME_CHAT = "home";
 const CHAT_ASK = "hch|";
-const CHAT_CONFIRM = "hcc|";
+const CHAT_CONFIRM = CONFIRM_KEY;
 const CONFIRMS = { "Approve once": "once", "Always approve": "always", Cancel: "cancel" } as const;
 // What you wrote mid-turn, as Hermes keeps that (display_kind "steer"): in a marker, after where the message came from.
 const steerWords = (t: string) => (/\[OUT-OF-BAND USER MESSAGE[^\n]*\n([\s\S]*?)\[\/OUT-OF-BAND USER MESSAGE\]/.exec(t)?.[1] ?? t).trim().replace(/^Gateway message origin \([^\n]*\n(?:[^\n]+\n)+\n/, "").trim();

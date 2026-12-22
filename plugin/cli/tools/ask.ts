@@ -95,6 +95,7 @@ export default tool({
           if (q.by === "comment") return text(`The person replied instead of answering, which closed question ${id}. Go by their reply, not your default: it reaches you at your next step, or starts your next turn once you end this one.`);
           if (q.by === "archived") return text("The person archived this thread, which closed the question unanswered. Decide yourself if it's safe to, or carry on without it.");
           if (q.by === "default") return text(`No answer in time, so the default applies: ${q.value}`);
+          if (q.by === "agent") return text(`Answer, from ${q.agent || "another agent"} for the person, who named this thread: ${q.value}`);
           if (q.file) return text(`The person sent a file: ${q.file.name} (${q.file.size} bytes), saved at ${q.file.path}`);
           return text(`Answer: ${q.value}`);
         }
