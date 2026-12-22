@@ -8,6 +8,7 @@ import type React from "react";
 import { createPortal } from "react-dom";
 import { reEsc } from "../../lib/format.ts";
 import { Bold, MachineChip } from "../../lib/mentions.tsx";
+import { follow, putByBox } from "../../lib/screen.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
@@ -198,28 +199,14 @@ function marked(value: string, refs: Ref[]): React.ReactNode[] {
 function SayPop({ box, q, rows, sel, onPick }: { box: HTMLElement; q: string; rows: Item[]; sel: number; onPick: (i: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const place = useCallback(() => {
-    const pop = ref.current;
-    if (!pop) return;
-    const r = box.getBoundingClientRect();
-    const width = Math.min(Math.max(320, r.width), innerWidth - 24);
-    pop.style.width = `${width}px`;
-    pop.style.left = `${Math.max(12, Math.min(r.left, innerWidth - width - 12))}px`;
-    const h = pop.offsetHeight;
-    pop.style.top = `${r.bottom + h + 8 < innerHeight || r.top - h - 8 < 8 ? r.bottom + 6 : r.top - h - 6}px`;
+    if (ref.current) putByBox(ref.current, box, 320, { under: true });
   }, [box]);
   useLayoutEffect(place);
   // Only as the pick or the words change: a draw in between leaves the list where you scrolled it.
   useLayoutEffect(() => {
     ref.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }, [sel, q]);
-  useEffect(() => {
-    document.addEventListener("scroll", place, true);
-    addEventListener("resize", place);
-    return () => {
-      document.removeEventListener("scroll", place, true);
-      removeEventListener("resize", place);
-    };
-  }, [place]);
+  useEffect(() => follow(() => ref.current, place), [place]);
   return createPortal(
     <div className="mention-pop say-pop" role="listbox" id="say-pop" ref={ref} onMouseDown={(e) => e.preventDefault()}>
       <div className="mp-h">{q ? `Matching “${q}”` : "Name one of yours: who runs it, where, what it watches, what it uses"}</div>

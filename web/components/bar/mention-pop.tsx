@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useRef } from "react
 import { createPortal } from "react-dom";
 import { isAgentPick, namedStyle, NamedRow } from "../../lib/mentions.tsx";
 import type { MentionRow } from "../../lib/mentions.tsx";
+import { follow, putByBox } from "../../lib/screen.ts";
 
 export interface MentionPopProps {
   // The box it's for, which it sits by.
@@ -20,29 +21,13 @@ export interface MentionPopProps {
   onPick: (i: number) => void;
 }
 
-// How tall its rows get (.mp-rows).
-const TALL = 368;
 // The list. A click on a row picks it; pressing on it doesn't take the box's cursor away.
 export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPopProps) {
   const ref = useRef<HTMLDivElement>(null);
   const pagesH = here ? "Widgets and artifacts" : "Artifacts";
-  // Above the box (or the .text-box it's in), as wide as it, or below it when there's no room above. With room on
-  // neither side, on the bigger one, its rows cut down to fit.
+  // By the box, or the .text-box it's in.
   const place = useCallback(() => {
-    const pop = ref.current;
-    if (!pop) return;
-    const r = (box.closest(".text-box") || box).getBoundingClientRect();
-    const width = Math.min(Math.max(320, r.width), innerWidth - 24);
-    pop.style.width = `${width}px`;
-    pop.style.left = `${Math.max(12, Math.min(r.left, innerWidth - width - 12))}px`;
-    const list = pop.querySelector<HTMLElement>(".mp-rows");
-    const rest = pop.offsetHeight - list.offsetHeight;
-    const h = rest + Math.min(TALL, list.scrollHeight);
-    const above = r.top - 16;
-    const below = innerHeight - r.bottom - 16;
-    const up = h <= above || (h > below && above >= below);
-    list.style.maxHeight = `${Math.max(80, Math.min(TALL, (up ? above : below) - rest))}px`;
-    pop.style.top = `${up ? r.top - pop.offsetHeight - 8 : r.bottom + 8}px`;
+    if (ref.current) putByBox(ref.current, box.closest<HTMLElement>(".text-box") || box, 320);
   }, [box]);
   useLayoutEffect(place);
   // The picked row comes into view as the pick or the words change, not on each draw: the box draws again with every
@@ -50,12 +35,7 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   useLayoutEffect(() => {
     ref.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
   }, [sel, q]);
-  // It follows the box as the page scrolls, not as its own rows do.
-  useEffect(() => {
-    const moved = (e: Event) => ref.current?.contains(e.target as Node) || place();
-    document.addEventListener("scroll", moved, true);
-    return () => document.removeEventListener("scroll", moved, true);
-  }, [place]);
+  useEffect(() => follow(() => ref.current, place), [place]);
 
   const sectionOf = (x: MentionRow | undefined): string => {
     if (!x) return "pages";
