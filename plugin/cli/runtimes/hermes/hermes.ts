@@ -42,7 +42,6 @@
 
 import { currentAgentConfig, defaultAgentDirectory } from "../../agent-context.ts";
 import { spawn } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -56,6 +55,7 @@ import { createAcp } from "../kit/acp.ts";
 import { poll } from "../kit/poll.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
+import { uuidv7 } from "../../../shared/ids.ts";
 import { shown as shownWorkers, stateOf } from "../../workers.ts";
 import type { Worker } from "../../workers.ts";
 import { createChannel } from "./channel.ts";
@@ -810,7 +810,7 @@ export function createHermes(): Runtime {
   async function startChat({ prompt, shown = prompt, lid }: StartRequest) {
     while (!channel.connected() && channel.up()) await sleep(200);
     if (!channel.connected()) throw new Error(`Hermes's gateway isn't running on ${ctx.machine}.`);
-    const chat = `t-${crypto.randomUUID()}`;
+    const chat = `t-${uuidv7()}`;
     starting.set(chat, lid);
     let id: string;
     try {
