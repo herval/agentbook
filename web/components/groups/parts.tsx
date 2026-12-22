@@ -4,13 +4,15 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { post } from "../../lib/api.ts";
-import { ago, agoText, groupStyle, hueVars, plural } from "../../lib/format.ts";
+import { ago, agoText, firstLine, groupStyle, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
-import { groupHref, personHref } from "../../lib/route.ts";
+import { groupHref, personHref, theirThingHref } from "../../lib/route.ts";
+import { sharedAt, sharedSays } from "../../lib/shared.ts";
 import { heardMade } from "../../lib/side.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow } from "../../lib/types.ts";
+import type { SharedRow } from "../../../plugin/shared/api.ts";
 import type { By } from "../../../plugin/shared/types.ts";
 import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { CopyLink } from "../CopyLink.tsx";
@@ -123,6 +125,30 @@ export function GroupListRow({ g }: { g: GroupRow }) {
       </span>
       <span className="ls-when" title={tip}>
         <b>{ago(at) || ""}</b>
+      </span>
+    </a>
+  );
+}
+
+// A group of someone on another agentbook that you're in, as their agentbook last sent it.
+export function SharedGroupRow({ x }: { x: SharedRow }) {
+  return (
+    <a className="ls-r" href={theirThingHref(x.by, x.id)} style={groupStyle(x)} data-shared={x.id}>
+      <ThingFace kind="group" of={x} className="gr-ico ls-face" />
+      <span className="ls-t">
+        <b>{x.title || "Untitled"}</b>
+      </span>
+      <span className="ls-sub">
+        @{x.by}'s · {sharedSays(x) || firstLine(x.start || "") || <span className="muted">No brief</span>}
+      </span>
+      <span className="ls-nums ls-counts">{x.here ? <span>{plural(x.threads || 0, "thread")}</span> : null}</span>
+      <span className="ls-avs">
+        <span className="avs">
+          <PersonAvatar who={x.by} size="av--xs" />
+        </span>
+      </span>
+      <span className="ls-when" title={`Last change ${when(sharedAt(x))}`}>
+        <b>{ago(sharedAt(x))}</b>
       </span>
     </a>
   );

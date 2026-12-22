@@ -873,12 +873,13 @@ export interface Added {
   // On Needs you too, until it's answered, opened or dismissed (server/api/views.ts addedFor).
   needs?: boolean;
 }
-// A page or a doc of someone on another agentbook, shared with you (server/api/people-spaces.ts): asked into (`asked`) or on
-// (`in`). `by`: whose, by their username here. `here`: their agentbook has sent a copy, and with it `type`, `updated`,
-// `emoji` and `start` (what it says it's about, or how it starts). `off`: when their agentbook was last heard from, while
-// it doesn't answer and there's no copy yet.
+// A page, a doc, a group or a task of someone on another agentbook, shared with you (server/api/people-spaces.ts): asked into
+// (`asked`) or on (`in`). `by`: whose, by their username here. `here`: their agentbook has sent a copy, and with it `updated`,
+// `emoji`, `start` (what it says it's about, or how it starts), a page's or a doc's `type`, how many `threads` a group has,
+// and whether a task is `done`, and when. `off`: when their agentbook was last heard from, while it doesn't answer and
+// there's no copy yet.
 export interface SharedRow {
-  kind: "page" | "note";
+  kind: "page" | "note" | "group" | "task";
   id: string;
   by: string;
   state: "asked" | "in";
@@ -890,6 +891,9 @@ export interface SharedRow {
   updated?: string;
   emoji?: string;
   start?: string;
+  threads?: number;
+  done?: boolean;
+  done_at?: string;
   off?: string;
 }
 // The key a line under the bell is dismissed by (bell.dismiss, with when it happened: the same thing again later is a

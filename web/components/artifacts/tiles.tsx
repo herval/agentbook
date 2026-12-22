@@ -7,6 +7,7 @@ import { ago, hueVars, pageStyle, plural } from "../../lib/format.ts";
 import { artType } from "../../lib/artifacts.ts";
 import type { ArtRow } from "../../lib/artifacts.ts";
 import { pageHref } from "../../lib/route.ts";
+import { sharedAt, sharedSays } from "../../lib/shared.ts";
 import { effectiveTheme, onThemeChange } from "../../lib/theme.ts";
 import type { SharedRow } from "../../../plugin/shared/api.ts";
 import type { NoteRow, Question, Thread } from "../../lib/types.ts";
@@ -133,11 +134,11 @@ export function SharedTile({ x, type, href }: { x: SharedRow; type: ArtRow["type
       )}
       <span className="pg-tile-b">
         <span className="ls-t">
-          <ThingFace kind={x.kind} of={x} className="pg-ico" />
+          <ThingFace kind={x.kind === "note" ? "note" : "page"} of={x} className="pg-ico" />
           <b>{title}</b>
         </span>
         <span className="ls-sub">
-          @{x.by}'s{x.here ? (x.kind === "page" && x.start ? ` · ${x.start}` : "") : x.off ? " · agentbook offline" : " · on the way"}
+          {[`@${x.by}'s`, sharedSays(x) || (x.kind === "page" ? x.start : "")].filter(Boolean).join(" · ")}
         </span>
         <span className="pg-tile-f">
           {x.here ? <TypeWord type={type} /> : null}
@@ -146,7 +147,7 @@ export function SharedTile({ x, type, href }: { x: SharedRow; type: ArtRow["type
               <PersonAvatar who={x.by} size="av--xs" />
             </span>
           </span>
-          <time>{ago(x.updated || x.at)}</time>
+          <time>{ago(sharedAt(x))}</time>
         </span>
       </span>
     </a>
