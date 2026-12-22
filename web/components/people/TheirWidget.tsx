@@ -2,6 +2,7 @@
 // code of its own. A connector's panel has the numbers it had when they were sent, and says when that was: its range and
 // its filters are its owner's to change.
 
+import { HtmlPanel } from "@open-relics/react";
 import { agoText, dayTime } from "../../lib/format.ts";
 import { unpictured } from "../../lib/their-text.ts";
 import type { Widget, WidgetData, WidgetType } from "../../../plugin/shared/types.ts";
@@ -36,7 +37,12 @@ export function TheirWidget({ username, page, w }: { username: string; page: str
       ) : w.panel && !w.at ? (
         <p className="muted">No numbers yet.</p>
       ) : type === "html" ? (
-        <TheirWidgetFrame key={`${username}/${page}/${w.id}/${w.code?.sha}`} username={username} page={page} w={w} />
+        <HtmlPanel panel={{ id: w.id, title: w.title || w.id }} data={{ height: 160, ...(w.data as WidgetData) }} host={{
+          renderFrame: (frame) => frame.kind === "live" && (
+            <TheirWidgetFrame key={`${username}/${page}/${w.id}/${w.code?.sha}`} username={username} page={page}
+              w={{ id: frame.path, title: frame.title, data: { data: frame.data, height: frame.height } }} />
+          ),
+        }} />
       ) : THEIRS_DRAWN.has(type) ? drawn() : (
         <p className="muted">Open {type} on the owner's agentbook.</p>
       )}

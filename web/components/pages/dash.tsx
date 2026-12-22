@@ -7,7 +7,7 @@
 // dash[page]: { key (the view and version asked for), want (the one on its way), view (as the server said it),
 // panels (id -> its answer, with the key it's for), pending (ids still coming), asked, got, error }.
 import { useEffect } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { ago, agoText, listText, webUrl } from "../../lib/format.ts";
 import { onStream } from "../../lib/live.ts";
 import { connectorsHref } from "../../lib/route.ts";
@@ -418,7 +418,10 @@ export function DashCard(props: CardProps) {
       </p>
     ) : null;
   // One with code of its own stays in its frame while it asks again: it hears each answer.
-  const body = w.type === "html" ? <WFrame p={p} w={w} self={data || undefined} /> : data ? <WidgetBody w={{ ...w, data }} onZoom={(from, to) => dashSet(p, { range: null, from, to })} /> : a?.error ? null : <p className="muted pn-wait">Asking {src}…</p>;
+  let body: ReactNode;
+  if (w.type === "html") body = <WFrame p={p} w={w} self={data || undefined} />;
+  else if (!data) body = a?.error ? null : <p className="muted pn-wait">Asking {src}…</p>;
+  else body = <WidgetBody w={{ ...w, data }} onZoom={(from, to) => dashSet(p, { range: null, from, to })} />;
   // Copy its answer as CSV.
   const csv = () => {
     setPageUi({ pnMenu: null });

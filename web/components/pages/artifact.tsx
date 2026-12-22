@@ -464,7 +464,8 @@ const XLSX_JS = "/xlsx/xlsx.js";
 // it (plugin/shared/canvas.ts's bringIn), a PowerPoint file, which becomes slides (plugin/shared/pptx.ts), or an Excel
 // file or a CSV, which becomes a Sheet (plugin/shared/sheet-import.ts). Null, with a toast that says why, when it can't
 // be one.
-export async function readArtifact(list: File[]): Promise<{ files: Record<string, string>; title: string; notes: string[] } | null> {
+export type ArtifactUpload = { files: Record<string, string>; title: string; notes: string[]; filename?: string };
+export async function readArtifact(list: File[]): Promise<ArtifactUpload | null> {
   let given: Record<string, Uint8Array> = {};
   let notes: string[] = [];
   const zip = list.length === 1 && PACKAGE_FILE.test(list[0].name) ? list[0] : null;
@@ -509,7 +510,7 @@ export async function readArtifact(list: File[]): Promise<{ files: Record<string
   const out: Record<string, string> = {};
   for (const [p, b] of Object.entries(r.files)) out[p] = await base64(b);
   if (r.uploads.length) notes.push(`${plural(r.uploads.length, "picture or font", "pictures or fonts")} left on claude.ai.`);
-  return { files: out, title: r.title, notes };
+  return { files: out, title: r.title, notes, filename: zip?.name };
 }
 const inflate = async (b: Uint8Array) => new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 export const base64 = (b: Uint8Array) =>
@@ -522,7 +523,7 @@ export const base64 = (b: Uint8Array) =>
 // Pick an HTML file, a .relic, a .zip, a .pptx, an .xlsx or a .csv, or (`folder`) a folder, or (`accept`) only a file of that kind,
 // and read it (readArtifact).
 const PICKED = ".html,.htm,.relic,.zip,.pptx,.xlsx,.xlsm,.csv,.tsv,text/html,application/zip,text/csv,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-export function pickArtifact(cb: (got: { files: Record<string, string>; title: string; notes: string[] }) => void, folder = false, accept = PICKED) {
+export function pickArtifact(cb: (got: ArtifactUpload) => void, folder = false, accept = PICKED) {
   const input = document.createElement("input");
   input.type = "file";
   if (folder) input.setAttribute("webkitdirectory", "");
@@ -557,8 +558,8 @@ export async function makeBoard(title: string) {
   location.hash = pageHref({ id: res.data.id });
 }
 // Upload one as a new artifact of yours, and open it.
-export const uploadArtifact = (folder = false) => pickArtifact(takeIn, folder);
-async function takeIn({ files, title, notes }: { files: Record<string, string>; title: string; notes: string[] }) {
+export const uploadArtifact = (folder = false) => pickArtifact(importArtifact, folder);
+export async function importArtifact({ files, title, notes }: ArtifactUpload) {
   const res = await post<{ id: string; page?: PageRow; kind?: "doc" | "dashboard"; title?: string; notes?: string[] }>("/api/pages/artifact", { files, title });
   if (!res.ok) return;
   if (res.data.kind) {
@@ -576,5 +577,5 @@ async function takeIn({ files, title, notes }: { files: Record<string, string>; 
 // And one dropped on Artifacts.
 export async function dropArtifact(list: File[]) {
   const got = await readArtifact(list).catch(() => void toast("Couldn't read that file."));
-  if (got) await takeIn(got);
+  if (got) await importArtifact(got);
 }

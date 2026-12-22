@@ -147,6 +147,8 @@ Its rows have versions too. A minute after the last change to them (ten minutes 
 
 ## Open Relics
 
+Choose **Artifacts → Import → Preview .relic** to read a package on your device. The preview uses the saved files and rows. Scripts and connector queries stay off. Choose **Import** in the preview to save a copy in agentbook and open the native view.
+
 agentbook's artifacts follow Open Relics 1.0, an open standard for artifacts, so one made here opens in other tools and one made there opens here. Any artifact downloads as a package, one `.relic` file (a ZIP): its own files, a `relic.json` with its title, description and icon, the rows it keeps, the pictures people added and its comments. Import takes one back, and so does an agent (`ab_artifact_write`, with its path).
 
 - A doc's package is its markdown (`doc.md`, `tabs/`) with its files, and a dashboard grid's is a `dashboard.json`. Bringing one in makes a doc or a dashboard here.

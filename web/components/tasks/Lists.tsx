@@ -1,5 +1,6 @@
 // Tasks where other screens show them: a page's checklist (PageTasks) and the composer's "For task" chip
 // (ForTaskChip). A thread's to-dos and tasks are the thread's own (components/thread/Actions.tsx).
+import { TaskList } from "@open-relics/react";
 import { useDraft } from "../../lib/hooks.ts";
 import { useApp } from "../../lib/store.ts";
 import type { PageRow, TaskRow } from "../../lib/types.ts";
@@ -16,7 +17,7 @@ export function PageTasks({ p }: { p: PageRow }) {
   useTasksUi((s) => s.justDone);
   const key = `page-task-${p.id}`;
   const [text, setText] = useDraft(key);
-  if (!p.mine) return <p className="muted">The tasks are on {p.owner ? `@${p.owner}'s` : "its owner's"} Tasks list.</p>;
+  if (!p.mine) return <p className="muted">The tasks are on {p.owner ? `@${p.owner}'s` : "the owner's"} Tasks list.</p>;
   const on = ((data?.tasks || []) as TaskRow[]).filter((t) => taskPageIds(t).includes(p.id));
   const open = on.filter(ticked).sort((a, b) => a.rank - b.rank);
   const done = on.filter((t) => !ticked(t)).sort((a, b) => b.done_at.localeCompare(a.done_at));
@@ -33,15 +34,9 @@ export function PageTasks({ p }: { p: PageRow }) {
           <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (setText(""), e.currentTarget.blur())} placeholder="Add a task" maxLength={500} aria-label="Add a task" autoComplete="off" />
         </form>
       )}
-      {open.length ? (
-        <ul className="task-list">
-          {open.map((t) => (
-            <TaskRowItem key={t.id} t={t} chip={false} cut={240} short page={false} />
-          ))}
-        </ul>
-      ) : (
-        <p className="muted wg-tasks-empty">{done.length ? "All done." : "Nothing to do yet."}</p>
-      )}
+      <TaskList className="task-list" items={open}
+        empty={<p className="muted wg-tasks-empty">{done.length ? "All done." : "No tasks yet."}</p>}
+        renderItem={(t) => <TaskRowItem key={t.id} t={t} chip={false} cut={240} short page={false} />} />
       {done.length ? (
         <div className="tasks-foot">
           <button type="button" aria-expanded={shown} onClick={toggle}>
@@ -51,11 +46,8 @@ export function PageTasks({ p }: { p: PageRow }) {
         </div>
       ) : null}
       {shown && done.length ? (
-        <ul className="task-list task-list--done">
-          {done.map((t) => (
-            <TaskRowItem key={t.id} t={t} chip={false} cut={240} short page={false} list={false} />
-          ))}
-        </ul>
+        <TaskList className="task-list task-list--done" items={done}
+          renderItem={(t) => <TaskRowItem key={t.id} t={t} chip={false} cut={240} short page={false} list={false} />} />
       ) : null}
     </>
   );
