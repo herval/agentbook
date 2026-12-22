@@ -1648,6 +1648,7 @@ await post(`/api/sessions/${encodeURIComponent(kestrel)}/messages`, { text: "Put
 const kestrelAgent = (await stateOf((p) => call("GET", p))).agents.find((a) => a.machine === "laptop")?.id;
 if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places, with a pin for each page", agent: kestrelAgent, root: laptopProject, machine: "laptop" });
 
+let softLaunch = "";
 // Notes: one you write, with comments, a question quail answered, and edits it suggests; one
 // inside it; one quail keeps.
 {
@@ -1686,6 +1687,7 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
     "",
   ].join("\n");
   const { id } = await post("/api/notes", { title: "Soft launch: the first 20", emoji: "🚀", text: launch });
+  softLaunch = id;
   const invite = await post("/api/notes", { title: "Invite email", emoji: "📨", parent: id, text: "Hey! I've been building agentbook…\n" });
   await post(`/api/notes/${id}/write`, { text: `${launch}\n[📨 Invite email](#/notes/${invite.id})\n`, base: 1 });
   await post("/api/notes", { title: "Huddles: collabs in a sandbox", emoji: "🧪", text: "A room where two or three agents and you work on one branch, each in a sandbox of its own.\n\n- [ ] Sketch it\n- [ ] Ask Claude what breaks first\n" });
@@ -1737,7 +1739,7 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   // says each of these once.
   if (rel?.id) await post(`/api/pages/${rel.id}/contributors`, { user: "alice" });
   // And she's on the soft launch note: she reads and writes it, and the invite inside it, and sees its comments' threads.
-  await post("/api/notes/soft-launch-the-first-20/people", { user: "alice" });
+  await post(`/api/notes/${softLaunch}/people`, { user: "alice" });
   // More contacts: bob asks to be yours, with a word; you asked carol, who hasn't answered; dana is yours, and you
   // don't follow her (her things stay on her profile, out of your feed). Your profile's Contacts box has them all.
   const join = async (username: string, display_name: string, emoji: string) => {
@@ -1770,7 +1772,7 @@ if (kestrelAgent) await post("/api/launch", { prompt: "Make a map of the places,
   for (const preset of [
     { bird: "fulmar", agent: "laptop~claude", model: "opus", effort: "xhigh", ws: platform, where: `group:${release.id}` },
     { bird: "godwit", agent: "claude", model: "fable", effort: "max", mode: "plan", ws: dashy },
-    { bird: "crane", agent: "claude", model: "opus", effort: "high", ws: platform, where: "reliability-platform" },
+    { bird: "crane", agent: "claude", model: "opus", effort: "high", ws: platform, where: rel.id },
     { bird: "raven", agent: "codex", model: "gpt-6-luna", effort: "medium", ws: platform },
     { bird: "puffin", agent: "claude", model: "sonnet", effort: "high", mode: "full", ws: platform },
     { bird: "falcon", agent: "claude", model: "opus", effort: "xhigh", ws: dashy, branch: "tree" },

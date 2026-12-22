@@ -23,6 +23,7 @@
 import { outline } from "./pages.ts";
 import type { Page as FullPage, Widget as FullWidget } from "./types.ts";
 import { plural } from "./text.ts";
+import { isUuid } from "./ids.ts";
 type Widget = Pick<FullWidget, "id" | "type"> & Partial<Omit<FullWidget, "id" | "type">>;
 type Page = Pick<FullPage, "id"> & Partial<Omit<FullPage, "id" | "widgets">> & { widgets?: Widget[] };
 
@@ -119,16 +120,17 @@ export interface Named {
   person?: NamedPerson;
 }
 
-// "@page" or "@page/widget", after the start, a space or a bracket. Page ids are made of [a-z0-9-] (pageId()).
+// "@page" or "@page/widget", after the start, a space or a bracket. Page ids are made of [a-z0-9-]: a UUIDv7 (ids.ts), or the
+// words of the title it had, for one made while ids came from titles.
 export const MENTION = /(^|[\s(])@(?!(?:ws|task|group|note|thread|agent):)([a-z0-9][a-z0-9-]*)(?:\/([A-Za-z0-9_.-]*[A-Za-z0-9_]))?(?![\w/-])/g;
 // "@widget", in short, for a widget on the page the message is about.
 const SHORT = /(^|[\s(])@(?!(?:ws|task|group|note|thread|agent):)([A-Za-z0-9_.-]*[A-Za-z0-9_])(?![\w/-])/g;
 // "@ws:<id>", a workspace. Its ids are made of [a-z0-9] (workspaceId()).
 export const WS_MENTION = /(^|[\s(])@ws:([a-z0-9]+)(?![\w/-])/g;
-// "@task:<id>", one of your tasks (taskId(): [a-z0-9]), and "@group:<id>", one of your groups (groupId(): [a-z0-9-]).
+// "@task:<id>", one of your tasks (taskId(): [a-z0-9]), and "@group:<id>", one of your groups ([a-z0-9-], as a page's).
 export const TASK_MENTION = /(^|[\s(])@task:([a-z0-9]+)(?![\w/-])/g;
 export const GROUP_MENTION = /(^|[\s(])@group:([a-z0-9][a-z0-9-]*)(?![\w/-])/g;
-// "@note:<id>", one of your notes (noteId(): [a-z0-9-]).
+// "@note:<id>", one of your notes ([a-z0-9-], as a page's).
 export const NOTE_MENTION = /(^|[\s(])@note:([a-z0-9][a-z0-9-]*)(?![\w/-])/g;
 // "@thread:<id>" and "@agent:<id>", another thread or an agent named for context. Ids may contain ":", "." or "~"
 // (OpenClaw keys, multi-machine ids), never at the end so trailing punctuation and markdown "~~" stay outside.
@@ -255,6 +257,10 @@ export function mentionsIn(text: string, pages: Record<string, Page>): { ref: st
   }
   return out;
 }
+
+// A token by a unique id that names nothing its reader sees (someone else's, or deleted), in words: the id would tell
+// them nothing. null for an id made of words, which stays as it's written: it may be an npm scope or a person.
+export const unseen = (kind: "page" | "note" | "group", id: string): string | null => (isUuid(id) ? { page: "an artifact", note: "a doc", group: "a group" }[kind] : null);
 
 // The text with what it names in words, for where a chip can't go (a thread's title, taken from its prompt):
 // "why did @reliability-ledger/m_p95 jump?" reads "why did HTTP p95 latency, 24h jump?".

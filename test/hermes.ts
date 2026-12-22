@@ -200,13 +200,13 @@ try {
   check(tg && /Telegram/.test(tg.rt?.blocked || "") && (await post(`/api/sessions/${TG}/messages`, { text: "and eggs" })).status === 409, "a Telegram conversation shows, and takes replies on Telegram");
 
   // ---------- its profiles ----------
-  const workAgent = "hermes-profile-work";
   const profiled = await until(async () => {
     const s = await state();
     return s.sessions?.some((x) => x.id === WK) && s;
   });
-  const work = profiled?.agents.find((a) => a.id === workAgent);
-  check(work?.kind === "hermes" && work.name === "Hermes work" && !profiled.agents.some((a) => /old|cache/.test(a.id)), "each profile Hermes has is an agent of its own, not a folder that isn't one or one it deleted");
+  const work = profiled?.agents.find((a) => a.name === "Hermes work");
+  const workAgent = work?.id;
+  check(work?.kind === "hermes" && work.name === "Hermes work" && !profiled.agents.some((a) => /old|cache/.test(a.name)), "each profile Hermes has is an agent of its own, not a folder that isn't one or one it deleted");
   check(profiled?.sessions.find((x) => x.id === WK)?.agent === workAgent && !profiled.sessions.some((x) => x.agent === workAgent && x.id !== WK), "with its own conversations");
   const atWork = await post("/api/launch", { prompt: "Plan the week", agent: workAgent, root: project });
   const workThread = await until(async () => (await state()).sessions.find((x) => x.launch === atWork.lid)?.id, 15000);
@@ -214,11 +214,11 @@ try {
   check(atWork.status === 200 && (await state()).sessions.find((x) => x.id === workThread)?.agent === workAgent && inWork && !db.prepare("SELECT id FROM sessions WHERE id = ?").get(workThread), "posting on its wall starts a session in that profile");
   fs.mkdirSync(path.join(PROFILES, "notes"));
   fs.writeFileSync(path.join(PROFILES, "notes", "SOUL.md"), "You keep notes.\n");
-  const notes = await until(async () => (await state()).agents.find((a) => a.id === "hermes-profile-notes" && !a.gone));
+  const notes = await until(async () => (await state()).agents.find((a) => a.name === "Hermes notes" && !a.gone));
   check(notes?.name === "Hermes notes", "one made while agentbook runs shows up, before it has a conversation");
   fs.writeFileSync(path.join(PROFILES, ".deleted", "notes"), "deleted\n");
   const gone = await until(async () => {
-    const a = (await state()).agents.find((x) => x.id === "hermes-profile-notes");
+    const a = (await state()).agents.find((x) => x.name === "Hermes notes");
     return (!a || a.gone) && true;
   });
   check(gone && !(await state()).agents.find((x) => x.id === workAgent)?.gone, "and one deleted leaves the list, the others staying");
@@ -238,7 +238,7 @@ try {
   fs.symlinkSync(path.join(TEST, "fake-hermes.ts"), binary);
   await uninstalled();
   check(await until(async () => (await state()).agents.some((a) => a.id === "hermes" && !a.gone)), "reinstall restores the same agent");
-  check(!(await state()).agents.some((a) => a.id === "hermes-profile-notes" && !a.gone), "reinstall leaves deleted profiles gone");
+  check(!(await state()).agents.some((a) => a.name === "Hermes notes" && !a.gone), "reinstall leaves deleted profiles gone");
 
   // ---------- its cron jobs, as routines ----------
   const hermesRow = (await state()).agents.find((a) => a.id === "hermes");

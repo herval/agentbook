@@ -30,6 +30,8 @@ import { sha256 } from "../plugin/shared/hash.ts";
 import { ORDER, boardFiles, boardRows, inBase64, png } from "./board-sample.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
+import { idIn } from "./harness-ids.ts";
 
 // These are a browser's, whose types aren't this file's (tsconfig.json).
 const frame = (name: string) => import(`../web/board/${name}.ts`);
@@ -238,15 +240,15 @@ try {
 
   const made = await req("POST", "/api/pages/artifact", { files: inBase64({ ...boardFiles(), "index.html": "<script>parent.postMessage('mine','*')</script>" }), title: "Kayak orders" }, me);
   const p1 = await page(made.id);
-  check(made.status === 200 && made.id === "kayak-orders" && !Object.keys(p1.files || {}).includes("rows.json") && p1.rows?.sha, "a whiteboard is made as any artifact is, its elements kept with its version", made.text);
+  check(made.status === 200 && isUuid(made.id) && !Object.keys(p1.files || {}).includes("rows.json") && p1.rows?.sha, "a whiteboard is made as any artifact is, its elements kept with its version", made.text);
   const base = await baseOf(made.id);
   const served = await req("GET", `${base}index.html`, undefined, me);
   check(/_board\/board\.js/.test(served.text) && !/'mine'/.test(served.text) && (await req("GET", `${base}_board/board.js`, undefined, me)).status === 200 && (await req("GET", `${base}_board/board.css`, undefined, me)).status === 200, "it's served as agentbook's own page, whatever came with it", served.text.slice(0, 300));
   const first = await rowsAt(made.id);
   check(Object.keys(first).length === 15 && first["elements/e10"].src === "/_blob/abc" && same(first[META].order, ORDER), "with all of its elements, as they came", Object.keys(first));
   let seen = "";
-  for (let i = 0; i < 40 && !seen.includes("kayak-orders"); i++, await sleep(100)) seen = (await req("GET", "/api/q/search?q=shipping", undefined, me)).text;
-  check(seen.includes("kayak-orders"), "what's on it is looked through", seen.slice(0, 300));
+  for (let i = 0; i < 40 && !seen.includes(made.id); i++, await sleep(100)) seen = (await req("GET", "/api/q/search?q=shipping", undefined, me)).text;
+  check(seen.includes(made.id), "what's on it is looked through", seen.slice(0, 300));
 
   // Its edits: fields of two people's, one who can't, versions.
   const edit = (list: object[], cookie = me, key = `k${Math.random()}`) => req("POST", `/api/pages/${made.id}/use`, { op: "board.edit", args: { key, edits: list, since: 0, marks: {} } }, cookie);
@@ -311,8 +313,8 @@ try {
   fs.writeFileSync(path.join(project, "board", "board.json"), '{ "v": 1 }');
   fs.writeFileSync(path.join(project, "board", "rows.json"), example);
   const theirs = await run(writeTool, { title: "Order flow", path: "board" });
-  check(!theirs.isError && /Made the artifact "order-flow"/.test(theirs.text), "the guide's example can be made", theirs.text);
-  const id = "order-flow";
+  const id = idIn(theirs.text);
+  check(!theirs.isError && isUuid(id), "the guide's example can be made", theirs.text);
   const about = await run(dataTool, { artifact: id });
   check(/a whiteboard: http/.test(about.text) && /5 elements: 1 text, 1 container, 2 shape, 1 arrow/.test(about.text) && /Pages: Page 1 \(p1\), 5/.test(about.text), "read, it says how many elements it has, of what, on which pages", about.text);
   const readAll = await run(dataTool, { artifact: id, path: "elements" });
@@ -349,8 +351,8 @@ try {
   fs.writeFileSync(path.join(project, "pictured", "img", "shop.png"), SHOP);
   fs.writeFileSync(path.join(project, "pictured", "rows.json"), JSON.stringify({ "elements/e1": { type: "image", x: 0, y: 0, w: 120, h: 80, src: "img/shop.png" } }));
   const pictured = await run(writeTool, { title: "Pictured", path: "pictured" });
-  const pictureRow = (await rowsAt("pictured"))["elements/e1"];
-  check(!pictured.isError && pictureRow?.src === e10.src && same(Object.keys((await page("pictured")).files).sort(), [`${e10.src.slice(1)}.png`, "board.json", "index.html"]), "or with the folder one is made of", [pictured.text, pictureRow]);
+  const pictureRow = (await rowsAt(idIn(pictured.text)))["elements/e1"];
+  check(!pictured.isError && pictureRow?.src === e10.src && same(Object.keys((await page(idIn(pictured.text))).files).sort(), [`${e10.src.slice(1)}.png`, "board.json", "index.html"]), "or with the folder one is made of", [pictured.text, pictureRow]);
   fs.writeFileSync(path.join(project, "pictured", "rows.json"), JSON.stringify({ "elements/e1": { type: "image", x: 0, y: 0, w: 120, h: 80, src: "/_blob/nowhere" } }));
   const lacking = await run(writeTool, { title: "Lacking", path: "pictured" });
   check(lacking.isError && /e1: there's no picture/.test(lacking.text), "which is refused when it names one that isn't in it", lacking.text);
@@ -359,12 +361,12 @@ try {
   check(/ab_artifact_data reads them/.test(onPage.text) && /topic whiteboard/.test(onPage.text), "ab_page_read says where its elements are", onPage.text.slice(0, 800));
   const big = Object.fromEntries(Array.from({ length: 1200 }, (_, i) => [`elements/e${i + 1}`, { type: "shape", x: i * 10, y: 0, w: 80, h: 80, color: "blue", text: "A step of the way, with words on it" }]));
   fs.writeFileSync(path.join(project, "board", "rows.json"), JSON.stringify(big));
-  await run(writeTool, { title: "Long", path: "board" });
+  const long = idIn((await run(writeTool, { title: "Long", path: "board" })).text);
   const ids = new Set<string>();
   let offset: number | undefined;
   let reads = 0;
   for (; reads < 12; reads++) {
-    const r = await run(dataTool, { artifact: "long", path: "elements", ...(offset ? { offset } : {}) });
+    const r = await run(dataTool, { artifact: long, path: "elements", ...(offset ? { offset } : {}) });
     for (const m of r.text.matchAll(/^(elements\/\S+) /gm)) ids.add(m[1]);
     offset = Number(/offset: (\d+)/.exec(r.text)?.[1]) || undefined;
     if (!offset) break;
@@ -392,9 +394,9 @@ try {
     fs.writeFileSync(path.join(project, p), JSON.stringify(x));
   }
   const folder = await run(bring, { path: "orders" });
-  check(/"kayak-orders/.test(folder.text) && !folder.isError, "a folder of Open Artifacts' is brought in", folder.text);
+  check(idIn(folder.text) && !folder.isError, "a folder of Open Artifacts' is brought in", folder.text);
   const asWritten = await run(writeTool, { title: "From a folder", path: "orders" });
-  check(!asWritten.isError && Object.keys(await rowsAt("from-a-folder")).length === 15, "or written as an artifact", asWritten.text);
+  check(!asWritten.isError && Object.keys(await rowsAt(idIn(asWritten.text))).length === 15, "or written as an artifact", asWritten.text);
 
   // ---------- looked at ----------
   if (!chromePath()) console.log("SKIP  the look: no Chrome here (AGENTBOOK_CHROME names one)");

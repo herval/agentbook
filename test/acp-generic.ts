@@ -129,11 +129,12 @@ try {
   const cliBin = path.resolve(here, "..", "bin", "agentbook-cli");
   const cliEnv = { ...env, AGENTBOOK_PORT: String(halves(port).cli) };
   const addOut = execFileSync(cliBin, ["acp", "add", "Fake ACP", "--env", "FAKE_SECRET=s3cr3t-val", "--", process.execPath, fakeScript], { env: cliEnv, encoding: "utf8" });
-  check(addOut.includes("acp-fake-acp") && addOut.includes("verified") && addOut.includes("v1.2.3"), "agentbook-cli acp add registers and verifies custom ACP agent via initialize probe");
+  const FAKE = /\((acp-[0-9a-f-]{36})\)/.exec(addOut)?.[1] || "";
+  check(FAKE && addOut.includes("verified") && addOut.includes("v1.2.3"), "agentbook-cli acp add registers and verifies custom ACP agent via initialize probe");
   const listOut = execFileSync(cliBin, ["acp", "list"], { env: cliEnv, encoding: "utf8" });
-  check(listOut.includes("acp-fake-acp") && listOut.includes("FAKE_SECRET") && !listOut.includes("s3cr3t-val"), "agentbook-cli acp list shows agent and env key names without leaking secret values");
-  const testOut = execFileSync(cliBin, ["acp", "test", "acp-fake-acp"], { env: cliEnv, encoding: "utf8" });
-  check(testOut.includes("answered ACP initialize") && testOut.includes("1.2.3"), "agentbook-cli acp test probes configured ACP harness");
+  check(listOut.includes(FAKE) && listOut.includes("FAKE_SECRET") && !listOut.includes("s3cr3t-val"), "agentbook-cli acp list shows agent and env key names without leaking secret values");
+  const testOut = execFileSync(cliBin, ["acp", "test", "fake acp"], { env: cliEnv, encoding: "utf8" });
+  check(testOut.includes("answered ACP initialize") && testOut.includes("1.2.3"), "agentbook-cli acp test probes configured ACP harness, by its name");
 
   // Verify secrets never leak through /api/acp/agents.
   const listed = await get("/api/acp/agents");
@@ -141,13 +142,13 @@ try {
   check(Array.isArray(listed.agents) && listed.agents[0]?.envKeys?.includes("FAKE_SECRET") && !serialized.includes("s3cr3t-val"), "API returns env key names only and never leaks secret values");
 
   // Wait for agent to appear in synced state.
-  const agentRow = await until(async () => (await all()).agents.find((a) => a.id === "acp-fake-acp"));
+  const agentRow = await until(async () => (await all()).agents.find((a) => a.id === FAKE));
   check(agentRow?.kind === "acp" && agentRow?.version === "1.2.3", "generic ACP agent syncs with kind 'acp' and probed version");
 
   // Start a thread and verify streaming updates (plan, diff, title, reply).
-  const started = await post("/api/launch", { agent: "acp-fake-acp", root: project, prompt: "hello world" });
+  const started = await post("/api/launch", { agent: FAKE, root: project, prompt: "hello world" });
   check(started.status === 200 && started.lid, "thread launch accepted for generic ACP agent");
-  const thread = await until(async () => (await all()).sessions.find((s) => s.agent === "acp-fake-acp"));
+  const thread = await until(async () => (await all()).sessions.find((s) => s.agent === FAKE));
   check(!!thread?.id && String(thread.proc).startsWith("acp:"), "thread created with acp: proc prefix");
   const tid = thread.id;
   check(!!(await said(tid, "Hello from fake ACP (1.2.3)")), "agent reply arrives on thread");
@@ -157,7 +158,7 @@ try {
 
   // Verify dynamic models and modes propagated onto AgentRow.
   const agentAfter = await until(async () => {
-    const a = (await all()).agents.find((x) => x.id === "acp-fake-acp");
+    const a = (await all()).agents.find((x) => x.id === FAKE);
     return a?.models?.list?.length && a?.modes?.length ? a : null;
   });
   check(agentAfter?.models?.list?.length === 2 && agentAfter?.modes?.join(",") === "ask,auto,plan,full", "dynamic models and mapped modes propagate to AgentRow");
@@ -231,14 +232,14 @@ try {
   await idle(tid);
 
   // Verify env reconfigure via /api/acp/configure updates child env and removal hides agent with existing threads.
-  const reconf = await post("/api/acp/configure", { agent: "acp-fake-acp", env: { FAKE_SECRET: "rotated-val" } });
+  const reconf = await post("/api/acp/configure", { agent: FAKE, env: { FAKE_SECRET: "rotated-val" } });
   check(reconf.status === 200, "/api/acp/configure updates env vars and restarts ACP server");
   await post(`/api/sessions/${tid}/messages`, { text: "CHECK_ENV" });
   check(!!(await said(tid, "ENV=rotated-val")), "restarted ACP server picks up rotated env var");
   await idle(tid);
 
-  const removed = await post("/api/acp/configure", { agent: "acp-fake-acp", remove: true });
-  check(removed.status === 200 && removed.removed === "acp-fake-acp" && removed.hidden === true, "removing an ACP agent with existing threads removes config and hides agent");
+  const removed = await post("/api/acp/configure", { agent: FAKE, remove: true });
+  check(removed.status === 200 && removed.removed === FAKE && removed.hidden === true, "removing an ACP agent with existing threads removes config and hides agent");
   check((await get("/api/acp/agents")).agents.length === 0, "removed ACP agent no longer appears in acp.json");
 } catch (e) {
   failures++;

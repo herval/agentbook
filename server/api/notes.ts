@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { knownBy } from "../policy.ts";
 import { AGENT_MENTION, mentionNote, NOTE_MENTION } from "../../plugin/shared/mentions.ts";
 import type { NamedNote } from "../../plugin/shared/mentions.ts";
-import { acceptIn, COMMENT_MAX, GUIDE_MAX, headId, lookFrom, NOTE_MAX, noteId, noteSummary, openComments, openSuggestions } from "../../plugin/shared/notes.ts";
+import { acceptIn, COMMENT_MAX, GUIDE_MAX, headId, lookFrom, NOTE_MAX, noteSummary, openComments, openSuggestions } from "../../plugin/shared/notes.ts";
 import type { TalksTo } from "../../plugin/shared/comments.ts";
 import { cleanText, critic, findIn, plainText } from "../../plugin/shared/notes-md.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
@@ -35,7 +35,7 @@ import { noteFilesFrom } from "./note-files.ts";
 import { agentStartedFrom, keepBeside, sayRead, startedFrom, together, versionLine } from "./note-save.ts";
 import type { VersionLine, Words } from "./note-save.ts";
 import { setStates, statesWrong } from "./live-state.ts";
-import { wholeName } from "../../plugin/shared/ids.ts";
+import { uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import { agentRows, mentionedOn, mostFor } from "./agents-on.ts";
 import type { AgentOnRow } from "../../plugin/shared/api.ts";
 
@@ -243,7 +243,7 @@ route("POST", "/api/notes", async (req, res) => {
   if (parent && !parentOk(null, parent, owner)) return fail(res, 404, "No such note to put it in.");
   const text = noteText(b.text);
   if (text.length > NOTE_MAX) return fail(res, 413, TOO_LONG);
-  const nid = noteId(title, (id) => !!state.notes[id]);
+  const nid = uuidv7();
   commit({ t: "note.create", nid, title, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, parent, text, by: { user: viewerName(req) }, owner, hand: true, ...(parent && b.tab ? { tab: nextTab(parent) } : {}) });
   ok(res, { id: nid });
 });
@@ -604,7 +604,7 @@ export function noteWriteForAgent(o: User, me: Asker, b, may: (sha: string) => b
     const title = str(b.title, 120).trim();
     if (!title) return { error: id ? `No note "${id}". Give a title to make one, or see ab_note_list.` : "A new note needs a title.", status: 400 };
     if (parent && !(parentOk(null, parent, o.id) && agentNote(o, parent, "edit"))) return notOnNote(o, parent, "edit");
-    const nid = noteId(title, (x) => !!state.notes[x]);
+    const nid = uuidv7();
     commit({ t: "note.create", nid, title, emoji: b.emoji ? str(b.emoji, 16).trim() : undefined, parent: parent || null, text: text || "", by, owner: o.id, made: me.agent, ...(files ? { files } : {}), ...(parent && b.tab ? { tab: nextTab(parent) } : {}) });
     keep(o.id);
     setStates(b.states, { note: state.notes[nid] }, o.username);
@@ -664,12 +664,7 @@ interface SaidIn {
 }
 // `linked`: each one's text once every one has its id, for the links between them. -> their ids, and how many comments.
 export function docsMade(o: User, by: By, made: string | null, docs: DocIn[], comments: unknown, linked: (text: string, ids: string[]) => string = (t) => t): { ids: string[]; comments: number } {
-  const taken = new Set<string>();
-  const ids = docs.map((d) => {
-    const id = noteId(d.title, (x) => !!state.notes[x] || taken.has(x));
-    taken.add(id);
-    return id;
-  });
+  const ids = docs.map(() => uuidv7());
   docs.forEach((d, i) => {
     for (const f of Object.values(d.files)) blobs.claim(f.sha, o.id);
     commit({ t: "note.create", nid: ids[i], title: d.title, emoji: d.emoji, parent: d.parent == null ? null : ids[d.parent], text: linked(d.text, ids), by, hand: !made, owner: o.id, made, ...(Object.keys(d.files).length ? { files: d.files } : {}), ...(d.from ? { from: d.from } : {}), ...(d.tab ? { tab: d.tab } : {}) });

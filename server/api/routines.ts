@@ -4,7 +4,7 @@ import { createRoutines } from "../routines.ts";
 import { writeChanges } from "../../plugin/shared/pages.ts";
 import { mentionNote } from "../../plugin/shared/mentions.ts";
 import { ARTIFACT_DATA, ARTIFACT_DATA_MAX } from "../../plugin/shared/artifacts.ts";
-import { allRoutines, applyRoutine, diffText, everyText, keepsDocs, watcherMemo, lineDiff, linkedTo, nextAt, okSignatures, reachAdded, reachFrom, reachText, routineDetail, routineId, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
+import { allRoutines, applyRoutine, diffText, everyText, keepsDocs, watcherMemo, lineDiff, linkedTo, nextAt, okSignatures, reachAdded, reachFrom, reachText, routineDetail, routineInput, routineLinks, routineSummary, routinesOfPage, runChanges, runsPerDay, scheduleText, soundsLikeWrite, unwatched, versionOf, waiting } from "../../plugin/shared/routines.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import type { May } from "../../plugin/shared/roles.ts";
 import { mayNot, noteMay, noteRole, pageMay, agentMayNot, notThere } from "../core/may.ts";
@@ -816,7 +816,7 @@ async function ownerWritesRoutine(req: Req, res: Res, r: Routine | null) {
     if (!id) return fail(res, 400, `There's no agent "${input.agent}" of yours.`);
     input.agent = id;
   }
-  const rid = r?.id || routineId(input.name, (id) => !!state.routines[id]);
+  const rid = r?.id || uuidv7();
   const before = r?.code_v || 0;
   const agent = r ? undefined : input.agent || ownersAgent(req, "claude");
   commit({ t: "routine.write", rid, page: r ? undefined : null, ...(thread !== undefined ? { thread } : {}), by: r ? undefined : { user }, ...(r ? {} : { owner: req.user.id }), ...input, ...(r ? {} : { agent }) });
@@ -1011,7 +1011,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
     const newest = r && versionOf(state, r.id, r.code_v);
     const version = { prompt: input.prompt ?? newest?.prompt, agent: input.agent !== undefined ? input.agent : newest?.agent, root: input.root !== undefined ? input.root : newest?.root, model: input.model !== undefined ? input.model : newest?.model };
     if (b.test) {
-      const fake = { id: r?.id || routineId(input.name || r?.name, (id) => !!state.routines[id]), name: input.name || r.name, page: p?.id || null, thread, owner: o.id, schedule: input.schedule || r.schedule };
+      const fake = { id: r?.id || "new", name: input.name || r.name, page: p?.id || null, thread, owner: o.id, schedule: input.schedule || r.schedule };
       const watch = input.watch || newest?.watch;
       const watched = fake.schedule?.kind === "watch" && watch ? { watch_test: await connectors.watching.test(o.id, { kind: "agent", watch, rid: r?.id || null }, connectors.confFor(o.id, watch)?.conf || null, connectors.confFor(o.id, watch)?.kind || null) } : {};
       return { test: { agent_test: true, prompt: routinePrompt(fake, version, fake.schedule?.kind === "watch" ? "watch" : "schedule", writesPages(agentRef(version.agent)?.a.kind)), runs_as: agentRef(version.agent)?.a.name || version.agent, root: version.root, when: scheduleText(fake.schedule), per_day: runsPerDay(fake.schedule), ...watched } };
@@ -1036,7 +1036,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
       return { test: t, reach: reachText(reach), ...(wt ? { watch_test: wt } : {}) };
     }
   }
-  const rid = r?.id || routineId(input.name, (x) => !!state.routines[x]);
+  const rid = r?.id || uuidv7();
   const before = r?.code_v || 0;
   commit({ t: "routine.write", rid, page: p?.id || null, thread, by: { agent, post }, ...(r ? {} : { owner: o.id }), ...input, summary: str(b.summary, 200) });
   r = state.routines[rid];

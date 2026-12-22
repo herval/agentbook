@@ -13,6 +13,7 @@ import { csvFrom, rowsIn } from "../web/dash/rows.ts";
 import guide from "../plugin/cli/tools/artifact-guide.ts";
 import { startDatadog } from "./fake-datadog.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 /* ---------- what it may say, on its own ---------- */
 
@@ -139,7 +140,9 @@ try {
     { id: "stars", type: "metric", data: { value: 52, series: [48, 50, 52] } },
     { id: "secret", type: "note", data: { text: "Unbound text" } },
   ] } });
-  check(tracker.id === "tracker", "an existing grid is available as a data source");
+  check(isUuid(tracker.id), "an existing grid is available as a data source");
+  DASH.datasets.stars.source.page = tracker.id;
+  FILES["dashboard.json"] = b64(JSON.stringify(DASH));
   const made = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Checkout", files: FILES } });
   const id = made.id as string;
   check(made.status === 200 && !!id, "an agent makes a dashboard with a layout of its own", made.text);
@@ -154,9 +157,9 @@ try {
   await req("POST", `/api/pages/${id}/contributors`, { cookie, body: { user: "alice", role: "view" } });
   const denied = await use({ id: "stars" }, alice);
   check(!denied.data && /unavailable/.test(denied.error), "sharing a layout grants no access to a private source");
-  await req("POST", "/api/pages/tracker/contributors", { cookie, body: { user: "alice", role: "view" } });
+  await req("POST", `/api/pages/${tracker.id}/contributors`, { cookie, body: { user: "alice", role: "view" } });
   check((await use({ id: "stars" }, alice)).data?.value === 52, "a viewer who can read both dashboards can see the saved value");
-  await req("POST", "/api/pages/tracker/contributors", { cookie, body: { user: "alice", remove: true } });
+  await req("POST", `/api/pages/${tracker.id}/contributors`, { cookie, body: { user: "alice", remove: true } });
   check(!(await use({ id: "stars" }, alice)).data, "revoking source access takes effect on the next request");
   const theirs = await use({ id: "slow", params: { service: ["core-api"] } }, alice);
   check(theirs.at === one.at && dd.calls.length === before, "someone who can gets the same answer, without asking again");
@@ -175,7 +178,7 @@ try {
   check(await until(async () => await radius() === "24px") && await text("#stars") === "52 / 48,50,52", "dashboard panels follow the theme while the chart stays open");
   await req("POST", "/api/me/prefs", { cookie, body: { theme: "original" } });
   check(await until(async () => await radius() === "10px"), "Original restores the dashboard defaults");
-  await req("POST", "/api/procs/box-1/pages", { body: { page: "tracker", widgets: [{ id: "stars", data: { value: 55, series: [50, 52, 55] } }] } });
+  await req("POST", "/api/procs/box-1/pages", { body: { page: tracker.id, widgets: [{ id: "stars", data: { value: 55, series: [50, 52, 55] } }] } });
   await f.js('dash.refresh("stars")');
   check(await until(async () => (await text("#stars")) === "55 / 50,52,55", 5000), "a layout follows the agent's update without rewriting the artifact");
   // A new editor can change the layout code. That must not let the editor read the

@@ -389,7 +389,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // The agents a runtime's app keeps in folders of their own (Hermes's profiles: runtime.ts's foundAgents). One not
   // here yet runs as one added with its folder does; one gone from there leaves the lists, its threads kept; one back
   // comes back. After the runtime's turn, as it's told while runtimes are being connected.
-  function foundAgents(kind: RuntimeId, root: string, found: { key: string; name: string; dir: string }[]) {
+  function foundAgents(kind: RuntimeId, root: string, found: { name: string; dir: string }[]) {
     queueMicrotask(() => {
       const canon = (d: string) => {
         try { return canonicalAgentDirectory(d); } catch { return path.resolve(d); }
@@ -405,8 +405,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
           if (known.gone) changed = !!commit({ t: "agent.gone", agent: known.id, gone: false }) || changed;
           continue;
         }
-        const id = `${kind}-profile-${f.key}`;
-        if (state.agents[id]) continue;
+        const id = `${kind}-${crypto.randomUUID()}`;
         commit({ t: "agent.hello", agent: id, agent_name: f.name, kind, config_dir: dir });
         threads.add(customRuntime({ id, name: f.name, kind, configDir: dir }));
         changed = true;

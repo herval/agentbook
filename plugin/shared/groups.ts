@@ -90,14 +90,6 @@ const line = (s: unknown, n = 160): string => {
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
 
-// A group's id, from its name: "agentbook 0.4" is "agentbook-0-4", and the next one with that name "agentbook-0-4-2".
-export function groupId(name: string | null | undefined, taken: (id: string) => boolean): string {
-  const base = String(name || "group").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48).replace(/-$/, "") || "group";
-  let id = base;
-  for (let i = 2; taken(id); i++) id = `${base}-${i}`;
-  return id;
-}
-
 // Files an agent takes as its instructions when they're in a folder it works in (CLAUDE.md, AGENTS.md and the like).
 // In a group's folder only its owner puts one: others in the group, and people on other agentbooks, can't steer its
 // agents.
