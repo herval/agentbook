@@ -102,14 +102,14 @@ function SendBox({ to, body, label, placeholder, sent }: { to: string; body: (te
   );
 }
 // Comments on a thread of theirs, each by whoever wrote it, and their replies, in the order they came. Under each
-// comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or waiting for them,
-// since its agent gets none until they send it on.
+// comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or neither. One they
+// rejected isn't told apart from one they haven't got to.
 function CommentsOf({ comments, heard = [], owner, agent }: { comments: TheirThing[]; heard?: { id: string; at: string }[]; owner: string; agent: string | null }) {
   if (!comments.length) return null;
   const sent = new Map(heard.map((h) => [h.id, h.at]));
   const list = [...comments].sort((a, b) => String(a.body.at).localeCompare(String(b.body.at)));
   const replied = (c: TheirThing) => list.some((r) => r.body.to && String(r.body.at) > String(c.body.at) && (r.body.to === c.id || list.find((x) => x.id === r.body.to)?.author === c.author));
-  const standing = (c: TheirThing) => (sent.has(c.id) ? `${owner} sent it to ${agent || "their agent"} · ${ago(sent.get(c.id))}` : replied(c) ? `${owner} replied` : `Waiting for ${owner}: ${agent || "their agent"} hasn't seen it`);
+  const standing = (c: TheirThing) => (sent.has(c.id) ? `Sent to ${agent || "their agent"} · ${ago(sent.get(c.id))}` : replied(c) ? `${owner} replied` : agent ? `Not sent to ${agent}` : `No reply from ${owner} yet`);
   return (
     <ul className="their-comments">
       {list.map((c) =>
@@ -259,7 +259,7 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
       {t.passed_on ? <p className="their-foot">{t.yours ? "Yours" : `@${t.author || "someone"}'s`}, passed on by {who.display_name.split(" ")[0]}.</p> : null}
       <CommentsOf comments={comments} heard={b.heard} owner={who.display_name.split(" ")[0]} agent={b.talk ? null : agent} />
       {!t.space && !t.passed_on && reload && b.role !== "view" ? (
-        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Send" placeholder={!b.talk && atLeast(b.role, "edit") ? `Message ${agent || "the agent"}` : "Comment"} sent={reload} />
+        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Send" placeholder="Comment" sent={reload} />
       ) : null}
       {b.role && reload ? <TheirSharing kind="thread" t={t} who={who} /> : null}
     </section>

@@ -143,10 +143,14 @@ const start = (args: string[], extra = {}) => {
   running.push(p);
   return p;
 };
+// Stops one, or finds it stopped already: one that died has no exit left to wait for.
+const stop = (p: Half) => new Promise<void>((r) => (p.exitCode !== null || p.signalCode ? r() : (p.once("exit", () => r()), p.kill())));
 const server = start([path.join(REPO, "bin", "agentbook-server")]);
-let cli = start([process.execPath, path.join(REPO, "plugin", "cli", "main.mjs"), "run"]);
 try {
-  await until(async () => (await fetch(`${SERVER}/api/health`).catch(() => null))?.ok);
+  // The server first: logged in to this machine's own page, a CLI that finds nothing answering there 3 s after it
+  // starts serves the page itself (webui.ts), and on a busy machine the two then take each other's port.
+  check(await until(async () => (await fetch(`${SERVER}/api/health`).catch(() => null))?.ok, 60000), "agentbook-server starts on what was imported");
+  const cli = start([process.execPath, path.join(REPO, "plugin", "cli", "main.mjs"), "run"]);
   const login = await signIn(SERVER);
   const cookie = (login.headers.get("set-cookie") || "").split(";")[0];
   check(login.ok && cookie, "oscar signs in, as the account he had");
@@ -197,8 +201,8 @@ try {
   restored.kill();
 
   // ---------- the machine off ----------
-  cli.kill();
-  await new Promise((r) => cli.once("exit", r));
+  check(cli.exitCode === null && !cli.signalCode, "agentbook-cli ran all along");
+  await stop(cli);
   await until(async () => (await stateOf(get)).machines?.find((m) => m.name === "laptop" && !m.online), 12000);
   const file = await fetch(`${SERVER}/api/files/f1`, { headers: { cookie } });
   check(file.ok && (await file.text()) === "the report", "the post's files open with the machine off: the import brought them");
@@ -206,8 +210,7 @@ try {
   check(stepsOff.steps?.some((x) => /Run the tests/.test(x.title)), "and so does its work");
 
   // ---------- again ----------
-  server.kill();
-  await new Promise((r) => server.once("exit", r));
+  await stop(server);
   const second = importOnce();
   check(second.status === 0 && /nothing new|already/.test(second.stdout) && !/tasks/.test(second.stdout), `importing again adds nothing twice, from the database in its cli/ now (${second.stdout.trim().split("\n")[0]})`);
 } catch (e) {

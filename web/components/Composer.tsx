@@ -503,7 +503,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
   }, [want?.machine, want?.root]);
 
   // Who it starts shared with; `people` goes with it only when you've changed that here.
-  const startWith = startWithOf(pick, sharePicked, { full: !you && !!mode?.full });
+  const startWith = startWithOf(pick, sharePicked);
   const people = sharePicked ? startWith : undefined;
   const groupPicked = group?.id || pickedGroup(pageValue)?.id || null;
   const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick };
@@ -1119,7 +1119,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
             <div className="compose-sheet-foot">
               {cloudBtn}
               {attachBtn}
-              <ComposeShare at={pick} people={startWith} full={!!mode?.full && !you} cls="share-btn--sheet" />
+              <ComposeShare at={pick} people={startWith} cls="share-btn--sheet" />
               <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
                 <span>{on ? "Starting…" : "Start"}</span>
                 <Icon name="arrowUp" />
@@ -1173,7 +1173,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
             {cloudBtn}
             {onPoll ? <PollButton onClick={onPoll} /> : null}
             {attachBtn}
-            <ComposeShare at={pick} people={startWith} full={!!mode?.full && !you} cls="share-btn--box" />
+            <ComposeShare at={pick} people={startWith} cls="share-btn--box" />
             <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
               <Icon name="arrowUp" />
               <span className="q-lbl">{on ? "Starting…" : "Start"}</span>

@@ -35,8 +35,10 @@ function threadLines(t: Asking): string[] {
     if (q.detail) out.push(cut(q.detail, 1500));
     if (q.options?.length) out.push(`Answers: ${q.options.map((o) => cut(o.label, 200)).join(" / ")}`);
   }
-  if (!t.questions?.some((q) => !q.answered) && t.asking?.line) out.push(`${t.asking.kind === "stopped" ? "Stopped" : "Says"}: ${cut(t.asking.line, 1000)}`);
-  for (const c of t.held_people || []) out.push(`@${c.who} wrote, and waits for your OK: ${cut(c.text, 600)}`);
+  if (!t.questions?.some((q) => !q.answered) && t.asking?.line && t.asking.kind !== "person") out.push(`${t.asking.kind === "stopped" ? "Stopped" : "Says"}: ${cut(t.asking.line, 1000)}`);
+  // Who wrote, not what: the app is an agent, and no agent reads those words before its person sends them on.
+  const wrote = [...new Set((t.held_people || []).map((c) => `@${c.who}`))];
+  if (wrote.length) out.push(`${wrote.join(", ")} wrote on it. They send or reject that on agentbook.`);
   return out;
 }
 const postLines = (p: FPostRow): string[] => [`## ${cut(p.title, 200)}`, `A post on the feed, from ${p.poster.name}. ${linkTo("post", p.id)}`, ...(p.text ? [cut(p.text, 1500)] : []), ...(p.buttons.length ? [`Answers: ${p.buttons.map((b) => cut(b.label, 200)).join(" / ")}`] : [])];

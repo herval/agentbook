@@ -188,7 +188,7 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 
 /* ---------- top bar ---------- */
 
-.top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); align-items: center; height: 60px; padding: 0 16px; background: var(--card); box-shadow: 0 1px 0 var(--line); }
+.top { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); column-gap: 16px; align-items: center; height: 60px; padding: 0 16px; background: var(--card); box-shadow: 0 1px 0 var(--line); }
 .top-left { display: flex; align-items: center; gap: 12px; }
 .wordmark { font-size: 1.3125rem; font-weight: 750; letter-spacing: -0.035em; }
 .wordmark:hover { text-decoration: none; }
@@ -1552,13 +1552,29 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 .subx-bub .who { display: block; color: var(--ink); font-size: 0.78125rem; }
 .subx-bub .who time { margin-left: 4px; color: var(--ink-3); font-weight: 400; }
 .subx-bub .plain { margin: 0; white-space: pre-wrap; }
-/* A person's (SubPane.tsx's PersonConvo): what someone elsewhere wrote, held for you until you send it on or take
-   it down; what you sent on, and the agent's answer; your replies. */
+/* A person's (SubPane.tsx's PersonConvo): what someone elsewhere wrote, held for you until you send it on or reject
+   it, one at a time or all of theirs; what you sent on, and the agent's answer; your replies. */
+.held-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 4px; }
+/* The row stays in reach while you tick your way down: under the tabs on the thread's own page, and at the top of the
+   conversation in the Workbench, which scrolls under them. */
+:is(.post > .stabs--page ~ *, .wb-chat) .held-head { position: sticky; top: 0; z-index: 4; margin: 0 -4px 4px; padding: 6px 4px; background: var(--card); }
+.post > .stabs--page ~ * .held-head { top: 101px; }
+/* over the padding above, where what scrolls by would show */
+.wb-chat .held-head { box-shadow: 0 -12px 0 var(--card); }
+.held-head > b { flex: 1 1 0; min-width: 5em; overflow: hidden; font-size: 0.875rem; text-overflow: ellipsis; white-space: nowrap; }
+.held-head .person-acts { margin: 0 0 0 auto; }
 .subx-msg.is-held .subx-bub { box-shadow: inset 0 0 0 1px var(--sun); }
 .person-held { margin: 6px 0 0; padding: 6px 0 0; border-top: 1px dashed var(--line-2); }
-.person-held > p { display: flex; gap: 5px; align-items: center; margin: 0; color: var(--sun-ink); font-size: 0.78125rem; font-weight: 600; }
+.held-mark { display: flex; gap: 5px; align-items: center; width: fit-content; margin: 0; color: var(--sun-ink); font-size: 0.78125rem; font-weight: 600; }
+label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: pointer; }
+.held-mark input { flex: none; width: 16px; height: 16px; margin: 0 2px 0 0; accent-color: var(--ink); cursor: inherit; }
 .person-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
-.person-state { margin: 4px 0 0; color: var(--ink-3); font-size: 0.75rem; }
+.subx-msg.is-rejected .subx-bub > :not(.held-done) { opacity: 0.5; }
+.held-done { display: flex; align-items: center; gap: 5px; margin: 6px 0 0; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
+.held-done.is-sent { color: var(--green-ink); }
+.held-done .i { flex: none; width: 13px; height: 13px; }
+.held-done button { margin-left: 8px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.held-done button:hover { color: var(--ink); text-decoration: underline; }
 .person-sent { display: flex; gap: 6px; align-items: baseline; margin: 0 0 0 34px; color: var(--ink-3); font-size: 0.78125rem; }
 .person-sent > .i { flex: none; align-self: center; }
 .person-sent > span { min-width: 0; }
@@ -4845,9 +4861,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .role-adds { display: grid; gap: 6px; margin: 8px 0 0; color: var(--ink-2); font-size: 0.8125rem; }
 .role-adds > span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .role-adds b { color: var(--ink); font-weight: 600; }
-/* Your message to someone else's thread, as an Editor of it (thread/ReplyBox.tsx). */
-.editor-box { display: flex; align-items: flex-end; gap: 8px; }
-.editor-box textarea { flex: 1; min-width: 0; padding: 9px 11px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--card); color: inherit; font: inherit; font-size: 0.9375rem; resize: vertical; }
 /* Who's on one of a contact's, on your page, and what your role lets you do to it there (people/TheirThings.tsx). */
 .their-share { margin-top: 16px; }
 .their-page .their-share { margin-top: 0; }
@@ -6632,11 +6645,8 @@ a.pin-open:hover { text-decoration: none; }
 .fl-box .fb-row--warn > svg.i { color: var(--red); }
 /* Your invite link, at the top of your Contacts: the one you give, over the Add box where you paste theirs. */
 .fl-invite { margin: 2px 0 8px; padding: 10px 12px; border-radius: 12px; background: var(--well); }
-.fl-invite p { margin: 0 0 8px; color: var(--ink-2); font-size: 0.8125rem; line-height: 1.4; }
-.fl-invite > div { display: flex; gap: 6px; }
-.fl-invite input { flex: 1; min-width: 0; height: 1.875rem; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink-3); font: inherit; font-size: 0.78125rem; text-overflow: ellipsis; }
-.fl-invite input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); color: var(--ink); }
 p.fl-invite--off { color: var(--ink-3); font-size: 0.8125rem; line-height: 1.4; }
+.fl-mail { display: inline-grid; place-items: center; background: var(--well); color: var(--ink-3); }
 .fl-add { position: relative; margin: 2px 0 8px; padding: 12px; border-radius: 12px; background: var(--well); }
 .fl-add form { display: flex; gap: 6px; }
 .fl-add input { flex: 1; min-width: 0; height: 2rem; padding: 0 10px; border: 0; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1px var(--line-2); font: inherit; font-size: 0.875rem; }
@@ -7481,12 +7491,13 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .feed-shell--wb { --wb-tint: color-mix(in srgb, var(--bg) 55%, var(--card)); --wb-fill: color-mix(in srgb, var(--ink) 7.5%, transparent); --wb-hover: color-mix(in srgb, var(--ink) 4.5%, transparent); display: flex; flex: 1; flex-direction: column; width: 100%; min-height: 0; max-width: none; margin: 0; padding: 0; gap: 0; }
 .feed-shell--wb > main.feed { display: flex; flex: 1; flex-direction: column; min-height: 0; gap: 0; }
 .feed-shell--wb .list-head { flex: none; min-height: 44px; padding: 0 10px 0 12px; border-bottom: 1px solid var(--line); background: var(--wb-tint); }
-/* its filters in the top bar's middle (FeedStream.tsx), so the window has one bar: no title, its menus pushed against
-   you. A phone's has no room, and they're the row under it, above. */
-.top-mid { grid-column: 2; min-width: 0; }
+/* its filters in the top bar, right of search (FeedStream.tsx), so the window has one bar: no title, its menus pushed
+   against you. A phone's has no room, and they're the row under it, above. */
+.top-mid { flex: 1; min-width: 0; }
 .top-mid:empty { display: none; }
-.top:has(> .top-mid:not(:empty)) { grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: 16px; }
 .top-mid > .list-head { min-height: 0; padding: 0; background: none; }
+/* their names stay down to where they still fit beside search, while none is picked */
+@container (min-width: 28.5rem) { .top-mid > .list-head:not(:has(.fb-f.is-set)) .fb-f:not(.fb-title) .fb-opt > span { display: revert; } }
 /* The activity bar, the side bar, the editor and Details, and the status bar along the foot: a grid of named areas, so
    whichever of them shows takes its place. */
 .wb { --wb-rail: 272px; --wb-side: 440px; --wb-act: 48px; --wb-gut: 64px; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--wb-act) var(--wb-rail) minmax(380px, 1fr) minmax(0, var(--wb-side)); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "act rail mid side" "status status status status"; }
@@ -7844,7 +7855,7 @@ body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; user-s
 .wb-ptabs > button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-3); font: inherit; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
 .wb-ptabs > button:hover { color: var(--ink-2); }
 .wb-ptabs > button.is-on { border-bottom-color: currentColor; color: var(--ink); }
-.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 16px; text-align: center; }
+.wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 1rem; text-align: center; }
 .wb-pacts { display: flex; gap: 2px; margin-left: auto; }
 .wb-pacts .icon-btn { width: 26px; height: 26px; color: var(--ink-3); }
 .wb-pacts svg.i { width: 15px; height: 15px; }

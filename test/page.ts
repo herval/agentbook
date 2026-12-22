@@ -465,6 +465,30 @@ check(await desktop.js(`(async () => { for (let i = 0; i < 50; i++) { const row 
 check(await desktop.js(`(async () => { for (let i = 0; i < 30; i++) { if (document.querySelector('.edition-grid button[aria-pressed=true]')?.value === 'original') return true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "and opens the gallery on the theme you have");
 await desktop.click('.edition-grid button[value="cutout"]');
 check(await editionOn(iphone, "cutout") && await cutoutOn(iphone), "choosing Cutout there switches the other tab back too");
+// Search is in the middle of the bar, at any width, and the Workbench's filters fit beside it.
+const barView = await desktop.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+for (const view of ["cards", "workbench"]) {
+  await desktop.js(`localStorage.setItem('agentbook.feedView', '${view}')`);
+  await desktop.load(`${BASE}/#/`);
+  await desktop.js(`(async () => { for (let i = 0; i < 100 && !document.querySelector('${view === "workbench" ? ".top-mid .fb-opt" : ".feed .post"}'); i++) await new Promise((r) => setTimeout(r, 100)); })()`);
+  for (const width of [862, 1100, 1280, 1440]) {
+    await desktop.cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(150);
+    const bar = await desktop.js<{ off: number; clear: boolean; names: number; wide: boolean }>(`(() => {
+      const at = (el) => el.getBoundingClientRect(), search = at(document.querySelector('.top .search'));
+      const right = [...document.querySelectorAll('.top-right button, .top-right a')].map(at).filter((r) => r.width);
+      return {
+        off: Math.round(Math.abs((search.left + search.right) / 2 - document.documentElement.clientWidth / 2)),
+        clear: at(document.querySelector('.top .wordmark')).right <= search.left && right.length > 0 && right.every((r) => r.left >= search.right && r.right <= innerWidth),
+        names: [...document.querySelectorAll('.top-mid .fb-opt > span')].filter((el) => at(el).width).length,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      };
+    })()`);
+    check(bar.off <= 1 && bar.clear && !bar.wide && (view === "cards" || width < 1280 || bar.names === 5), `at ${width}px, ${view}: search is in the middle of the bar, clear of what's on both sides (${JSON.stringify(bar)})`);
+  }
+}
+await desktop.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await desktop.js(barView == null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(barView)})`);
 
 /* ---------- the screens ---------- */
 
@@ -1924,14 +1948,21 @@ const pick2 = await chatNext();
 const pickSaid = pickC.you.at(-1) || "";
 check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes(pick0.row[0]), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
 check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
-// A day that's past has its time too.
-await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:cron:morning')`);
-let chatWhen: string[] = [];
-for (let i = 0; i < 60 && !chatWhen.length; i++) {
+// A day that's past has its time too: the demo's Telegram chat starts four days ago, whatever the hour is now.
+await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:telegram:direct:oscar')`);
+type ChatWhen = { said: string; want: string; days: number };
+let chatWhen: ChatWhen | null = null;
+for (let i = 0; i < 60 && !chatWhen; i++) {
   await sleep(100);
-  chatWhen = await desktop.js<string[]>(`document.querySelector('.cm-title h2')?.textContent.trim() === 'Morning briefing' ? [...document.querySelectorAll('.cm-when time')].map((el) => el.textContent.trim()) : []`);
+  chatWhen = await desktop.js<ChatWhen | null>(`(() => {
+    const el = document.querySelector('.cm-title h2')?.textContent.trim() === 'Dinner on Friday' && document.querySelector('.cm-when time');
+    if (!el) return null;
+    const d = new Date(el.dateTime);
+    const day = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    return { said: el.textContent.trim(), want: day + ' ' + [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':'), days: Math.round((Date.now() - d) / 864e5) };
+  })()`);
 }
-check(chatWhen.length > 0 && chatWhen.every((x) => /^\D.* \d\d:\d\d$/.test(x) && !x.startsWith("Today")), `what was said on a day before says the day and the time (${chatWhen.join(" | ")})`);
+check(chatWhen?.days === 4 && chatWhen.said === chatWhen.want, `what was said on a day before says the day and the time (${JSON.stringify(chatWhen)})`);
 // A question: its answers are over the box too, and a press answers it.
 const talk4 = await chatTalk(HERON);
 check(!!talk4.asks && talk4.row && talk4.picks.includes("Outline") && talk4.said.some((x) => x.includes("Which menubar icon")), `a question is a bubble, with its answers over the box (${JSON.stringify(talk4)})`);

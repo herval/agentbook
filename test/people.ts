@@ -583,10 +583,32 @@ try {
   const replied = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${two?.id}/reply`, { text: "REPLY-alice not yet" });
   check(replied.status === 200 && replied.reply?.to === two?.id && replied.reply.from === "you", `alice replies in his card (${JSON.stringify(replied)})`);
   const now = await saidOn();
-  check(now.find((c: Json) => c.id === two?.id)?.held === false && now.at(-1)?.text === "REPLY-alice not yet" && !(await agentGot(thread?.id)).includes("COMMENT2-bob"), "which deals with it: held no more, and her agent never got it");
+  check(now.find((c: Json) => c.id === two?.id)?.held === true && now.at(-1)?.text === "REPLY-alice not yet" && !(await agentGot(thread?.id)).includes("COMMENT2-bob"), "his message is still held: only Send or Reject deals with it");
   await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${two?.id}/reply`, { text: "REPLY2-alice later today" });
   check((await saidOn()).filter((c: Json) => c.from === "you").length === 2, "she can reply again: replies are many");
   const rid = replied.reply?.id;
+  // Rejected: her agent never gets it, he isn't told, and Undo holds it again.
+  const onTheirs = `/api/threads/${encodeURIComponent(thread?.id)}/people`;
+  const rejected = await post(alice, `${onTheirs}/reject`, { ids: [two?.id] });
+  const no = (await saidOn()).find((c: Json) => c.id === two?.id);
+  check(rejected.status === 200 && no?.held === false && !!no.rejected && !no.passed, `she rejects it: held no more, and marked so on her page (${JSON.stringify(no)})`);
+  check(await until(async () => !((await get(alice, "/api/q/feed?feed=1&n=100&filter=needs")).list || []).includes(`thread:${thread?.id}`)), "and her thread doesn't need her for it");
+  const hisCopy = JSON.stringify((await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`)).thing || {});
+  check(!/reject/i.test(hisCopy), "bob's page hears nothing of that");
+  await post(alice, `${onTheirs}/reject`, { ids: [two?.id], undo: true });
+  check((await saidOn()).find((c: Json) => c.id === two?.id)?.held === true, "Undo holds it again");
+  // Two at once: one message to her agent, oldest first. An Owner of the thread is held as anyone is.
+  const own = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`, { user: "bob", role: "own" });
+  await until(async () => (await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`)).thing?.body?.role === "own");
+  await post(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}/comments`, { text: "COMMENT3-bob and the slow one" });
+  const three = await until(async () => (await saidOn()).find((c: Json) => c.from === "them" && /COMMENT3-bob/.test(c.text)));
+  check(own.status === 200 && three?.held === true && !(await agentGot(thread?.id)).includes("COMMENT3-bob"), `made an Owner of it, what he writes is still held (${own.status} ${own.error || ""} ${JSON.stringify(three)})`);
+  const sentBoth = await post(alice, `${onTheirs}/pass`, { ids: [three?.id, two?.id] });
+  const gotBoth = await until(async () => ((await agentGot(thread?.id)).includes("COMMENT3-bob") ? agentGot(thread?.id) : null));
+  check(sentBoth.status === 200 && /COMMENT2-bob[^»]*»(\\n)+[^«]*«COMMENT3-bob[^»]*»\\n\(Alice Liddell passed them on to you/.test(gotBoth || ""), `she sends both: one message, his words in the order they came (${sentBoth.status} ${sentBoth.error || ""} ${(gotBoth || "").slice(-600)})`);
+  const done = (await saidOn()).filter((c: Json) => [two?.id, three?.id].includes(c.id));
+  check(done.length === 2 && done.every((c: Json) => c.passed && !c.held), "and neither is held any more");
+  check((await post(alice, `${onTheirs}/reject`, { ids: [two?.id] })).status === 409 && (await post(alice, `${onTheirs}/pass`, { ids: [two?.id] })).status === 409, "one that was sent can't be rejected, or sent again");
   await onThread(thread?.id, "carol");
   const onCarol = await until(async () => {
     const t = await get(carol, `/api/people/alice/things/${encodeURIComponent(lane?.id)}`);

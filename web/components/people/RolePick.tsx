@@ -174,17 +174,13 @@ export interface Opens {
   threads?: string[];
   docs?: string[];
   shows?: Role;
-  // A thread's agent, and its machine: "Claude on brick-3"; and the machine, when it takes a message only with your passkey.
-  runs?: string | null;
-  signed?: string | null;
 }
-export function roleOpens(call: string, role: Role, was: Role | null, { threads = [], docs = [], shows = "view", runs = null, signed = null }: Opens): string {
+export function roleOpens(call: string, role: Role, was: Role | null, { threads = [], docs = [], shows = "view" }: Opens): string {
   const gets = (need: Role) => atLeast(role, need) && !(was && atLeast(was, need));
   const can = [
     ...(gets("own") ? ["add people"] : []),
-    ...(runs && !signed && gets("edit") ? [`run ${runs}`] : []),
     ...(threads.length && gets(shows) ? [`see ${threads.length === 1 ? "your thread" : `${threads.length} of your threads`}: ${some(threads)}`] : []),
     ...(docs.length && gets("view") ? [`read ${docs.length === 1 ? "the doc inside" : `${docs.length} docs inside`}: ${some(docs)}`] : []),
   ];
-  return [can.length ? `${call} can ${listText(can)}.` : "", signed && gets("edit") ? `${signed} takes messages only with your passkey, so ${call}'s wait for you.` : ""].filter(Boolean).join(" ");
+  return can.length ? `${call} can ${listText(can)}.` : "";
 }

@@ -15,10 +15,7 @@ import { noFullAccess } from "../core/guards.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
 import { agentOfPost, deviceFor, isOwner, markAll, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
-import { postOr404, seesPost, threadMay, threadRole } from "../core/follows.ts";
-import { mayNot } from "../core/may.ts";
-import { atLeast } from "../../plugin/shared/roles.ts";
-import { tellAgent } from "./thread-roles.ts";
+import { postOr404, seesPost } from "../core/follows.ts";
 import { canStart, readOf, signedOr428, steer } from "../core/commands.ts";
 import { news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
@@ -108,20 +105,13 @@ export const uploadsOf = (req: Viewer, ids: unknown) =>
     .slice(0, 20);
 
 // A message from you, with any files you attached (uploaded first). On an ended post, it resumes the
-// conversation. On a machine that's off, it waits for it.
+// conversation. On a machine that's off, it waits for it. Yours alone to write to: what anyone else says on the thread
+// waits for you to send it on (./people-comments.ts).
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; own?: string; browser?: boolean }>(req);
-  const p = postOr404(req, res, params.id, "see");
+  const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  if (b.browser === true && (!p.mine || p.s.archived || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
-  // Someone else's: from one of its Editors, in words, as theirs (./thread-roles.ts).
-  if (!p.mine) {
-    if (!atLeast(threadMay(req, p.id), "edit")) return fail(res, 403, mayNot(threadRole(req.user?.id, p.id), "edit"));
-    const words = str(b.text, 4000).trim();
-    if (!words) return fail(res, 400, "Write something.");
-    if (await tellAgent(p, req.user!, words)) return ok(res);
-    return fail(res, 409, `${p.s.label} can't take a message from you now. @${ownerOf(p.D)?.username} can.`);
-  }
+  if (b.browser === true && (p.s.archived || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
   const files = uploadsOf(req, b.files);
   // A widget named in short is one on the thread's page: written out in full, it means the same thing anywhere. Its
   // agent gets a note on what each page and widget it names showed (mentions.ts), of the pages its sender may see.

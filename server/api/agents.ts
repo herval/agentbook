@@ -10,7 +10,7 @@ import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
 import type { McpServerSeen } from "../../plugin/shared/types.ts";
 import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
 import { sharedOf, seesAgent, agentPeopleRows } from "../core/follows.ts";
-import { readOf, steer, takesUnsigned } from "../core/commands.ts";
+import { readOf, steer } from "../core/commands.ts";
 import { machineSeen } from "./views.ts";
 import { withPeek } from "./queries.ts";
 import { threadsOn } from "./routines.ts";
@@ -292,7 +292,7 @@ function agentDetail(ref: AgentRef, req: Viewer) {
   const files = [...st.files, ...outOfMemory(st, "files", withFiles)].filter((f) => withFiles.has(f.post) && !f.embedded && !f.pending).sort((a, b) => (b.at || "").localeCompare(a.at || "")).slice(0, 60);
   const out = mine ? { agent, files, models, hosts, skills: skillList, mcps: mcpList } : { agent, files: files.map(fileForOthers), models, hosts: [], skills: skillList.map(({ name, description, used, sessions: n }) => ({ name, description, used, sessions: n })) };
   const q = relay.qualify(D, out);
-  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline, ...(mine ? { people: agentPeopleRows(ref.id || relay.idOf(D, local)), waits_signed: takesUnsigned(D, "post.deliver", { text: "" }) ? null : D.name } : {}) }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
+  return { ...q, agent: { ...q.agent, machine: D.name, offline: !relay.online(D) || !!agent.offline, ...(mine ? { people: agentPeopleRows(ref.id || relay.idOf(D, local)) } : {}) }, follow: mine ? null : agentFollowFor(req, ref.id || relay.idOf(D, local), ownerOf(D)?.id || null) };
 }
 
 // An agent's routines and their runs, for its owner only: they're how it's set up, like its folders. A run is read

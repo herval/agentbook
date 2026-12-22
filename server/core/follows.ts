@@ -168,8 +168,7 @@ export const threadsElsewhere = (ownerId: string): Elsewhere[] => elsewhere(owne
 export const seesPost = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || sharedOf(req, p.id) !== undefined) && agentSees(req.user, p.id, p);
 export const seesWork = (req: Viewer, p: PostRef) => !!p && (isOwner(req, p.D) || sharedOf(req, p.id) === true) && agentSees(req.user, p.id, p);
 // A post this request may see ("see"), see the work of ("work"), share and archive ("share": its Owners), or act on as its
-// owner ("own": what runs on their machine is theirs to steer; an Editor messages its agent through them,
-// ../api/thread-roles.ts): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.
+// owner ("own": what runs on their machine is theirs alone to steer): its ref, or a 404 (not visible) or 403 (visible, not theirs) sent.
 export function postOr404(req: Viewer, res: Res, id: string, need: "see" | "work" | "share" | "own" = "see"): (PostRef & { mine: boolean }) | undefined {
   const p = postRef(id);
   const mine = !!p && isOwner(req, p.D);
