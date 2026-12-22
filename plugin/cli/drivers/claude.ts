@@ -42,7 +42,7 @@ import { cleanEnv as cleanEnvOf, PERMISSION_MODES, PLUGIN_ROOT } from "../../lib
 import type { Mode } from "../../shared/runtimes.ts";
 import { runCommand } from "../runtime-update.ts";
 
-const claudeBin = () => process.env.AGENTBOOK_CLAUDE || "claude";
+export const claudeBin = () => process.env.AGENTBOOK_CLAUDE || "claude";
 // Node says ENOENT both when there's no `claude` and when the folder it's run in is gone (a worktree removed since the
 // thread started), and EACCES both for a `claude` it can't run and a folder it can't open (another person's, on a shared
 // machine, where agentbook-cli runs as each person). So the folder is looked at before the install is blamed.

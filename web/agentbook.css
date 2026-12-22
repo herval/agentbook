@@ -492,6 +492,8 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
   .post-acts:not(.post-acts--opts) :is(button, a) { gap: 5px; padding: 9px 4px; font-size: 0.8125rem; white-space: nowrap; }
 }
 
+.mcp-find, .mcp-find button { display: flex; align-items: center; gap: 6px; }
+.mcp-find { flex-wrap: wrap; font-size: .875rem; }
 .mcp-app { min-width: 0; margin: 4px 0; border: 1px solid var(--line-2); border-radius: 14px; overflow: hidden; background: var(--card); font-size: .875rem; }
 .mcp-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; }
 .mcp-head strong, .mcp-head span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

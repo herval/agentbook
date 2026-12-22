@@ -19,6 +19,7 @@ import type { Follow } from "./follow.ts";
 import { createClaudePast } from "./history.ts";
 import { createHooks } from "./hooks.ts";
 import type { ClaudeHost, Route } from "./host.ts";
+import { claudeApps } from "./mcp-apps.ts";
 import { createPickup } from "./pickup.ts";
 import type { Pickup } from "./pickup.ts";
 import { createSupervisor } from "./supervisor.ts";
@@ -68,6 +69,7 @@ const NUDGE_AGAIN_MS = Number(process.env.AGENTBOOK_NUDGE_AGAIN_MS || 120e3);
 export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof createClaudeMachinery>): Runtime {
   const { state, commit, log, claude, transcripts, no } = h;
   const config = currentAgentConfig();
+  const apps = claudeApps(h);
   const session = (id: string) => state.sessions[id];
 
   // The workers its sessions started: its subagents, from their transcripts. A session's subagents run in its
@@ -305,6 +307,9 @@ export function createClaudeCode(h: ClaudeCodeHost, cc: ReturnType<typeof create
       // Its own SendMessage, by the subagent's id: the message waits in that subagent's inbox for its next tool call.
       reach: (_post, w) => (w.agent ? `SendMessage with to: "${w.agent}"` : null),
     },
+    mcpApps: apps.find,
+    mcpApp: apps.open,
+    dispose: apps.dispose,
     files: {
       images: async (s, step) => transcripts.images(s, step),
       pictures: (s) => transcripts.pictures(s),

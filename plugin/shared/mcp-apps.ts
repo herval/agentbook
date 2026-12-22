@@ -5,6 +5,12 @@ export interface McpAppLabel {
   title: string;
 }
 
+// A short-lived Claude Code connection. Neither the handle nor discovered views go into the step log.
+export interface McpAppList {
+  instance: string;
+  apps: { step: string; label: McpAppLabel }[];
+}
+
 export interface McpAppCall {
   name: string;
   arguments: Record<string, unknown>;

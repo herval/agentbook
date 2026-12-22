@@ -4,27 +4,10 @@ import { APP_CALL_BYTES } from "../../../shared/mcp-apps.ts";
 import type { McpAppCall, McpAppLabel, McpAppResult, McpAppView } from "../../../shared/mcp-apps.ts";
 import { failed, ownTurns } from "./items.ts";
 import type { CodexItem, CodexMcpStatus, CodexThreadReply } from "./items.ts";
+import { AppError, MAX_RESULT, appResource, appVisible, isObject, object, size, toolResult, validUri, type Obj } from "../kit/mcp-apps.ts";
 
-type Obj = Record<string, unknown>;
 type Call = <T>(method: string, params: unknown) => Promise<T>;
-const object = (x: unknown): Obj => x && typeof x === "object" && !Array.isArray(x) ? x as Obj : {};
-const MAX_VIEW = 6 * 1024 * 1024;
-const MAX_RESULT = 2 * 1024 * 1024;
-const size = (o: unknown) => Buffer.byteLength(JSON.stringify(o));
 const title = (v: unknown) => typeof v === "string" ? v.trim().slice(0, 90) : "";
-const validUri = (v: unknown): v is string => typeof v === "string" && /^ui:\/\/[^\s]+$/.test(v) && v.length <= 2000;
-
-// Codex serializes absent optional fields as null. MCP clients expect an object, a boolean or no field.
-function toolResult(raw: unknown): McpAppResult {
-  const { content, structuredContent, _meta, isError } = object(raw);
-  if (!Array.isArray(content)) throw new AppError("The tool returned an invalid result.");
-  return {
-    content,
-    ...(object(structuredContent) === structuredContent ? { structuredContent } : {}),
-    ...(object(_meta) === _meta ? { _meta } : {}),
-    ...(typeof isError === "boolean" ? { isError } : {}),
-  };
-}
 
 // Before the first call, Codex can ask for permission through MCP elicitation. Accept only the
 // empty confirmation form. Never collect credentials or remember a grant for subsequent calls.
@@ -33,9 +16,9 @@ export function mcpToolApproval(p: Obj) {
   const schema = object(p.requestedSchema);
   const { tool_name: name, tool_params: args } = meta;
   if (p.mode !== "form" || meta.codex_approval_kind !== "mcp_tool_call" || schema.type !== "object") return;
-  if (object(schema.properties) !== schema.properties || Object.keys(object(schema.properties)).length || (schema.required != null && (!Array.isArray(schema.required) || schema.required.length))) return;
+  if (!isObject(schema.properties) || Object.keys(schema.properties).length || (schema.required != null && (!Array.isArray(schema.required) || schema.required.length))) return;
   if (typeof p.serverName !== "string" || !p.serverName || p.serverName.length > 200 || typeof name !== "string" || !name || name.length > 120) return;
-  if (args != null && object(args) !== args) return;
+  if (args != null && !isObject(args)) return;
   const preview = JSON.stringify(args ?? {}, null, 2);
   if (preview.length > 8000) return; // Never approve arguments that don't fit on the permission card.
   return { title: "Allow " + name + "?", tool_name: name, detail: "MCP server " + p.serverName, preview };
@@ -108,14 +91,13 @@ export function codexApps(call: Call, catalog: (id: string, scope: { serverName:
     if (current != null && current !== uri) throw new AppError("The tool now opens a different app.");
     // codex_apps multiplexes many providers on one server. Never let one app reach a sibling connector.
     const tools = entries.filter(({ name, ui, meta }) => {
-      const visible = ui.visibility;
-      if (visible !== undefined && (!Array.isArray(visible) || !visible.includes("app"))) return false;
+      if (!appVisible(ui)) return false;
       if (server !== "codex_apps" && !context.connectorId) return true;
       if (tool === name) return true;
       return !!connectorId && connector(meta) === connectorId;
     }).map((x) => x.name);
     if (request) {
-      if (!tools.includes(request.name) || object(request.arguments) !== request.arguments || size(request) > APP_CALL_BYTES)
+      if (!tools.includes(request.name) || !isObject(request.arguments) || size(request) > APP_CALL_BYTES)
         throw new AppError("The app cannot make that call.");
       const result = await call<McpAppResult>("mcpServer/tool/call", { ...registration, tool: request.name, arguments: request.arguments });
       if (!result || size(result) > MAX_RESULT) throw new AppError("The tool returned an invalid or oversized result.");
@@ -125,18 +107,11 @@ export function codexApps(call: Call, catalog: (id: string, scope: { serverName:
       ...registration, uri, originCallId: item.id,
       ...(connectorId ? { connectorId } : {}),
     });
-    const resource = response?.contents?.find((r) => r.uri === uri);
-    if ((response?.originCallId != null && response.originCallId !== step) || !resource || !/^text\/html\s*;\s*profile=(?:mcp-app|"mcp-app")\s*$/i.test(String(resource.mimeType)))
-      throw new AppError("The server didn't return the requested MCP app.");
-    const html = typeof resource.text === "string" ? resource.text : typeof resource.blob === "string" ? Buffer.from(resource.blob, "base64").toString("utf8") : "";
-    if (!html.trim() || Buffer.byteLength(html) > MAX_VIEW) throw new AppError("The app is empty or exceeds 6 MB.");
+    if (response?.originCallId != null && response.originCallId !== step) throw new AppError("The server didn't return the requested MCP app.");
     const input = object(item.arguments);
     const result = toolResult(item.result);
-    const ui = object(object(resource._meta).ui);
-    return { view: { html, uri, ui, tool: { name: tool, inputSchema: original.t.inputSchema || { type: "object" }, _meta: { ui: { resourceUri: uri } } }, input, result, tools } };
+    const resource = appResource(response?.contents, uri);
+    return { view: { ...resource, tool: { name: tool, inputSchema: original.t.inputSchema || { type: "object" }, _meta: { ui: { resourceUri: uri } } }, input, result, tools } };
   }
   return { remember, open };
 }
-
-// Only these messages can reach the page. Raw RPC errors can include credentials or a tool's private payload.
-export class AppError extends Error {}

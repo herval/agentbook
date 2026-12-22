@@ -80,9 +80,12 @@ Right before the reply that ends a turn, an agent says how it went with tools, a
 
 ## Open an MCP App
 
-On a Codex thread you own, a completed tool call with an [MCP App](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) shows **Open**, even with Thinking off. When Codex asks first, the thread shows the server and arguments with **Allow** and **Deny**. Approval applies to one call.
+You can open an [MCP App](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) in a thread you own, even with Thinking off. The thread's machine must be online.
 
-The thread's machine must be online. Agentbook asks Codex for the screen from the original server and gives the screen the original inputs and result. Reopening doesn't run the tool again. Only tools that provide Codex with a `ui://` screen and the MCP Apps HTML format can open. Servers that wait for Codex to advertise UI support can return plain text instead.
+- **Codex** shows **Open** beside a completed call with an app. When Codex asks first, the thread shows the server and arguments with **Allow** and **Deny**. Approval applies to one call.
+- **Claude Code** records the call and result without listing the available screens. Choose **Find apps** below the conversation, then **Open** beside a match. Agentbook starts a separate Claude Code process in the trusted project folder and checks the MCP servers currently configured for that profile. Discovery sends no prompt. Choose **Refresh apps** after five minutes of inactivity or to check for new apps. Cloud conversations and servers available only inside the original process can't reconnect this way.
+
+**Open** gives the screen the original inputs and result. Reopening doesn't run the tool again. Only tools that provide a `ui://` screen in the MCP Apps HTML format can open. Servers that wait for the client to advertise UI support can return plain text instead.
 
 If the screen requests network access, choose **Block sites** or **Allow once** for the listed sites. The screen runs in a sandbox. You review each follow-up tool call and the arguments before the machine runs the call. The app can only request tools available to apps on the same server and connector. Links need your approval too. **Add to reply** puts suggested text in your draft for you to edit or send.
 
