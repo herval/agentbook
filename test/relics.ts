@@ -166,6 +166,13 @@ const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOut
     if ("error" in g) throw new Error(g.error);
     const out = JSON.parse(gridOut({ title: g.title, dash: g.dash, widgets: g.panels } as unknown as Parameters<typeof gridOut>[0], text));
     check(same(out.panels.map((x: Json) => [x.id, x.type]), JSON.parse(text).panels.map((x: Json) => [x.id, x.type])), "a filter whose panel agentbook can't draw goes out once", out.panels);
+    // A rule for a filter no query asks by.
+    const ruled = { ...grid, datasets: { ...grid.datasets, errors: { ...grid.datasets.errors, source: { ...grid.datasets.errors.source, rules: { ...grid.datasets.errors.source.rules, team: { enum: ["a", "b"] } } } } } };
+    const came = gridFrom(JSON.stringify(ruled), () => null);
+    if ("error" in came) throw new Error(came.error);
+    const goes = (dash: PageDash) => Object.keys(JSON.parse(gridOut({ title: came.title, dash, widgets: came.panels } as unknown as Parameters<typeof gridOut>[0], JSON.stringify(ruled))).datasets.errors.source.rules || {});
+    const plain = { ...came.dash.datasets!.errors, query: { ...came.dash.datasets!.errors.query, text: "sum:x{*}" } };
+    check(same(goes(came.dash), ["service", "team"]) && same(goes({ ...came.dash, datasets: { ...came.dash.datasets, errors: plain } }), ["team"]), "a rule for a filter no query uses goes out too, and one whose filter somebody took out of the query doesn't", [goes(came.dash), goes({ ...came.dash, datasets: { ...came.dash.datasets, errors: plain } })]);
   }
   const doc = (look: NoteLook, was: object) => JSON.parse(docOut({ title: "D", text: "Hi", files: {}, look }, [], JSON.stringify(was)).texts["doc.json"]).look;
   check(same(doc({ width: "full" }, { look: { width: "wide", ...x(1) } }), { width: "full", ...x(1) }) && same(doc({}, { look: { width: "wide", ...x(1) } }), x(1)) && same(doc({ font: "mono" }, {}), { font: "mono" }) && doc({}, {}) === undefined, "a doc whose look somebody changed has the new one, with the rest of what was said of it");

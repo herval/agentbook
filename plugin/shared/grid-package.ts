@@ -316,7 +316,10 @@ export function gridOut(p: { title: string; dash?: PageDash | null; widgets: Wid
   const before = (id: string) => Object.values(oldData).map((d) => oldRule(isObj(d) && isObj(d.source) ? d.source.rules : null, id)).find(Boolean);
   const ruled = (q: Obj, from: Obj): Obj => {
     const rules = Object.fromEntries(vars.filter((v) => varsIn(textsOf(q)).includes(v.id)).map((v) => [v.id, (still(v) && oldRule(from.rules, v.id)) || ruleOf(v, before(v.id))]));
-    return { ...without(from, SOURCE_FIELDS), kind: "query", ...without(q, ["dataset", "kind", "rules"]), ...(Object.keys(rules).length ? { rules } : {}) };
+    // And the ones its query as it came didn't ask by, unless it does now.
+    const idle = Object.entries(isObj(from.rules) ? from.rules : {}).filter(([k]) => !asksBy(from).includes(k) && !Object.hasOwn(rules, varName(k)));
+    const all = { ...rules, ...Object.fromEntries(idle) };
+    return { ...without(from, SOURCE_FIELDS), kind: "query", ...without(q, ["dataset", "kind", "rules"]), ...(Object.keys(all).length ? { rules: all } : {}) };
   };
   const wasSet = (name: string): { had: Obj; from: Obj } => {
     const had = isObj(oldData[name]) ? (oldData[name] as Obj) : {};
