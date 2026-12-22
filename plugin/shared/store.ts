@@ -831,8 +831,8 @@ type Progress = Partial<Pick<Session, "state" | "busy" | "asleep" | "rests" | "a
 // Whether you dismissed what it asked then, or the error that stopped it then (session.flag's `dismissed`).
 const dismissed = (s: Progress, at: Iso): boolean => !!s.dismissed && s.dismissed >= at;
 // What its last turn ended asking at `at` is settled without anyone writing to it: one of its pull requests (not one
-// you unlinked) merged or closed since, as GitHub last said, or a week went by.
-const ASKING_KEEPS_MS = 7 * 86400e3;
+// you unlinked) merged or closed since, as GitHub last said, or three days went by.
+const ASKING_KEEPS_MS = 3 * 86400e3;
 const settled = (s: Pick<Session, "prs">, at: Iso): boolean =>
   Date.now() - Date.parse(at) > ASKING_KEEPS_MS ||
   Object.values(s.prs || {}).some((p) => !p.off && (p.gh?.state === "merged" || p.gh?.state === "closed") && Date.parse(p.gh.closed || "") > Date.parse(at));

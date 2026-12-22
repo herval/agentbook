@@ -244,7 +244,7 @@ store.commit({ t: "session.flag", post: "s1", archived: true });
 check(how().effective !== "needs" && !how().asking, "archived, it doesn't need you any more");
 store.commit({ t: "session.flag", post: "s1", archived: false });
 // What it ended asking is settled without you writing to it: a pull request of its merged or closed after it asked,
-// or a week gone by. A thread of its own, so the pull request stays out of s1's turns.
+// or three days gone by. A thread of its own, so the pull request stays out of s1's turns.
 store.commit({ t: "session.hello", proc: "box-9", agent: "claude", agent_name: "Claude", kind: "claude-code", label: "kite", session_id: "s9", cwd: dir, root: dir });
 const how9 = () => publicState(store.state).sessions.find((s) => s.id === "s9");
 const asks9 = (line: string) => {
@@ -258,10 +258,10 @@ const daysOn = (days: number) => {
   Date.now = () => realNow() + days * 86400e3;
 };
 asks9("Rotate the key?");
-daysOn(6);
-check(how9().effective === "needs", `six days after it asked, it still needs you (${how9().effective})`);
-daysOn(8);
-check(how9().effective === "idle" && !how9().asking, `a week after it asked, it doesn't any more (${how9().effective})`);
+daysOn(2.9);
+check(how9().effective === "needs", `just under three days after it asked, it still needs you (${how9().effective})`);
+daysOn(3.1);
+check(how9().effective === "idle" && !how9().asking, `three days after it asked, it doesn't any more (${how9().effective})`);
 Date.now = realNow;
 const PR9 = "https://github.com/acme/app/pull/9";
 const ghCard = (state: string, closed: string) => ({ number: 9, url: PR9, state, closed }) as unknown as PrCard;
