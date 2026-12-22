@@ -6,7 +6,7 @@
 // The box's own chips are HTML (a contenteditable box holds HTML, not React): chipHtml and guestChipHtml.
 // Ported from the old page (app.ts's mentions section, and "another thread, named in a message").
 import type React from "react";
-import { agentById } from "../../plugin/shared/mentions.ts";
+import { agentById, unseen } from "../../plugin/shared/mentions.ts";
 import { agentName, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
 import { ago, esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
@@ -259,18 +259,23 @@ export function boxHtml(text: string | null | undefined): string {
   return html.replace(/\n/g, "<br>") + (t.endsWith("\n") ? "<br>" : "");
 }
 
+// A token that names nothing you see (`m`, its text after `pre`): in words if its id is unique, else as it's written.
+const wordsFor = (kind: "page" | "note" | "group", id: string, pre: string, m: string) => {
+  const said = unseen(kind, id);
+  return said ? pre + said : m;
+};
 // Text with what it names in words, for where a chip can't go (a title, a link): "why did p95 latency jump?".
 export const plainMentions = (text: string | null | undefined) =>
   String(text || "")
     .replace(contactsRe() || /$^/, (m: string, pre: string, h: string) => (personNamed(h) ? pre + (personNamed(h).display_name || h) : m))
     .replace(MENTION, (m: string, pre: string, pid: string, wid: string) => {
       const n = mentioned(pid, wid);
-      return n && !n.gone ? pre + (n.w ? n.w.title || n.w.id : n.p.title) : m;
+      return n && !n.gone ? pre + (n.w ? n.w.title || n.w.id : n.p.title) : n ? m : wordsFor("page", pid, pre, m);
     })
     .replace(WS_MENTION, (m: string, pre: string, id: string) => (wsNamed(id) ? pre + wsNamed(id).name : m))
     .replace(TASK_MENTION, (m: string, pre: string, id: string) => (taskNamed(id) ? pre + taskNamed(id).text : m))
-    .replace(GROUP_MENTION, (m: string, pre: string, id: string) => (groupNamed(id) ? pre + groupNamed(id).name : m))
-    .replace(NOTE_MENTION, (m: string, pre: string, id: string) => (noteNamed(id) ? pre + noteNamed(id).title : m))
+    .replace(GROUP_MENTION, (m: string, pre: string, id: string) => (groupNamed(id) ? pre + groupNamed(id).name : wordsFor("group", id, pre, m)))
+    .replace(NOTE_MENTION, (m: string, pre: string, id: string) => (noteNamed(id) ? pre + noteNamed(id).title : wordsFor("note", id, pre, m)))
     .replace(THREAD_MENTION, (m: string, pre: string, id: string) => {
       const t = threadNamed(id);
       return t ? pre + ((t.label && threadName(t)) || t.title || t.id) : m;
@@ -340,10 +345,10 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
   for (const p of pages) {
     const ws = p.widgets || [];
     if (!words.length) rows.push(...(p.id === here ? ws.map((w) => ({ p, w })) : [{ p }]));
-    else rows.push(...(hit(`${p.title} ${p.id}`) ? [{ p }] : []), ...ws.filter((w) => hit(`${w.title || ""} ${w.id} ${p.title}`)).map((w) => ({ p, w })));
+    else rows.push(...(hit(p.title) ? [{ p }] : []), ...ws.filter((w) => hit(`${w.title || ""} ${w.id} ${p.title}`)).map((w) => ({ p, w })));
   }
   const open = app.route?.name === "note" ? app.route.id : null;
-  const notes = (data?.notes || []).filter((n) => !n.archived && n.id !== open && (!words.length || hit(`${n.title} ${n.id} note`))).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+  const notes = (data?.notes || []).filter((n) => !n.archived && n.id !== open && (!words.length || hit(`${n.title} note`))).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
   const spaces = (data ? (workspaces() as WorkspaceSeen[]) : []).filter((w) => !words.length || hit(`${w.name} ${w.repo || ""} workspace`)).sort((a, b) => (b.used || "").localeCompare(a.used || ""));
   // A thread's groups and tasks: not in a thread of yours, whose agents each have their own.
   const groups = (data?.groups || []).filter((g) => !g.archived && (g.mine !== false || !!(g as GroupRow & { in?: boolean }).in)).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
@@ -352,7 +357,7 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
     data && opts.links
       ? [
           ...groups
-            .filter((g) => !words.length || hit(`${g.name} ${g.id} group`))
+            .filter((g) => !words.length || hit(`${g.name} group`))
             .slice(0, 12)
             .map((group) => ({ group })),
           ...tasks
@@ -550,7 +555,7 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
             <Bold q={q} s={group.name} />
           </span>
           <small>
-            Group · <code>{group.id}</code> · {plural(allRows().filter((s) => s.group === group.id).length, "thread")}
+            Group · {plural(allRows().filter((s) => s.group === group.id).length, "thread")}
           </small>
         </span>
       </>
@@ -613,7 +618,7 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
             </>
           ) : (
             <>
-              Page · <code>{p.id}</code> · {plural((p.widgets || []).length, "widget")}
+              Page · {plural((p.widgets || []).length, "widget")}
             </>
           )}
         </small>
@@ -713,7 +718,12 @@ export function agentNamesIn(from: string | null | undefined): { re: RegExp; by:
 function PageToken({ pid, wid, thread, text }: { pid: string; wid?: string; thread: string | null; text: string }) {
   const data = useApp((s) => s.data);
   const n = mentioned(pid, wid, data);
-  return n ? <MentionChip n={n} thread={thread} /> : <>{text}</>;
+  return n ? <MentionChip n={n} thread={thread} /> : <UnseenToken kind="page" id={pid} text={text} />;
+}
+// One that names nothing you see: its kind, where its id is unique and would tell you nothing, else its text.
+function UnseenToken({ kind, id, text }: { kind: string; id: string; text: string }) {
+  const said = kind === "page" || kind === "note" || kind === "group" ? unseen(kind, id) : null;
+  return said ? <span className="mchip mchip--gone">{said}</span> : <>{text}</>;
 }
 function PersonToken({ h, text }: { h: string; text: string }) {
   useApp((s) => s.people);
@@ -749,18 +759,18 @@ function IdToken({ kind, id, text }: { kind: "ws" | "task" | "group" | "note" | 
               : agentNamed(id)
                 ? { agent: agentNamed(id) }
                 : null;
-  return x ? <NamedChip x={x} /> : <>{text}</>;
+  return x ? <NamedChip x={x} /> : <UnseenToken kind={kind} id={id} text={text} />;
 }
 // The token's own text, without what came before it.
 const tokenText = (m: RegExpExecArray) => m[0].slice((m[1] || "").length);
 // Where a chip in a message goes beside: the thread it's in.
 const threadOf = (cx: MdContext) => cx.peek || cx.from || null;
 
-registerInline({ name: "mention", re: () => MENTION, render: (m, cx) => (mentioned(m[2], m[3]) ? <PageToken pid={m[2]} wid={m[3]} thread={threadOf(cx)} text={tokenText(m)} /> : null) });
+registerInline({ name: "mention", re: () => MENTION, render: (m, cx) => (mentioned(m[2], m[3]) || unseen("page", m[2]) ? <PageToken pid={m[2]} wid={m[3]} thread={threadOf(cx)} text={tokenText(m)} /> : null) });
 registerInline({ name: "ws-mention", re: () => WS_MENTION, render: (m) => (wsNamed(m[2]) ? <IdToken kind="ws" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({ name: "task-mention", re: () => TASK_MENTION, render: (m) => (taskNamed(m[2]) ? <IdToken kind="task" id={m[2]} text={tokenText(m)} /> : null) });
-registerInline({ name: "group-mention", re: () => GROUP_MENTION, render: (m) => (groupNamed(m[2]) ? <IdToken kind="group" id={m[2]} text={tokenText(m)} /> : null) });
-registerInline({ name: "note-mention", re: () => NOTE_MENTION, render: (m) => (noteNamed(m[2]) ? <IdToken kind="note" id={m[2]} text={tokenText(m)} /> : null) });
+registerInline({ name: "group-mention", re: () => GROUP_MENTION, render: (m) => (groupNamed(m[2]) || unseen("group", m[2]) ? <IdToken kind="group" id={m[2]} text={tokenText(m)} /> : null) });
+registerInline({ name: "note-mention", re: () => NOTE_MENTION, render: (m) => (noteNamed(m[2]) || unseen("note", m[2]) ? <IdToken kind="note" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({ name: "thread-mention", re: () => THREAD_MENTION, render: (m) => (threadNamed(m[2]) ? <IdToken kind="thread" id={m[2]} text={tokenText(m)} /> : null) });
 registerInline({ name: "agent-ref-mention", re: () => AGENT_MENTION, render: (m) => (agentNamed(m[2]) ? <IdToken kind="agent" id={m[2]} text={tokenText(m)} /> : null) });
 // Only a contact's is a chip: anyone else's stays text, and other tokens (a guest's "@Claude") may still be it.

@@ -32,6 +32,7 @@ import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import type { Passkey } from "./fake-passkey.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
@@ -232,9 +233,9 @@ try {
   check(edited.status === 200, `oscar changes it on beta's page (${edited.status} ${edited.error || ""})`);
   check(await until(async () => (await pageOn(A, plans.id))?.title === "Alpha plans, from beta", 20e3), "and alpha's page has the change: the later one wins");
   const [sameA, sameB] = await Promise.all([post(A, "/api/pages", { title: "Same name" }), post(B, "/api/pages", { title: "Same name" })]);
-  check(sameA.id && sameA.id === sameB.id, `two pages made at once on alpha's and beta's pages, with one id (${sameA.id}, ${sameB.id})`);
+  check(isUuid(sameA.id) && isUuid(sameB.id) && sameA.id !== sameB.id, `two pages made at once on alpha's and beta's pages, with one title, have an id each (${sameA.id}, ${sameB.id})`);
   const both = async (base: string) => (await pagesOn(base)).filter((p) => p.title === "Same name").length === 2;
-  check(await until(async () => (await both(A)) && (await both(B)), 20e3), "are kept both, on each page: the one that came under a new id");
+  check(await until(async () => (await both(A)) && (await both(B)), 20e3), "and both are on each page");
   const taskOn = async (base: string, text: string) => ((await page(base)).tasks || []).find((t: Json) => t.text === text) || null;
   const task = await post(A, "/api/tasks", { text: "Check alpha's disk" });
   check(task.status === 200, `oscar adds a task on alpha's page (${task.status} ${task.error || ""})`);

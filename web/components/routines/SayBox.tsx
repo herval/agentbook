@@ -55,7 +55,7 @@ export function sayItems(cat: SayCatalog): Item[] {
     ...cat.repos.map((r): Item => ({ kind: "repo", id: r, text: r, name: r, sub: "Repo on GitHub", hay: `${r} ${r.split("/")[1] || ""} repo github`, icon: "repo" })),
     ...conns.map((c): Item => ({ kind: "connector", id: c.id, text: c.name, name: c.name, sub: `Connector · ${c.kind}${cat.connectors.some((x) => x.id === c.id) ? " · can be watched" : ""}`, hay: `${c.name} ${c.kind} connector`, icon: "plug" })),
     ...cat.notes.map((n): Item => ({ kind: "note", id: n.id, text: n.title, name: n.title, sub: "Note", hay: `${n.title} note`, icon: "note" })),
-    ...(cat.pages || []).map((p): Item => ({ kind: "page", id: p.id, text: p.title, name: p.title, sub: "Artifact", hay: `${p.title} ${p.id} dashboard page`, icon: "page" })),
+    ...(cat.pages || []).map((p): Item => ({ kind: "page", id: p.id, text: p.title, name: p.title, sub: "Artifact", hay: `${p.title} dashboard page`, icon: "page" })),
   ];
 }
 // The rows for what's typed after the @: each word starts a word of a row's (as the message box's list finds them).

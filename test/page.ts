@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnTied } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { pageCalled } from "./harness-ids.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -831,7 +832,8 @@ check(!replyOverflow.length && await iphone.js<boolean>(`!!document.querySelecto
 const boxRoom = (t: typeof desktop) => t.js<{ words: number; box: number; under: boolean }>(`(() => { const r = (q) => document.querySelector('${RF} ' + q).getBoundingClientRect(); const w = r('.text-box [contenteditable]'), b = r('.q-split'); return { words: Math.round(w.width), box: Math.round(r('.text-box').width), under: b.top >= w.bottom }; })()`);
 const onPhone = await boxRoom(iphone);
 const onDesktop = await boxRoom(desktop);
-await desktop.open(`#/pages/reliability-platform/threads/${QUAIL}`);
+const RELIABILITY = await desktop.js<string>(pageCalled("Reliability: platform"));
+await desktop.open(`#/pages/${RELIABILITY}/threads/${QUAIL}`);
 const inBar = await boxRoom(desktop);
 await desktop.open(`#/threads/${QUAIL}?messages=all`);
 check([inBar, onPhone].every((x) => x.under && x.words > x.box - 12) && !onDesktop.under, `the send buttons sit under the words in a page's threads bar and on a phone, and beside them on a thread's page (${JSON.stringify({ inBar, onPhone, onDesktop })})`);
@@ -1432,7 +1434,7 @@ check(filterBar === 1 && statusShut && one.startsWith("Running") && two === "2 f
 
 /* ---------- a page's threads on a phone: their box opens the feed's sheet ---------- */
 // A box to type in inside the bar's own sheet went off screen once the keyboard came up, leaving the bar blank above it.
-await iphone.load(`${BASE}/#/pages/reliability-platform/threads`);
+await iphone.load(`${BASE}/#/pages/${RELIABILITY}/threads`);
 const barBox = await iphone.js<{ box: boolean; editor: boolean; fab: boolean }>(`({ box: !!document.querySelector('.pg-bar .bar-foot [data-compose-open]'), editor: !!document.querySelector('.pg-bar ab-box'), fab: !!document.querySelector('[data-compose-fab]') })`);
 check(barBox.box && !barBox.editor && !barBox.fab, `a page's threads on a phone end in a box that opens the composer, with nothing to type in inside the bar and no FAB (${JSON.stringify(barBox)})`);
 await iphone.click(".pg-bar [data-compose-open]");

@@ -44,6 +44,7 @@ import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
 import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 import { makeIroh } from "../plugin/shared/iroh.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
@@ -961,14 +962,22 @@ try {
   connectionDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `note:${nid}`, id: "proposal-role-3", what: "suggestion", body: { find: "CSV", replace: "nothing" } }), null);
   check(quiet.status === 403 && (await until(() => new RegExp(`for note:${nid} was refused: `).test(fs.readFileSync(logFile(alice), "utf8")))) && (await get(alice, `/api/notes/${nid}`)).comments.length === had, `her page doesn't send a comment of hers, and alice's connection refuses one sent past it (${quiet.status} ${quiet.error})`);
 
-  // carol's own "Ledger import", with alice in it, has the id of alice's, which carol is in: alice leaving carol's
-  // takes alice out of carol's and leaves carol in alice's.
-  const cgid = (await post(carol, "/api/groups", { name: "Ledger import" })).id;
-  const askA = await post(carol, `/api/groups/${cgid}/members`, { user: "alice" });
-  await until(async () => (await get(alice, "/api/people/carol/spaces")).spaces?.some((x: Json) => x.space === `group:${cgid}`));
+  // carol's own "Ledger import", with alice in it, has the id of alice's, which carol is in (both from while a group's id
+  // came from its name): alice leaving carol's takes alice out of carol's and leaves carol in alice's.
+  const cgid = gid;
+  const cown = (await post(carol, "/api/groups", { name: "Ledger import" })).id;
+  check(isUuid(cown) && cown !== gid, `a group carol makes has an id of its own, whatever alice's is called (${cown})`);
+  await stopIt(carol);
+  sql(path.join(carol.home, "storage.db")).prepare('update "groups" set id = ?, data = replace(data, ?, ?) where id = ?').run(gid, cown, gid, cown);
+  run(carol);
+  await healthy(carol);
+  // Her contacts connection comes up a moment after her page does.
+  const invite = () => post(carol, `/api/groups/${cgid}/members`, { user: "alice" });
+  const askA = (await until(async () => ((r) => (r.status === 409 ? null : r))(await invite()), 45e3)) || (await invite());
+  await until(async () => (await get(alice, "/api/people/carol/spaces")).spaces?.some((x: Json) => x.space === `group:${cgid}`), 45e3);
   await post(alice, `/api/people/carol/spaces/group/${cgid}`, { yes: true });
   const carolsHas = async () => ((await get(carol, `/api/groups/${cgid}`)).members || []).some((m: Json) => m.user === "alice");
-  check(cgid === gid && askA.asked === true && (await until(carolsHas)), `carol puts alice in a group of hers with the same id as alice's (${cgid}): alice says yes, and is in it`);
+  check(askA.asked === true && (await until(carolsHas, 45e3)), `carol puts alice in a group of hers with the same id as alice's (${cgid}): alice says yes, and is in it (${JSON.stringify(askA)})`);
   await post(alice, `/api/people/carol/spaces/group/${cgid}/leave`, {});
   check(await until(async () => !(await carolsHas())), "alice leaves carol's: she's out of it");
   await sleep(1000);

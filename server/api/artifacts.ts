@@ -31,7 +31,7 @@ import { BOARD_JSON, boardProblem, boardSays, boardShell } from "../../plugin/sh
 import { SHEET_JSON, SHEET_ROWS, shapeSays, sheetProblem, sheetShell } from "../../plugin/shared/sheet.ts";
 import { readSheets } from "../../plugin/shared/sheet-book.ts";
 import { sheetSays } from "../../plugin/shared/sheet-check.ts";
-import { pageId } from "../../plugin/shared/pages.ts";
+import { uuidv7 } from "../../plugin/shared/ids.ts";
 import type { ArtifactFiles, Page } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
@@ -174,7 +174,7 @@ export async function appMade(u: User, named: Record<string, { sha: string }>, {
   if ("error" in s) return s;
   for (const f of Object.values(s.files)) blobs.claim(f.sha, u.id);
   const link = cameFrom(from);
-  const pid = pageId(title, (x) => !!state.pages[x]);
+  const pid = uuidv7();
   commit({ t: "page.create", pid, kind: "artifact", files: s.files, ...(s.rows ? { rows: s.rows } : {}), title, emoji: emoji || madeOf(w.files).emoji, about: str(about, 600), by: { user: u.username }, owner: u.id, contributors: [], widgets: [], summary: link ? broughtIn(link) : "Uploaded", hand: true, ...(link ? { from: link } : {}) });
   s.put(pid, { user: u.username });
   return { id: pid, web: w };
@@ -259,7 +259,7 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
   };
   if (!p) {
     if (id && state.pages[id]) return { error: `Nothing was saved: "${id}" was made while its web pieces were fetched. Write it again.`, status: 409 };
-    const pid = pageId(title, (x) => !!state.pages[x]);
+    const pid = uuidv7();
     const from = cameFrom(b.from);
     commit({ t: "page.create", pid, kind: "artifact", files, ...(sheet?.rows ? { rows: sheet.rows } : {}), title, emoji: meta.emoji || madeOf(files).emoji, about: meta.about || "", by, owner: o.id, contributors: [], widgets: [], summary: meta.summary || (from ? broughtIn(from) : madeOf(files).said), ...(from ? { from } : {}) });
     sheet?.put(pid, by);
@@ -731,7 +731,7 @@ route("POST", "/api/pages/artifact", async (req, res) => {
   const index = textOf(files[ARTIFACT_INDEX].sha) || "";
   const from = cameFrom(b.from);
   const title = str(b.title, 120).trim() || canvasTitle(textOf((files[CANVAS_JSON] || files[DECK_JSON])?.sha) || "") || sheetName(files) || boardName(files) || (files[DECK_JSON] || files[SHEET_JSON] || files[BOARD_JSON] ? "" : (index.match(/<title[^>]*>([^<]{1,120})<\/title>/i)?.[1] || "").trim()) || madeOf(files).name;
-  const pid = pageId(title, (x) => !!state.pages[x]);
+  const pid = uuidv7();
   commit({ t: "page.create", pid, kind: "artifact", files, ...(s.rows ? { rows: s.rows } : {}), title, emoji: b.emoji ? str(b.emoji, 16).trim() : madeOf(files).emoji, about: str(b.about, 600), by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], summary: from ? broughtIn(from) : "Uploaded", hand: true, ...(from ? { from } : {}) });
   s.put(pid, { user: viewerName(req) });
   // With its row as the page's chrome lists it (yours are followed): it opens before the stream tells of it.

@@ -317,7 +317,7 @@ export function sliceBlocks(blocks: Block[], i: number, j: number, first: string
 const esc = (s: unknown): string => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 // "@page", "@page/widget", "@note:<id>", "@ws:<id>", or an agent, a thread or a person by name: the page says which are
 // chips (chip(token) gives its HTML, or nothing for a token that names nothing).
-const TOKEN = /(^|[\s(\u0001\u0002\u0003])@((?:ws|note):[a-z0-9][a-z0-9-]*|[a-z0-9][\w-]*(?:\/[\w.-]*\w)?)(?![\w/-])/gi;
+const TOKEN = /(^|[\s(\u0001\u0002\u0003])@((?:ws|note|group|task):[a-z0-9][a-z0-9-]*|[a-z0-9][\w-]*(?:\/[\w.-]*\w)?)(?![\w/-])/gi;
 const SAFE_URL = /^(https?:|mailto:|#\/|files\/[\w.-]+$)/i;
 // TeX in a line: $x^2$. As GitHub reads it, so a price isn't one: no space inside the signs, no letter or digit against
 // them outside.

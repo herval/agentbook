@@ -87,10 +87,10 @@ route("GET", "/api/open/:kind/:acct/:id", async (req, res, { params }) => {
       const u = accounts.byId(person.user_id);
       if (u && !u.deleted) {
         let row = connection.people.record(person.user_id, id);
-        // Something you're asked into, or in with nothing sent yet: a page's or a doc's own screen says so, and has
-        // Accept and Decline for an ask; a group's or a task's ask is answered on their profile.
+        // Something you're asked into, or in with nothing sent yet: its own screen says so, and has Accept and Decline for
+        // an ask.
         const mine = connection.people.spaceIn(person.user_id, `${kind}:${id}`)?.state;
-        const wait = `#/people/${enc(u.username)}${kind === "page" || kind === "note" ? `/things/${enc(id)}` : ""}`;
+        const wait = `#/people/${enc(u.username)}/things/${enc(id)}`;
         if (mine === "asked" && row?.type !== kind) return ok(res, { href: wait });
         if (!row || row.type !== kind) {
           const rel = relOf(person.user_id);

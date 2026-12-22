@@ -25,7 +25,7 @@ import { forgetRoles, rolesPicked } from "../people/MentionRoles.tsx";
 import { faceHtml } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
-import { avatarHtml, iconHtml, mentioned, mentionChip, mentionRows, namedChip, noteMentionChip, noteNamed, slug, wsMentionChip, wsNamed } from "./html.ts";
+import { avatarHtml, groupMentionChip, groupNamed, iconHtml, mentioned, mentionChip, mentionRows, namedChip, noteMentionChip, noteNamed, slug, taskMentionChip, taskNamed, unseenChip, wsMentionChip, wsNamed } from "./html.ts";
 import { docSrc, figureKey, fileHtml, imgHtml, staysPut, tableHtml, tocHtml } from "./rich.ts";
 import { Mermaid } from "../visual/Mermaid.tsx";
 import { Tex, texHtml } from "../visual/Tex.tsx";
@@ -327,12 +327,14 @@ export async function noteSave({ leaving = false } = {}) {
 /* ---------- the blocks ---------- */
 
 const NB_PH = { h1: "Heading 1", h2: "Heading 2", h3: "Heading 3", ul: "List", ol: "List", todo: "To-do", quote: "Quote", callout: "Something to point out", code: "Code", ask: "What to ask an agent about this doc", fn: "What it says", choices: "Status: To do | Doing:blue | Done:green" };
-// A token in a note's words that names a page, a widget, a note, a workspace, one of your agents or a thread of theirs
+// A token in a note's words that names a page, a widget, a note, a group, a task, a workspace, one of your agents or a thread of theirs
 // is a chip. An agent's or a thread's is a name in the words (data-m), a comment's words can be on it.
 const noteSayChip = (tok: string, name: string, agent: string) => `<span class="mchip" contenteditable="false" data-m="${esc(tok)}" style="${hueCss(agent)}">@${esc(name)}</span>`;
 function noteChip(tok: string): string | null {
   const low = tok.toLowerCase();
-  if (low.startsWith("note:")) return noteNamed(low.slice(5)) ? noteMentionChip(noteNamed(low.slice(5)), { box: true }) : null;
+  if (low.startsWith("note:")) return noteNamed(low.slice(5)) ? noteMentionChip(noteNamed(low.slice(5)), { box: true }) : unseenChip("note", low.slice(5), { box: true });
+  if (low.startsWith("group:")) return groupNamed(low.slice(6)) ? groupMentionChip(groupNamed(low.slice(6)), { box: true }) : unseenChip("group", low.slice(6), { box: true });
+  if (low.startsWith("task:")) return taskNamed(low.slice(5)) ? taskMentionChip(taskNamed(low.slice(5)), { box: true }) : null;
   if (low.startsWith("ws:")) return wsNamed(low.slice(3)) ? wsMentionChip(wsNamed(low.slice(3)), { box: true }) : null;
   const [pid, wid] = tok.split("/");
   const n = mentioned(pid, wid);
@@ -341,7 +343,7 @@ function noteChip(tok: string): string | null {
   const a = noteAgents().find((x) => slug(x.name) === low);
   if (a) return noteSayChip(tok, a.name, a.id);
   const s = allRows().find((x) => x.mine !== false && x.label && slug(x.label) === low);
-  return s ? noteSayChip(tok, threadName(s), s.agent) : null;
+  return s ? noteSayChip(tok, threadName(s), s.agent) : unseenChip("page", low, { box: true });
 }
 // A suggestion's words, in the color of the agent that suggested them (a person's, plain); who can edit the doc accepts
 // or rejects them in its comment.

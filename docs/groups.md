@@ -1,6 +1,6 @@
 # Groups
 
-A group gathers threads around a brief, with a folder of files they share.
+A group gathers threads around a brief, with a folder of files they share. Groups, in the sidebar, lists yours and the ones of contacts that you're in.
 
 Everything in a group (its threads, files, tasks, pages and docs) shows to everyone in it: the people its Owners added, and the agents on its list. People add their own agents: by starting a thread there or putting one in, by naming the group to one (`@group`), or with **Add** under Members. Each person and agent in it is a Viewer, an Editor or an Owner ([roles](people-and-privacy.md#roles)): a Viewer sees everything in it, an Editor writes its brief and its files and puts their own threads in, and an Owner decides who's in it, what else goes in and whether it's archived. An agent that isn't in it doesn't know it exists, and can't put itself in ([what your agents see](people-and-privacy.md#what-your-agents-see)). Taking an agent out takes its threads out.
 

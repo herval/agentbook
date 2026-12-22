@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
 if (!CHROME || !fs.existsSync(CHROME)) {
@@ -181,13 +182,13 @@ try {
   await req("POST", "/api/hello", { body: { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: project } });
   const data = JSON.stringify({ rows: [1, 2, 3] });
   const made = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Demo", files: { "index.html": b64(INDEX), "app.js": b64(APP), "css/site.css": b64("h1 { color: rgb(0, 128, 128) }\n"), "data.json": b64(data) } } });
-  check(made.status === 200 && made.id === "demo", "an agent made the artifact", JSON.stringify(made));
+  check(made.status === 200 && isUuid(made.id), "an agent made the artifact", JSON.stringify(made));
 
   const chromeApi = await connectChrome();
   const tab = await chromeApi.openTab(cookie);
 
   // ---------- its page: the frame ----------
-  await tab.go("#/pages/demo");
+  await tab.go(`#/pages/${made.id}`);
   const frame = await until(() => tab.js("(() => { const f = document.querySelector('iframe.art-frame'); return f && f.getAttribute('src') ? { src: f.getAttribute('src'), sandbox: f.getAttribute('sandbox') } : null })()"));
   check(frame && /^\/api\/artifact\/[0-9a-f]{32}\/index\.html\?theme=light$/.test(frame.src) && frame.sandbox === "allow-scripts", "its page frames it, sandboxed, under its link, in agentbook's theme", JSON.stringify(frame));
   const said = await until(() => tab.js("window.__art && window.__art.rows !== undefined && window.__art.net ? window.__art : null"));
@@ -195,7 +196,7 @@ try {
   check(said?.net === "blocked", "a fetch anywhere else is blocked", JSON.stringify(said));
   check(said?.storage === "allowed" && said.cookie === "read: " && (await tab.js("document.cookie + JSON.stringify(localStorage)"))?.includes("from-art") === false, "its storage and cookies are its own, with nothing of agentbook's in them, and agentbook has none of its", JSON.stringify(said));
   const head = await tab.js("({ by: document.querySelector('.pg-by')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((a) => a.textContent.replace(/\\d+$/, '')), edit: !!document.querySelector('.pg-edit'), download: document.querySelector('a[aria-label=\"Download\"][download]')?.getAttribute('href'), chip: [...document.querySelectorAll('.prof-now .chip')].map((c) => c.textContent).join(' | ') })");
-  check(/^An app by/.test(head?.by) && head.tabs.join() === "App,Source,Versions" && !head.edit && head.download === "/api/pages/demo/download" && /4 files, /.test(head.chip), "its head says it's an app: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
+  check(/^An app by/.test(head?.by) && head.tabs.join() === "App,Source,Versions" && !head.edit && head.download === `/api/pages/${made.id}/download` && /4 files, /.test(head.chip), "its head says it's an app: its files, Source beside Versions, Download, and no Edit", JSON.stringify(head));
   await tab.shot("artifact-page");
 
   // ---------- its theme and its #name (phase 5) ----------
@@ -206,21 +207,21 @@ try {
   await tab.media("light");
   await tab.js("document.querySelector('iframe.art-frame').contentWindow.postMessage({ artifactGo: '#results' }, '*')");
   const inAddress = await until(() => tab.js("location.hash.includes('?in=results') ? location.hash : null"));
-  check(inAddress === "#/pages/demo?in=results", "it goes to its #results: agentbook's address says so (?in=results), in place", String(inAddress));
-  await tab.go("#/pages/demo?in=intro");
+  check(inAddress === `#/pages/${made.id}?in=results`, "it goes to its #results: agentbook's address says so (?in=results), in place", String(inAddress));
+  await tab.go(`#/pages/${made.id}?in=intro`);
   const atIntro = await until(() => tab.js("window.__art && window.__art.hash === '#intro' ? window.__art : null"));
   const src = await tab.js("document.querySelector('iframe.art-frame')?.getAttribute('src') || ''");
   check(atIntro?.hash === "#intro" && /\?theme=light#intro$/.test(src), "a link to the page with ?in=intro opens it at its #intro", `${src} ${JSON.stringify(atIntro)}`);
-  await tab.go("#/pages/demo");
+  await tab.go(`#/pages/${made.id}`);
 
   // An agent changes it: the frame open on it shows the new version.
-  const edited = await req("POST", "/api/procs/box-1/artifacts", { body: { artifact: "demo", edits: [{ find: ">Hello<", replace: ">Hi there<" }], summary: "Said hi" } });
+  const edited = await req("POST", "/api/procs/box-1/artifacts", { body: { artifact: made.id, edits: [{ find: ">Hello<", replace: ">Hi there<" }], summary: "Said hi" } });
   check(edited.status === 200 && edited.version === 2, "an agent edits it", JSON.stringify(edited));
   const after = await until(() => tab.js("window.__art && window.__art.title === 'Hi there' ? window.__art : null"));
   check(after?.title === "Hi there", "the frame open on it shows the version it just wrote, by itself");
 
   // ---------- Source ----------
-  await tab.go("#/pages/demo/source");
+  await tab.go(`#/pages/${made.id}/source`);
   const files = await until(() => tab.js("(() => { const b = [...document.querySelectorAll('.art-file span')].map((s) => s.textContent); return b.length && document.querySelector('.art-code') ? { files: b, code: document.querySelector('.art-code').textContent } : null })()"));
   check(files?.files.join() === "index.html,app.js,css/site.css,data.json" && files.code.includes('<h1 id="t">Hi there</h1>'), "Source lists its files and shows its index.html as text", JSON.stringify(files));
   await tab.js("[...document.querySelectorAll('.art-file')].find((b) => b.textContent.includes('app.js')).click()");
@@ -229,7 +230,7 @@ try {
   await tab.shot("artifact-source");
 
   // ---------- Versions, with a diff for each file ----------
-  await tab.go("#/pages/demo/versions/2");
+  await tab.go(`#/pages/${made.id}/versions/2`);
   const fileRow = await until(() => tab.js("(() => { const li = document.querySelector('.vd-file'); return li ? li.textContent : null })()"));
   check(fileRow?.includes("index.html") && fileRow.includes("Show the diff"), "Versions says which file a version changed", fileRow || "");
   await tab.js("document.querySelector('.vd-diff').click()");
@@ -245,7 +246,7 @@ try {
   const old = await req("POST", "/api/notes", { cookie, body: { title: "Old memo" } });
   await req("POST", `/api/notes/${old.id}/archive`, { cookie, body: { archived: true } });
   const lit = "(() => { const keys = [...document.querySelectorAll('.nav--top > li[data-nav]')].map((li) => li.dataset.nav); return keys.length ? { keys: keys.join(), on: document.querySelector('[data-nav=artifacts] > a')?.classList.contains('is-on') || false } : null })()";
-  await tab.go("#/pages/demo");
+  await tab.go(`#/pages/${made.id}`);
   const onIt = await until(() => tab.js(lit));
   check(onIt?.on && !/pages|dashboards|notes/.test(onIt.keys), "the sidebar has one row, Artifacts, for docs, pages, dashboards and apps, lit on an app", JSON.stringify(onIt));
   const listed = "(() => { const tiles = [...document.querySelectorAll('.pg-tile')].map((t) => `${t.querySelector('.at-type')?.textContent}: ${t.querySelector('.ls-t b')?.textContent}`).sort(); const head = document.querySelector('.ls-page .page-h')?.textContent; return head ? { head, tiles: tiles.join(), pills: [...document.querySelectorAll('.ls-pills button')].map((b) => b.textContent).join(), on: document.querySelector('.ls-pills .is-on')?.dataset.type ?? null } : null })()";
@@ -288,7 +289,7 @@ try {
   await until(() => tab.js("document.activeElement?.matches('.at-doc-new input') || null"));
   await tab.type("Offsite agenda");
   await tab.js("document.querySelector('.at-doc-new').requestSubmit()");
-  const opened1 = await until(() => tab.js("location.hash.startsWith('#/notes/offsite-agenda') ? location.hash : null"));
+  const opened1 = await until(() => tab.js("/^#\\/notes\\/[0-9a-f-]{36}/.test(location.hash) && document.body.innerText.includes('Offsite agenda') ? location.hash : null"));
   check(!!opened1, "New, Doc takes its title and opens it", String(opened1));
   await tab.go("#/");
   const card = await until(() => tab.js("(() => { const c = [...document.querySelectorAll('.pg-post')].find((x) => x.textContent.includes('Demo')); return c && c.querySelector('.art-peek') ? { text: c.textContent, undo: !!c.querySelector('.art-peek button') } : null })()"));
@@ -306,11 +307,11 @@ document.getElementById("ask").onclick = () => agentbook.ask("Make it blue");
 setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
 </script></body></html>`;
   const live = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Live one", files: { "index.html": b64(LIVE) } } });
-  const lr = await req("POST", "/api/procs/box-1/pages/live-one/routines", { body: { name: "Its data", schedule: "live 10s", code: "export default async (ctx) => ({ data: { n: 7, q: ctx.params.q || null } })" } });
+  const lr = await req("POST", `/api/procs/box-1/pages/${live.id}/routines`, { body: { name: "Its data", schedule: "live 10s", code: "export default async (ctx) => ({ data: { n: 7, q: ctx.params.q || null } })" } });
   const okq = (await stateOf((p: string) => req("GET", p, { cookie }))).questions.find((x) => x.routine?.rid === lr.id && !x.answered);
   await req("POST", `/api/questions/${okq?.id}/answer`, { cookie, body: { value: "Turn it on" } });
   check(live.status === 200 && lr.status === 200 && !!okq, "an artifact with a live routine, OK'd", JSON.stringify([live, lr]));
-  await tab.go("#/pages/live-one");
+  await tab.go(`#/pages/${live.id}`);
   const bridged = await until(() => tab.js("window.__art && window.__art.data && window.__art.answer ? window.__art : null"));
   check(bridged?.data?.n === 7 && bridged.answer?.q === "hi" && !bridged.error, "in its frame, agentbook.data is what its live routine returned, and agentbook.query asks it with params", JSON.stringify(bridged));
   // Where the frame is now, once it stays there: the page around it moves as it fills in, and when its box is asked for.
@@ -328,7 +329,7 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
     if (!(await chromeApi.clickIn(/\/api\/artifact\/[0-9a-f]{32}\/index\.html/, x, y))) await tab.click(rect.x + x, rect.y + y);
   };
   await clickFrame(60, 30);
-  const asked = await until(() => tab.js(`(() => { const b = document.querySelector('[data-draft="page:live-one"]'); const t = b ? (b.value ?? b.textContent) : ""; return t.includes("Make it blue") ? t : null })()`));
+  const asked = await until(() => tab.js(`(() => { const b = document.querySelector('[data-draft="page:${live.id}"]'); const t = b ? (b.value ?? b.textContent) : ""; return t.includes("Make it blue") ? t : null })()`));
   check(!!asked, "a click in it that asks fills its page's Ask for a change box, for the person to send", String(asked));
   const before = await chromeApi.targets();
   await clickFrame(60, 120);
@@ -341,7 +342,7 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   const screen = (name: string, body: string) => b64(`<!doctype html><title>${name}</title><body style="margin:0"><h1 style="margin:0;height:60px">${name}</h1>${body}</body>`);
   const canvas = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Checkout", files: { "canvas.json": b64(JSON.stringify({ title: "Checkout", boards: { "cart.html": { x: 0, y: 0, w: 600, h: 400, title: "The cart" }, "pay.html": { x: 680, y: 0, w: 600, h: 400 } }, notes: { t: { kind: "title1", x: 0, y: -200, text: "Two steps", maxW: 1280 } } })), "cart.html": screen("Cart", '<a href="pay.html" style="display:block;width:300px;height:80px">Pay</a><a href="https://example.com/from-canvas" style="display:block;width:300px;height:80px">Help</a>'), "pay.html": screen("Pay", "") } } });
   check(canvas.status === 200, "an agent made a canvas", JSON.stringify(canvas));
-  await tab.go("#/pages/checkout");
+  await tab.go(`#/pages/${canvas.id}`);
   const VIEW = /\/api\/artifact\/[0-9a-f]{32}\/index\.html/;
   const inside = async (has: RegExp[]) => until(async () => ((u) => (has.every((x) => u.some((f) => x.test(f))) ? u : null))(await chromeApi.framesIn(VIEW)));
   const framed = await inside([/cart\.html/, /pay\.html/]);
@@ -386,7 +387,7 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   check(canvases?.head === "Canvases" && /Canvas: Checkout/.test(canvases.tiles), "Artifacts lists it as a canvas", JSON.stringify(canvases));
 
   // ---------- Source, by hand ----------
-  await tab.go("#/pages/live-one/source");
+  await tab.go(`#/pages/${live.id}/source`);
   await until(() => tab.js("document.querySelector('.art-edit-btn') ? true : null"));
   await tab.js("document.querySelector('.art-edit-btn').click()");
   await until(() => tab.js("document.querySelector('textarea.art-edit') ? true : null"));
@@ -395,12 +396,12 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   await tab.shot("artifact-edit");
   await tab.js("[...document.querySelectorAll('.art-edit-acts button')].find((b) => b.textContent === 'Save').click()");
   const savedText = await until(() => tab.js("(() => { const c = document.querySelector('.art-code')?.textContent || ''; return c.includes('Changed by hand') && !document.querySelector('textarea.art-edit') ? c : null })()"));
-  const hist = (await req("GET", "/api/pages/live-one", { cookie })).history || [];
+  const hist = (await req("GET", `/api/pages/${live.id}`, { cookie })).history || [];
   check(!!savedText && hist[0]?.summary === "Changed index.html by hand" && hist[0]?.hand === true, "Source edits a file for its keepers, and Save makes it a version", JSON.stringify(hist[0]));
 
   // ---------- a phone ----------
   const phone = await chromeApi.openTab(cookie, 390, 844);
-  await phone.go("#/pages/demo");
+  await phone.go(`#/pages/${made.id}`);
   await until(() => phone.js("window.__art ? true : null"));
   const wide = await phone.js("({ page: document.documentElement.scrollWidth, screen: innerWidth, frame: document.querySelector('iframe.art-frame')?.getBoundingClientRect().width || 0 })");
   check(wide && wide.page <= wide.screen && wide.frame > 300, "on a phone, its frame fits the screen", JSON.stringify(wide));
@@ -411,9 +412,9 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
   await phone.shot("artifact-list-phone");
   // Its index.html isn't here (made on another page of yours, not come yet): the page says so, not the frame, and
   // Retry opens it once it is.
-  const at = path.join(HOME, "server", "blobs", (await req("GET", "/api/pages/live-one", { cookie })).files["index.html"].sha);
+  const at = path.join(HOME, "server", "blobs", (await req("GET", `/api/pages/${live.id}`, { cookie })).files["index.html"].sha);
   fs.renameSync(at, `${at}.away`);
-  await phone.go("#/pages/live-one");
+  await phone.go(`#/pages/${live.id}`);
   const lacks = await until(() => phone.js("(() => { const e = document.querySelector('.art-wait[role=alert]'); return e ? { text: e.textContent, frame: !!document.querySelector('iframe.art-frame'), wide: document.documentElement.scrollWidth <= innerWidth } : null })()"));
   check(/^Couldn't open .+: a file is missing( on [\w-]+)?\. Retry$/.test(lacks?.text || "") && !lacks.frame && lacks.wide, "one whose files aren't here says so, with Retry, not a frame of JSON", JSON.stringify(lacks));
   await phone.shot("artifact-lacks-phone");

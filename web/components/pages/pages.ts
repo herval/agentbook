@@ -13,7 +13,7 @@ import { pageHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { By, Widget, WidgetData } from "../../../plugin/shared/types.ts";
-import { agentById } from "../../../plugin/shared/mentions.ts";
+import { agentById, unseen } from "../../../plugin/shared/mentions.ts";
 import type { PageData, PageRow, PageView, RoutineRow, Route, Thread } from "../../lib/types.ts";
 
 // A page as the chrome has it (pages.ts's pageSummary): its record, its routines, the last answers a dashboard's
@@ -223,7 +223,7 @@ export function plainMentions(text: string | null | undefined) {
   return String(text || "")
     .replace(MENTION, (m, pre, pid, wid) => {
       const p = pageById(pid, d);
-      if (!p) return m;
+      if (!p) return unseen("page", pid) ? pre + unseen("page", pid) : m;
       if (!wid) return pre + p.title;
       const w = (p.widgets || []).find((x) => x.id === wid);
       return w ? pre + (w.title || w.id) : m;
@@ -238,11 +238,11 @@ export function plainMentions(text: string | null | undefined) {
     })
     .replace(GROUP_MENTION, (m, pre, id) => {
       const g = (d?.groups || []).find((x) => x.id === id);
-      return g ? pre + g.name : m;
+      return g || unseen("group", id) ? pre + (g?.name || unseen("group", id)) : m;
     })
     .replace(NOTE_MENTION, (m, pre, id) => {
       const n = (d?.notes || []).find((x) => x.id === id);
-      return n ? pre + n.title : m;
+      return n || unseen("note", id) ? pre + (n?.title || unseen("note", id)) : m;
     })
     .replace(THREAD_MENTION, (m, pre, id) => {
       const t = s.rows[id] || s.more[id];
