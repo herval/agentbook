@@ -153,16 +153,17 @@ function Floating({ btn, onClose, children }: { btn: RefObject<HTMLElement | nul
 
 // A thread's: yours, or one you have a role on. Whoever sees it through a group, a page, a task or a doc it's in is there
 // too, each with what. Someone else's that you only see through one of those has none.
-export function ThreadShare({ s, small = false, cls = "" }: { s: Thread; small?: boolean; cls?: string }) {
+export const shareable = (s: Thread) => s.mine !== false || !!s.role;
+export function ThreadShare({ s, small = false, cls = "", ...at }: { s: Thread; small?: boolean; cls?: string } & Pick<ShareProps, "start" | "float" | "onShut">) {
   const me = useApp((x) => x.me?.username);
-  if (s.mine === false && !s.role) return null;
+  if (!shareable(s)) return null;
   const on = (s.people || []).map((p) => ({ user: p.user, role: threadRoleOf(p) }));
   // Only its Owners hear who else is on it: anyone else has their own row.
   const people = s.mine === false && me && !on.some((p) => p.user === me) ? [...on, { user: me, role: s.role! }] : on;
   const through = s.through || [];
   const owner = s.mine === false ? s.owner : me;
   return (
-    <Share people={[...new Set([...(s.mine === false && s.owner ? [s.owner] : []), ...people.map((p) => p.user), ...through.map((x) => x.user)])].filter((u) => u !== me)} more={through.reduce((n, x) => n + (x.more || 0), 0)} can={s.mine !== false || s.role === "own"} small={small} cls={cls}>
+    <Share people={[...new Set([...(s.mine === false && s.owner ? [s.owner] : []), ...people.map((p) => p.user), ...through.map((x) => x.user)])].filter((u) => u !== me)} more={through.reduce((n, x) => n + (x.more || 0), 0)} can={s.mine !== false || s.role === "own"} small={small} cls={cls} {...at}>
       {(close) => <Sharing kind="thread" id={s.id} may={s.mine === false ? s.role || null : "manage"} owner={owner} people={people} through={through} opens={() => ({})} small onClose={close} />}
     </Share>
   );

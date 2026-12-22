@@ -58,37 +58,38 @@ export function stepNow(live: Live | null, got: Pick<Steps, "steps" | "turn"> | 
 // While the live line shows, Stop sits on it, next to the step it stops.
 export const stoppable = (s: Thread) => s.mine !== false && !s.asleep && (s.rt?.kind === "background" ? s.busy || ["working", "waiting"].includes(s.state) : !!drivenBy(s) && s.busy);
 export const showsLive = (s: Thread) => s.effective === "working" && !s.offline;
-// `icon`: the icon alone, named on hover, as on a sidebar row.
-export function StopButton({ s, className = "btn btn--line btn--sm", icon = false }: { s: Thread; className?: string; icon?: boolean }) {
-  const force = useLiveUi((u) => u.unstopped.has(s.id));
-  const label = force ? "Force stop" : "Stop";
+export const useForceStop = (id: string) => useLiveUi((u) => u.unstopped.has(id));
+// Stop it, or `force` it once a Stop didn't take; whether it stopped.
+export async function stopThread(s: Thread, force: boolean): Promise<boolean> {
+  const r = await post<{ force?: boolean }>(`/api/sessions/${encodeURIComponent(s.id)}/stop`, force ? { force: true } : {});
+  const un = new Set(L().unstopped);
+  if (r.ok) {
+    un.delete(s.id);
+    useLiveUi.setState({ unstopped: un });
+    const on = s.left?.length ? " Background commands keep running." : "";
+    toast(r.data.queued ? waits(r.data, "the thread stops") : force ? `Stopped. Write to resume.${on}` : `Stopped.${on}`);
+  } else {
+    if (r.data?.force) useLiveUi.setState({ unstopped: un.add(s.id) });
+    // Nothing changed, so nothing tells the page: it reads the thread again, without the Stop it saw on its way.
+    if (getApp().open?.id === s.id) reloadThread();
+  }
+  return r.ok;
+}
+export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thread; className?: string }) {
+  const force = useForceStop(s.id);
   return (
     <button
       className={className || undefined}
       type="button"
       data-stop={s.id}
-      title={icon ? label : undefined}
-      aria-label={icon ? label : undefined}
       onClick={async (e) => {
         const b = e.currentTarget;
         b.disabled = true;
-        const r = await post<{ force?: boolean }>(`/api/sessions/${encodeURIComponent(s.id)}/stop`, force ? { force: true } : {});
-        const un = new Set(L().unstopped);
-        if (r.ok) {
-          un.delete(s.id);
-          useLiveUi.setState({ unstopped: un });
-          const on = s.left?.length ? " What it left running on its own goes on: stop that below." : "";
-          toast(r.data.queued ? waits(r.data, "it stops") : force ? `Stopped. Write to it to pick it up.${on}` : `Stopped.${on}`);
-        } else {
-          b.disabled = false;
-          if (r.data?.force) useLiveUi.setState({ unstopped: un.add(s.id) });
-          // Nothing changed, so nothing tells the page: it reads the thread again, without the Stop it saw on its way.
-          if (getApp().open?.id === s.id) reloadThread();
-        }
+        if (!(await stopThread(s, force))) b.disabled = false;
       }}
     >
       <Icon name="stop" />
-      {icon ? null : label}
+      {force ? "Force stop" : "Stop"}
     </button>
   );
 }
