@@ -26,3 +26,42 @@ export function putFixed(el: HTMLElement, x: number, y: number) {
   el.style.left = `${x - at.left}px`;
   el.style.top = `${y - at.top}px`;
 }
+// How tall the rows of a box's list get (.mp-rows).
+const TALL = 368;
+// Puts the list of a box you write in (what @ names, what / runs) over the box, as wide as it (`min` to `max`), or under
+// it when there's no room above; `under`, the other way round. With room on neither side, on the bigger one, its rows cut
+// down to fit.
+export function putByBox(el: HTMLElement, box: HTMLElement, min: number, { max = Infinity, under = false } = {}) {
+  const r = box.getBoundingClientRect();
+  const s = onScreen();
+  const width = Math.min(Math.max(min, r.width), s.right - s.left - 24, max);
+  el.style.width = `${width}px`;
+  const list = el.querySelector<HTMLElement>(".mp-rows");
+  const rest = el.offsetHeight - (list?.offsetHeight || 0);
+  const h = rest + Math.min(TALL, list?.scrollHeight || 0);
+  const above = r.top - s.top - 16;
+  const below = s.bottom - r.bottom - 16;
+  const first = under ? below : above;
+  const other = under ? above : below;
+  const up = under !== (h <= first || (h > other && first >= other));
+  if (list) list.style.maxHeight = `${Math.max(80, Math.min(TALL, (up ? above : below) - rest))}px`;
+  putFixed(el, Math.max(s.left + 12, Math.min(r.left, s.right - width - 12)), up ? r.top - el.offsetHeight - 8 : r.bottom + 8);
+}
+// Calls `place` as what the list `el` is by moves: the page scrolls (not the list's own rows), the window changes size, or
+// a phone's keyboard comes up or pans the page, which can end after the last scroll it says (the timer). -> stops it.
+export function follow(el: () => HTMLElement | null, place: () => void): () => void {
+  const moved = (e: Event) => void (el()?.contains(e.target as Node) || place());
+  const vv = window.visualViewport;
+  document.addEventListener("scroll", moved, true);
+  addEventListener("resize", place);
+  vv?.addEventListener("resize", place);
+  vv?.addEventListener("scroll", place);
+  const settle = setTimeout(place, 300);
+  return () => {
+    clearTimeout(settle);
+    document.removeEventListener("scroll", moved, true);
+    removeEventListener("resize", place);
+    vv?.removeEventListener("resize", place);
+    vv?.removeEventListener("scroll", place);
+  };
+}

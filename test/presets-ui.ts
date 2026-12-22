@@ -159,6 +159,27 @@ try {
   check(await until(() => tab.js("(() => { const l = document.querySelector('#mention-pop .mp-rows').getBoundingClientRect(); const r = document.querySelector('#mention-pop .is-on').getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; })()"), 3000), "an arrow key brings the picked row back into view");
   await tab.key("Escape");
 
+  // ---------- and on an iPhone with its keyboard up ----------
+  // Safari there shows only part of the window, and draws a fixed box higher than its numbers by as much as the keyboard
+  // panned the page (web/lib/screen.ts), which put the list off the top of the screen: nothing showed for an @.
+  const phone = await t.openTab(t.cookie, 390, 844);
+  await phone.go("#/threads/sess-host");
+  await until(() => phone.js(`!!document.querySelector('${box}')`), 5000);
+  await phone.js(`(() => {
+    const shown = { width: innerWidth, height: 420, pageLeft: 0, get pageTop() { return scrollY; }, scale: 1, addEventListener() {}, removeEventListener() {} };
+    Object.defineProperty(window, "visualViewport", { value: shown, configurable: true });
+    document.head.appendChild(document.createElement("style")).textContent = ".mention-pop, .cmd-pop { margin-top: -320px; } body { padding-bottom: 900px; }";
+    const b = document.querySelector('${box}');
+    b.focus({ preventScroll: true });
+    scrollBy(0, b.getBoundingClientRect().top - 300);
+  })()`);
+  for (const [typed, pop] of [["@", ".mention-pop"], ["/", ".cmd-pop"]]) {
+    await phone.type(typed);
+    const at = await until(() => phone.js(`(() => { const p = document.querySelector('${pop}'); if (!p) return null; const r = p.getBoundingClientRect(); const b = document.querySelector('.cmt-form .text-box').getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), box: [Math.round(b.top), Math.round(b.bottom)] }; })()`), 4000) as { top: number; bottom: number; box: number[] } | null;
+    check(at && at.top >= 0 && at.bottom <= 420 && (at.bottom <= at.box[0] || at.top >= at.box[1]), `on an iPhone with its keyboard up, the ${typed} list is on screen, clear of the box`, JSON.stringify(at));
+    await phone.js("document.execCommand('selectAll'); document.execCommand('delete')");
+  }
+
   // ---------- an agent your presets use, as it is, in another agent's thread ----------
   // Its plain name was only under "Agents (as context)", so the message went to the thread's own agent (out of its
   // usage) and no subthread started.
