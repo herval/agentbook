@@ -9,154 +9,20 @@
 //   - archived by alice, the doc's tile goes, and comes back with the doc; taken off the page, that tile goes.
 // Two agentbooks and a real browser. Run: node test/shared-with-you.ts
 
-import crypto from "node:crypto";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { irohModule } from "../plugin/contacts-connection/spawn.ts";
-import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
 import { browserFor, hasChrome } from "./harness-chrome.ts";
-import { fakeRelay } from "./fake-relay.ts";
+import { answer, check, get, pastSetup, post, textOf, twoContacts, until } from "./harness-contacts.ts";
 import type { Json } from "./harness-types.ts";
 
-let failures = 0;
-const check = (cond: unknown, label: string) => {
-  console.log(`${cond ? "PASS" : "FAIL"}  ${label}`);
-  if (!cond) failures++;
-};
-if (!irohModule()) {
-  console.log("SKIP  iroh isn't installed here (npm install)");
-  process.exit(0);
-}
-
-const ROOT = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."), "plugin");
-const BASE = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-shared-with-you-")));
-const IROH_DIR = path.join(BASE, "iroh");
-fs.mkdirSync(IROH_DIR);
-const relay = await fakeRelay();
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const until = async <T>(fn: () => T | Promise<T>, ms = 20e3): Promise<T> => {
-  const end = Date.now() + ms;
-  for (;;) {
-    const v = await fn();
-    if (v || Date.now() > end) return v;
-    await sleep(150);
-  }
-};
-
-interface Who {
-  name: string;
-  acct: string;
-  base: string;
-  env: NodeJS.ProcessEnv;
-  proc: ReturnType<typeof spawnAgentbook> | null;
-  cookie: string;
-}
-const HOME_DIR = path.join(BASE, "home");
-const common: NodeJS.ProcessEnv = {
-  ...process.env,
-  AGENTBOOK_RELAY_URL: relay.url,
-  HOME: HOME_DIR,
-  CLAUDE_CONFIG_DIR: path.join(HOME_DIR, ".claude"),
-  AGENTBOOK_HARNESS_ONE: "1",
-  AGENTBOOK_CLAUDE: "/usr/bin/false",
-  AGENTBOOK_CODEX: "0",
-  AGENTBOOK_OPENCLAW: "0",
-  AGENTBOOK_HERMES: "0",
-  AGENTBOOK_DSH: "0",
-  AGENTBOOK_NOTIFY: "0",
-  AGENTBOOK_TERMINAL: "0",
-  AGENTBOOK_DESKTOP_DIRS: "",
-  AGENTBOOK_IROH: "local",
-  AGENTBOOK_IROH_DIR: IROH_DIR,
-  AGENTBOOK_CONTACTS: "1",
-  AGENTBOOK_CONTACTS_RETRY_MS: "60000",
-  AGENTBOOK_FEED_MS: "300",
-  AGENTBOOK_OPEN_WAIT_MS: "4000",
-};
-for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
-
-function person(name: string, port: number): Who {
-  const home = path.join(BASE, name);
-  fs.mkdirSync(path.join(home, "cli"), { recursive: true });
-  return { name, acct: crypto.randomUUID(), base: `http://127.0.0.1:${port}`, env: { ...common, AGENTBOOK_PORT: String(port), AGENTBOOK_HOME: home, AGENTBOOK_MACHINE: `${name}-mbp`, AGENTBOOK_CLONE_DIR: path.join(home, "clones"), AGENTBOOK_URL: `http://localhost:${port}` }, proc: null, cookie: "" };
-}
-function logIn(w: Who): Promise<{ status: number | null; out: string }> {
-  return new Promise((resolve) => {
-    const child = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "login", "--no-open", "--no-start"], { env: w.env, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let answered = false;
-    const take = (b: Buffer) => {
-      out += b;
-      const code = /\b([B-Z]{4}-[B-Z]{4})\b/.exec(out)?.[1];
-      if (code && !answered) {
-        answered = true;
-        setTimeout(() => relay.approve(code, w.acct), 50);
-      }
-    };
-    child.stdout.on("data", take);
-    child.stderr.on("data", take);
-    child.on("exit", (status) => resolve({ status, out }));
-  });
-}
-function run(w: Who) {
-  const fd = fs.openSync(path.join(BASE, `${w.name}.log`), "a");
-  w.proc = spawnAgentbook({ env: w.env, stdio: ["ignore", fd, fd] });
-}
-async function stopIt(w: Who) {
-  const p = w.proc;
-  w.proc = null;
-  if (!p || p.exitCode !== null) return;
-  const gone = new Promise((r) => p.once("exit", r));
-  p.kill("SIGTERM");
-  await Promise.race([gone, sleep(8000)]);
-}
-const call = (w: Who, p: string, opts: RequestInit = {}) => fetch(w.base + p, { ...opts, headers: { ...(w.cookie ? { cookie: w.cookie } : {}), ...((opts.headers as Record<string, string>) || {}) }, signal: AbortSignal.timeout(40e3) });
-const answer = async (r: Response | null): Promise<Json> => (r ? { status: r.status, ...((await r.json().catch(() => ({}))) as Json) } : { status: 0 });
-const get = async (w: Who, p: string) => answer(await call(w, p).catch(() => null));
-const post = async (w: Who, p: string, body: unknown) => answer(await call(w, p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null));
-const healthy = (w: Who) => until(async () => (await fetch(w.base + "/api/health").catch(() => null))?.ok, 30e3);
-async function signIn(w: Who, display: string) {
-  const r = await fetch(w.base + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: w.name, display_name: display }) });
-  w.cookie = (r.headers.get("set-cookie") || "").split(";")[0];
-}
-const connectionUp = (w: Who) =>
-  until(async () => {
-    const d = (await get(w, "/api/contacts/connection")).connection;
-    return d?.state === "up" && d.invite ? d : null;
-  }, 25e3);
-
-const [pA, pB] = await Promise.all([freePort(7500, 30), freePort(7540, 30)]);
-const alice = person("alice", pA);
-const bob = person("bob", pB);
-
-try {
-  for (const w of [alice, bob]) {
-    const r = await logIn(w);
-    if (r.status !== 0) throw new Error(`login failed for ${w.name}: ${r.out}`);
-    run(w);
-  }
-  await Promise.all([healthy(alice), healthy(bob)]);
-  await signIn(alice, "Alice");
-  await signIn(bob, "Bob");
-  const [dA, dB] = await Promise.all([connectionUp(alice), connectionUp(bob)]);
-  if (!dA || !dB) throw new Error("contacts connections did not come up");
-  await post(bob, "/api/people/find", { link: dA.invite });
-  await post(bob, "/api/people/alice/contact", { act: "ask" });
-  await until(async () => ((await get(alice, "/api/contacts")).asks || []).some((a: Json) => a.user === "bob"));
-  await post(alice, "/api/people/bob/contact", { act: "yes" });
-  check(await until(async () => ((await get(bob, "/api/contacts")).contacts || []).some((c: Json) => c.user === "alice")), "alice and bob are contacts");
-
+await twoContacts("shared-with-you", [7500, 7540], async ({ alice, bob, stop, start }) => {
   const pageId = (await post(alice, "/api/pages", { title: "How Muse works", about: "What Muse does, step by step." })).id as string;
   const docId = (await post(alice, "/api/notes", { title: "Launch plan", text: "We launch on Tuesday." })).id as string;
   const other = (await post(alice, "/api/notes", { title: "Old ideas", text: "None." })).id as string;
   const elsewhere = async (kind: string, id: string) => ((await get(alice, `/api/spaces/${kind}/${encodeURIComponent(id)}/elsewhere`)).people || []).find((p: Json) => p.username === "bob");
 
   // ---------- shared while bob's agentbook is off ----------
-  await stopIt(bob);
-  await sleep(500);
+  await stop(bob);
   const first = await post(alice, `/api/pages/${encodeURIComponent(pageId)}/contributors`, { user: "bob", role: "view" });
   check(first.asked === true, `the page is shared: bob is asked (${JSON.stringify(first).slice(0, 160)})`);
   const waits = await until(async () => {
@@ -169,19 +35,10 @@ try {
   await post(alice, `/api/notes/${encodeURIComponent(other)}/people`, { user: "bob", role: "view" });
 
   const chrome = hasChrome ? await browserFor("shared-a", alice.base, alice.cookie) : null;
-  const wizard = async (tab: { js: (s: string) => Promise<any> }) => {
-    if (await tab.js("!!document.querySelector('[data-onboarding]')"))
-      await until(() => tab.js(`(() => {
-        if (!document.querySelector("[data-onboarding]")) return true;
-        document.querySelector("[data-sw-open]:not(:disabled), [data-sw-skip], [data-sw-next]")?.click();
-        return null;
-      })()`));
-  };
-  const textOf = (sel: string) => `(document.querySelector(${JSON.stringify(sel)})?.innerText || "").replace(/\\s+/g, " ")`;
   if (chrome) {
     const tab = await chrome.openTab(alice.cookie);
     await tab.go("#/");
-    await wizard(tab);
+    await pastSetup(tab);
     await tab.go(`#/pages/${encodeURIComponent(pageId)}`);
     await until(() => tab.js(`[...document.querySelectorAll("button")].some((b) => /^Share/.test(b.innerText.trim()))`), 10e3);
     await tab.js(`[...document.querySelectorAll("button")].find((b) => /^Share/.test(b.innerText.trim())).click()`);
@@ -193,10 +50,8 @@ try {
   } else console.log("SKIP  no Chrome here (set CHROME to its path)");
 
   // ---------- bob is back ----------
-  run(bob);
   const back = Date.now();
-  await healthy(bob);
-  await signIn(bob, "Bob");
+  await start(bob);
   const asks = await until(async () => {
     const s = ((await get(bob, "/api/people/alice/spaces")).spaces || []).filter((x: Json) => x.state === "asked");
     return s.length === 3 ? s : null;
@@ -216,7 +71,7 @@ try {
     try {
       const tab = await b.openTab(bob.cookie);
       await tab.go("#/");
-      await wizard(tab);
+      await pastSetup(tab);
       await tab.go("#/artifacts");
       check((await until(() => tab.js(`${textOf(".nav-unread-pill--blue")} || null`), 10e3)) === "3", "the sidebar counts three beside Artifacts");
       const rows = await until(() => tab.js(`document.querySelectorAll(".shared-asks .ctb").length === 3 ? ${textOf(".shared-asks")} : null`), 10e3);
@@ -267,8 +122,8 @@ try {
       check(await until(() => tab.js(`!!document.querySelector('[data-shared="${docId}"]')`), 15e3), "and is back once alice brings the doc back");
 
       // An agent of bob's, asking as agents do (/api/cli/ask), reads none of these: nobody put it on one.
-      const hello = await post(bob, "/api/hello", { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: BASE });
-      const token = JSON.parse(fs.readFileSync(path.join(bob.env.AGENTBOOK_HOME!, "cli", "device.json"), "utf8")).token;
+      const hello = await post(bob, "/api/hello", { proc: "box-1", label: "osprey", agent: "Claude", session_id: "sess-a", cwd: bob.home });
+      const token = JSON.parse(fs.readFileSync(path.join(bob.home, "cli", "device.json"), "utf8")).token;
       const ask = async (what: string): Promise<Json> => answer(await fetch(`${bob.base}/api/cli/ask/${what}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ agent: "claude", post: "sess-a" }) }));
       const told = await until(async () => {
         const all = await Promise.all(["show", "pages/list", "notes/list"].map(ask));
@@ -284,13 +139,4 @@ try {
       await b.close();
     }
   }
-} catch (e) {
-  check(false, `ran to the end: ${(e as Error).stack}`);
-} finally {
-  await Promise.all([stopIt(alice), stopIt(bob)]);
-  await relay.close();
-  if (failures) for (const w of [alice, bob]) console.log(`--- ${w.name}'s log\n${fs.readFileSync(path.join(BASE, `${w.name}.log`), "utf8").split("\n").slice(-25).join("\n")}`);
-  fs.rmSync(BASE, { recursive: true, force: true });
-}
-console.log(failures ? `\n${failures} failed` : "\nAll passed");
-process.exit(failures ? 1 : 0);
+});

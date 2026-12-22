@@ -5,6 +5,7 @@
 // Run: node test/made-ui.ts   (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> for pictures)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const t = await start("made-ui", 5420, 10);
 const tab = await t.openTab();
@@ -33,23 +34,26 @@ async function make(box: string, button: string, name: string, head: string) {
   return until(() => tab.js(`document.querySelector(${JSON.stringify(head)})?.textContent === ${JSON.stringify(name)}`), 8000);
 }
 
+let budget = "";
 for (const x of [
-  { what: "a group", list: "#/groups", box: '.gnf input[name="name"]', button: '.gnf button[type="submit"]', name: "Release week", head: ".gr-head h1", at: "#/groups/release-week" },
-  { what: "a Sheet", list: "#/artifacts?type=sheet", box: ".at-doc-new input", button: '.at-doc-new button[type="submit"]', name: "Budget", head: ".prof-head h1", at: "#/pages/budget" },
+  { what: "a group", list: "#/groups", box: '.gnf input[name="name"]', button: '.gnf button[type="submit"]', name: "Release week", head: ".gr-head h1", at: "#/groups/" },
+  { what: "a Sheet", list: "#/artifacts?type=sheet", box: ".at-doc-new input", button: '.at-doc-new button[type="submit"]', name: "Budget", head: ".prof-head h1", at: "#/pages/" },
 ]) {
   await tab.go(x.list);
   check(await make(x.box, x.button, x.name, x.head), `${x.what} you make opens`, await js("document.querySelector('#app, main, body').innerText.slice(0, 400)"));
   check((await js("JSON.stringify(window.said)")) === "[]", "with nothing shown before it", await js("JSON.stringify(window.said)"));
-  check((await js("location.hash")) === x.at, "at its address", await js("location.hash"));
-  await tab.shot(`made${x.at.replace(/\W+/g, "-")}`);
+  const at = (await js("location.hash")) as string;
+  check(at.startsWith(x.at) && isUuid(at.slice(x.at.length)), "at its address", at);
+  await tab.shot(`made-${x.name.toLowerCase().replace(/\W+/g, "-")}`);
   await sleep(1500);
   check((await js(`document.querySelector(${JSON.stringify(x.head)})?.textContent`)) === x.name, "and stays open once the stream has told of it");
+  if (x.what === "a Sheet") budget = at;
   await tab.js(`location.hash = ${JSON.stringify(x.list)}`);
-  check(await until(() => tab.js(`document.querySelectorAll('main a[href="${x.at}"]').length === 1`), 4000), "its list has it once", await js(`document.querySelectorAll('main a[href="${x.at}"]').length`));
+  check(await until(() => tab.js(`document.querySelectorAll('main a[href="${at}"]').length === 1`), 4000), "its list has it once", await js(`document.querySelectorAll('main a[href="${at}"]').length`));
 }
 
 // A Sheet's own page has a line for an agentbook that can't open Sheets, which this one never shows while its grid loads.
-await tab.go("#/pages/budget");
+await tab.go(budget);
 const sheet = await t.frame(/\/api\/artifact\//);
 check((await sheet?.js(`(() => { const p = document.createElement("p"); p.id = "sheet-old"; document.body.append(p); const d = getComputedStyle(p).display; p.remove(); return d; })()`)) === "none", "a Sheet never asks for an update while its grid loads");
 

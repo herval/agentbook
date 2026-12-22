@@ -19,6 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnTied } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { pageCalled } from "./harness-ids.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -386,12 +387,13 @@ await js(`localStorage.removeItem('agentbook.feedView')`);
 // Open in a page's threads column, a thread has them too: quail's side thread ibis (quail is on Reliability: platform),
 // and egret's guest piper once egret is on it.
 const BAR = ".pg-bar";
-check(await load(`/pages/reliability-platform/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-tab="${IBIS}"]')`), "in a page's threads column, quail has ibis's tab");
+const RELIABILITY = await js<string>(pageCalled("Reliability: platform"));
+check(await load(`/pages/${RELIABILITY}/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-tab="${IBIS}"]')`), "in a page's threads column, quail has ibis's tab");
 check(await js(`[...document.querySelectorAll('${BAR} [data-msg]')].length > 0 && [...document.querySelectorAll('${BAR} [data-msg]')].every((m) => !m.innerText.includes('Check whether marked is safe'))`), "and what you sent on the side isn't among quail's messages");
 await pick(IBIS, BAR);
 check((await until(`[...document.querySelectorAll('${BAR} ${pane(IBIS)} [data-msg]')].some((m) => m.innerText.includes('Does DOMPurify keep'))`)) && (await until(`!!document.querySelector('${BAR} .bar-reply ${box}')`)), "its tab has its messages, and its box at the foot");
-check(await js(`fetch('/api/pages/reliability-platform/threads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ post: '${EGRET}' }) }).then((r) => r.ok)`), "egret goes on the page");
-check(await load(`/pages/reliability-platform/threads/${EGRET}`, `!!document.querySelector('${BAR} [data-sub-tab="${PIPER}"]')`), "there, egret has piper's tab");
+check(await js(`fetch('/api/pages/${RELIABILITY}/threads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ post: '${EGRET}' }) }).then((r) => r.ok)`), "egret goes on the page");
+check(await load(`/pages/${RELIABILITY}/threads/${EGRET}`, `!!document.querySelector('${BAR} [data-sub-tab="${PIPER}"]')`), "there, egret has piper's tab");
 check(await js(`[...document.querySelectorAll('${BAR} [data-msg]')].every((m) => !/CONCURRENTLY|orders index migration|Split it into its own migration/.test(m.innerText))`), "and none of piper's messages among egret's");
 check((await tasks(BAR)) === "w:ea1", "with its subagent at their end");
 await pick(PIPER, BAR);
@@ -466,7 +468,7 @@ check(await until(`[...document.querySelectorAll('#convo [data-msg]')].some((m) 
 const under = `${IBIS} | DOMPurify is in now`;
 check((await rows()).includes(under), `under its line, which stays where it was archived (${await rows()})`);
 check((await load(`/threads/${QUAIL}`, `!!document.querySelector('#convo [data-sub-line="${IBIS}"]')`)) && (await rows()).includes(under), "opened again too");
-check(await load(`/pages/reliability-platform/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-line="${IBIS}"]')`), "in a page's threads column, it's a line too");
+check(await load(`/pages/${RELIABILITY}/threads/${QUAIL}`, `!!document.querySelector('${BAR} [data-sub-line="${IBIS}"]')`), "in a page's threads column, it's a line too");
 check((await tabs(BAR)) === `own,${IBIS}` && (await js(`!!document.querySelector('${BAR} [data-sub-tab="${IBIS}"].is-archived')`)), `with its greyed tab (${await tabs(BAR)})`);
 check(await js(`(() => { const line = document.querySelector('${BAR} [data-sub-line="${IBIS}"]'); const said = [...document.querySelectorAll('${BAR} [data-msg]')].find((m) => m.innerText.includes('DOMPurify is in now')); return !!said && !!(line.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING); })()`), "where it was archived there too");
 // The feed, read anew: the server sends the row of one archived since the card's oldest message.

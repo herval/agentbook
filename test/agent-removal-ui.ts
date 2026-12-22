@@ -16,7 +16,7 @@ const t = await start("agent-removal", 7810, 25, (home) => {
   };
 });
 try {
-  const profile = "hermes-profile-work";
+  const profile = await until(async () => ((await t.req("GET", "/api/q/side", { cookie: t.cookie })).agents || []).find((a: { name: string }) => a.name === "Hermes work")?.id);
   const endpoint = "/api/agents/" + profile + "/remove";
   const agents = "#/people/oscar/agents";
   const remove = 'button[aria-label="Remove Hermes work from tower"]';

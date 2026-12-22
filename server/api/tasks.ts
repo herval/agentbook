@@ -29,6 +29,7 @@ import { agentRows, mostFor, putOn } from "./agents-on.ts";
 import { groupOwner, groupPeople, groupSeen, groupUids, inGroup, myGroup, uidInGroup, whoOf } from "./groups.ts";
 import { talkMine, talkOf, talkSeen } from "./talks.ts";
 import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
+import { labelMax } from "../../plugin/shared/ids.ts";
 
 // Each task belongs to the person who added it, and lives where the page is (the hub, or this machine), like
 // workspaces. A task links to any number of posts, and a post to any number of tasks: sending one to an agent
@@ -353,7 +354,7 @@ export const answersOf = (v) =>
     .slice(0, 4)
     .map((a) => (typeof a === "string" ? { label: a } : a && typeof a === "object" ? a : null))
     .filter((a) => a && str(a.label, 40))
-    .map((a) => ({ label: str(a.label, 40), says: str(a.says, 200) || str(a.label, 40) }));
+    .map((a) => ({ label: str(a.label, labelMax(a.label, 40)), says: str(a.says, 200) || str(a.label, labelMax(a.label, 40)) }));
 export function todoForAgent(owner, me: Asker, { text, note, answers }, { fresh = false, was = null, later = true } = {}) {
   const open = openTasks(owner).filter((t) => !t.scope || t.from === me.post);
   const same = !fresh && open.find((t) => alike(text, t.text));

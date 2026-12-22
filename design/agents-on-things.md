@@ -25,8 +25,8 @@ every artifact: "Their agents can do as much as they can").
 - **A routine** you set puts its agent on what it keeps, to change it, and on what its prompt names. An agent's that you
   OK gives its agent no more than you had, and what its prompt names stays as it was.
 - **An id in a write changes a thing, and never makes one**: an agent used to be able to pick a new page's id. Now an id
-  it can't find is refused with or without a title, so a write can't tell one that's there from one that isn't. What's
-  left is the "-2" a new page's id gets when another has its title.
+  it can't find is refused with or without a title, so a write can't tell one that's there from one that isn't. A new
+  page's id is a UUIDv7, so nor does the id say whether another has its title.
 - Whoever sees a page or a doc by its group can put their own agents on it, which view it, as they do.
 
 ## The rule

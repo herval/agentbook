@@ -224,13 +224,14 @@ try {
 
   // One-click install via POST /api/acp/install (browser sends only registry_id).
   const installed = await post("/api/acp/install", { registry_id: "demo-acp", env: { FAKE_SECRET: "reg-secret" } });
-  check(installed.status === 200 && installed.agent?.id === "acp-demo-acp" && installed.probe?.ok === true, "POST /api/acp/install downloads, verifies, probes, and registers ACP agent");
+  const DEMO: string = installed.agent?.id;
+  check(installed.status === 200 && /^acp-[0-9a-f-]{36}$/.test(DEMO) && installed.probe?.ok === true, "POST /api/acp/install downloads, verifies, probes, and registers ACP agent");
 
   // Run a turn on the newly installed registry agent.
-  await until(async () => (await all()).agents.find((a) => a.id === "acp-demo-acp"));
-  const started = await post("/api/launch", { agent: "acp-demo-acp", root: project, prompt: "hi registry" });
+  await until(async () => (await all()).agents.find((a) => a.id === DEMO));
+  const started = await post("/api/launch", { agent: DEMO, root: project, prompt: "hi registry" });
   check(started.status === 200, "thread starts on registry-installed ACP agent");
-  const thread = await until(async () => (await all()).sessions.find((s) => s.agent === "acp-demo-acp"));
+  const thread = await until(async () => (await all()).sessions.find((s) => s.agent === DEMO));
   check(!!(await said(thread.id, "Hello from fake ACP (1.0.0)")), "registry-installed ACP agent completes a turn on v1.0.0");
   await idle(thread.id);
 
@@ -240,7 +241,7 @@ try {
   const outdated = (refreshed.agents || []).find((a: any) => a.id === "demo-acp");
   check(outdated?.version === "1.1.0" && outdated?.installed?.outdated === true, "refreshing registry detects outdated installed ACP agent");
 
-  const updated = await post("/api/acp/update", { agent: "acp-demo-acp" });
+  const updated = await post("/api/acp/update", { agent: DEMO });
   check(updated.status === 200 && updated.updated === true && updated.version === "1.1.0", "POST /api/acp/update upgrades installed binary to v1.1.0");
 
   await post(`/api/sessions/${thread.id}/messages`, { text: "after update" });

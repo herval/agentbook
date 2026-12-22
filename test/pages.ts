@@ -17,6 +17,7 @@ import { DatabaseSync } from "./harness-sql.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "plugin");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pages-"));
@@ -213,14 +214,14 @@ try {
       { id: "slo", type: "table", title: "SLOs", data: { columns: ["Service", "Budget"], rows: [["api", { meter: 78 }]] } },
     ],
   });
-  check(made.status === 200 && made.created && made.id === "reliability-platform" && made.version === 1 && /#\/pages\/reliability-platform$/.test(made.url), "an agent makes a page: its id comes from its title, and it's v1");
+  check(made.status === 200 && made.created && isUuid(made.id) && made.version === 1 && made.url.endsWith(`#/pages/${made.id}`), "an agent makes a page: its id is unique, and it's v1");
   const id = made.id;
   let page = (await stateOf(owner.get)).pages.find((p) => p.id === id);
   check(page && page.mine && page.can_edit && page.widgets.length === 2 && page.contributors.length === 0 && page.by.agent === "claude", "its owner sees it, made by the agent, with no contributors: it's its owner's");
   check(!(await stateOf(alice.get)).pages.some((p) => p.id === id) && (await alice.get(`/api/pages/${id}`)).status === 404, "someone else doesn't see it");
   check((await nobody.get(`/api/pages/${id}`)).status === 401, "signed out sees nothing");
   const again = await claude.post("/pages", { title: "Reliability: platform" });
-  check(again.id === "reliability-platform-2", "a second page with the same title gets an id of its own");
+  check(isUuid(again.id) && again.id !== made.id, "a second page with the same title gets an id of its own");
   await owner.post(`/api/pages/${again.id}/archive`, { archived: true });
 
   // ---------- it keeps it up to date ----------
@@ -341,7 +342,7 @@ try {
 
   // ---------- by hand, from scratch ----------
   const blank = await owner.post("/api/pages", { title: "Reading list", emoji: "📚" });
-  check(blank.status === 200 && blank.id === "reading-list" && (await stateOf(owner.get)).pages.find((p) => p.id === "reading-list")?.version === 1, "its owner starts a page by hand");
+  check(blank.status === 200 && isUuid(blank.id) && (await stateOf(owner.get)).pages.find((p) => p.id === blank.id)?.version === 1, "its owner starts a page by hand");
   const hers = await alice.post("/api/pages", { title: "Mine" });
   check(hers.status === 200 && (await stateOf(alice.get)).pages.find((p) => p.id === hers.id)?.mine && !(await stateOf(owner.get)).pages.some((p) => p.id === hers.id), "someone else starts one of their own, theirs alone");
 
@@ -356,7 +357,7 @@ try {
   await req("POST", "/api/hello", { body: { proc: "box-3", label: "kite", agent: "Claude", session_id: "sess-page", cwd: project } });
   const kite = agent("box-3");
   const ctx = (await kite.get("/context")).text || "";
-  check(fromPage.status === 200 && /oscar started this thread from the dashboard "Reliability: platform" \(reliability-platform, http/.test(ctx), "a post written from a page is told which page \"this\" is");
+  check(fromPage.status === 200 && /oscar started this thread from the dashboard "Reliability: platform" \([0-9a-f-]{36}, http/.test(ctx) && ctx.includes(`(${id}, http`), "a post written from a page is told which page \"this\" is");
   check(/Its widgets, by id: n \(/.test(ctx) && /p95 \("p95 latency", a number, 388 ms\)/.test(ctx) && /last changed just now by @alice, by hand: "Added Notes"/.test(ctx) && /Also open on it: Claude osprey, "New thread"/.test(ctx) && /keeps it, so you can change it/.test(ctx), "and what's on it, who changed it last, the other posts on it, and that it can change it");
   check(/may be a question about it rather than a change/.test(ctx), "and that what it was asked may be a question, not a change");
   check((await owner.get(`/api/pages/${id}`)).posts.find((x) => x.post === "sess-page")?.versions === 0, "a thread started from a page is among its threads, though it changed nothing");
@@ -378,15 +379,15 @@ try {
 
   // ---------- naming its widgets ----------
   fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-named");
-  const named = await owner.post("/api/launch", { prompt: "Why did @p95 move? Compare it with @reading-list.", agent: "claude", page: id, root: project });
+  const named = await owner.post("/api/launch", { prompt: `Why did @p95 move? Compare it with @${blank.id}.`, agent: "claude", page: id, root: project });
   const calls = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l));
   const asked = calls.findLast((c) => c.env.AGENTBOOK_LAUNCH_ID === named.lid)?.args.join(" ") || "";
-  check(asked.includes('Why did @reliability-platform/p95 move? Compare it with @reading-list.\n\nNamed:\n- @reliability-platform/p95: the widget "p95 latency" on the dashboard "Reliability: platform": a number, 388 ms') && asked.includes('- @reading-list: the dashboard "Reading list", 0 widgets'), "a thread started from a page gets its widgets named in full, and a note on each page and widget it names");
+  check(asked.includes(`Why did @${id}/p95 move? Compare it with @${blank.id}.\n\nNamed:\n- @${id}/p95: the widget "p95 latency" on the dashboard "Reliability: platform": a number, 388 ms`) && asked.includes(`- @${blank.id}: the dashboard "Reading list", 0 widgets`), "a thread started from a page gets its widgets named in full, and a note on each page and widget it names");
   await req("POST", "/api/hello", { body: { proc: "box-5", label: "ibis", agent: "Claude", session_id: "sess-named", cwd: project } });
   await owner.post("/api/sessions/sess-named/messages", { text: "And has @p95 come down since?" });
   const ibisGot = (await agent("box-5").get("/events")).events?.map((e) => e.event).find((e) => e.type === "message");
   const kept = (await owner.get("/api/sessions/sess-named")).messages?.find((m) => m.from === "human" && /come down/.test(m.text));
-  check(kept?.text === "And has @reliability-platform/p95 come down since?" && ibisGot?.text.startsWith("And has @reliability-platform/p95 come down since?\n\nNamed:\n- @reliability-platform/p95: the widget"), "a reply on it keeps the widget named in full, and its agent gets the note; the thread keeps only what was written");
+  check(kept?.text === `And has @${id}/p95 come down since?` && ibisGot?.text.startsWith(`And has @${id}/p95 come down since?\n\nNamed:\n- @${id}/p95: the widget`), "a reply on it keeps the widget named in full, and its agent gets the note; the thread keeps only what was written");
   await agent("box-5").post("/gone", { reason: "Ended" });
 
   // ---------- a page's checklist is the person's tasks ----------
@@ -553,7 +554,7 @@ try {
   check(back.contributors.map((c) => c.user || `agent:${c.agent}`).join() === "alice", `the agents from when agents were contributors come off it as the server starts, its people stay (${JSON.stringify(back.contributors)})`);
   check((await alice.get(`/api/pages/${id}`)).can_edit === true, "and alice, whose entry says editor, can still change it");
   check((await stateOf(owner.get)).pages.find((p) => p.id === id)?.followed === false, "and so does unfollowing one");
-  check((await stateOf(owner.get)).tasks.filter((t) => onPg(t, "launch")).length === 5 && (await stateOf(owner.get)).tasks.find((t) => t.text === "Trim the meta descriptions")?.note, "and so do a page's tasks, with their notes");
+  check((await stateOf(owner.get)).tasks.filter((t) => onPg(t, launch.id)).length === 5 && (await stateOf(owner.get)).tasks.find((t) => t.text === "Trim the meta descriptions")?.note, "and so do a page's tasks, with their notes");
   const after = await claude.post("/pages", { page: id, widgets: [{ id: "p95", data: { value: 377 } }] });
   check(after.version === 6, "and versions carry on from there");
 } catch (e) {

@@ -6386,6 +6386,10 @@ td.has-bar { background-image: linear-gradient(90deg, color-mix(in srgb, var(--h
 /* What contacts shared that you haven't answered (people/SharedAsk.tsx): rows over Artifacts, and one alone at its address. */
 .shared-asks + .ls[hidden] { display: none; }
 .shared-asks { margin-bottom: 14px; }
+.tasks-shell .shared-asks { margin: 0; }
+.bcard[data-shared] { cursor: default; }
+.rail-t .nav-unread-pill { margin-left: 6px; }
+.task-sub .dot + span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shared-asks h3 { margin-bottom: 2px; }
 .shared-asks .ctb b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shared-acts { display: inline-flex; flex: none; gap: 6px; }
