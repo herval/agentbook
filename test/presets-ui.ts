@@ -4,7 +4,7 @@
 // Run: node test/presets-ui.ts
 import fs from "node:fs";
 import path from "node:path";
-import { check, start, until } from "./harness-chrome.ts";
+import { check, sleep, start, until } from "./harness-chrome.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -140,6 +140,24 @@ try {
     const guest = await t.hello({ proc: "box-sub", named: false, session_id: sub.session, launch: sub.id, cwd: sub.root });
     check(guest.label.startsWith(`${p} `) && (await get("/api/sessions/sess-host")).guests?.length === 1, `a guest of the thread, under the preset's name (${guest.label})`);
   }
+
+  // ---------- the list stays where you scroll it ----------
+  for (let i = 0; i < 8; i++) await t.hello({ proc: `box-f${i}`, label: `finch${i}`, session_id: `sess-f${i}`, cwd: t.project });
+  await tab.click(box);
+  await tab.type("@");
+  await named("@");
+  const scrolled = () => tab.js("document.querySelector('#mention-pop .mp-rows')?.scrollTop") as Promise<number>;
+  const [x, y] = await tab.js("(() => { const r = document.querySelector('#mention-pop .mp-rows').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()") as number[];
+  await tab.cdp("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, deltaX: 0, deltaY: 200 });
+  check(await until(async () => (await scrolled()) === 200, 3000), "the @ list scrolls", String(await scrolled()));
+  await tab.js("window.draws = 0; new MutationObserver(() => window.draws++).observe(document.querySelector('#app') || document.body, { subtree: true, childList: true, characterData: true })");
+  await t.hello({ proc: "box-late", label: "wren", session_id: "sess-late", cwd: t.project });
+  check(await until(() => tab.js("window.draws > 0"), 5000), "a thread that starts meanwhile reaches the page");
+  await sleep(300);
+  check((await scrolled()) === 200, "and leaves the @ list where it was scrolled", String(await scrolled()));
+  await tab.key("ArrowDown");
+  check(await until(() => tab.js("(() => { const l = document.querySelector('#mention-pop .mp-rows').getBoundingClientRect(); const r = document.querySelector('#mention-pop .is-on').getBoundingClientRect(); return r.top >= l.top - 1 && r.bottom <= l.bottom + 1; })()"), 3000), "an arrow key brings the picked row back into view");
+  await tab.key("Escape");
   check(!t.errors.length, "no browser errors", t.errors.join("\n"));
 } catch (e) {
   check(false, "presets in Chrome", String(e.stack || e));
