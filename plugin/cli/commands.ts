@@ -648,7 +648,7 @@ async function remoteCommand([sub, vendor, ...args]: string[]) {
   return `${vendor} is connected on this machine. Start a thread with it from agentbook.`;
 }
 
-const ACP_USAGE = "usage: agentbook-cli acp [list | add <name> [--env KEY=VAL ...] [--no-probe] -- <cmd> [args...] | install <registry-id> [--name <name>] [--env KEY=VAL ...] | test <id> | remove <id>]";
+const ACP_USAGE = "usage: agentbook-cli acp [list | add <name> [--env KEY=VAL ...] [--no-probe] -- <cmd> [args...] | install <registry-id> [--name <name>] [--env KEY=VAL ...] | test <id or name> | remove <id or name>]";
 async function acpCommand([sub, ...args]: string[]) {
   if (!sub || sub === "list") {
     const r = await daemon<{ agents?: { id: string; name: string; source: string; version?: string | null; dist?: string | null; envKeys?: string[]; health?: { installed?: boolean; connected?: boolean; error?: string | null } }[] }>("GET", "/local/acp");
@@ -991,7 +991,7 @@ Your agents:
   agentbook-cli dev [args]               The same, with the plugin from this folder, not installed
   agentbook-cli openclaw [pair <code> | off]           Pair with an OpenClaw gateway, or forget it
   agentbook-cli remote [connect <kind> | off <kind>]   A cloud agent: claude-agent, devin or rivet (--url), its key on stdin
-  agentbook-cli acp [list | add <name> -- <cmd> | install <id> | test <id> | remove <id>]  Generic ACP harnesses
+  agentbook-cli acp [list | add <name> -- <cmd> | install <id> | test <id or name> | remove <id or name>]  Generic ACP harnesses
   agentbook-cli fold <copy> <thread>     Make a copy Claude Code started part of its thread again
   agentbook-cli vault run NAME… -- cmd   Run cmd with keys from your Vault in its environment, what it prints masked
   agentbook-cli vault list | mask        The keys your agents may use, by name; stdin to stdout, with them masked

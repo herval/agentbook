@@ -13,6 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { freePort, spawnTied } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { pageCalled } from "./harness-ids.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -465,6 +466,30 @@ check(await desktop.js(`(async () => { for (let i = 0; i < 50; i++) { const row 
 check(await desktop.js(`(async () => { for (let i = 0; i < 30; i++) { if (document.querySelector('.edition-grid button[aria-pressed=true]')?.value === 'original') return true; await new Promise(r => setTimeout(r, 100)); } return false; })()`), "and opens the gallery on the theme you have");
 await desktop.click('.edition-grid button[value="cutout"]');
 check(await editionOn(iphone, "cutout") && await cutoutOn(iphone), "choosing Cutout there switches the other tab back too");
+// Search is in the middle of the bar, at any width, and the Workbench's filters fit beside it.
+const barView = await desktop.js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+for (const view of ["cards", "workbench"]) {
+  await desktop.js(`localStorage.setItem('agentbook.feedView', '${view}')`);
+  await desktop.load(`${BASE}/#/`);
+  await desktop.js(`(async () => { for (let i = 0; i < 100 && !document.querySelector('${view === "workbench" ? ".top-mid .fb-opt" : ".feed .post"}'); i++) await new Promise((r) => setTimeout(r, 100)); })()`);
+  for (const width of [862, 1100, 1280, 1440]) {
+    await desktop.cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(150);
+    const bar = await desktop.js<{ off: number; clear: boolean; names: number; wide: boolean }>(`(() => {
+      const at = (el) => el.getBoundingClientRect(), search = at(document.querySelector('.top .search'));
+      const right = [...document.querySelectorAll('.top-right button, .top-right a')].map(at).filter((r) => r.width);
+      return {
+        off: Math.round(Math.abs((search.left + search.right) / 2 - document.documentElement.clientWidth / 2)),
+        clear: at(document.querySelector('.top .wordmark')).right <= search.left && right.length > 0 && right.every((r) => r.left >= search.right && r.right <= innerWidth),
+        names: [...document.querySelectorAll('.top-mid .fb-opt > span')].filter((el) => at(el).width).length,
+        wide: document.documentElement.scrollWidth > innerWidth,
+      };
+    })()`);
+    check(bar.off <= 1 && bar.clear && !bar.wide && (view === "cards" || width < 1280 || bar.names === 5), `at ${width}px, ${view}: search is in the middle of the bar, clear of what's on both sides (${JSON.stringify(bar)})`);
+  }
+}
+await desktop.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await desktop.js(barView == null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(barView)})`);
 
 /* ---------- the screens ---------- */
 
@@ -807,7 +832,8 @@ check(!replyOverflow.length && await iphone.js<boolean>(`!!document.querySelecto
 const boxRoom = (t: typeof desktop) => t.js<{ words: number; box: number; under: boolean }>(`(() => { const r = (q) => document.querySelector('${RF} ' + q).getBoundingClientRect(); const w = r('.text-box [contenteditable]'), b = r('.q-split'); return { words: Math.round(w.width), box: Math.round(r('.text-box').width), under: b.top >= w.bottom }; })()`);
 const onPhone = await boxRoom(iphone);
 const onDesktop = await boxRoom(desktop);
-await desktop.open(`#/pages/reliability-platform/threads/${QUAIL}`);
+const RELIABILITY = await desktop.js<string>(pageCalled("Reliability: platform"));
+await desktop.open(`#/pages/${RELIABILITY}/threads/${QUAIL}`);
 const inBar = await boxRoom(desktop);
 await desktop.open(`#/threads/${QUAIL}?messages=all`);
 check([inBar, onPhone].every((x) => x.under && x.words > x.box - 12) && !onDesktop.under, `the send buttons sit under the words in a page's threads bar and on a phone, and beside them on a thread's page (${JSON.stringify({ inBar, onPhone, onDesktop })})`);
@@ -1408,7 +1434,7 @@ check(filterBar === 1 && statusShut && one.startsWith("Running") && two === "2 f
 
 /* ---------- a page's threads on a phone: their box opens the feed's sheet ---------- */
 // A box to type in inside the bar's own sheet went off screen once the keyboard came up, leaving the bar blank above it.
-await iphone.load(`${BASE}/#/pages/reliability-platform/threads`);
+await iphone.load(`${BASE}/#/pages/${RELIABILITY}/threads`);
 const barBox = await iphone.js<{ box: boolean; editor: boolean; fab: boolean }>(`({ box: !!document.querySelector('.pg-bar .bar-foot [data-compose-open]'), editor: !!document.querySelector('.pg-bar ab-box'), fab: !!document.querySelector('[data-compose-fab]') })`);
 check(barBox.box && !barBox.editor && !barBox.fab, `a page's threads on a phone end in a box that opens the composer, with nothing to type in inside the bar and no FAB (${JSON.stringify(barBox)})`);
 await iphone.click(".pg-bar [data-compose-open]");
@@ -1924,14 +1950,21 @@ const pick2 = await chatNext();
 const pickSaid = pickC.you.at(-1) || "";
 check(pickC.you.length === pickA.you.length + 1 && /ask me which one/.test(pickSaid) && /Fix the threads doc/.test(pickSaid) && pickSaid.includes(pick0.row[0]), `Send sends all of them as one message (${JSON.stringify(pickSaid)})`);
 check(!pick2.ways.length && !pick2.keys && !pick2.send && pick2.words.includes("Decided"), `and what it decided stays, with nothing to pick (${JSON.stringify(pick2)})`);
-// A day that's past has its time too.
-await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:cron:morning')`);
-let chatWhen: string[] = [];
-for (let i = 0; i < 60 && !chatWhen.length; i++) {
+// A day that's past has its time too: the demo's Telegram chat starts four days ago, whatever the hour is now.
+await desktop.js(`location.hash = '#/?open=' + encodeURIComponent('agent:main:telegram:direct:oscar')`);
+type ChatWhen = { said: string; want: string; days: number };
+let chatWhen: ChatWhen | null = null;
+for (let i = 0; i < 60 && !chatWhen; i++) {
   await sleep(100);
-  chatWhen = await desktop.js<string[]>(`document.querySelector('.cm-title h2')?.textContent.trim() === 'Morning briefing' ? [...document.querySelectorAll('.cm-when time')].map((el) => el.textContent.trim()) : []`);
+  chatWhen = await desktop.js<ChatWhen | null>(`(() => {
+    const el = document.querySelector('.cm-title h2')?.textContent.trim() === 'Dinner on Friday' && document.querySelector('.cm-when time');
+    if (!el) return null;
+    const d = new Date(el.dateTime);
+    const day = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    return { said: el.textContent.trim(), want: day + ' ' + [d.getHours(), d.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':'), days: Math.round((Date.now() - d) / 864e5) };
+  })()`);
 }
-check(chatWhen.length > 0 && chatWhen.every((x) => /^\D.* \d\d:\d\d$/.test(x) && !x.startsWith("Today")), `what was said on a day before says the day and the time (${chatWhen.join(" | ")})`);
+check(chatWhen?.days === 4 && chatWhen.said === chatWhen.want, `what was said on a day before says the day and the time (${JSON.stringify(chatWhen)})`);
 // A question: its answers are over the box too, and a press answers it.
 const talk4 = await chatTalk(HERON);
 check(!!talk4.asks && talk4.row && talk4.picks.includes("Outline") && talk4.said.some((x) => x.includes("Which menubar icon")), `a question is a bubble, with its answers over the box (${JSON.stringify(talk4)})`);

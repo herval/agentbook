@@ -8,7 +8,7 @@
 // A thread gets them as its session's first hello arrives (startHear), once (thread_people's `started`). Should that be
 // missed, nobody sees the thread: never the other way round.
 
-import { atLeast, isRole, ROLES_ON, threadRoleOf } from "../../plugin/shared/roles.ts";
+import { isRole, ROLES_ON, threadRoleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 import type { LaunchPeople } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
@@ -22,8 +22,8 @@ import { syncRel } from "./contacts-connection.ts";
 type Picked = LaunchPeople["people"];
 const ROLES = ROLES_ON.thread;
 
-// Someone put on an agent of yours, with what they may do on the threads it starts (`role`: Viewer, Commenter, Editor or
-// Owner; Commenter when none is said), or taken off (`remove`). Its owner's alone.
+// Someone put on an agent of yours, with what they may do on the threads it starts (`role`: Viewer, Commenter or Owner;
+// Commenter when none is said), or taken off (`remove`). Its owner's alone.
 route("POST", "/api/agents/:id/people", async (req, res, { params }) => {
   const b = await readBody<{ user?: string; role?: unknown; remove?: boolean }>(req);
   const a = agentRef(params.id);
@@ -45,19 +45,16 @@ route("POST", "/api/agents/:id/people", async (req, res, { params }) => {
 });
 
 // The people picked for a thread that's about to start ([{ user, role }], by username), checked: `people`, or why not.
-// `talk`: one of your own, which has no agent to message, so no Editors.
-export function peoplePicked(uid: string, asked: unknown, { full = false, talk = false } = {}): { people?: Picked; error?: string; status?: number } {
+export function peoplePicked(uid: string, asked: unknown): { people?: Picked; error?: string; status?: number } {
   if (!Array.isArray(asked) || asked.length > 100) return { error: "Who it's shared with is a list of people.", status: 400 };
   const people: Picked = [];
-  const roles = talk ? ROLES.filter((r) => r !== "edit") : ROLES;
   for (const x of asked) {
     const u = accounts.byUsername(str(x?.user, 80).trim().replace(/^@/, ""));
     if (!u || u.deleted) return { error: "No one by that name here.", status: 404 };
-    if (x.role != null && !roles.includes(x.role as Role)) return { error: noRole(roles), status: 400 };
+    if (x.role != null && !ROLES.includes(x.role as Role)) return { error: noRole(ROLES), status: 400 };
     const role = threadRoleOf(x);
     const why = notContact(uid, u);
     if (why) return { error: why, status: 409 };
-    if (full && atLeast(role, "edit")) return { error: `A thread in Full access takes no Editors or Owners: make @${u.username} a Commenter, or change the mode.`, status: 409 };
     if (u.id !== uid && !people.some((p) => p.user === u.id)) people.push({ user: u.id, role });
   }
   return { people };
@@ -88,9 +85,7 @@ export function startHear(D: Device, op): void {
   const owner = ownerOf(D)?.id;
   const since = s.started || "";
   const from: Picked = picked ? picked.people : (state.agent_people?.[relay.idOf(D, s.agent)]?.people || []).filter((p) => p.at <= since).map((p) => ({ user: p.user, role: threadRoleOf(p) }));
-  // One in Full access takes nobody who messages its agent (./thread-roles.ts).
-  const full = s.mode === "full" || Object.values(st.launches).some((l) => l.post === s.id && l.mode === "full");
-  const people = from.filter((p) => p.user !== owner && liveAccount(p.user)).map((p) => (full && atLeast(p.role, "edit") ? { ...p, role: "comment" as Role } : p));
+  const people = from.filter((p) => p.user !== owner && liveAccount(p.user));
   if (!picked && !people.length) return;
   const by = picked ? picked.by : accounts.byId(owner || "")?.username || null;
   setImmediate(() => {

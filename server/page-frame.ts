@@ -22,7 +22,7 @@ import { STORE_JS } from "./frame-store.ts";
 // (not an older version, or one opened alone in a tab).
 const ARTIFACT_BRIDGE_JS = `(() => {
   const top = parent;
-  const post = (m) => top.postMessage({ agentbook: 1, ...m }, "*");
+  const post = (m) => top.postMessage({ relic: 1, agentbook: 1, ...m }, "*");
   const theme = (t) => { if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; };
   try { theme(new URLSearchParams(location.search).get("theme")); } catch {}
   const own = location.pathname.split("/").slice(0, 4).join("/") + "/";
@@ -46,7 +46,7 @@ const ARTIFACT_BRIDGE_JS = `(() => {
   try { window.open = (url) => { open(url); return null; }; } catch {}
   addEventListener("message", (e) => {
     const m = e.data;
-    if (e.source !== top || !m || m.agentbook !== 1) return;
+    if (e.source !== top || !m || (m.relic !== 1 && m.agentbook !== 1)) return;
     if (m.type === "answer") {
       const a = asked.get(m.id);
       asked.delete(m.id);

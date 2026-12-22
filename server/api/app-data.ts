@@ -16,7 +16,8 @@
 import crypto from "node:crypto";
 import { isItsRows, typeOfFiles, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactBytes, artifactPath, fileType, mb } from "../../plugin/shared/artifacts.ts";
-import { APP_JSON, ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, levelsAt, mayRead, mayWrite, merged, parentOf, pathProblem, queryFrom, rowText, rowsMark, runQuery } from "../../plugin/shared/app-rows.ts";
+import { opOf, rulesFile } from "../../plugin/shared/relic.ts";
+import { ROWS_BYTES, ROWS_MAX, RowsError, appSays, idOf, isRowPath, levelsAt, mayRead, mayWrite, merged, parentOf, pathProblem, queryFrom, rowText, rowsMark, runQuery } from "../../plugin/shared/app-rows.ts";
 import type { AppSays, RowsWho } from "../../plugin/shared/app-rows.ts";
 import { DASH_JSON, dashSays, datasetAsk, rowsFrom } from "../../plugin/shared/dash-page.ts";
 import type { DashSays } from "../../plugin/shared/dash-page.ts";
@@ -51,6 +52,8 @@ const ASSETS_BYTES = 256 * 1024 * 1024; // all of an app's
 const ASSETS_MAX = 1000;
 const ASSET_TYPES = /^(image\/(png|jpeg|gif|webp|svg\+xml)|video\/(mp4|webm)|application\/(pdf|json)|font\/(woff2|woff|ttf|otf)|text\/(csv|markdown|plain|css|javascript))$/;
 const bad = (message: string) => new RowsError("invalid_argument", message);
+// (claude.ai's pages know this one as invalid_argument: ../app-bridge.ts tells them so.)
+const notYours = (path: string) => new RowsError("not_granted", `You can't write "${path}" in this page.`);
 
 /* ---------- who ---------- */
 
@@ -89,16 +92,19 @@ function peopleFor(p: Page, uid: string): User[] {
   return [...ids].map((id) => accounts.byId(id)).filter((u): u is User => !!u && !u.deleted && !u.disabled);
 }
 
-/* ---------- what its agentbook.json says ---------- */
+/* ---------- what its relic.json says ---------- */
 
 const said = new Map<string, AppSays>();
-function saysOf(p: Page): AppSays {
-  const f = p.files?.[APP_JSON];
-  if (!f) return { rules: [], publish: true };
+const saysOf = (p: Page): AppSays => saysIn(p.files);
+export function saysIn(files: ArtifactFiles | null | undefined): AppSays {
+  const read = (path: string) => blobs.read(files?.[path]?.sha || "")?.toString("utf8") ?? null;
+  const name = rulesFile(files, read);
+  if (!name) return { rules: [], publish: true };
+  const f = files![name];
   let s = said.get(f.sha);
   if (!s) {
     // One that's wrong can't be saved, so this is one whose bytes aren't here: nobody but its owner writes till they are.
-    const r = appSays(blobs.read(f.sha)?.toString("utf8") ?? "");
+    const r = appSays(read(name) ?? "", name);
     s = "error" in r ? { rules: [{ path: "", read: "owner", write: "owner" }], publish: false } : r;
     if (said.size > 500) said.clear();
     if (!("error" in r)) said.set(f.sha, s);
@@ -106,6 +112,8 @@ function saysOf(p: Page): AppSays {
   return s;
 }
 rulesBy((p) => saysOf(p).rules);
+// Whether an app has rows, or had some, or has them on another agentbook of yours: it starts with none then.
+export const keepsRows = (p: Page): boolean => !!p.rows || tables.rev(p.id).rev > 0 || !firesHere(p);
 // Whether this is the agentbook that keeps its rows: its machine's, as for what a routine of it does (firesHere), or one
 // that has some already. Its files are on every agentbook of yours (../page-bytes.ts), and its rows on one, or each would
 // take its own.
@@ -158,7 +166,7 @@ function getRows(R: Rows, path: string, query: unknown): Row[] {
   return runQuery(all.map((r) => ({ id: idOf(r.path), rev: r.rev, data: JSON.parse(r.body) as Data })), q);
 }
 type Write = { path: string; data?: unknown; how: "set" | "update" | "delete" };
-// Its writes, all of them or none. A row someone may not write is refused as claude.ai refuses it.
+// Its writes, all of them or none.
 function writeRows(R: Rows, writes: Write[]): void {
   if (isSheet(R.page)) throw bad(`"${R.page.title}" is a Sheet: ab_sheet changes its cells.`);
   const board = isBoard(R.page);
@@ -170,7 +178,7 @@ function writeRows(R: Rows, writes: Write[]): void {
     let { rows, bytes } = before;
     for (const w of writes) {
       const path = need(w.path, true);
-      if (!mayWrite(rules, path, R.who)) throw bad(`You can't write "${path}" in this app.`);
+      if (!mayWrite(rules, path, R.who)) throw notYours(path);
       const was = tables.row(R.key, path);
       if (w.how === "delete") {
         if (board && was) boardRow(R.page, path, null, JSON.parse(was.body) as Data);
@@ -186,9 +194,9 @@ function writeRows(R: Rows, writes: Write[]): void {
       const next = w.how === "update" ? merged(JSON.parse(was!.body) as Data, JSON.parse(rowText(w.data)) as Data) : w.data;
       const body = rowText(board ? boardRow(R.page, path, JSON.parse(rowText(next)) as Data, was && (JSON.parse(was.body) as Data)) : next);
       if (was?.body === body) continue;
-      if (!was && ++rows > ROWS_MAX) throw new RowsError("quota_exceeded", `This app has its ${ROWS_MAX} rows: delete some, or keep several things in one.`);
+      if (!was && ++rows > ROWS_MAX) throw new RowsError("quota_exceeded", `This page has ${ROWS_MAX} rows, the most a page keeps: delete some, or keep several things in one.`);
       bytes += Buffer.byteLength(body) - (was ? Buffer.byteLength(was.body) : 0);
-      if (bytes > ROWS_BYTES && Buffer.byteLength(body) > (was ? Buffer.byteLength(was.body) : 0)) throw new RowsError("quota_exceeded", `This app's rows are at their ${mb(ROWS_BYTES)}: delete some, or make them smaller.`);
+      if (bytes > ROWS_BYTES && Buffer.byteLength(body) > (was ? Buffer.byteLength(was.body) : 0)) throw new RowsError("quota_exceeded", `This page's rows are at their ${mb(ROWS_BYTES)}: delete some, or make them smaller.`);
       tables.put(R.key, path, body, now, R.by);
       paths.push(path);
     }
@@ -227,7 +235,7 @@ function acquire(R: Rows, b: Data): unknown {
   const path = need(b.path, true);
   const holder = typeof b.holder === "string" ? b.holder.slice(0, 200) : "";
   if (!holder) throw bad("acquire takes { holder }: who's asking.");
-  if (!mayWrite(saysOf(R.page).rules, path, R.who)) throw bad(`You can't write "${path}" in this app.`);
+  if (!mayWrite(saysOf(R.page).rules, path, R.who)) throw notYours(path);
   const now = Date.now();
   for (const [k, l] of leases) if (l.until <= now) leases.delete(k);
   const key = `${R.key}\0${path}`;
@@ -282,7 +290,7 @@ const obj = (v: unknown): Data => (v && typeof v === "object" && !Array.isArray(
 function use(p: Page, u: User, name: string, look = false): unknown {
   const who = whoOf(p, u);
   const edits = who.level !== "view";
-  if (name === "db" || name === "artifact" || name === "downloads") return look && name === "downloads" ? null : {};
+  if (["db", "self", "artifact", "downloads"].includes(name)) return look && name === "downloads" ? null : {};
   if (name === "assets") return edits && !look ? {} : null;
   if (name !== "user") return null;
   const writes = levelsAt(saysOf(p).rules, "", who.self)!.write;
@@ -331,8 +339,8 @@ const SAVES_MS = 5 * 60e3;
 const saves = new Map<string, number[]>();
 async function publish(p: Page, u: User, a: Data): Promise<unknown> {
   const refuse = (code: string, message: string, extra: Data = {}) => Object.assign(new RowsError(code, message), { extra });
-  if (levelOf(p, u) === "view") throw refuse("not_writer", "Only the people who keep this app change it.");
-  if (!saysOf(p).publish) throw refuse("not_granted", "This app doesn't save itself.");
+  if (levelOf(p, u) === "view") throw refuse("not_writer", "Only the people who can edit this page change its files.");
+  if (!saysOf(p).publish) throw refuse("not_granted", "This page isn't allowed to save new versions.");
   if (p.archived) throw refuse("not_granted", "It's archived.");
   const now = Date.now();
   const lately = (saves.get(p.id) || []).filter((t) => t > now - SAVES_MS);
@@ -357,7 +365,7 @@ async function publish(p: Page, u: User, a: Data): Promise<unknown> {
     const path = artifactPath(name);
     if (!path) throw refuse("invalid_content", `"${str(name, 200)}" can't be a file's path.`);
     if (!f || f.delete) {
-      if (path === ARTIFACT_INDEX) throw refuse("invalid_content", `An app needs its ${ARTIFACT_INDEX}.`);
+      if (path === ARTIFACT_INDEX) throw refuse("invalid_content", `A page needs an ${ARTIFACT_INDEX}.`);
       delete files[path];
       continue;
     }
@@ -366,8 +374,8 @@ async function publish(p: Page, u: User, a: Data): Promise<unknown> {
     files[path] = { sha: blobs.put(buf, u.id), size: buf.length, type: fileType(path) };
     shas[path] = files[path].sha;
   }
-  if (Object.keys(files).length > ARTIFACT_FILES) throw refuse("invalid_content", `An app holds up to ${ARTIFACT_FILES} files.`, { limit: { kind: "files", max: ARTIFACT_FILES } });
-  if (artifactBytes(files) > ARTIFACT_BYTES) throw refuse("too_large", `That leaves it ${mb(artifactBytes(files))}, over the ${mb(ARTIFACT_BYTES)} an app may hold.`);
+  if (Object.keys(files).length > ARTIFACT_FILES) throw refuse("invalid_content", `A page holds up to ${ARTIFACT_FILES} files.`, { limit: { kind: "files", max: ARTIFACT_FILES } });
+  if (artifactBytes(files) > ARTIFACT_BYTES) throw refuse("too_large", `The page would be ${mb(artifactBytes(files))}, over the limit of ${mb(ARTIFACT_BYTES)}.`);
   const r = await saveFiles(p, files, u, { summary: typeOfFiles(p.files) === "slides" ? slidesSaid(named.map(([path]) => artifactPath(path)!), files, p.files) : "Saved from its own page" });
   if ("error" in r) throw refuse(r.status === 409 ? "conflict" : "invalid_content", r.error, r.status === 409 ? { live: String(state.pages[p.id]?.version) } : {});
   saves.set(p.id, [...lately, now]);
@@ -386,7 +394,7 @@ function slidesSaid(paths: string[], now: ArtifactFiles, was: ArtifactFiles): st
 }
 
 async function assetsCall(p: Page, u: User, op: string, a: Data): Promise<unknown> {
-  if (levelOf(p, u) === "view") throw new RowsError("not_granted", "Only the people who keep this app add files to it.");
+  if (levelOf(p, u) === "view") throw new RowsError("not_granted", "Only the people who can edit this page add files.");
   const said = (x: { id: string; type: string; size: number; at: string }) => ({ id: x.id, contentType: x.type, sizeBytes: x.size, createdAt: x.at });
   const all = tables.assets(p.id);
   const used = all.reduce((n, x) => n + x.size, 0);
@@ -397,7 +405,7 @@ async function assetsCall(p: Page, u: User, op: string, a: Data): Promise<unknow
   if (typeof a.b64 !== "string" || !a.b64) throw new RowsError("invalid_request", "upload takes a Blob or a File with something in it.");
   const buf = Buffer.from(a.b64, "base64");
   if (buf.length > ASSET_BYTES) throw new RowsError("too_large", `A file is ${mb(ASSET_BYTES)} at most.`);
-  if (all.length >= ASSETS_MAX || used + buf.length > ASSETS_BYTES) throw new RowsError("quota_or_state", `This app's files are at their limit (${ASSETS_MAX}, ${mb(ASSETS_BYTES)}).`);
+  if (all.length >= ASSETS_MAX || used + buf.length > ASSETS_BYTES) throw new RowsError("quota_or_state", `This page's files are at their limit (${ASSETS_MAX}, ${mb(ASSETS_BYTES)}).`);
   const x = { id: crypto.randomBytes(16).toString("hex"), sha: blobs.put(buf, u.id), type, size: buf.length, at: new Date().toISOString(), by: JSON.stringify({ user: u.username }) };
   const owner = pageOwner(p);
   if (owner) blobs.claim(x.sha, owner);
@@ -410,6 +418,21 @@ export function assetOf(page: string, id: string): { type: string; bytes: Buffer
   const bytes = a && blobs.read(a.sha);
   if (!a || !bytes) return null;
   return { type: /^text\//.test(a.type) ? `${a.type}; charset=utf-8` : a.type, bytes };
+}
+
+// Its uploads, to take home with it (./packages.ts).
+export const uploadsOut = (p: Page): { id: string; type: string; bytes: Buffer }[] =>
+  tables.assets(p.id).flatMap((a) => ((bytes) => (bytes ? [{ id: a.id, type: a.type, bytes }] : []))(blobs.read(a.sha)));
+// Its rows, to take home with it: the ones `u` may read, but for those each person keeps their own of. As they are now, or as
+// version `v` kept them. `kept`: whether it keeps any, or did. Null when they aren't here.
+export async function rowsOut(p: Page, v: number, u: User): Promise<([path: string, data: Data][] & { kept?: boolean }) | null> {
+  const kept = v === p.version ? p.rows : state.page_versions.find((x) => x.page === p.id && x.v === v)?.snapshot.rows;
+  const live = v === p.version && tables.rev(p.id).rev > 0;
+  if (!live && kept && (await bring(p, [kept]))) return null;
+  const { rules } = saysOf(p);
+  const who = whoOf(p, u);
+  const all: [string, Data][] = live ? tables.rows(p.id).map((r) => [r.path, JSON.parse(r.body) as Data]) : ((kept && rowsIn(kept)) || []);
+  return Object.assign(all.filter(([path]) => levelsAt(rules, path, "") && mayRead(rules, path, who)), { kept: live || !!kept });
 }
 
 /* ---------- a dashboard's queries ---------- */
@@ -469,11 +492,11 @@ const saidError = (e: unknown): { error: Data } => {
 route("POST", "/api/pages/:id/use", async (req, res, { params }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
-  if (!isArtifact(p)) return fail(res, 404, "It isn't an app.");
+  if (!isArtifact(p)) return fail(res, 404, "No page with files of its own there.");
   await readied(p);
   if (!here(p)) return ok(res, { value: null });
   const b = await readBody<{ op?: unknown; args?: unknown; live?: unknown; v?: unknown }>(req);
-  const op = str(b.op, 40);
+  const op = opOf(str(b.op, 40));
   const a = obj(b.args);
   const u = req.user as User;
   try {
@@ -514,7 +537,7 @@ export async function lookCall(p: Page, u: User, token: string, q: string, v: nu
   try {
     b = obj(JSON.parse(q));
   } catch {}
-  const op = str(b.op, 40);
+  const op = opOf(str(b.op, 40));
   const a = obj(b.args);
   try {
     if (op === "use") return { value: use(p, u, str(a.name, 40), true) };
@@ -551,7 +574,7 @@ export async function artifactDataForAgent(D: Device, o: User, me: Asker, b: Dat
   const id = str(b.page, 60).trim();
   const p = id ? state.pages[id] : null;
   if (!p || !pageReachable(p, o)) return notThere(o, "artifact", id, "ab_page_list");
-  if (!isArtifact(p)) return { error: `"${p.title}" isn't an app: only an app keeps rows.`, status: 400 };
+  if (!isArtifact(p)) return { error: `"${p.title}" is a dashboard of widgets: only a page with files of its own keeps rows.`, status: 400 };
   await readied(p);
   if (!here(p)) return { error: `"${p.title}" is kept on another of your person's agentbooks: its rows are there.`, status: 409 };
   const R = rowsOf(p, o, { agent: me.agent, post: me.post });

@@ -111,7 +111,7 @@ route("POST", "/api/phones/pair/:id/approve", async (req, res, { params }) => {
   const { key, name, platform } = p.claim;
   const signed = signedHere(req, res, b, { add: [key] });
   if (!signed) return;
-  if (!accounts.addPasskey(p.uid, key)) return fail(res, 409, "That phone's key is someone else's.");
+  if (!accounts.addPasskey(p.uid, key)) return fail(res, 409, "That key is someone else's.");
   const session = accounts.startSession(p.uid, `agentbook app on ${name}`);
   p.phone = crypto.randomUUID();
   p.session = session;
@@ -170,11 +170,11 @@ route("POST", "/api/auth/phone/signin", async (req, res) => {
   nonces.delete(nonce);
   const phone = phones.byKey(str(b.sig?.key, 1400));
   const key = phone && accounts.passkeys(phone.user_id).find((k) => k.id === phone.key);
-  if (!phone || !key) return fail(res, 410, "This phone was removed. Add the phone again from the computer.");
+  if (!phone || !key) return fail(res, 410, "This device was removed. Add the device again.");
   const origin = str(b.origin, 300);
   const payload: SigninPayload = { v: 1, kind: "phone.signin", nonce };
   // The address it says has to be the one it reached this page at, so a sign-in for another page is no good here.
-  if (!good || !PAGE_OK.test(origin) || new URL(origin).host !== req.headers.host || assertionRefusal(payload, b.sig, { keys: [key], ...siteOf(origin) })) return fail(res, 400, "Couldn't sign in with this phone's key. Try again.");
+  if (!good || !PAGE_OK.test(origin) || new URL(origin).host !== req.headers.host || assertionRefusal(payload, b.sig, { keys: [key], ...siteOf(origin) })) return fail(res, 400, "Couldn't sign in with this device's key. Try again.");
   accounts.endSessionHashed(phone.session);
   const session = accounts.startSession(phone.user_id, `agentbook app on ${phone.name}`);
   phones.setSession(phone.id, sha256(session.token));

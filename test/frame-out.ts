@@ -23,7 +23,7 @@ const FIREFOX = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/2
 check(holdsCode(CHROME_NOW) && holdsCode(`${CHROME_NOW} Edg/159.0.0.0`) && holdsCode(CHROME_NOW.replace("Chrome", "HeadlessChrome")) && !holdsCode(CHROME_NOW.replace("159", "151")), "Chrome, and what's made on it, holds someone's code from 152");
 check(![SAFARI, IPHONE, `${IPHONE} CriOS/159.0.0.0 Mobile/15E148 Safari/604.1`, FIREFOX].some(holdsCode), "Safari, Firefox and every browser on an iPhone don't");
 check([SAFARI, IPHONE, FIREFOX, `${IPHONE} CriOS/159.0.0.0 Mobile/15E148 Safari/604.1`, CHROME_NOW.replace("159", "151"), `${IPHONE} EdgiOS/159.0 Version/18.0 Mobile/15E148 Safari/604.1`].map(browserName).join("|") === "Safari|Safari|Firefox|Chrome on iPhone and iPad|This version of Chrome|This browser", "each is called by its name");
-check(askWords(SAFARI, "ana", "app") === "Safari can't stop @ana's app from sending other people what you type.", "the question says who, and what could happen");
+check(askWords(SAFARI, "ana", "page") === "Safari can't stop @ana's page from sending other people what you type.", "the question says who, and what could happen");
 
 /* ---------- the ways out ---------- */
 
@@ -185,7 +185,7 @@ try {
   const framesOn = `document.querySelectorAll("iframe.art-frame, iframe.wg-frame, iframe.nb-fig").length`;
   const s = await as(dana, SAFARI);
   await s.go(`#/pages/${app.id}`);
-  check((await until(() => s.js(asked))) === askWords(SAFARI, "oscar", "app") && (await s.js(framesOn)) === 0, "in Safari, oscar's app isn't opened for dana: who made it and what it could do are said first", String(await s.js(asked)));
+  check((await until(() => s.js(asked))) === askWords(SAFARI, "oscar", "page") && (await s.js(framesOn)) === 0, "in Safari, oscar's app isn't opened for dana: who made it and what it could do are said first", String(await s.js(asked)));
   check((await s.js(`!!document.querySelector('[aria-label="Open in a new tab"]')`)) === false, "nor can it be opened in a tab of its own before that");
   await s.shot("app-asks");
   await s.click(".ask-open button");
@@ -233,14 +233,14 @@ try {
   const handed = await req("GET", `/api/pages/${app.id}/artifact`, { cookie });
   await lone.js(`localStorage.removeItem("agentbook.openedTheirs")`);
   await lone.cdp("Page.navigate", { url: t.URL + handed.url });
-  check((await until(() => lone.js(`location.pathname.startsWith("/api/artifact/") && (${inTab})`))) === askWords(SAFARI, "oscar", "app"), "an app's link from oscar, opened in a tab, asks too", String(await lone.js(inTab)));
+  check((await until(() => lone.js(`location.pathname.startsWith("/api/artifact/") && (${inTab})`))) === askWords(SAFARI, "oscar", "page"), "an app's link from oscar, opened in a tab, asks too", String(await lone.js(inTab)));
 
   const m = await as(dana, FIREFOX, 390);
   await m.js(`localStorage.removeItem("agentbook.openedTheirs")`);
   await m.go(`#/pages/${app.id}`);
   await m.js(`localStorage.removeItem("agentbook.openedTheirs")`);
   await m.go(`#/pages/${app.id}`);
-  check((await until(() => m.js(asked))) === askWords(FIREFOX, "oscar", "app"), "Firefox asks too, under its own name", String(await m.js(asked)));
+  check((await until(() => m.js(asked))) === askWords(FIREFOX, "oscar", "page"), "Firefox asks too, under its own name", String(await m.js(asked)));
   await m.shot("app-asks-phone");
 
   const mine = await as(cookie, SAFARI);

@@ -4,7 +4,7 @@
 // that thread. Only an agent of whoever says it can be named, and it may do what they may: someone who can only comment
 // gets no change made by asking for one here.
 
-import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
+import { changedWith, typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import { openIn } from "../../plugin/shared/comments.ts";
 import { COMMENT_MAX } from "../../plugin/shared/notes.ts";
 import { boardsOf, CANVAS_JSON, screenName } from "../../plugin/shared/canvas.ts";
@@ -32,7 +32,8 @@ const isFiles = (p: Page) => p.kind === "artifact";
 // A canvas's screens, by their files, a deck's slides, by their ids, or the datasets of a dashboard with a layout of its own, by their ids; none for
 // any other type.
 export function screensOf(p: Page): { file: string; title: string }[] {
-  const type = isFiles(p) ? typeOfPage(p) : "page";
+  if (!isFiles(p)) return [];
+  const type = typeOfPage(p);
   const f = type === "canvas" ? p.files![CANVAS_JSON] : null;
   const deck = type === "slides" ? p.files![DECK_JSON] : null;
   if (deck) {
@@ -65,13 +66,13 @@ function brief(p: Page, c: NoteComment, o: User, { reply = false, agent = null }
   const type = typeOfPage(p);
   const may = pageMay(agent ? actingAs(o, { agent, post: null, launch: null }) : o, p);
   if (!atLeast(may, "comment")) return viewerBrief(`the ${type} "${p.title}"`, `page "${p.id}", comment "${c.id}"`, "ab_page_read", pageLink(p.id), who, c, reply);
-  const on = c.place ? `on its ${type === "canvas" ? "screen" : type === "slides" ? "slide" : p.kind === "dashboard" ? "panel" : type === "dashboard" ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
+  const on = c.place ? `on its ${type === "canvas" ? "screen" : type === "slides" ? "slide" : p.kind === "dashboard" ? "panel" : isFiles(p) ? "dataset" : "widget"} "${c.quote}" (${c.place})` : "on all of it";
   const answer = `Answer in the comment with ab_note_comment (page "${p.id}", comment "${c.id}"), briefly: it shows beside the ${type}.`;
   if (reply) return `[A reply in comment ${c.id} on the ${type} "${p.title}" (${p.id}), ${on}. ${answer}]`;
   // Its person can only comment on it, and so can it.
   if (!atLeast(may, "edit"))
     return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read. ${atLeast(pageMay(o, p), "edit") ? `You're a Commenter there: you can comment on it, not change it. If what they ask is a change, say in the comment what it would be, and that ${who} can make you an Editor under Share there. ${answer}]` : `It's @${accounts.byId(pageOwner(p))?.username || "someone"}'s: ${who} can comment on it, not change it, and neither can you. If what they ask is a change, say in the comment what it would be, for the people who keep it to make. ${answer}]`}`;
-  const change = p.kind === "dashboard" ? "ab_dashboard_write" : type === "page" ? "ab_page_write" : type === "sheet" ? "ab_sheet" : type === "whiteboard" ? "ab_artifact_data (ab_artifact_guide, topic whiteboard)" : "ab_artifact_write";
+  const change = changedWith(p);
   return `[${who} asked you this in a comment on the ${type} "${p.title}" on agentbook (page "${p.id}", comment "${c.id}"), ${on}. ${pageLink(p.id)}\nRead it with ab_page_read, and change it with ${change} if that's what they ask. ${answer}]`;
 }
 const talkOn = (p: Page, o: User): Talk => ({

@@ -1,0 +1,23 @@
+{
+  "title": "API health",
+  "layout": "grid",
+  "params": { "range": "7d", "service": "api" },
+  "datasets": {
+    "errors": {
+      "title": "Errors by hour",
+      "source": {
+        "kind": "query",
+        "source": "datadog",
+        "lang": "metrics",
+        "text": "sum:trace.http.request.errors{service:$service}.as_count()",
+        "rules": { "service": { "enum": ["api", "web", "worker"], "description": "one of api, web, worker" } }
+      }
+    }
+  },
+  "panels": [
+    { "id": "service", "type": "filter", "width": "full", "data": { "values": ["api", "web", "worker"] } },
+    { "id": "uptime", "type": "metric", "title": "Uptime", "width": "quarter", "data": { "value": "99.95", "unit": "%", "change": "+0.02", "good": "up", "vs": "last week", "series": [99.9, 99.92, 99.95, 99.97, 99.95] } },
+    { "id": "errors", "type": "chart", "title": "Errors", "width": "two-thirds", "dataset": "errors", "shape": { "kind": "bar" }, "thresholds": { "warn": 50, "bad": 200 } },
+    { "id": "slow", "type": "table", "title": "Slowest endpoints", "width": "half", "data": { "columns": ["Endpoint", "p95 (ms)", "Status"], "rows": [["GET /cart", 412, { "status": "warn", "text": "slow" }], ["POST /pay", 220, { "status": "ok", "text": "fine" }]], "sort": "-p95 (ms)" } }
+  ]
+}

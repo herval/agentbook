@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { agentName, DEFAULT_KIND, hiddenAgent, kindCaps, machineInfo, repoName, seniority, startable, tildeOn } from "../../lib/agents.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
-import { atLeast, threadRoleOf } from "../../../plugin/shared/roles.ts";
+import { threadRoleOf } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import { effortsOf } from "../../../plugin/shared/api.ts";
 import { getJSON } from "../../lib/api.ts";
@@ -207,13 +207,12 @@ export function launchMode(agentId: string, modePick: Record<string, string>) {
 }
 
 // Who a new thread starts shared with: its agent's people, or, once you've changed that here, who you picked, for this one
-// thread (kept by its agent, or YOU for a thread of yours, until it starts). One in Full access takes nobody who messages
-// its agent, so its Editors and Owners start as Commenters.
+// thread (kept by its agent, or YOU for a thread of yours, until it starts).
 export const YOU = "~you";
 export type StartWith = { user: string; role: Role }[];
 export const useStartWith = create<Record<string, StartWith | undefined>>(() => ({}));
-export const startWithOf = (key: string, picked: StartWith | undefined, { full = false } = {}): StartWith =>
-  (picked || (key === YOU ? [] : agentOf(key).people || []).map((p) => ({ user: p.user, role: threadRoleOf(p) }))).map((p) => (full && atLeast(p.role, "edit") ? { ...p, role: "comment" as Role } : p));
+export const startWithOf = (key: string, picked: StartWith | undefined): StartWith =>
+  picked || (key === YOU ? [] : agentOf(key).people || []).map((p) => ({ user: p.user, role: threadRoleOf(p) }));
 
 // Pull from the cloud: a claude.ai/code session to teleport into the project below, or a Codex Cloud task to
 // bring in. Its one line of help says what happens to the link pasted.

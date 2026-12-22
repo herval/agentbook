@@ -526,7 +526,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
   }, [want?.machine, want?.root]);
 
   // Who it starts shared with; `people` goes with it only when you've changed that here.
-  const startWith = startWithOf(pick, sharePicked, { full: !you && !!mode?.full });
+  const startWith = startWithOf(pick, sharePicked);
   const people = sharePicked ? startWith : undefined;
   const groupPicked = group?.id || pickedGroup(pageValue)?.id || null;
   const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick };
@@ -704,13 +704,13 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
       const asked = dashNew
         ? `Make a dashboard with ab_dashboard_write. Use data for saved widgets and query for panels backed by a connector. Use ab_source to check any connector queries.\n\n${prompt}`
         : artNew
-          ? `Make an app, HTML of its own (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
+          ? `Make a page, HTML of its own (ab_artifact_write): read ab_artifact_guide first, write it in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should be: ${prompt}`
           : canvasNew
             ? `Make a canvas, screens side by side (ab_artifact_write): read ab_artifact_guide first, then its canvas topic, write the canvas.json and a file for each screen in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should show: ${prompt}`
             : slidesNew
               ? `Make slides, a deck to present (ab_artifact_write): read ab_artifact_guide's slides topic first, write the deck.json, the deck.css and a file for each slide in a folder, save it, then look at it once with ab_artifact_check and fix what that finds. It should cover: ${prompt}`
             : taking && /\.chatgpt\.site\b|\bChatGPT site\b/i.test(prompt)
-              ? `Import this site of mine from ChatGPT into agentbook, as an app: read ab_artifact_guide, topic site, and go by it. ${prompt}`
+              ? `Import this site of mine from ChatGPT into agentbook, as a page: read ab_artifact_guide, topic site, and go by it. ${prompt}`
             : taking
               ? `Import this claude.ai artifact into agentbook with ab_artifact (its description says which files to read first), with keep: true, so it's mine here. If it's of a kind ab_artifact can't bring in, say which it is and stop. ${prompt}`
               : prompt;
@@ -730,7 +730,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
         const who = agentName(agentIdNow) || "Claude";
         const onTasks = tasksNamedIn.length ? `, on ${tasksNamedIn.map((t) => `“${t.text.length > 60 ? `${t.text.slice(0, 59)}…` : t.text}”`).join(" and ")}` : "";
         const route = getApp().route;
-        if (pageId === "new") toast(taking ? `${who} started the import.` : `${who} started on the ${dashNew ? "dashboard" : artNew ? "app" : canvasNew ? "canvas" : slidesNew ? "slides" : "page"}.`);
+        if (pageId === "new") toast(taking ? `${who} started the import.` : `${who} started on the ${dashNew ? "dashboard" : canvasNew ? "canvas" : slidesNew ? "slides" : "page"}.`);
         else if (pageId && route.name === "page" && route.id === pageId) location.hash = barHref({ id: pageId }, `launch:${r.data.lid}`);
         else if (own) toast(`Started. ${who} is on it, in a thread beside the page.`);
         // From a routine's page it stays there: the thread shows up under Threads on it, starting.
@@ -997,7 +997,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
           ? dash
             ? "What should the dashboard track?"
             : art
-              ? "What should an app be? “An interactive explainer of how our deploys roll out”…"
+              ? "What should the page be? “An interactive explainer of how our deploys roll out”…"
               : canvas
                 ? "What screens should it show? “Three directions for the pricing page”…"
                 : slides
@@ -1144,7 +1144,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
             <div className="compose-sheet-foot">
               {cloudBtn}
               {attachBtn}
-              <ComposeShare at={pick} people={startWith} full={!!mode?.full && !you} cls="share-btn--sheet" />
+              <ComposeShare at={pick} people={startWith} cls="share-btn--sheet" />
               <button className="compose-send compose-send--pill" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
                 <span>{on ? "Starting…" : "Start"}</span>
                 <Icon name="arrowUp" />
@@ -1198,7 +1198,7 @@ function ComposeForm({ m, sheet = false, onStarted, onOwn, onPoll }: { m: Model;
             {cloudBtn}
             {onPoll ? <PollButton onClick={onPoll} /> : null}
             {attachBtn}
-            <ComposeShare at={pick} people={startWith} full={!!mode?.full && !you} cls="share-btn--box" />
+            <ComposeShare at={pick} people={startWith} cls="share-btn--box" />
             <button className="compose-send" type="submit" data-start="" disabled={on} aria-label={on ? "Starting…" : "Start thread"} title={on ? "Starting…" : "Start thread"}>
               <Icon name="arrowUp" />
               <span className="q-lbl">{on ? "Starting…" : "Start"}</span>

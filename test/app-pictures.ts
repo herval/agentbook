@@ -71,25 +71,26 @@ try {
   const write = async (body: object) => {
     const r = await t.req("POST", "/api/procs/box-1/artifacts", { body });
     if (r.status !== 200) throw new Error(`An app wasn't saved: ${r.text}`);
+    return r;
   };
 
-  await write({ title: "Orders", files: { "index.html": b64(page("Orders this week", "#0a7")) } });
-  await write({ title: "Empty", files: { "index.html": b64("<!doctype html><title>Empty</title>") } });
-  const first = await shotOf("orders");
+  const orders: string = (await write({ title: "Orders", files: { "index.html": b64(page("Orders this week", "#0a7")) } })).id;
+  const empty: string = (await write({ title: "Empty", files: { "index.html": b64("<!doctype html><title>Empty</title>") } })).id;
+  const first = await shotOf(orders);
   check(first, "a new app gets a picture on its own");
-  const light = await picture("orders", `?theme=light&v=${first}`);
-  const dark = await picture("orders", `?theme=dark&v=${first}`);
+  const light = await picture(orders, `?theme=light&v=${first}`);
+  const dark = await picture(orders, `?theme=dark&v=${first}`);
   check(light.status === 200 && imageType(light.buf) === "image/jpeg" && imageType(dark.buf) === "image/jpeg" && !light.buf.equals(dark.buf), "a JPEG for each theme", `${light.status} ${light.buf.length} ${dark.buf.length}`);
-  check(/immutable/.test(light.headers.get("cache-control") || "") && (await picture("orders", "?theme=light&v=old")).headers.get("cache-control") === "no-store", "kept by the browser under its own version alone");
+  check(/immutable/.test(light.headers.get("cache-control") || "") && (await picture(orders, "?theme=light&v=old")).headers.get("cache-control") === "no-store", "kept by the browser under its own version alone");
 
   const before = fs.readdirSync(path.join(t.HOME, "server", "app-pictures")).sort();
   check(before.length === 2 && before.every((n) => n.includes(first!)), "two files of it are kept, and none of an app with nothing on its first screen", before.join(" "));
-  check((await row("empty")) && !(await row("empty"))?.shot, "which has no picture on its row");
+  check((await row(empty)) && !(await row(empty))?.shot, "which has no picture on its row");
 
-  await write({ artifact: "orders", title: "Orders, all" });
-  await write({ artifact: "orders", files: { "index.html": b64(page("Orders this month", "#a30")) } });
-  const second = await shotOf("orders", first!);
-  check(second, "one whose files changed gets another", JSON.stringify(await row("orders")));
+  await write({ artifact: orders, title: "Orders, all" });
+  await write({ artifact: orders, files: { "index.html": b64(page("Orders this month", "#a30")) } });
+  const second = await shotOf(orders, first!);
+  check(second, "one whose files changed gets another", JSON.stringify(await row(orders)));
   const after = fs.readdirSync(path.join(t.HOME, "server", "app-pictures"));
   check(after.length === 2 && after.every((n) => n.includes(second!)), "in place of the one before", after.join(" "));
 
@@ -97,10 +98,10 @@ try {
   const alice = (await t.req("POST", "/api/auth/test-person", { body: { username: "alice" } })).cookie as string;
   await t.req("POST", "/api/people/oscar/contact", { cookie: alice, body: { act: "ask" } });
   await t.req("POST", "/api/people/alice/contact", { cookie: t.cookie, body: { act: "yes" } });
-  await t.req("POST", "/api/pages/orders/contributors", { cookie: t.cookie, body: { user: "alice" } });
-  const hers = await until(() => row("orders", alice));
-  check(hers && !hers.shot && (await picture("orders", "", alice)).status >= 400, "someone it's shared with sees the app, not the picture: it's drawn as its owner", JSON.stringify(hers));
-  check((await fetch(`${t.URL}/api/pages/orders/shot`)).status === 401, "nor does anyone signed out");
+  await t.req("POST", `/api/pages/${orders}/contributors`, { cookie: t.cookie, body: { user: "alice" } });
+  const hers = await until(() => row(orders, alice));
+  check(hers && !hers.shot && (await picture(orders, "", alice)).status >= 400, "someone it's shared with sees the app, not the picture: it's drawn as its owner", JSON.stringify(hers));
+  check((await fetch(`${t.URL}/api/pages/${orders}/shot`)).status === 401, "nor does anyone signed out");
 
   // ---------- on the page ----------
   const tab = await t.openTab();
@@ -113,21 +114,21 @@ try {
   await tab.shot("app-pictures");
 
   // ---------- slides, a whiteboard and a sheet ----------
-  await write({ title: "Harbour", files: { "deck.json": b64(JSON.stringify({ title: "Harbour", order: ["one", "two"] })), "slides/one.html": b64('<section style="background:#b00020;color:#fff"><h1>Harbour plan</h1></section>'), "slides/two.html": b64('<section style="background:#003a8c;color:#fff"><h1>Costs</h1></section>') } });
+  const harbour: string = (await write({ title: "Harbour", files: { "deck.json": b64(JSON.stringify({ title: "Harbour", order: ["one", "two"] })), "slides/one.html": b64('<section style="background:#b00020;color:#fff"><h1>Harbour plan</h1></section>'), "slides/two.html": b64('<section style="background:#003a8c;color:#fff"><h1>Costs</h1></section>') } })).id;
   for (const [title, files] of [["A board", inBase64(boardFiles())], ["A sheet", inBase64(sheetFiles())]] as const) {
     const r = await t.req("POST", "/api/pages/artifact", { cookie: t.cookie, body: { files, title } });
     if (!r.id) throw new Error(`${title} wasn't saved: ${r.text}`);
     check(await shotOf(r.id), `${title.toLowerCase()} gets a picture`);
   }
-  const slide = await shotOf("harbour");
+  const slide = await shotOf(harbour);
   // The colour at some places of a picture, as the browser draws it.
-  const colors = await tab.js(`(async () => { const i = new Image(); i.src = "/api/pages/harbour/shot?theme=light&v=${slide}"; await i.decode(); const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext("2d"); x.drawImage(i, 0, 0); return [[8, 8], [0.5, 8], [8, 0.5], [0.97, 0.97]].map(([a, b]) => [...x.getImageData(a < 1 ? a * c.width : a, b < 1 ? b * c.height : b, 1, 1).data].slice(0, 3)); })()`);
+  const colors = await tab.js(`(async () => { const i = new Image(); i.src = "/api/pages/${harbour}/shot?theme=light&v=${slide}"; await i.decode(); const c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext("2d"); x.drawImage(i, 0, 0); return [[8, 8], [0.5, 8], [8, 0.5], [0.97, 0.97]].map(([a, b]) => [...x.getImageData(a < 1 ? a * c.width : a, b < 1 ? b * c.height : b, 1, 1).data].slice(0, 3)); })()`);
   check(slide && colors?.length === 4 && colors.every(([r, g, b]: number[]) => r > 150 && g < 30 && b < 60), "slides' is the first slide, edge to edge", JSON.stringify(colors));
   await tab.go("#/artifacts");
   await until(async () => (await tab.js(`(${tiles}).filter((x) => x.drawn).length >= 4`)) || null);
   await tab.shot("app-pictures-types");
   const phone = await t.openTab(t.cookie, 390, 844);
-  await phone.go("#/artifacts?type=app");
+  await phone.go("#/artifacts?type=page");
   check(await until(async () => (await phone.js(`(${tiles}).some((x) => x.drawn) && document.documentElement.scrollWidth <= innerWidth`)) || null), "on a phone too");
   await phone.shot("app-pictures-phone");
 

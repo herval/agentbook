@@ -44,6 +44,7 @@ import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
 import { irohModule } from "../plugin/contacts-connection/spawn.ts";
 import { makeIroh } from "../plugin/shared/iroh.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(path.resolve(TEST, ".."), "plugin");
@@ -583,10 +584,32 @@ try {
   const replied = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${two?.id}/reply`, { text: "REPLY-alice not yet" });
   check(replied.status === 200 && replied.reply?.to === two?.id && replied.reply.from === "you", `alice replies in his card (${JSON.stringify(replied)})`);
   const now = await saidOn();
-  check(now.find((c: Json) => c.id === two?.id)?.held === false && now.at(-1)?.text === "REPLY-alice not yet" && !(await agentGot(thread?.id)).includes("COMMENT2-bob"), "which deals with it: held no more, and her agent never got it");
+  check(now.find((c: Json) => c.id === two?.id)?.held === true && now.at(-1)?.text === "REPLY-alice not yet" && !(await agentGot(thread?.id)).includes("COMMENT2-bob"), "his message is still held: only Send or Reject deals with it");
   await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${two?.id}/reply`, { text: "REPLY2-alice later today" });
   check((await saidOn()).filter((c: Json) => c.from === "you").length === 2, "she can reply again: replies are many");
   const rid = replied.reply?.id;
+  // Rejected: her agent never gets it, he isn't told, and Undo holds it again.
+  const onTheirs = `/api/threads/${encodeURIComponent(thread?.id)}/people`;
+  const rejected = await post(alice, `${onTheirs}/reject`, { ids: [two?.id] });
+  const no = (await saidOn()).find((c: Json) => c.id === two?.id);
+  check(rejected.status === 200 && no?.held === false && !!no.rejected && !no.passed, `she rejects it: held no more, and marked so on her page (${JSON.stringify(no)})`);
+  check(await until(async () => !((await get(alice, "/api/q/feed?feed=1&n=100&filter=needs")).list || []).includes(`thread:${thread?.id}`)), "and her thread doesn't need her for it");
+  const hisCopy = JSON.stringify((await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`)).thing || {});
+  check(!/reject/i.test(hisCopy), "bob's page hears nothing of that");
+  await post(alice, `${onTheirs}/reject`, { ids: [two?.id], undo: true });
+  check((await saidOn()).find((c: Json) => c.id === two?.id)?.held === true, "Undo holds it again");
+  // Two at once: one message to her agent, oldest first. An Owner of the thread is held as anyone is.
+  const own = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people`, { user: "bob", role: "own" });
+  await until(async () => (await get(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}`)).thing?.body?.role === "own");
+  await post(bob, `/api/people/alice/things/${encodeURIComponent(thread?.id)}/comments`, { text: "COMMENT3-bob and the slow one" });
+  const three = await until(async () => (await saidOn()).find((c: Json) => c.from === "them" && /COMMENT3-bob/.test(c.text)));
+  check(own.status === 200 && three?.held === true && !(await agentGot(thread?.id)).includes("COMMENT3-bob"), `made an Owner of it, what he writes is still held (${own.status} ${own.error || ""} ${JSON.stringify(three)})`);
+  const sentBoth = await post(alice, `${onTheirs}/pass`, { ids: [three?.id, two?.id] });
+  const gotBoth = await until(async () => ((await agentGot(thread?.id)).includes("COMMENT3-bob") ? agentGot(thread?.id) : null));
+  check(sentBoth.status === 200 && /COMMENT2-bob[^»]*»(\\n)+[^«]*«COMMENT3-bob[^»]*»\\n\(Alice Liddell passed them on to you/.test(gotBoth || ""), `she sends both: one message, his words in the order they came (${sentBoth.status} ${sentBoth.error || ""} ${(gotBoth || "").slice(-600)})`);
+  const done = (await saidOn()).filter((c: Json) => [two?.id, three?.id].includes(c.id));
+  check(done.length === 2 && done.every((c: Json) => c.passed && !c.held), "and neither is held any more");
+  check((await post(alice, `${onTheirs}/reject`, { ids: [two?.id] })).status === 409 && (await post(alice, `${onTheirs}/pass`, { ids: [two?.id] })).status === 409, "one that was sent can't be rejected, or sent again");
   await onThread(thread?.id, "carol");
   const onCarol = await until(async () => {
     const t = await get(carol, `/api/people/alice/things/${encodeURIComponent(lane?.id)}`);
@@ -695,13 +718,13 @@ try {
   const tool = async (name: string, args: Json) => (await post(bob, `/api/mcp?proc=bob-box&cwd=${encodeURIComponent(project)}`, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })).result;
   const bobs = (await until(async () => (await stateOf((p) => get(bob, p))).agents.find((a: Json) => a.mine)))?.id as string;
   const unseen = JSON.stringify([await tool("ab_page_list", {}), await tool("ab_page_read", { page: `@alice/${pid}` })]);
-  check(!/PAGE-shared|v1 by alice/.test(unseen) && /No page /.test(unseen), `bob's agent doesn't see alice's page before he puts it on (${unseen.slice(0, 300)})`);
+  check(!/PAGE-shared|v1 by alice/.test(unseen) && /No artifact /.test(unseen), `bob's agent doesn't see alice's page before he puts it on (${unseen.slice(0, 300)})`);
   const bobOn = await post(bob, `/api/people/alice/spaces/page/${pid}/agents`, { agent: bobs });
   check(bobOn.agents?.some((a: Json) => a.id === bobs && a.role === "edit") && !JSON.stringify(await get(alice, `/api/pages/${pid}`)).includes(`"agents":[{"agent":"${bobs}"`), `he puts it on, on his own agentbook (${JSON.stringify(bobOn)})`);
   const listed = await tool("ab_page_list", {});
   check(JSON.stringify(listed).includes(`@alice/${pid}`), `bob's agent finds alice's page among its pages (${JSON.stringify(listed)?.slice(0, 300)})`);
   const read = await tool("ab_page_read", { page: `@alice/${pid}` });
-  check(/v1 by alice/.test(JSON.stringify(read)) && !/hers/.test(JSON.stringify(read)) && /alice's page/.test(JSON.stringify(read)), "and reads its copy, labeled as hers, without her html widget");
+  check(/v1 by alice/.test(JSON.stringify(read)) && !/hers/.test(JSON.stringify(read)) && /alice's dashboard/.test(JSON.stringify(read)), "and reads its copy, labeled as hers, without her html widget");
   const html = await tool("ab_page_write", { page: `@alice/${pid}`, widgets: [{ id: "w9", type: "html", title: "Mine", data: { html: "<script>1</script>" } }] });
   check(html?.isError && /Nothing was sent/.test(JSON.stringify(html)), `an html widget from it is refused (${JSON.stringify(html)?.slice(0, 200)})`);
   const wrote2 = await tool("ab_page_write", { page: `@alice/${pid}`, widgets: [{ id: "w1", type: "note", title: "Plan", data: { text: "v2 by bob's agent" } }] });
@@ -939,14 +962,22 @@ try {
   connectionDb(carol).prepare("insert into outbox (at, to_acct, kind, body, dedupe) values (?, ?, ?, ?, ?)").run(Date.now(), alice.acct, "propose", JSON.stringify({ space: `note:${nid}`, id: "proposal-role-3", what: "suggestion", body: { find: "CSV", replace: "nothing" } }), null);
   check(quiet.status === 403 && (await until(() => new RegExp(`for note:${nid} was refused: `).test(fs.readFileSync(logFile(alice), "utf8")))) && (await get(alice, `/api/notes/${nid}`)).comments.length === had, `her page doesn't send a comment of hers, and alice's connection refuses one sent past it (${quiet.status} ${quiet.error})`);
 
-  // carol's own "Ledger import", with alice in it, has the id of alice's, which carol is in: alice leaving carol's
-  // takes alice out of carol's and leaves carol in alice's.
-  const cgid = (await post(carol, "/api/groups", { name: "Ledger import" })).id;
-  const askA = await post(carol, `/api/groups/${cgid}/members`, { user: "alice" });
-  await until(async () => (await get(alice, "/api/people/carol/spaces")).spaces?.some((x: Json) => x.space === `group:${cgid}`));
+  // carol's own "Ledger import", with alice in it, has the id of alice's, which carol is in (both from while a group's id
+  // came from its name): alice leaving carol's takes alice out of carol's and leaves carol in alice's.
+  const cgid = gid;
+  const cown = (await post(carol, "/api/groups", { name: "Ledger import" })).id;
+  check(isUuid(cown) && cown !== gid, `a group carol makes has an id of its own, whatever alice's is called (${cown})`);
+  await stopIt(carol);
+  sql(path.join(carol.home, "storage.db")).prepare('update "groups" set id = ?, data = replace(data, ?, ?) where id = ?').run(gid, cown, gid, cown);
+  run(carol);
+  await healthy(carol);
+  // Her contacts connection comes up a moment after her page does.
+  const invite = () => post(carol, `/api/groups/${cgid}/members`, { user: "alice" });
+  const askA = (await until(async () => ((r) => (r.status === 409 ? null : r))(await invite()), 45e3)) || (await invite());
+  await until(async () => (await get(alice, "/api/people/carol/spaces")).spaces?.some((x: Json) => x.space === `group:${cgid}`), 45e3);
   await post(alice, `/api/people/carol/spaces/group/${cgid}`, { yes: true });
   const carolsHas = async () => ((await get(carol, `/api/groups/${cgid}`)).members || []).some((m: Json) => m.user === "alice");
-  check(cgid === gid && askA.asked === true && (await until(carolsHas)), `carol puts alice in a group of hers with the same id as alice's (${cgid}): alice says yes, and is in it`);
+  check(askA.asked === true && (await until(carolsHas, 45e3)), `carol puts alice in a group of hers with the same id as alice's (${cgid}): alice says yes, and is in it (${JSON.stringify(askA)})`);
   await post(alice, `/api/people/carol/spaces/group/${cgid}/leave`, {});
   check(await until(async () => !(await carolsHas())), "alice leaves carol's: she's out of it");
   await sleep(1000);

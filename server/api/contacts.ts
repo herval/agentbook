@@ -1,5 +1,5 @@
 // Contacts and following. Two people become contacts when one asks and the other says yes
-// (someone elsewhere, through an invite link and their agentbooks: ./contacts-connection.ts); each can then put the
+// (someone elsewhere, through an invite by email or link and their agentbooks: ./contacts-connection.ts, ./email-invites.ts); each can then put the
 // other on things of theirs, and either may remove the other, which takes them off everything of theirs. Following is
 // your feed alone: a contact (all they share with you), or one agent of theirs on or off. Nobody asks for it, and nobody's
 // told.
@@ -11,9 +11,8 @@ import type { Viewer } from "../core/http.ts";
 import { agentRef, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { agentFollowRecord, agentOnFeed, contactOf, contactRecord, contactsOf, followsPerson, liveAccount, notContact, seesPost, threadMay, threadPeopleRows, threadRole } from "../core/follows.ts";
 import { mayNot, noRole } from "../core/may.ts";
-import { atLeast, isRole, threadRoleOf } from "../../plugin/shared/roles.ts";
+import { atLeast, isRole, ROLES_ON, threadRoleOf } from "../../plugin/shared/roles.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
-import { roleRefused, threadRoles } from "./thread-roles.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { contributes } from "../../plugin/shared/pages.ts";
 import type { ContactAct } from "../../plugin/shared/ops.ts";
@@ -23,6 +22,7 @@ import { threadOwnerId } from "./tasks.ts";
 import { talkOf, talkSeen } from "./talks.ts";
 import { connection, onRemoved, remoteInfo, syncRel } from "./contacts-connection.ts";
 import { ACCOUNT } from "../config.ts";
+import { emailInvitesShown } from "./email-invites.ts";
 
 // How a request's person and someone else stand: contacts (`since`), or asking (`asked`: they asked them;
 // `asks_you`, with what they said), and whether their things are in their feed (`following`).
@@ -125,10 +125,10 @@ route("POST", "/api/agents/:id/follow", async (req, res, { params }) => {
   ok(res, { follow: agentFollowFor(req, params.id, ownerId) });
 });
 
-// Someone put on a thread (an agent's or a person's own), given another `role` there (Viewer, Commenter, Editor or Owner;
+// Someone put on a thread (an agent's or a person's own), given another `role` there (Viewer, Commenter or Owner;
 // Commenter when none is said), or taken off (`remove`), by its owner or one of its Owners. They see it,
-// with its work, and it rings their bell; what else they do there is their role's
-// (./thread-roles.ts). Only its owner's contacts can be put on one.
+// with its work, and it rings their bell; what a Commenter or an Owner writes on it waits for its owner to send on
+// (./people-comments.ts), and an Owner says who's on it and archives it. Only its owner's contacts can be put on one.
 route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
   const b = await readBody<{ user?: string; role?: unknown; remove?: boolean }>(req);
   if (!req.user) return fail(res, 403, "A person puts people on a thread, not a machine.");
@@ -137,7 +137,7 @@ route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
   const may = threadMay(req, id);
   if (!owner || !may) return fail(res, 404, "No such thread of yours");
   if (!atLeast(may, "own")) return fail(res, 403, mayNot(threadRole(req.user.id, id), "own"));
-  const roles = threadRoles(id);
+  const roles = ROLES_ON.thread;
   if (b.role != null && !roles.includes(b.role as Role)) return fail(res, 400, noRole(roles));
   const role = isRole(b.role) ? b.role : undefined;
   const u = accounts.byUsername(str(b.user, 80).trim().replace(/^@/, ""));
@@ -146,7 +146,7 @@ route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
   // Everyone on it, live or not, so taking off someone whose account is off still works.
   const was = (state.thread_people?.[id]?.people || []).find((p) => p.user === u.id);
   if (b.remove ? !was : was && (!role || threadRoleOf(was) === role)) return ok(res, { people: threadPeopleRows(id) });
-  const why = b.remove ? null : notContact(owner, u) || (role ? roleRefused(id, u.username, role) : null);
+  const why = b.remove ? null : notContact(owner, u);
   if (why) return fail(res, 409, why);
   commit({ t: "thread.people", post: id, user: u.id, by: viewerName(req), ...(role ? { role } : {}), ...(b.remove ? { remove: true } : {}) });
   syncRel();
@@ -188,7 +188,8 @@ function contactsFor(req: Viewer) {
     asks.push({ ...who(u), at: c.ask_at || null, yours: c.ask === me, note: c.ask === me ? null : c.note || null });
   }
   asks.sort((a, b) => String(b.at).localeCompare(String(a.at)));
-  return { contacts, asks };
+  // Your invites by email, waiting for whoever signs in with each address.
+  return { contacts, asks, ...(me === ACCOUNT?.person ? { emails: emailInvitesShown() } : {}) };
 }
 route("GET", "/api/contacts", (req, res) => {
   if (!req.user) return fail(res, 403, "A person has contacts, not a machine.");

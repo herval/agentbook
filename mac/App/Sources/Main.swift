@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PageWindow.shared.runtimeChanged()
         }
         Model.shared.changed = { MenuBar.shared.update() }
+        MainMenu.shared.start()
         MenuBar.shared.start()
         Notifier.shared.start()
         Composer.shared.start()

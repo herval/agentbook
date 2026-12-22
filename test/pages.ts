@@ -17,6 +17,7 @@ import { DatabaseSync } from "./harness-sql.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "plugin");
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-pages-"));
@@ -93,21 +94,23 @@ async function stop() {
   const ch = changesBetween({ title: "A", widgets: [a, t] }, { title: "A", widgets: [b] });
   check(ch.some((c) => c.id === "p95" && c.from === "412 ms" && c.to === "388 ms") && ch.some((c) => c.id === "slo" && c.kind === "removed"), "changes say how a number moved and which widgets went");
   const now = Date.parse("2026-10-10T12:00:00Z");
-  const page = { id: "reliability", title: "Reliability", about: "Prod health for the API", version: 3, url: "http://x/#/pages/reliability", canEdit: true, last: { at: "2026-10-09T15:00:00Z", by: "Claude heron, in \"Build it\"", summary: "Refreshed latency" }, widgets: [{ id: "p95", title: "p95 latency", what: "a number, 412 ms" }, { id: "slo", title: "SLOs", what: "a table, 5 rows" }], others: [{ label: "kite", agent: "Claude", title: "Keep it fresh", working: true }] };
+  const page = { id: "reliability", title: "Reliability", about: "Prod health for the API", version: 3, type: "dashboard", url: "http://x/#/pages/reliability", canEdit: true, last: { at: "2026-10-09T15:00:00Z", by: "Claude heron, in \"Build it\"", summary: "Refreshed latency" }, widgets: [{ id: "p95", title: "p95 latency", what: "a number, 412 ms" }, { id: "slo", title: "SLOs", what: "a table, 5 rows" }], others: [{ label: "kite", agent: "Claude", title: "Keep it fresh", working: true }] };
   const told = contextText({ kind: "claude-code", agent: "Claude", label: "wren", person: "oscar", now, page, pages: [{ id: "reliability", title: "Reliability", version: 3 }, { id: "costs", title: "Costs", version: 1 }] });
-  check(/oscar started this thread from the page "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the page/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
+  check(/oscar started this thread from the dashboard "Reliability" \(reliability, http:\/\/x\/#\/pages\/reliability\), so "this" or "it" means the dashboard/.test(told), "an agent is told the page its post was written from, and that it's what \"this\" means");
   check(/v3, last changed 21 hours ago by Claude heron, in "Build it": "Refreshed latency"/.test(told) && /keeps track of: "Prod health for the API"/.test(told) && /p95 \("p95 latency", a number, 412 ms\); slo \("SLOs", a table, 5 rows\)/.test(told), "and what's on it: its widgets, its last change, what it keeps track of");
   check(/Also open on it: Claude kite, "Keep it fresh", working now/.test(told), "and the other posts on it");
   check(/ab_dashboard_write with dashboard: "reliability"/.test(told) && /ab_page_write with page: "reliability" still updates saved widgets/.test(told) && /oscar can see and restore/.test(told), "the agent can change the dashboard and keep using existing page writes for saved widgets");
   const fresh = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", page: { new: true } });
   check(/ab_dashboard_write \(title and panels\)/.test(fresh), "the new dashboard prompt and the thread agree on the tool");
-  check(/Keep it one page: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one page");
+  check(/Keep it one dashboard: put what you have in the widgets that are there before you add one/.test(told) && !/more than reads well/.test(told), "and to keep it one dashboard");
   const big = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, widgets: Array.from({ length: 24 }, (_, i) => ({ id: `w${i}`, title: `W${i}`, what: "a note" })) } });
   check(/It has 24 widgets, more than reads well \(about 12\): fold some together when you change it/.test(big), "and when it has more widgets than reads well, how many");
-  check(/Other pages you're on: "Costs" \(costs, v1\)\./.test(told), "the pages it's on don't name that one again");
+  check(/Other artifacts you're on: "Costs" \(costs, v1\)\./.test(told), "the pages it's on don't name that one again");
   check(/you see what oscar put you on and what you made/.test(told), "and how it comes to see more");
   check(/You can read it with ab_page_read, but not change it/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, canEdit: false } })), "an agent that doesn't contribute to it is told it can only read it");
-  check(/Pages you're on: "Reliability" \(reliability, v3\)/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", pages: [{ id: "reliability", title: "Reliability", version: 3 }] })), "an agent is told the pages it's on");
+  check(/Artifacts you're on: "Reliability" \(reliability, dashboard, v3\)/.test(contextText({ kind: "claude-code", agent: "Claude", person: "oscar", pages: [{ id: "reliability", title: "Reliability", version: 3, type: "dashboard" }] })), "an agent is told the pages it's on");
+  const html = contextText({ kind: "claude-code", agent: "Claude", person: "oscar", now, page: { ...page, id: "tour", title: "Tour", type: "page", files: true, change: "ab_artifact_write", widgets: [] }, pages: [] });
+  check(/oscar started this thread from the page "Tour"/.test(html) && /ab_artifact_write changes it \(artifact: "tour"\)/.test(html) && !/widgets yet|ab_dashboard_write|with page: "tour" still/.test(html), "one started from a page (HTML) is told so, and what changes one, with nothing about widgets");
   check(!/ab_page_write/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that can't write pages isn't told about them");
 
   // ---------- naming a page, or one of its widgets, in a message ----------
@@ -118,12 +121,14 @@ async function stop() {
   const said = expandMentions("why did @p95 move? and @costs, (@p95). @nope, a@b.com, @anthropic-ai/sdk, @reliability/p95", byId.reliability);
   check(said === "why did @reliability/p95 move? and @reliability/costs, (@reliability/p95). @nope, a@b.com, @anthropic-ai/sdk, @reliability/p95", "a widget named in short is written out in full, against the page the message is about; a widget there wins over a page with its id, and the rest stays as it is");
   check(mentionsIn("@costs and @reliability/p95, @reliability/p95 again, @reliability/gone, @nope, @reliability/", byId).map((m) => m.ref).join(" ") === "costs reliability/p95", "a message names each page and widget once, and nothing that isn't there");
-  check(mentionNote("compare @reliability/p95 with @costs", byId, now) === 'Named:\n- @reliability/p95: the widget "p95 latency" on the page "Reliability": a number, 412 ms (changed in v3, 20 minutes ago)\n- @costs: the page "Costs", 0 widgets (v1, changed 24 hours ago)', "the agent's note says what each one is, and what a widget showed then");
+  check(mentionNote("compare @reliability/p95 with @costs", byId, now) === 'Named:\n- @reliability/p95: the widget "p95 latency" on the dashboard "Reliability": a number, 412 ms (changed in v3, 20 minutes ago)\n- @costs: the dashboard "Costs", 0 widgets (v1, changed 24 hours ago)', "the agent's note says what each one is, and what a widget showed then");
+  const files = { tour: { id: "tour", title: "Tour", kind: "artifact" as const, version: 2, widgets: [], files: { "index.html": { sha: "a", size: 1, type: "text/html" } } }, flow: { id: "flow", title: "Flow", kind: "artifact" as const, version: 1, widgets: [], files: { "canvas.json": { sha: "b", size: 1, type: "application/json" } } } };
+  check(mentionNote("@tour and @flow", files, now) === 'Named:\n- @tour: the page "Tour" (v2)\n- @flow: the canvas "Flow" (v1)', "and of a page (HTML) or a canvas, which it is");
   check(mentionNote("@nope, and nothing else", byId, now) === "", "a message that names nothing has no note");
   const spaces = { wab1: { id: "wab1", name: "agentbook", repo: "herval/agentbook", checkouts: [{ machine: "m5", root: "/Users/h/dev/agentbook" }, { machine: "tower", root: "/home/h/agentbook" }] }, wcd2: { id: "wcd2", name: "iac", repo: null, checkouts: [{ machine: "m5", root: "/Users/h/iac" }] } };
-  check(mentionNote("in @ws:wcd2, is @costs right? see @ws:wab1, @ws:wab1 and @ws:nope", byId, now, spaces) === 'Named:\n- @ws:wcd2: the workspace "iac", the folder /Users/h/iac on m5\n- @costs: the page "Costs", 0 widgets (v1, changed 24 hours ago)\n- @ws:wab1: the workspace "agentbook", the repo herval/agentbook, checked out at /Users/h/dev/agentbook on m5, and at /home/h/agentbook on tower', "a workspace named in a message is in the note, where it is, in the order they're named, once each");
+  check(mentionNote("in @ws:wcd2, is @costs right? see @ws:wab1, @ws:wab1 and @ws:nope", byId, now, spaces) === 'Named:\n- @ws:wcd2: the workspace "iac", the folder /Users/h/iac on m5\n- @costs: the dashboard "Costs", 0 widgets (v1, changed 24 hours ago)\n- @ws:wab1: the workspace "agentbook", the repo herval/agentbook, checked out at /Users/h/dev/agentbook on m5, and at /home/h/agentbook on tower', "a workspace named in a message is in the note, where it is, in the order they're named, once each");
   check(mentionsIn("@ws:wab1 and @ws", { ws: { id: "ws", title: "WS", widgets: [] } }).map((m) => m.ref).join(" ") === "ws" && expandMentions("@ws:wab1", { id: "p", widgets: [{ id: "ws", type: "note" }] }) === "@ws:wab1", "a workspace's token is never a page's, or a widget's in short");
-  check(/oscar may name a page as @page, or one of its widgets as @page\/widget/.test(told) && !/may name a page/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that reads pages is told how they're named; one that can't isn't");
+  check(/oscar may name an artifact as @id, or a widget on a dashboard as @id\/widget/.test(told) && !/may name an artifact/.test(contextText({ kind: "openclaw", agent: "reel", pages: null })), "an agent that reads pages is told how they're named; one that can't isn't");
 
   // A widget of its own keeps the data it's given as it is: agentbook doesn't know its shape.
   const rate = (d: unknown) => (d && typeof d === "object" && "rate" in d ? d.rate : undefined);
@@ -209,14 +214,14 @@ try {
       { id: "slo", type: "table", title: "SLOs", data: { columns: ["Service", "Budget"], rows: [["api", { meter: 78 }]] } },
     ],
   });
-  check(made.status === 200 && made.created && made.id === "reliability-platform" && made.version === 1 && /#\/pages\/reliability-platform$/.test(made.url), "an agent makes a page: its id comes from its title, and it's v1");
+  check(made.status === 200 && made.created && isUuid(made.id) && made.version === 1 && made.url.endsWith(`#/pages/${made.id}`), "an agent makes a page: its id is unique, and it's v1");
   const id = made.id;
   let page = (await stateOf(owner.get)).pages.find((p) => p.id === id);
   check(page && page.mine && page.can_edit && page.widgets.length === 2 && page.contributors.length === 0 && page.by.agent === "claude", "its owner sees it, made by the agent, with no contributors: it's its owner's");
   check(!(await stateOf(alice.get)).pages.some((p) => p.id === id) && (await alice.get(`/api/pages/${id}`)).status === 404, "someone else doesn't see it");
   check((await nobody.get(`/api/pages/${id}`)).status === 401, "signed out sees nothing");
   const again = await claude.post("/pages", { title: "Reliability: platform" });
-  check(again.id === "reliability-platform-2", "a second page with the same title gets an id of its own");
+  check(isUuid(again.id) && again.id !== made.id, "a second page with the same title gets an id of its own");
   await owner.post(`/api/pages/${again.id}/archive`, { archived: true });
 
   // ---------- it keeps it up to date ----------
@@ -337,7 +342,7 @@ try {
 
   // ---------- by hand, from scratch ----------
   const blank = await owner.post("/api/pages", { title: "Reading list", emoji: "📚" });
-  check(blank.status === 200 && blank.id === "reading-list" && (await stateOf(owner.get)).pages.find((p) => p.id === "reading-list")?.version === 1, "its owner starts a page by hand");
+  check(blank.status === 200 && isUuid(blank.id) && (await stateOf(owner.get)).pages.find((p) => p.id === blank.id)?.version === 1, "its owner starts a page by hand");
   const hers = await alice.post("/api/pages", { title: "Mine" });
   check(hers.status === 200 && (await stateOf(alice.get)).pages.find((p) => p.id === hers.id)?.mine && !(await stateOf(owner.get)).pages.some((p) => p.id === hers.id), "someone else starts one of their own, theirs alone");
 
@@ -352,7 +357,7 @@ try {
   await req("POST", "/api/hello", { body: { proc: "box-3", label: "kite", agent: "Claude", session_id: "sess-page", cwd: project } });
   const kite = agent("box-3");
   const ctx = (await kite.get("/context")).text || "";
-  check(fromPage.status === 200 && /oscar started this thread from the page "Reliability: platform" \(reliability-platform, http/.test(ctx), "a post written from a page is told which page \"this\" is");
+  check(fromPage.status === 200 && /oscar started this thread from the dashboard "Reliability: platform" \([0-9a-f-]{36}, http/.test(ctx) && ctx.includes(`(${id}, http`), "a post written from a page is told which page \"this\" is");
   check(/Its widgets, by id: n \(/.test(ctx) && /p95 \("p95 latency", a number, 388 ms\)/.test(ctx) && /last changed just now by @alice, by hand: "Added Notes"/.test(ctx) && /Also open on it: Claude osprey, "New thread"/.test(ctx) && /keeps it, so you can change it/.test(ctx), "and what's on it, who changed it last, the other posts on it, and that it can change it");
   check(/may be a question about it rather than a change/.test(ctx), "and that what it was asked may be a question, not a change");
   check((await owner.get(`/api/pages/${id}`)).posts.find((x) => x.post === "sess-page")?.versions === 0, "a thread started from a page is among its threads, though it changed nothing");
@@ -369,20 +374,20 @@ try {
   const resumed = (await stateOf(owner.get)).sessions.find((x) => x.id === "sess-page");
   // Ended, it resumes from a new launch; or, once Claude Code lists it as a background session, it slept and wakes.
   const wokeOrResumed = written.resumed ? resumed?.launch === written.lid : written.ok && !!resumed;
-  check(wokeOrResumed && /started this thread from the page "Reliability: platform"/.test((await agent("box-4").get("/context")).text || ""), "written on again after it ended, it still knows the page");
+  check(wokeOrResumed && /started this thread from the dashboard "Reliability: platform"/.test((await agent("box-4").get("/context")).text || ""), "written on again after it ended, it still knows the page");
   await agent("box-4").post("/gone", { reason: "Ended" });
 
   // ---------- naming its widgets ----------
   fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-named");
-  const named = await owner.post("/api/launch", { prompt: "Why did @p95 move? Compare it with @reading-list.", agent: "claude", page: id, root: project });
+  const named = await owner.post("/api/launch", { prompt: `Why did @p95 move? Compare it with @${blank.id}.`, agent: "claude", page: id, root: project });
   const calls = fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").split("\n").slice(0, -1).map((l) => JSON.parse(l));
   const asked = calls.findLast((c) => c.env.AGENTBOOK_LAUNCH_ID === named.lid)?.args.join(" ") || "";
-  check(asked.includes('Why did @reliability-platform/p95 move? Compare it with @reading-list.\n\nNamed:\n- @reliability-platform/p95: the widget "p95 latency" on the page "Reliability: platform": a number, 388 ms') && asked.includes('- @reading-list: the page "Reading list", 0 widgets'), "a thread started from a page gets its widgets named in full, and a note on each page and widget it names");
+  check(asked.includes(`Why did @${id}/p95 move? Compare it with @${blank.id}.\n\nNamed:\n- @${id}/p95: the widget "p95 latency" on the dashboard "Reliability: platform": a number, 388 ms`) && asked.includes(`- @${blank.id}: the dashboard "Reading list", 0 widgets`), "a thread started from a page gets its widgets named in full, and a note on each page and widget it names");
   await req("POST", "/api/hello", { body: { proc: "box-5", label: "ibis", agent: "Claude", session_id: "sess-named", cwd: project } });
   await owner.post("/api/sessions/sess-named/messages", { text: "And has @p95 come down since?" });
   const ibisGot = (await agent("box-5").get("/events")).events?.map((e) => e.event).find((e) => e.type === "message");
   const kept = (await owner.get("/api/sessions/sess-named")).messages?.find((m) => m.from === "human" && /come down/.test(m.text));
-  check(kept?.text === "And has @reliability-platform/p95 come down since?" && ibisGot?.text.startsWith("And has @reliability-platform/p95 come down since?\n\nNamed:\n- @reliability-platform/p95: the widget"), "a reply on it keeps the widget named in full, and its agent gets the note; the thread keeps only what was written");
+  check(kept?.text === `And has @${id}/p95 come down since?` && ibisGot?.text.startsWith(`And has @${id}/p95 come down since?\n\nNamed:\n- @${id}/p95: the widget`), "a reply on it keeps the widget named in full, and its agent gets the note; the thread keeps only what was written");
   await agent("box-5").post("/gone", { reason: "Ended" });
 
   // ---------- a page's checklist is the person's tasks ----------
@@ -493,7 +498,7 @@ try {
   const okd = await act(owner, { widget: "asks", act: "ok", item: { i: 0, text: "Add IndexNow" } });
   let dp = await owner.get(`/api/pages/${decide.id}`);
   check(okd.status === 200 && okd.version === 2 && dp.last.summary === "OK'd “Add IndexNow”" && dp.last.hand && dp.last.by.user === "oscar" && (await asks())[0].ok === true && (await asks())[0].ok_by === "oscar", "its owner OKs what an item asks for, on the page: a version by them, said in words");
-  check(okd.tell?.post === claudePost && /^I OK'd “Add IndexNow”, on the page “Decide”: http/.test(okd.tell.text), "and the answer names the thread that asked, with what to tell it");
+  check(okd.tell?.post === claudePost && /^I OK'd “Add IndexNow”, on the dashboard “Decide”: http/.test(okd.tell.text), "and the answer names the thread that asked, with what to tell it");
   const no = await act(owner, { widget: "asks", act: "no", item: { i: 9, text: "Push the monitor change" } });
   check(no.status === 200 && (await asks())[1].ok === false && /^I said not now to “Push the monitor change”/.test(no.tell?.text || ""), "says not now, found by its words when the list moved");
   check((await act(owner, { widget: "asks", act: "ok", item: { i: 2, text: "Just a note" } })).status === 400 && (await act(owner, { widget: "asks", act: "ok", item: { text: "Gone" } })).status === 409 && (await act(owner, { widget: "layout", act: "ok", item: { text: "A tab" } })).status === 400, "what doesn't ask for an OK can't be OK'd; an item that's gone, or an act that doesn't fit, is refused");
@@ -549,7 +554,7 @@ try {
   check(back.contributors.map((c) => c.user || `agent:${c.agent}`).join() === "alice", `the agents from when agents were contributors come off it as the server starts, its people stay (${JSON.stringify(back.contributors)})`);
   check((await alice.get(`/api/pages/${id}`)).can_edit === true, "and alice, whose entry says editor, can still change it");
   check((await stateOf(owner.get)).pages.find((p) => p.id === id)?.followed === false, "and so does unfollowing one");
-  check((await stateOf(owner.get)).tasks.filter((t) => onPg(t, "launch")).length === 5 && (await stateOf(owner.get)).tasks.find((t) => t.text === "Trim the meta descriptions")?.note, "and so do a page's tasks, with their notes");
+  check((await stateOf(owner.get)).tasks.filter((t) => onPg(t, launch.id)).length === 5 && (await stateOf(owner.get)).tasks.find((t) => t.text === "Trim the meta descriptions")?.note, "and so do a page's tasks, with their notes");
   const after = await claude.post("/pages", { page: id, widgets: [{ id: "p95", data: { value: 377 } }] });
   check(after.version === 6, "and versions carry on from there");
 } catch (e) {

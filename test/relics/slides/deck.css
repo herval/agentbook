@@ -1,0 +1,6 @@
+/* Rules every slide shares. Each slide is one <section> on a 1920 × 1080 canvas. */
+section { width: 1920px; height: 1080px; box-sizing: border-box; padding: 120px 160px; font: 400 40px/1.4 "Inter", system-ui, sans-serif; color: #121821; background: #fff; }
+section h1 { margin: 0 0 40px; font-size: 120px; line-height: 1.05; letter-spacing: -0.02em; }
+section h2 { margin: 0 0 48px; font-size: 72px; }
+section li { margin: 0 0 24px; }
+.kicker { color: #2a78d6; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; font-size: 32px; }

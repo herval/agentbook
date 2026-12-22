@@ -34,10 +34,12 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
     const h = pop.offsetHeight;
     pop.style.top = `${r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8}px`;
   }, [box]);
+  useLayoutEffect(place);
+  // The picked row comes into view as the pick or the words change, not on each draw: the box draws again with every
+  // live update, which would take a list you scrolled back to its top.
   useLayoutEffect(() => {
-    place();
     ref.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
-  });
+  }, [sel, q]);
   // It follows the box as the page scrolls.
   useEffect(() => {
     document.addEventListener("scroll", place, true);

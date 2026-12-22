@@ -7,7 +7,7 @@
 // which nothing is said to: each is a row at the conversation's end while it runs (backgroundOf), and no tab. One that's
 // over is a line in the conversation (settledAt), and a row in the side column. What it can do (`can`) is what its tab, its row and its
 // page offer: open it, stop it, write to it, bring its reply back. And someone on another agentbook who wrote on it (a
-// person, server/api/people-comments.ts): their messages, held for you until you send one on to its agent, reply or take
+// person, server/api/people-comments.ts): their messages, held for you until you send one on to its agent, reject or take
 // it down, your replies, and once you send one on, that message and its agent's answer, all in their tab.
 import { TALK_ID } from "../../plugin/shared/talks.ts";
 import { passedWho } from "../../plugin/shared/people-said.ts";

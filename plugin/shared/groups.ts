@@ -31,6 +31,7 @@ import type { By, Group, GroupFile, GroupItem, GroupPost, GroupWip, Iso, Message
 import { saidWith } from "./guests.ts";
 import { agentRole, setAgentOn } from "./agents-on.ts";
 import type { AgentSet } from "./agents-on.ts";
+import { typeOfPage } from "./artifact-type.ts";
 import { roleKept, roleOf } from "./roles.ts";
 import type { Role } from "./roles.ts";
 import { plural } from "./text.ts";
@@ -89,14 +90,6 @@ const line = (s: unknown, n = 160): string => {
   const t = String(s || "").replace(/\s+/g, " ").trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
-
-// A group's id, from its name: "agentbook 0.4" is "agentbook-0-4", and the next one with that name "agentbook-0-4-2".
-export function groupId(name: string | null | undefined, taken: (id: string) => boolean): string {
-  const base = String(name || "group").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48).replace(/-$/, "") || "group";
-  let id = base;
-  for (let i = 2; taken(id); i++) id = `${base}-${i}`;
-  return id;
-}
 
 // Files an agent takes as its instructions when they're in a folder it works in (CLAUDE.md, AGENTS.md and the like).
 // In a group's folder only its owner puts one: others in the group, and people on other agentbooks, can't steer its
@@ -292,7 +285,7 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
         const was = (g[key] || []).find((y) => y.id === op.id);
         if (!was) break;
         g[key] = g[key].filter((y) => y !== was);
-        ev(g.id, op.kind, `${who} took ${itemName(op.kind, was)} out of the group.`, op.by?.post || null);
+        ev(g.id, op.kind, `${who} took ${itemName(state, op.kind, was)} out of the group.`, op.by?.post || null);
         break;
       }
       if (has(g)) break;
@@ -300,10 +293,10 @@ export function applyGroup(state: State, op: GroupOp & { seq: number }, now: Iso
       for (const x of Object.values(state.groups)) {
         if (x.id === g.id || !has(x)) continue;
         x[key] = x[key].filter((y) => y.id !== op.id);
-        groupEvent(state, x.id, { seq: op.seq, at: now, post: op.by?.post || null, kind: op.kind, text: `${who} moved ${itemName(op.kind, it)} to the group "${g.name}".` });
+        groupEvent(state, x.id, { seq: op.seq, at: now, post: op.by?.post || null, kind: op.kind, text: `${who} moved ${itemName(state, op.kind, it)} to the group "${g.name}".` });
       }
       g[key] = [...(g[key] || []), it].slice(-ITEMS_KEPT);
-      ev(g.id, op.kind, `${who} put ${itemName(op.kind, it)} in the group.`, op.by?.post || null);
+      ev(g.id, op.kind, `${who} put ${itemName(state, op.kind, it)} in the group.`, op.by?.post || null);
       break;
     }
     case "group.archive": {
@@ -376,8 +369,9 @@ const titleOf = (s: Pick<Thread, "title" | "ai_title" | "prompt">): string => s.
 // WIP "Cut the cloud bill" (3 pull requests and a branch)'.
 const wipName = (w: WipGiven): string => (w.kind === "set" ? `the WIP "${line(w.title, 90)}"${w.ref && w.ref !== w.id ? ` (${line(w.ref, 90)})` : ""}` : w.kind === "pr" ? `pull request ${w.ref} "${line(w.title, 90)}"${w.url ? ` (${w.url})` : ""}` : `the branch ${w.ref}${w.repo ? ` in ${w.repo}` : ""}${w.title && w.title !== w.ref ? ` ("${line(w.title, 90)}")` : ""}`);
 
-// A page or a note, in a few words, with its id (what ab_page_read and ab_note_read take): 'the page "Spend" (spend)'.
-const itemName = (kind: "page" | "note", it: Pick<GroupItem, "id" | "title">): string => `the ${kind} "${line(it.title || it.id, 90)}" (${it.id})`;
+// An artifact or a note, in a few words, with its id (what ab_page_read and ab_note_read take): 'the dashboard "Spend"
+// (spend)'.
+const itemName = (state: Pick<GroupRead, "pages">, kind: "page" | "note", it: Pick<GroupItem, "id" | "title">): string => `the ${kind === "note" ? kind : state.pages?.[it.id] ? typeOfPage(state.pages[it.id]) : "artifact"} "${line(it.title || it.id, 90)}" (${it.id})`;
 
 // What a post in a group did that the others should hear, from one of its machine's ops: a result, a question
 // waiting on you, finishing. `who`: the post's name ("heron (Codex)"). -> { kind, text } or null.
@@ -520,7 +514,7 @@ export function groupBlock(state: GroupRead, post: string, f: GroupReader): stri
   const ws = wipsOf(state, g.id);
   if (ws.length) out.push(`The branches and pull requests ${f.owner || person} put in the group:\n${ws.slice(-8).map((w) => `  ${wipName(w)}`).join("\n")}${ws.length > 8 ? `\n  and ${plural(ws.length - 8, "more")}: ab_group_read lists them` : ""}`);
   const pages = itemsOf(state, g.id, "page");
-  if (pages.length) out.push(`The group's pages, by id (ab_page_read reads one):\n${pages.slice(-8).map((it) => `  ${it.id}: "${line(it.title, 90)}"`).join("\n")}${pages.length > 8 ? `\n  and ${plural(pages.length - 8, "more")}: ab_group_read lists them` : ""}`);
+  if (pages.length) out.push(`The group's artifacts, by id (ab_page_read reads one):\n${pages.slice(-8).map((it) => `  ${it.id}: "${line(it.title, 90)}"`).join("\n")}${pages.length > 8 ? `\n  and ${plural(pages.length - 8, "more")}: ab_group_read lists them` : ""}`);
   const docs = itemsOf(state, g.id, "note");
   if (docs.length) out.push(`The group's notes, by id (ab_note_read reads one):\n${docs.slice(-8).map((it) => `  ${it.id}: "${line(it.title, 90)}"`).join("\n")}${docs.length > 8 ? `\n  and ${plural(docs.length - 8, "more")}: ab_group_read lists them` : ""}`);
   const where = f.folder ? `are in ${f.dir}: read and write them there${f.tools ? " (or with ab_group_read and ab_group_write)" : ""}` : f.tools ? `are read with ab_group_read and written with ab_group_write` : `are kept on agentbook`;
@@ -549,7 +543,7 @@ export function groupOverview(state: GroupRead, post: string, f: GroupReader): s
   out.push("", `WIP ${f.owner || person} put in it (${ws.length}):`, ...(ws.length ? ws.map((w) => `  ${wipName(w)}`) : ["  none yet"]));
   for (const kind of ["page", "note"] as const) {
     const list = itemsOf(state, g.id, kind);
-    out.push("", `${kind === "page" ? "Pages" : "Notes"} (${list.length})${list.length ? `, by id${f.bot ? "" : ` (${kind === "page" ? "ab_page_read" : "ab_note_read"} reads one)`}` : ""}:`, ...(list.length ? list.map((it) => `  ${it.id}: "${line(it.title, 90)}"`) : ["  none yet"]));
+    out.push("", `${kind === "page" ? "Artifacts" : "Notes"} (${list.length})${list.length ? `, by id${f.bot ? "" : ` (${kind === "page" ? "ab_page_read" : "ab_note_read"} reads one)`}` : ""}:`, ...(list.length ? list.map((it) => `  ${it.id}: "${line(it.title, 90)}"`) : ["  none yet"]));
   }
   out.push("", `Files (${files.length})${f.dir && !f.bot ? `, in ${f.dir}` : ""}:`);
   for (const x of files.slice(0, 60)) out.push(`  ${x.path}  v${x.v}, ${x.size} bytes, ${ago(x.at)} by ${byName(state, x.by)}`);

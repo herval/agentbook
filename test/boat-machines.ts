@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { startBoat } from "./fake-boat.ts";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 import type { Json } from "./harness-types.ts";
 
 const TEST = path.dirname(fileURLToPath(import.meta.url));
@@ -84,7 +85,7 @@ try {
 
   // ---------- a machine with no image of yours: Basic, set up as it starts ----------
   const first = await post("/api/cloud/machines", { connector: "boat", repo: "acme/platform" });
-  check(first.status === 200 && first.machine === "boat-platform" && first.image === "basic" && first.v === null && first.setting === true && first.folder === "/work/platform", `In the cloud with a repo and no image makes a machine from Basic, named for the repo (${first.machine || first.error})`);
+  check(first.status === 200 && first.machine === "boat-platform" && isUuid(first.image) && first.v === null && first.setting === true && first.folder === "/work/platform", `In the cloud with a repo and no image makes a machine from Basic, named for the repo (${first.machine || first.error})`);
   const c1 = asked("POST", /^\/sandboxes$/).at(-1);
   check(c1?.body?.name === "boat-platform" && !c1.body.from && c1.body.monitoring === false && c1.body.environment === "agentbook-boat-platform" && c1.body.labels?.["agentbook/machine"] === "boat-platform" && !!c1.headers.idempotency, "its sandbox: monitoring off, an environment of its own, labelled, made once");
   const s1 = c1.body.setupScript || "";
@@ -102,21 +103,21 @@ try {
     return m?.online ? m : null;
   }, 20000);
   check(!!on1, "it logs itself in and is a machine of yours, On");
-  check(on1?.cloud?.made === true && on1.cloud.image === "basic" && on1.cloud.v === null, "made from Basic, unbuilt");
+  check(on1?.cloud?.made === true && on1.cloud.image === first.image && on1.cloud.v === null, "made from Basic, unbuilt");
   check(await until(async () => (await machine("boat-platform"))?.cloud?.setting !== true, 10000), "once its setup is done, its page stops saying it's setting up");
-  check((await get("/api/images")).images?.some((i) => i.id === "basic" && i.name === "Basic"), "Basic is an image of yours now, to look at or build");
+  check((await get("/api/images")).images?.some((i) => i.id === first.image && i.name === "Basic"), "Basic is an image of yours now, to look at or build");
   const dup = await post("/api/cloud/machines", { connector: "boat", repo: "acme/platform" });
   check(dup.status === 409 && /already/.test(dup.error || ""), "a second machine can't take its name");
 
   // ---------- a machine from a built image, with its secrets ----------
-  await post("/api/images", { name: "Shop", connector: "boat", def: { picks: ["redis"], repos: [{ repo: "acme/platform" }], secrets: ["OPENAI_API_KEY", "DATABASE_URL"], env: { NODE_ENV: "development" }, agents: ["codex"] } });
-  await post("/api/images/shop/build");
-  check(await built("shop", 1), "an image is built");
-  const second = await post("/api/cloud/machines", { connector: "boat", image: "shop", name: "Boat Shop", size: "large", secrets: { OPENAI_API_KEY: "sk-test-123", EXTRA: "nope" } });
+  const { image: shop } = await post("/api/images", { name: "Shop", connector: "boat", def: { picks: ["redis"], repos: [{ repo: "acme/platform" }], secrets: ["OPENAI_API_KEY", "DATABASE_URL"], env: { NODE_ENV: "development" }, agents: ["codex"] } });
+  await post(`/api/images/${shop.id}/build`);
+  check(await built(shop.id, 1), "an image is built");
+  const second = await post("/api/cloud/machines", { connector: "boat", image: shop.id, name: "Boat Shop", size: "large", secrets: { OPENAI_API_KEY: "sk-test-123", EXTRA: "nope" } });
   check(second.status === 200 && second.machine === "boat-shop" && second.v === 1 && second.setting === true && second.missing?.join() === "DATABASE_URL", `a machine from it starts from its newest built version, and says which secret has no value yet (${second.missing})`);
   const c2 = asked("POST", /^\/sandboxes$/).at(-1);
   const s2 = c2?.body?.setupScript || "";
-  check(c2?.body?.from === "agentbook-shop-v1" && c2.body.type === "large" && /seat claim 'oscar' --machine 'boat-shop'/.test(s2) && (s2.match(/^step /gm) || []).length === 1 && !/try-restart/.test(s2), "from the saved snapshot at the size picked, with a setup script that only makes your seat");
+  check(c2?.body?.from === `agentbook-${shop.id}-v1` && c2.body.type === "large" && /seat claim 'oscar' --machine 'boat-shop'/.test(s2) && (s2.match(/^step /gm) || []).length === 1 && !/try-restart/.test(s2), "from the saved snapshot at the size picked, with a setup script that only makes your seat");
   check(JSON.parse(c2.body.files[0].content).codex_tools === true, "its login says Codex gets agentbook's tools, as the image picked Codex");
   const env2 = [...boat.environments.values()].find((e) => e.name === "agentbook-boat-shop");
   check(/OPENAI_API_KEY="sk-test-123"/.test(env2?.envContents || "") && /NODE_ENV="development"/.test(env2.envContents) && !/EXTRA/.test(env2.envContents), "boat's environment has the secret's value and the image's settings, and nothing the image didn't ask for");
@@ -137,24 +138,24 @@ try {
   check((await post("/api/machines/boat-shop/cloud/secrets", { name: "bad name", value: "x" })).status === 400 && (await post("/api/machines/boat-platform-nope/cloud/secrets", { name: "A", value: "x" })).status === 404, "a name that isn't one is turned down");
 
   // ---------- built, with a repo its image lacks ----------
-  const third = await post("/api/cloud/machines", { connector: "boat", image: "shop", repo: "acme/ledger" });
+  const third = await post("/api/cloud/machines", { connector: "boat", image: shop.id, repo: "acme/ledger" });
   const c3 = asked("POST", /^\/sandboxes$/).at(-1);
-  check(third.status === 200 && third.machine === "boat-ledger" && c3.body.from === "agentbook-shop-v1" && /step 'acme\/ledger'/.test(c3.body.setupScript || "") && !/step 'agentbook/.test(c3.body.setupScript) && !/step 'acme\/platform'/.test(c3.body.setupScript), "a repo its image doesn't have is cloned as it starts, and nothing else is run");
+  check(third.status === 200 && third.machine === "boat-ledger" && c3.body.from === `agentbook-${shop.id}-v1` && /step 'acme\/ledger'/.test(c3.body.setupScript || "") && !/step 'agentbook/.test(c3.body.setupScript) && !/step 'acme\/platform'/.test(c3.body.setupScript), "a repo its image doesn't have is cloned as it starts, and nothing else is run");
 
   // ---------- a draft ahead of what's built: the machine is what's on its disk ----------
-  const cur = (await get("/api/images")).images.find((i) => i.id === "shop");
-  await post("/api/images", { id: "shop", def: { ...cur.def, repos: [...cur.def.repos, { repo: "acme/core-api" }], secrets: [...cur.def.secrets, "NOT_BUILT_YET"], env: { ...cur.def.env, DRAFT_ONLY: "1" } } });
-  const fourth = await post("/api/cloud/machines", { connector: "boat", image: "shop", repo: "acme/core-api" });
+  const cur = (await get("/api/images")).images.find((i) => i.id === shop.id);
+  await post("/api/images", { id: shop.id, def: { ...cur.def, repos: [...cur.def.repos, { repo: "acme/core-api" }], secrets: [...cur.def.secrets, "NOT_BUILT_YET"], env: { ...cur.def.env, DRAFT_ONLY: "1" } } });
+  const fourth = await post("/api/cloud/machines", { connector: "boat", image: shop.id, repo: "acme/core-api" });
   const c4 = asked("POST", /^\/sandboxes$/).at(-1);
-  check(fourth.status === 200 && c4.body.from === "agentbook-shop-v1" && /step 'acme\/core-api'/.test(c4.body.setupScript || ""), `a repo that's only in the image's draft isn't on the built disk, so it's cloned as the machine starts (${fourth.error || fourth.machine})`);
+  check(fourth.status === 200 && c4.body.from === `agentbook-${shop.id}-v1` && /step 'acme\/core-api'/.test(c4.body.setupScript || ""), `a repo that's only in the image's draft isn't on the built disk, so it's cloned as the machine starts (${fourth.error || fourth.machine})`);
   const env4 = [...boat.environments.values()].find((e) => e.name === "agentbook-boat-core-api");
   check(!fourth.missing?.includes("NOT_BUILT_YET") && !/DRAFT_ONLY/.test(env4?.envContents || "") && /NODE_ENV/.test(env4?.envContents || ""), "and it gets the built version's settings and is asked the built version's secrets, not the draft's");
-  await post("/api/images", { id: "shop", def: cur.def });
+  await post("/api/images", { id: shop.id, def: cur.def });
 
   // ---------- boat says no ----------
   boat.set({ refuse: { status: 402, code: "billing_required", message: "Billing required" } });
   const envs = boat.environments.size;
-  const broke = await post("/api/cloud/machines", { connector: "boat", image: "shop", name: "boat-broke" });
+  const broke = await post("/api/cloud/machines", { connector: "boat", image: shop.id, name: "boat-broke" });
   check(broke.status === 409 && /wallet is empty/.test(broke.error || ""), `when boat won't start it, making it says why (${broke.error})`);
   await sleep(300);
   check(!(await machine("boat-broke")) && boat.environments.size === envs, "and nothing half-made stays: no machine here, no environment on boat");
@@ -162,9 +163,9 @@ try {
 
   // ---------- Update: a newer version of its image, on its own disk ----------
   check((await post("/api/machines/boat-shop/cloud/update")).status === 409, "with no newer version built, there's nothing to update to");
-  await post("/api/images", { id: "shop", def: { picks: ["redis", "postgres@16"], repos: [{ repo: "acme/platform" }], secrets: ["OPENAI_API_KEY", "DATABASE_URL"], env: { NODE_ENV: "development" }, agents: ["codex"] } });
-  await post("/api/images/shop/build");
-  check(await built("shop", 2), "version 2 of its image is built");
+  await post("/api/images", { id: shop.id, def: { picks: ["redis", "postgres@16"], repos: [{ repo: "acme/platform" }], secrets: ["OPENAI_API_KEY", "DATABASE_URL"], env: { NODE_ENV: "development" }, agents: ["codex"] } });
+  await post(`/api/images/${shop.id}/build`);
+  check(await built(shop.id, 2), "version 2 of its image is built");
   fs.writeFileSync(setupMode, "failed");
   const up1 = await post("/api/machines/boat-shop/cloud/update");
   check(up1.status === 200 && up1.started === true, `Update sends the machine version 2's script to run (${up1.error || "started"})`);

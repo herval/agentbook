@@ -200,7 +200,7 @@ class Work {
       const end = !!e.end && Math.min(...gone) === rows.length - gone.size;
       this.#set(t.id, rows.filter((_, y) => !gone.has(y)));
       this.moved = true;
-      const back: Edit[] = runsOf(gone).map(([a, b]) => ({ kind: "insertRows", tab: t.id, after: rows[a - 1]?.id ?? null, rows: rows.slice(a, b + 1).map((r) => ({ id: r.id, cells: ownOf(r.cells), ...(r.head ? { head: true } : {}) })) }));
+      const back: Edit[] = runsOf(gone).map(([a, b]) => ({ kind: "insertRows", tab: t.id, after: rows[a - 1]?.id ?? null, rows: rows.slice(a, b + 1).map(asNew) }));
       return [...back, ...blanks(t.id, [...gone].map((y) => rows[y])), ...this.#formulas((f, own) => (end ? again(f, own, was, this.now) : placed(mended(f, own, was, this.now) ?? f, own, this.now, t.id, -gone.size, 0)))];
     }
     if (e?.kind === "moveRows") {
@@ -371,7 +371,7 @@ class Work {
       rows.delete(t.id);
       this.now = { shape: { ...was.shape, tabs: tabs.filter((x) => x !== t) }, rows };
       this.moved = true;
-      return [{ kind: "addTab", tab: t, after: tabs[tabs.indexOf(t) - 1]?.id ?? null, rows: rowsIn(was, t.id).map((r) => ({ id: r.id, cells: ownOf(r.cells), ...(r.head ? { head: true } : {}) })) }, ...this.#formulas((f, own) => mended(f, own, was, this.now))];
+      return [{ kind: "addTab", tab: t, after: tabs[tabs.indexOf(t) - 1]?.id ?? null, rows: rowsIn(was, t.id).map(asNew) }, ...this.#formulas((f, own) => mended(f, own, was, this.now))];
     }
     if (e?.kind === "setFrozen") {
       const t = this.#tab(e.tab);
@@ -445,7 +445,8 @@ class Work {
         cells[c] = v;
         this.cells.push({ tab: t.id, row: r.id, column: c });
       }
-      return { id: r.id, at: "", cells, ...(r.head ? { head: true as const } : {}) };
+      const { at: _, head, ...more } = r as SheetRow;
+      return { ...more, id: r.id, at: "", cells, ...(head ? { head: true as const } : {}) };
     });
   }
   // Formulas that name a tab there wasn't, now that there is.
@@ -470,6 +471,8 @@ const blanks = (tab: string, rows: SheetRow[], columns?: Set<string>): Edit[] =>
   const cells = rows.flatMap((r) => Object.entries(r.cells).flatMap(([c, v]): CellAt[] => (isFormula(v) && v.formula.includes("#") && (!columns || columns.has(c)) ? [[r.id, c, v]] : [])));
   return cells.length ? [{ kind: "writeCells", tab, cells }] : [];
 };
+// A row as an edit puts one in: this one again, whatever else it says (sheet.ts, others).
+const asNew = ({ at: _, ...r }: SheetRow): NewRow => ({ ...r, cells: ownOf(r.cells) });
 const ownOf = (cells: Record<string, Cell>): Record<string, Cell> => Object.fromEntries(Object.entries(cells).filter(([, c]) => !isSpill(c)));
 const same = (a: Cell | undefined, b: Cell): boolean => a === b || (a != null && (isFormula(a) && isFormula(b) ? a.formula === b.formula : typeof a === "object" && JSON.stringify(a) === JSON.stringify(b)));
 // Places next to each other, as runs: [first, last].

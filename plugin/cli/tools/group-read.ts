@@ -2,7 +2,7 @@ import { tool, text, served } from "./tool.ts";
 
 export default tool({
   name: "ab_group_read",
-  description: `Read the group your thread is in (the person puts threads in groups on agentbook, and you're told when yours is), or another you're in: its brief, its members, the other threads in it with where each stands and its latest result, its tasks, pages and notes, its files, and what happened in it lately.
+  description: `Read the group your thread is in (the person puts threads in groups on agentbook, and you're told when yours is), or another you're in: its brief, its members, the other threads in it with where each stands and its latest result, its tasks, artifacts and notes, its files, and what happened in it lately.
 - group: another group you're in, by its name or id. Leave it out for your thread's.
 - thread: one other thread in it, by its name: what it's for, its plan, results, pull requests, last messages and recent steps.
 - file: one of its files, by its path in the group's folder (v: an older version).`,

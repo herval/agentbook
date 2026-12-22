@@ -44,7 +44,7 @@ export function shownIn(req: Pick<Req, "headers">, query: URLSearchParams): "fra
   return query.get("in") === "1" ? "frame" : /text\/html/.test(String(req.headers.accept || "")) ? "tab" : "bytes";
 }
 
-const LINKS_JS = `(() => { const top = parent; const open = (url) => top.postMessage({ agentbook: 1, type: "open", url: String(url ?? "") }, "*"); try { window.open = (url) => { open(url); return null; }; } catch {} document.addEventListener("click", (e) => { const a = e.target instanceof Element && e.target.closest("a[href]"); if (!a || e.defaultPrevented || a.getAttribute("href").startsWith("#")) return; let u; try { u = new URL(a.getAttribute("href"), location.href); } catch { return; } if (!/^https?:$/.test(u.protocol)) return; e.preventDefault(); open(u.href); }); })();`;
+const LINKS_JS = `(() => { const top = parent; const open = (url) => top.postMessage({ relic: 1, agentbook: 1, type: "open", url: String(url ?? "") }, "*"); try { window.open = (url) => { open(url); return null; }; } catch {} document.addEventListener("click", (e) => { const a = e.target instanceof Element && e.target.closest("a[href]"); if (!a || e.defaultPrevented || a.getAttribute("href").startsWith("#")) return; let u; try { u = new URL(a.getAttribute("href"), location.href); } catch { return; } if (!/^https?:$/.test(u.protocol)) return; e.preventDefault(); open(u.href); }); })();`;
 export function fileDocument(html: string): string {
   const tag = `<script>${NO_RTC_JS} ${LINKS_JS}</script>`;
   const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<html(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);
@@ -71,7 +71,7 @@ function ours(title: string, css: string, body: string, js: string, also: string
 // The file at `src`, alone in a tab. `host`: the name it's asked under, for what the frame may show.
 export function aloneDocument(title: string, src: string, host: string) {
   const at = `${host}${src.split("?")[0]}`;
-  const js = `const f = document.querySelector("iframe"); addEventListener("message", (e) => { const m = e.data; if (e.source !== f.contentWindow || !m || m.agentbook !== 1 || m.type !== "open") return; if (navigator.userActivation && !navigator.userActivation.isActive) return; let u; try { u = new URL(m.url); } catch { return; } if (/^https?:$/.test(u.protocol)) window.open(u.href, "_blank", "noopener,noreferrer"); });`;
+  const js = `const f = document.querySelector("iframe"); addEventListener("message", (e) => { const m = e.data; if (e.source !== f.contentWindow || !m || (m.relic !== 1 && m.agentbook !== 1) || m.type !== "open") return; if (navigator.userActivation && !navigator.userActivation.isActive) return; let u; try { u = new URL(m.url); } catch { return; } if (/^https?:$/.test(u.protocol)) window.open(u.href, "_blank", "noopener,noreferrer"); });`;
   return ours(title, "html,body{margin:0;height:100%;background:#fff}iframe{display:block;border:0;width:100%;height:100%}", `<iframe src="${escapeHtml(src)}" sandbox="${FILE_SANDBOX}" title="${escapeHtml(title)}"></iframe>`, js, [`frame-src http://${at} https://${at}`]);
 }
 

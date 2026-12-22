@@ -262,7 +262,7 @@ try {
       const other = JSON.parse(JSON.stringify(tries(nothing)[i]).replaceAll('"wren"', '"nobody 9"').replaceAll("feed the zebras", "feed the lions").replaceAll('"zebra"', '"lion"').replaceAll("notes/secret.md", "notes/none.md"));
       const none = await mac.codex(what, other);
       if (/SECRET/.test(JSON.stringify(there))) wrong.push(`${JSON.stringify(b)} tells it: ${JSON.stringify(there).slice(0, 400)}`);
-      const same = (x: Json, ids: Ids) => plain(x, ids).replaceAll("feed the lions", "feed the zebras").replaceAll('\\"lion\\"', '\\"zebra\\"').replaceAll("notes/none.md", "notes/secret.md").replace(/"(at|id)":"[^"]*"/g, "");
+      const same = (x: Json, ids: Ids) => plain(x, ids).replaceAll("feed the lions", "feed the zebras").replaceAll('\\"lion\\"', '\\"zebra\\"').replaceAll("notes/none.md", "notes/secret.md").replace(/"(at|id)":"[^"]*"/g, "").replace(/\d+:\d\d:\d\d [AP]M/g, "");
       if (same(there, made) !== same(none, nothing)) wrong.push(`${JSON.stringify(b)}\n        got ${same(there, made).slice(0, 400)}\n        and nothing got ${same(none, nothing).slice(0, 400)}`);
     }
     const now = await looks();
@@ -437,7 +437,7 @@ try {
   const heardOn = await hears();
   await pick("olga", { agent: codex, remove: true }, partly);
   const heardOff = await hears();
-  check(/SECRET partly/.test(heardOn) && !/SECRET partly/.test(heardOff) && /@ed, through a page/.test(heardOff), "nor is it told the name of a page its thread is still on", [heardOn.slice(0, 1500), heardOff.slice(0, 1500)]);
+  check(/SECRET partly/.test(heardOn) && !/SECRET partly/.test(heardOff) && /@ed, through an artifact/.test(heardOff), "nor is it told the name of a page its thread is still on", [heardOn.slice(0, 1500), heardOff.slice(0, 1500)]);
   const innermost = await newDoc("SECRET innermost", made.doc);
   // Naming the group to its thread put the thread in it.
   const inIt = async () => (await seenBy("olga")).sessions.find((s: Json) => s.id === post1.codex)?.group || null;

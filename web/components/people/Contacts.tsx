@@ -1,6 +1,6 @@
 /* ---------- the Contacts box on your profile ---------- */
-// Your contacts and the invites waiting (asks, in the code), in one list: those to you first, then yours, then your
-// contacts by name. Becoming contacts is an invite the other accepts; then each sees what the other made public. Whether a contact's things are in your feed is yours alone ("Follow is only used for
+// Your contacts and the invites waiting (asks, in the code), in one list: those to you first, then yours (by email
+// too: server/api/email-invites.ts), then your contacts by name. Becoming contacts is an invite the other accepts; then each sees what the other made public. Whether a contact's things are in your feed is yours alone ("Follow is only used for
 // content staying in your main feed or not"). Removing one takes each of you off everything of the other's.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -12,7 +12,7 @@ import { personHref } from "../../lib/route.ts";
 import { loadPeople } from "../../lib/session.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { ContactState, ContactsList, ConnectionStatus, Person, RemoteInfo, SeesCounts } from "../../lib/types.ts";
+import type { ContactState, ContactsList, ConnectionStatus, EmailInvite, Person, RemoteInfo, SeesCounts } from "../../lib/types.ts";
 import { PersonAvatar } from "../Avatar.tsx";
 import { day } from "../agents/words.ts";
 import { Icon } from "../Icon.tsx";
@@ -169,8 +169,37 @@ function ContactRow({ r, sees, reload }: { r: Row; sees?: SeesCounts; reload: ()
   );
 }
 
+// An invite of yours by email, waiting for whoever signs in to agentbook with the address.
+function EmailRow({ e, reload }: { e: EmailInvite; reload: () => unknown }) {
+  const cancel = async () => {
+    const r = await post(`/api/contacts/email-invites/${encodeURIComponent(e.code)}/cancel`);
+    if (r.ok) toast(`Canceled your invite to ${e.email}.`);
+    await reload();
+  };
+  return (
+    <li className="fl-row">
+      <span className="av av--sm fl-mail" aria-hidden="true">
+        <Icon name="mail" />
+      </span>
+      <div>
+        <span className="fl-nm">
+          <b>{e.email}</b>
+          <time>{agoText(e.at)}</time>
+        </span>
+        <div className="fl-asks">
+          <span className="chip">{e.sent ? "Invited" : "Invited, not emailed"}</span>
+          <button className="btn btn--line btn--sm" type="button" onClick={cancel}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 // An invite link someone gave you (server/contacts-connection.ts's inviteLink), or what's after its #.
 const isInvite = (q: string) => /\/invite#v1\.|^\s*v1\.[A-Za-z0-9_-]{20,}/.test(q);
+const isEmail = (q: string) => /^\s*[^\s@]+@[^\s@.]+(\.[^\s@.]+)+\s*$/.test(q);
 // People here to invite: not you, not a contact, not invited either way.
 function Suggest({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   const q0 = useCt((s) => s.q);
@@ -196,18 +225,18 @@ function Suggest({ d, reload }: { d: ContactsList; reload: () => unknown }) {
         </div>
       </div>
     );
-  return q0.trim() && !isInvite(q0) ? (
+  return q0.trim() && !isInvite(q0) && !isEmail(q0) && !q0.includes("@", 1) ? (
     <div className="fb-menu">
-      <p className="fl-none">Nobody here by that name. Paste their invite link instead.</p>
+      <p className="fl-none">Nobody here by that name. Type their email instead.</p>
     </div>
   ) : null;
 }
 function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   const { adding, q, note, suggest } = useCt();
   const input = useRef<HTMLInputElement>(null);
-  // An @username finds only people this agentbook knows already: its own accounts, and anyone added before by their
-  // invite link. The relay keeps no names, so someone new elsewhere is reached by their invite link alone, and on most
-  // agentbooks, one person's, there's no one to name at first.
+  // An @username finds only people this agentbook knows already: its own accounts, and anyone added before. The relay
+  // keeps no names, so someone new elsewhere is reached by their email (or an invite link they gave you, which still
+  // works), and on most agentbooks, one person's, there's no one to name at first.
   const others = useApp((s) => (s.people || []).some((x) => x.username !== s.me?.username && !x.deleted && !x.disabled));
   useEffect(() => {
     if (adding) input.current?.focus();
@@ -228,17 +257,26 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
         loadPeople();
         return ask(r.data.user.username);
       });
+    // Someone by their email, who may not have agentbook yet (server/api/email-invites.ts): the relay holds the invite
+    // for whoever signs in with the address, and emails them.
+    if (isEmail(q))
+      return void post<{ invite: EmailInvite }>("/api/contacts/email-invites", { email: q.trim() }).then(async (r) => {
+        if (!r.ok) return;
+        setCt({ adding: false, q: "", note: "" });
+        toast(r.data.invite.sent ? `Invited ${r.data.invite.email}.` : `Invited ${r.data.invite.email}. No email went: ask them to sign in to agentbook with that address.`);
+        await reload();
+      });
     const who = q.trim().replace(/^@/, "").toLowerCase();
-    if (!who) return void toast(others ? "Who? Paste their invite link, or type their @username." : "Paste their invite link.");
+    if (!who) return void toast(others ? "Type their email or @username." : "Type their email.");
     const u = (s.people || []).find((x) => x.username === who);
     if (u && u.username !== s.me?.username) return void ask(u.username);
-    toast(`Nobody here is @${who}. Paste their invite link instead.`);
+    toast(`Nobody here is @${who}. Type their email instead.`);
   };
   return (
     <div className="fl-add">
       <form onSubmit={submit}>
-        <input ref={input} value={q} placeholder={others ? "Their invite link, or an @username" : "Their invite link"} autoComplete="off" spellCheck={false} aria-label="Who to invite" onChange={(e) => setCt({ q: e.target.value, suggest: true })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
-        <input value={note} placeholder="A line for them (optional)" maxLength={500} aria-label="A line for them" onChange={(e) => setCt({ note: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
+        <input ref={input} value={q} type="text" inputMode="email" placeholder={others ? "Email or @username" : "Email"} autoComplete="off" spellCheck={false} aria-label="Who to invite" onChange={(e) => setCt({ q: e.target.value, suggest: true })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />
+        {isEmail(q) ? null : <input value={note} placeholder="A line for them" maxLength={500} aria-label="A line for them" onChange={(e) => setCt({ note: e.target.value })} onKeyDown={(e) => e.key === "Escape" && setCt({ adding: false })} />}
         <button className="btn btn--dark btn--sm" type="submit">
           Invite
         </button>
@@ -251,38 +289,11 @@ function AddBox({ d, reload }: { d: ContactsList; reload: () => unknown }) {
   );
 }
 
-// Your contacts connection (server/contacts-connection.ts) and your invite link: how someone on another agentbook asks
-// to be your contact, since nobody can look anyone up. You give it to whoever you like; it says who you are and where
-// your contacts connection is, and nothing else.
-function InviteLink({ connection }: { connection: ConnectionStatus }) {
-  const copy = () => {
-    if (!connection.invite) return;
-    navigator.clipboard?.writeText(connection.invite).then(
-      () => toast("Your invite link is copied: send it to them yourself."),
-      () => toast("It didn't copy: select the link and copy it."),
-    );
-  };
-  if (connection.state === "up" && connection.invite)
-    return (
-      <div className="fl-invite">
-        <p>Your invite link</p>
-        <div>
-          <input readOnly value={connection.invite} aria-label="Your invite link" onFocus={(e) => e.currentTarget.select()} />
-          <button className="btn btn--dark btn--sm" type="button" onClick={copy}>
-            Copy
-          </button>
-        </div>
-      </div>
-    );
-  return (
-    <p className="fl-invite fl-invite--off">
-      {connection.state === "elsewhere"
-        ? `Your invite link is on ${connection.machine}'s page.`
-        : connection.state === "starting"
-          ? "Your invite link is on its way."
-          : `No invite link yet${connection.why ? `: ${connection.why}` : "."}`}
-    </p>
-  );
+// Your contacts connection (server/contacts-connection.ts), when invites can't go from this page: where they go from,
+// or why there's none.
+function ConnectionNote({ connection }: { connection: ConnectionStatus }) {
+  if (connection.state === "up" || connection.state === "starting") return null;
+  return <p className="fl-invite fl-invite--off">{connection.state === "elsewhere" ? `Invite from ${connection.machine}'s page.` : `Contacts are off${connection.why ? `: ${connection.why}` : "."}`}</p>;
 }
 
 export function ContactsBox({ contacts: d, connection, reload }: { contacts: ContactsList | null; connection?: ConnectionStatus | null; reload: () => unknown }) {
@@ -319,12 +330,15 @@ export function ContactsBox({ contacts: d, connection, reload }: { contacts: Con
           Invite
         </button>
       </h3>
-      {connection ? <InviteLink connection={connection} /> : null}
+      {connection ? <ConnectionNote connection={connection} /> : null}
       <AddBox d={d} reload={reload} />
-      {rows.length ? (
+      {rows.length || d.emails?.length ? (
         <ul className="fl-list">
           {rows.map((r) => (
             <ContactRow key={`${r.kind}:${r.user}`} r={r} sees={sees.data?.people[r.user]} reload={reload} />
+          ))}
+          {(d.emails || []).map((e) => (
+            <EmailRow key={`email:${e.code}`} e={e} reload={reload} />
           ))}
         </ul>
       ) : (

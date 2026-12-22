@@ -94,8 +94,8 @@ export function pageAdvice({ before = [], after = [], written = [], made = false
   if ((made || added.length) && after.length > READS_WELL)
     lines.push(
       made
-        ? `It starts with ${after.length} widgets, more than a page reads well with (about 12). Put what goes together in one widget: one table instead of several, one note on what matters.`
-        : `It has ${after.length} widgets now, ${added.length} of them new in this write. A page reads well with about 12: before you add another, fold what it says into a widget that's there (a row, a column, a line, a point) and take the rest off with remove.`,
+        ? `It starts with ${after.length} widgets, more than a dashboard reads well with (about 12). Put what goes together in one widget: one table instead of several, one note on what matters.`
+        : `It has ${after.length} widgets now, ${added.length} of them new in this write. A dashboard reads well with about 12: before you add another, fold what it says into a widget that's there (a row, a column, a line, a point) and take the rest off with remove.`,
     );
 
   // Notes that do the same job. Only when this write has a hand in it, so a refresh isn't told again and again.
@@ -104,7 +104,7 @@ export function pageAdvice({ before = [], after = [], written = [], made = false
     if (same.length > 1 && same.some((w) => sent.has(w.id))) lines.push(`${list(same.map(named))} ${same.length === 2 ? "both" : "all"} ${role}: one note is enough. Merge them, and remove ${same.length === 2 ? "the other" : "the others"}.`);
   }
   const notes = after.filter((w) => w.type === "note");
-  if (notes.length > 3 && notes.some((w) => added.includes(w.id))) lines.push(`It has ${notes.length} notes. A page needs one on what matters and one on sources: put the rest in the widgets they explain (a column, a row, a line), not in notes of their own.`);
+  if (notes.length > 3 && notes.some((w) => added.includes(w.id))) lines.push(`It has ${notes.length} notes. A dashboard needs one on what matters and one on sources: put the rest in the widgets they explain (a column, a row, a line), not in notes of their own.`);
 
   // Titles that say the same thing, and tables that show the same numbers, where this write touched one of them.
   const pairs: { a: Widget; b: Widget; why: string }[] = [];
@@ -123,7 +123,7 @@ export function pageAdvice({ before = [], after = [], written = [], made = false
     const was = had.get(w.id);
     const t = textOf(w).trim();
     const old = was ? textOf(was).trim() : "";
-    if (old.length >= GREW && t.length >= old.length + GREW && t.includes(old)) lines.push(`${named(w)} grew from ${old.length} to ${t.length} characters by adding to what it said. Write what's true now instead: the page's versions keep what it said before, and your summary says what changed.`);
+    if (old.length >= GREW && t.length >= old.length + GREW && t.includes(old)) lines.push(`${named(w)} grew from ${old.length} to ${t.length} characters by adding to what it said. Write what's true now instead: the dashboard's versions keep what it said before, and your summary says what changed.`);
     else if (w.type === "note" && t.length > NOTE_LONG) lines.push(`${named(w)} is ${t.length} characters. A note is a few lines on what's true now; a long read goes in a doc, and detail in the table it's about.`);
   }
   return { lines: lines.slice(0, 8), widgets: now.size };

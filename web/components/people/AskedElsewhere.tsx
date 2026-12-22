@@ -2,6 +2,7 @@
 // who haven't said yes yet (they're in it, as anyone is, only once they do; Cancel withdraws the ask), and the
 // threads the ones in it put in it, which stay on their machines and show here as their copies. Who is on it, and the
 // invites still open, are Sharing.tsx's to list.
+import { useEffect } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
 import { agoText } from "../../lib/format.ts";
@@ -10,18 +11,21 @@ import { theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 
-type Asked = { username: string | null; handle: string | null; name: string | null; state: "asked" | "in"; at: string; role?: Role };
+// `sent: false`: the invite hasn't reached their agentbook, `off` since when, while that doesn't answer.
+type Asked = { username: string | null; handle: string | null; name: string | null; state: "asked" | "in"; at: string; role?: Role; sent?: false; off?: string | null };
 type Theirs = { key: string; id: string; username: string | null; handle: string | null; title: string; state: string | null; updated: string };
 const useAsks = create<{ n: number }>(() => ({ n: 0 }));
 const enc = encodeURIComponent;
 
 // What putting someone in it answered: someone elsewhere is asked, not in yet. `words`: their role.
-export function saidAsked(r: { asked?: boolean; user?: string } | null | undefined, words: string): boolean {
+export function saidAsked(r: { asked?: boolean; user?: string; off?: string } | null | undefined, words: string): boolean {
   if (!r?.asked) return false;
   useAsks.setState((s) => ({ n: s.n + 1 }));
-  toast(`Invited @${r.user} as ${words}.`);
+  toast(r.off ? `@${r.user}'s agentbook is offline. Your invite is sent once back online.` : `Invited @${r.user} as ${words}.`);
   return true;
 }
+// Where an invite that's waiting stands.
+export const askedSays = (p: Asked): string => (p.sent !== false ? `Invited ${agoText(p.at)}` : p.off ? `Not delivered: agentbook offline, last online ${agoText(p.off)}` : "Sending…");
 
 // What someone on another agentbook can't do from there yet, though they may: said on their row.
 const PAGE = "Only their agents can make changes from another agentbook";
@@ -35,6 +39,14 @@ export function useAsked(kind: "group" | "task" | "page" | "note" | null, id: st
   const asks = useLoad<{ people: Asked[]; threads: Theirs[] }>(kind && `/api/spaces/${kind}/${enc(id)}/elsewhere`, n);
   const waiting = (asks.data?.people || []).filter((p) => p.state === "asked" && p.username);
   const away = new Set((asks.data?.people || []).filter((p) => p.state === "in").map((p) => p.username));
+  // One on its way: looked at again until their agentbook has it, or doesn't answer.
+  const going = waiting.some((p) => p.sent === false);
+  const { reload } = asks;
+  useEffect(() => {
+    if (!going) return;
+    const timer = setInterval(() => void reload(), 4000);
+    return () => clearInterval(timer);
+  }, [going, reload]);
   const cancel = async (p: Asked) => {
     if ((await post(`/api/spaces/${kind}/${enc(id)}/elsewhere/${enc(p.username!)}/take-back`, {})).ok) toast(`Canceled your invite to @${p.username || p.handle}.`);
     asks.reload();

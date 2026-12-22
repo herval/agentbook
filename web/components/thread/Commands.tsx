@@ -259,7 +259,6 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
     el.style.left = `${Math.max(12, Math.min(r.left, innerWidth - width - 12))}px`;
     const h = el.offsetHeight;
     el.style.top = `${r.top - h - 8 > 8 ? r.top - h - 8 : r.bottom + 8}px`;
-    el.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
     // The box says which row is picked, for a screen reader.
     const input = tb.querySelector<HTMLElement>("[contenteditable], textarea, input");
     if (input) {
@@ -268,6 +267,11 @@ export function CmdPop({ threadId, draftKey, onRun }: { threadId: string; draftK
       else input.removeAttribute("aria-activedescendant");
     }
   });
+  // The picked row in view, only as the pick or the words change: the list draws again as it scrolls, and with each live
+  // update, and stays where you scrolled it.
+  useLayoutEffect(() => {
+    pop.current?.querySelector(".is-on")?.scrollIntoView({ block: "nearest" });
+  }, [open, at, q]);
   useEffect(() => {
     if (open) return;
     box()?.querySelector("[aria-activedescendant]")?.removeAttribute("aria-activedescendant");
