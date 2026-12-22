@@ -20,6 +20,12 @@
 
 A thread is keyed by Claude Code's session id: `/clear` starts a new thread, and resuming brings the old one back.
 
+## MCP Apps
+
+[Find apps](../threads.md#open-an-mcp-app) checks completed MCP calls against Claude Code's current tool list. Agentbook starts Claude Code with a private stream-json control pipe in the thread's trusted folder and profile, without resuming the conversation or saving a new one. The transcript supplies the original arguments, content, structured result and app metadata only when you open a screen.
+
+Use a recent Claude Code CLI with MCP App metadata and resource reads. Agentbook enables follow-up calls only when Claude Code supports permission checks and results outside the model's context. Each request needs your approval and goes through Claude Code's permission rules and hooks. Plan mode allows viewing only. A renamed or disconnected server, a changed screen or an expired connection requires a fresh check.
+
 ## Claude's routines
 
 They're read by `plugin/cli/drivers/claude-routines.ts`:

@@ -100,6 +100,7 @@ export interface CodexGoal {
 // An MCP server, as mcpServerStatus/list says it: whether it's up, and its tools.
 export interface CodexMcpStatus {
   name: string;
+  environmentId?: string | null;
   tools?: Record<string, unknown>;
   authStatus?: string;
   runtimeStatus?: string;

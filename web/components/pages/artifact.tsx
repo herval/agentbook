@@ -512,7 +512,7 @@ export async function readArtifact(list: File[]): Promise<{ files: Record<string
   return { files: out, title: r.title, notes };
 }
 const inflate = async (b: Uint8Array) => new Uint8Array(await new Response(new Blob([b as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
-const base64 = (b: Uint8Array) =>
+export const base64 = (b: Uint8Array) =>
   new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));

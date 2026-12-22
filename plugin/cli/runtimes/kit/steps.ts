@@ -26,6 +26,7 @@ export interface Step {
   error?: string | null;
   // How many pictures its result held (a screenshot, an image it read): a Claude Code step's.
   images?: number;
+  mcpApp?: import("../../../shared/mcp-apps.ts").McpAppLabel;
   // The files it changed, and by how many lines (noteEdit).
   files?: { path: string; kind: string; add: number; del: number }[];
   // The file it read or changed, or the page it read or went to (transcript.ts stepLink), and that page's title.

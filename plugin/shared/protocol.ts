@@ -513,6 +513,8 @@ export const COMMANDS: Record<string, CommandSpec> = {
   // before it runs anything); and one that's running, stopped.
   "post.run": { steer: true, expires: 60e3, fields: { post: ID, mid: ID, block: N, code: S(RUN_CODE_MAX) } },
   "post.run_stop": { steer: true, expires: 60e3, fields: { post: ID, mid: ID, block: N } },
+  // No saved command or answer. The step determines the server, resource and original result.
+  "post.mcp_app": { steer: true, now: true, unkept: true, expires: 90e3, fields: { post: ID, "step?": S(300), "find?": B, "instance?": S(80), "call?": OBJ(64 * 1024) } },
   // A message of yours that couldn't be delivered: sent again as it was kept (so unsigned: it can't say anything new),
   // or deleted.
   "post.resend": { steer: true, expires: 3600e3, fields: { post: ID, mid: ID } },

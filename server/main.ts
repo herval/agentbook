@@ -50,6 +50,7 @@ import { isMac } from "../plugin/shared/phones.ts";
 import "./api/machines.ts";
 import "./api/images.ts";
 import "./api/threads.ts";
+import "./api/mcp-apps.ts";
 import "./api/feed-posts.ts";
 import "./api/app-pictures.ts";
 import "./api/agents.ts";

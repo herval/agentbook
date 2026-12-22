@@ -24,6 +24,7 @@ import { changedWith, isItsRows, typeOfFiles, typeOfPage } from "../../plugin/sh
 import type { PageType } from "../../plugin/shared/artifact-type.ts";
 import { unrooted } from "../../plugin/shared/artifact-roots.ts";
 import { gptLink } from "../../plugin/shared/chatgpt.ts";
+import { appNetwork } from "../../plugin/shared/mcp-apps.ts";
 import { CANVAS_JSON, canvasProblem, canvasTitle } from "../../plugin/shared/canvas.ts";
 import { DASH_JSON, dashPageProblem } from "../../plugin/shared/dash-page.ts";
 import { canvasViewer, isViewer } from "../../plugin/shared/canvas-viewer.ts";
@@ -94,7 +95,7 @@ const LIBS = "_libraries.html"; // a page that loads them, while they're taken i
 // Its files with their web pieces taken in (../artifact-web.ts), kept as `owner`'s: those of the files that changed
 // since `before`. -> the files and what was and wasn't taken in, or an error when that leaves it too big.
 // First, what a build names from the root of its site is named from where it is (../../plugin/shared/artifact-roots.ts).
-async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner: string, device?: string): Promise<WebPieces | { error: string }> {
+async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner: string, device?: string, allowed?: (url: URL) => boolean): Promise<WebPieces | { error: string }> {
   const files = { ...given };
   for (const [path, f] of Object.entries(files)) {
     if (before?.[path]?.sha === f.sha || !/^text\/(html|css|javascript)/.test(f.type) || f.size > ROOTS_MAX) continue;
@@ -106,7 +107,7 @@ async function withWeb(given: ArtifactFiles, before: ArtifactFiles | null, owner
   // load React from a CDN. Asked for as any page's script is.
   const libs = typeOfFiles(files) === "design system" ? librariesAsked(textOf(files[DESIGN_JSON].sha)) : [];
   if (libs.length) files[LIBS] = ((buf) => ({ sha: put(buf), size: buf.length, type: fileType(LIBS) }))(Buffer.from(libs.map((l) => `<script src="${l.url}"></script>`).join("")));
-  const r = await takeInWeb(files, before, { put, read: (sha) => blobs.read(sha) }, WEB_HOSTS);
+  const r = await takeInWeb(files, before, { put, read: (sha) => blobs.read(sha) }, WEB_HOSTS, allowed);
   if (libs.length) {
     delete r.files[LIBS];
     const at = Object.fromEntries(r.taken.map((t) => [t.url, t.path]));
@@ -913,7 +914,10 @@ async function filesUploaded(req, res, named: Named, before: ArtifactFiles | nul
   if (wrong) return void fail(res, 400, wrong.error);
   const r = filesFrom(named, (sha) => blobs.size(sha));
   if ("error" in r) return void fail(res, 400, r.error);
-  const w = await withWeb(r.files, before, req.user.id);
+  const savedApp = named["mcp-app.json"] && named["mcp-app.html"];
+  const origins = savedApp ? appNetwork({ resourceDomains: req.body?.appResources }, String(req.headers.host || "").split(":")[0]).resourceDomains : [];
+  const allowed = (url: URL) => origins.some((origin) => origin === url.origin || (origin.startsWith("https://*.") && url.protocol === "https:" && url.host.endsWith(origin.slice(9))));
+  const w = await withWeb(r.files, before, req.user.id, undefined, savedApp ? allowed : undefined);
   if ("error" in w) return void fail(res, 400, w.error);
   return w;
 }
