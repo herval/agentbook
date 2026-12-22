@@ -220,7 +220,7 @@ try {
   r = await claude.post(`/pages/${pid}/routines`, { routine: rid, code: V2, summary: "Says 'is'" });
   check(r.waiting === 2 && r.live_v === 1, "a change to its code makes v2, waiting, while v1 runs");
   const nowhere = await claude.post("/routines", { routine: rid, code: V2 });
-  check(nowhere.status === 404 && new RegExp(`is on the page ".*": send page: "${pid}"`).test(nowhere.error || ""), `changed without its page, it says which page it's on (${nowhere.error})`);
+  check(nowhere.status === 404 && new RegExp(`is on ".*": send page: "${pid}"`).test(nowhere.error || ""), `changed without its page, it says which page it's on (${nowhere.error})`);
   q = (await stateOf(owner.get)).questions.find((x) => x.routine?.rid === rid && !x.answered);
   check(q && q.options[0].label === "Use v2" && q.options[1].label === "Keep v1" && /\+.*p95 is/.test(q.preview), "its OK shows the change as a diff, with Use v2 and Keep v1");
   p95 = 130;

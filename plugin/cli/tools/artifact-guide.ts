@@ -133,25 +133,26 @@ What makes it good:
 
 A PowerPoint file (.pptx) as path becomes a deck like this one, each box where it was. Then ab_artifact_check opens every slide: it says which words are cut off or too small, and shows them all.`;
 
-const DATA = `# What an app keeps, and who's looking (claude.use)
+const DATA = `# What a page keeps, and who's looking (relic.use)
 
-\`const db = await claude.use("db")\` in the page's script gives it an ability, or null where there is none: opened alone in a tab, an older version, on a contact's agentbook. So always have the page work, or say plainly what's missing, when it's null. It's claude.ai's contract: a page made there runs here as it is.
+\`const db = await relic.use("db")\` in the page's script gives it an ability, or null where there is none: opened alone in a tab, an older version, on a contact's agentbook. So always have the page work, or say plainly what's missing, when it's null. It's Open Relics' contract, so the page runs in any host of it. claude.use is claude.ai's name for the same: a page made there runs here as it is.
 
-db: rows, outside the app's files, so they stay through its versions. Whoever has the app open sees a change at once.
+db: rows, outside the page's files, so they stay through its versions. Whoever has the page open sees a change at once.
 - A row is a JSON object (256 KB at most) at a path: "tasks/t1" is a row in the collection "tasks". db.doc("tasks/t1"): get(), set(data), update(some fields), delete(), onSnapshot(fn, onError), acquire({ holder, ttlMs }) for one holder at a time. db.collection("tasks"): add(data), doc(), where("done", "==", false), orderBy("at", "desc"), limit(50), get(), onSnapshot(fn, onError).
 - A snapshot: { id, exists, data() }; a collection's: { docs, size, empty, docChanges() }. data() is frozen: copy it before you change it. Draw from onSnapshot, and write; don't keep a second copy in the page.
 - One row a thing (a task, a vote), not one row with a list that two people would overwrite.
-- A write that isn't allowed rejects with an error whose code says why (invalid_argument, resource_exhausted, unavailable): show it.
+- A write that isn't allowed rejects with an error whose code says why (not_granted, invalid_argument, too_large, quota_exceeded, conflict, resource_exhausted, unavailable): show it.
+- A rows.json beside index.html, { "tasks/t1": { … } }, is what a new page starts with. Once the page keeps rows, the file changes nothing.
 
-Who may do what: whoever sees the app reads its rows, and the people who keep it (its owner, and whoever is on it to edit) write them. data/users/<their id>/… is each person's own, which nobody else reads. An agentbook.json beside index.html narrows that, the deepest rule first:
-{ "capabilities": { "db": { "rules": [
+Who may do what: whoever sees the page reads its rows, and the people who keep it (its owner, and whoever is on it to edit) write them. data/users/<their id>/… is each person's own, which nobody else reads. A relic.json beside index.html narrows that, the deepest rule first (and says the page's title, description and icon to other tools):
+{ "spec": "1.0", "title": "Team lunch", "capabilities": { "db": { "rules": [
   { "path": "settings", "read": "view", "write": "owner" },
   { "path": "votes", "read": "view", "write": "owner" }, { "path": "votes/{self}", "write": "interact" } ] } } }
 Levels: view (sees it), interact and admin (keeps it), owner. {self} is the person's own id: above, each writes only their own vote.
 
 user: await user.me() is { id, name, avatarUrl, color, isOwner, canEdit }; user.can("data.write") says whether to show what edits; user.profiles(ids) names the people whose ids your rows hold (keep the id, never the name), and user.search(text) finds one.
-artifact: await artifact.publish(html) saves the page itself as a new version, or publish({ "data/plan.json": text }) some of its files, by someone who keeps it.
-assets: (await assets.upload(blob)).id, shown by src="/_blob/<id>", for pictures people add. null for someone who can't change the app.
+self: await self.publish(html) saves the page itself as a new version, or publish({ "data/plan.json": text }) some of its files, by someone who keeps it.
+assets: (await assets.upload(blob)).id, shown by src="/_blob/<id>", for pictures people add. null for someone who can't change the page.
 downloads: await downloads.save({ filename: "votes.csv", data }) from a click.
 
 You read and write its rows with ab_artifact_data: fill it with real ones after you write it, rather than sample rows in the page. ab_artifact_check runs it on a copy of its rows, which is thrown away.`;
@@ -244,7 +245,7 @@ A good one:
 - Columns wide enough for what's in them. Tabs, headers and labels short, in the person's language.
 - Check what it says before you hand it over: read a few results, and fix any formula that comes to an error.
 
-Functions: nearly all of Google Sheets' and Excel's, with ARRAYFORMULA, FILTER, SORT, UNIQUE, XLOOKUP, LET, LAMBDA, MAP, REGEXMATCH, SPLIT, SPARKLINE and HYPERLINK. Lacking: QUERY (use FILTER, SORT, SUMIFS, GROUPBY), MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and a few of bonds'. Patterns are RE2's, as in Google Sheets: no lookaheads. It has no charts, merged cells, cell colours, notes or conditional formats: when they're the point, build an app that keeps its rows (topic data), or a dashboard.
+Functions: nearly all of Google Sheets' and Excel's, with ARRAYFORMULA, FILTER, SORT, UNIQUE, XLOOKUP, LET, LAMBDA, MAP, REGEXMATCH, SPLIT, SPARKLINE and HYPERLINK. Lacking: QUERY (use FILTER, SORT, SUMIFS, GROUPBY), MMULT, MINVERSE, MDETERM, IMPORTRANGE, IMPORTDATA, GOOGLEFINANCE, GOOGLETRANSLATE, IMAGE and a few of bonds'. Patterns are RE2's, as in Google Sheets: no lookaheads. It has no charts, merged cells, cell colours, notes or conditional formats: when they're the point, build a page that keeps its rows (topic data), or a dashboard.
 
 Its files, for ab_artifact_write: sheet.json ({ locale, timeZone, tabs: [{ id, name, columns: [{ id, width, type, format, options }], frozen: { rows } }] }), and once, rows.json ({ "<tab id>": [{ cells: { "<column id>": value }, head: true }] }). ab_sheet is less work, and the only way to change the cells of one that exists.`;
 
@@ -293,15 +294,15 @@ Lay it out before you write it:
 - Up to four colors, each with one meaning. Say it in the title of a section, or on the board.
 - Words in the person's language, as short as they can be.`;
 
-const SITE = `# A ChatGPT site, as an app
+const SITE = `# A ChatGPT site, as a page
 
-A site made in ChatGPT is a project: plain files, or a page rendered by a small server on Cloudflare, with a database or not. An app here is files in a frame with no network. So what its browser side does comes over, and what its server does doesn't. The person gives you the folder its code is in.
+A site made in ChatGPT is a project: plain files, or a page rendered by a small server on Cloudflare, with a database or not. A page here is files in a frame with no network. So what its browser side does comes over, and what its server does doesn't. The person gives you the folder its code is in.
 
 1. Read its .openai/hosting.json and package.json, then its code: what it shows, and what it asks its server for (fetch of its own /api routes, server actions, sign-in, its database, other services).
 2. Copy the folder, without node_modules and .git, into one of your own to work in. Leave the original as it is. Never publish, push, or ask ChatGPT for write access to its source: you only need to read. If you can't find its code, say so and stop.
-3. Build the copy as its package.json says, after installing what it needs. If hosting.json has static.directory, that folder is the app. Otherwise run what was built on this machine, save the page its server sends for / as index.html, and put it with its browser files (dist/client, or where the build puts them). Save other pages that work without the server as files of their own, and stop what you started.
+3. Build the copy as its package.json says, after installing what it needs. If hosting.json has static.directory, that folder is the page. Otherwise run what was built on this machine, save the page its server sends for / as index.html, and put it with its browser files (dist/client, or where the build puts them). Save other pages that work without the server as files of their own, and stop what you started.
 4. Hand ab_artifact_write the folder, with the site's link as from. Files a build names from the root of the site (/assets/app.js) are found by themselves; routes of its own aren't, so make links to its other pages relative.
-5. What it kept in its database becomes rows the app keeps: change those calls to claude.use("db") (topic data). If you have the Sites connector, read the rows with read_database_table_rows and put them in with ab_artifact_data; if you don't, say the rows are still there. Put nothing in the app that was secret: environment variables, keys, addresses of private services.
+5. What it kept in its database becomes rows the page keeps: change those calls to claude.use("db") (topic data). If you have the Sites connector, read the rows with read_database_table_rows and put them in with ab_artifact_data; if you don't, say the rows are still there. Put nothing in the page that was secret: environment variables, keys, addresses of private services.
 6. Take out, or say plainly on the page, what can't work here: sign-in, mail, calls to other services. Then look once with ab_artifact_check, click what matters, and fix what that finds.
 
 At the end tell the person, in a few lines, what works, and each thing that doesn't and why.`;
@@ -310,7 +311,7 @@ const TOPICS: Record<string, string> = { frame: FRAME, design: DESIGN, editorial
 
 export default tool({
   name: "ab_artifact_guide",
-  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as an app), check.",
+  description: "Read before you write an artifact (ab_artifact_write), once a session: the rules of agentbook's frame (no network, the bridge, the theme), and how to design a page that looks made by a good studio rather than generated. topic: frame and design (the default, together), editorial (a landing page, game, app or tool they'll keep), diagrams, canvas (several screens side by side), slides (a deck to present), dashboard (numbers from queries and files, in a layout of your own), sheets (a workbook with formulas, which ab_sheet makes), whiteboard (shapes and arrows people move and add to), data (rows the page keeps, who's looking, saving files), site (one made in ChatGPT, brought over as a page), check.",
   inputSchema: {
     type: "object",
     properties: {

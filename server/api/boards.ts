@@ -67,10 +67,10 @@ const pathOf = (id: string, type: string): string => `${PICTURES}${id}.${Object.
 export const pictureAt = (files: ArtifactFiles | null | undefined, id: string): string | null => Object.keys(files || {}).find((path) => pictureFile(path) === id) || null;
 const hasPicture = (p: Page, id: string): boolean => !!pictureAt(p.files, id) || !!tables.asset(p.id, id);
 
-// `files` with the pictures `ids` names and no others: its own, else those `p` has. What leaves the board's files this way
-// stays an asset, as an undo can bring back the element that names it.
+// `files` with the pictures `ids` names and no others of _blob/: its own, else those `p` has. What leaves the board's files
+// this way stays an asset, as an undo can bring back the element that names it. Any file that isn't in _blob/ stays.
 function withPictures(files: ArtifactFiles, ids: Set<string>, p: Page | null): ArtifactFiles {
-  const out = Object.fromEntries(Object.entries(files).filter(([path]) => !isPictureFile(path) || ids.has(pictureFile(path) || "")));
+  const out = Object.fromEntries(Object.entries(files).filter(([path]) => ((id) => !id || ids.has(id))(pictureFile(path))));
   for (const id of ids) {
     if (!p || pictureAt(out, id)) continue;
     const at = pictureAt(p.files, id);
@@ -137,7 +137,7 @@ function picturesPut(text: string, files: ArtifactFiles): { text: string; files:
   } catch {}
   if (!isObj(rows)) return { text, files };
   const out = { ...files };
-  let some = false;
+  const moved = new Set<string>();
   for (const [path, d] of Object.entries(rows)) {
     if (!isElement(path) || !isObj(d) || d.type !== "image" || pictureId(d.src)) continue;
     const at = typeof d.src === "string" && !d.src.startsWith("data:") ? artifactPath(d.src) : null;
@@ -145,9 +145,11 @@ function picturesPut(text: string, files: ArtifactFiles): { text: string; files:
     const id = files[at].sha.slice(0, 32);
     out[pathOf(id, files[at].type)] = files[at];
     d.src = `/${PICTURES}${id}`;
-    some = true;
+    if (at !== pathOf(id, files[at].type)) moved.add(at);
   }
-  return some ? { text: JSON.stringify(rows), files: out } : { text, files };
+  // Under its id now, and not twice.
+  for (const at of moved) delete out[at];
+  return moved.size ? { text: JSON.stringify(rows), files: out } : { text, files };
 }
 
 /* ---------- a write of its files ---------- */

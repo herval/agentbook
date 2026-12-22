@@ -2,6 +2,7 @@
 // message, goes to the server as whoever is looking (POST /api/pages/:id/use, server/api/app-data.ts), and its answer
 // goes back. Only for the app as it is: an older version, shown from Versions, gets nothing. Two things are done here:
 // saving a file (downloads), which is the browser's, and turning the bytes a frame sends into what a request holds.
+import { opOf } from "../../../plugin/shared/relic.ts";
 import { onHello, onStream } from "../../lib/live.ts";
 import { fileSize } from "../../lib/format.ts";
 import { getApp } from "../../lib/store.ts";
@@ -43,7 +44,7 @@ function save(p: PageRec, filename: unknown, blob: unknown): Promise<Answer> {
   // biome-ignore lint/suspicious/noControlCharactersInRegex: what a file's name can't have
   const name = String(filename || "").replace(/[\u0000-\u001f\u007f\u200b-‏‪-‮⁦-⁩/\\:*?"<>|]/g, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(-160);
   if (!(blob instanceof Blob) || !blob.size || !name) return Promise.resolve(no("bad_request", "save takes { filename, data }."));
-  if (!SAVED.test(name)) return Promise.resolve(no("rejected_extension", `"${name}" isn't a kind of file an app saves.`));
+  if (!SAVED.test(name)) return Promise.resolve(no("rejected_extension", `Couldn't save "${name}": a page can't save that kind of file.`));
   const go = () => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([blob], { type: "application/octet-stream" }));
@@ -79,7 +80,7 @@ function save(p: PageRec, filename: unknown, blob: unknown): Promise<Answer> {
 // The frames that read rows, each with its app: told when the app's change, and all of them again after the stream was
 // lost (what changed meanwhile isn't known).
 const reading = new Map<HTMLIFrameElement, string>();
-const say = (f: HTMLIFrameElement, m: object) => f.contentWindow?.postMessage({ agentbook: 1, ...m }, "*");
+const say = (f: HTMLIFrameElement, m: object) => f.contentWindow?.postMessage({ relic: 1, agentbook: 1, ...m }, "*");
 const watch = (page: string) => ask(page, "db.watch", {}, { live: getApp().liveId || undefined });
 onStream("app", (raw) => {
   const d = raw as { page?: string; at?: string[] };
@@ -94,11 +95,11 @@ export const readsNoMore = (f: HTMLIFrameElement) => void reading.delete(f);
 // `old`: the older version its frame shows, which is given nothing but its own queries' answers. `shown`: the version its frame is running, which is what it saves over. `saving(on)`: it's saving some of its files
 // itself, after which the frame stays as it is (`stay`), as its page goes on from what it has.
 export async function answerUse(f: HTMLIFrameElement, p: PageRec, m: Asked, { old, shown, saving }: { old: number; shown: number; saving: (on: boolean, stay?: number) => void }) {
-  const op = String(m.op || "");
+  const op = opOf(String(m.op || ""));
   const args = (m.args && typeof m.args === "object" ? m.args : {}) as Record<string, unknown>;
   const got = await (async (): Promise<Answer> => {
     if (op === "dash.query") return ask(p.id, op, args, old ? { v: old } : {});
-    if (old) return op === "use" ? { value: null } : no("not_granted", "Only the app as it is does that.");
+    if (old) return op === "use" ? { value: null } : no("not_granted", "Only the latest version does that.");
     if (op === "downloads.save") return save(p, args.filename, args.blob);
     if (op === "db.watch") {
       reading.set(f, p.id);

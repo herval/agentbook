@@ -8,6 +8,8 @@ import { gptLink } from "../../shared/chatgpt.ts";
 import { ARTIFACT_INDEX, mb } from "../../shared/artifacts.ts";
 import { bringIn } from "../../shared/canvas.ts";
 import type { BroughtIn } from "../../shared/canvas.ts";
+import { LEGACY_JSON, RELIC_JSON } from "../../shared/relic.ts";
+import { recordSaid } from "./artifact-write.ts";
 
 // How an agent reads one's files, whichever of Claude's tools it has.
 const READ = `with Claude's artifact tools, whichever you have: Claude Code's Artifact tool (action "list" with scope "files", then action "read" with paths), or the claude-artifacts server's (list_files, then read_file with paths). Both save each file under one folder, by its path`;
@@ -18,12 +20,12 @@ export default tool({
   inputSchema: {
     type: "object",
     properties: {
-      url: { type: "string", description: "The artifact's claude.ai link. Leave it out only for a .zip, a .pptx, an .xlsx, a .csv or a folder with no link." },
-      path: { type: "string", description: "The folder its files were saved under, a .zip of it, a .pptx, an .xlsx, a .csv, or the HTML file you published. None for a Claude Doc, a Sheet, a dashboard or a whiteboard." },
+      url: { type: "string", description: "The artifact's claude.ai link. Leave it out only for a .relic, a .zip, a .pptx, an .xlsx, a .csv or a folder with no link." },
+      path: { type: "string", description: "The folder its files were saved under, a .zip of it, an Open Relics package (.relic), a .pptx, an .xlsx, a .csv, or the HTML file you published. None for a Claude Doc, a Sheet, a dashboard or a whiteboard." },
       board: { type: "string", description: "A Design canvas: put only this screen on your thread, by its file name (Main.dc.html), rather than bring in the canvas." },
       title: { type: "string" },
       skip: { type: "array", items: { type: "string" }, description: "A dashboard: the datasets whose query you can't or shouldn't run (a connector you don't have, a call that changes something), and uploads that can't be read, by the ids its answer named. They come without their numbers, and say so. A whiteboard: the pictures that can't be read, by their ids." },
-      into: { type: "string", description: "To bring a later copy of one you brought before: the id of the app, canvas, slides, sheet, dashboard or whiteboard it became, which gets this as its next version (its title and the rows kept on it here stay; a sheet's cells and a whiteboard's elements become the ones brought). Not for a doc, which comes as a new one." },
+      into: { type: "string", description: "To bring a later copy of one you brought before: the id of the page, canvas, slides, sheet, dashboard or whiteboard it became, which gets this as its next version (its title and the rows kept on it here stay; a sheet's cells and a whiteboard's elements become the ones brought). Not for a doc, which comes as a new one." },
       keep: { type: "boolean", description: "Keep a page that's one HTML file as an artifact of the person's too (private until they share it, versioned), rather than a copy on your thread. When they ask to keep, import or share it." },
     },
   },
@@ -42,9 +44,10 @@ export default tool({
         r = got;
       }
       // Whole: a canvas, a page with files of its own or that keeps rows, or one they asked to keep.
-      if (r && (r.kind !== "app" || Object.keys(r.files).length > 1 || args.keep || args.into || !url || uses(r.files).length)) {
-        const title = String(args.title || r.title || path.basename(p).replace(/\.(zip|pptx|xls[xm]|[ct]sv|html?)$/i, "") || "Claude artifact").slice(0, 120);
+      if (r && (r.kind !== "page" || Object.keys(r.files).length > 1 || args.keep || args.into || !url || uses(r.files).length)) {
+        const title = String(args.title || r.title || path.basename(p).replace(/\.(zip|relic|pptx|xls[xm]|[ct]sv|html?)$/i, "") || "Claude artifact").slice(0, 120);
         const made = await call("POST", "/artifacts", { ...(args.into ? { artifact: String(args.into), summary: url ? "Brought again from claude.ai" : "Brought again from its file" } : { title, ...(url ? { from: url } : {}) }), files: Object.fromEntries(Object.entries(r.files).map(([f, b]) => [f, Buffer.from(b).toString("base64")])) }, { timeout: 120000 });
+        if (made.kind) return text(recordSaid(made, "Imported it as", [...uploadsNote(r.uploads), ...(r.skipped?.length ? [`Left out (hidden, or a name an artifact can't have): ${r.skipped.slice(0, 10).join(", ")}.`] : []), ...(r.notes || [])]));
         return text(kept(made, { ...r, from: !!url, notes: [...(r.notes || []), ...usesNote(r.files, String(made.id), !!url && !args.into)] }));
       }
       page = r ? { html: Buffer.from(r.files[ARTIFACT_INDEX]).toString("utf8"), title: r.title, kind: "page", notes: uploadsNote(r.uploads) } : await artifactPage(disk, p, { board: String(args.board || "") });
@@ -116,7 +119,7 @@ async function whole(disk: Disk, p: string): Promise<Whole | { error: string }> 
   if ("error" in r) {
     // A saved result of the Docs connector's export, and what else artifactPage knows.
     const page = await artifactPage(disk, p, {});
-    return page.error ? { error: page.error } : { files: { [ARTIFACT_INDEX]: Buffer.from(page.html) }, kind: "app", title: page.title, uploads: [], skipped: [] };
+    return page.error ? { error: page.error } : { files: { [ARTIFACT_INDEX]: Buffer.from(page.html) }, kind: "page", title: page.title, uploads: [], skipped: [] };
   }
   const b = bringIn(r.files);
   if ("error" in b) {
@@ -125,7 +128,7 @@ async function whole(disk: Disk, p: string): Promise<Whole | { error: string }> 
     return { error: `${b.error} Read its files first, ${READ}, and pass that folder.` };
   }
   // A typed artifact's index.html is only its viewer (a Doc's, a dashboard's): there's nothing of it to keep.
-  if (b.kind === "app" && r.files["SKILL.md"]) return { error: (await artifactPage(disk, p, {})).error || "This artifact's content isn't in its files, which are only its viewer. Give them the link instead." };
+  if (b.kind === "page" && r.files["SKILL.md"]) return { error: (await artifactPage(disk, p, {})).error || "This artifact's content isn't in its files, which are only its viewer. Give them the link instead." };
   if (b.missing.length) return { error: `${b.kind === "slides" ? "Its deck" : "Its canvas"} names files that aren't in ${p}: ${b.missing.slice(0, 12).map((f) => (f.startsWith("artifact-type/") ? f : `project/${f}`)).join(", ")}${b.missing.length > 12 ? `, and ${b.missing.length - 12} more` : ""}. Read them into the same folder, ${READ}, then call this again.` };
   return { ...b, skipped: r.skipped || [], notes: r.notes };
 }
@@ -142,7 +145,7 @@ function usesNote(files: Record<string, Uint8Array>, id: string, from: boolean):
   const none = all.filter((n) => !HAS.includes(n));
   return [
     from && all.includes("db") ? `Its page keeps rows on claude.ai, which didn't come with its files. Bring them: the claude-artifacts server's db_list on each collection its page names (and those under their rows), into a JSON file of [{ path, data }], then ab_artifact_data with artifact "${id}" and file. Where a path or a row holds the person's own id there (db_whoami), put the id ab_artifact_data gives as me. Other people's own rows can't be read, so they don't come: say so.` : "",
-    from && all.includes("db") && !files["agentbook.json"] ? "Its rules didn't come either: read_declaration's capabilities, saved as agentbook.json ({ \"capabilities\": … }) beside its index.html with ab_artifact_write, when they say more than who sees it reads and who keeps it writes." : "",
+    from && all.includes("db") && !files[RELIC_JSON] && !files[LEGACY_JSON] ? "Its rules didn't come either: read_declaration's capabilities, saved as relic.json ({ \"spec\": \"1.0\", \"capabilities\": … }) beside its index.html with ab_artifact_write, when they say more than who sees it reads and who keeps it writes." : "",
     none.length ? `Its page also uses ${none.join(", ")}, which agentbook doesn't have: claude.use gives null there, so check with ab_artifact_check that the page still works.` : "",
   ].filter(Boolean);
 }
@@ -151,7 +154,7 @@ const uploadsNote = (ids: string[] = []) => (ids.length ? [`${ids.length} of its
 function kept(made, r: { kind?: string; from?: boolean; uploads?: string[]; skipped?: string[]; notes?: string[] }): string {
   const missed: { url: string; why: string }[] = made.web?.missed || [];
   return [
-    `${made.created ? "Imported it as" : `It's v${made.version} of`} the ${r.kind || "app"} "${made.id}" (${made.files} file${made.files === 1 ? "" : "s"}, ${mb(made.bytes || 0)}): ${made.url}`,
+    `${made.created ? "Imported it as" : `It's v${made.version} of`} the ${r.kind || "page"} "${made.id}" (${made.files} file${made.files === 1 ? "" : "s"}, ${mb(made.bytes || 0)}): ${made.url}`,
     made.created ? `It's private until the person shares it${r.from === false ? "" : ", and a copy made just now (a later change on claude.ai won't reach it, until you bring it again with into)"}: ab_artifact_write changes it.` : "Who sees it, and the rows it keeps here, stayed as they were.",
     missed.length ? `Couldn't take in ${missed.length} piece${missed.length === 1 ? "" : "s"} it loads from the web, so ${missed.length === 1 ? "it doesn't" : "they don't"} load in its frame: ${missed.slice(0, 4).map((m) => `${m.url} (${m.why})`).join("; ")}.` : "",
     ...uploadsNote(r.uploads),

@@ -260,7 +260,7 @@ try {
   await until(async () => await tab.js(`!!${SHARE}`));
   check(/only you/.test(String(await tab.js(said))), `one nobody else sees says only you (${await tab.js(said)})`);
   const told = String((await req("GET", "/api/procs/box-0/context")).text || "");
-  check(told.includes('Who sees this thread: only Oscar; and @alice, through the page "SEO plan: bookkeeping.example", sees it too'), `its agent is told who, and through what (${told.match(/Who sees this thread:[^\n]*/)?.[0]})`);
+  check(told.includes('Who sees this thread: only Oscar; and @alice, through the dashboard "SEO plan: bookkeeping.example", sees it too'), `its agent is told who, and through what (${told.match(/Who sees this thread:[^\n]*/)?.[0]})`);
 
   console.log("\n-- what's new to a contact, on Needs you");
   // How these rows come to be, as things go to someone's agentbook, is people.ts's.

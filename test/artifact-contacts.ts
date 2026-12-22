@@ -266,7 +266,7 @@ try {
       await tab.cdp("Network.setUserAgentOverride", { userAgent: SAFARI });
       const asked = () => tab.js(`[...document.querySelectorAll(".ask-open p")].map((p) => p.textContent).join("|")`);
       await tab.go(`#/people/alice/things/${fresh.id}`);
-      check((await until(asked)) === askWords(SAFARI, "alice", "app") && came(alice, bob, "want_file").length === asksBefore, "in Safari, her app is asked about before it opens, and nothing of it is fetched till then", String(await asked()));
+      check((await until(asked)) === askWords(SAFARI, "alice", "page") && came(alice, bob, "want_file").length === asksBefore, "in Safari, her page is asked about before it opens, and nothing of it is fetched till then", String(await asked()));
       await tab.shot("their-app-asks");
       await tab.click(".ask-open button");
       check(await until(() => tab.js(`!!document.querySelector("iframe.art-frame") && !document.querySelector(".ask-open")`), 30e3), "Open fetches it and shows it");

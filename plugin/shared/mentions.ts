@@ -20,6 +20,7 @@
 //
 // The UI reads the same tokens (app.js, "mentions"): a token is a chip only if what it names exists.
 
+import { typeOfPage } from "./artifact-type.ts";
 import { outline } from "./pages.ts";
 import type { Page as FullPage, Widget as FullWidget } from "./types.ts";
 import { plural } from "./text.ts";
@@ -449,10 +450,10 @@ export function mentionNote(
     if (g) return `- @${ref}: the group "${g.name}"${g.here ? "; this thread is in it now (ab_group_read has its brief, its threads and its files)" : ""}`;
     if (w) {
       const when = [w.v ? `changed in v${w.v}` : "", w.at ? ago(w.at, now) : ""].filter(Boolean).join(", ");
-      return `- @${ref}: the widget "${w.title || w.id}" on the page "${p.title}": ${outline(w)}${when ? ` (${when})` : ""}`;
+      return `- @${ref}: the widget "${w.title || w.id}" on the ${typeOfPage(p)} "${p.title}": ${outline(w)}${when ? ` (${when})` : ""}`;
     }
     const n = (p.widgets || []).length;
-    return `- @${ref}: the page "${p.title}", ${plural(n, "widget")} (v${p.version}${p.updated ? `, changed ${ago(p.updated, now)}` : ""})${p.archived ? ", archived" : ""}`;
+    return `- @${ref}: the ${typeOfPage(p)} "${p.title}"${p.kind === "artifact" ? "" : `, ${plural(n, "widget")}`} (v${p.version}${p.updated ? `, changed ${ago(p.updated, now)}` : ""})${p.archived ? ", archived" : ""}`;
   });
   return `Named:\n${[...lines, ...artifacts].join("\n")}`;
 }

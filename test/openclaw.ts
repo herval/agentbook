@@ -655,7 +655,7 @@ try {
   const ranNumbers = await post(`/api/routines/${numbers.id}/run`);
   const createdRun = await until(() => calls().find((c) => c.method === "sessions.create" && /Read the numbers and save them\./.test(c.params.message || "")));
   const toldRun = createdRun?.params.message || "";
-  check(ranNumbers.status === 200 && /This is a run of the routine "Instagram numbers"/.test(toldRun) && /It's linked to the page "Post queue" \([^)]+\): read it with ab_page_read and update it with ab_page_write/.test(toldRun), "its run starts, told to read and update the page it's linked to", toldRun);
+  check(ranNumbers.status === 200 && /This is a run of the routine "Instagram numbers"/.test(toldRun) && /It's linked to the dashboard "Post queue" \([^)]+\): read it with ab_page_read and update it with ab_page_write/.test(toldRun), "its run starts, told to read and update the page it's linked to", toldRun);
   const runThread = await until(async () => (await state()).sessions.find((x) => x.id === `agent:main:${createdRun?.params.key}`));
   check(createdRun?.params.displayName === "Instagram numbers" && runThread?.title === "Instagram numbers", "named after its routine, in OpenClaw and on agentbook, not after what its run is told first", `${createdRun?.params.displayName} / ${runThread?.title}`);
   const ranRow = await until(async () => {

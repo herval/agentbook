@@ -14,8 +14,8 @@ import { check, sleep, start, until } from "./harness-chrome.ts";
 
 /* ---------- rules, paths and queries, on their own ---------- */
 
-const rules = (...r: object[]) => (appSays(JSON.stringify({ capabilities: { db: { rules: r } } })) as AppSays).rules;
-const wrong = (...r: object[]) => (appSays(JSON.stringify({ capabilities: { db: { rules: r } } })) as { error?: string }).error || "";
+const rules = (...r: object[]) => (appSays(JSON.stringify({ capabilities: { db: { rules: r } } }), "relic.json") as AppSays).rules;
+const wrong = (...r: object[]) => (appSays(JSON.stringify({ capabilities: { db: { rules: r } } }), "relic.json") as { error?: string }).error || "";
 const who = (level: RowsWho["level"], self = "u_me"): RowsWho => ({ level, self });
 check(mayRead([], "tasks/t1", who("view")) && !mayWrite([], "tasks/t1", who("view")) && mayWrite([], "tasks/t1", who("interact")), "with no rules, whoever sees an app reads, and writing takes more");
 check(mayWrite([], "data/users/u_me/x", who("interact")) && !mayRead([], "data/users/u_you/x", who("owner")) && !mayWrite([], "data/users/u_you/x", who("owner")), "data/users/<id> is each person's own, from the owner too");
@@ -26,7 +26,7 @@ check(!mayRead(box, "ideas/u_you", who("interact")) && mayRead(box, "ideas/u_you
 const locked = rules({ path: "", write: "admin" }, { path: "data/users/{self}", write: "interact" }, { path: "log", read: "admin" });
 check(!mayWrite(locked, "tasks/t1", who("interact")) && mayWrite(locked, "data/users/u_me/x", who("interact")) && !mayRead(locked, "log/1", who("view")) && mayRead(locked, "tasks/t1", who("view")), "a deeper rule takes the place of one above, and leaves what it doesn't say");
 check(levelsAt(rules({ path: "a", read: "owner", write: "admin" }), "a/b", "u")!.read === "admin", "whoever writes reads");
-check(/both read and write/.test(wrong({ path: "v", read: "view" }, { path: "v/{self}", write: "interact" })) && /last part/.test(wrong({ path: "v/{self}/x" })) && /self is for/.test(wrong({ path: "v", read: "view", write: "self" })) && /interact at the least/.test(wrong({ path: "v", write: "view" })) && /isn't JSON/.test((appSays("{") as { error: string }).error), "a rule that can't hold is refused, with why");
+check(/both read and write/.test(wrong({ path: "v", read: "view" }, { path: "v/{self}", write: "interact" })) && /last part/.test(wrong({ path: "v/{self}/x" })) && /self is for/.test(wrong({ path: "v", read: "view", write: "self" })) && /interact at the least/.test(wrong({ path: "v", write: "view" })) && /isn't JSON/.test((appSays("{", "relic.json") as { error: string }).error), "a rule that can't hold is refused, with why");
 check(!pathProblem("a/b", true) && /collection/.test(pathProblem("a", true)!) && /a row/.test(pathProblem("a/b", false)!) && !!pathProblem("a//b") && !!pathProblem("../x") && !!pathProblem("a/b c"), "a path says whether it's a row or a collection");
 const R = [{ id: "a", data: { n: 3, tags: ["x"] } }, { id: "b", data: { n: 1 } }, { id: "c", data: { n: 2, tags: ["x", "y"] } }, { id: "d", data: { s: "1" } }];
 const ids = (q: object) => runQuery(R, queryFrom(q)).map((r) => r.id).join("");
@@ -84,7 +84,7 @@ try {
   check((await use("use", { name: "sample" })).value === null && (await use("use", { name: "assets" }, bob)).value === null && !!(await use("use", { name: "assets" }, alice)).value, "what agentbook hasn't is null, as is adding files for someone who only looks");
 
   check((await use("db.set", { path: "tasks/one", data: { text: "Ship it", at: 1, tags: { a: 1 } } })).value === null && (await use("db.get", { path: "tasks/one" }, bob)).value.data.text === "Ship it", "a row the owner writes, whoever sees the app reads");
-  check((await use("db.set", { path: "tasks/two", data: {} }, bob)).error?.code === "invalid_argument" && (await use("db.get", { path: "tasks/two" })).value === null, "but someone who only looks writes none");
+  check((await use("db.set", { path: "tasks/two", data: {} }, bob)).error?.code === "not_granted" && (await use("db.get", { path: "tasks/two" })).value === null, "but someone who only looks writes none");
   await use("db.update", { path: "tasks/one", data: { tags: { b: 2 } } }, alice);
   check(JSON.stringify((await use("db.get", { path: "tasks/one" })).value.data.tags) === '{"a":1,"b":2}', "an update keeps what it doesn't name");
   check((await use("db.update", { path: "tasks/none", data: { x: 1 } })).error?.code === "invalid_argument" && (await use("db.set", { path: "tasks", data: {} })).error?.code === "invalid_argument" && (await use("db.set", { path: "tasks/x", data: [1] })).error?.code === "invalid_argument" && (await use("db.set", { path: "tasks/x", data: { big: "x".repeat(300_000) } })).error?.code === "invalid_argument", "a row that isn't there, a collection's path, a list and one too big are refused");
@@ -156,6 +156,8 @@ try {
   check(await until(async () => (await list(f1)) === "Write it up|From alice" && (await list(f2)) === "Write it up|From alice", 3000), "an agent's change reaches both", String(await list(f1)));
   check(/TypeError.*segments/.test(String(await f1.js(`(() => { try { db.doc("tasks"); } catch (e) { return String(e); } })()`))) && (await f1.js(`db.doc("secret/s").get().then((s) => s.exists)`)) === true && (await f2.js(`db.doc("secret/s").get().then((s) => s.exists + "/" + typeof s.data())`)) === "false/undefined", "a wrong path throws at once, and a hidden row doesn't exist", JSON.stringify([await f1.js(`(() => { try { db.doc("tasks"); } catch (e) { return String(e); } })()`), await f1.js(`db.doc("secret/s").get().then((s) => s.exists)`), await f2.js(`db.doc("secret/s").get().then((s) => s.exists + "/" + typeof s.data())`)]));
   check((await f2.js(`db.doc("secret/s").set({ x: 2 }).then(() => "wrote", (e) => e.code)`)) === "invalid_argument", "a refused write says so by its code");
+  check((await f2.js(`relic.use("db").then((x) => x.doc("secret/s").set({ x: 2 })).then(() => "wrote", (e) => e.code)`)) === "not_granted", "and by the standard's own to relic.use");
+  check((await f2.js(`Promise.all([relic.use("self"), relic.use("artifact"), relic.use("sample")]).then((x) => x.map((y) => !!y).join())`)) === "true,true,false", "relic.use has the same abilities, and calls the page itself self");
   check((await f1.js(`user.profiles(["${a.me.id}"]).then((p) => p["${a.me.id}"].name)`)) === "Alice" && (await f1.js(`user.can("people.add")`)) === false, "a person's id shows as their name");
   const off = await f1.js(`(async () => { let n = 0; const stop = db.doc("tasks/two").onSnapshot(() => n++); await new Promise((r) => setTimeout(r, 400)); stop(); await db.doc("tasks/two").update({ n: 1 }); await new Promise((r) => setTimeout(r, 500)); return n; })()`);
   check(off === 1, "one that stopped listening hears no more", String(off));
@@ -182,7 +184,7 @@ try {
   check((await f1.js(`claude.use("artifact").then((a) => a.publish({ "data/state.json": { content: "{}", ifMatch: null } })).catch((e) => e.code + ":" + e.paths[0].path)`)) === "conflict:data/state.json", "a file changed since is a conflict that names it");
   check((await use("artifact.publish", { html: "<p>hi", base: await v() })).error?.code === "invalid_content" && (await use("artifact.publish", { html: "<!doctype html><p>hi", base: await v() }, bob)).error?.code === "not_writer" && (await use("artifact.publish", { html: "<!doctype html><p>hi", base: 1 })).error?.code === "conflict", "what isn't a page, someone who only looks, and an old base are refused");
   const links = await f1.js(`claude.use("artifact").then((a) => a.metadata(["${t.URL}/#/pages/${id}", "nothing"])).then((m) => Object.values(m).map((x) => x.title + ":" + x.type).join("|"))`);
-  check(links === "Board:app|:null", "another thing's link gets its title", String(links));
+  check(links === "Board:page|:null", "another thing's link gets its title", String(links));
   void f1.js(`claude.use("artifact").then((a) => a.publish(${JSON.stringify(PAGE.replace('id="title">Board', 'id="title">Board two'))}))`);
   const f1b = await t.frame(/api\/artifact/, [f1.id, f2.id, f2b!.id]);
   check(f1b && (await until(async () => (await f1b.js(`document.getElementById("title").textContent`)) === "Board two", 6000)), "a whole new page reloads the one that saved it");

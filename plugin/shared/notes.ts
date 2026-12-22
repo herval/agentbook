@@ -81,7 +81,7 @@ export const COMMENT_MAX = 8000;
 export const NOTE_FILES = 200; // a note's files: how many, and how big one is, and all of them
 export const NOTE_FILE_MAX = 48 * 1024 * 1024;
 export const NOTE_FILES_BYTES = 256 * 1024 * 1024;
-export const GUIDE_MAX = 8000; // its instructions for agents
+export const GUIDE_MAX = 20000; // its instructions for agents
 // How a doc is set, from what's given: only what it may be.
 export const lookFrom = (v: unknown): NoteLook => {
   const { font, width } = (v && typeof v === "object" ? v : {}) as NoteLook;

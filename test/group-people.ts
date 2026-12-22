@@ -259,14 +259,14 @@ try {
   check((await alice.get(`/api/pages/${P}`)).posts?.some((x) => x.post === "h1"), "and the page names it for her");
   check((await alice.get("/api/sessions/h1/steps")).status === 200 && !(await sees(alice, "h2")), "with its steps, and not his other thread");
   check((await alice.post("/api/sessions/h1/messages", { text: "hi" })).status === 403, "and only oscar writes to it");
-  check(/This thread is on the page "Ledger import: status" \([^)]+\), which @alice keeps with oscar\. They see this thread, its steps and changes too: keep secrets out of it\./.test((await wren.get("/context")).text || ""), "wren is told she sees it");
+  check(/This thread is on the dashboard "Ledger import: status" \([^)]+\), which @alice keeps with oscar\. They see this thread, its steps and changes too: keep secrets out of it\./.test((await wren.get("/context")).text || ""), "wren is told she sees it");
   // She starts threads on it, on her own agents, which change it: she keeps it, so every agent of hers does.
   check((await bob.post("/api/launch", { prompt: "Add the totals.", agent: herAgent, page: P })).status === 403, "bob can't set her agent on it");
   const started = await alice.post("/api/launch", { prompt: "Add the UI's status to the page.", agent: herAgent, page: P });
   check(started.status === 200 && !!started.lid, "alice starts a thread on it with her own agent");
   check(((await oscar.get(`/api/pages/${P}`)).contributors || []).map((c) => c.user).join() === "alice", "which isn't listed on it: she is");
   check((await alice.post(`/api/pages/${P}/threads`, { post: "a1" })).status === 200 && (await sees(oscar, "a1")) && !(await sees(bob, "a1")) && !(await sees(bob, "h1")), "she puts her own thread on it: oscar sees it, bob sees neither");
-  check(/It's @oscar's page, which alice contributes to: who sees it and who contributes are @oscar's to change\./.test((await until(async () => { const t = (await finch.get("/context")).text || ""; return /oscar's page/.test(t) && t; })) || ""), "her thread on it is told it's oscar's page, his to say who sees and changes it");
+  check(/It's @oscar's dashboard, which alice contributes to: who sees it and who contributes are @oscar's to change\./.test((await until(async () => { const t = (await finch.get("/context")).text || ""; return /oscar's dashboard/.test(t) && t; })) || ""), "her thread on it is told it's oscar's page, his to say who sees and changes it");
   check((await alice.post(`/api/pages/${P}/threads`, { post: "h2" })).status === 404, "but not one of his");
   const hersWrote = await finch.post("/pages", { page: P, widgets: [{ id: "ui", type: "note", data: { text: "The UI reads both formats." } }] });
   check(hersWrote.status === 200 && hersWrote.changed, "her agent changes it, as she keeps it");

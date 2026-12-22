@@ -114,10 +114,10 @@ export function parseRoute(hash: string = location.hash): Route {
   if ((m = h.match(/^\/groups\/([^/]+)\/threads(?:\/([^/?]+))?\/?$/))) return m[2] && !m[2].startsWith("launch:") ? { name: "session", id: m[2] } : { name: "group", id: m[1], tab: "group", arg: "", v: null };
   if ((m = h.match(/^\/groups\/([^/?]+)(?:\/(files|members|brief|about))?(?:\/([^?]*))?(?:\?(?:v=(\d+)|open=.*))?\/?$/))) return { name: "group", id: m[1], tab: m[2] || "group", arg: (m[3] || "").replace(/\/$/, ""), v: m[4] || null, open: opened };
   // Artifacts, at a type and narrowed: #/artifacts?type=doc&show=archived. Notes, Pages and Dashboards were lists of
-  // their own: their addresses open it at their type.
+  // their own: their addresses open it at their type. A page's type was "app" (?type=app).
   if (/^\/artifacts\/?(?:\?.*)?$/.test(h)) {
     const q = new URLSearchParams(qs);
-    return { name: "artifacts", type: q.get("type") === "page" ? "dashboard" : q.get("type") || "", show: q.get("show") || "all" };
+    return { name: "artifacts", type: q.get("type") === "app" ? "page" : q.get("type") || "", show: q.get("show") || "all" };
   }
   if ((m = h.match(/^\/(notes|pages|dashboards)\/?$/))) return { name: "artifacts", type: { notes: "doc", pages: "dashboard", dashboards: "dashboard" }[m[1]], show: "all" };
   // ?full=1, on a doc or a page: in full screen (lib/full.ts).

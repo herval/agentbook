@@ -54,7 +54,7 @@ try {
   check(asked.status === 200 && asked.lid, "a comment that names an agent starts a thread for it", asked.text);
   const call = await until(async () => fs.readFileSync(path.join(FAKE, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).findLast((c) => c.args.some((a: string) => /weekly number/.test(a))), 8000);
   const prompt: string = call?.args.find((a: string) => /weekly number/.test(a)) || "";
-  check(/in a comment on the page "Launch"/.test(prompt) && prompt.includes(`comment "${asked.comment}"`) && /its widget "Sign-ups" \(signups\)/.test(prompt) && /ab_page_write/.test(prompt) && /ab_note_comment/.test(prompt), "which is told what it's on, how to change it, and how to answer", prompt.slice(0, 500));
+  check(/in a comment on the dashboard "Launch"/.test(prompt) && prompt.includes(`comment "${asked.comment}"`) && /its widget "Sign-ups" \(signups\)/.test(prompt) && /ab_page_write/.test(prompt) && /ab_note_comment/.test(prompt), "which is told what it's on, how to change it, and how to answer", prompt.slice(0, 500));
   await req("POST", "/api/hello", { body: { proc: "box-2", label: "kite", agent: "Claude", session_id: "sess-ask", cwd: call?.cwd || t.project } });
   check(await until(async () => (await full()).comments.find((c: { id: string }) => c.id === asked.comment)?.thread === "sess-ask", 8000), "and the comment knows its thread once it starts");
   check((await full()).threads?.some((s: { id: string; page?: string }) => s.id === "sess-ask"), "which is one of the page's threads");
