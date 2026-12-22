@@ -27,6 +27,8 @@ interface At {
   x: number;
   y: number;
   over: number;
+  // Opened by the keyboard, so it starts on its first item: a pointer or a finger has none picked.
+  keys?: boolean;
 }
 const LONG_PRESS_MS = 500;
 // How far a finger moves before it's scrolling, not pressing.
@@ -38,9 +40,9 @@ export function RowLink({ s, ...a }: { s: Thread } & ComponentProps<"a">) {
   const [sharing, setSharing] = useState(false);
   const phone = useMedia(PHONE);
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout>; opened: boolean } | null>(null);
-  const underRow = () => {
+  const underRow = (keys = false) => {
     const r = link.current!.getBoundingClientRect();
-    setAt({ x: r.left + 24, y: r.bottom + 2, over: r.top - 2 });
+    setAt({ x: r.left + 24, y: r.bottom + 2, over: r.top - 2, keys });
   };
   const lift = () => clearTimeout(press.current?.timer);
   useEffect(() => lift, []);
@@ -57,7 +59,7 @@ export function RowLink({ s, ...a }: { s: Thread } & ComponentProps<"a">) {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
     e.preventDefault();
-    underRow();
+    underRow(true);
   };
   // iOS Safari has no contextmenu for a long press.
   const onTouchStart = (e: TouchEvent) => {
@@ -152,7 +154,8 @@ function RowMenu({ s, at, from, onClose, onShare }: { s: Thread; at: At; from: H
     const screen = onScreen();
     const fits = at.y + el.offsetHeight <= screen.bottom - 8;
     putFixed(el, Math.max(screen.left + 8, Math.min(at.x, screen.right - el.offsetWidth - 8)), Math.max(screen.top + 8, fits ? at.y : at.over - el.offsetHeight));
-    el.querySelector<HTMLElement>("[role=menuitem]")?.focus({ preventScroll: true });
+    // The menu takes the keys either way, for the arrows and Escape.
+    (at.keys ? el.querySelector<HTMLElement>("[role=menuitem]") : el)?.focus({ preventScroll: true });
   }, [at]);
   useEffect(() => {
     window.addEventListener("hashchange", onClose);
@@ -168,7 +171,8 @@ function RowMenu({ s, at, from, onClose, onShare }: { s: Thread; at: At; from: H
     if (!step) return;
     e.preventDefault();
     const all = [...ref.current!.querySelectorAll<HTMLElement>("[role=menuitem]")];
-    all[(all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length]?.focus();
+    const on = all.indexOf(document.activeElement as HTMLElement);
+    all[on < 0 ? (step > 0 ? 0 : all.length - 1) : (on + step + all.length) % all.length]?.focus();
   };
   const pick = (item: Item) => {
     close();
@@ -177,7 +181,7 @@ function RowMenu({ s, at, from, onClose, onShare }: { s: Thread; at: At; from: H
     void item.run();
   };
   return createPortal(
-    <div className="fb-menu row-menu" role="menu" aria-label={s.title || undefined} ref={ref} onKeyDown={keys} onContextMenu={(e) => e.preventDefault()}>
+    <div className="fb-menu row-menu" role="menu" tabIndex={-1} aria-label={s.title || undefined} ref={ref} onKeyDown={keys} onContextMenu={(e) => e.preventDefault()}>
       {groups.map((g, i) => (
         <div role="group" key={g[0].id}>
           {i ? <hr /> : null}

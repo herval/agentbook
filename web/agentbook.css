@@ -3584,6 +3584,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .wip-nav li:has(> .row-share) { position: relative; }
 .row-share { position: absolute; top: 50%; right: 4px; background: var(--card); border-radius: 8px; transform: translateY(-50%); }
 .fb-menu.row-menu { position: fixed; z-index: 60; width: 220px; max-height: calc(100dvh - 16px); overflow-y: auto; }
+.row-menu:focus { outline: none; }
 .row-menu hr { height: 1px; margin: 5px 8px; border: 0; background: var(--line); }
 @media (hover: none) {
   .wip-nav a[aria-haspopup="menu"] { -webkit-user-select: none; user-select: none; }

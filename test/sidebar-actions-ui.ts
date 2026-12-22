@@ -157,6 +157,10 @@ try {
   const native = (await tab.js("window.__native")) as boolean[];
   check((await menuOpen()) && native.length > 0 && native.every(Boolean), `a right-click opens the menu, not the browser's (${JSON.stringify(native.slice(-3))})`);
   const opened = await menuOpen();
+  const picked = await tab.js(`document.activeElement?.getAttribute("data-row-do") || ""`);
+  await tab.key("ArrowDown");
+  const down = await tab.js(`document.activeElement?.getAttribute("data-row-do")`);
+  check(opened && picked === "" && down === "workbench", `opened by a pointer, no item is picked until an arrow (${picked} ${down})`);
   await escape();
   check(opened && !(await menuOpen()) && (await hash()) === "#/", "Escape closes it, without opening the thread");
   const again = await rightClick(kite);
