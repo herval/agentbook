@@ -1371,6 +1371,33 @@ const menuShut = await phoneHas(`!document.body.classList.contains('drawer-left'
 await sleep(300); // out of the pill's way
 check(["Feed", "Tasks", "Groups", "Machines", "Agents", "Routines"].every((x) => phoneMenu.includes(x)) && menuShut, `your picture opens the menu, with Tasks and Routines in it, and Esc shuts it (${phoneMenu.join(", ")})`);
 
+// iOS 27 can miss that its keyboard closed, and went on keeping room for one: a swipe up took the bar off the top and the
+// pill and the pencil to the middle of the screen (web/lib/keyboard-gone.ts). A finger on the page has a box get and
+// lose the focus, which clears it; not while a box has the keyboard, nor while Safari's Find on Page does.
+const roomKept = await iphone.js<{ told: string[]; cleared: boolean; left: number; typing: string[]; finding: string[]; none: string[] }>(`(async () => {
+  const real = Object.getOwnPropertyDescriptor(VisualViewport.prototype, 'height'), vv = visualViewport;
+  let room = 0, heard = [];
+  Object.defineProperty(vv, 'height', { get: () => real.get.call(vv) - room, configurable: true });
+  const on = (e) => { heard.push(e.type + ' ' + e.target.tagName); if (e.type === 'focusout') room = 0; };
+  for (const t of ['focusin', 'focusout']) document.addEventListener(t, on);
+  const touch = (focus, kept) => { heard = []; room = kept; document.hasFocus = () => focus; for (const t of ['touchstart', 'touchend']) document.body.dispatchEvent(new Event(t, { bubbles: true })); return [...heard]; };
+  document.activeElement?.blur();
+  await new Promise((r) => setTimeout(r, 900));
+  const boxes = document.querySelectorAll('input').length;
+  const none = touch(true, 0), finding = touch(false, 347), told = touch(true, 347), cleared = room === 0;
+  const left = document.querySelectorAll('input').length - boxes;
+  const box = document.body.appendChild(document.createElement('textarea'));
+  box.focus();
+  await new Promise((r) => setTimeout(r, 900));
+  const typing = touch(true, 347);
+  for (const t of ['focusin', 'focusout']) document.removeEventListener(t, on);
+  box.remove();
+  delete vv.height;
+  delete document.hasFocus;
+  return { told, cleared, left, typing, finding, none };
+})()`);
+check(JSON.stringify(roomKept) === JSON.stringify({ told: ["focusin INPUT", "focusout INPUT"], cleared: true, left: 0, typing: [], finding: [], none: [] }), `on an iPhone that keeps room for a keyboard that closed, a touch clears it, and nothing else does (${JSON.stringify(roomKept)})`);
+
 // What needs you: a pill with how many, on the feed alone; its sheet lists as many, and one opens its thread.
 const pill = await iphone.js<{ says: string; clear: boolean }>(`(() => {
   const p = document.querySelector('.needs-pill'), a = p?.getBoundingClientRect(), b = document.querySelector('[data-compose-fab]')?.getBoundingClientRect();

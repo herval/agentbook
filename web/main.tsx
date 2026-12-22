@@ -5,6 +5,7 @@
 import "./lib/store.ts";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
+import { initKeyboardGone } from "./lib/keyboard-gone.ts";
 import { initLinks } from "./lib/links.ts";
 import { followHash, openedAt } from "./lib/route.ts";
 import { initScroll } from "./lib/scroll.ts";
@@ -30,8 +31,10 @@ applyTheme(readTheme());
 // maximum-scale=1 stops that zoom,
 // and keeps a page a little too wide at scale 1 instead of shrinking it to fit. iOS lets you pinch-zoom whatever it
 // says, Android wouldn't, so only there.
-if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1))
+if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
   document.querySelector('meta[name="viewport"]')?.setAttribute("content", `width=device-width, initial-scale=1, maximum-scale=1${shell() ? ", viewport-fit=cover" : ""}`);
+  initKeyboardGone();
+}
 
 // Each screen keeps its own place in the window (lib/scroll.ts).
 initScroll();
