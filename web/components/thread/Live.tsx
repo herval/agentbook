@@ -58,13 +58,17 @@ export function stepNow(live: Live | null, got: Pick<Steps, "steps" | "turn"> | 
 // While the live line shows, Stop sits on it, next to the step it stops.
 export const stoppable = (s: Thread) => s.mine !== false && !s.asleep && (s.rt?.kind === "background" ? s.busy || ["working", "waiting"].includes(s.state) : !!drivenBy(s) && s.busy);
 export const showsLive = (s: Thread) => s.effective === "working" && !s.offline;
-export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thread; className?: string }) {
+// `icon`: the icon alone, named on hover, as on a sidebar row.
+export function StopButton({ s, className = "btn btn--line btn--sm", icon = false }: { s: Thread; className?: string; icon?: boolean }) {
   const force = useLiveUi((u) => u.unstopped.has(s.id));
+  const label = force ? "Force stop" : "Stop";
   return (
     <button
       className={className || undefined}
       type="button"
       data-stop={s.id}
+      title={icon ? label : undefined}
+      aria-label={icon ? label : undefined}
       onClick={async (e) => {
         const b = e.currentTarget;
         b.disabled = true;
@@ -84,7 +88,7 @@ export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thre
       }}
     >
       <Icon name="stop" />
-      {force ? "Force stop" : "Stop"}
+      {icon ? null : label}
     </button>
   );
 }

@@ -3541,6 +3541,24 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .nav .wip-nav a.is-on { background: var(--card); box-shadow: var(--shadow); }
 .wip-nav .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wip-nav .m { color: var(--ink-3); font: 500 0.71875rem var(--mono); white-space: nowrap; }
+/* A sidebar row's one button (LeftNav's RowAction): over the word at the row's end, on the row you point at; where
+   nothing points, always there. */
+.wip-nav li:has(> .side-act) { position: relative; }
+.side-act { position: absolute; top: 50%; right: 4px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 7px; background: var(--card); color: var(--ink-2); opacity: 0; transform: translateY(-50%); }
+.side-act svg.i { width: 14px; height: 14px; }
+.side-act:hover { color: var(--ink); }
+.wip-nav li:hover > .side-act, .side-act:focus-visible { opacity: 1; }
+.nav .wip-nav li:has(> .side-act):hover > a:not(.is-on) { background: var(--hover); }
+.wip-nav li:hover:has(> .side-act) .m, .wip-nav li:has(> .side-act:focus-visible) .m { visibility: hidden; }
+.nav--machines .wip-nav li:hover:has(> .side-act) .t, .nav--machines .wip-nav li:has(> .side-act:focus-visible) .t { padding-right: 24px; }
+.nav--machines .wip-nav li:hover:has(> .side-act) a:not(.is-on) .av .on { box-shadow: 0 0 0 2px var(--hover); }
+@media (hover: none) {
+  .nav .wip-nav li:has(> .side-act) > a { min-height: 44px; padding-right: 48px; }
+  .side-act { right: 0; width: 44px; height: 44px; background: none; opacity: 1; }
+  .side-act svg.i { width: 17px; height: 17px; }
+  .wip-nav li:hover:has(> .side-act) .m { visibility: visible; }
+  .nav--machines .wip-nav li:has(> .side-act) .t { padding-right: 0; }
+}
 .wip-dot { display: grid; place-items: center; width: 14px; height: 14px; color: var(--green); }
 .wip-dot svg.i { width: 13px; height: 13px; }
 .dot { display: block; width: 8px; height: 8px; border-radius: 50%; }
