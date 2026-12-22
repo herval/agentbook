@@ -22,7 +22,7 @@ import { DECK_JSON, DECK_MARK } from "../../plugin/shared/deck.ts";
 import { DESIGN_JSON, DESIGN_MARK } from "../../plugin/shared/design-system.ts";
 import { DOC_JSON, DOC_MD, DOC_REST, docFrom, docOut } from "../../plugin/shared/doc-package.ts";
 import type { TabOut } from "../../plugin/shared/doc-package.ts";
-import { GRID_JSON, gridFrom, gridOut, isGrid } from "../../plugin/shared/grid-package.ts";
+import { GRID_JSON, gridFrom, gridOut, isGrid, isUnkept } from "../../plugin/shared/grid-package.ts";
 import { COMMENT_MAX } from "../../plugin/shared/notes.ts";
 import { dashboardWidgetFrom, pageId } from "../../plugin/shared/pages.ts";
 import { COMMENTS_JSON, LEGACY_JSON, RELIC_JSON, ROWS_JSON, commentsIn, manifestProblem, relicSays, relicText, startingRows } from "../../plugin/shared/relic.ts";
@@ -154,7 +154,7 @@ function gridMade(o: User, me: Asker | null, by: By, files: Named, called: Calle
   const items = (change.tasks || []).flatMap((t: { items: { text: string; note?: string; done?: boolean | null }[] }) => t.items);
   const tasks = me ? pageTasksFrom(o, me, pid, change.tasks) : {};
   if (!me) tasksByHand(o, pid, items);
-  return { kind: "dashboard", id: pid, url: pageLink(pid), title, created: true, version: state.pages[pid].version, files: Object.keys(files).length, bytes: sizeOf(files), comments: saidOn(pid, said || [], by), notes: [...g.notes, ...change.notes], ...tasks };
+  return { kind: "dashboard", id: pid, url: pageLink(pid), title, created: true, version: state.pages[pid].version, files: Object.keys(files).length, bytes: sizeOf(files), comments: saidOn(pid, said || [], by), notes: [...g.notes, ...change.notes.filter((n: string) => !isUnkept(n))], ...tasks };
 }
 // A checklist's items, on top of its person's tasks, as they'd put them there.
 function tasksByHand(o: User, page: string, items: { text: string; note?: string; done?: boolean | null }[]) {

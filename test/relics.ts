@@ -16,8 +16,9 @@ import { bringIn } from "../plugin/shared/canvas.ts";
 import { dashFrom, queryOf, varTakes } from "../plugin/shared/dashboards.ts";
 import { docFrom, docOut } from "../plugin/shared/doc-package.ts";
 import { gridFrom, gridOut } from "../plugin/shared/grid-package.ts";
+import { putBack } from "../plugin/shared/put-back.ts";
 import { commentsIn, manifestProblem, relicText, rulesFile, startingRows } from "../plugin/shared/relic.ts";
-import type { DashVar, PageDash } from "../plugin/shared/types.ts";
+import type { DashVar, NoteLook, PageDash } from "../plugin/shared/types.ts";
 import { unzip } from "../plugin/shared/unzip.ts";
 import { zipOf } from "../server/api/artifacts.ts";
 import { png } from "./board-sample.ts";
@@ -138,6 +139,43 @@ const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOut
   check(sent.panels.find((w) => w.id === "x")?.dataset === "x" && same(Object.keys(sent.datasets.x.source.rules), ["env", "team", "host"]) && same(sent.datasets.x.source.rules.env.enum, ["prod", "dev"]), "a panel's own query that names a variable goes out as a dataset, which says what the variable may be", sent);
   const mine = again.panels?.find((w) => w.id === "x") as Json;
   check(same(again.vars, dash.vars) && mine?.query?.text === query.text && mine?.markers?.text === "deploys{env:$env}" && !Object.keys(again.dash?.datasets || {}).length, "and comes back as the panel's own, with the same variables", again);
+}
+
+{
+  // What's put back once somebody has changed what was brought in (put-back.ts).
+  const x = (n: number) => ({ x_new: n });
+  check(same(putBack({ a: 1, ...x(1) }, { a: 1 }, { a: 1 }), { a: 1, ...x(1) }) && same(putBack({ a: 1, b: { c: 1, ...x(2) }, ...x(1) }, { a: 1, b: { c: 1 } }, { a: 2 }), { a: 2, ...x(1) }), "a field goes back in the object that was in, and is gone with one that's gone");
+  const [was, kept] = [[{ name: "a", v: 1, ...x(1) }, { name: "b", v: 2, ...x(2) }], [{ name: "a", v: 1 }, { name: "b", v: 2 }]];
+  check(same(putBack(was, kept, [{ name: "new", v: 9 }, { name: "b", v: 3 }, { name: "a", v: 1 }]), [{ name: "new", v: 9 }, { name: "b", v: 3, ...x(2) }, { name: "a", v: 1, ...x(1) }]), "in a list, by the name of each");
+  check(same(putBack({ rows: [{ A: "k", B: { text: "s", ...x(1) } }] }, { columns: ["A", "B"], rows: [["k", { text: "s" }]] }, { columns: ["A", "B"], rows: [["k", { text: "t" }]] }), { columns: ["A", "B"], rows: [{ A: "k", B: { text: "t", ...x(1) } }] }), "and in a table whose rows are objects, by column");
+  // A panel somebody changed: its query, how that's drawn, or numbers in its place.
+  const q = { source: "datadog", lang: "metrics", text: "x{*}" };
+  const panel = (p: Json, to: Json): Json => {
+    const text = JSON.stringify({ title: "T", layout: "grid", datasets: { d: { title: "D", source: { kind: "query", ...q, rules: {} } } }, panels: [{ id: "p", type: "metric", ...p }] });
+    return JSON.parse(gridOut({ title: "T", dash: dashFrom({}), widgets: [{ id: "p", type: "metric", ...to }] } as unknown as Parameters<typeof gridOut>[0], text)).panels[0];
+  };
+  const asks = { query: { ...q, ...x(1) }, shape: { unit: "ms", ...x(2) }, thresholds: { warn: 1, ...x(3) } };
+  check(same(panel(asks, { query: { ...q, text: "y{*}" }, shape: { good: "up" }, thresholds: { bad: 3 } }), { id: "p", type: "metric", query: { ...x(1), ...q, text: "y{*}" }, shape: { good: "up", ...x(2) }, thresholds: { bad: 3, ...x(3) } }), "a query panel somebody changed has the rest of what was said of it", panel(asks, { query: q, shape: { good: "up" }, thresholds: { bad: 3 } }));
+  check(!panel(asks, { query: q, shape: { unit: "ms" } }).thresholds && same(Object.keys(panel(asks, { data: { value: "1" } })), ["id", "type", "data"]), "limits somebody took off stay off, and so does how a query was drawn once numbers take its place", panel(asks, { data: { value: "1" } }));
+  check(same(panel({ query: q, markers: { dataset: "d", ...x(4) } }, { query: q, markers: { ...q, text: "z{*}" } }).markers, { ...x(4), ...q, text: "z{*}" }), "and markers that ask something else no longer name the dataset they asked");
+  {
+    // A filter drawn by a widget of a type agentbook doesn't have.
+    const grid = JSON.parse(example("dashboard-grid")["dashboard.json"].toString());
+    const text = JSON.stringify({ ...grid, panels: grid.panels.map((x: Json) => (x.type === "filter" ? { ...x, type: "globe" } : x)) });
+    const g = gridFrom(text, () => null);
+    if ("error" in g) throw new Error(g.error);
+    const out = JSON.parse(gridOut({ title: g.title, dash: g.dash, widgets: g.panels } as unknown as Parameters<typeof gridOut>[0], text));
+    check(same(out.panels.map((x: Json) => [x.id, x.type]), JSON.parse(text).panels.map((x: Json) => [x.id, x.type])), "a filter whose panel agentbook can't draw goes out once", out.panels);
+    // A rule for a filter no query asks by.
+    const ruled = { ...grid, datasets: { ...grid.datasets, errors: { ...grid.datasets.errors, source: { ...grid.datasets.errors.source, rules: { ...grid.datasets.errors.source.rules, team: { enum: ["a", "b"] } } } } } };
+    const came = gridFrom(JSON.stringify(ruled), () => null);
+    if ("error" in came) throw new Error(came.error);
+    const goes = (dash: PageDash) => Object.keys(JSON.parse(gridOut({ title: came.title, dash, widgets: came.panels } as unknown as Parameters<typeof gridOut>[0], JSON.stringify(ruled))).datasets.errors.source.rules || {});
+    const plain = { ...came.dash.datasets!.errors, query: { ...came.dash.datasets!.errors.query, text: "sum:x{*}" } };
+    check(same(goes(came.dash), ["service", "team"]) && same(goes({ ...came.dash, datasets: { ...came.dash.datasets, errors: plain } }), ["team"]), "a rule for a filter no query uses goes out too, and one whose filter somebody took out of the query doesn't", [goes(came.dash), goes({ ...came.dash, datasets: { ...came.dash.datasets, errors: plain } })]);
+  }
+  const doc = (look: NoteLook, was: object) => JSON.parse(docOut({ title: "D", text: "Hi", files: {}, look }, [], JSON.stringify(was)).texts["doc.json"]).look;
+  check(same(doc({ width: "full" }, { look: { width: "wide", ...x(1) } }), { width: "full", ...x(1) }) && same(doc({}, { look: { width: "wide", ...x(1) } }), x(1)) && same(doc({ font: "mono" }, {}), { font: "mono" }) && doc({}, {}) === undefined, "a doc whose look somebody changed has the new one, with the rest of what was said of it");
 }
 
 /* ---------- on a server ---------- */
@@ -312,6 +350,81 @@ try {
   await req("POST", `/api/pages/${g.id}/contributors`, { user: "wen", role: "view" }, me);
   check(!(await relic(g.id, wen))["dashboard.json"].toString().includes("on-call"), "someone it's shared with takes home none of its owner's tasks");
   check((await req("GET", `/api/pages/${again.id}/download?as=relic`, undefined, wen)).status === 404 && (await req("GET", `/api/notes/${d.id}/download`, undefined, wen)).status === 404, "and nothing of what isn't");
+
+  /* A field agentbook doesn't know, in every object of every type: there, and where it was, when it's taken home. */
+  // Names someone chose, not fields: what's in one may have fields of its own, except a filter's rule, which takes no others.
+  const NAMES = /(^|>)(params|datasets|queries|rules|columns|units|match|per|cells|boards|notes|faces)$|>per>[^>]+$/;
+  const marked = (v: unknown, at = "", found: string[] = []): { v: unknown; found: string[] } => {
+    if (Array.isArray(v)) return { v: v.map((x, i) => marked(x, `${at}>${i}`, found).v), found };
+    if (!v || typeof v !== "object" || />rules>/.test(at)) return { v, found };
+    const out: Json = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, marked(x, at ? `${at}>${k}` : k, found).v]));
+    if (!NAMES.test(at)) (out.x_new = { at }), found.push(at);
+    return { v: out, found };
+  };
+  const at = (v: unknown, where: string): Json | undefined => (where ? where.split(">") : []).reduce((x: Json | undefined, k) => x?.[k], v as Json);
+  const lost = (v: unknown, found: string[]) => found.filter((x) => at(v, x)?.x_new?.at !== x);
+  const query = { source: "datadog", lang: "metrics", text: "sum:x{*}" };
+  const every = {
+    title: "Everything",
+    layout: "grid",
+    params: { range: "7d", service: "api" },
+    datasets: { errors: json(example("dashboard-grid")["dashboard.json"]).datasets.errors, sales: { title: "Sales", source: { kind: "file", path: "data/sales.csv" } } },
+    panels: [
+      { id: "service", type: "filter", data: { values: ["api", "web", "worker"] } },
+      { id: "region", type: "filter", data: { values: ["eu", "us"], all: "Everywhere" } },
+      { id: "metric", type: "metric", data: { value: "3", status: { status: "ok", text: "fine" }, per: { region: { eu: { value: "1" } } } } },
+      { id: "line", type: "chart", data: { kind: "line", x: ["Mon", "Tue"], series: [{ name: "a", values: [1, 2] }], target: { value: 2 }, markers: [{ x: "Mon", label: "out" }] } },
+      { id: "dots", type: "chart", data: { kind: "scatter", series: [{ name: "a", points: [{ x: 1, y: 2 }] }] } },
+      { id: "table", type: "table", data: { columns: ["A", "B"], rows: [["x", { status: "warn", text: "slow" }], ["y", { meter: 40 }], ["z", {}], [null, 3]] } },
+      { id: "named", type: "table", data: { columns: ["A", "B"], rows: [{ A: "x", B: { text: "slow" } }] } },
+      { id: "list", type: "list", data: { items: [{ text: "One" }], match: { region: "text" } } },
+      { id: "note", type: "note", data: { text: "Hi" } },
+      { id: "doc", type: "doc", data: { text: "Hi" } },
+      { id: "link", type: "link", data: { url: "https://example.com" } },
+      { id: "options", type: "options", data: { items: [{ name: "A", pros: ["cheap"] }] } },
+      { id: "diagram", type: "diagram", data: { nodes: [{ id: "a", title: "A" }, { id: "b", title: "B" }], edges: [{ from: "a", to: "b" }] } },
+      { id: "html", type: "html", data: { html: "<p>Hi</p>", data: { n: 1 } } },
+      { id: "todo", type: "tasks", data: { items: [{ text: "Call", id: "t9", for: "Ana" }] } },
+      { id: "asks", type: "metric", query, shape: { reduce: "last", unit: "ms" }, thresholds: { warn: 5, bad: 9 } },
+      { id: "plain", type: "metric", query, thresholds: {} },
+      { id: "errors", type: "chart", dataset: "errors", shape: { kind: "bar" }, thresholds: { warn: 50 }, markers: query },
+      { id: "columns", type: "table", query, shape: { columns: { service: "Service" }, units: { p95: "ms" } } },
+      { id: "sales", type: "chart", dataset: "sales", shape: { kind: "bar" } },
+      { id: "copied", type: "chart", query: { source: "datadog", lang: "metrics", text: "sum:trace.http.request.errors{service:$service}.as_count()", dataset: "errors" } },
+      { id: "limited", type: "metric", data: { value: "3" }, thresholds: { warn: 5 } },
+    ],
+  };
+  const all = marked(every);
+  const gall = await take({ "dashboard.json": text(all.v), "data/sales.csv": text("day,total\nMon,3\nTue,5\n") }, "Everything");
+  const gback = gall.status === 200 ? json((await relic(gall.id))["dashboard.json"]) : {};
+  check(gall.status === 200 && !lost(gback, all.found).length, "a grid keeps a field agentbook doesn't know wherever one is", gall.status === 200 ? lost(gback, all.found) : gall.text);
+  check(same((all.v as Json).panels.map((x: Json) => x.id), gback.panels?.map((x: Json) => x.id)) && every.panels.every((x, i) => same(Object.keys((all.v as Json).panels[i]).sort(), Object.keys(gback.panels[i]).sort())), "and says no more of any panel than was said", gback.panels);
+  check(same(gall.notes, []), "and whoever brings one in isn't told of a field that goes home again", gall.notes);
+  // Somebody changes some of it: what they wrote goes home, with those fields still where they were.
+  const wrote = await req("POST", `/api/pages/${gall.id}/write`, { widgets: [
+    { id: "metric", data: { value: "9" } },
+    { id: "table", data: { columns: ["B", "A"], rows: [["new", "w"], [{ status: "ok", text: "fine" }, "x"], [{ meter: 41 }, "y"]] } },
+    { id: "options", data: { items: [{ name: "B" }, { name: "A", pros: ["cheap", "fast"] }] } },
+  ] }, me);
+  const gnow = wrote.status === 200 ? json((await relic(gall.id))["dashboard.json"]) : {};
+  const now = (id: string) => gnow.panels?.find((x: Json) => x.id === id)?.data as Json;
+  check(wrote.status === 200 && now("metric")?.value === "9" && !!now("metric").x_new && now("metric").status.x_new && now("metric").per.region.eu.x_new, "a number somebody changed is theirs, with the rest as it came", wrote.status === 200 ? now("metric") : wrote.text);
+  check(same(now("table")?.columns, ["B", "A"]) && now("table").rows[0][0] === "new" && now("table").rows[1][0].text === "fine" && now("table").rows[1][0].x_new?.at === "panels>5>data>rows>0>1" && now("table").rows[2][0].meter === 41 && now("table").rows[2][0].x_new?.at === "panels>5>data>rows>1>1" && now("table").rows.length === 3, "a table's cells keep theirs by their row and column, wherever those went", now("table"));
+  check(!now("options")?.items[0].x_new && now("options")?.items[1].x_new && same(now("options").items[1].pros, ["cheap", "fast"]), "and one of a list keeps its own, not its neighbour's", now("options"));
+  await req("POST", `/api/pages/${gall.id}/contributors`, { user: "wen", role: "view" }, me);
+  const gwen = json((await relic(gall.id, wen))["dashboard.json"]).panels.find((x: Json) => x.id === "todo");
+  check(!JSON.stringify(gwen).includes("Call") && !gwen.data.x_new, "someone who isn't shown its tasks isn't given what came with them", gwen);
+  for (const name of ["canvas", "slides", "sheet", "whiteboard", "dashboard-html", "page", "doc"]) {
+    const files = example(name);
+    if (name === "sheet") files["sheet.json"] = text({ ...json(files["sheet.json"]), tabs: [...json(files["sheet.json"]).tabs, { id: "t2", name: "Held", frozen: {}, columns: [{ id: "a" }] }] });
+    const marks = Object.fromEntries(Object.keys(files).filter((f) => f.endsWith(".json")).map((f) => [f, marked(json(files[f]))]));
+    // The rows of a page are a document each, by its path.
+    if (marks["rows.json"]) delete (marks["rows.json"].v as Json).x_new, (marks["rows.json"].found = marks["rows.json"].found.filter(Boolean));
+    const r = await take({ ...files, ...Object.fromEntries(Object.entries(marks).map(([f, m]) => [f, text(m.v)])) }, `Every ${name}`);
+    const back = r.status === 200 ? await home(name === "doc" ? `/api/notes/${r.id}/download` : `/api/pages/${r.id}/download?as=relic`) : {};
+    const gone = Object.entries(marks).flatMap(([f, m]) => lost(json(back[f]), m.found).map((x) => `${f}: ${x}`));
+    check(r.status === 200 && !gone.length, `${name}: and so does this`, r.status === 200 ? gone : r.text);
+  }
 
   /* An agent, from a .relic on its machine. */
   const record = path.join(HOME, "sess-a.jsonl");

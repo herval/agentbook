@@ -159,6 +159,18 @@ const formulasIn = (book: Book) => Object.fromEntries(rowsIn(book, "t1").flatMap
   const un = applyEdits(set.book, set.back).book;
   is([t(un), rowsIn(un, "t1").map((r) => !!r.head)], [t(was), [false, false]], "…all of it undone");
   ok(/options/.test(fails(() => edit(was, { kind: "setColumn", tab: "t1", column: "c1", to: { type: "dropdown" } }))), "A dropdown without options is refused");
+  const more = shapeFrom({ tabs: [{ id: "t1", name: "One", columns: [{ id: "c1" }, { id: "c2" }], frozen: { columns: 1, shade: "teal" } }] });
+  if ("error" in more) throw new Error(more.error);
+  const from = { ...was, shape: more };
+  for (const [e, says] of [
+    [{ kind: "setFrozen", tab: "t1", rows: 2, columns: 0 }, { rows: 2, shade: "teal" }],
+    [{ kind: "setFrozen", tab: "t1", columns: 0 }, { shade: "teal" }],
+    [{ kind: "deleteColumns", tab: "t1", columns: ["c1"] }, { shade: "teal" }],
+    [{ kind: "insertColumns", tab: "t1", after: null, columns: [{ id: "c9" }] }, { columns: 2, shade: "teal" }],
+  ] as [Edit, object][]) {
+    const done = edit(from, e);
+    is([t(done.book).frozen, t(applyEdits(done.book, done.back).book).frozen], [says, { columns: 1, shade: "teal" }], `What agentbook doesn't know of a tab's frozen part stays: ${e.kind}, and undone`);
+  }
 }
 {
   const was = sums();

@@ -7,7 +7,7 @@
 // changed here: a range whose end is gone, and what a sort moves.
 
 import { ROWS_MAX } from "./app-rows.ts";
-import { COLUMNS_MAX, TABS_MAX, cellProblem, columnFrom, isFormula, isSpill, keysBetween, nameProblem, shapeFrom, shown, valueOf } from "./sheet.ts";
+import { COLUMNS_MAX, TABS_MAX, cellProblem, columnFrom, held, isFormula, isSpill, keysBetween, nameProblem, shapeFrom, shown, valueOf } from "./sheet.ts";
 import type { Cell, Column, SheetRow, Tab, Value } from "./sheet.ts";
 import { msFrom, serialOf } from "./sheet-values.ts";
 import { rowsIn } from "./sheet-book.ts";
@@ -287,10 +287,9 @@ class Work {
       if (gone.size === t.columns.length) no("A tab keeps one column at least.");
       const end = !!e.end && Math.min(...gone) === t.columns.length - gone.size;
       const ids = new Set([...gone].map((x) => t.columns[x].id));
-      const held = t.frozen?.columns ? t.frozen.columns - [...gone].filter((x) => x < t.frozen!.columns!).length : 0;
+      const still = t.frozen?.columns ? t.frozen.columns - [...gone].filter((x) => x < t.frozen!.columns!).length : 0;
       const { frozen: f, ...bare } = t;
-      const frozen = { ...(f?.rows ? { rows: f.rows } : {}), ...(held ? { columns: held } : {}) };
-      this.#change({ ...bare, columns: t.columns.filter((_, x) => !gone.has(x)), ...(Object.keys(frozen).length ? { frozen } : {}) });
+      this.#change({ ...bare, columns: t.columns.filter((_, x) => !gone.has(x)), ...held(f?.rows || 0, still, f) });
       const cells = new Map<string, CellAt[]>();
       const rows = rowsIn(was, t.id).map((r) => {
         const out = Object.keys(r.cells).filter((c) => ids.has(c));
@@ -375,10 +374,8 @@ class Work {
     }
     if (e?.kind === "setFrozen") {
       const t = this.#tab(e.tab);
-      const at = (n: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(n) || 0)));
-      const frozen = { rows: e.rows == null ? t.frozen?.rows || 0 : at(e.rows, 50), columns: e.columns == null ? t.frozen?.columns || 0 : at(e.columns, 20) };
-      const { frozen: _, ...bare } = t;
-      this.#change({ ...bare, ...(frozen.rows || frozen.columns ? { frozen: { ...(frozen.rows ? { rows: frozen.rows } : {}), ...(frozen.columns ? { columns: frozen.columns } : {}) } } : {}) });
+      const { frozen: f, ...bare } = t;
+      this.#change({ ...bare, ...held(e.rows ?? (f?.rows || 0), e.columns ?? (f?.columns || 0), f) });
       return [froze(t)];
     }
     if (e?.kind === "setPlace") {
