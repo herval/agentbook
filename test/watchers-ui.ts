@@ -260,7 +260,7 @@ try {
     dispatchEvent(new Event("resize"));
     return { top: Math.round(r.top), bottom: Math.round(r.bottom), box: [Math.round(b.top), Math.round(b.bottom)] };
   })()`) as { top: number; bottom: number; box: number[] } | undefined;
-  check(onPhone && onPhone.top >= 0 && onPhone.bottom <= onPhone.box[0], "on an iPhone with its keyboard up, the list is on screen, clear of the box", onPhone);
+  check(onPhone && onPhone.top >= 0 && onPhone.bottom <= onPhone.box[0] && onPhone.box[0] - onPhone.bottom < 20, "on an iPhone with its keyboard up, the list is on screen, just over the box", onPhone);
   const enter = "document.querySelector('.wch-say textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))";
   await tab.js(enter);
   const picked = await until(async () => ((await tab.js("document.querySelector('.wch-say textarea').value")) === "Every weekday at 9, have Claude " && !(await tab.js("!!document.querySelector('#say-pop')")) ? true : null), 5e3);
