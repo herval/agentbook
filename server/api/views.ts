@@ -186,6 +186,7 @@ export interface View {
   machines_gone?: string[];
   prefs?: PageData["prefs"];
   online?: PageData["online"];
+  shared?: PageData["shared"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their

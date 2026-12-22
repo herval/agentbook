@@ -453,16 +453,43 @@ void (async () => {
     void (async () => {
       const conn = await (await incoming.accept()).connect();
       if (Buffer.from(conn.alpn()).toString() !== ALPN) return conn.close(1n, text("not a contacts connection"));
-      keep(keyOf(conn), conn);
+      const k = keyOf(conn);
+      keep(k, conn);
+      // They're back: what waited for them goes now, not at the next try, which may be 15 minutes off.
+      const waited = db.peopleByKey(k).filter((p) => backoff.delete(p.acct));
+      if (waited.length) void pump();
     })().catch((e) => log(`a connection didn't go through: ${e.message}`));
   }
 })();
 
+// ---------- being back ----------
+// Up again, or this machine awake again: a line to each person there's something between, so what waited at their end
+// comes now (above). Said twice, a tick apart, as the network may be back later than the machine.
+const TICK_MS = Math.min(RETRY_MS, 30e3);
+let greets = 1;
+let ticked = Date.now();
+async function greet() {
+  const keys = [...new Set(db.people().filter((p) => p.rel.some((r) => r === "contact" || r === "member" || r === "home")).map((p) => p.key))].filter((k) => !live(k));
+  for (let i = 0; i < keys.length; i += 8) await Promise.all(keys.slice(i, i + 8).map((k) => connection(k).catch(() => null)));
+}
+
 const tick = setInterval(() => {
+  const now = Date.now();
+  // Ticks stop while a machine sleeps.
+  if (now - ticked > TICK_MS + 60e3) {
+    greets = 2;
+    backoff.clear();
+  }
+  ticked = now;
+  if (greets > 0) {
+    greets--;
+    void greet();
+  }
   void pump();
   db.prune();
-}, Math.min(RETRY_MS, 30e3));
+}, TICK_MS);
 void pump();
+void greet();
 
 // ---------- stopping: with the page that started it ----------
 let stopping = false;

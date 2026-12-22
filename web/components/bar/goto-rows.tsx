@@ -6,7 +6,7 @@ import { artType, typeOfPage } from "../../lib/artifacts.ts";
 import { firstLine, groupStyle, hueVars, pageStyle } from "../../lib/format.ts";
 import { RANK, rankPlaces } from "../../lib/goto.ts";
 import type { Place, Ranked } from "../../lib/goto.ts";
-import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, threadHref, workspaceHref } from "../../lib/route.ts";
+import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, theirThingHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import type { Term } from "../../lib/search.ts";
 import { allRows, getApp, threadRow } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -46,6 +46,24 @@ export function routeKey(r: Route): string | null {
   if (r.name === "worktree") return `wip:${wipById(r.id)?.id || r.id}`;
   if (of[r.name]) return `${of[r.name]}:${r.id}`;
   return GO_SCREENS.some(([k]) => k === r.name) ? `screen:${r.name}` : null;
+}
+// What a place is called, for its tab in agentbook for Mac ("": nothing says yet).
+export function placeName(r: Route, s: AppState): string {
+  const d = s.data;
+  if (r.name === "session" || r.name === "sub") {
+    const t = threadRow(r.id, s);
+    return t ? t.title || threadName(t) : "";
+  }
+  if (r.name === "page") return d?.pages?.find((p) => p.id === r.id)?.title || "";
+  if (r.name === "note") return d?.notes?.find((n) => n.id === r.id)?.title || "";
+  if (r.name === "group") return d?.groups?.find((g) => g.id === r.id)?.name || "";
+  if (r.name === "person") return s.people?.find((u) => u.username === r.id)?.display_name || r.id || "";
+  if (r.name === "agent") return d ? agentName(r.id) : "";
+  if (r.name === "workspace") return d ? workspaces().find((w) => w.id === r.id)?.name || "" : "";
+  if (r.name === "myroutine") return d?.routines?.find((x) => x.id === r.id)?.name || "";
+  if (r.name === "machine") return r.id || "";
+  if (r.name === "worktree") return d ? wipById(r.id)?.title || "" : "";
+  return GO_SCREENS.find(([k]) => k === r.name)?.[1] || "";
 }
 // Where you are now goes first on the list of where you went (on every change of address, and as ⌘K opens).
 export function rememberPlace() {
@@ -141,6 +159,7 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const note = n.archived ? ARCHIVED : asks ? NEEDS : working ? PULSE : "";
     add({ key: `note:${n.id}`, kind: "Doc", name: n.title || "Untitled", href: noteHref(n.id), face: <ThingFace kind="note" of={n} className="goto-ico" />, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
   }
+  for (const x of data.shared || []) add({ key: `shared:${x.by}/${x.kind}:${x.id}`, kind: x.kind === "note" ? "Doc" : x.type ? artType(x.type)!.one : "Page", name: x.title || "Untitled", href: theirThingHref(x.by, x.id), face: <ThingFace kind={x.kind} of={x} className="pg-ico" />, sub: [`@${x.by}`, firstLine(x.start || "")].filter(Boolean).join(" · "), note: x.state === "asked" ? <span className="chip chip--sun">new</span> : "", rank: x.state === "asked" ? RANK.going : RANK.open, at: x.updated || x.at });
   for (const g of data.groups || []) {
     const needs = groupNeeds(g, rows);
     const live = groupLive(g, rows);

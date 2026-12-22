@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { setCompose } from "../../components/bar/compose.ts";
 import { FromChatGPT } from "../../components/artifacts/FromChatGPT.tsx";
-import { DocTile, noteAsks, PageTile } from "../../components/artifacts/tiles.tsx";
+import { DocTile, noteAsks, PageTile, SharedTile } from "../../components/artifacts/tiles.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Menu } from "../../components/Menu.tsx";
@@ -18,9 +18,10 @@ import { dashFace, loadDash } from "../../components/pages/dash.tsx";
 import { hasQueries, pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { getPageUi, setPageUi, usePageUi } from "../../components/pages/state.ts";
+import { SharedAsks } from "../../components/people/SharedAsk.tsx";
 import { Shell } from "../../components/Shell.tsx";
 import { post } from "../../lib/api.ts";
-import { ART_TYPES, artifactsHref, artMatches, artRows, artType, inShow, SHOWS } from "../../lib/artifacts.ts";
+import { ART_TYPES, artifactsHref, artMatches, artRows, artType, askedRows, inShow, SHOWS } from "../../lib/artifacts.ts";
 import type { ArtRow, ArtType } from "../../lib/artifacts.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { go, useRoute } from "../../lib/route.ts";
@@ -41,11 +42,16 @@ export function Artifacts() {
   const [q, setQ] = useState("");
   const [gpt, setGpt] = useState(false);
   const questions = data?.questions || [];
-  const waits = (x: ArtRow) => (x.note ? noteAsks(x.note, questions).length > 0 : pageWaits(x.page as unknown as PageRec) > 0);
+  const waits = (x: ArtRow) => (x.shared ? false : x.note ? noteAsks(x.note, questions).length > 0 : pageWaits(x.page as unknown as PageRec) > 0);
   const all = artRows(data);
+  const asks = askedRows(data);
   const shows = SHOWS.filter(([k]) => k === "all" || all.some((x) => (!type || x.type === type) && inShow(x, k, waits)));
   // A narrowing with nothing left in it (its last one was archived, say) shows them all.
   const show = shows.some(([k]) => k === r.show) ? r.show : "all";
+  // What others shared with you has a button of its own; the rest are in Show.
+  const theirs = shows.some(([k]) => k === "shared");
+  const menu = shows.filter(([k]) => k !== "shared");
+  const picked = show === "shared" ? "all" : show;
   const shown = all.filter((x) => inShow(x, show, waits));
   const typed = type ? shown.filter((x) => x.type === type) : shown;
   const list = q.trim() ? typed.filter((x) => artMatches(x, q)) : typed;
@@ -91,7 +97,7 @@ export function Artifacts() {
   useEffect(() => void post("/api/pages/shots", {}, { quiet: true }), []);
   // Only query panels need a live answer when the server has no preview yet.
   useEffect(() => {
-    for (const x of list.filter((x) => hasQueries(x.page)).slice(0, 12)) {
+    for (const x of list.filter((x) => x.page && hasQueries(x.page)).slice(0, 12)) {
       const p = x.page as unknown as PageRec;
       if (!getPageUi().dash[p.id] && !p.archived && !Object.keys(p.face || {}).length) loadDash(p);
     }
@@ -158,7 +164,8 @@ export function Artifacts() {
         }}
       />
       {isTitled(open) ? <Titled key={open} type={open} /> : open ? <Composer key={open} page="new" dash={open === "dashboard"} art={open === "page"} canvas={open === "canvas"} slides={open === "slides"} take={open === "take"} /> : null}
-      <section className="card ls">
+      <SharedAsks list={asks} />
+      <section className="card ls" hidden={!all.length && !!asks.length}>
         {all.length ? (
           <div className="at-bar">
             {pills.length > 1 || type ? (
@@ -181,20 +188,27 @@ export function Artifacts() {
                 <input type="search" placeholder="Find one" aria-label="Find one by its words" value={q} onChange={(e) => setQ(e.target.value)} />
               </label>
             ) : null}
-            {shows.length > 1 ? (
+            {theirs ? (
+              <button type="button" className={`at-show-b at-theirs${show === "shared" ? " is-on" : ""}`} aria-pressed={show === "shared"} data-theirs="" onClick={() => go(artifactsHref(type, show === "shared" ? "" : "shared"))}>
+                <Icon name="agents" />
+                Shared with you
+                <span className="n">{here.filter((x) => inShow(x, "shared", waits)).length}</span>
+              </button>
+            ) : null}
+            {menu.length > 1 ? (
               <Menu
                 className="at-menu at-show"
                 label="Show"
                 button={
-                  <span className={`at-show-b${show === "all" ? "" : " is-on"}`}>
+                  <span className={`at-show-b${picked === "all" ? "" : " is-on"}`}>
                     <Icon name="funnel" />
-                    {show === "all" ? "Show" : shows.find(([k]) => k === show)[1]}
+                    {picked === "all" ? "Show" : menu.find(([k]) => k === picked)[1]}
                     <Icon name="down" />
                   </span>
                 }
               >
                 {(close) =>
-                  shows.map(([k, l]) => (
+                  menu.map(([k, l]) => (
                     <button key={k} className={`fb-row fb-row--one${k === show ? " is-on" : ""}`} type="button" role="menuitemradio" aria-checked={k === show} data-show={k} onClick={() => (close(), go(artifactsHref(type, k)))}>
                       <span className="fb-nm">{l}</span>
                       <span className="fb-n">{here.filter((x) => inShow(x, k, waits)).length}</span>
@@ -208,6 +222,7 @@ export function Artifacts() {
         <div className="ls-list pg-grid">
           {list.length ? (
             list.map((x) => {
+              if (x.shared) return <SharedTile key={x.key} x={x.shared} type={x.type} href={x.href} />;
               if (x.note) return <DocTile key={x.key} n={x.note} />;
               const p = x.page as unknown as PageRec;
               return <PageTile key={x.key} type={x.type} p={hasQueries(p) ? dashFace(p, answers[p.id]) : p} />;

@@ -5,6 +5,7 @@ import type { RunsOn } from "./clouds.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { BotView } from "./bots.ts";
 import type { Role } from "./roles.ts";
+import type { PageType } from "./artifact-type.ts";
 import type { Term } from "./search.ts";
 import type { AvatarBird } from "./avatar-birds.ts";
 
@@ -520,6 +521,8 @@ export interface PageData {
   prefs?: Pick<Prefs, "theme" | "auto_archive" | "private_terminals" | "agent_thread_titles" | "invisible">;
   // Your contacts who are online now, by username (server/presence.ts).
   online?: string[];
+  // The pages and docs of other agentbooks shared with you.
+  shared?: SharedRow[];
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -870,6 +873,25 @@ export interface Added {
   // On Needs you too, until it's answered, opened or dismissed (server/api/views.ts addedFor).
   needs?: boolean;
 }
+// A page or a doc of someone on another agentbook, shared with you (server/api/people-spaces.ts): asked into (`asked`) or on
+// (`in`). `by`: whose, by their username here. `here`: their agentbook has sent a copy, and with it `type`, `updated`,
+// `emoji` and `start` (what it says it's about, or how it starts). `off`: when their agentbook was last heard from, while
+// it doesn't answer and there's no copy yet.
+export interface SharedRow {
+  kind: "page" | "note";
+  id: string;
+  by: string;
+  state: "asked" | "in";
+  at: string;
+  role: Role;
+  title: string;
+  here: boolean;
+  type?: "doc" | PageType;
+  updated?: string;
+  emoji?: string;
+  start?: string;
+  off?: string;
+}
 // The key a line under the bell is dismissed by (bell.dismiss, with when it happened: the same thing again later is a
 // new line).
 export const addedKey = (x: Pick<Added, "kind" | "news" | "id"> & { by?: string | null }) => `new:${x.kind}:${x.news || ""}:${x.id}:${x.by || ""}`;
@@ -1003,7 +1025,7 @@ export function queryUrl<P extends QueryPath>(path: P, input: QueryInput<P>): st
 }
 
 // Metadata beside the sidebar's ordered records; lists are assembled by the browser from those records.
-export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "presets">;
+export type SideData = Pick<PageData, "machine" | "github" | "preview" | "ws_running" | "cloning" | "added" | "ui" | "dismissed" | "unread_counts" | "images" | "boxes" | "mesh_trouble" | "machines_gone" | "online" | "shared" | "presets">;
 
 // Talks omit file_id, and messages shown through a guest identify their source thread.
 export type Message = Omit<StoredMessage, "file_id"> & { file_id?: string | null; guest?: string; agent?: string; to?: string[] };
