@@ -62,7 +62,7 @@ export function keptOutFrom(post: string | null | undefined): Set<string> {
   return out;
 }
 // What a thread may reach: what its person sees and it does too (core/acting.ts), less what's kept out, but a thread they
-// named to it with @thread:<id>.
+// named to it with @thread:<id> or a link.
 // `found(id)` is for a search, `read(id)` for one thread, and `quick(id)` is what's cheap to know, to leave out before
 // matching.
 function searchReach(D: Device, o: User, me: Asker, local: string) {

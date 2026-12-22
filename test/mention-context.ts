@@ -6,6 +6,7 @@
 //   - @thread:<id> injects inline summary + ab_thread_read pointer without joining the thread as a guest;
 //     strips nested Named: blocks; works for running, archived, and talk threads; allows ab_thread_read on an
 //     explicitly owner-mentioned thread even in a search_off workspace while keeping unmentioned threads blocked.
+//   - a thread's link, pasted, does the same, and only when the person wrote it, for a thread that's here.
 //   - @agent:<id> injects agent metadata + active threads (excluding search_off threads) without launching the agent.
 //   - Isolation: threads and agents of another user leak nothing; ones a contact shares
 //     resolve without leaking local machine paths.
@@ -18,6 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { AGENT_MENTION, agentById, agentsIn, MENTION, mentionNote, mentionsIn, namesIn, peopleIn, THREAD_MENTION, threadsIn } from "../plugin/shared/mentions.ts";
+import { threadLinksIn } from "../plugin/shared/links.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -162,6 +164,18 @@ const startSaying = async (text: string) => {
   check(selfNote.includes("it's you, this thread's own agent") && !selfNote.includes("ab_ping"), "mentionNote says an agent named is the one it's for, with no ab_ping to it", selfNote);
   const joinNote = mentionNote("Ask @agent:claude", {}, Date.now(), {}, { agents: { claude: { id: "claude", name: "Claude", kind: "claude", machine: "orchard", online: true, joins: true, to: "orchard~claude" } } });
   check(joinNote.includes('ab_ping({ to: "agent:orchard~claude", text })'), "mentionNote's ab_ping line names the agent as every page reads it", joinNote);
+  // Links to threads: a share link, and an address on an agentbook's own page.
+  const share = "https://relay.useagentbook.com/open#thread/acct-1/sess-uuid-1";
+  const linked = threadLinksIn(`See ${share}. Then [this](${share}?msg=m1), "http://localhost:4319/#/threads/orchard~agent%3Ajunoai?msg=m2", http://localhost:4319/#/threads/p1/sub/w:2 and https://relay.useagentbook.com/open#page/acct-1/x, https://example.com/#/pages/y, #/threads/z.`);
+  check(
+    linked.map((l) => [l.acct, l.id, l.msg].join(" ")).join(", ") === "acct-1 sess-uuid-1 , acct-1 sess-uuid-1 m1,  orchard~agent:junoai m2,  p1 ",
+    "threadLinksIn finds share links and page addresses, with their message, less the punctuation around them, and no other link",
+    JSON.stringify(linked),
+  );
+  const lnote = mentionNote(`Read ${share}?msg=m1.`, {}, Date.now(), {}, { threads: { [`${share}?msg=m1`]: { ...tMap["sess-uuid-1"], msg: "m1" } } });
+  check(lnote.includes(`- ${share}?msg=m1: the thread "Peer pings" (kite 28`) && lnote.includes('ab_thread_read({ thread: "sess-uuid-1" })') && lnote.includes('at: "m1"'), "mentionNote formats a linked thread as one named, with the message the link opens at", lnote);
+  const both = mentionNote(`Read @thread:sess-uuid-1 (${share})`, {}, Date.now(), {}, { threads: { ...tMap, [share]: tMap["sess-uuid-1"] } });
+  check(both.split('the thread "Peer pings"').length === 2, "a thread both named and linked is told of once", both);
   const people = { dana: { username: "dana", name: "Dana Reyes", bio: "Runs support", elsewhere: true }, ops: { username: "ops", name: "ops" } };
   const said = "Ask @Dana (and @ops), not @nobody, dana@example.com, @task:abc or @dana/widget.";
   check(peopleIn(said, people).map((x) => x.ref).join(" ") === "dana ops", "PERSON_MENTION finds handles in any case, once each, but not emails, typed tokens, widgets or unknown handles");
@@ -316,6 +330,36 @@ await (async () => {
     check(!readNamedSec.error && readNamedSec.text.includes("Alpha secret payload."), "ab_thread_read reads explicitly owner-mentioned search_off thread");
     const readHiddenSec = await osprey.tool("ab_thread_read", { thread: "sess-sec-hidden" });
     check(readHiddenSec.error, "ab_thread_read still blocks unmentioned search_off thread");
+
+    // ---------- A thread's link, pasted ----------
+    const page = (id: string, q = "") => `${URL}/#/threads/${encodeURIComponent(id)}${q}`;
+    await req("POST", "/api/hello", { body: { proc: "box-4", label: "plover", agent: "Claude", session_id: "sess-linked", cwd: project } });
+    const plover = agent("box-4");
+    await prompted(plover);
+    const alpha = page("sess-sec-named");
+    check((await plover.tool("ab_thread_read", { thread: "sess-sec-named" })).error && (await plover.tool("ab_thread_read", { thread: alpha })).error, "before it's linked, a search_off thread isn't read, by its id or its link");
+    // What an agent writes to it isn't its person's word.
+    await wren.post("/thread/ping", { to: "plover", text: `Look at ${alpha}` });
+    await owner.post("/api/sessions/sess-linked/messages", { text: `Is https://example.com/#/threads/sess-sec-named or ${URL}/open#thread/someone-else/sess-sec-named ours? And ${page("no-such-thread")}?` });
+    const heardOthers = await prompted(plover);
+    check(!heardOthers.includes("Secret alpha") && !heardOthers.includes("Named:"), "a link to another site, to someone else's agentbook or to no thread names nothing", heardOthers.slice(0, 900));
+    check((await plover.tool("ab_thread_read", { thread: "sess-sec-named" })).error, "and lets the agent read nothing");
+    await owner.post("/api/sessions/sess-linked/messages", { text: `${alpha} What can I do with a thread like this?` });
+    const heardLink = await prompted(plover);
+    check(heardLink.includes(`- ${alpha}: the thread "Secret alpha"`) && heardLink.includes('ab_thread_read({ thread: "sess-sec-named" })'), "a thread's link gives the agent what @thread:<id> does", heardLink.slice(0, 900));
+    const readLinked = await plover.tool("ab_thread_read", { thread: "sess-sec-named" });
+    check(!readLinked.error && readLinked.text.includes("Alpha secret payload."), "ab_thread_read reads a thread the person linked to", readLinked.text);
+    const readByLink = await plover.tool("ab_thread_read", { thread: alpha });
+    check(!readByLink.error && readByLink.text === readLinked.text, "and takes the link itself", readByLink.text);
+    check((await plover.tool("ab_thread_read", { thread: page("sess-sec-hidden") })).error, "but not of one they didn't link to");
+    const msgs = (await owner.get("/api/q/thread/sess-ctx?n=50")).records || {};
+    const mid = (Object.values(msgs) as Json[]).find((m) => m.text === "Looks good, ship it")?.id;
+    await owner.post("/api/sessions/sess-linked/messages", { text: `See ${page("sess-ctx", `?msg=${mid}`)}` });
+    const heardMsg = await prompted(plover);
+    check(!!mid && heardMsg.includes(`with at: "${mid}"`), "a link to a message says which", heardMsg.slice(0, 900));
+    const around = await plover.tool("ab_thread_read", { thread: page("sess-ctx", `?msg=${mid}`) });
+    check(!around.error && around.text.includes("around that message"), "and ab_thread_read of the link reads around the message", around.text);
+    check(!((await owner.get("/api/sessions/sess-linked")).guests || []).length, "a link brings nothing into the thread");
 
     // Referenced archived thread row is returned on /api/q/thread, /api/q/feed, and /api/q/side so UI chips render!
     const qThread = await owner.get("/api/q/thread/sess-target?n=50");

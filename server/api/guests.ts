@@ -25,6 +25,7 @@ import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts"
 import { canStart, linkedHere, needsKeys, signingOf, steer } from "../core/commands.ts";
 import { live } from "../core/services.ts";
 import { personOf } from "../core/acting.ts";
+import { threadsLinked } from "../core/links.ts";
 import { viewForReq } from "./views.ts";
 import { postLink, titleOf } from "./cli.ts";
 import { uploadsOf } from "./threads.ts";
@@ -394,10 +395,13 @@ export function guestFacts(post: string, o: User) {
 export async function threadReadFor(D: Device, o: User, me: Asker, b) {
   if (b.file) return threadFileFor(D, o, me, b.post, str(b.file, 300));
   const all = me.post ? together(me.post) : [];
-  const want = b.thread ? str(b.thread, 300) : null;
+  // By its link too, as the person pasted it, which may open at a message.
+  const link = b.thread ? threadsLinked(str(b.thread, 600))[0] : null;
+  const want = link?.id || (b.thread ? str(b.thread, 300) : null);
+  const at = b.at ? str(b.at, 300) : link?.msg || null;
   const here = want ? all.find((x) => x === want || namesThread(want, postRef(x)?.s.label, postRef(x)?.agent?.name)) : all[0];
   // A thread outside this conversation: one ab_search found.
-  if (want && (!here || all.length < 2)) return foundThreadRead(D, o, me, b.post, want, b.at ? str(b.at, 300) : null);
+  if (want && (!here || all.length < 2)) return foundThreadRead(D, o, me, b.post, want, at);
   if (all.length < 2) return { error: "This thread isn't a guest in another and has no guests: ab_thread_read reads the conversation of a thread with guests, or a thread ab_search found.", status: 404 };
   const id = here;
   // A person's own thread: it, and what's been said.
