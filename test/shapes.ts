@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { shapeOf, withDraft } from "../plugin/shared/shapes.ts";
-import type { Draft, TurnShape } from "../plugin/shared/types.ts";
+import type { Draft, PrCard, TurnShape } from "../plugin/shared/types.ts";
 import { createStore, publicState, sessionDetail } from "../plugin/shared/store.ts";
 import { contextText } from "../plugin/cli/context.ts";
 import { QUIET_MS, SHOWN_MAX, renderText } from "../server/show.ts";
@@ -243,6 +243,38 @@ store.commit({ t: "session.status", post: "s1", state: "idle", turn: "end" });
 store.commit({ t: "session.flag", post: "s1", archived: true });
 check(how().effective !== "needs" && !how().asking, "archived, it doesn't need you any more");
 store.commit({ t: "session.flag", post: "s1", archived: false });
+// What it ended asking is settled without you writing to it: a pull request of its merged or closed after it asked,
+// or three days gone by. A thread of its own, so the pull request stays out of s1's turns.
+store.commit({ t: "session.hello", proc: "box-9", agent: "claude", agent_name: "Claude", kind: "claude-code", label: "kite", session_id: "s9", cwd: dir, root: dir });
+const how9 = () => publicState(store.state).sessions.find((s) => s.id === "s9");
+const asks9 = (line: string) => {
+  store.commit({ t: "session.status", post: "s9", state: "working", turn: "start" });
+  store.commit({ t: "session.shape", post: "s9", shape: { verdict: { kind: "needs_you", line } } });
+  store.commit({ t: "message.add", post: "s9", from: "agent", via: "terminal", text: line });
+  store.commit({ t: "session.status", post: "s9", state: "idle", turn: "end" });
+};
+const realNow = Date.now;
+const daysOn = (days: number) => {
+  Date.now = () => realNow() + days * 86400e3;
+};
+asks9("Rotate the key?");
+daysOn(2.9);
+check(how9().effective === "needs", `just under three days after it asked, it still needs you (${how9().effective})`);
+daysOn(3.1);
+check(how9().effective === "idle" && !how9().asking, `three days after it asked, it doesn't any more (${how9().effective})`);
+Date.now = realNow;
+const PR9 = "https://github.com/acme/app/pull/9";
+const ghCard = (state: string, closed: string) => ({ number: 9, url: PR9, state, closed }) as unknown as PrCard;
+asks9("OK to merge #9?");
+store.commit({ t: "session.pr", post: "s9", url: PR9, number: 9, repo: "acme/app", how: "opened", at: new Date(realNow() - 3600e3).toISOString() });
+store.commit({ t: "session.pr", post: "s9", url: PR9, gh: ghCard("merged", new Date(realNow() - 1800e3).toISOString()) });
+check(how9().effective === "needs", `a pull request merged before it asked leaves it needing you (${how9().effective})`);
+store.commit({ t: "session.pr", post: "s9", url: PR9, gh: ghCard("merged", new Date(realNow() + 1000).toISOString()) });
+check(how9().effective === "idle" && !how9().asking, `merged after it asked, it doesn't need you any more (${how9().effective})`);
+store.commit({ t: "session.pr", post: "s9", url: PR9, off: true });
+check(how9().effective === "needs", `unlinked from the thread, that pull request doesn't count (${how9().effective})`);
+store.commit({ t: "session.pr", post: "s9", url: PR9, off: false, gh: ghCard("closed", new Date(realNow() + 1000).toISOString()) });
+check(how9().effective === "idle", `closed without merging after it asked, it doesn't need you either (${how9().effective})`);
 store.commit({ t: "session.hello", proc: "box-1", agent: "claude", agent_name: "Claude", kind: "claude-code", label: "wren", session_id: "s1", cwd: dir, root: dir });
 
 // ---------- differentiating Idle from Done (stage: "done" vs "idle") ----------
