@@ -370,6 +370,7 @@ export interface Runtime {
   // them on the thread when they changed. Null when it can't say now (left as they were). Claude Code's come from its
   // transcript instead, as they change (claude-code/follow.ts).
   mcps?(thread: string): Promise<McpServerSeen[] | null> | McpServerSeen[] | null;
+  mcpApp?(s: Session, step: string, request?: import("../../shared/mcp-apps.ts").McpAppCall): Promise<object>;
   // Per-agent supported modes for runtimes whose modes are discovered dynamically (generic ACP).
   modes?(): Mode[] | null;
   // Cleanly stop child processes when a dynamically added runtime is removed.

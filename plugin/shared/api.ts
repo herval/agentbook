@@ -426,6 +426,7 @@ export interface FeedCounts {
 // said (transcript.ts stepLink), which its row shows by name.
 export interface Step {
   id: string;
+  mcpApp?: import("./mcp-apps.ts").McpAppLabel;
   kind: string;
   turn?: number;
   at?: string | null;

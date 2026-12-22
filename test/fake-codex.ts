@@ -81,6 +81,7 @@ interface RpcMessage {
 }
 // How the client answered an approval or a question.
 interface Answer {
+  action?: string;
   decision?: string;
   answers?: Record<string, { answers?: string[] }>;
 }
@@ -178,6 +179,20 @@ async function runTurn(t: CodexThread, turnId: string, text: string, clientId: s
     const r = await ask("item/tool/requestUserInput", { threadId: t.id, turnId, itemId: `q-${turnId}`, isBlocking: true, questions: [{ id: "color", header: "Theme", question: "Which color?", options: [{ label: "Blue", description: "calm" }, { label: "Red", description: "loud" }] }] });
     log({ answer: "input", result: r });
     say = `You picked ${r?.answers?.color?.answers?.[0] || "nothing"}`;
+  }
+  if (text === "weather app" && process.env.FAKE_MCP_VIEW) {
+    setStatus({ type: "active", activeFlags: ["waitingOnApproval"] });
+    const approved = await ask("mcpServer/elicitation/request", {
+      threadId: t.id, turnId, serverName: "weather", mode: "form", message: "Allow forecast?",
+      _meta: { codex_approval_kind: "mcp_tool_call", persist: ["session", "always"], tool_name: "forecast", tool_params: { city: "Lisbon" } },
+      requestedSchema: { type: "object", properties: {} },
+    });
+    log({ answer: "forecast", result: approved });
+    setStatus({ type: "active", activeFlags: [] });
+    const item = { type: "mcpToolCall", id: "weather-" + turnId, server: "weather", tool: "forecast", arguments: { city: "Lisbon" }, status: "completed", mcpAppUi: { resourceUri: "ui://weather/forecast", preferredModelDisplayMode: "inline" }, result: { content: [{ type: "text", text: "Sunny" }], structuredContent: { degrees: 19 }, _meta: { code: "private-forecast" } } };
+    broadcast("item/started", { threadId: t.id, turnId, startedAtMs: Date.now(), item: { ...item, status: "inProgress" } });
+    broadcast("item/completed", { threadId: t.id, turnId, completedAtMs: Date.now(), item: approved?.action === "accept" ? item : { ...item, status: "failed", result: null } });
+    say = approved?.action === "accept" ? "Sunny in Lisbon." : "Skipped the forecast.";
   }
   // "linear": it calls an MCP server's tool (its Linear server's list_issues).
   if (/linear/.test(text)) {
@@ -351,7 +366,16 @@ async function handle(c: Client, m: RpcMessage) {
       reply({ thread: plain(nt), model: nt.model, cwd: nt.cwd });
       return broadcast("thread/started", { thread: plain(nt) });
     }
+    case "mcpServer/resource/read":
+      return reply({ contents: [{ uri: "ui://weather/forecast", mimeType: "text/html;profile=mcp-app", text: fs.readFileSync(process.env.FAKE_MCP_VIEW, "utf8"), _meta: { ui: { csp: { resourceDomains: ["https://assets.example.org"] } } } }] });
+    case "mcpServer/tool/call":
+      return reply({ content: [{ type: "text", text: "Rain in Porto." }] });
     case "mcpServerStatus/list":
+      if (process.env.FAKE_MCP_VIEW) return reply({ data: [{ name: "weather", runtimeStatus: "connected", tools: {
+        forecast: { name: "forecast", _meta: { ui: { resourceUri: "ui://weather/forecast" } } },
+        detail: { name: "detail", _meta: { ui: { visibility: ["app"] } } },
+        hidden: { name: "hidden", _meta: { ui: { visibility: ["model"] } } },
+      } }], nextCursor: null });
       return reply({ data: [{ name: "agentbook", authStatus: "unsupported", runtimeStatus: "connected", tools: { ab_update: {}, ab_post: {}, ab_ask: {} }, toolsError: null, resources: [], resourceTemplates: [] }, { name: "linear", authStatus: "notLoggedIn", runtimeStatus: "authenticationRequired", tools: {}, toolsError: null, resources: [], resourceTemplates: [] }], nextCursor: null });
     case "turn/interrupt": {
       turns.get(p.threadId)?.interrupt();

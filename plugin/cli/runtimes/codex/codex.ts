@@ -57,6 +57,7 @@ import type { CodexFileChange } from "../../../shared/diff.ts";
 import { codexRoutines } from "./automations.ts";
 import { createModelReader } from "./models.ts";
 import { createCommands } from "./commands.ts";
+import { AppError, codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
 import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, settingsOf, stepOf, unwrap } from "./items.ts";
 import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
@@ -685,6 +686,10 @@ export function createCodex(): Runtime {
           step.error = errorOf(item);
           d.errors++;
         } else if (!d.noted.has(item.id)) {
+          if (item.type === "mcpToolCall") {
+            const app = apps.remember(id, item);
+            if (app) step.mcpApp = app;
+          }
           // What it changed, once: from a file change's diffs, and the commits a command made.
           d.noted.add(item.id);
           if (item.type === "fileChange") for (const e of codexEdits(item as CodexFileChange, th.cwd)) noteEdit(d, step, { ...e, at }, th.cwd);
@@ -742,8 +747,10 @@ export function createCodex(): Runtime {
         if (!req.asks.size) rpc.reply(m.id, { answers: {} });
         return;
       }
-      case "mcpServer/elicitation/request":
-        return rpc.reply(m.id, { action: "decline" });
+      case "mcpServer/elicitation/request": {
+        const approval = mcpToolApproval(p);
+        return approval ? ask(approval) : rpc.reply(m.id, { action: "decline" });
+      }
       default:
         return rpc.refuse(m.id, `agentbook can't handle ${m.method}`);
     }
@@ -757,6 +764,7 @@ export function createCodex(): Runtime {
     const yes = e.behavior === "allow";
     if (r.method === "execCommandApproval" || r.method === "applyPatchApproval") rpc.reply(r.rpcId, { decision: yes ? "approved" : "abort" });
     else if (r.method === "item/permissions/requestApproval") rpc.reply(r.rpcId, yes ? { permissions: r.params.permissions || {}, scope: "turn" } : { permissions: {} });
+    else if (r.method === "mcpServer/elicitation/request") rpc.reply(r.rpcId, yes ? { action: "accept", content: {} } : { action: "decline" });
     else rpc.reply(r.rpcId, { decision: yes ? "accept" : "decline" });
     return true;
   }
@@ -927,17 +935,27 @@ export function createCodex(): Runtime {
     await connect();
     const loaded = !!threads.get(id)?.subscribed;
     if (!loaded && mcpListed && Date.now() - mcpListed.at < 60e3) return mcpListed.list;
-    const all: CodexMcpStatus[] = [];
-    let cursor: string | null = null;
-    do {
-      const r = await call<CodexList<CodexMcpStatus>>("mcpServerStatus/list", { detail: "toolsAndAuthOnly", ...(loaded ? { threadId: id } : {}), ...(cursor ? { cursor } : {}) });
-      all.push(...(r?.data || []));
-      cursor = r?.nextCursor || null;
-    } while (cursor && all.length < 300);
-    const list = mcpSorted(all.map(mcpOf));
+    const list = mcpSorted((await catalog(loaded ? id : null)).map(mcpOf));
     if (!loaded) mcpListed = { at: Date.now(), list };
     return list;
   }
+
+  async function catalog(id: string | null, scope?: { serverName: string; environmentId?: string; connectorId?: string }) {
+    const all: CodexMcpStatus[] = [];
+    let cursor: string | null = null;
+    do {
+      const r = await call<CodexList<CodexMcpStatus>>("mcpServerStatus/list", { detail: "toolsAndAuthOnly", ...(id ? { threadId: id } : {}), ...scope, ...(cursor ? { cursor } : {}) });
+      all.push(...(r?.data || []));
+      cursor = r?.nextCursor || null;
+    } while (cursor && all.length < 300);
+    return all;
+  }
+
+  const apps = codexApps(call, async (id, scope) => {
+    // A historical call can outlive the daemon's connection. Load the original thread only on Open.
+    await follow(id);
+    return catalog(id, scope);
+  });
 
   // The skills Codex can use, for the newest thread's folder. Kept on the newest post when they change.
   async function skills() {
@@ -1032,6 +1050,14 @@ export function createCodex(): Runtime {
     live: (s) => liveOf(digest(s)),
     summary: (s) => summaryOf(digest(s), s),
     mcps,
+    async mcpApp(s, step, request) {
+      try {
+        await connect();
+        return await apps.open(s.id, step, s.side_at, request);
+      } catch (e) {
+        return { status: 502, error: e instanceof AppError ? e.message : request ? "Codex didn't confirm the call. Check before repeating." : "Codex couldn't open the app." };
+      }
+    },
     working: (id) => !!threads.get(id)?.turn,
     blocked: () => null,
     resumeCommand: (s) => `cd ${s.cwd || s.root || "."} && codex resume ${s.session_id}`,

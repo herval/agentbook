@@ -20,6 +20,7 @@ import { AskBlock, InConvo, askSpot, askerOf } from "../post/Ask.tsx";
 import { PollInConvo } from "../post/Poll.tsx";
 import { Bubble, peekOf, pollShown } from "./Bubble.tsx";
 import { EditsBubble } from "./Changes.tsx";
+import { McpApp } from "./McpApp.tsx";
 import { Answered } from "./guest-convo.tsx";
 import { setThreadUi, useThreadUi } from "./page-ui.ts";
 import { foldPics, knownFiles } from "./msg-pics.ts";
@@ -90,6 +91,7 @@ interface Item {
   q?: Question;
   poll?: FPostRow;
   edits?: Step[];
+  app?: Step;
   subs?: Sub[];
 }
 // Thinking, Diffs and Raw output, over its conversation (on its page, at the end of its actions' row; in the Workbench,
@@ -174,6 +176,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const convo = [
     ...said.map((m, i): Item => ({ at: m.at, agent: m.from !== "human", said: true, m, i })),
     ...(thinking ? workNotes : []).map((st): Item => ({ at: st.at, agent: true, say: st })),
+    ...(s.mine === false ? [] : steps.filter((st) => st.mcpApp && st.done && !st.error && st.done >= from)).map((app): Item => ({ at: app.done, agent: true, app })),
     ...asks.map((x): Item => ({ at: askSpot(x, own), agent: true, open: !x.answered, q: x })),
     // Those older than the messages read so far show once those are.
     ...(s.polls || []).filter((p) => p.created >= from).map((p): Item => ({ at: p.created, agent: !!p.poster.agent, open: !p.poll.closed, poll: p })),
@@ -211,6 +214,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
         {shown.length ? (
           shown.map((c, i) => {
             const after = shown[i - 1]?.agent && !shown[i - 1].subs;
+            if (c.app) return <McpApp key={JSON.stringify([s.id, c.app.id])} thread={s.id} step={c.app} />;
             if (c.subs) return <SubLines key={`sub:${c.subs[0].id}`} s={t} list={c.subs} />;
             if (c.say) return <SayBubble key={`say:${c.say.id}`} st={c.say} s={s} more={after} />;
             if (c.edits) return <EditsBubble key={`ed:${c.edits[0].id}`} list={c.edits} s={s} more={after} canWrite={canWrite} />;

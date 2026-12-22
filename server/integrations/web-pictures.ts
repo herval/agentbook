@@ -41,6 +41,7 @@ export interface Picture {
 }
 // What a GET takes: a picture (`PICTURE`), or a file an artifact loads (fetchWebFile).
 interface Want {
+  allowed?: (url: URL) => boolean;
   accept: string;
   max: number;
   what: string; // "picture", "file": for what it says
@@ -57,6 +58,7 @@ function download(url: string, hosts: Set<string>, hops = 0, want: Want = PICTUR
     return Promise.reject(failure(400, "That isn't a web address."));
   }
   if (!/^https?:$/.test(u.protocol) || u.username || u.password) return Promise.reject(failure(400, `Only a ${want.what} on the web, at an http or https address.`));
+  if (want.allowed && !want.allowed(u)) return Promise.reject(failure(403, "Blocked by the app's network policy."));
   const host = u.hostname.replace(/^\[|\]$/g, "");
   const trusted = hosts.has(u.host) || hosts.has(u.hostname);
   if (net.isIP(host) && !isPublic(host) && !trusted) return Promise.reject(failure(403, `${host} isn't on the public internet.`));
@@ -109,8 +111,8 @@ const mbOf = (n: number) => (n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `$
 // GET a file an artifact loads from the web (server/artifact-web.ts): a script, a stylesheet, a font, a picture, of
 // up to `max` bytes. From the public internet only, as a picture is; never a web page (a site's "not found" page,
 // say). -> { type, buf, url (where it ended up) }.
-export function fetchWebFile(url: string, hosts: Set<string>, max: number): Promise<Picture & { url: string }> {
-  return download(url, hosts, 0, { accept: "*/*", max, what: "file", why: (t) => (/^(text\/html|application\/xhtml\+xml)$/.test(t) ? "That's a web page, not a file it loads" : null) });
+export function fetchWebFile(url: string, hosts: Set<string>, max: number, allowed?: (url: URL) => boolean): Promise<Picture & { url: string }> {
+  return download(url, hosts, 0, { accept: "*/*", max, allowed, what: "file", why: (t) => (/^(text\/html|application\/xhtml\+xml)$/.test(t) ? "That's a web page, not a file it loads" : null) });
 }
 
 // GET a web page's head, for its link card (unfurl.ts): { url (where it ended up), html (its first 512 KB) }. From

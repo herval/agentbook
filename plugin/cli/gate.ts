@@ -237,6 +237,7 @@ export function createGate({ home, roots = () => [], readRoots = roots, postOf =
     // A pipeline can both start a thread and deliver the next step. Preserve old gates' signing rules.
     if (s.signed.some((k) => k === "post.start" || k === "post.deliver" || k === "post.answer") && !s.signed.includes("post.pipeline")) s.signed = [...s.signed, "post.pipeline"];
     if (s.signed.includes("post.start") && !s.signed.includes("chatgpt.list")) s.signed = [...s.signed, "chatgpt.list", "chatgpt.page", "chatgpt.site"];
+    if (s.signed.some((k) => k === "post.start" || k === "post.answer" || k === "post.deliver") && !s.signed.includes("post.mcp_app")) s.signed = [...s.signed, "post.mcp_app"];
     // Its own update changes what runs here, as a cloud machine's does: a list saved before it signs it alike.
     if (s.signed.includes("cloud.setup") && !s.signed.includes("cli.update")) s.signed = [...s.signed, "cli.update"];
     if (s.signed.includes("cli.update") && !s.signed.includes("runtime.install")) s.signed = [...s.signed, "runtime.install"];

@@ -5669,6 +5669,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   };
   // A code block of one of a post's messages, run in its folder (runs.ts), and one running, stopped.
   commands["post.run"] = async (args, c) => codeRuns.start(args, c?.by || null);
+  commands["post.mcp_app"] = async ({ post, step, call }) => {
+    const s = state.sessions[post];
+    const rt = s && !s.cloud && rtOf(s);
+    if (!rt?.mcpApp) return no(404, "No MCP app for this thread.");
+    return rt.mcpApp(s, step, call);
+  };
   commands["post.run_stop"] = async (args) => codeRuns.stop(args);
   // A routine for no page and no thread runs its commands in the home folder.
   commands["page_routine.run"] = async (args) => routineRunner.execute({ ...args, root: args.root || os.homedir() });
