@@ -510,8 +510,8 @@ function takenBack(row: InboxRow, who: Who) {
   people().setSpaceIn(who.user_id, b.space, null, null, now());
   pushLive();
 }
-// The pages and docs of theirs you're asked into or on, for your Artifacts and your search: each as their agentbook last
-// sent it, or, until its first copy is here (`here`), by the name the ask gave. Only your browser gets them: an agent of
+// What of theirs you're asked into or in, for your Artifacts, Groups, Tasks and search: each as their agentbook last sent
+// it, or, until its first copy is here (`here`), by the name the ask gave. Only your browser gets them: an agent of
 // yours reads the ones it's put on through elsewhere.pages, below.
 const COPY_MS = 60e3;
 viewSources.push((req, v) => {
@@ -521,7 +521,7 @@ viewSources.push((req, v) => {
     .flatMap((x): SharedRow[] => {
       const sp = parseSpace(x.space);
       const by = accounts.byId(x.home);
-      if (!sp || !by || by.deleted || (sp.kind !== "page" && sp.kind !== "note")) return [];
+      if (!sp || !by || by.deleted) return [];
       const r = x.state === "in" ? people().record(x.home, sp.id) : null;
       const b = r?.type === sp.kind ? (JSON.parse(r.body) as Row) : null;
       // In, with no copy, and they took it back, or their agentbook was heard from well after your yes: they archived it.
@@ -535,11 +535,14 @@ viewSources.push((req, v) => {
           state: x.state,
           at: x.at,
           role: roleThere(x.home, x.space),
-          title: String(b?.title || x.name || ""),
+          title: String((sp.kind === "group" ? b?.name : b?.title) || x.name || ""),
           here: !!b,
-          ...(b ? { type: sp.kind === "note" ? ("doc" as const) : typeOfPage(b), updated: String(b.updated || r!.got) } : {}),
+          ...(b ? { updated: String(b.updated || r!.got) } : {}),
+          ...(b && sp.kind === "note" ? { type: "doc" as const } : b && sp.kind === "page" ? { type: typeOfPage(b) } : {}),
+          ...(b && sp.kind === "group" ? { threads: (b.threads || []).length } : {}),
+          ...(b?.done && sp.kind === "task" ? { done: true, ...(b.done_at ? { done_at: String(b.done_at) } : {}) } : {}),
           ...(b?.emoji ? { emoji: String(b.emoji) } : {}),
-          ...(b && (b.about || b.text) ? { start: plainMd(String(b.about || b.text)).slice(0, 240) } : {}),
+          ...(b && (b.about || b.text || b.brief || b.note) ? { start: plainMd(String(b.about || b.text || b.brief || b.note)).slice(0, 240) } : {}),
           ...(!b && offSince(x.home) ? { off: offSince(x.home)! } : {}),
         },
       ];

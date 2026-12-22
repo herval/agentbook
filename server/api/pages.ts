@@ -2,7 +2,7 @@ import path from "node:path";
 import { pageFor } from "../policy.ts";
 import { localPicture, names, picture } from "../../plugin/shared/pictures.ts";
 import { changedWith, typeOfPage } from "../../plugin/shared/artifact-type.ts";
-import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageId, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
+import { contributes, dashboardWidgetFrom, filterInputs, outline, PAGE_WIDGETS, pageDetail, pageRole, postPages, taskItems, widgetFrom, writtenPage, type WidgetWritten } from "../../plugin/shared/pages.ts";
 import { pageAdvice } from "../../plugin/shared/page-shape.ts";
 import { WIDGET_HEADERS, widgetDocument } from "../live-block.ts";
 import { setStates, statesWrong } from "./live-state.ts";
@@ -33,7 +33,7 @@ import { routines, routinesArchivedWith } from "./routines.ts";
 import { blobOk, byYou } from "./groups.ts";
 import { rowsBack } from "./app-data.ts";
 import { writesPages } from "./launch.ts";
-import { wholeName } from "../../plugin/shared/ids.ts";
+import { uuidv7, wholeName } from "../../plugin/shared/ids.ts";
 import { atLeast, isRole, roleOf, ROLES_ON } from "../../plugin/shared/roles.ts";
 import type { May } from "../../plugin/shared/roles.ts";
 import { actingAs, agentSees } from "../core/acting.ts";
@@ -305,7 +305,7 @@ route("POST", "/api/pages", async (req, res) => {
   const b = await readBody<{ title?: string; emoji?: string; about?: string; color?: string }>(req);
   const title = str(b.title, 120).trim();
   if (!title) return fail(res, 400, "A page needs a title.");
-  const pid = pageId(title, (id) => !!state.pages[id]);
+  const pid = uuidv7();
   commit({ t: "page.create", pid, title, emoji: b.emoji ? str(b.emoji, 16) : undefined, about: str(b.about, 600), color: isColor(b.color) ? b.color : null, by: { user: viewerName(req) }, owner: req.user.id, contributors: [], widgets: [], hand: true });
   ok(res, { id: pid });
 });
@@ -541,7 +541,7 @@ export async function dashboardWriteForAgent(D: Device, o: User, me: Asker, b) {
   }
   const { widgets: panels, notes, tasks, ...meta } = change;
   // The dashboard as the write would leave it, its new and changed panels run on it.
-  const pid = p?.id || pageId(title, (x) => !!state.pages[x]);
+  const pid = p?.id || uuidv7();
   const draft = { id: pid, owner: p ? p.owner : o.id, dash, widgets: p ? writtenPage(p, change).widgets : panels };
   const tried = panels.filter(isPanel);
   // Editing saved widgets on an existing page keeps the legacy record.
@@ -668,7 +668,7 @@ export function pageWriteForAgent(D: Device, o: User, me: Asker, b): Reply & { i
     w = made;
     const off = statesWrong(b.states, { page: { widgets: w.widgets } as Page });
     if (off) return { error: off, status: 400 };
-    const pid = pageId(title, (id) => !!state.pages[id]);
+    const pid = uuidv7();
     commit({ t: "page.create", pid, title, emoji: w.emoji, about: w.about || "", color: isColor(b.color) ? b.color : null, by, owner: o.id, contributors: [], widgets: w.widgets, summary: w.summary });
     setStates(b.states, { page: state.pages[pid] }, o.username);
     const advice = pageAdvice({ after: state.pages[pid]?.widgets || w.widgets, written: w.widgets, made: true }).lines;

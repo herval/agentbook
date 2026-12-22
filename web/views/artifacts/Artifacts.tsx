@@ -19,9 +19,10 @@ import { hasQueries, pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
 import { getPageUi, setPageUi, usePageUi } from "../../components/pages/state.ts";
 import { SharedAsks } from "../../components/people/SharedAsk.tsx";
+import { sharedAsks } from "../../lib/shared.ts";
 import { Shell } from "../../components/Shell.tsx";
 import { post } from "../../lib/api.ts";
-import { ART_TYPES, artifactsHref, artMatches, artRows, artType, askedRows, inShow, SHOWS } from "../../lib/artifacts.ts";
+import { ART_TYPES, artifactsHref, artMatches, artRows, artType, inShow, SHOWS } from "../../lib/artifacts.ts";
 import type { ArtRow, ArtType } from "../../lib/artifacts.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
 import { go, useRoute } from "../../lib/route.ts";
@@ -44,7 +45,7 @@ export function Artifacts() {
   const questions = data?.questions || [];
   const waits = (x: ArtRow) => (x.shared ? false : x.note ? noteAsks(x.note, questions).length > 0 : pageWaits(x.page as unknown as PageRec) > 0);
   const all = artRows(data);
-  const asks = askedRows(data);
+  const asks = sharedAsks(data, "artifacts");
   const shows = SHOWS.filter(([k]) => k === "all" || all.some((x) => (!type || x.type === type) && inShow(x, k, waits)));
   // A narrowing with nothing left in it (its last one was archived, say) shows them all.
   const show = shows.some(([k]) => k === r.show) ? r.show : "all";

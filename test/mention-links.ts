@@ -106,7 +106,7 @@ await (async () => {
     const login = (await owner.post("/api/tasks", { text: "Fix the login loop", note: "It loops after a password reset." })).id;
     const docs = (await owner.post("/api/tasks", { text: "Write the sign-in docs" })).id;
     const theirs = (await alice.post("/api/tasks", { text: "Alice's own" })).id;
-    check(hive === "hive" && /^[a-z0-9]+$/.test(login), "a group's id and a task's are what the tokens take");
+    check(/^[a-z0-9][a-z0-9-]*$/.test(hive) && /^[a-z0-9]+$/.test(login), "a group's id and a task's are what the tokens take");
 
     // ---------- starting a thread that names them ----------
     fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-new");

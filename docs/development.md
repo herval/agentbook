@@ -4,6 +4,8 @@
 
 agentbook is written in TypeScript that Node runs as it is. `make build` puts all of agentbook in one file, `dist/plugin/agentbook.mjs`, with nothing to install: agentbook-cli, the hooks, the MCP server, the server and the page (`node dist/plugin/agentbook.mjs webui`). Three parts: `server/` is agentbook-server (accounts, everything machines send, the integrations), `web/` is the page it serves (React, `web/app.tsx`), and `plugin/` is the Claude Code plugin with agentbook-cli (`plugin/cli/`: drivers, transcripts, the gate), the hooks, an MCP server and a skill. They share only `plugin/shared/` and talk only through the protocol in `plugin/shared/protocol.ts`.
 
+Everything made gets a unique id, a UUIDv7 (`uuidv7()` in `plugin/shared/ids.ts`), never one from its name: names repeat, change, and are the same on two people's agentbooks. A name is only for looking up what someone typed. Things made before 2026-12-22 keep the ids they had, some of them words from their title (`agentbook-soft-launch`), so links and mentions to them still work.
+
 Plans and design notes are in [design/](../design/), and mockups in [mockups/](../mockups/). See [Pipelines](pipelines.md) for workspace workflows, an example factory and the local tests.
 
 ## Run from a checkout

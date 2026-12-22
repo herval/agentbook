@@ -37,12 +37,12 @@ export function hermesProfileLive(dir: string) {
 export const hermesHomeLive = (dir: string) => path.basename(path.dirname(path.resolve(dir))) !== "profiles" || hermesProfileLive(path.resolve(dir));
 
 // The profiles a Hermes root has, by name: each one's folder, named as Hermes names it.
-export function hermesProfiles(root: string): { key: string; name: string; dir: string }[] {
+export function hermesProfiles(root: string): { name: string; dir: string }[] {
   const dir = path.join(root, "profiles");
   let entries: fs.Dirent[];
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
   return entries
     .filter((e) => e.isDirectory() && PROFILE_ID.test(e.name) && hermesProfileLive(path.join(dir, e.name)))
-    .map((e) => ({ key: e.name, name: `Hermes ${e.name}`, dir: path.join(dir, e.name) }))
-    .sort((a, b) => a.key.localeCompare(b.key));
+    .map((e) => ({ name: `Hermes ${e.name}`, dir: path.join(dir, e.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

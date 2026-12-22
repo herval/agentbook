@@ -5,11 +5,12 @@
 
 import { check, start, sleep, until } from "./harness-chrome.ts";
 import { inBase64, sheetFiles } from "./sheet-sample.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 const t = await start("sheets-ui", 5380, 10);
 const me = t.cookie;
 const { id, error } = await t.req("POST", "/api/pages/artifact", { cookie: me, body: { files: inBase64(sheetFiles()), title: "Kayak orders" } });
-check(id === "kayak-orders", "a Sheet is made as any artifact is", error);
+check(isUuid(id), "a Sheet is made as any artifact is", error);
 
 const taken: string[] = [];
 const nextFrame = async () => {
@@ -113,7 +114,7 @@ await until(() => a.js(`!!document.querySelector('[data-import="file"]')`), 3000
 await a.shot("import-menu");
 await keepHere();
 await a.js(`document.querySelector('[data-import="file"]').click()`);
-check(await until(() => a.js(`location.hash.includes("camp-list")`), 8000), "a CSV picked under Import is a Sheet, which opens", await a.js("location.hash"));
+check(await until(() => a.js(`/pages\\/[0-9a-f-]{36}/.test(location.hash) && /camp.list/i.test(document.querySelector(".prof-head h1")?.textContent)`), 8000), "a CSV picked under Import is a Sheet, which opens", await a.js("location.hash"));
 f = await nextFrame();
 await on(`${cell("A2")}?.textContent === "Tent" && ${cell("C4")}.textContent === "$171.00".replace("171.00", "125.50") && document.querySelector("#tabs [role=tab]").textContent === "Sheet1"`, "its formulas calculated, its numbers as they were");
 await a.shot("csv-in");
@@ -124,7 +125,7 @@ await a.js(`fetch("/api/pages/${id}/download").then((r) => r.blob()).then((b) =>
   d.items.add(new File([b], "Kayaks 2027.xlsx"));
   for (const type of ["dragover", "drop"]) document.querySelector(".ls-page").dispatchEvent(new DragEvent(type, { dataTransfer: d, bubbles: true, cancelable: true }));
 })`);
-check(await until(() => a.js(`location.hash.includes("kayaks-2027")`), 8000), "an Excel file dropped on Artifacts is one too", await a.js("location.hash + ' ' + (document.querySelector('.toast')?.textContent || '')"));
+check(await until(() => a.js(`/pages\\/[0-9a-f-]{36}/.test(location.hash) && /kayaks 2027/i.test(document.querySelector(".prof-head h1")?.textContent)`), 8000), "an Excel file dropped on Artifacts is one too", await a.js("location.hash + ' ' + (document.querySelector('.toast')?.textContent || '')"));
 f = await nextFrame();
 await on(`${cell("A2")}?.textContent === "Blue kayak" && ${cell("D2")}.textContent === "$1,240.50" && ${cell("E2")}.textContent === "4 Mar 2027" && ${cell("B2")}.querySelector(".pill")?.textContent === "Sent" && ${cell("C2")}.querySelector(".tick.is-on") && [...document.querySelectorAll("#tabs [role=tab]")].map((b) => b.textContent).join() === "Orders,Numbers,Blank"`, "a Sheet's own Excel file has its tabs, formats, dropdown and ticks");
 await a.shot("xlsx-in");

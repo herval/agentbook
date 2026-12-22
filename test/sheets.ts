@@ -20,6 +20,7 @@ import { bookRead, sheetOf } from "../plugin/cli/claude-sheet.ts";
 import { LINK, ROWS_SAID, SHAPE_SAID, inBase64, readLog, readOrders, readProject, readSheets as claudeSheets, readWidths, sheetFiles } from "./sheet-sample.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -145,7 +146,7 @@ try {
   };
   const cellOf = (r: Json, at: string, c: string) => (r.rows as [string, Json][])?.find(([p]) => p === at)?.[1].cells[c];
   const made = await req("POST", "/api/pages/artifact", { files: inBase64({ ...sheetFiles(), "index.html": "<script>parent.postMessage('mine','*')</script>" }), title: "Kayak orders" }, me);
-  check(made.status === 200 && made.id === "kayak-orders", "a Sheet is made as any artifact is", made);
+  check(made.status === 200 && isUuid(made.id), "a Sheet is made as any artifact is", made);
   const p1 = await page(made.id);
   check(!Object.keys(p1.files || {}).includes("rows.json") && p1.rows?.sha, "its rows aren't a file of it, and go with its version", p1.files);
   const link = (await req("GET", `/api/pages/${made.id}/artifact`, undefined, me)).url as string;
@@ -156,8 +157,8 @@ try {
   const all = await rowsAt(made.id);
   check(all.rows?.length === 5006 && all.rev > 0 && cellOf(all, "t1/r2", "item") === "Blue kayak", "and all of its rows", all.text?.slice(0, 200));
   let found = "";
-  for (let i = 0; i < 40 && !found.includes("kayak-orders"); i++, await new Promise((r) => setTimeout(r, 100))) found = (await req("GET", "/api/q/search?q=supplier", undefined, me)).text;
-  check(found.includes("kayak-orders"), "its cells are looked through", found.slice(0, 300));
+  for (let i = 0; i < 40 && !found.includes(made.id); i++, await new Promise((r) => setTimeout(r, 100))) found = (await req("GET", "/api/q/search?q=supplier", undefined, me)).text;
+  check(found.includes(made.id), "its cells are looked through", found.slice(0, 300));
   check((await req("POST", `/api/pages/${made.id}/use`, { op: "sheet.since", args: { since: all.rev, marks: {} } }, me)).status === 200, "its frame asks what changed");
 
   // ---------- edits ----------

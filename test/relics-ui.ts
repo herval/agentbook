@@ -44,12 +44,12 @@ try {
   // A page, with a picture someone put in it where it came from, and what was said on it.
   const files = example("page").map(([p, b]): [string, Buffer] => (p === "index.html" ? [p, Buffer.from(b.toString().replace("</body>", '<img id="pic" src="/_blob/pic1"></body>'))] : [p, b]));
   const poll = await importing("lunch.relic", [...files, ["_blob/pic1.png", png(40, 30, [200, 60, 20])], ["comments.json", Buffer.from(JSON.stringify([{ id: "x1", on: { kind: "text", ref: "index.html", quote: "Where do we eat" }, by: "ana@x", name: "Ana", at: "2026-05-04T10:00:00Z", text: "Not tacos again" }]))]]);
-  check(poll.at === "#/pages/lunch-poll" && poll.said === "Imported Lunch poll." && /\.relic/.test(poll.accepts), "Import takes a .relic, and opens the page it became", JSON.stringify(poll));
+  check(/^#\/pages\/[0-9a-f-]{36}$/.test(poll.at) && poll.said === "Imported Lunch poll." && /\.relic/.test(poll.accepts), "Import takes a .relic, and opens the page it became", JSON.stringify(poll));
   const f = await t.frame(/\/api\/artifact\//);
   check(await until(() => f.js(`/Where do we eat on Friday/.test(document.body.innerText)`), 6000), "which draws its starting rows", String(await f.js("document.body.innerText.slice(0, 300)")));
   check(await until(() => f.js(`document.getElementById("pic")?.naturalWidth === 40`), 4000), "and the picture it came with");
   const press = await until(() => f.js(`(() => { const b = [...document.querySelectorAll("button")].find((x) => /Ramen/.test(x.textContent)); if (!b) return null; b.click(); return true; })()`), 3000);
-  const { id } = { id: "lunch-poll" };
+  const id = poll.at.split("/")[2];
   const votes = async () => Object.keys((await t.req("POST", `/api/pages/${id}/use`, { cookie: t.cookie, body: { op: "db.query", args: { path: "votes" } } })).value?.rows || {}).length;
   check(press && (await until(async () => (await votes()) === 1, 4000)), "a vote in it is kept", String(await votes()));
   await a.js(`[...document.querySelectorAll("button, a")].find((x) => /^Comments/.test(x.textContent)).click()`);
@@ -60,12 +60,12 @@ try {
   await a.shot("relic-download");
 
   const doc = await importing("plan.relic", example("doc"));
-  check(doc.at === "#/notes/launch-plan" && doc.said === "Imported Launch plan.", "a doc's opens as a doc", JSON.stringify(doc));
-  check(await until(() => a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href") === "/api/notes/launch-plan/download"`), 4000), "which has a Download");
+  check(/^#\/notes\/[0-9a-f-]{36}$/.test(doc.at) && doc.said === "Imported Launch plan.", "a doc's opens as a doc", JSON.stringify(doc));
+  check(await until(() => a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href") === "/api/notes/${doc.at.split("/")[2]}/download"`), 4000), "which has a Download");
   await a.shot("relic-doc");
   const grid = await importing("health.relic", example("dashboard-grid"));
-  check(grid.at === "#/pages/api-health" && grid.said === "Imported API health.", "a grid's as a dashboard", JSON.stringify(grid));
-  check(await until(() => a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href") === "/api/pages/api-health/download" && /99\\.95/.test(document.body.innerText)`), 4000), "with its widgets, and a Download");
+  check(/^#\/pages\/[0-9a-f-]{36}$/.test(grid.at) && grid.said === "Imported API health.", "a grid's as a dashboard", JSON.stringify(grid));
+  check(await until(() => a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href") === "/api/pages/${grid.at.split("/")[2]}/download" && /99\\.95/.test(document.body.innerText)`), 4000), "with its widgets, and a Download");
   await a.shot("relic-dashboard");
 
   await a.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });

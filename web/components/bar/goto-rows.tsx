@@ -8,6 +8,7 @@ import { RANK, rankPlaces } from "../../lib/goto.ts";
 import type { Place, Ranked } from "../../lib/goto.ts";
 import { agentHref, connectorsHref, groupHref, machineHref, noteHref, pageHref, parseRoute, personHref, routineHref, scopeHref, taskHref, theirThingHref, threadHref, workspaceHref } from "../../lib/route.ts";
 import type { Term } from "../../lib/search.ts";
+import { sharedAt } from "../../lib/shared.ts";
 import { allRows, getApp, threadRow } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
 import type { AppState } from "../../lib/store.ts";
@@ -159,7 +160,12 @@ export function goPlaces(old: Thread[] = [], s: AppState = getApp()): GoPlace[] 
     const note = n.archived ? ARCHIVED : asks ? NEEDS : working ? PULSE : "";
     add({ key: `note:${n.id}`, kind: "Doc", name: n.title || "Untitled", href: noteHref(n.id), face: <ThingFace kind="note" of={n} className="goto-ico" />, sub: [(data.notes || []).find((x) => x.id === n.parent)?.title, n.start].filter(Boolean).join(" · "), note, rank: n.archived ? RANK.away : asks || working ? RANK.going : RANK.open, at: n.updated });
   }
-  for (const x of data.shared || []) add({ key: `shared:${x.by}/${x.kind}:${x.id}`, kind: x.kind === "note" ? "Doc" : x.type ? artType(x.type)!.one : "Page", name: x.title || "Untitled", href: theirThingHref(x.by, x.id), face: <ThingFace kind={x.kind} of={x} className="pg-ico" />, sub: [`@${x.by}`, firstLine(x.start || "")].filter(Boolean).join(" · "), note: x.state === "asked" ? <span className="chip chip--sun">new</span> : "", rank: x.state === "asked" ? RANK.going : RANK.open, at: x.updated || x.at });
+  for (const x of data.shared || []) {
+    const face = x.kind === "task" ? <GoIco name="tasks" /> : <ThingFace kind={x.kind} of={x} className={x.kind === "group" ? "gr-ico" : "pg-ico"} style={x.kind === "group" ? groupStyle(x) : undefined} />;
+    const kind = x.kind === "group" ? "Group" : x.kind === "task" ? "Task" : x.kind === "note" ? "Doc" : x.type ? artType(x.type)!.one : "Page";
+    const asked = x.state === "asked";
+    add({ key: `shared:${x.by}/${x.kind}:${x.id}`, kind, name: x.title || "Untitled", href: theirThingHref(x.by, x.id), face, sub: [`@${x.by}`, firstLine(x.start || "")].filter(Boolean).join(" · "), note: asked ? <span className="chip chip--sun">new</span> : x.done ? <span className="muted">done</span> : "", rank: asked ? RANK.going : x.done ? RANK.landed : RANK.open, at: sharedAt(x) });
+  }
   for (const g of data.groups || []) {
     const needs = groupNeeds(g, rows);
     const live = groupLive(g, rows);

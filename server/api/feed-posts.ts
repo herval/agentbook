@@ -22,6 +22,7 @@ import { groupList } from "./agent-threads.ts";
 import { pollRow } from "./polls.ts";
 import { outcome, owes } from "../../plugin/shared/polls.ts";
 import { BOT_PICTURES_MOST, sendWebPicture } from "./queries.ts";
+import { labelMax } from "../../plugin/shared/ids.ts";
 
 /* ---------- who sees one, and who posted it ---------- */
 
@@ -137,8 +138,9 @@ export function postFields(b: Record<string, unknown>, { create = false } = {}):
     const seen = new Set<string>();
     f.buttons = [];
     for (const x of list.slice(0, MAX_BUTTONS)) {
-      const label = str((x as { label?: unknown })?.label, 40).trim();
-      const value = str((x as { value?: unknown })?.value ?? label, 100).trim();
+      const said = (x as { label?: unknown })?.label;
+      const label = str(said, labelMax(said, 40)).trim();
+      const value = str((x as { value?: unknown })?.value ?? label, labelMax(label, 100)).trim();
       if (!label) continue;
       if (seen.has(value)) {
         errors.push(`Two buttons say "${value}": each needs a value of its own.`);
@@ -296,7 +298,7 @@ route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id);
   if (!p) return;
   const b = await readBody<{ value?: string }>(req);
-  const btn = p.buttons.find((x) => x.value === str(b.value, 100));
+  const btn = p.buttons.find((x) => x.value === str(b.value, labelMax(b.value, 100)));
   if (!btn) return fail(res, 400, "It has no such button.");
   if (p.picked) return fail(res, 409, `${saidName(p.picked.by, {})} picked "${p.picked.label}" already.`);
   await tellPoster(req as never, res, p, `Picked "${btn.label}"${btn.value !== btn.label ? ` (${btn.value})` : ""}`, "picked", () => commit({ t: "fpost.pick", fid: p.id, value: btn.value, by: { user: req.user.id } }));

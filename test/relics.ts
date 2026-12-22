@@ -24,6 +24,7 @@ import { zipOf } from "../server/api/artifacts.ts";
 import { png } from "./board-sample.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { idIn } from "./harness-ids.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -444,11 +445,11 @@ try {
   save("plan.relic", dout);
   save("health.relic", gout);
   const a1 = await run(writeTool, { path: "poll.relic" });
-  check(!a1.isError && /Made the artifact "lunch-poll/.test(a1.text) && /rows\.json's 2 rows/.test(a1.text) && /2 comments/.test(a1.text), "an agent makes one from a .relic, named by its manifest", a1.text);
+  check(!a1.isError && /Made the artifact "[0-9a-f-]{36}"/.test(a1.text) && (await page(idIn(a1.text))).title === "Lunch poll" && /rows\.json's 2 rows/.test(a1.text) && /2 comments/.test(a1.text), "an agent makes one from a .relic, named by its manifest", a1.text);
   const a2 = await run(writeTool, { path: "plan.relic" });
-  check(!a2.isError && /Made the doc "launch-plan-2", with its 2 tabs and 2 comments/.test(a2.text) && /ab_note_write/.test(a2.text), "a doc from a doc's", a2.text);
+  check(!a2.isError && /Made the doc "[0-9a-f-]{36}", with its 2 tabs and 2 comments/.test(a2.text) && /ab_note_write/.test(a2.text), "a doc from a doc's", a2.text);
   const a3 = await run(bringTool, { path: "health.relic" });
-  check(!a3.isError && /Imported it as the dashboard "api-health-2"/.test(a3.text) && /no globe widget/.test(a3.text), "and a dashboard from a grid's", a3.text);
+  check(!a3.isError && /Imported it as the dashboard "[0-9a-f-]{36}"/.test(a3.text) && /no globe widget/.test(a3.text), "and a dashboard from a grid's", a3.text);
   fs.writeFileSync(path.join(project, "bare.html"), "<!doctype html><title>x</title>");
   check((await run(writeTool, { path: "bare.html" })).isError, "one with no name of its own still needs a title");
 } catch (e) {

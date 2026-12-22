@@ -107,7 +107,7 @@ export interface RuntimeContext {
   // The agents its app keeps in folders of their own under `root` (Hermes's profiles), all of them, told again when
   // they change: each is an agent here that runs with its folder as its config folder, as one added with it does, and
   // one no longer there leaves the lists, its threads kept to read.
-  foundAgents?(kind: RuntimeId, root: string, found: { key: string; name: string; dir: string }[]): void;
+  foundAgents?(kind: RuntimeId, root: string, found: { name: string; dir: string }[]): void;
   log(line: string): void;
 }
 

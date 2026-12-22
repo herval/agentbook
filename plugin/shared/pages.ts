@@ -100,15 +100,6 @@ export const PAGE_WIDGETS = 60; // saved widgets and connector panels combined
 
 const str = (v: unknown, max?: number): string => (v == null ? "" : String(v).slice(0, max));
 
-// A page's id, from its title: "Reliability: platform" is "reliability-platform", and the next one with that
-// title "reliability-platform-2".
-export function pageId(title: string | null | undefined, taken: (id: string) => boolean): string {
-  const base = String(title || "page").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48).replace(/-$/, "") || "page";
-  let id = base;
-  for (let i = 2; taken(id); i++) id = `${base}-${i}`;
-  return id;
-}
-
 /* ---------- widgets ---------- */
 
 // A checklist on a page is the person's tasks, not a list of its own: a "tasks" widget shows the tasks on the

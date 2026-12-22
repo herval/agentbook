@@ -23,6 +23,7 @@ import { localDisk } from "../plugin/cli/tools/disk.ts";
 import { chromePath } from "../plugin/cli/artifact-look.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -150,7 +151,7 @@ try {
 
   const made = await run({ title: "Trip budget", emoji: "🧳", edits: [write("A1", [["Item", "Cost"], ["Train", "$48.00"], ["Hotel", "$310.50"], ["Total", "=SUM(B2:B3)"], ["Each", "=B4/B9"]]), { kind: "setHeader", sheet: S, rowCount: 1 }] });
   const id = /\(([\w-]+)\): http/.exec(made.text)?.[1] || "";
-  check(!made.isError && id === "trip-budget" && /#\/artifacts?\/|pages\//.test(made.text) && revOf(made.text) > 0 && /Sheet1 B5: #DIV\/0!, =B4\/B9/.test(made.text), "a Sheet is made with its cells in one call, which says the formula that comes to an error", made.text);
+  check(!made.isError && isUuid(id) && /#\/artifacts?\/|pages\//.test(made.text) && revOf(made.text) > 0 && /Sheet1 B5: #DIV\/0!, =B4\/B9/.test(made.text), "a Sheet is made with its cells in one call, which says the formula that comes to an error", made.text);
   const page = await req("GET", `/api/pages/${id}`, undefined, me);
   check(page.status === 200 && page.title === "Trip budget" && page.artifact_type === "sheet" || page.type === "sheet" || /sheet/.test(JSON.stringify(page).slice(0, 4000)), "and is one of its person's artifacts", Object.keys(page));
   const none = await run({ title: "Broken", edits: [write("A1", [["x"]], "Nope")] });
@@ -189,9 +190,10 @@ try {
   fs.writeFileSync(path.join(project, "orders.csv"), `Order,Day,Amount\n${Array.from({ length: 3000 }, (_, i) => `"Order, ${i + 1}",2026-03-${String((i % 28) + 1).padStart(2, "0")},${i}.5`).join("\n")}\n`);
   fs.writeFileSync(path.join(project, "more.json"), JSON.stringify([["Extra", { date: "2026-04-01" }, 7]]));
   const filled = await run({ title: "Orders", edits: [{ kind: "writeCells", sheet: S, topLeft: "A1", file: "orders.csv" }, { kind: "writeCells", sheet: S, topLeft: "A3002", file: "more.json" }, { kind: "addSheet", name: "Totals" }, write("A1", [["=SUM(Sheet1!C2:C)", "=COUNTA(Sheet1!A2:A)"]], "Totals")] });
-  const totals = await run({ artifact: "orders", sheet: "Totals" });
+  const ORDERS = /\(([\w-]+)\): http/.exec(filled.text)?.[1] || "";
+  const totals = await run({ artifact: ORDERS, sheet: "Totals" });
   check(!filled.isError && /"value":4500007/.test(totals.text) && /"value":3001/.test(totals.text), "a CSV and a JSON file fill one, with totals over them", [filled.text, totals.text]);
-  const part = await run({ artifact: "orders", sheet: S });
+  const part = await run({ artifact: ORDERS, sheet: S });
   check(part.text.length < 70_000 && /\nnext: A\d+:Z?/.test(part.text), "a long read says what's left", part.text.slice(-200));
   const missing = await run({ title: "None", edits: [{ kind: "writeCells", sheet: S, topLeft: "A1", file: "none.csv" }] });
   fs.writeFileSync(path.join(project, ".env"), "KEY=1");

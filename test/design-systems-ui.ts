@@ -59,7 +59,8 @@ try {
   };
   await bring(files.filter(([p]) => p !== "index.html"));
   const came = await a.js("({ at: location.hash, said: document.querySelector('.toast')?.textContent || '', tabs: [...document.querySelectorAll('nav.tabs a')].map((x) => x.textContent).join() })");
-  check(came.at === "#/pages/harbor" && came.said === "Imported Harbor." && /^Design system,/.test(came.tabs), "Import takes a .relic of one, and opens it", JSON.stringify(came));
+  const HARBOR_ID = String(came.at).split("/").pop()!;
+  check(/^#\/pages\/[0-9a-f-]{36}$/.test(came.at) && came.said === "Imported Harbor." && /^Design system,/.test(came.tabs), "Import takes a .relic of one, and opens it", JSON.stringify(came));
 
   const f = (await t.frame(/\/api\/artifact\/[0-9a-f]+\/index\.html/))!;
   const drawn = await until(() => f.js(`(() => { const h = [...document.querySelectorAll("h2")].map((x) => x.textContent); return h.length > 3 ? h.join() : ""; })()`));
@@ -108,6 +109,7 @@ try {
   await a.go("#/artifacts");
   await until(() => a.js(`!!document.querySelector('.at-menu button[aria-label="Import"]')`));
   await bring(files);
+  const ownId = String(await a.js("location.hash")).split("/").pop();
   const o = (await t.frame(/\/api\/artifact\/[0-9a-f]+\/index\.html/, [f.id]))!;
   const own = await until(() => o.js(`document.querySelectorAll("#colors li").length && { h: document.querySelector("h1")?.textContent, colors: document.querySelectorAll("#colors li").length, ours: !!document.querySelector(".themes"), frames: document.querySelectorAll("iframe").length }`), 6000);
   check(own?.h === "Harbor" && own.colors === 9 && own.frames === 2 && !own.ours, "one with a page of its own opens on that page", JSON.stringify(own));
@@ -156,8 +158,8 @@ try {
     return rows;
   };
   // The one with a page of its own came in under the same name: archived, it's in no menu.
-  await t.req("POST", "/api/pages/harbor-2/archive", { cookie: t.cookie, body: { archived: true } });
-  const readers = async () => ((await t.req("GET", "/api/pages/harbor", { cookie: t.cookie })).agents || []).length;
+  await t.req("POST", `/api/pages/${ownId}/archive`, { cookie: t.cookie, body: { archived: true } });
+  const readers = async () => ((await t.req("GET", `/api/pages/${HARBOR_ID}`, { cookie: t.cookie })).agents || []).length;
   const first = await make("page");
   check(first === "No design system", "New → Page has a Design system menu, with none picked", first);
   const plain = await ask("A page about tides");
@@ -166,13 +168,13 @@ try {
   const rows = await pickSystem("Harbor");
   check(/^No design system,[^,]*Harbor$/.test(String(rows)), "it lists yours, without the archived ones", String(rows));
   const drawnWith = await ask("A page about winds");
-  check(/my design system @harbor: [^]*design: "harbor"\. It should be: A page about winds/.test(drawnWith), "one picked is named to the agent", drawnWith);
+  check(drawnWith.includes(`my design system @${HARBOR_ID}: `) && drawnWith.includes(`design: "${HARBOR_ID}". It should be: A page about winds`), "one picked is named to the agent", drawnWith);
   check(await until(async () => (await readers()) === 1, 5000), "which can read it from then on", String(await readers()));
   const later = [await make("canvas"), await make("slides"), await make("dashboard")];
   check(later.join() === "Harbor,Harbor,Harbor", "a canvas, slides and a dashboard start with it", later.join());
   await a.shot("design-pick-dashboard");
   const dash = await ask("Signups by day");
-  check(/^Make a dashboard with a layout of its own \(ab_artifact_write\)[^]*@harbor[^]*Signups by day$/.test(dash), "a dashboard with one has a layout of its own", dash);
+  check(/^Make a dashboard with a layout of its own \(ab_artifact_write\)[^]*Signups by day$/.test(dash) && dash.includes(`@${HARBOR_ID}`), "a dashboard with one has a layout of its own", dash);
   check((await make("design system")) === "" && (await a.js(`!document.querySelector('[data-pk$=":system"]')`)), "a new design system has no such menu");
   await a.js("location.reload()");
   await sleep(500);
@@ -185,7 +187,7 @@ try {
   check(seen, "where the menu shows without scrolling");
   await pickSystem("");
   check((await make("slides")) === "No design system", "none is remembered too");
-  await a.go("#/pages/harbor");
+  await a.go(`#/pages/${HARBOR_ID}`);
   const g = (await t.frame(/\/api\/artifact\/[0-9a-f]+\/index\.html/, [f.id, o.id]))!;
   await until(() => g.js(`!!document.querySelector("iframe[data-part=Button]")?.dataset.said || document.querySelectorAll("h2").length > 3`), 6000);
   const wide = await g.js("[document.documentElement.scrollWidth, innerWidth]");

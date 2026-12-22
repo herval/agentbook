@@ -528,8 +528,9 @@ function FilterButton({ name, keys, b, sorts, ...things }: Things & { name: Scop
 function fbCount(name: ScopeName, lens: Lens, scope: Scope, f: string): string {
   if (!lens.items) return "";
   const xs = lens.items().filter((x) => lens.is(x, f) && inScope(lens.of, x, scope));
-  if (name === "tasks" && f === "all") return `${(xs as TaskRow[]).filter(ticked).length} open, ${(xs as TaskRow[]).filter((t) => !ticked(t)).length} done`;
-  if (name === "tasks") return plural(xs.length, "task");
+  const also = (k: string) => lens.also?.(k, scope) || 0;
+  if (name === "tasks" && f === "all") return `${(xs as TaskRow[]).filter(ticked).length + also("todo")} open, ${(xs as TaskRow[]).filter((t) => !ticked(t)).length + also("done")} done`;
+  if (name === "tasks") return plural(xs.length + also(f), "task");
   const prs = (xs as Wip[]).filter((x) => x.kind === "pr").length;
   const branches = xs.length - prs;
   return [prs ? plural(prs, "pull request") : "", branches ? plural(branches, "branch") : ""].filter(Boolean).join(", ") || "None";

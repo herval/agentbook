@@ -24,7 +24,8 @@ import { DOC_JSON, DOC_MD, DOC_REST, docFrom, docOut } from "../../plugin/shared
 import type { TabOut } from "../../plugin/shared/doc-package.ts";
 import { GRID_JSON, gridFrom, gridOut, isGrid, isUnkept } from "../../plugin/shared/grid-package.ts";
 import { COMMENT_MAX } from "../../plugin/shared/notes.ts";
-import { dashboardWidgetFrom, pageId } from "../../plugin/shared/pages.ts";
+import { uuidv7 } from "../../plugin/shared/ids.ts";
+import { dashboardWidgetFrom } from "../../plugin/shared/pages.ts";
 import { COMMENTS_JSON, LEGACY_JSON, RELIC_JSON, ROWS_JSON, commentsIn, manifestProblem, relicSays, relicText, startingRows } from "../../plugin/shared/relic.ts";
 import type { RelicComment, RelicReply } from "../../plugin/shared/relic.ts";
 import { SHEET_JSON, SHEET_MARK } from "../../plugin/shared/sheet.ts";
@@ -149,7 +150,7 @@ function gridMade(o: User, me: Asker | null, by: By, files: Named, called: Calle
     return bad(`${GRID_JSON}: ${(e as Error).message}`);
   }
   const rest = restOf(files, Object.keys(files).filter((path) => !(said && path === COMMENTS_JSON)), o.id);
-  const pid = pageId(title, (x) => !!state.pages[x]);
+  const pid = uuidv7();
   commit({ t: "page.create", pid, kind: "dashboard", dash, title, emoji: change.emoji || "📊", about: change.about || "", by, owner: o.id, contributors: [], widgets: change.widgets, files: { [DOC_REST]: rest }, summary: "Imported", ...(me ? {} : { hand: true }) });
   const items = (change.tasks || []).flatMap((t: { items: { text: string; note?: string; done?: boolean | null }[] }) => t.items);
   const tasks = me ? pageTasksFrom(o, me, pid, change.tasks) : {};

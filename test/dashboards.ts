@@ -14,6 +14,7 @@ import { fill, spanValue } from "../server/integrations/connectors/datadog.ts";
 import { startDatadog } from "./fake-datadog.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
+import { isUuid } from "../plugin/shared/ids.ts";
 import { closeSql, sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -130,11 +131,13 @@ async function start() {
   }
 }
 // The answers agentbook-server keeps for a panel (or all of them), read from its database.
+// The dashboard most of this is about, by its id once it's made.
+let HEALTH = "";
 // A row of panel_kept, as it's kept.
 type KeptRow = { page: string; panel: string; view: string; def: string; conn: string | null; own: number; at: string; used: number; answer: string };
 function keptRows(panel: string | null = null) {
   const db = sql(path.join(HOME, "storage.db"));
-  return (panel ? db.prepare("select * from panel_kept where page = 'checkout-health' and panel = ?").all(panel) : db.prepare("select * from panel_kept").all()) as KeptRow[];
+  return (panel ? db.prepare(`select * from panel_kept where page = ? and panel = ?`).all(HEALTH, panel) : db.prepare("select * from panel_kept").all()) as KeptRow[];
 }
 async function stop() {
   const gone = new Promise((r) => server.once("exit", r));
@@ -195,45 +198,46 @@ try {
   check(broken.status === 400 && /Nothing was saved: a panel failed its test run/.test(broken.error || "") && /c_bad: failed: Datadog answered HTTP 400: Error parsing query/.test(broken.error) && /m_p95: \d/.test(broken.error), "a panel that fails its test run keeps the dashboard from being saved, and the answer says what each panel drew", broken.error);
   check(!(await oscar.get("/api/state")).pages?.some?.((p) => p.title === "Checkout health"), "so there's no dashboard yet");
   const test = await claude.post("/dashboards", { title: "Checkout health", vars: VARS, panels: PANELS, test: true });
-  check(test.test && test.tests.lines.length === 5 && !(await oscar.get("/api/pages/checkout-health")).id, "test: true runs its panels and saves nothing");
+  check(test.test && test.tests.lines.length === 5 && !(await stateOf(oscar.get)).pages?.some((p) => p.title === "Checkout health"), "test: true runs its panels and saves nothing");
   check(!keptRows().length, "failed and test writes leave no persistent panel answers");
   const made = await claude.post("/dashboards", { title: "Checkout health", vars: VARS, range: "24h", panels: PANELS, summary: "Latency, errors, slow endpoints and monitors" });
+  HEALTH = made.id;
   const lines = made.tests?.lines || [];
-  check(made.created && made.id === "checkout-health" && made.version === 1, "an agent makes a dashboard", JSON.stringify(made));
+  check(made.created && isUuid(HEALTH) && made.version === 1, "an agent makes a dashboard", JSON.stringify(made));
   check(lines.some((l) => /^m_p95: [\d,]+ ms \([+−][\d.]+%\)/.test(l)) && lines.some((l) => /^c_p95: 4 series of 9\d points: (?=.*core-api)(?=.*ledger)/.test(l)) && lines.some((l) => /^t_slow: 3 rows, the first \["POST \/checkout",\{"status":"bad","text":"1,820 ms"\}\]/.test(l)) && lines.some((l) => /^l_mon: 3 items, the first "core-api p95 over 800 ms"/.test(l)) && lines.some((l) => /^m_err: [\d.]+ %/.test(l)), "its test run says what each panel drew: a number with its change, a chart's series and points, a table's first row, a list's first item", lines.join("\n"));
 
-  const page = await oscar.get("/api/pages/checkout-health");
+  const page = await oscar.get(`/api/pages/${HEALTH}`);
   check(page.kind === "dashboard" && page.dash?.vars?.length === 2 && page.dash.range === "24h" && page.widgets.find((w) => w.id === "c_p95")?.query?.lang === "metrics" && !Object.keys(page.widgets.find((w) => w.id === "m_p95").data).length, "it's a page of kind dashboard: its variables, its range, and panels with queries and no numbers");
 
   // Its card on the feed and its tile in Dashboards: its own view's last answers (its test run's), small, kept on the
   // server, so drawing them asks Datadog nothing.
   const callsBefore = dd.calls.length;
-  const card = (await stateOf(oscar.get)).pages?.find((p) => p.id === "checkout-health");
+  const card = (await stateOf(oscar.get)).pages?.find((p) => p.id === HEALTH);
   const cf = card?.face || {};
   check(cf.m_p95?.data?.value && cf.m_p95.at && cf.c_p95?.data?.series?.length === 1 && cf.c_p95.data.series[0].values.length === 24 && cf.t_slow?.data?.rows?.length === 3 && cf.l_mon?.data?.items?.length === 3 && dd.calls.length === callsBefore, "its card carries its own view's last answers, small (a chart's line in 24 points), and drawing it asks Datadog nothing", JSON.stringify(cf).slice(0, 400));
   check(JSON.stringify(cf).length < 3000, "and it stays small: under 3 KB for five panels", `${JSON.stringify(cf).length} bytes`);
 
   // Looking at it: the owner's keys answer, for the range and variables picked.
   const before = dd.calls.length;
-  const view = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
+  const view = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
   const ts = dd.calls.slice(before).filter((c) => c.path === "/api/v2/query/timeseries").map((c) => c.body.data.attributes);
   const chart = view.panels?.find((p) => p.id === "c_p95");
   check(view.status === 200 && view.panels.length === 5 && view.view.interval === "15m" && view.view.range === "24h", "the page asks for its panels for 24 hours, at 15 minutes a point");
   check(ts.some((a) => a.queries[0].query === "p95:trace.http.request.duration{env:prod AND service IN (core-api, ledger)} by {service}.rollup(avg, 900)" && a.interval === 900e3), "each query has the picked services in it, as Datadog takes them", JSON.stringify(ts.map((a) => a.queries[0].query)));
   check(chart.data.series.length === 2 && chart.data.series.map((s) => s.name).join() === "core-api,ledger" && chart.data.target?.value === 800 && chart.data.markers?.[0]?.label === "core-api a41c9e deployed" && chart.source?.name === "Datadog" && /^https:\/\/us5\.datadoghq\.com\/metric\/explorer\?/.test(chart.link || ""), "a chart draws a line per service picked, its threshold, a deploy marker, where it's from and a link into Datadog on its site", JSON.stringify({ ...chart, data: { ...chart.data, x: chart.data.x.length, times: undefined, series: chart.data.series.map((s) => s.name) } }));
   const asked = dd.calls.length;
-  const again = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
+  const again = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] } });
   check(dd.calls.length === asked && again.panels.every((p) => p.cached), "asked again at once, every answer is the one kept, and Datadog isn't asked");
-  const cmp = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: "core-api" }, compare: true, panels: ["c_p95"] });
+  const cmp = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "24h", vars: { env: "prod", service: "core-api" }, compare: true, panels: ["c_p95"] });
   check(cmp.panels[0].data.series.some((s) => s.before && s.name === "core-api (before)"), "Compare adds the period before to a chart");
-  check((await oscar.get("/api/pages/checkout-health")).version === 1, "looking at it makes no version");
+  check((await oscar.get(`/api/pages/${HEALTH}`)).version === 1, "looking at it makes no version");
 
   // Datadog failing: the last good answer, greyed, with why.
   await sleep(1600);
   dd.set({ fail: "timeseries" });
-  const down = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] }, panels: ["c_p95"] });
+  const down = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "24h", vars: { env: "prod", service: ["core-api", "ledger"] }, panels: ["c_p95"] });
   check(down.panels[0].stale && /HTTP 500/.test(down.panels[0].error || "") && down.panels[0].data.series.length === 2, "when Datadog fails, a panel shows its last good answer, saying it's old and why", JSON.stringify(down.panels[0]).slice(0, 300));
-  const never = await oscar.post("/api/pages/checkout-health/panels", { range: "7d", panels: ["c_p95"] });
+  const never = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "7d", panels: ["c_p95"] });
   check(never.panels[0].error && !never.panels[0].stale && !never.panels[0].data, "one it never answered says it failed, with nothing made up");
   dd.set({ fail: null });
 
@@ -251,7 +255,7 @@ try {
   await sleep(200);
   dd.set({ delay: 400 });
   await sleep(1600);
-  const quick = await oscar.post("/api/pages/checkout-health/panels", { range: "12h", live: "dashboard-test-1", key: "view-12h", panels: ["m_p95", "l_mon"] });
+  const quick = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "12h", live: "dashboard-test-1", key: "view-12h", panels: ["m_p95", "l_mon"] });
   check(quick.status === 200 && quick.pending?.length === 2 && !quick.panels.length, "with the page's stream, panels that take a while are said to be coming", JSON.stringify(quick));
   const got = await (async () => {
     for (let i = 0; i < 40; i++) {
@@ -260,10 +264,10 @@ try {
     }
     return false;
   })();
-  check(got && /"key":"view-12h"/.test(heard) && /"id":"l_mon"/.test(heard) && /"page":"checkout-health"/.test(heard), "and each comes on it as a panel event, with the view it was asked for");
+  check(got && /"key":"view-12h"/.test(heard) && /"id":"l_mon"/.test(heard) && heard.includes(`"page":"${HEALTH}"`), "and each comes on it as a panel event, with the view it was asked for");
   // Opened again once they're old: drawn at once from what's kept, dated, while Datadog is asked behind them.
   await sleep(1600);
-  const reopened = await oscar.post("/api/pages/checkout-health/panels", { range: "12h", live: "dashboard-test-1", key: "view-12h-again", panels: ["m_p95", "l_mon"] });
+  const reopened = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "12h", live: "dashboard-test-1", key: "view-12h-again", panels: ["m_p95", "l_mon"] });
   check(reopened.pending?.length === 2 && reopened.panels?.length === 2 && reopened.panels.every((a) => a.refreshing && a.data && a.at), "opened again once its answers are old, every panel draws at once from the one kept, dated, while Datadog is asked again", JSON.stringify(reopened).slice(0, 300));
   const renewed = await (async () => {
     for (let i = 0; i < 40; i++) {
@@ -278,29 +282,29 @@ try {
   await reading.catch(() => {});
 
   // The query remains the only source of a connected widget.
-  const pageWrite = await claude.post("/pages", { page: "checkout-health", widgets: [{ id: "m_p95", type: "metric", data: { value: 1 } }] });
+  const pageWrite = await claude.post("/pages", { page: HEALTH, widgets: [{ id: "m_p95", type: "metric", data: { value: 1 } }] });
   check(pageWrite.status === 400 && /ab_dashboard_write/.test(pageWrite.error || ""), "ab_page_write protects a managed query");
-  const routine = await claude.post("/pages/checkout-health/routines", { name: "Numbers", schedule: "30m", keeps: ["m_p95"], code: "export default async () => ({ widgets: [] })", test: true });
+  const routine = await claude.post(`/pages/${HEALTH}/routines`, { name: "Numbers", schedule: "30m", keeps: ["m_p95"], code: "export default async () => ({ widgets: [] })", test: true });
   check(routine.status === 400 && /connector query/.test(routine.error || ""), "a routine cannot claim a connector panel", routine.error);
-  const hand = await oscar.post("/api/pages/checkout-health/write", { widgets: [{ id: "m_p95", type: "metric", data: { value: 1 } }] });
+  const hand = await oscar.post(`/api/pages/${HEALTH}/write`, { widgets: [{ id: "m_p95", type: "metric", data: { value: 1 } }] });
   check(hand.status === 400, "a hand edit can't put numbers on a panel");
 
   // Changing a query is a version that says so; ab_page_read gives the queries and what they answered.
   const currentAnswers = JSON.stringify(keptRows("c_p95"));
-  const preview = await claude.post("/dashboards", { dashboard: "checkout-health", test: true, panels: [{ id: "c_p95", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{*} by {service}" } }, { id: "private", type: "note", data: { text: "Draft" } }] });
+  const preview = await claude.post("/dashboards", { dashboard: HEALTH, test: true, panels: [{ id: "c_p95", query: { source: "datadog", lang: "metrics", text: "avg:trace.http.request.duration{*} by {service}" } }, { id: "private", type: "note", data: { text: "Draft" } }] });
   check(preview.test && currentAnswers === JSON.stringify(keptRows("c_p95")), "testing a mixed edit cannot evict the current chart's saved answers");
-  const changed = await claude.post("/dashboards", { dashboard: "checkout-health", panels: [{ id: "c_p95", query: { source: "datadog", lang: "metrics", text: "p99:trace.http.request.duration{env:$env, service:$service} by {service}.rollup(max, $interval)" }, title: "Latency p99 by service" }], summary: "p99 instead of p95" });
-  const hist = await oscar.get("/api/pages/checkout-health");
+  const changed = await claude.post("/dashboards", { dashboard: HEALTH, panels: [{ id: "c_p95", query: { source: "datadog", lang: "metrics", text: "p99:trace.http.request.duration{env:$env, service:$service} by {service}.rollup(max, $interval)" }, title: "Latency p99 by service" }], summary: "p99 instead of p95" });
+  const hist = await oscar.get(`/api/pages/${HEALTH}`);
   check(changed.version === 2 && changed.tests.lines.length === 1 && hist.history[0].changes.some((c) => c.id === "c_p95" && /new query/i.test(c.text || "")), "changing a panel's query is a version that says so, and only that panel runs", JSON.stringify(hist.history?.[0]?.changes));
-  const read = await claude.get("/pages/checkout-health");
+  const read = await claude.get(`/pages/${HEALTH}`);
   const rp = read.panels?.find((p) => p.id === "c_p95");
   check(read.kind === "dashboard" && rp?.query?.text.startsWith("p99:") && rp.answer?.data?.series?.length === 4 && read.view?.range === "24h", "ab_page_read gives a dashboard's panels, their queries and what each answered", JSON.stringify(rp).slice(0, 300));
-  check((await claude.get("/pages")).pages?.find((p) => p.id === "checkout-health")?.kind === "dashboard", "ab_page_list says it's a dashboard");
+  check((await claude.get("/pages")).pages?.find((p) => p.id === HEALTH)?.kind === "dashboard", "ab_page_list says it's a dashboard");
   check(keptRows("c_p95").length && new Set(keptRows("c_p95").map((r) => r.def)).size === 1, "a panel whose query changed keeps only answers to its new one", JSON.stringify(keptRows("c_p95")));
 
   // Kept small: a moving window overwrites its row, a panel keeps its own view and the 3 others looked at last, and
   // a chart's answer is stored compressed.
-  for (const range of ["15m", "1h", "4h", "2d", "7d", "24h", "24h"]) await oscar.post("/api/pages/checkout-health/panels", { range, panels: ["c_p95"] });
+  for (const range of ["15m", "1h", "4h", "2d", "7d", "24h", "24h"]) await oscar.post(`/api/pages/${HEALTH}/panels`, { range, panels: ["c_p95"] });
   const rows = keptRows("c_p95");
   check(rows.length === 4 && rows.filter((r) => r.own).length === 1 && rows.some((r) => r.answer.startsWith("z:")) && rows.every((r) => r.answer.length < 64 * 1024), "a panel keeps an answer for its own view and the 3 others looked at last, a chart's compressed", JSON.stringify(rows.map((r) => ({ own: r.own, bytes: r.answer.length }))));
 
@@ -315,15 +319,15 @@ try {
   check(shared.created && shared.tests.lines.length === 2, "two panels draw one dataset", JSON.stringify(shared));
   const asks = () => dd.calls.filter((c) => c.path === "/api/v2/query/timeseries").map((c) => c.body.data.attributes.queries[0].query);
   let n = asks().length;
-  await oscar.post("/api/pages/shared/panels", { range: "1h", vars: { service: "ledger" } });
+  await oscar.post(`/api/pages/${shared.id}/panels`, { range: "1h", vars: { service: "ledger" } });
   check(asks().slice(n).join() === "avg:trace.http.request.duration{env:prod, service:ledger} by {service}", "its source is asked once for both, with what was typed", asks().slice(n).join(" | "));
   n = asks().length;
-  const odd = await oscar.post("/api/pages/shared/panels", { range: "1h", vars: { service: "ledger} by {host", floor: "900" } });
+  const odd = await oscar.post(`/api/pages/${shared.id}/panels`, { range: "1h", vars: { service: "ledger} by {host", floor: "900" } });
   check(odd.view.vars.service === "*" && odd.view.vars.floor === "10" && asks().slice(n).every((q) => !/host/.test(q)), "something its rule doesn't let is as if it weren't typed", JSON.stringify(odd.view));
-  const moved = await claude.post("/dashboards", { dashboard: "shared", datasets: { slow: { ...DS.slow, query: { ...DS.slow.query, text: "max:trace.http.request.duration{env:$env} by {service}" } } } });
-  const sp = await oscar.get("/api/pages/shared");
+  const moved = await claude.post("/dashboards", { dashboard: shared.id, datasets: { slow: { ...DS.slow, query: { ...DS.slow.query, text: "max:trace.http.request.duration{env:$env} by {service}" } } } });
+  const sp = await oscar.get(`/api/pages/${shared.id}`);
   check(moved.version === 2 && moved.tests.lines.length === 2 && sp.widgets.every((w) => /^max:/.test(w.query.text) && w.query.dataset === "slow" && w.title) && sp.history[0].changes.some((c) => c.w === "Datasets" && c.text === "Response time"), "a dataset changed is changed in each panel that draws it, tried, and said in the version", JSON.stringify([moved, sp.history?.[0]?.changes]).slice(0, 500));
-  const off = await claude.post("/dashboards", { dashboard: "shared", datasets: { slow: null }, remove: ["a"] });
+  const off = await claude.post("/dashboards", { dashboard: shared.id, datasets: { slow: null }, remove: ["a"] });
   check(off.status === 400 && /The panel "b" asks the dataset "slow", which this takes off/.test(off.error || ""), "one that's still drawn isn't taken off", off.error);
 
   // Saved widgets and connector panels count toward the same limit.
@@ -356,60 +360,60 @@ try {
   ];
   const mixed = await claude.post("/dashboards", { title: "Site health", vars: VARS, panels: [...savedWidgets, PANELS[0]], states: { counter: { count: 1 } } });
   check(mixed.created && mixed.tests.lines.length === 1 && mixed.tasks?.length === 1, "one mixed write runs only the query and creates a real task", JSON.stringify(mixed));
-  const overview = await claude.get("/pages/site-health");
+  const overview = await claude.get(`/pages/${mixed.id}`);
   const widget = (id: string) => overview.panels?.find((w) => w.id === id);
   check(widget("stars")?.data?.series?.join() === "47,50,52" && widget("stars").data.per.site.docs.value === 12 && !widget("stars").answer && widget("m_p95")?.answer?.data?.value && widget("flow")?.data.nodes.length === 2, "saved sparklines, filters and diagrams read back beside the connector answer");
   check(widget("todo")?.data?.items[0]?.text === "Review search terms", "a dashboard task is read from the viewer's tasks");
   check(widget("counter")?.data.data.base === 4 && widget("counter")?.state?.count === 1, "a saved HTML widget has data and shared state");
   const draft = await claude.post("/dashboards", { dashboard: mixed.id, test: true, states: { counter: { count: 9 } }, panels: [{ id: "todo", data: { items: [{ text: "Never create" }] } }] });
   const invalid = await claude.post("/dashboards", { dashboard: mixed.id, remove: ["counter"], states: { counter: { count: 9 } } });
-  const unchanged = await claude.get("/pages/site-health");
+  const unchanged = await claude.get(`/pages/${mixed.id}`);
   check(draft.test && invalid.status === 400 && unchanged.version === 1 && unchanged.panels.find((w) => w.id === "counter").state.count === 1 && unchanged.panels.find((w) => w.id === "todo").data.items.length === 1, "dry runs and invalid writes leave widget state, versions and Tasks unchanged");
   const more = await claude.post("/pages", { page: mixed.id, widgets: [{ id: "stars", data: { value: 53 } }] });
-  const byHand = await oscar.post("/api/pages/site-health/write", { widgets: [{ id: "today", data: { text: "Updated report" } }] });
-  const ok = await oscar.post("/api/pages/site-health/act", { widget: "review", act: "ok", item: { text: "Publish report" } });
-  const pick = await oscar.post("/api/pages/site-health/act", { widget: "choose", act: "pick", item: { text: "Weekly" } });
-  const revised = (await oscar.get("/api/pages/site-health")).widgets || [];
+  const byHand = await oscar.post(`/api/pages/${mixed.id}/write`, { widgets: [{ id: "today", data: { text: "Updated report" } }] });
+  const ok = await oscar.post(`/api/pages/${mixed.id}/act`, { widget: "review", act: "ok", item: { text: "Publish report" } });
+  const pick = await oscar.post(`/api/pages/${mixed.id}/act`, { widget: "choose", act: "pick", item: { text: "Weekly" } });
+  const revised = (await oscar.get(`/api/pages/${mixed.id}`)).widgets || [];
   check(more.changed && byHand.changed && revised.find((w) => w.id === "stars")?.data.series.join() === "47,50,52" && revised.find((w) => w.id === "m_p95")?.query, "old page tools and hand edits preserve saved history and connector definitions");
   check(ok.changed && pick.changed && revised.find((w) => w.id === "review")?.data.items[0].ok && revised.find((w) => w.id === "choose")?.data.items[0].chosen, "approvals and options work alongside a query");
   const both = await claude.post("/dashboards", { dashboard: mixed.id, panels: [{ id: "m_p95", data: { value: 10 } }] });
   check(both.status === 400 && /query: null/.test(both.error), "a data patch cannot silently overwrite a connector");
   const swapped = await claude.post("/dashboards", { dashboard: mixed.id, panels: [{ id: "m_p95", query: null, data: { value: 10 } }] });
-  const savedOnly = await claude.get("/pages/site-health");
+  const savedOnly = await claude.get(`/pages/${mixed.id}`);
   const manual = savedOnly.panels?.find((w) => w.id === "m_p95");
   check(swapped.changed && !swapped.tests.lines.length && manual?.data.value === 10 && !manual.query && !manual.thresholds && !manual.answer && !savedOnly.view, "explicit conversion clears query-only fields, cached answers and range controls", JSON.stringify(swapped));
-  const routineWrite = await claude.post("/pages/site-health/routines", { name: "Refresh p95", schedule: "30m", keeps: ["m_p95"], code: "export default async () => ({ widgets: [{ id: 'm_p95', data: { value: 12 } }] })" });
+  const routineWrite = await claude.post(`/pages/${mixed.id}/routines`, { name: "Refresh p95", schedule: "30m", keeps: ["m_p95"], code: "export default async () => ({ widgets: [{ id: 'm_p95', data: { value: 12 } }] })" });
   const replace = await claude.post("/dashboards", { dashboard: mixed.id, panels: [PANELS[0]] });
-  const restore = await oscar.post("/api/pages/site-health/restore", { v: 1 });
+  const restore = await oscar.post(`/api/pages/${mixed.id}/restore`, { v: 1 });
   check(routineWrite.id && routineWrite.test?.ok && replace.status === 400 && /Refresh p95/.test(replace.error) && restore.status === 400, "a routine can keep a saved panel and protects that ID from competing queries, including restores", JSON.stringify(routineWrite));
   // Bring in a different query, then run the existing saved-data routine next to that panel.
   const added = await claude.post("/dashboards", { dashboard: mixed.id, panels: [PANELS[1]] });
   const question = (await stateOf(oscar.get)).questions.find((q) => q.routine?.rid === routineWrite.id && !q.answered);
   check(added.changed && question?.kind === "approve" && !routineWrite.live_v, "a dashboard routine waits for its owner's approval");
   if (question) await oscar.post(`/api/questions/${question.id}/answer`, { value: "Turn it on" });
-  let refreshed = await oscar.get("/api/pages/site-health");
+  let refreshed = await oscar.get(`/api/pages/${mixed.id}`);
   for (let i = 0; i < 80 && refreshed.version === added.version; i++) {
     await sleep(100);
-    refreshed = await oscar.get("/api/pages/site-health");
+    refreshed = await oscar.get(`/api/pages/${mixed.id}`);
   }
-  const current = await claude.get("/pages/site-health");
+  const current = await claude.get(`/pages/${mixed.id}`);
   check(refreshed.last?.by.routine === routineWrite.id && current.panels.some((w) => w.id === "m_p95" && w.data.value === 12 && /Refresh p95/.test(w.kept_by)) && current.panels.some((w) => w.id === "m_err" && w.query && w.answer?.data), "an approved routine updates its saved metric and leaves the other connector panel active");
-  await oscar.post(`/api/pages/site-health/routines/${routineWrite.id}/remove`);
+  await oscar.post(`/api/pages/${mixed.id}/routines/${routineWrite.id}/remove`);
   const reconnected = await claude.post("/dashboards", { dashboard: mixed.id, panels: [PANELS[0]] });
-  const restoreRoutine = await oscar.post(`/api/pages/site-health/routines/${routineWrite.id}/restore`);
+  const restoreRoutine = await oscar.post(`/api/pages/${mixed.id}/routines/${routineWrite.id}/restore`);
   check(reconnected.changed && restoreRoutine.status === 409 && /connector query/.test(restoreRoutine.error), "an archived routine cannot reclaim a widget that now runs a query", JSON.stringify(restoreRoutine));
   const legacy = await claude.post("/pages", { title: "Old grid", widgets: savedWidgets.slice(0, 2) });
   const addQuery = await claude.post("/dashboards", { dashboard: legacy.id, vars: VARS, panels: [PANELS[0]] });
-  const upgraded = await oscar.get("/api/pages/old-grid");
+  const upgraded = await oscar.get(`/api/pages/${legacy.id}`);
   check(addQuery.changed && upgraded.kind === "dashboard" && upgraded.widgets.length === 3 && upgraded.history.length === 2, "adding a connector to an existing page keeps the original URL, widgets and history", JSON.stringify(addQuery));
   // Removing the panel and variables leaves exactly the original widgets. The switch back to
   // a version without connector settings still needs a version, even when the content matches.
   await claude.post("/dashboards", { dashboard: legacy.id, vars: [], remove: ["m_p95"] });
-  const back = await oscar.post("/api/pages/old-grid/restore", { v: 1 });
+  const back = await oscar.post(`/api/pages/${legacy.id}/restore`, { v: 1 });
   check(back.changed && back.version === 4, "restoring the previous sharing model counts even with the same saved widgets");
-  const reverted = await oscar.get("/api/pages/old-grid");
-  await oscar.post("/api/pages/old-grid/restore", { v: 2 });
-  const restored = await oscar.get("/api/pages/old-grid");
+  const reverted = await oscar.get(`/api/pages/${legacy.id}`);
+  await oscar.post(`/api/pages/${legacy.id}/restore`, { v: 2 });
+  const restored = await oscar.get(`/api/pages/${legacy.id}`);
   check(!reverted.kind && !reverted.dash && reverted.widgets.length === 2 && restored.kind === "dashboard" && restored.dash.vars.length === 2 && restored.widgets[2].query, "history restores the grid on either side of its first connector");
 
   // A connector trial can be in flight while a person or an agent updates the briefing.
@@ -420,10 +424,10 @@ try {
   ] });
   const started = () => dd.calls.some((c) => JSON.stringify(c.body)?.includes("slow-report"));
   for (let i = 0; i < 100 && !started(); i++) await sleep(25);
-  const newer = await oscar.post("/api/pages/old-grid/write", { widgets: [{ id: "today", data: { text: "Latest report" } }] });
+  const newer = await oscar.post(`/api/pages/${legacy.id}/write`, { widgets: [{ id: "today", data: { text: "Latest report" } }] });
   const stale = await running;
   dd.set({ delay: 0 });
-  const latest = await oscar.get("/api/pages/old-grid");
+  const latest = await oscar.get(`/api/pages/${legacy.id}`);
   check(started() && newer.changed && stale.status === 409 && latest.version === newer.version && latest.widgets[1].data.text === "Latest report" && !latest.widgets.some((w) => w.id === "slow"), "a slow query cannot overwrite a newer edit to a saved note", JSON.stringify(stale));
 
   // Only a contact of his goes on a dashboard.
@@ -449,20 +453,20 @@ try {
   check(staging === "Deployed to staging" && prod === "Deployed to prod" && views.length === 2 && views.filter((r) => r.own).length === 1, "a global chart keeps separate answers when only markers depend on the environment", JSON.stringify({ staging, prod, views: views.length }));
 
   // Someone else sees it once it's shared with them, and their looking uses its owner's connector, not theirs.
-  check((await alice.post("/api/pages/checkout-health/panels", {})).status === 404, "a dashboard they aren't on isn't someone else's to ask");
-  await oscar.post("/api/pages/checkout-health/contributors", { user: "alice", role: "view" });
-  const theirs = await alice.post("/api/pages/checkout-health/panels", { range: "4h" });
+  check((await alice.post(`/api/pages/${HEALTH}/panels`, {})).status === 404, "a dashboard they aren't on isn't someone else's to ask");
+  await oscar.post(`/api/pages/${HEALTH}/contributors`, { user: "alice", role: "view" });
+  const theirs = await alice.post(`/api/pages/${HEALTH}/panels`, { range: "4h" });
   check(theirs.status === 200 && theirs.panels.find((p) => p.id === "c_p95")?.data?.series?.length === 4 && !(await alice.get("/api/connectors")).connectors?.length, "once it's shared with them, their looking asks with its owner's connector");
 
   // A restart keeps the dashboard, and the connector's keys.
   await stop();
   await start();
-  const after = await oscar.post("/api/pages/checkout-health/panels", { range: "24h", panels: ["m_p95"] });
+  const after = await oscar.post(`/api/pages/${HEALTH}/panels`, { range: "24h", panels: ["m_p95"] });
   check(after.status === 200 && after.panels[0].data?.value && (await oscar.get("/api/connectors")).connectors?.[0]?.app_key_set, "after a restart it answers as before, with the keys it kept");
-  check(Object.keys((await stateOf(oscar.get)).pages?.find((p) => p.id === "checkout-health")?.face || {}).length >= 4, "and its card still draws its last answers");
+  check(Object.keys((await stateOf(oscar.get)).pages?.find((p) => p.id === HEALTH)?.face || {}).length >= 4, "and its card still draws its last answers");
 
   const removed = await oscar.post("/api/connectors/datadog/delete");
-  check(removed.status === 200 && !keptRows().length && !Object.keys((await stateOf(oscar.get)).pages?.find((p) => p.id === "checkout-health")?.face || {}).length, "a connector removed takes the answers it gave with it", JSON.stringify(keptRows().length));
+  check(removed.status === 200 && !keptRows().length && !Object.keys((await stateOf(oscar.get)).pages?.find((p) => p.id === HEALTH)?.face || {}).length, "a connector removed takes the answers it gave with it", JSON.stringify(keptRows().length));
 } finally {
   await stop().catch(() => {});
   await dd.close();

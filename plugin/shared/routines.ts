@@ -264,14 +264,6 @@ export function runsPerDay(s: RoutineSchedule | null | undefined): number {
   return n / 7;
 }
 
-// A routine's id, from its name, unique among all routines: "Numbers" is "numbers", the next "numbers-2".
-export function routineId(name: string | null | undefined, taken: (id: string) => boolean): string {
-  const base = String(name || "routine").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "routine";
-  let id = base;
-  for (let i = 2; taken(id); i++) id = `${base}-${i}`;
-  return id;
-}
-
 // What it may reach: MCP tools as "server/tool", and commands by name.
 // `x`: what was sent (JSON), or a reach as it's stored.
 export function reachFrom(x: unknown): RoutineReach {
