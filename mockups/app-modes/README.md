@@ -19,6 +19,10 @@ One row: the word **Mode** on the left, the mode you're in on the right (icon an
 - In Chat and Workbench, another screen (Artifacts in the mock) opens beside the list of threads, which stays.
 - Groups, workspaces and agents follow the mode too (not in the mock: today they have only Cards, Compact and Pictures).
 
+## Since then (2026-12-23)
+
+herval moved the picker out of the sidebar: it's the title of every list of threads now, in place of "Feed" and "Threads", without the word Mode. The page or group you're in, which was behind "Feed", is the first of the filters beside it. The menu behind ☰ has the picker only on a screen with no such list.
+
 ## Before this (2026-12-20)
 
 1. Three places for a switch of five modes, with Cards, Compact and Pictures under Feed: the top bar, a strip down the side, a button with a menu. herval liked none of them: all seven are modes, and the picker can be in the sidebar.

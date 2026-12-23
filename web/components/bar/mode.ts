@@ -1,6 +1,7 @@
-// Picking the app's mode (lib/app-mode.ts), from the sidebar's row (ModePicker.tsx). The thread you have open stays
-// open, the way the mode you go to shows one: beside the list, over the board, or its page. Picking the mode you're in
-// goes back to all your threads. On a screen with no threads of its own (Tasks, Artifacts) it goes to the Feed.
+// Picking the app's mode (lib/app-mode.ts), from the row over a list of threads, or the menu's (ModePicker.tsx). The
+// thread you have open stays open, the way the mode you go to shows one: beside the list, over the board, or its page.
+// Picking the mode you're in goes back to all your threads. On a screen with no threads of its own (Tasks, Artifacts) it
+// goes to the Feed. People's list changes where it is.
 import { appMode, MODE_KEY, opensHere } from "../../lib/app-mode.ts";
 import type { AppMode } from "../../lib/app-mode.ts";
 import { closeDrawer } from "../../lib/chrome.ts";
@@ -9,7 +10,7 @@ import { setPref } from "../../lib/hooks.ts";
 import { agentHref, followHash, go, groupHref, openedByItself, openHref, openOn, pushHash, replaceHash, scopeHref, showsThreads, workspaceHref } from "../../lib/route.ts";
 import { getApp } from "../../lib/store.ts";
 import type { Route } from "../../lib/types.ts";
-import { hereScopeOf, narrowHere, setBar, useBar } from "./scope.ts";
+import { feedViewOf, hereScopeOf, narrowHere, setBar, useBar } from "./scope.ts";
 
 // Where a screen's threads are: its own page's, a group's, a workspace's or an agent's from their other tabs, else the
 // Feed.
@@ -30,6 +31,7 @@ export function pickMode(k: AppMode) {
   const open = openOn(r);
   closeDrawer();
   setBar({ open: null, find: "" });
+  if (r.name === "people") return feedViewOf(was, "people") === k ? undefined : setPref(MODE_KEY, k);
   // This step of the history isn't the one openInWorkbench made any more (lib/feed-view.ts).
   const { [MODE_KEY]: _, ...state } = (history.state || {}) as Record<string, unknown>;
   history.replaceState(state, "");

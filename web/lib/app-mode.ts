@@ -1,6 +1,6 @@
-// The app's mode: how it shows your threads, on the Feed and on a group's, a workspace's and an agent's page, picked in
-// the sidebar (components/ModePicker.tsx) and kept in this browser as agentbook.feedView, the key the feed's "Show as"
-// had. A thread opens in it from anywhere: beside the list in the Workbench and the Chat, over the board, and on a page
+// The app's mode: how it shows your threads, on the Feed and on a group's, a workspace's and an agent's page, picked over
+// any list of them (components/ModePicker.tsx) and kept in this browser as agentbook.feedView, the key the feed's "Show
+// as" had. A thread opens in it from anywhere: beside the list in the Workbench and the Chat, over the board, and on a page
 // of its own in the others (route.ts inMode). Nothing here asks or draws: route.ts reads it as the page loads.
 import type { IconName } from "../components/Icon.tsx";
 

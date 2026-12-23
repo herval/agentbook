@@ -144,7 +144,13 @@ function List({ name, feed: F, open, narrow, compose }: { name: "feed" | HereNam
   return (
     <aside className="cm-list" aria-label="Threads">
       <header className="cm-list-h">
-        {narrow ? <h1>Chat</h1> : <ModePicker />}
+        {narrow ? (
+          <div className="lh-title">
+            <ModePicker />
+          </div>
+        ) : (
+          <ModePicker />
+        )}
         <ReadAll name={name} />
         {narrow || !compose ? null : (
           <button className="icon-btn" type="button" title="New thread" aria-label="New thread" data-chat-new="" onClick={() => openHere("new")}>

@@ -108,12 +108,11 @@ function GroupAddThread({ g }: { g: GroupRow }) {
   return (
     <MenuPick
       id={`group-add:${g.id}`}
-      label="Thread"
-      title="Put one of your threads in the group"
+      label="Add thread"
       face={
         <>
           <Icon name="plus" />
-          <span className="opt-v">Add a thread</span>
+          <span className="opt-v">Add thread</span>
         </>
       }
       none

@@ -406,8 +406,7 @@ try {
         const heads = [], sides = [];
         for (const side of columns) {
           const cards = [...side.querySelectorAll(".rail-card")].filter(c => c.offsetWidth);
-          // The Mode row heads a left column.
-          const head = side.querySelector(":scope > .mp") || cards[0] || side;
+          const head = cards[0] || side;
           heads.push(head);
           if (!cards.length) continue;
           const outer = side.getBoundingClientRect(), first = cards[0].getBoundingClientRect();

@@ -249,7 +249,7 @@ export function Wizard() {
     theme: "Change any time in Settings.",
     agents: "Add agents and machines any time from Agents.",
     history: `Skip leaves past sessions on ${names}.`,
-    mode: "Switch any time from Mode in the sidebar.",
+    mode: "Switch any time at the top of your feed.",
   };
   const acts =
     step === "history" ? (

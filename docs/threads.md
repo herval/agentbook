@@ -119,12 +119,21 @@ Pin keeps a thread on top. Stop cancels what a session is doing, as Esc does in 
 
 ## Modes
 
-**Mode**, at the top of the left column (on a phone, in the menu your picture opens), says how the whole app shows threads, and picks another: Cards, Compact, Board, Inbox, Pictures, Workbench or Chat (`web/lib/app-mode.ts`, `web/components/ModePicker.tsx`). Each browser keeps its own.
+**Mode** is the title of every list of threads: it says how the whole app shows threads, and picks another: Cards, Compact, Board, Inbox, Pictures, Workbench or Chat (`web/lib/app-mode.ts`, `web/components/ModePicker.tsx`). A screen with no such list (Tasks, a thread's page) has it only in the menu behind ☰, or on a phone in the one your picture opens. Each browser keeps its own.
+
+Beside it are the list's filters (`web/components/ScopeBar.tsx`). On the Feed, Tasks and Worktrees the first is where you are: your feed, or just one page's or one group's. Then come Agent, Workspace, Status and Sort. On a phone they're one button, Filter.
 
 - **Every screen with threads follows the mode:** the Feed, and a group's, a workspace's and an agent's page. In the Board, the Workbench and the Chat the threads have the window's width there: the page's head is one row, and what was beside the threads is on its **About** tab. People has cards, compact rows and pictures only, and shows cards in the other modes: you can't answer someone else's thread.
 - **A thread opens in the mode from anywhere:** over the Board, in the Workbench or in the Chat, and on its own page in the other modes. The address says so (`?open=<thread>`), and changes to fit when you change mode (`web/lib/route.ts`). ↗, "Open page", has a thread on its own page in any mode (`?page=1`).
 - **Changing mode keeps the thread you have open**, not one the Workbench opened by itself. Picking the mode you're in goes back to the list.
 - **In the Workbench and the Chat your threads stay in the left column** beside Tasks, Artifacts and the other screens, and the menu is behind ☰.
+
+## Workbench
+
+**Mode → Workbench** is laid out as an IDE (`web/views/feed/Workbench.tsx`, `WbIde.tsx`): your threads on the left, by workspace, status or machine; the open one in the middle, with tabs for it, its files, its commits and its preview, and a panel under it for its terminal and steps; a sidebar on the right; and a status bar along the foot.
+
+- **The sidebar has three tabs.** **Details** has what's in About on the thread's page, its pull requests and its assets. **Changes** has the files and commits of the open thread, and opens each in a tab. **Needs you** lists the threads that need you, and opening one leaves the tab on.
+- **The buttons at the ends of the open thread's head** hide and show the list (left) and the sidebar (right). Under 1180 px the sidebar slides over the thread, and on a phone the list does too.
 
 ## Chat
 

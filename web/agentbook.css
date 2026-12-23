@@ -303,9 +303,9 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .nav a.is-off .av { background: rgba(18, 24, 33, 0.05); color: var(--ink-3); filter: grayscale(1); }
 .nav a.is-off .av > :not(.on) { opacity: 0.45; }
 .nav a.is-off .ag-name { color: var(--ink-2); }
-/* The app's mode (components/ModePicker.tsx), at the head of the left column: one unframed row that names the one you're
-   in, and opens the seven, in a menu or, at the foot of a phone's menu, in place above the row. It heads the Workbench's
-   rail and the chat's list too, and starts the board's bar. */
+/* The app's mode (components/ModePicker.tsx), over a list of threads: one unframed row that names the one you're in, and
+   opens the seven, in a menu or, at the foot of a phone's menu, in place above the row. In a list's bar it's the title,
+   as big as a title; the Workbench's rail and the chat's list have it at their head. */
 .mp { position: relative; }
 .mp svg.i { flex: none; }
 .mp-now { display: flex; align-items: center; gap: 7px; width: 100%; height: 2.5rem; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--ink); font: inherit; font-size: 0.90625rem; font-weight: 550; text-align: left; white-space: nowrap; }
@@ -320,14 +320,14 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .mp-list svg.i { width: 18px; height: 18px; color: var(--ink-2); }
 .mp-list .n { color: var(--ink-3); font-size: 0.8125rem; }
 .mp-list svg.mp-ok { margin-left: auto; color: var(--ink); }
-.col-side > .mp { margin: 0 0 10px; }
-.col-side:has(> .mp > .mp-list) { overflow: visible; }
+.lh-title > .mp { flex: none; margin-left: -10px; }
+.lh-title .mp-now { height: 2.25rem; font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.01em; }
+.lh-title .mp-now b { font-weight: inherit; }
+.list-head:has(.mp-list) { z-index: 20; }
 .drawer--left > .mp { margin: 4px 0 12px; }
 .wb-railbox > .mp { flex: none; margin: 10px 10px 0; }
 .wb-railbox:has(> .mp > .mp-list), .cm-list:has(.mp-list) { z-index: 6; }
 .cm-list-h > .mp { flex: 1; min-width: 0; margin: 2px 4px 2px -8px; }
-.list-head > .mp { flex: none; margin: 0 10px 0 -10px; }
-.list-head:has(> .mp > .mp-list) { z-index: 20; }
 /* beside another screen in the Workbench and the Chat: your threads, in the menu's place (components/SideColumn.tsx) */
 .col-side--threads { --wb-tint: transparent; --wb-fill: color-mix(in srgb, var(--ink) 7.5%, transparent); --wb-hover: color-mix(in srgb, var(--ink) 4.5%, transparent); --cm-bub: light-dark(#e6e9ee, #2a3441); display: flex; height: calc(100vh - 96px - var(--tabs)); overflow: visible; }
 .col-side--threads > :is(.cm-list, .wb-railbox) { flex: 1; width: 100%; min-width: 0; border: 0; background: none; }
@@ -339,9 +339,10 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .col-side--threads .cm-chips { padding-inline: 0; }
 .col-side--threads .cm-rows { padding-inline: 0; }
 @media (max-width: 860px) {
-  .mp-now { height: 46px; padding: 0 12px; font-size: 1rem; }
-  .mp-list { position: static; width: auto; margin-top: 4px; padding: 0; background: none; box-shadow: none; }
-  .mp-list button { height: 44px; padding: 0 12px; font-size: 1rem; }
+  .mp-list button { height: 44px; font-size: 1rem; }
+  .drawer--left .mp-now { height: 46px; padding: 0 12px; font-size: 1rem; }
+  .drawer--left .mp-list { position: static; width: auto; margin-top: 4px; padding: 0; background: none; box-shadow: none; }
+  .drawer--left .mp-list button { padding: 0 12px; }
 }
 
 /* The sidebar's own rows: an icon without a disc, 34px each. One with a list has a chevron at its end that folds the
@@ -655,10 +656,11 @@ button.more-c:hover { text-decoration: underline; }
 .tabs .n { margin-left: 4px; color: var(--ink-3); font-weight: 500; }
 .tabs .n.badge { display: inline-grid; margin-left: 6px; vertical-align: 1px; color: var(--on-sun); font-weight: 700; box-shadow: none; } /* routines waiting for your OK, on your profile's Routines */
 
-/* over threads that take the window's width (components/HereShell.tsx): the head is one row, its face, its name, its tabs
-   and what you can do with it. A phone's has no room for the last: they're on its other tabs. */
+/* over threads that take the window's width (components/HereShell.tsx): the head is one row, from edge to edge as they
+   are, its face, its name, its tabs and what you can do with it. A phone's has no room for the last: they're on its
+   other tabs. */
 .profile-top.is-slim { position: relative; z-index: 7; flex: none; }
-.is-slim > .profile-in { display: flex; align-items: center; gap: 0 10px; max-width: none; min-height: 52px; padding: 0 12px 0 16px; }
+.is-slim > .profile-in { display: flex; align-items: center; gap: 0 10px; max-width: none; min-height: 52px; padding: 0 16px; }
 .is-slim .prof-head, .is-slim .pg-title { display: contents; }
 .is-slim .av--hero, .is-slim .pg-hero, .is-slim .gr-hero { width: 32px; height: 32px; font-size: 17px; }
 .is-slim .gr-hero, .is-slim .face-btn--group { border-radius: 9px; }
@@ -673,7 +675,7 @@ button.more-c:hover { text-decoration: underline; }
 .is-slim .tabs { flex: 0 1 auto; order: 1; min-width: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
 .is-slim .tabs a { padding: 15px 11px; border-radius: 0; font-size: 0.875rem; }
 .is-slim .tabs a.is-on::after { right: 9px; bottom: 0; left: 9px; }
-.is-slim .prof-acts { flex: none; order: 2; margin-left: auto; }
+.profile-top.is-slim .prof-acts { flex: none; flex-wrap: nowrap; order: 2; margin-left: auto; }
 .is-slim .prof-acts .btn { height: 34px; padding: 0 12px; }
 @media (max-width: 860px) {
   .is-slim > .profile-in { gap: 0 8px; min-height: 44px; padding: 0 0 0 14px; }
@@ -717,7 +719,7 @@ button.more-c:hover { text-decoration: underline; }
 /* the filters, as the head of the list they narrow (ScopeBar): its title and how many on the left, its menus on the
    right, then how it shows. Inside the list's one card, its first row; above a list of cards (--bare), on the page's
    background. The Feed's, Tasks' and Worktrees' stay under the top bar as the list scrolls. Its own width decides
-   how much each menu says (the container query below), and it never wraps. Above what follows it, so its menus
+   how much it says (data-without, below), and it never wraps. Above what follows it, so its menus
    open over the list. */
 .list-head { position: relative; z-index: 6; display: flex; align-items: center; gap: 2px; min-height: 52px; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); border-radius: 18px 18px 0 0; background: var(--card); container-type: inline-size; }
 .list-head.is-sticky { position: sticky; top: calc(60px + var(--tabs)); }
@@ -728,39 +730,35 @@ button.more-c:hover { text-decoration: underline; }
 .tasks--page > .list-head { margin: -18px -20px 10px; }
 /* its first row's top border is the head's hairline */
 .wips > .list-head { margin: -18px 0 -1px; }
-.lh-title { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; }
+.list-head > * { flex: none; }
+.lh-title { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: min-content; }
 .lh-h { min-width: 0; margin: 0; overflow: hidden; font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
-.lh-count { min-width: 0; overflow: hidden; color: var(--ink-3); font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
+.lh-count { color: var(--ink-3); font-size: 0.8125rem; white-space: nowrap; }
 .lh-note { margin: 0 6px; font-size: 0.78125rem; white-space: nowrap; }
-.list-head > .fb-f { flex: 0 1 auto; }
-.list-head .fb-v { max-width: 120px; }
+.list-head .fb-v { max-width: var(--fb-name, 120px); }
+/* what there's no room for, as the bar measures (ScopeBar.tsx useRoom) */
+.list-head[data-without~="count"] .lh-count, .list-head[data-without~="words"] .opt-v, .list-head[data-without~="page"] .fb-f[data-fb="page"]:not(.is-set) .fb-opt > span, .list-head[data-without~="names"] .fb-f:not(.is-set) .fb-opt > span, .list-head[data-without~="clear"] .fb-clear, .list-head[data-without~="picked"] .fb-f.is-set .fb-v, .list-head[data-without~="x"] > .fb-f > .fb-x { display: none; }
+.list-head[data-without~="words"] .seg button { font-size: 0; gap: 0; padding: 4px 7px; }
 .list-head .icon-btn { width: 32px; height: 32px; }
 .list-head .icon-btn svg.i { width: 17px; height: 17px; }
 .list-head .seg { flex: none; margin-left: 6px; }
 .list-head .seg button { display: inline-flex; align-items: center; gap: 4px; }
 .list-head .seg button svg.i { width: 15px; height: 15px; }
-/* the Feed's: your feed, or the page or group it shows, as the list's title */
-.fb-f.fb-title, .fb-f.fb-title.is-set { min-width: 0; background: none; }
-.fb-title .fb-opt { height: 2.125rem; padding: 0 8px 0 0; color: var(--ink); font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.01em; }
-.fb-title .fb-opt:hover, .fb-title .fb-opt[aria-expanded="true"] { padding-left: 6px; margin-left: -6px; }
-.fb-title .fb-opt .pg-ico { width: 22px; height: 22px; font-size: 13px; }
-.list-head .fb-title .fb-v { max-width: none; }
-/* its menus open toward the middle: the title's from the left, the rest from the right */
+/* its menus open toward the middle, from the right */
 .list-head .fb-f .fb-menu { right: 0; left: auto; }
-.list-head .fb-title .fb-menu { right: auto; left: 0; }
 /* narrow (a phone): each menu by its icon, a picked one by its face; Tasks' and Worktrees' counts and Clear all go
    (each picked one has its ×); menus open across the whole head */
 @container (max-width: 520px) {
-  .fb-f:not(.fb-title):not(.is-set) .fb-opt > span, .fb-f.is-set:not(.fb-title) .fb-v, .lh-count:not(.lh-count--n), .lh-note, .list-head .fb-clear, .list-head .opt-v { display: none; }
+  :is(.fb-f:not(.is-set) .fb-opt > span, .fb-f.is-set .fb-v, .lh-count:not(.lh-count--n), .lh-note, .list-head .fb-clear, .list-head .opt-v):not(.top-mid *) { display: none; }
   .list-head .seg button { font-size: 0; gap: 0; padding: 4px 7px; }
   .list-head .fb-f { position: static; }
-  .list-head .fb-f .fb-menu, .list-head .fb-title .fb-menu { right: 8px; left: 8px; width: auto; max-width: none; }
+  .list-head .fb-f .fb-menu { right: 8px; left: 8px; width: auto; max-width: none; }
   .list-head .fb-f.fb-sort .fb-menu, .list-head .fb-f.fb-group .fb-menu { left: auto; width: 204px; }
   .list-head .fb-f.fb-show .fb-menu { left: auto; width: 188px; }
 }
 /* a phone's one button for them (ScopeBar.tsx FilterButton): what's picked, by name, or how many */
 .list-head .fb-f.fb-filter .fb-opt { height: 2.125rem; }
-.list-head .fb-f.fb-filter .fb-opt > .fb-v { display: block; max-width: 34vw; }
+.list-head .fb-f.fb-filter .fb-opt > .fb-v { display: block; max-width: min(34vw, var(--fb-name, 34vw)); }
 .list-head .fb-filter .fb-more { display: none; }
 .list-head .fb-filter .fb-x { width: 30px; height: 30px; margin-right: 2px; }
 .list-head .fb-filter .fb-x svg.i { width: 15px; height: 15px; }
@@ -785,7 +783,7 @@ button.more-c:hover { text-decoration: underline; }
 .fb-x { display: grid; flex: none; place-items: center; width: 22px; height: 22px; margin-right: 4px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink-3); }
 .fb-x:hover { background: rgba(18, 24, 33, 0.08); color: var(--ink); }
 .fb-x svg.i { width: 13px; height: 13px; stroke-width: 2.2; }
-.fb-clear { height: 1.875rem; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--ink-3); font-size: 0.78125rem; font-weight: 550; }
+.fb-clear { white-space: nowrap; height: 1.875rem; padding: 0 8px; border: 0; border-radius: 9px; background: none; color: var(--ink-3); font-size: 0.78125rem; font-weight: 550; }
 .fb-clear:hover { background: var(--well); color: var(--ink); }
 /* how it sorts and shows (the feed's Sort and Cards / Compact / Pictures, Tasks' List / Board): menus at the head's end */
 .fb-sort, .fb-group { flex: none; }
@@ -3344,12 +3342,12 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
   .board-col { scroll-snap-align: start; }
 }
 
-/* the Feed's Board (views/feed/Board.tsx): the composer and four columns, as wide as the window (to 1920px, where a
-   column is as wide as a card reads well): the menu is behind ☰, as in the Workbench, and the right column leaves. A
-   phone scrolls them sideways, a column at a time. A card: who and where, its title, one line on how it's going, and
-   its pull request. No dragging: a card's column is its thread's state. */
+/* the Feed's Board (views/feed/Board.tsx): the composer and four columns, as wide as the window, so they line up with
+   the top bar and with the head of the page they're on: the menu is behind ☰, as in the Workbench, and the right column
+   leaves. A phone scrolls them sideways, a column at a time. A card: who and where, its title, one line on how it's
+   going, and its pull request. No dragging: a card's column is its thread's state. */
 @media (min-width: 861px) {
-  .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); max-width: 1920px; }
+  .feed-shell.is-board { grid-template-columns: minmax(0, 1fr); max-width: none; }
   .feed-shell.is-board > .rail { display: none; }
 }
 .fboard { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 4px; }
@@ -7229,6 +7227,8 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
   .install-copy { flex-direction: column; gap: 1px; font-size: 0.8125rem; }
   .install-copy span { font-size: 0.78125rem; }
 }
+/* over threads that take the window's width, so do these two */
+body:has(.feed-shell--wb, .feed-shell.is-board) :is(.update-banner-in, .install-banner-in) { max-width: none; }
 
 /* Make a passkey for this page (PasskeyAsk): after signing in on a page where you have none. */
 .modal--passkey .passkey-ask-head { display: inline-flex; align-items: center; gap: 10px; }
@@ -7500,9 +7500,9 @@ li.now .im-dot { background: var(--sun); box-shadow: 0 0 0 3px #fff3c4; }
 /* ---------- the Feed as a workbench (views/feed/Workbench.tsx) ---------- */
 /* Laid out as Conductor and Claude's desktop app are: the window's whole height under the top bar and the feed's
    filters, and the page itself never scrolls. The threads on a tinted rail, the open one's conversation in a centred
-   column with its box floating at its foot, and what it made in a pane on the right. The rail and the pane get wider
-   or narrower by their edges (--wb-rail, --wb-side), and the pane hides behind ▥. A narrower window has the pane as a
-   drawer over the conversation (.wb--sidedrawer), and a phone the rail too (.wb--raildrawer). */
+   column with its box floating at its foot, and a sidebar on the right. The rail and the sidebar get wider or narrower
+   by their edges (--wb-rail, --wb-side), and hide behind ▤ and ▥. A narrower window has the sidebar as a drawer over
+   the conversation (.wb--sidedrawer), and a phone the rail too (.wb--raildrawer). */
 body:has(.feed-shell--wb) { height: 100dvh; overflow: hidden; }
 body:has(.feed-shell--wb) #root { display: flex; flex-direction: column; height: 100dvh; }
 body:has(.feed-shell--wb) #root > [data-view] { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -7515,16 +7515,13 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .top-mid { flex: 1; min-width: 0; }
 .top-mid:empty { display: none; }
 .top-mid > .list-head { min-height: 0; padding: 0; background: none; }
-/* their names stay down to where they still fit beside search, while none is picked */
-@container (min-width: 28.5rem) { .top-mid > .list-head:not(:has(.fb-f.is-set)) .fb-f:not(.fb-title) .fb-opt > span { display: revert; } }
-/* The activity bar, the side bar, the editor and Details, and the status bar along the foot: a grid of named areas, so
-   whichever of them shows takes its place. */
-.wb { --wb-rail: 272px; --wb-side: 440px; --wb-act: 48px; --wb-gut: 64px; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--wb-act) var(--wb-rail) minmax(380px, 1fr) minmax(0, var(--wb-side)); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "act rail mid side" "status status status status"; }
-.wb--noside { grid-template-columns: var(--wb-act) var(--wb-rail) minmax(0, 1fr) 0; }
-.wb--nobar { grid-template-columns: var(--wb-act) 0 minmax(380px, 1fr) minmax(0, var(--wb-side)); }
-.wb--nobar.wb--noside { grid-template-columns: var(--wb-act) 0 minmax(0, 1fr) 0; }
+/* The rail, the editor and the sidebar, and the status bar along the foot: a grid of named areas, so whichever of them
+   shows takes its place. */
+.wb { --wb-rail: 272px; --wb-side: 440px; --wb-gut: 64px; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--wb-rail) minmax(380px, 1fr) minmax(0, var(--wb-side)); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "rail mid side" "status status status"; }
+.wb--noside { grid-template-columns: var(--wb-rail) minmax(0, 1fr) 0; }
+.wb--nobar { grid-template-columns: 0 minmax(380px, 1fr) minmax(0, var(--wb-side)); }
+.wb--nobar.wb--noside { grid-template-columns: 0 minmax(0, 1fr) 0; }
 .wb--nobar > .wb-railbox { display: none; }
-.wb-act { grid-area: act; }
 .wb-railbox { grid-area: rail; }
 .wb-mid { grid-area: mid; }
 .wb-side { grid-area: side; }
@@ -7651,17 +7648,16 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-new .compose .text-box, .wb-new .compose .text-box:focus-within { align-items: flex-end; background: none; box-shadow: none; }
 .wb-new .compose :is(textarea, ab-box) { min-height: 80px; padding: 8px 6px 8px 4px; }
 .wb-new .compose-bar { margin-top: 2px; padding-top: 6px; border-top: 0; }
-/* what it made: About (its pull request first), its changes and assets, its terminal, its preview */
+/* the sidebar: Details, the open thread's changes or the threads that need you, by its tabs (.wb-ptabs) */
 .wb-side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--card); }
-.wb-tabs { flex: none; display: flex; align-items: center; gap: 0; height: 48px; padding: 0 8px; overflow-x: auto; border-bottom: 1px solid var(--line); scrollbar-width: none; }
-.wb-tabs button { display: inline-flex; flex: none; align-items: center; gap: 5px; height: 1.875rem; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ink-3); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; }
-.wb-tabs button:hover { background: var(--wb-hover); color: var(--ink); }
-.wb-tabs button.is-on { background: var(--wb-fill); color: var(--ink); }
 /* One column as wide as the pane: a long line (a subthread's command) wraps or ends in … instead of widening it. */
 .wb-pane { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; overflow-y: auto; padding: 12px 14px 28px; overscroll-behavior: contain; }
-/* About: the thread page's side column (ThreadSide) without its cards, its pull requests under its subthreads. Its parts one under
+/* Changes and Needs you: rows, as the rail has them */
+.wb-pane--rows { gap: 0; padding: 8px 8px 28px; }
+.wb-pane--rows > .wb-note, .wb-pane--rows .wb-chg > .wb-note { padding: 8px; }
+/* Details: the thread page's side column (ThreadSide) without its cards, its pull requests under its subthreads. Its parts one under
    another, a line between them, headed like Assets' (About this thread needs none when it's first: the tab says
-   About), and its buttons small, on a row that wraps. */
+   Details), and its buttons small, on a row that wraps. */
 .wb-pane--about { gap: 0; padding: 0 18px 28px; }
 .wb-pane--about .rail-card { padding: 14px 0; border-radius: 0; background: none; box-shadow: none; }
 .wb-pane--about .rail-card + .rail-card { border-top: 1px solid var(--line); }
@@ -7670,7 +7666,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-pane--about .rail-h a { font-size: 0.75rem; }
 .wb-pane--about .kv { gap: 7px 14px; font-size: 0.8125rem; }
 .wb-pane--about .muted { margin: 0; font-size: 0.8125rem; }
-.wb-pane--about .wb-start-note { margin-top: 12px; }
 .wb-pane--about .act-row b { font-size: 0.84375rem; }
 .wb-pane--about .side-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .wb-pane--about .side-acts:empty { display: none; }
@@ -7738,28 +7733,19 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .as-code:hover { background: var(--wb-hover); color: var(--ink); }
 .as-code .i { width: 14px; height: 14px; }
 .wb-pane .as-files { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-/* Changes: its changes, then its assets, each under a heading that folds it (Sec), the first with no line over it. */
-.wb-pane--changes > .sec-h { margin: 10px 0 0 !important; font-size: 0.8125rem; }
-.wb-pane--changes > .sec-h:first-child { margin-top: 0 !important; padding-top: 0; border-top: 0; }
-.wb-pane--changes > :is(.chg-note, .chg-files:first-of-type) { margin: 0; }
 
-/* The drawers: below 1180px the right pane slides over the conversation from the right, below 860px (a phone) the
-   rail from the left too; a scrim behind shuts them. */
+/* The drawers: below 1180px the sidebar slides over the conversation from the right, below 860px (a phone) the rail from
+   the left too; a scrim behind shuts them. */
 .wb { position: relative; }
-.wb-railbtn { display: none; }
 .wb-scrim { position: absolute; inset: 0; z-index: 30; background: rgba(18, 24, 33, 0.28); animation: wb-fade 0.16s ease-out; }
 @keyframes wb-fade { from { opacity: 0; } }
 @keyframes wb-from-right { from { transform: translateX(100%); } }
 .wb--sidedrawer .wb-side { grid-area: auto; position: absolute; top: 0; right: 0; bottom: 0; z-index: 40; width: min(var(--wb-side), 92%); border-left: 0; box-shadow: -10px 0 32px rgba(18, 24, 33, 0.16); animation: wb-from-right 0.2s ease-out; }
-.wb--sidedrawer .wb-tabs .wb-drawer-x { position: sticky; right: 0; display: grid; flex: none; width: 30px; height: 30px; margin-left: auto; background: var(--card); box-shadow: -10px 0 8px var(--card); }
-.wb--sidedrawer .wb-drawer-x svg.i { width: 16px; height: 16px; }
 .wb--raildrawer { grid-template-columns: minmax(0, 1fr); grid-template-areas: "mid" "status"; }
 .wb--raildrawer .wb-railbox { grid-area: auto; position: absolute; top: 0; bottom: 0; left: 0; z-index: 40; width: min(340px, 86%); border-right: 0; box-shadow: 10px 0 32px rgba(18, 24, 33, 0.16); transform: translateX(-104%); transition: transform 0.2s ease-out; }
 .wb--raildrawer .wb-railbox.is-open { transform: none; }
 .wb--raildrawer .wb-grip { display: none; }
 .wb--raildrawer .wb-new { grid-column: 1 / -1; }
-.wb--raildrawer .wb-railbtn { display: grid; flex: none; width: 34px; height: 34px; margin-left: -4px; }
-.wb--raildrawer .wb-railbtn svg.i { width: 18px; height: 18px; }
 .wb--raildrawer .wb-head { gap: 6px; padding: 0 6px 0 10px; }
 .wb--raildrawer .wb-chat { padding: 4px 14px 12px; }
 .wb--raildrawer .wb-reply { padding: 0 8px 8px; }
@@ -7779,17 +7765,8 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 }
 
 /* ---------- the Workbench as an IDE (views/feed/WbIde.tsx, mockups/workbench-ide) ---------- */
-/* The activity bar: a view's button, with the count of what's in it; the view that's on has a line at its edge. */
-.wb-act { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; padding: 6px 0; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 82%, var(--ink) 3%); }
-.wb-act button { position: relative; display: grid; place-items: center; width: var(--wb-act); height: 44px; padding: 0; border: 0; background: none; color: var(--ink-3); cursor: pointer; }
-.wb-act button:hover, .wb-act button.is-on { color: var(--ink); }
-.wb-act button.is-on::before { content: ""; position: absolute; top: 9px; bottom: 9px; left: 0; width: 2px; border-radius: 1px; background: currentColor; }
-.wb-act button svg.i { width: 21px; height: 21px; stroke-width: 1.6; }
-.wb-badge { position: absolute; right: 7px; bottom: 6px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ab-cta, var(--ink)); color: var(--ab-label, var(--card)); font-size: 0.625rem; font-weight: 700; line-height: 16px; text-align: center; }
-.wb-badge--sun { background: var(--sun); color: var(--on-sun); }
-/* The Changes view: Last turn or the whole session, then a row a file (its name, its folder, what changed), then its
+/* The Changes tab: Last turn or the whole session, then a row a file (its name, its folder, what changed), then its
    commits. */
-.wb-rail--changes, .wb-rail--needs { padding-top: 6px; }
 .wb-chg { display: grid; gap: 1px; }
 .wb-seg { display: flex; margin: 0 0 8px; padding: 2px; border-radius: 8px; background: var(--wb-fill); }
 .wb-seg button { flex: 1; height: 1.625rem; border: 0; border-radius: 6px; background: none; color: var(--ink-3); font: inherit; font-size: 0.75rem; font-weight: 550; cursor: pointer; }
@@ -7850,6 +7827,9 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-crumbs svg.i { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
 .wb .wb-acts .icon-btn, .wb .wb-acts .convo-opts button { width: 28px; height: 28px; }
 .wb .wb-acts svg.i, .wb .wb-acts .convo-opts button svg.i { width: 15px; height: 15px; }
+.wb .wb-railbtn { flex: none; width: 28px; height: 28px; margin-left: -8px; color: var(--ink-3); }
+.wb .wb-railbtn:hover, .wb .wb-railbtn.is-on { color: var(--ink); }
+.wb .wb-railbtn svg.i { width: 15px; height: 15px; }
 
 /* The conversation as a document: down its left edge a gutter with each message's time, as an editor has its line
    numbers; yours with a line at its left, as wide as the column as the agent's. */
@@ -7875,7 +7855,8 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-file .dv-t { width: 100%; }
 .wb-pv { display: flex; flex-direction: column; overflow: hidden; }
 
-/* The panel under the editor: its terminal and its steps, dragged taller by its top edge. */
+/* The panel under the editor: its terminal and its steps, dragged taller by its top edge. Its tabs are the sidebar's
+   too, as tall there as the editor's beside them. */
 .wb-panel { position: relative; flex: none; display: flex; flex-direction: column; height: var(--wb-panel, 240px); min-height: 0; border-top: 1px solid var(--line); background: var(--card); }
 .wb-panel.is-big { height: 72%; }
 .wb .wb-grip--panel { top: -5px; right: 0; bottom: auto; left: 0; width: auto; height: 9px; cursor: row-resize; }
@@ -7883,22 +7864,20 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb .wb-grip--panel:hover::after { top: 3px; left: 0; width: auto; height: 3px; }
 body.wb-dragging-y, body.wb-dragging-y * { cursor: row-resize !important; user-select: none !important; }
 .wb-ptabs { flex: none; display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 6px 0 10px; }
-.wb-ptabs > button { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-3); font: inherit; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
-.wb-ptabs > button:hover { color: var(--ink-2); }
-.wb-ptabs > button.is-on { border-bottom-color: currentColor; color: var(--ink); }
+.wb-ptabs-in { display: flex; flex: 1; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.wb-ptabs [role="tab"] { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 34px; padding: 0 8px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--ink-3); font: inherit; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; cursor: pointer; }
+.wb-ptabs [role="tab"]:hover { color: var(--ink-2); }
+.wb-ptabs [role="tab"].is-on { border-bottom-color: currentColor; color: var(--ink); }
 .wb-pn { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--well); color: var(--ink-2); font-size: 0.625rem; letter-spacing: 0; line-height: 1rem; text-align: center; }
+.wb-pn--sun { background: var(--sun); color: var(--on-sun); font-weight: 700; }
+.wb-side > .wb-ptabs { height: 38px; border-bottom: 1px solid var(--line); }
+.wb-side > .wb-ptabs [role="tab"] { height: 38px; }
 .wb-pacts { display: flex; gap: 2px; margin-left: auto; }
 .wb-pacts .icon-btn { width: 26px; height: 26px; color: var(--ink-3); }
 .wb-pacts svg.i { width: 15px; height: 15px; }
 .wb-pbody { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .wb-pbody--steps { display: block; padding: 0 16px 12px; }
 .wb-pbody--steps > .sec-h { display: none; }
-
-/* Details, on the right: a heading, and × to shut it. */
-.wb-side .wb-tabs { height: 38px; padding: 0 6px 0 16px; }
-.wb-side-h { margin: 0 auto 0 0; color: var(--ink-2); font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; }
-.wb-tabs .wb-drawer-x { display: grid; flex: none; place-items: center; width: 28px; height: 28px; color: var(--ink-3); }
-.wb-tabs .wb-drawer-x svg.i { width: 15px; height: 15px; }
 
 /* The status bar, in the theme's button colours; yellow while the open thread needs you. */
 .wb-status { display: flex; align-items: stretch; min-width: 0; height: 24px; overflow: hidden; background: var(--ab-cta, var(--ink)); color: var(--ab-label, var(--card)); font-size: 0.75rem; }
@@ -7914,23 +7893,22 @@ button.wb-sb:hover { background: color-mix(in srgb, currentColor 14%, transparen
 .wb-sdot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.55; }
 .wb-sdot--live { opacity: 1; animation: pulse 1.6s ease-in-out infinite; }
 
-/* A phone: the side bar's drawer has the views as a row across its top; the panel is a sheet from the bottom; the
-   status bar keeps the branch, the checks, the changes and how it's going. */
+/* A phone: the panel is a sheet from the bottom; the status bar keeps the branch, the checks, the changes and how it's
+   going. */
 .wb--raildrawer { --wb-gut: 46px; }
-.wb--raildrawer .wb-act { flex: none; flex-direction: row; justify-content: flex-start; height: 48px; padding: 0 6px; border-right: 0; border-bottom: 1px solid var(--line); }
-.wb--raildrawer .wb-act button { height: 48px; }
-.wb--raildrawer .wb-act button.is-on::before { top: auto; right: 10px; bottom: 0; left: 10px; width: auto; height: 2px; }
 .wb--raildrawer .wb-etabs { height: 40px; }
 .wb--raildrawer .wb-head { height: 40px; padding: 0 4px 0 8px; }
 .wb--raildrawer .wb-crumbs > span { display: none; }
 .wb--raildrawer .wb-acts .icon-btn, .wb--raildrawer .wb-acts .convo-opts button { width: 32px; height: 32px; }
+.wb--raildrawer .wb-railbtn { width: 34px; height: 34px; margin-left: -4px; }
+.wb--raildrawer .wb-railbtn svg.i { width: 18px; height: 18px; }
 .wb--raildrawer .wb-chat { padding: 8px 12px 12px 0; }
 .wb--raildrawer .wb-chat .cmt-meta > time:first-child { width: calc(var(--wb-gut) - 9px); font-size: 0.625rem; }
 .wb--raildrawer .wb-reply { padding: 0 8px 8px; }
 .wb--raildrawer .wb-panel { position: absolute; right: 0; bottom: 0; left: 0; z-index: 40; height: 56%; border-top: 0; border-radius: 12px 12px 0 0; box-shadow: 0 -12px 36px rgba(18, 24, 33, 0.18); animation: wb-from-below 0.2s ease-out; }
 .wb--raildrawer .wb-panel.is-big { height: 100%; border-radius: 0; }
 .wb--raildrawer .wb-panel::before { content: ""; flex: none; width: 36px; height: 4px; margin: 7px auto 0; border-radius: 2px; background: var(--line-2); }
-.wb--raildrawer .wb-ptabs, .wb--raildrawer .wb-ptabs > button { height: 42px; }
+.wb--raildrawer .wb-ptabs, .wb--raildrawer .wb-ptabs [role="tab"] { height: 42px; }
 .wb--raildrawer .wb-status { height: 30px; font-size: 0.78125rem; }
 .wb--raildrawer .wb-sb--more { display: none; }
 .wb--raildrawer .wb-frow { min-height: 36px; }
@@ -7956,7 +7934,6 @@ button.wb-sb:hover { background: color-mix(in srgb, currentColor 14%, transparen
 /* the list */
 .cm-list { display: flex; flex: none; flex-direction: column; width: 350px; min-height: 0; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 60%, var(--card)); }
 .cm-list-h { display: flex; flex: none; align-items: center; gap: 2px; padding: 10px 10px 4px 18px; }
-.cm-list-h h1 { flex: 1; margin: 0; font-size: 1.25rem; font-weight: 680; letter-spacing: -0.01em; }
 .cm-list-h .icon-btn { width: 36px; height: 36px; color: var(--ink-2); }
 .cm-list-h .icon-btn:hover { color: var(--ink); }
 .cm-list-h .fb-menu { right: 0; left: auto; }

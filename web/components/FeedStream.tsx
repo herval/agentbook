@@ -1,12 +1,13 @@
 // A feed (q/feed), as every page with one shows it: the Feed, People, and an agent's, a workspace's and a group's
-// page. Its filter bar (ScopeBar.tsx: its Status menu, and the other menus the page has, its sort and how it shows)
+// page. Its bar (ScopeBar.tsx: the app's mode, then its Status menu and the other menus the page has, and its sort)
 // with "N new" in it as more comes in; then the list in the app's mode (lib/app-mode.ts): cards, compact rows in one
 // card, a wall of pictures, one a post, a board, the inbox, the workbench or the chat (People has the first three); more
 // as you scroll. The Workbench's bar is in the top bar's middle, so the window has one bar above its rail, and with no
-// title there ("Feed" by the wordmark says nothing: its page menu is a ⌂ among the others); a phone's top bar has no
-// room, and it's a row under it. `empty`: what it says with nothing in it, which is each page's to say. `always`: the
-// bar shows with nothing listed too; else once something is (or it narrows). `compose`: what a thread started in the
-// Workbench or the chat goes with (the page's group, or its agent), null where none can start.
+// title there (its rail has the mode, and its page menu is a ⌂); a phone's top bar has no room, and it's a row under
+// it. `empty`: what it says with nothing in it, which is each page's to say. `always`: the bar's menus and `acts` show
+// with nothing listed too; else once something is (or it narrows), and until then the bar is the mode alone. `compose`:
+// what a thread started in the Workbench or the chat goes with (the page's group, or its agent), null where none can
+// start.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -18,7 +19,6 @@ import { useRoute } from "../lib/route.ts";
 import type { FeedList, FPostRow, LaunchRow as Launch, PageRow, TaskRow, TheirCard, Thread } from "../lib/types.ts";
 import { Icon } from "./Icon.tsx";
 import { Keyed } from "./Keyed.tsx";
-import { ModePicker } from "./ModePicker.tsx";
 import { ScopeBar, useBarSet } from "./ScopeBar.tsx";
 import { FeedCards, FeedMore } from "./ThreadCard.tsx";
 import { LaunchRow, PageRowLine } from "./ThreadRow.tsx";
@@ -64,7 +64,7 @@ function compactRows(F: FeedList | null): ReactNode[] {
   ];
 }
 
-// How many it lists in every status: the bar shows once there's any.
+// How many it lists in every status: the bar's menus show once there's any.
 const listedOf = (F: FeedList | null) => (F ? (F.counts.states.all || 0) + (F.counts.states.hidden || 0) + (F.counts.states.archived || 0) : 0);
 
 export interface StreamCompose {
@@ -74,7 +74,6 @@ export interface StreamCompose {
 interface StreamProps {
   name: "feed" | HereName;
   id?: string;
-  title?: string;
   acts?: ReactNode;
   empty: (F: FeedList, status: string) => ReactNode;
   always?: boolean;
@@ -90,7 +89,7 @@ export function FeedStream(props: StreamProps) {
     </>
   );
 }
-function Stream({ name, id = "", title, acts, empty, always = false, compose = {} }: StreamProps) {
+function Stream({ name, id = "", acts, empty, always = false, compose = {} }: StreamProps) {
   const route = useRoute();
   const q = useChrome((c) => c.q);
   const topMid = useChrome((c) => c.topMid);
@@ -119,10 +118,10 @@ function Stream({ name, id = "", title, acts, empty, always = false, compose = {
       {F.fresh.length} new
     </button>
   ) : null;
-  // The filters head the list: inside Compact's one card, and on the page's background above cards, pictures, or
-  // what it says when there's nothing.
-  const showBar = always || listedOf(F) > 0 || bar.statusSet || bar.narrowed || !!q;
-  const head = (bare: boolean) => (showBar ? <ScopeBar name={name} feed={F} title={title} acts={acts} bare={bare} sticky after={fresh} start={(view === "board" || name === "agent") && !narrow ? <ModePicker /> : null} /> : null);
+  // The bar heads the list: inside Compact's one card, and on the page's background above cards, pictures, or what it
+  // says when there's nothing.
+  const menus = always || listedOf(F) > 0 || bar.statusSet || bar.narrowed || !!q;
+  const head = (bare: boolean) => <ScopeBar name={name} feed={F} acts={menus ? acts : null} bare={bare} sticky after={fresh} empty={!menus} />;
   const none = F && !F.list.some((k) => F.records[k]) ? empty(F, bar.status) : null;
   if (view === "inbox")
     return (
@@ -132,15 +131,15 @@ function Stream({ name, id = "", title, acts, empty, always = false, compose = {
       </>
     );
   if (view === "workbench") {
-    const more = (
+    const more = menus ? (
       <>
         {acts}
         <WbGroupBy />
       </>
-    );
+    ) : null;
     return (
       <>
-        {showBar ? (topMid && !narrow ? createPortal(<ScopeBar name={name} feed={F} acts={more} bare untitled after={fresh} />, topMid) : <ScopeBar name={name} feed={F} title={title} acts={more} bare sticky after={fresh} />) : null}
+        {topMid && !narrow ? createPortal(<ScopeBar name={name} feed={F} acts={more} bare untitled after={fresh} empty={!menus} />, topMid) : <ScopeBar name={name} feed={F} acts={more} bare sticky after={fresh} empty={!menus} />}
         <Workbench feed={F} none={none} compose={compose} />
       </>
     );

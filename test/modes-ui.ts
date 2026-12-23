@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // The app's mode in a real browser (web/lib/app-mode.ts, web/components/ModePicker.tsx): the row that says it and has
-// the seven, on the screens it heads; a thread that opens in it from anywhere and stays open through a change of it;
-// a group's and an agent's page in each; your threads beside another screen in the Workbench and the Chat; a phone's.
+// the seven, the title of each list of threads, with where you are first of the filters beside it; a thread that opens
+// in it from anywhere and stays open through a change of it; a group's and an agent's page in each, and its head as wide
+// as they are; your threads beside another screen in the Workbench and the Chat; a phone's.
 // Run: node test/modes-ui.ts (needs Chrome: CHROME=<path>; AGENTBOOK_SHOT_DIR=<folder> keeps pictures)
 
-import { check, start, until } from "./harness-chrome.ts";
+import { check, sleep, start, until } from "./harness-chrome.ts";
 
 const t = await start("modes-ui", 7842, 15);
 const thread = async (name: string, title: string, says: string) => {
@@ -33,22 +34,64 @@ const pick = async (mode: string, of: Tab = tab, within = "") => {
 const to = (hash: string, of: Tab = tab) => of.js(`location.hash = ${JSON.stringify(hash)}`);
 const at = (hash: string) => `location.hash === ${JSON.stringify(hash)}`;
 
-// The row: what it says, and the seven it opens, one of them picked.
+// The row, the list's title: what it says, and the seven it opens, one of them picked.
 await tab.go("#/");
-await tab.click(".col-side > .mp > .mp-now");
+await tab.click(".list-head .lh-title > .mp > .mp-now");
 const row = await tab.js(`({
   says: document.querySelector(".mp-now").innerText.replace(/\\s+/g, " ").trim(),
   modes: [...document.querySelectorAll(".mp-list [role=menuitemradio]")].map((b) => b.dataset.mode).join(),
   on: [...document.querySelectorAll(".mp-list [aria-checked=true]")].map((b) => b.dataset.mode).join(),
 })`);
-check(row.says === "Cards" && row.modes === "cards,compact,board,inbox,pictures,workbench,chat" && row.on === "cards", "the left column's row names the mode, and opens the seven", JSON.stringify(row));
+check(row.says === "Cards" && row.modes === "cards,compact,board,inbox,pictures,workbench,chat" && row.on === "cards", "the list's title names the mode, and opens the seven", JSON.stringify(row));
 await tab.click('.mp-list [data-mode="cards"]');
 check(!(await tab.js(`!!document.querySelector(".fb-show") || /Show as/.test(document.body.innerText)`)), "the feed's filters have no Show as");
+// Beside it, where you are is the first of the filters: your feed, or one page or group.
+const filters = await tab.js(`({ keys: [...document.querySelectorAll(".list-head > .fb-f[data-fb]")].map((e) => e.dataset.fb).join(), says: document.querySelector('.list-head [data-fb="page"]').innerText.trim(), column: !!document.querySelector(".col-side .mp") })`);
+check(filters.keys === "page,agent,workspace,status" && filters.says === "Feed" && !filters.column, "Feed is the first of the filters, and the left column has no Mode row", JSON.stringify(filters));
+await tab.click('[data-fb="page"] .fb-opt');
+await tab.js(`[...document.querySelectorAll('[data-fb="page"] .fb-row')].find((b) => /Launch week/.test(b.textContent)).click()`);
+await on(`location.hash.includes(${JSON.stringify(`group=${group.id}`)}) && document.querySelector('[data-fb="page"].is-set .fb-v').textContent === "Launch week" && document.querySelector('main [data-thread="heron-0001"]') && !document.querySelector('main [data-thread="lark-0001"]')`, "a group picked there leaves the feed its threads");
+await tab.click('[data-fb="page"] .fb-x');
+await on(`!/group=/.test(location.hash) && document.querySelector('main [data-thread="lark-0001"]') && document.querySelector('[data-fb="page"]').innerText.trim() === "Feed"`, "and its × is the whole feed again");
+
+// With three picked in a column of cards, the title, the menus and what's picked are side by side, inside the bar.
+await tab.go(`#/?group=${group.id}&agent=claude&status=needs`);
+await until(() => tab.js(`document.querySelectorAll(".list-head .fb-f.is-set").length === 3`));
+// Whether a list's bar has room for what's in it, at that width: side by side, and inside the bar. The Workbench's is in
+// the top bar, between search and your picture.
+const bar = async (width: number) => {
+  await tab.cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+  await sleep(150);
+  return tab.js(`(() => {
+    const at = (e) => e.getBoundingClientRect(), head = document.querySelector(".list-head"), top = head.closest(".top-mid");
+    const parts = [...head.querySelectorAll(":scope > :not(.lh-title), .lh-title > *")].map(at).filter((r) => r.width);
+    const you = [...document.querySelectorAll(".top-right :is(button, a)")].filter((e) => !top?.contains(e)).map(at).find((r) => r.width);
+    const from = top ? at(document.querySelector(".top .search")).right : 0, to = top ? you.left : at(head).right;
+    return { fits: parts.every((r, i) => r.left >= (i ? parts[i - 1].right : from) - 1) && parts.at(-1).right <= to + 1, picked: [...head.querySelectorAll(".is-set .fb-v")].map((e) => e.clientWidth), says: head.innerText.replace(/\\s+/g, " ").trim() };
+  })()`);
+};
+for (const width of [1440, 1280, 600]) {
+  const b = await bar(width);
+  check(b.fits && b.picked.length === 3 && b.picked.every((w: number) => w >= 40) && /Clear all/.test(b.says), `at ${width}px three picked filters fit beside the title, with Clear all`, JSON.stringify(b));
+}
+// A mode with a longer name takes the room off what's picked, as you pick it.
+await bar(1280);
+await pick("pictures", tab, ".list-head ");
+await until(() => tab.js(`document.querySelector(".list-head .mp-now b")?.textContent === "Pictures"`));
+const longer = await bar(1280);
+check(longer.fits && longer.picked.length === 3 && /^Pictures/.test(longer.says), "and still do as you pick a mode with a longer name", JSON.stringify(longer));
+await pick("cards", tab, ".list-head ");
+await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await tab.click('[data-fb="agent"] .fb-x');
+await tab.click('[data-fb="status"] .fb-x');
+await tab.click('[data-fb="page"] .fb-x');
+await on(`!document.querySelector(".list-head .fb-f.is-set") && document.querySelector('main [data-thread="lark-0001"]')`, "and each one's × takes it out");
 
 // A group's page: its columns and its whole head in Cards; in Chat, the Workbench and the Board its threads have the
 // page, and the columns are its About tab.
 await to(G);
 await on(`document.querySelector('main [data-thread="heron-0001"]') && !document.querySelector(".is-slim")`, "Cards: a group's threads are cards, under its whole head");
+await on(`document.querySelector(".list-head .lh-title").innerText.replace(/\\s+/g, " ").trim() === "Cards 2 threads"`, "whose title is the mode, with how many there are");
 await pick("chat");
 await on(`${at(G)} && document.querySelector(".is-slim h1") && document.querySelectorAll("[data-chat-thread]").length === 2`, "Chat, picked on a group, lists the group's two threads there");
 await tab.click('[data-chat-thread="heron-0001"]');
@@ -58,6 +101,10 @@ await pick("workbench");
 await on(`${at(`${G}?open=heron-0001`)} && /Ship the queue/.test(document.querySelector(".wb-mid .wb-title")?.textContent)`, "Workbench keeps the thread open");
 check((await tab.js(`document.querySelectorAll(".wb-rail [data-wb-row]").length`)) === 2, "with the group's two in its rail");
 await tab.shot("group-workbench");
+for (const width of [1000, 1280, 1440]) {
+  const b = await bar(width);
+  check(b.fits && (width < 1280 || /Agent Workspace Status/.test(b.says)), `at ${width}px the group's filters fit in the top bar, between search and your picture`, JSON.stringify(b));
+}
 await pick("board");
 await on(`${at(`${G}?open=heron-0001`)} && document.querySelector('.bmodal[data-board-open="heron-0001"], .bmodal [data-board-open="heron-0001"]')`, "Board has the thread over the group's columns");
 await to(`${G}/about`);
@@ -111,26 +158,52 @@ await on(`${at("#/threads/lark-0001?page=1")} && !document.querySelector(".wb-ra
 
 await to("#/threads/robin-0001?msg=nothing");
 await on(`location.hash.startsWith("#/threads/robin-0001") && !document.querySelector(".wb-rail") && /Speed up the importer/.test(document.querySelector("#root").innerText)`, "and so does a link to one of a thread's messages, which only that page goes to");
-// Where no column has the row, the menu does: never both.
-for (const [hash, mode] of [["#/machines", "cards"], [G, "cards"], [G, "board"], ["#/agents/claude", "compact"]]) {
+// Each list of threads has the row once, and so has the list beside another screen; a screen with neither has none.
+for (const [hash, mode, n] of [["#/artifacts", "cards", 0], ["#/artifacts", "chat", 1], [G, "cards", 1], [G, "board", 1], [G, "workbench", 1], ["#/agents/claude", "compact", 1]] as const) {
   await tab.js(`localStorage.setItem("agentbook.feedView", "${mode}")`);
   await tab.go(hash);
-  await until(() => tab.js(`document.querySelectorAll(".mp").length === 1`), 4000);
-  check((await tab.js(`document.querySelectorAll(".mp").length`)) === 1, `one Mode row on ${hash} in ${mode}`);
+  const rows = `document.querySelector("main, .prof-body")?.innerText.trim() ? document.querySelectorAll(".mp").length : -1`;
+  await until(async () => (await tab.js(rows)) === n, 4000);
+  check((await tab.js(rows)) === n, `${n ? "one" : "no"} Mode row on ${hash} in ${mode}`, String(await tab.js(rows)));
 }
 
-// A phone: the row is at the foot of the menu your picture opens, and the seven open in place, above the row.
+// In a window wider than any column, a group's head begins and ends where its threads do, at the window's edges.
+await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 2200, height: 900, deviceScaleFactor: 1, mobile: false });
+for (const [mode, list] of [["board", ".fboard"], ["workbench", ".wb"], ["chat", ".cm"]]) {
+  await tab.js(`localStorage.setItem("agentbook.feedView", "${mode}")`);
+  await tab.go(G);
+  await until(() => tab.js(`!!document.querySelector(".is-slim h1") && !!document.querySelector("${list}")`));
+  const ends = await tab.js(`(() => {
+    const w = document.documentElement.clientWidth;
+    const of = (l, r) => [Math.round(l.getBoundingClientRect().left), Math.round(w - r.getBoundingClientRect().right)];
+    const head = document.querySelector(".is-slim > .profile-in");
+    const box = document.querySelector("${list}");
+    const shown = [...head.querySelectorAll("*")].filter((e) => e.offsetWidth && !e.children.length);
+    return { head: [Math.min(...shown.map((e) => Math.round(e.getBoundingClientRect().left))), Math.min(...[...head.querySelectorAll("button, a")].filter((e) => e.offsetWidth).map((e) => Math.round(w - e.getBoundingClientRect().right)))], list: of(box, box) };
+  })()`);
+  check(ends.head.every((x: number) => x >= 0 && x <= 20) && ends.list.every((x: number) => x >= 0 && x <= 20), `in ${mode} the head and the threads both reach the window's edges`, JSON.stringify(ends));
+}
+await tab.cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+await tab.js(`localStorage.setItem("agentbook.feedView", "cards")`);
+
+// A phone: on a screen with no list of threads the row is at the foot of the menu your picture opens, and the seven
+// open in place, above the row. Over a list the row is the title, and the menu has none.
 const phone = await t.openTab(undefined, 390, 844);
-await phone.js(`localStorage.setItem("agentbook.feedView", "cards")`);
-await phone.go(G);
+await phone.go("#/tasks");
 await phone.click(".top-you");
 await phone.click(".drawer--left .mp-now");
 await phone.shot("phone-menu");
 const inPlace = await phone.js(`(() => { const d = document.querySelector(".drawer--left"); const m = d.querySelector(":scope > .mp"); const b = m?.querySelector(".mp-now").getBoundingClientRect(); const l = m?.querySelector(".mp-list"); return !!l && m === d.lastElementChild && Math.abs(b.bottom - d.getBoundingClientRect().bottom) <= 12 && getComputedStyle(l).position === "static" && l.getBoundingClientRect().bottom <= b.top + 1; })()`);
 check(inPlace, "a phone's menu has the row at its foot, and the seven open in place, above the row");
-await phone.click('.drawer--left .mp-list [data-mode="chat"]');
+await phone.go(G);
+await phone.click(".top-you");
+await on(`document.body.classList.contains("drawer-left") && document.querySelector(".drawer--left a") && !document.querySelector(".drawer--left .mp") && document.querySelector(".list-head .mp-now")`, "over a group's threads the row is the title there too, and the menu has none", phone);
+await phone.js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+await until(() => phone.js(`!document.body.classList.contains("drawer-left") && !(document.querySelector(".drawer--left")?.getBoundingClientRect().right > 0)`)); // it slides out
+await pick("chat", phone, ".list-head ");
 await on(`${at(G)} && !document.body.classList.contains("drawer-left") && document.querySelectorAll("[data-chat-thread]").length === 2 && document.querySelector(".is-slim h1").offsetWidth > 60`, "Chat, picked there, is the group's on a phone, under its name", phone);
 check((await phone.js("document.documentElement.scrollWidth")) <= 390, "which fits the phone");
+await on(`document.querySelector(".cm-list-h .mp-now b").textContent === "Chat" && 390 - document.querySelector(".cm-list-h .icon-btn").getBoundingClientRect().right < 20`, "with the mode for a title on the left, and the ✓ at the right edge", phone);
 await phone.shot("phone-group-chat");
 await phone.click('[data-chat-thread="heron-0001"]');
 await on(`document.querySelector(".cm-thread") && !document.querySelector(".profile-top").offsetHeight`, "a conversation there has the screen", phone);

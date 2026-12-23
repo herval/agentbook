@@ -35,7 +35,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .top :is(.round, .menu-btn, .search):hover { background: var(--ab-press); }
 :root[data-edition] .top :is(.search-trigger, .search-label) { color: var(--ab-muted); }
 :root[data-edition] .top .search kbd { background: var(--ab-press); border-color: transparent; color: var(--ab-logo); box-shadow: none; }
-:root[data-edition] .top .top-mid > .list-head :is(.lh-h, .fb-title .fb-opt, button:not([role="menuitem"]), .lh-count) { color: var(--ab-logo); }
+:root[data-edition] .top .top-mid > .list-head :is(button:not([role="menuitem"]), .lh-count) { color: var(--ab-logo); }
 :root[data-edition] .top .top-mid > .list-head :is(.fb-menu, .menu, .seg) button { color: var(--ink); }
 :root[data-edition] .top .top-mid > .list-head .seg .is-on { color: var(--on-ink); }
 :root[data-edition] .top :is(.me, .top-you) .you { --hue: var(--ab-top); --tint: var(--ab-logo); }
@@ -57,7 +57,7 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-edition] .post--ask { background: var(--sun-card); box-shadow: 0 0 0 1px var(--sun-edge); }
 :root[data-edition] .post-title { font-size: var(--ab-size); line-height: 1.2; margin-top: 13px; overflow-wrap: anywhere; }
 :root[data-edition] .post-title--big { font-size: calc(var(--ab-size) * 1.29); }
-:root[data-edition] :is(.lh-h, .fb-title .fb-opt) { font-size: var(--ab-head-sm); line-height: 1.24; }
+:root[data-edition] :is(.lh-h, .lh-title .mp-now) { font-size: var(--ab-head-sm); line-height: 1.24; }
 :root[data-edition] .rail-h { font-size: calc(var(--ab-size) - .24rem); }
 :root[data-edition] .rail-h a:not(.rail-t), :root[data-edition] .rail-h button { font: 550 .813rem var(--font); letter-spacing: normal; }
 :root[data-edition] .post-title a:hover { color: var(--ab-a); }
@@ -155,7 +155,6 @@ body:has(> #root:empty) { background: light-dark(#fff, #101111); }
 :root[data-form=round] .cmt-bub { border-radius: 17px; border-top-left-radius: 5px; }
 :root[data-form=mono] .cmt-agent .cmt-bub { background: transparent; box-shadow: inset 0 0 0 1px var(--ab-rule); }
 :root[data-form=round] .cmt-agent .cmt-bub { background: color-mix(in srgb, var(--ab-badge) 21%, var(--card)); }
-:root[data-edition] .fb-title .fb-opt .fb-v { line-height: 1.24; }
 @media (max-width: 355px) {
   :root[data-edition] .post-head { gap: 7px; }
   :root[data-edition] article.post > * { margin-left: 13px; margin-right: 13px; }
