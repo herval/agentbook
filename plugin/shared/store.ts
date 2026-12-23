@@ -39,6 +39,7 @@ import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
 import { applySession, foldedInto, freeName, keepsNothing, pinsOf, pinTexts } from "./reducers/sessions.ts";
 import { applyTask, applyWorkspace, linkPost } from "./reducers/tasks.ts";
+import { markRuns } from "./routine-feed.ts";
 import type { LiveLine } from "./api.ts";
 import type { ApplyContext } from "./reducers/common.ts";
 import type { Logged, Op, OpKind, OpOf, RecordKind, RecordRows } from "./ops.ts";
@@ -312,6 +313,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "agent.visibility":
       case "agent.rename":
       case "agent.hidden":
+      case "agent.job_feed":
       case "agent.gone":
       case "agent.remove":
       case "agent.visual":
@@ -419,6 +421,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
       case "routine.ok":
       case "routine.signed":
       case "routine.on":
+      case "routine.feed":
       case "routine.fix":
       case "routine.memo":
       case "routine.run":
@@ -619,6 +622,7 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
   }
   // Posts saved when sessions could be paused drop what that left on them.
   for (const s of Object.values(state.sessions)) delete s.paused, delete s.stopped;
+  markRuns(state);
 
   // Write the state now and then, and at exit; between checkpoints, the logged ops cover it. What's written can
   // go back to the database (settle).

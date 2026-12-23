@@ -29,6 +29,7 @@ import type { MenuRow } from "../MenuPick.tsx";
 import { RoleAsk, roleOpens } from "../people/RolePick.tsx";
 import { contactsOf, rolesFor, share, whoIs } from "../people/Sharing.tsx";
 import { ThreadShare } from "../people/Share.tsx";
+import { agentRoutineHref } from "../routines/routines.ts";
 import { LoopChip } from "./Loops.tsx";
 import type { BranchWip } from "./parts.ts";
 import { prMeta, wipHref, wipOfPost, wipWhy } from "../worktrees/wips.ts";
@@ -579,6 +580,12 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
         <a className="chip chip--loop" href={myRoutineHref(seen(s).routine.id)} title={`A run of the routine ${seen(s).routine.name}`}>
           <Icon name="repeat" />
           {seen(s).routine.name}
+        </a>
+      )}
+      {seen(s).cron && s.mine !== false && (
+        <a className="chip chip--loop" href={agentRoutineHref(s.agent, seen(s).cron.id)}>
+          <Icon name="repeat" />
+          {seen(s).cron.name}
         </a>
       )}
     </>

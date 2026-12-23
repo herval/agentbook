@@ -449,6 +449,8 @@ export type RoutineRow = Pick<Routine, "id" | "kind" | "name" | "about" | "on" |
   archived: { at: string; by: By | null; page?: string; note?: string } | null;
   every: RoutineSchedule;
   when: string;
+  // Whether its runs post to the feed; null when they start no thread of their own.
+  feed?: boolean | null;
   links: RoutineLink[];
   thread: string | null;
   reach: RoutineReach | null;

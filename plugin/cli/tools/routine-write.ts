@@ -35,6 +35,7 @@ A code module: export default async function (ctx) { ...; return { widgets: [{ i
       agent: { type: "string", description: "An agent routine's agent, by id: you by default." },
       folder: { type: "string", description: "An agent routine's folder: yours by default (an artifact's: where its threads work)." },
       model: { type: "string", description: "An agent routine's model, when it isn't the agent's default." },
+      feed: { type: "boolean", description: "An agent routine whose runs are new threads: false keeps them off the person's feed (they stay on the routine's page and in search, and one that needs the person still shows); true posts them again. Only when the person asks: they post by default." },
       keeps: { type: "array", items: { type: "string" }, description: "A dashboard's code routine: the ids of the widgets it writes." },
       reach: { type: "object", description: "A code routine: what it may call: { tools: ['server/tool', ...], commands: ['gh', ...] }.", properties: { tools: { type: "array", items: { type: "string" } }, commands: { type: "array", items: { type: "string" } } } },
       code: { type: "string", description: "A code routine: the module's source." },

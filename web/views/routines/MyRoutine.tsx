@@ -16,10 +16,10 @@ import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { LaunchRow, ThreadRow } from "../../components/ThreadRow.tsx";
 import { launchForPage, onPageMachine, pageWriters, reachWords, runTime, shelf } from "../../components/pages/pages.ts";
-import { DiffLines, LinkChips, RoutineThreadsCard, TestLine, WrittenBy } from "../../components/routines/parts.tsx";
+import { DiffLines, FeedSwitch, LinkChips, RoutineThreadsCard, TestLine, WrittenBy } from "../../components/routines/parts.tsx";
 import type { RoutineDiff } from "../../components/routines/parts.tsx";
 import { RoutineFormView } from "../../components/routines/RoutineForm.tsx";
-import { bumpRoutines, capFirst, openRoutineForm, restoreRoutine, routineAgent, routinesHref, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
+import { base, bumpRoutines, capFirst, openRoutineForm, restoreRoutine, routineAgent, routinesHref, runRoutine, setRoutineUi, shortPath, switchRoutine, useRoutineUi } from "../../components/routines/routines.ts";
 import { WatcherAbout, WatcherForm } from "../../components/routines/WatcherForm.tsx";
 import { everyWords } from "../../../plugin/shared/watch.ts";
 
@@ -626,6 +626,7 @@ function About({ r }: { r: Full }) {
         ) : null}
         <dt>Runs on</dt>
         <dd title="While agentbook runs there">{machine || "this machine"}</dd>
+        {r.archived ? null : <FeedSwitch url={base(r.id)} on={r.feed} />}
       </dl>
     </section>
   );

@@ -1,8 +1,9 @@
 import { foldedInto } from "../../plugin/shared/store.ts";
 import { machineName, wholeName } from "../../plugin/shared/ids.ts";
+import { quietRun, runsPost } from "../../plugin/shared/routine-feed.ts";
 import type { User } from "../accounts.ts";
 import type { Device } from "../relay.ts";
-import type { Agent } from "../../plugin/shared/types.ts";
+import type { Agent, RoutineRef, Session } from "../../plugin/shared/types.ts";
 import { accounts, relay, state } from "./state.ts";
 import type { Viewer } from "./http.ts";
 import type { AgentRef, PostRef } from "./types.ts";
@@ -91,3 +92,13 @@ export const firstMachine = (list) => list.filter((D) => relay.online(D)).sort((
 
 // Whether a thread of a person's is off their lists while Private terminals is on (withoutKeptOff).
 export const keptOff = (uid: string, id: string) => !!state.prefs?.[uid]?.private_terminals && state.private_off?.[id] === uid;
+// Whether a thread is a run of a routine whose runs stay off the feed (routine-feed.ts), whatever it's doing now.
+export const quietThread = (D: Device | undefined, s: Session | null | undefined): boolean => !!D && quietRun(s, D.store.state, state.routines);
+// The routine it's a run of (one of agentbook's; an agent's own job is on the thread already, `cron`), and whether its
+// runs post to the feed, for its chip and its button: nothing for a thread that's no run.
+export function runOf(p: { D: Device; s: Session } | null | undefined): { routine?: RoutineRef; runs_post?: boolean } {
+  if (!p) return {};
+  const routine = p.D.store.state.launches[p.s.launch]?.routine;
+  const on = runsPost(p.s, p.D.store.state, state.routines);
+  return { ...(routine ? { routine } : {}), ...(on == null ? {} : { runs_post: on }) };
+}

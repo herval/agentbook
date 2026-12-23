@@ -17,6 +17,8 @@
 // placed by when it last moved up, on top while it's pinned, under Needs you's order while it asks something. Quiet
 // posts from one source within an hour fold into the newest one's card. One you archived is under Archived until it
 // moves up again.
+// A run of a routine that doesn't post (plugin/shared/routine-feed.ts) isn't on the feed, nor what it started, but while it
+// needs you, once you wrote in it, or while you have it pinned.
 // A subthread (a side thread, a thread another started, a guest) has no card of its own where its parent's card
 // could be: its parent's card shows it, and stands where the newest of them would and goes as the busiest of them
 // does (one that needs you puts it under Needs you). Not while you search, nor in the Inbox's order.
@@ -279,7 +281,8 @@ function nestOf<T extends FeedThread>(pool: T[]) {
 }
 
 // The address's narrowing: `?filter=working&sort=activity&agent=a,b&workspace=w&page=p&group=g&q=words`. `feed=1`: it's your feed,
-// so of others' threads only what reaches you (not in the view's `offFeed`: an agent you follow, what you're in); an agent's
+// so of others' threads only what reaches you (not in the view's `offFeed`: an agent you follow, what you're in), and no
+// run of a routine that doesn't post there (in `offFeed` too, plugin/shared/routine-feed.ts); an agent's
 // profile, a group's or a workspace's page and a search list every thread you see. `people=1`: People's feed, only
 // others' things that reach your feed: contacts' from elsewhere (`theirs`), and others' threads on your page. `subs=1`:
 // every subthread a card of its own too.
@@ -478,7 +481,8 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const launchOf: Record<ScopeKey, (l: FeedLaunch) => string[]> = { agent: (l) => [l.agent], workspace: ws.under, page: (l) => [l.page], group: (l) => [l.group] };
   const inScope = <X>(by: Record<ScopeKey, (x: X) => string[]>, x: X, except: (k: ScopeKey) => boolean = () => false) => SCOPE_KEYS.every((k) => except(k) || !scope[k].length || by[k](x).some((id) => scope[k].includes(id)));
   // Not your hidden agents' threads, unless it's narrowed to one of them (its profile).
-  // On your feed, of others' threads only what reaches you (not `offFeed`), unless you search.
+  // On your feed, of others' threads only what reaches you, and no run of a routine that doesn't post (neither in
+  // `offFeed`), unless you search.
   // On People's, someone else's on your page that reaches your feed, and nothing of yours (a talk is yours when it says
   // so; a thread of an agent's unless it says it isn't).
   const others = (s: FeedThread) => (s.talk ? !s.mine : s.mine === false);
@@ -519,7 +523,7 @@ export function feedOf<V extends FeedView, R extends FeedTheir = FeedTheir>(v: V
   const threadsIn = (f: string) => (f === "pages" || KINDS.includes(f) ? [] : items.filter((s) => !nest?.nested(s) && isThread(nest ? nest.as(s) : s, f === "threads" ? "all" : f) && inScope(of, s)));
   const threads = threadsIn(filter);
   // A side thread or a guest still starting is on its parent's card too.
-  const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !l.post && !l.archived && inScope(launchOf, l) && !nest?.has(parentId(l))) : [];
+  const launches: LaunchIn<V>[] = !people && ["all", "working"].includes(filter) ? (v.launches || []).filter((l) => !(feed && v.offFeed?.has(l.id)) && !l.post && !l.archived && inScope(launchOf, l) && !nest?.has(parentId(l))) : [];
   type Item = FeedItem<ThreadIn<V>, PageIn<V>, LaunchIn<V>, R, TaskIn<V>>;
   const listed: Exclude<Item, { kind: "launch" }>[] = [...threads.map((s) => ({ key: `thread:${s.id}`, kind: "thread" as const, x: s })), ...shownPages.map((p) => ({ key: `page:${p.id}`, kind: "page" as const, x: p })), ...shownTasks.map((t) => ({ key: `task:${t.id}`, kind: "task" as const, x: t })), ...shownPosts.map((p) => ({ key: `fpost:${p.id}`, kind: "fpost" as const, x: p })), ...theirList.map((r) => ({ key: `their:${r.id}`, kind: "their" as const, x: r }))];
   for (const it of listed) it.sort = order === "inbox" ? inboxSortKey(it as Exclude<FeedItem, { kind: "launch" }>) : sortKey((it.kind === "thread" && nest && sort !== "oldest" ? { ...it, x: nest.as(it.x) } : it) as Exclude<FeedItem, { kind: "launch" }>, sort);

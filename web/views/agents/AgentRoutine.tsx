@@ -1,6 +1,6 @@
 // #/agents/:id/routines/:job: one of an agent's own routines (an OpenClaw cron job, a claude.ai routine, a Codex
-// automation), with its runs, which stay off the feed: each opens in place to what it did (app.ts renderRoutine). Its
-// head (and why it's failing), the box that starts a thread on it and the threads it has, then what it's told and its
+// automation), with its runs: each opens in place to what it did (app.ts renderRoutine), and one that's a thread
+// (Hermes's, OpenClaw's) is on the feed too, unless its switch here says no. Its head (and why it's failing), the box that starts a thread on it and the threads it has, then what it's told and its
 // runs; on the right, about it, and Run now / Pause.
 import { useState } from "react";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
@@ -16,7 +16,7 @@ import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Markdown } from "../../components/Markdown.tsx";
 import { RoutineChip } from "../../components/RoutineRow.tsx";
-import { RoutineThreadsCard, useRoutineOnIt } from "../../components/routines/parts.tsx";
+import { FeedSwitch, RoutineThreadsCard, useRoutineOnIt } from "../../components/routines/parts.tsx";
 import { FIX_ASK, routineWhereUrl } from "../../components/routines/routines.ts";
 import { Keyed } from "../../components/Keyed.tsx";
 
@@ -70,7 +70,7 @@ export function AgentRoutine() {
           </article>
         )}
       </main>
-      <aside className="rail sess-side">{r ? <About id={id} job={job} r={r} reload={got.reload} /> : null}</aside>
+      <aside className="rail sess-side">{r ? <About id={id} job={job} r={r} feed={data.feed} reload={got.reload} /> : null}</aside>
     </div>
   );
 }
@@ -338,7 +338,7 @@ function RunBody({ run, d }: { run: Run; d: CronRunRead | null }) {
 
 // The rail: its agent, when it runs and ran, where its runs happen and where their results go (as each kind of
 // routine says it), its model, since when; and Run now, Pause or Resume, Stop, and opening it where it lives.
-function About({ id, job, r, reload }: { id: string; job: string; r: AgentCron; reload: () => Promise<void> }) {
+function About({ id, job, r, feed, reload }: { id: string; job: string; r: AgentCron; feed: CronJob["feed"]; reload: () => Promise<void> }) {
   const [busy, setBusy] = useState<string | null>(null);
   const agent = useAgent(id);
   const inactive = inactiveAgent(agent);
@@ -511,6 +511,7 @@ function About({ id, job, r, reload }: { id: string; job: string; r: AgentCron; 
           </>
         ) : null}
         {place}
+        <FeedSwitch url={routineWhereUrl(id, job)} on={feed} onDone={reload} />
         {r.model ? (
           <>
             <dt>Model</dt>

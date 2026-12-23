@@ -20,6 +20,8 @@ export interface Agent {
   named?: boolean;
   // Deactivated: off the sidebar and feed, and unable to start new threads through agentbook.
   hidden?: boolean;
+  // The jobs of its own scheduler whose runs its owner keeps off the feed, by id (routine-feed.ts).
+  feed_off?: string[];
   // Its runtime no longer has it (deleted from OpenClaw's config): off the lists as an agent of a logged-out machine
   // is, its threads kept to read. Listed again, it's back.
   gone?: boolean;

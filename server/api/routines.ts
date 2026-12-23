@@ -62,7 +62,7 @@ function routineShown(req: Viewer, r: Routine, d) {
       versions: (d.versions || []).map((v) => (v.live && v.ok ? { ...v, ok: { ...v.ok, signed: !needs } } : v)),
     };
   }
-  const { prompt, root, runs_as, model, memo_size, change, ...rest } = d;
+  const { prompt, root, runs_as, model, memo_size, change, feed, ...rest } = d;
   return {
     ...rest,
     change: null,
@@ -625,6 +625,14 @@ const routineActs: Record<string, (req: Req, res: Res, r: Routine) => unknown> =
     commit({ t: "routine.on", rid: r.id, on: !!(await readBody<{ on?: boolean }>(req)).on });
     ok(res);
   },
+  // Whether its runs post to the feed (routine-feed.ts), for one whose runs are threads of their own.
+  feed: async (req, res, r) => {
+    if (r.kind !== "agent" || r.thread) return fail(res, 409, `"${r.name}" starts no threads.`);
+    const { on } = await readBody<{ on?: boolean }>(req);
+    if (typeof on !== "boolean") return fail(res, 400, "on: true or false");
+    commit({ t: "routine.feed", rid: r.id, on });
+    ok(res);
+  },
   run: async (req, res, r) => {
     if (!r.live_v) return fail(res, 409, "No version of this routine has been approved yet.");
     const c = versionOf(state, r.id, r.live_v);
@@ -751,7 +759,7 @@ function unarchivable(r: Routine) {
   const other = r.page && Object.values(state.routines).find((x) => !x.archived && x.page === r.page && x.id !== r.id && x.keeps.some((wid) => r.keeps.includes(wid)));
   return other ? `"${other.name}" keeps ${other.keeps.filter((wid) => r.keeps.includes(wid)).join(", ")} now. Two routines can't keep the same widget: remove that one first.` : null;
 }
-const ACT_NEEDS: Record<string, May> = { on: "manage", run: "edit", ok: "manage", sign: "manage", fix: "edit", remove: "manage", restore: "manage" };
+const ACT_NEEDS: Record<string, May> = { on: "manage", feed: "manage", run: "edit", ok: "manage", sign: "manage", fix: "edit", remove: "manage", restore: "manage" };
 
 // --- you, from Routines and a page's Routines tab ---
 route("GET", "/api/routines", (req, res) => {

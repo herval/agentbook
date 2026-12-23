@@ -59,6 +59,7 @@ export interface RoutineGiven {
   root?: unknown;
   folder?: unknown;
   model?: unknown;
+  feed?: unknown;
   watch?: unknown;
   tasks?: unknown;
   said?: unknown;
@@ -82,6 +83,8 @@ export interface RoutineInput {
   agent?: string | null;
   root?: string | null;
   model?: string | null;
+  // Whether its runs post to its person's feed (routine-feed.ts).
+  feed?: boolean;
   watch?: RoutineWatch | null;
   said?: string | null;
   guessed?: string[];
@@ -107,6 +110,8 @@ export type RoutineOp =
   | { t: "routine.ok"; rid: string; v: number; use?: boolean; by?: By | null; signed?: SignedRoutineOk | null }
   | { t: "routine.signed"; rid: string; v: number; signed?: SignedRoutineOk | null }
   | { t: "routine.on"; rid: string; on?: boolean }
+  // Whether its runs post to its person's feed.
+  | { t: "routine.feed"; rid: string; on: boolean }
   | { t: "routine.fix"; rid: string; lid?: string; agent?: string | null }
   | { t: "routine.run"; rid: string; seq?: number; run?: Partial<RoutineRun> & Pick<RoutineRun, "at" | "ok" | "ms" | "why" | "v">; memo?: Record<string, unknown> }
   // What a routine keeps between runs, without a run: a watcher's matches seen.
@@ -327,6 +332,10 @@ export function routineInput(b: RoutineGiven, prev: Routine | null, { page = pre
   if (b.about != null) out.about = str(b.about, 600);
   if (b.cant_keep != null) out.cant_keep = str(b.cant_keep, 600);
   if (b.links != null) out.links = linksFrom(b.links);
+  if (typeof b.feed === "boolean") {
+    if (kind !== "agent") throw new Error('feed is for an agent routine (kind: "agent"): a code routine\'s runs start no threads.');
+    out.feed = b.feed;
+  }
   if (b.schedule != null || !prev) out.schedule = scheduleFrom(b.schedule ?? (kind === "agent" ? "manual" : "30m"));
   if (out.schedule?.kind === "live" && (kind !== "code" || !page)) throw new Error("A live routine is code that keeps widgets on a dashboard: it runs while the dashboard is open, so it needs page (the dashboard's id) and keeps.");
   // A watcher: what it watches for. What starts or stops matching is its routine's to act on, whatever its kind.
@@ -479,6 +488,11 @@ export function routineCodeGains(have: RoutineCode, got: RoutineCode): boolean {
   return false;
 }
 
+// Kept only when they don't, as one nobody set posts.
+function setFeed(r: Routine, on: boolean): void {
+  if (on) delete r.feed;
+  else r.feed = false;
+}
 // `state`: a store's, or only its routines' parts (a routine's history, replayed on its own).
 export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "routine_runs"> & Partial<Pick<State, "sessions">>, op: RoutineOp, now: Iso): void {
   const r = state.routines[op.rid];
@@ -492,6 +506,7 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
         x = state.routines[op.rid] = { id: op.rid, kind, owner: op.owner || null, page: op.page || null, thread: op.thread || null, links: [], name: op.name, about: "", cant_keep: "", schedule: op.schedule, on: true, keeps: op.keeps || [], timeout: TIMEOUT_MS, live_v: 0, code_v: 0, agent: op.by?.agent || null, by: op.by || null, created: now, updated: now, fails: 0, last: null, last_ok: null, memo: {} };
       }
       for (const k of ["name", "about", "cant_keep", "schedule", "keeps", "timeout", "links", "said", "guessed", "unsure"]) if (op[k] !== undefined) x[k] = op[k];
+      if (op.feed !== undefined) setFeed(x, op.feed);
       if (op.thread !== undefined && r) x.thread = op.thread || null;
       x.updated = now;
       const newest = versionOf(state, x.id, x.code_v);
@@ -544,6 +559,12 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
     }
     case "routine.on": {
       if (r) Object.assign(r, { on: !!op.on, updated: now });
+      break;
+    }
+    case "routine.feed": {
+      if (!r) break;
+      setFeed(r, op.on);
+      r.updated = now;
       break;
     }
     case "routine.memo": {
@@ -665,6 +686,8 @@ export function routineSummary(state: RoutineState, r: Routine, running?: Runnin
     name: r.name,
     about: r.about,
     on: r.on,
+    // Whether its runs post to the feed; null when they start no thread of their own.
+    feed: r.kind === "agent" && !r.thread ? r.feed !== false : null,
     archived: r.archived || null,
     every: r.schedule,
     when: scheduleText(r.schedule),

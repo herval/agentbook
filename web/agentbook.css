@@ -486,7 +486,7 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .post-acts button, .post-acts a { display: flex; flex: 1; align-items: center; justify-content: center; gap: 7px; padding: 7px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
 .post-acts button:hover, .post-acts a:hover { background: var(--well); text-decoration: none; }
 .post-acts .is-on { color: light-dark(var(--hue, var(--ink)), color-mix(in srgb, var(--hue, var(--ink)) 58%, white)); }
-.post-acts [data-drop-branch] { white-space: nowrap; }
+.post-acts [data-drop-branch], .post-acts [data-watch-routine] { white-space: nowrap; }
 @media (max-width: 560px) {
   .post-acts:not(.post-acts--opts) { gap: 0; }
   .post-acts:not(.post-acts--opts) :is(button, a) { gap: 5px; padding: 9px 4px; font-size: 0.8125rem; white-space: nowrap; }
@@ -569,6 +569,14 @@ button.more-c:hover { text-decoration: underline; }
   .post-acts--opts > button, .post-acts--opts > a { gap: 4px; padding: 7px 5px; }
   .post-acts--opts > .convo-opts::before { margin: 0 4px; }
   .post-acts--opts .convo-opts button { gap: 0; padding: 8px 5px; font-size: 0; }
+}
+/* The same from wider on a routine's run, which has Unwatch routine too; on a phone its actions lose their icons. */
+@container (max-width: 780px) {
+  .post-acts--opts:has(> [data-watch-routine]) .convo-opts button { gap: 0; padding: 8px; font-size: 0; }
+}
+@container (max-width: 440px) {
+  .post-acts--opts > [data-watch-routine], .post-acts--opts:has(> [data-watch-routine]) > button { padding: 7px 4px; }
+  .post-acts--opts:has(> [data-watch-routine]) > button svg.i { display: none; }
 }
 .cmt > .cmt-wide { flex: 1; min-width: 0; max-width: 88%; }
 /* Answered: a message like its others, in the agent's color; only the open one is yellow. */
@@ -5007,6 +5015,7 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .kv dd .chip { padding: 0 6px; font-size: 0.71875rem; }
 /* a thread's pull requests wrap onto more lines, a number never apart from its chip */
 .kv dd.kv-prs { white-space: normal; }
+.kv dd.kv-switch { display: flex; align-items: center; overflow: visible; }
 .kv-prs > span { white-space: nowrap; margin-right: 6px; }
 /* the thread it was started from, picked there: its menu opens over the card, and its word sits on the row's line */
 .kv dd.kv-from { overflow: visible; }
@@ -5200,6 +5209,8 @@ a.pg-live:hover { text-decoration: none; box-shadow: inset 0 0 0 1px color-mix(i
 .rtf-row { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 8px; }
 .rtf-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 3px; }
 .rtf-add { max-width: 240px; height: 1.5rem; padding: 0 8px; border: 1px dashed var(--line-2); border-radius: 999px; background: none; color: var(--ink-2); font: inherit; font-size: 0.78125rem; cursor: pointer; }
+.rtf-grid .rtf-switch { padding-top: 7px; }
+.rtf-switch .switch { width: max-content; }
 .rtf-help { display: block; margin-top: 6px; color: var(--ink-3); font-size: 0.78125rem; }
 .rtf-fixed { display: flex; align-items: center; gap: 6px; margin: 0; padding-top: 5px; font-size: 0.84375rem; }
 .rtf-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--line); }

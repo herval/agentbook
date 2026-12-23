@@ -80,6 +80,7 @@ node test/artifact-ui.ts # the Artifacts library, dashboard creation and old Pag
 node test/app-pictures.ts # the picture on an artifact's card: taken by a machine's Chrome, for its owner, in a real browser
 node test/live-block.ts # sharing and reading state in a dashboard widget or a Doc figure
 node test/frame-store.ts # localStorage in an app's frame: kept for each person and app, in their browser
+node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
 node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, in a real browser; pins.ts (which picture, which column)

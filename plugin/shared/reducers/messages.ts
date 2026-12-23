@@ -3,6 +3,7 @@ import { oneOfEach } from "../shapes.ts";
 import { typedPart } from "../text.ts";
 import type { MessageOp } from "../ops.ts";
 import type { State } from "../types.ts";
+import { openedBy, opensRun } from "../routine-feed.ts";
 import { deliver, opId, touch, unarchive, unpause } from "./common.ts";
 import type { ApplyContext } from "./common.ts";
 
@@ -68,11 +69,14 @@ export function applyMessage(state: State, op: MessageOp, ctx: ApplyContext): vo
       if (op.from === "human" && !post.prompt && text && !op.routine && !op.command && !op.ping && !op.hook && !op.poll) post.prompt = text;
       // A cron job's run with something to report moves its thread on the feed, as a change moves a page (feed.ts).
       const cron = op.routine?.why === "cron";
+      const job = openedBy(post, op.routine);
+      if (job) post.cron = job;
       if (cron) post.moved = op.when || now;
       // A hook of its own that woke it (ab_when) or a poll isn't its person writing: it neither counts as that nor brings it back.
+      // Nor does the prompt a routine's run starts with count as that.
       if (op.from === "human" && !op.routine && !op.hook && !op.poll && (text || files.length || op.file_id)) {
         const at = op.when || now;
-        if (post && !(post.wrote >= at)) post.wrote = at;
+        if (post && !(post.wrote >= at) && !opensRun(state.launches[post.launch], text)) post.wrote = at;
         unarchive(post, at);
       }
       // Only what you write on agentbook goes to the session. What reached it another way (typed in its

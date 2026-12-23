@@ -48,6 +48,7 @@ import { fixedAgent } from "../../components/bar/presets.tsx";
 import { ThreadShare } from "../../components/people/Share.tsx";
 import { threadQs } from "../../components/post/Ask.tsx";
 import { Hl } from "../../components/post/util.tsx";
+import { watchRoutine } from "../../components/routines/routines.ts";
 import { archivable, archiveThread, pinnable, pinThread } from "../../components/thread/Actions.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
 import { DoingNow, Dots, Face } from "./chat-parts.tsx";
@@ -430,6 +431,7 @@ function ChatLaunch({ id, feed: F }: { id: string; feed: FeedList | null }) {
 // What else a conversation's head does: Pin, Mark unread and Copy link, in a menu. On a phone its other buttons are in
 // there too, so its title has the room.
 function HeadMenu({ t, children }: { t: Thread; children?: ReactNode }) {
+  const routine = watchRoutine(t);
   const pin = async () => {
     const on = !t.pinned;
     if (await pinThread(t.id, on)) toast(on ? "Pinned." : "Unpinned.");
@@ -444,6 +446,7 @@ function HeadMenu({ t, children }: { t: Thread; children?: ReactNode }) {
         <div onClick={shut}>
           {pinnable(t) ? <HeadItem icon="pin" name={t.pinned ? "Unpin" : "Pin"} id="pin" run={() => void pin()} /> : null}
           {t.archived || t.hidden ? null : <HeadItem icon="mail" name="Mark unread" id="unread" run={() => void unread()} />}
+          {routine ? <HeadItem icon="eye" name={routine.label} id="routine" run={() => void routine.run()} /> : null}
           <HeadItem icon="link" name="Copy link" id="link" run={() => void copyShareLink("thread", t.id)} />
           {children}
         </div>

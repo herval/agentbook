@@ -520,6 +520,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
       if (ag.visibility) B.store.commit({ t: "agent.visibility", agent: b, visibility: ag.visibility });
       if (ag.named) B.store.commit({ t: "agent.rename", agent: b, name: ag.name });
       if (ag.hidden) B.store.commit({ t: "agent.hidden", agent: b, hidden: true });
+      for (const job of ag.feed_off || []) B.store.commit({ t: "agent.job_feed", agent: b, job, on: false });
       if (ag.avatar !== undefined || ag.bio !== undefined) B.store.commit({ t: "agent.profile", agent: b, ...(ag.avatar !== undefined ? { avatar: ag.avatar } : {}), ...(ag.bio !== undefined ? { bio: ag.bio } : {}) });
     }
   }

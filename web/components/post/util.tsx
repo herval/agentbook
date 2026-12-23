@@ -69,10 +69,14 @@ export function startedFrom(s: Thread | null | undefined, st: AppState = getApp(
 }
 export const useStartedFrom = (s: Thread | null | undefined) => useApp((st) => startedFrom(s, st));
 // What the page reads of a thread that its type doesn't say yet: why its last turn ended needing you (`asking`), the
-// routine it's a run of, when a guest left it (`removed`), and what it left going after its turn.
+// routine it's a run of (`cron`: a job of its agent's own scheduler), when a guest left it (`removed`), and what it left
+// going after its turn.
 export type ThreadSeen = Thread & {
   asking?: { kind: string; line?: string | null; at: string } | null;
   routine?: { id: string; name: string } | null;
+  cron?: { id: string; name: string } | null;
+  // Whether that routine's runs post to the feed.
+  runs_post?: boolean;
   removed?: string | null;
   going?: { id: string; kind: string; title: string; started?: string; worker?: string; out?: boolean }[];
 };
