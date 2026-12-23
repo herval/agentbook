@@ -127,6 +127,7 @@ Beside it are the list's filters (`web/components/ScopeBar.tsx`). On the Feed, T
 - **A thread opens in the mode from anywhere:** over the Board, in the Workbench or in the Chat, and on its own page in the other modes. The address says so (`?open=<thread>`), and changes to fit when you change mode (`web/lib/route.ts`). ↗, "Open page", has a thread on its own page in any mode (`?page=1`).
 - **Changing mode keeps the thread you have open**, not one the Workbench opened by itself. Picking the mode you're in goes back to the list.
 - **In the Workbench and the Chat your threads stay in the left column** beside Tasks, Artifacts and the other screens, and the menu is behind ☰.
+- **Compact says what needs you under a thread's row**, with the buttons to answer (`web/views/feed/CompactThread.tsx`). A question that takes more than that, such as a long command or a list to pick several from, is there whole, and **Show less** folds it. A reply that asks you something opens there with **Read it**.
 
 ## Workbench
 

@@ -1,6 +1,7 @@
 // What of a question fits in a compact row's box (views/feed/CompactThread.tsx), and how it's answered there. A box is a
-// couple of lines and its buttons; what they can't show (a long command, a draft, a list to pick several from) opens in
-// the box first, as its thread has it, and its answers are there: nothing is answered that you haven't seen whole.
+// couple of lines and its buttons. A question they can't show (a long command, a list to pick several from) is in the box
+// whole, as its thread has it, with its answers; folded, it has none, only the button that opens it again. A reply that
+// asks opens first too: nothing is answered that you haven't seen whole.
 // Pure, for the page and its tests (test/row-ask.ts).
 import type { Question, TurnShape } from "../../plugin/shared/types.ts";
 
@@ -10,21 +11,22 @@ const LABEL = 40;
 const BUTTONS = 4;
 const line = (t: string | null | undefined) => !t || (t.length <= LINE && !t.trim().includes("\n"));
 
-// The start of a command that opens first, so the row says what it's about: its first line, as much of it as a line has.
+// The start of a command that's folded, so the row says what it's about: its first line, as much of it as a line has.
 export const startOf = (t: string) => `${t.trim().split("\n")[0].slice(0, 80).trimEnd()}…`;
 
 export interface RowAsk {
-  // Its answers, right on the box: its choices as buttons, a box to type in, a file to choose; "" when it opens first.
+  // Its answers, right on the box: its choices as buttons, a box to type in, a file to choose; "" when they're only in
+  // the whole question, which the box starts with.
   how: "buttons" | "text" | "file" | "";
   // The button that opens it: "" when there's nothing more to see.
   open: string;
 }
 export function rowAsk(q: Pick<Question, "kind" | "detail" | "preview">, choices: { label: string; detail?: string | null }[]): RowAsk {
   const whole = line(q.detail) && line(q.preview);
-  if (q.kind === "permission" || q.kind === "approve") return whole ? { how: "buttons", open: "" } : { how: "", open: "See it all" };
+  if (q.kind === "permission" || q.kind === "approve") return whole ? { how: "buttons", open: "" } : { how: "", open: "Show all" };
   if (q.kind === "multi") return { how: "", open: `Pick from ${choices.length}` };
   if (q.kind === "choice") {
-    if (!whole) return { how: "", open: "See it all" };
+    if (!whole) return { how: "", open: "Show all" };
     if (choices.length > BUTTONS || choices.some((c) => c.label.length > LABEL)) return { how: "", open: `Pick from ${choices.length}` };
     // What each means is a line of its own in the thread: the buttons are here, and that's a press away.
     return { how: "buttons", open: choices.some((c) => c.detail) ? "Compare" : "" };

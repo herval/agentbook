@@ -1,10 +1,10 @@
 // A thread in a compact feed (agentbook.feedView "compact"; mocked in mockups/compact-asks): its row, and when it needs
 // you, what it needs in a yellow box under it, answered there without opening the thread. The box says it, so the row
 // has no Needs you; one that's idle, as most are, has no status. After who and where, the row has the tasks, page and
-// group the thread is on (PutChips); only the open thread changes them. What fits is lib/row-ask.ts's to say; what
-// doesn't opens in the box as the thread itself has it: its question (AskBlock), or the reply that asks, with the box
-// to write to it. An expired login, a usage limit and a prompt in a terminal are the thread's own boxes too
-// (WaitingElsewhere). One whose subthread needs you has that one's.
+// group the thread is on (PutChips); only the open thread changes them. What fits is lib/row-ask.ts's to say. A question
+// that doesn't is in the box as the thread itself has it (AskBlock), until you press Show less; the reply that asks
+// opens there with Read it, with the box to write to it. An expired login, a usage limit and a prompt in a terminal are
+// the thread's own boxes too (WaitingElsewhere). One whose subthread needs you has that one's.
 import { useEffect, useState } from "react";
 import { threadName } from "../../lib/agents.ts";
 import { pickFile, post, upload } from "../../lib/api.ts";
@@ -61,7 +61,7 @@ export function CompactThread({ thread: s }: { thread: Thread }) {
 // Who asks, when it isn't the row's own agent.
 const Asker = ({ t }: { t: Pick<Thread, "agent" | "label"> }) => <b>{threadName(t as Thread)}</b>;
 
-// Under what opened in the box: back to its couple of lines.
+// Under what's open in the box: back to its couple of lines.
 const Less = ({ shut }: { shut: () => void }) => (
   <button className="row-box-less" type="button" onClick={shut}>
     Show less
@@ -69,18 +69,28 @@ const Less = ({ shut }: { shut: () => void }) => (
 );
 
 function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thread; sub: Thread | null }) {
-  const [open, setOpen] = useState(false);
+  const choices = choicesOf(q);
+  const a = rowAsk(q, choices);
+  // One with nothing to answer it with on the row starts open: its answers are there.
+  const [open, setOpen] = useState(!a.how);
   const [sending, setSending] = useState(false);
+  const by = q.post === on.id ? null : (on.guests || []).find((g) => g.id === q.post) || (sub?.id === q.post ? sub : null);
+  const after =
+    more > 0 ? (
+      <a className="muted" href={threadHref(on.id)}>
+        {more} more after this
+      </a>
+    ) : null;
   if (open)
     return (
       <>
-        <AskBlock q={q} />
-        <Less shut={() => setOpen(false)} />
+        <AskBlock q={q} by={by ? threadName(by as Thread) : undefined} />
+        <div className="row-box-foot">
+          {after}
+          <Less shut={() => setOpen(false)} />
+        </div>
       </>
     );
-  const choices = choicesOf(q);
-  const a = rowAsk(q, choices);
-  const by = q.post === on.id ? null : (on.guests || []).find((g) => g.id === q.post) || (sub?.id === q.post ? sub : null);
   const send = async (body: { value: string } | { skip: true }) => {
     setSending(true);
     const r = await post(`/api/questions/${encodeURIComponent(q.id)}/answer`, body);
@@ -142,11 +152,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
             Goes with {q.default} at {clock(q.until)}
           </span>
         ) : null}
-        {more > 0 ? (
-          <a className="muted" href={threadHref(on.id)}>
-            {more} more after this
-          </a>
-        ) : null}
+        {after}
       </div>
       {a.how === "text" ? (
         <form
