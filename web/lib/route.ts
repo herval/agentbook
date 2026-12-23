@@ -227,15 +227,51 @@ function arriveAt(was: Route | null) {
   }
   return route;
 }
+// Each entry the app makes keeps the addresses of the entries before it, the nearest last (closeTo goes back through
+// them).
+const TRAIL = "abTrail";
+const TRAIL_MAX = 30;
+const pathOf = (hash: string) => hash.split("?")[0];
+let entry = { hash: "", trail: [] as string[] };
+function track(how: "same" | "moved" | "new") {
+  const s = (history.state || {}) as Record<string, unknown>;
+  const hash = location.hash || "#/";
+  if (how === "new") {
+    entry = { hash, trail: entry.hash ? [...entry.trail, entry.hash].slice(-TRAIL_MAX) : [] };
+    history.replaceState({ ...s, [TRAIL]: entry.trail }, "");
+  } else entry = { hash, trail: how === "same" ? entry.trail : Array.isArray(s[TRAIL]) ? (s[TRAIL] as string[]) : [] };
+}
+// Shut what the address shows over a screen (a modal, a thread over the board), back to `href`, that screen. Its
+// entries are the ones right before this on href's path: Back goes past them to `href` when it's right under them, or
+// else (it opened from a link or another screen) to the first of them, which becomes `href`. Either way Back doesn't
+// show it again, and it adds no step.
+export function closeTo(href: string) {
+  const { trail } = entry;
+  const at = (n: number) => trail[trail.length - 1 - n];
+  let n = 0;
+  while (n < trail.length && at(n) !== href && pathOf(at(n)) === pathOf(href)) n++;
+  // A second shut before Back lands: this entry becomes `href`, and Back lands as it would have.
+  entry = { ...entry, trail: [] };
+  if (n < trail.length && at(n) === href) history.go(-(n + 1));
+  else if (!n) replaceHash(href);
+  else {
+    addEventListener("popstate", () => replaceHash(href), { once: true });
+    history.go(-n);
+  }
+}
+
 // The page opened on this address.
-export const openedAt = () => setApp({ route: arriveAt(null) });
+export function openedAt() {
+  setApp({ route: arriveAt(null) });
+  track("moved");
+}
 
 // The address changed (a link, Back, go()): the route follows it, and the window goes where its screen was or to its
 // top (scroll.ts).
 export function followHash() {
   const was = getApp().route;
   const route = arriveAt(was);
-  arrive(!!was && viewKey(was) === viewKey(route));
+  track(arrive(!!was && viewKey(was) === viewKey(route)));
   setApp({ route });
 }
 // The address changes without a new screen or a step Back can undo: the route follows it. The entry keeps its state,

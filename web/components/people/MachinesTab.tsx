@@ -10,7 +10,7 @@ import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { cloudName } from "../../lib/images.ts";
 import { untilText } from "../../lib/passkeys.ts";
-import { go, machineHref, personHref, setupHref, useRoute } from "../../lib/route.ts";
+import { closeTo, go, machineHref, personHref, setupHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { DeviceRow, HubsView, MachineRow, PersonView } from "../../lib/types.ts";
@@ -135,7 +135,7 @@ export function MachineDetails({ agents, person, reload }: { agents: AgentRow[];
           </SetRows>
         </SetCard>
       ) : null}
-      <AddMachineDialog open={route.open === "machine"} onClose={() => go(personHref(username, "machines"))} />
+      <AddMachineDialog open={route.open === "machine"} onClose={() => closeTo(personHref(username, "machines"))} />
     </div>
   );
 }
@@ -175,7 +175,7 @@ function Machine({ name, machine, device, current, local, spaces, connection, hu
   const linked = device?.linked;
   const u = machine?.update;
   const tab = personHref(username, "machines");
-  const close = () => go(tab);
+  const close = () => closeTo(tab);
 
   const wake = (label = "Wake") => (
     <Act className={label === "Wake" ? "btn btn--sm" : "btn btn--sm btn--sun"} run={async () => (await cloudAct("wake", name), again())}>
