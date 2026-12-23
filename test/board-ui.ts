@@ -254,6 +254,13 @@ try {
   await tab.click(`${modal}.querySelector('[data-sec="board-prs"]')`);
   const many = await until(() => tab.js(`(() => { const p = ${prs}; return p?.rows ? p : null; })()`));
   check(prsFit(many) && folded.chat > many.chat && many.chat > 0.4, `opened, they're a row each over its conversation, and scroll under their heading (${JSON.stringify(many)})`);
+  // A row's repo and number go to GitHub, and the rest of the row where its title does: what a click there lands on.
+  const lands = await tab.js(`(() => {
+    const li = ${modal}.querySelector("[data-pr-row]"), num = li.querySelector("small .pr-gh"), row = li.querySelector(".sr-btn").getBoundingClientRect(), n = num.getBoundingClientRect();
+    const at = (x, y) => document.elementFromPoint(x, y)?.closest("a");
+    return { num: num.textContent.trim(), href: num.href, blank: num.target === "_blank", url: li.dataset.prRow, on: at(n.x + n.width / 2, n.y + n.height / 2) === num, rest: [at(row.x + 4, row.y + row.height / 2), at(n.right + 12, n.y + n.height / 2), at(row.right - 6, row.y + 6)].every((a) => a?.matches(".prr-go")) };
+  })()`);
+  check(lands?.on && lands.href === lands.url && lands.blank && /^importer #\d$/.test(lands.num) && lands.rest, `a pull request's repo and number open GitHub, and the rest of its row goes where its title does (${JSON.stringify(lands)})`);
   await tab.shot("board-prs");
   await tab.click(`${modal}.querySelector('[aria-label="Close"]')`);
   check(await shut(), "so does its ✕");
