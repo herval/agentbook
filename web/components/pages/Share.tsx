@@ -7,6 +7,7 @@ import { pageHref, replaceHash } from "../../lib/route.ts";
 import { allRows, threadRow, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
+import { usePending } from "../people/AskedElsewhere.tsx";
 import { Share } from "../people/Share.tsx";
 import { Sharing } from "../people/Sharing.tsx";
 import { pageThreadIds } from "./pages.ts";
@@ -18,6 +19,7 @@ export function PageShare({ p }: { p: PageRec }) {
   const me = useApp((s) => s.me?.username);
   const start = useApp((s) => s.route.name === "page" && s.route.id === p.id && s.route.tab === "contributors");
   const detail = usePageDetail(p);
+  const pending = usePending("page", p.id);
   // Your threads on it, which an Editor sees: the ones put on it by hand too.
   const threads = () =>
     [...new Set([...pageThreadIds(p, getPageUi().detail), ...allRows().filter((s) => s.page === p.id).map((s) => s.id)])]
@@ -30,7 +32,7 @@ export function PageShare({ p }: { p: PageRec }) {
     location.hash = artifactsHref();
   };
   return (
-    <Share people={[...(p.mine ? [] : [p.owner || "?"]), ...(p.contributors || []).map((c) => c.user)].filter((u) => u !== me)} agents={(detail?.agents || []).map((a) => a.id)} can={isOwner(p)} start={start} onShut={() => start && replaceHash(pageHref(p))}>
+    <Share people={[...(p.mine ? [] : [p.owner || "?"]), ...(p.contributors || []).map((c) => c.user)].filter((u) => u !== me)} pending={pending.map((x) => x.user)} agents={(detail?.agents || []).map((a) => a.id)} can={isOwner(p)} start={start} onShut={() => start && replaceHash(pageHref(p))}>
       {(close) => (
         <Sharing
           kind="page"

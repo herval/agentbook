@@ -47,7 +47,7 @@ import { setElsewhere, threadRole } from "../core/follows.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { fullAccessGuards } from "../core/guards.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
-import { keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
+import { askedFor, keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, connection, syncRel, syncRelNow, type Who } from "./contacts-connection.ts";
 import { alsoFed, alsoFeed, dropGone, feedSoon, keepRecord, named, requestWant, takenBack as copyTaken, waitForData, widgetData, type Item } from "./people-things.ts";
@@ -58,7 +58,7 @@ import { pageWrite } from "./pages.ts";
 import { noteCommentForAgent, noteSuggestForAgent, noteTies } from "./notes.ts";
 import { threadSeen, viewSources } from "./views.ts";
 import { pushLive } from "../core/services.ts";
-import type { SharedRow } from "../../plugin/shared/api.ts";
+import type { AskedRow, SharedRow } from "../../plugin/shared/api.ts";
 
 type Row = Record<string, any>;
 type Kind = "group" | "task" | "page" | "note";
@@ -129,6 +129,7 @@ elsewhere.ask = (space, name, uid, remove, role) => {
     people().setSpacePerson(space, uid, null, now());
     connection.send(uid, "take_back", { space }, `space:${space}`);
     syncRel();
+    askedChanged();
     return { user: u.username, asked: false, taken_back: true };
   }
   const sp = parseSpace(space)!;
@@ -155,9 +156,15 @@ elsewhere.ask = (space, name, uid, remove, role) => {
   const as = roleOf(people().spacePerson(space, uid) || {});
   syncRelNow(uid);
   connection.send(uid, "ask", { space, name: name.slice(0, 200), ...(as === "edit" ? {} : { note: as }) }, `space:${space}`);
+  askedChanged();
   log(`contacts: asked @${u.username} into ${space}${as === "edit" ? "" : `, as ${aRole(as)}`}`);
   return { user: u.username, asked: true, role: as, ...(offSince(uid) ? { off: offSince(uid) } : {}) };
 };
+// Who's asked into one of yours changed: your open pages have it at once, and its Owners elsewhere with what they get next.
+function askedChanged() {
+  pushLive();
+  feedSoon();
+}
 // Since when someone's agentbook hasn't answered yours: when yours last heard from it (null while it answers).
 function offSince(uid: string): string | null {
   const reach = connection.reachOf(uid);
@@ -253,12 +260,13 @@ async function proposed(row: InboxRow, who: Who) {
     if (b.what === "decline" || !thing(b.space)) {
       people().setSpacePerson(b.space, who.user_id, null, now());
       syncRel();
+      askedChanged();
       return log(`contacts: @${who.handle} said no to ${b.space}`);
     }
     join(b.space, who, roleOf(asked));
     people().setSpacePerson(b.space, who.user_id, "in", now());
     syncRelNow(who.user_id);
-    feedSoon();
+    askedChanged();
     return log(`contacts: @${who.handle} is in ${b.space}`);
   }
   if (!inSpace(b.space, who.user_id)) return log(`contacts: a ${b.what} from @${who.handle} for ${b.space}, which they aren't in: refused`);
@@ -379,7 +387,7 @@ const whoOfUid = (uid: string | null | undefined): Someone | null => {
   const u = accounts.byId(uid);
   return u && !u.deleted ? ({ handle: u.username } as Someone) : null;
 };
-setWhoOf(whoOfUid, (space) => peopleIn(space));
+setWhoOf(whoOfUid, (space) => peopleIn(space), (space) => askedInto(space).flatMap((x) => (whoOfUid(x.user_id) ? [{ ...whoOfUid(x.user_id)!, role: roleOf(x) }] : [])));
 const whoOfName = (username: string | null | undefined): Someone | null => (username ? whoOfUid(accounts.byUsername(username)?.id) || ({ handle: username } as Someone) : null);
 // Who did something, as the people in it read it: a person by the handle they go by, an agent's thread by its name.
 function byText(by: Row | null | undefined): string {
@@ -413,6 +421,12 @@ export function peopleIn(space: string): (Someone & { role: Role; made?: boolean
     return w ? [{ ...w, role, ...(made ? { made } : {}) }] : [];
   });
 }
+// Who's asked into one of yours and hasn't answered; no one once it's archived.
+const askedInto = (space: string) => (thing(space) ? people().spacePeople({ space }).filter((x) => x.state === "asked") : []);
+const askedOf = (space: string, role: Role | null) => {
+  const asked = askedFor(space, role);
+  return asked.length ? { asked } : {};
+};
 function groupRecord(g: Row, role: Role | null): Rec {
   const gs = groupState();
   const space = `group:${g.id}`;
@@ -426,6 +440,7 @@ function groupRecord(g: Row, role: Role | null): Rec {
     brief: g.brief || "",
     ...(role ? { role } : {}),
     members: peopleIn(space),
+    ...askedOf(space, role),
     threads: [
       ...mine.map((s) => ({ id: s.id, acct: ACCOUNT?.account, by: connection.status().handle, title: s.title || s.label || "" })),
       ...theirThreads(space).map((r) => {
@@ -439,7 +454,7 @@ function groupRecord(g: Row, role: Role | null): Rec {
 }
 function noteRecord(n: Row, role: Role | null): Rec {
   const comments = (n.comments || []).flatMap((c: Row) => (c.msgs || []).map((m: Row) => ({ id: `${c.id}/${m.id}`, by: byText(m.by), text: m.text, at: m.at })));
-  const body = { title: n.title, ...(role ? { role } : {}), text: plainMd(n.text), by: byText(n.by), updated: n.updated, people: peopleIn(`note:${n.id}`), comments: comments.slice(-200) };
+  const body = { title: n.title, ...(role ? { role } : {}), text: plainMd(n.text), by: byText(n.by), updated: n.updated, people: peopleIn(`note:${n.id}`), ...askedOf(`note:${n.id}`, role), comments: comments.slice(-200) };
   return rec("note", n.id, body);
 }
 recordSources.push((viewer) => {
@@ -537,7 +552,7 @@ viewSources.push((req, v) => {
           role: roleThere(x.home, x.space),
           title: String((sp.kind === "group" ? b?.name : b?.title) || x.name || ""),
           here: !!b,
-          ...(b ? { updated: String(b.updated || r!.got) } : {}),
+          ...(b ? { got: r!.got, updated: String(b.updated || r!.got) } : {}),
           ...(b && sp.kind === "note" ? { type: "doc" as const } : b && sp.kind === "page" ? { type: typeOfPage(b) } : {}),
           ...(b && sp.kind === "group" ? { threads: (b.threads || []).length } : {}),
           ...(b?.done && sp.kind === "task" ? { done: true, ...(b.done_at ? { done_at: String(b.done_at) } : {}) } : {}),
@@ -547,6 +562,17 @@ viewSources.push((req, v) => {
         },
       ];
     });
+});
+
+// Who's asked into yours and hasn't answered, for your lists of who's on each.
+viewSources.push((req, v) => {
+  if (!req.user || req.user.id !== me()?.id || req.user.as) return;
+  const all: Record<string, AskedRow[]> = {};
+  for (const x of people().spacePeople()) {
+    const u = x.state === "asked" && thing(x.space) ? accounts.byId(x.user_id) : null;
+    if (u && !u.deleted) (all[x.space] ||= []).push({ user: u.username, role: roleOf(x), at: x.at });
+  }
+  v.asked = all;
 });
 
 // Your threads in theirs, sent to its home as they change: conversations, as anyone they follow gets, with the space.

@@ -6,6 +6,7 @@ import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, Thread } from "../../lib/types.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
+import { usePending } from "../people/AskedElsewhere.tsx";
 import { Share } from "../people/Share.tsx";
 import { Sharing } from "../people/Sharing.tsx";
 import { groupMine, groupPeople, groupThreads, loadGroup, useGroupData } from "./groups.ts";
@@ -45,9 +46,10 @@ export function GroupSharing({ g, onClose }: { g: GroupRow; onClose?: () => void
 export function GroupShare({ g }: { g: GroupRow }) {
   const me = useApp((s) => s.me?.username);
   const d = useGroupData(g.id);
+  const pending = usePending("group", g.id);
   const people = [...(groupMine(g) ? [] : [g.owner || "?"]), ...groupPeople(g)].filter((u) => u !== me);
   return (
-    <Share people={people} agents={(d?.agents || []).map((a) => a.id)} can={isOwner(g) && !g.archived}>
+    <Share people={people} pending={pending.map((p) => p.user)} agents={(d?.agents || []).map((a) => a.id)} can={isOwner(g) && !g.archived}>
       {(close) => <GroupSharing g={g} onClose={close} />}
     </Share>
   );

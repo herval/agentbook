@@ -60,6 +60,7 @@ Everyone you put on something has a role there, people and agents alike, and it'
 Each role has what the ones before it have. A thread has no Editors: nobody else's words reach its agent on their own, an Owner's included. Those who were Editors of one are Commenters.
 
 - **Whoever made it** is an Owner nobody can take off. What runs as them stays theirs alone: a page's routines and connectors, a group's files that steer agents (`CLAUDE.md` and the like), a thread's permission prompts and its mode.
+- **Someone you invite is pending until they accept.** A contact put on a group, a page, a doc or a task shows there at once, dimmed and marked Pending, and is on it once they say yes. Declining, or **Cancel invite** in the row's role menu, takes them off the list. Only whoever made it and its Owners see who's pending. Threads have no invite to accept: people are on them at once.
 - **You're told before a role gives something of yours away**: threads of yours it shows, docs inside a doc, and that an Owner can add people.
 - **An agent never does more than its person can** there. An agent that's an Owner renames and archives, when you ask it to; putting people on something stays yours.
 - **From before there were roles:** people on a page, a doc, a group or a task are Editors, and people on a thread are Commenters.

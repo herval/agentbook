@@ -276,6 +276,7 @@ function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: S
   const owns = atLeast(role, "own");
   const people: Shown[] = b.members || b.people || [];
   const made = people.find((x) => x.made);
+  const onIt = (x: Shown) => ({ user: (x.you ? me : x.username || x.handle) || "someone", role: roleOf(x), acct: x.acct || undefined, you: x.you, stranger: !x.you && !x.username });
   const [name, setName] = useState<string | null>(null);
   const was: string = (kind === "task" ? b.title : b.name) || "";
   const act = async (body: Record<string, unknown>) => {
@@ -297,7 +298,8 @@ function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: S
         home={who.username}
         may={role}
         owner={made ? (made.you ? me : made.username || made.handle) : who.username}
-        people={people.filter((x) => !x.made).map((x) => ({ user: (x.you ? me : x.username || x.handle) || "someone", role: roleOf(x), acct: x.acct || undefined, you: x.you, stranger: !x.you && !x.username }))}
+        people={people.filter((x) => !x.made).map(onIt)}
+        asked={(b.asked || []).map(onIt)}
         agents={agents}
         most={most}
         agentsAt={agents ? `/api/people/${enc(who.username)}/spaces/${kind}/${enc(t.id)}` : undefined}
@@ -583,10 +585,10 @@ function TheirPrs({ prs }: { prs?: Record<string, string>[] }) {
 // One thing of theirs, opened (#/people/<them>/things/<id>).
 export function TheirThing({ who, id, things }: { who: Person; id: string; things: Things }) {
   const url = `/api/people/${enc(who.username)}/things/${enc(id)}`;
-  // A page or a doc you were asked into, or said yes to, whose first copy may still be on the way: asked for again as that
-  // changes.
+  // One you were asked into, or said yes to, whose first copy may still be on the way: asked for again as that changes, and
+  // as a newer copy comes (who's on it, who's pending).
   const shared = useApp((s) => s.data?.shared?.find((x) => x.by === who.username && x.id === id));
-  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url, shared ? `${shared.state} ${shared.here}` : null);
+  const one = useLoad<{ thing: TheirThing; comments: TheirThing[]; work?: TheirThing[] }>(url, shared ? `${shared.state} ${shared.here} ${shared.got || ""}` : null);
   // A connector's numbers: their agentbook is asked for newer ones as you open the dashboard, and each minute while you
   // look. What came last shows meanwhile.
   const asks = !!one.data?.thing.body.widgets?.some?.((w: TheirWidgetRow) => w.panel);

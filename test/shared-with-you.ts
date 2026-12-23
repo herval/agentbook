@@ -40,9 +40,8 @@ await twoContacts("shared-with-you", [7500, 7540], async ({ alice, bob, stop, st
     await tab.go("#/");
     await pastSetup(tab);
     await tab.go(`#/pages/${encodeURIComponent(pageId)}`);
-    await until(() => tab.js(`[...document.querySelectorAll("button")].some((b) => /^Share/.test(b.innerText.trim()))`), 10e3);
-    await tab.js(`[...document.querySelectorAll("button")].find((b) => /^Share/.test(b.innerText.trim())).click()`);
-    const said = await until(() => tab.js(`(document.body.innerText.match(/Not delivered: agentbook offline, last online [^\\n]+/) || [])[0] || null`), 10e3);
+    await tab.click("[data-share]");
+    const said = await until(() => tab.js(`(document.body.innerText.match(/Pending · not delivered: agentbook offline, last online [^\\n]+/) || [])[0] || null`), 10e3);
     check(!!said, `the Share panel says so (${said})`);
     await tab.shot("sharer-not-delivered");
     check(!chrome.errors.length, `no errors on alice's page ${chrome.errors.join("\n")}`);
