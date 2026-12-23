@@ -64,8 +64,9 @@ export interface FeedThread {
   page?: string | null;
   group?: string | null;
   guest_of?: string | null;
-  // The thread it went on from, or that started it.
+  // The thread it went on from, or that started it; and the topmost one, where that's further up (views.ts's topsOf).
   started_from?: string | null;
+  under?: string | null;
   pinned?: boolean;
   pinned_at?: Iso | null;
   started?: Iso;
@@ -149,6 +150,7 @@ export interface FeedLaunch {
   guest_of?: string | null;
   // The thread it's a side thread of.
   side_of?: string | null;
+  under?: string | null;
   page?: string | null;
   group?: string | null;
   root?: string | null;
@@ -237,9 +239,9 @@ const inFilter = (s: FeedThread, f: string) =>
 const isThread = (s: FeedThread, f: string) => f !== "pages" && f !== "tasks" && inFilter(s, f);
 // An agent you've hidden keeps its threads off the feed.
 const hiddenAgent = (a: FeedView["agents"][number] | undefined) => !!a && a.mine !== false && !!a.hidden;
-// The thread a subthread is under (web/lib/subs.ts's parentOf): the one it went on from or that started it, or the one
-// it's a guest in (not a thread of a person's own, whose guests are its agents).
-const parentId = (s: { started_from?: string | null; guest_of?: string | null; side_of?: string | null }): string | null => s.started_from || s.side_of || (s.guest_of && !isTalkId(s.guest_of) ? s.guest_of : null);
+// The thread a subthread is under (web/lib/subs.ts's parentOf): the topmost, or the one it went on from or that started
+// it, or the one it's a guest in (not a thread of a person's own, whose guests are its agents).
+const parentId = (s: { under?: string | null; started_from?: string | null; guest_of?: string | null; side_of?: string | null }): string | null => s.under || s.started_from || s.side_of || (s.guest_of && !isTalkId(s.guest_of) ? s.guest_of : null);
 const busy = (e: string | undefined) => e === "working" || e === "waiting";
 const latest = (xs: (string | null | undefined)[]): string | undefined => xs.reduce<string>((a, x) => (x && x > a ? x : a), "") || undefined;
 // Subthreads under their parents, among `pool`: each one's topmost parent there on the same shelf (`root`), and how

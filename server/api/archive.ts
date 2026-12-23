@@ -60,7 +60,7 @@ export function unarchiveThread(p: PostRef): number {
   flagsSoon(ownerOf(p.D)?.id);
   return kids.length;
 }
-// The thread a thread is a subthread of, by the page's id (web/lib/subs.ts's parentOf, server/feed.ts's parentId): the
+// The thread right over a thread, by the page's id (its topmost is topOf's): the
 // one it went on from (a side thread) or that started it, or that its person said it went on from; else the one it's
 // a guest in, not a thread of a person's own (talks.ts), whose guests are its agents.
 function parentOf(q: PostRef, hosts: Map<string, string>): string | null {
@@ -76,13 +76,14 @@ function guestHosts() {
   }
   return hosts;
 }
-// A thread's subthreads that are threads of their own, however far down: its side threads, the threads it started, its
-// guests, and theirs. Only its owner's (a guest is one of their agents), and not one they stopped following, which
-// goes on out of agentbook's hands (archiveOff).
+// A thread's subthreads that are threads of their own: its side threads, the threads it started, its guests, and what
+// those started, which are its own too (views.ts's topsOf). So a subthread has none. Only its owner's (a guest is one of
+// their agents), and not one they stopped following, which goes on out of agentbook's hands (archiveOff).
 export function subthreadsOf(p: PostRef): PostRef[] {
   const uid = ownerOf(p.D)?.id;
   if (!uid) return [];
   const hosts = guestHosts();
+  if (topOf(p, hosts)) return [];
   const under = new Map<string, PostRef[]>();
   for (const q of allPosts()) {
     const up = !q.s.off && ownerOf(q.D)?.id === uid ? parentOf(q, hosts) : null;
@@ -99,20 +100,20 @@ export function subthreadsOf(p: PostRef): PostRef[] {
       }
   return out;
 }
-// The threads a thread is a subthread of, nearest first.
-function parentsOf(p: PostRef): PostRef[] {
-  const hosts = guestHosts();
-  const out: PostRef[] = [];
+// The thread a thread is a subthread of: the topmost. Null for one under no other, or under each other.
+function topOf(p: PostRef, hosts = guestHosts()): PostRef | null {
   const seen = new Set([p.id]);
   const next = (x: PostRef) => {
     const id = parentOf(x, hosts);
     return id ? postRef(id) : null;
   };
-  for (let up = next(p); up && !seen.has(up.id); up = next(up)) {
+  let top: PostRef | null = null;
+  for (let up = next(p); up; up = next(up)) {
+    if (seen.has(up.id)) return null;
     seen.add(up.id);
-    out.push(up);
+    top = up;
   }
-  return out;
+  return top;
 }
 // A thread its person stopped following is archived with what it had, but its session isn't
 // put to sleep nor its worktree cleaned up: it goes on where it is, out of agentbook's hands. Whatever it still asked
@@ -233,7 +234,7 @@ function archiveNow() {
   // A subthread's turn ending, or what it asked answered, may be what its parent waited for.
   for (const id of posts) {
     const p = postRef(id);
-    if (p) for (const x of [p, ...parentsOf(p)]) due.set(x.id, x);
+    if (p) for (const x of [p, topOf(p)]) if (x) due.set(x.id, x);
   }
   if (users.size) for (const p of allPosts()) if (users.has(ownerOf(p.D)?.id)) due.set(p.id, p);
   const done = new Map(); // uid -> [{ post, why, title }]
@@ -250,7 +251,7 @@ function archiveNow() {
     // One whose parent is archived now too goes with it.
     const now = new Set(list.map(({ p }) => p.id));
     for (const { p, why } of list) {
-      if (parentsOf(p).some((x) => now.has(x.id))) continue;
+      if (now.has(topOf(p)?.id)) continue;
       archiving.add(p.id);
       log(`auto-archive: ${p.s.label} (${p.id}), ${why}`);
       archiveThread(p, ownerOf(p.D)?.username || null)

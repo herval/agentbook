@@ -99,6 +99,8 @@ type ThreadRow = MachineQ["sessions"][number] & {
   waiting?: ReturnType<typeof heldRow>[];
   group?: string | null;
   guest_of?: string;
+  // The topmost thread it's under, where a subthread of that one made it (topsOf).
+  under?: string;
   pinned?: boolean;
   pinned_at?: Iso | null;
   // The people put on it (yours, and one you're an Owner of): threadPeopleRows. And your role on someone else's.
@@ -112,7 +114,7 @@ type ThreadRow = MachineQ["sessions"][number] & {
   talk?: false;
 };
 // A start's row: one its machine has, or one it hasn't taken yet or refused; with whose guest it is.
-type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string };
+type LaunchRow = ((MachineQ["launches"][number] & { machine?: string }) | HeldStart) & { guest_of?: string; under?: string };
 // A start its machine hasn't taken yet (`waiting`: for that machine, while it's off; `cid`: its command), or one it
 // refused once it took it (`error`, and never its agent's name).
 interface HeldStart {
@@ -343,6 +345,29 @@ function quietIn(v: View): Set<string> {
   return off;
 }
 
+// Subthreads are one level: what a subthread starts (a side thread, a task, a guest) is a subthread of the thread that one
+// is under. Each made further down says that topmost thread (`under`), as the viewer sees them, and so does a start on its
+// way. What it was started from (`started_from`) or is a guest in stays as it was: that's whose conversation it goes on
+// from, and who it talks to. None for threads under each other, nor above a thread of a person's own (a talk).
+function topsOf(v: View) {
+  const rows = new Map(v.sessions.map((s) => [s.id, s]));
+  const over = (x: { started_from?: string | null; side_of?: string | null; guest_of?: string | null }) => rows.get(x.started_from || x.side_of || x.guest_of || "");
+  for (const s of [...v.sessions, ...v.launches]) {
+    const near = over(s);
+    let top = near;
+    const met = new Set([s.id]);
+    for (let up = near; up; up = over(up)) {
+      if (met.has(up.id)) {
+        top = near;
+        break;
+      }
+      met.add(up.id);
+      top = up;
+    }
+    if (top && top !== near) s.under = top.id;
+  }
+}
+
 // The page as one person sees it: every machine's part they may see, and their own pins, workspaces and tasks.
 export function viewForReq(req: Viewer): View {
   const v: View = { seq: 0, agents: [], sessions: [], questions: [], launches: [], folders: [], cloning: [], live: {}, pages: [], machines: [] };
@@ -472,6 +497,7 @@ export function viewForReq(req: Viewer): View {
     const s = id ? v.sessions.find((x) => x.id === id) : v.launches.find((l) => l.id === g.launch);
     if (s && (!id || (s as ThreadRow).mine !== false || seenHosts.has(g.host))) s.guest_of = g.host;
   }
+  topsOf(v);
   // The page each thread is on, when it's one they see.
   const onPage = threadPages();
   const shown = new Set(v.pages.map((p) => p.id));
@@ -821,8 +847,8 @@ export function workSeen(req: Viewer, id: string): boolean {
 }
 // What a thread's page shows around it, from the threads its person may see: every thread named around it (names.ts),
 // the workspaces it's in, its agent's other latest threads, the thread it was started from and the ones it started
-// (a Claude Desktop session that started another), as rows. Those it started with their pull requests too, which the
-// Workbench's About shows under its own. For a subthread, its parent and the others under that, where they're archived
+// (a Claude Desktop session that started another) or its subthreads did (topsOf), as rows. Those with their pull
+// requests too, which the Workbench's About shows under its own. For a subthread, its parent and the others under that, where they're archived
 // (`beside`): its page has their tabs, and the chrome has no row of those.
 export function aroundThread(req: Viewer, record) {
   const v = viewForReq(req);
@@ -830,9 +856,10 @@ export function aroundThread(req: Viewer, record) {
   const self = v.sessions.find((s) => s.id === record.id) || record;
   const others = record.agent == null ? [] : v.sessions.filter((s) => s.agent === record.agent && s.id !== record.id).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.pinned_at || "").localeCompare(a.pinned_at || "") || b.started.localeCompare(a.started)).slice(0, 5);
   const from = self.started_from ? v.sessions.find((s) => s.id === self.started_from) : null;
-  const started = v.sessions.filter((s) => s.started_from === record.id).sort((a, b) => (a.started || "").localeCompare(b.started || ""));
-  const up = self.started_from || (typeof self.guest_of === "string" ? self.guest_of : null);
-  const beside = up ? v.sessions.filter((s) => s.archived && (s.id === up || s.started_from === up || s.guest_of === up)) : [];
+  const started = v.sessions.filter((s) => (s.under || s.started_from) === record.id).sort((a, b) => (a.started || "").localeCompare(b.started || ""));
+  const overOf = (s) => s.under || s.started_from || (typeof s.guest_of === "string" ? s.guest_of : null);
+  const up = overOf(self);
+  const beside = up ? v.sessions.filter((s) => s.archived && (s.id === up || overOf(s) === up)) : [];
   return { names: Object.fromEntries(namesNear(v.sessions, self)), workspaces: ws.of(self), others: others.map((s) => rowOf(s, ws)), from: from ? rowOf(from, ws) : null, started: started.map((s) => ({ ...rowOf(s, ws), ...(s.prs ? { prs: s.prs } : {}), ...(s.side_at ? { reply: sideReply(s) } : {}) })), ...(beside.length ? { beside: beside.map((s) => rowOf(s, ws)) } : {}) };
 }
 // A side thread's latest reply, for the thread it was sent from: what it shows under what you

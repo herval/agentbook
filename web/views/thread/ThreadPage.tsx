@@ -210,7 +210,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
   // Its subthreads, a tab each under its title; `x`, the one open in place of what's its own.
   const tabs = useSubTabs(t, useSubs(t));
   const x = tabs.x;
-  // And, when it's one itself, the thread it's under, whose tabs are over those. Its own stick, when both show.
+  // And, when it's one itself, the thread it's under, whose tabs show instead.
   const parent = useParent(t);
   useReadInView(s.id, unread && !x);
   // One card per section under Thread details (empty sections are hidden by .rail > div:empty).
@@ -263,9 +263,8 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               <Hl text={s.title} />
             </h1>
           </Keyed>
-          {parent && <ParentTabs s={t} parent={parent} className={tabs.tabs.length ? "" : "stabs--page"} />}
           <Keyed k="subs" data-tabs-of={s.id} />
-          <SubTabs s={t} on={tabs} className="stabs--page" />
+          {parent ? <ParentTabs s={t} parent={parent} on={tabs} className="stabs--page" /> : <SubTabs s={t} on={tabs} className="stabs--page" />}
           {x ? (
             <Keyed k="convo">
               <div className="comments spane" style={hueVars(x.thread?.agent || s.agent)} data-sub-pane={x.id}>

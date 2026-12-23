@@ -9,6 +9,7 @@ import type { Preset } from "../../../plugin/shared/types.ts";
 import type { SaidMsg } from "./types.ts";
 import { guestHostId, guestsOn, guestWords, together } from "../post/PostHead.tsx";
 import { reEsc } from "../../lib/format.ts";
+import { parentOf } from "../../lib/subs.ts";
 import { addressedIn, agentById, mentionedIn, mentionsAsTokens, namesIn } from "../../../plugin/shared/mentions.ts";
 import { getPresets, presetAsPicked, presetItems, repoWords, settingsWords } from "../bar/presets.tsx";
 import type { PresetItem } from "../bar/presets.tsx";
@@ -62,20 +63,23 @@ export function threadToSend(id: string, s: AppState = getApp()): Thread | undef
   return isRow ? { ...useSides.getState().side[id]?.rec, ...t } : t;
 }
 
-// The rows that say they went on from a thread (started_from), and those that say they're guests in one (guestHostId),
-// by that thread, in the rows' order: worked out once per state of the rows, not by every card or box that asks.
-let kin: { rows: AppState["rows"]; more: AppState["more"]; started: Map<string, Thread[]>; guests: Map<string, Thread[]> } | null = null;
+// The rows that say they went on from a thread (started_from), those that say they're guests in one (guestHostId), and
+// those a subthread of it made (`under`), by that thread, in the rows' order: worked out once per state of the rows, not
+// by every card or box that asks.
+let kin: { rows: AppState["rows"]; more: AppState["more"]; started: Map<string, Thread[]>; guests: Map<string, Thread[]>; below: Map<string, Thread[]> } | null = null;
 export function rowsKin(st: AppState = getApp()) {
   if (kin?.rows === st.rows && kin.more === st.more) return kin;
   const started = new Map<string, Thread[]>();
   const guests = new Map<string, Thread[]>();
+  const below = new Map<string, Thread[]>();
   const add = (m: Map<string, Thread[]>, k: string, r: Thread) => (m.get(k) || m.set(k, []).get(k)).push(r);
   for (const r of allRows(st)) {
     if (r.started_from) add(started, r.started_from, r);
     const host = guestHostId(r);
     if (host) add(guests, host, r);
+    if (r.under) add(below, r.under, r);
   }
-  return (kin = { rows: st.rows, more: st.more, started, guests });
+  return (kin = { rows: st.rows, more: st.more, started, guests, below });
 }
 
 // A host thread's active roster, combining any hydrated `guests` with the chrome's rows and starting launches so
@@ -158,7 +162,7 @@ function besideRows(s: Thread, conversation: string[], menu: boolean): GuestRow[
     .sort((a, b) => needs(b) - needs(a))
     .map((r): GuestRow => {
       const agent = agentOf(r.agent).name;
-      const what = r.id === s.started_from ? "parent thread" : r.guest_of ? "guest" : r.side_at ? "side thread" : "task";
+      const what = r.id === overOf(s) ? "parent thread" : r.guest_of ? "guest" : r.side_at ? "side thread" : "task";
       return { kind: "in", beside: true, to: `thread:${r.id}`, agent: r.agent, name: r.label, sub: `${agent} · ${what}, ${guestWords(r)}`, hay: `${r.label} ${r.title || ""} ${agent} ${machineOf(r) || ""}`, machine: machineOf(r) };
     });
   return menu ? rows.slice(0, BESIDE) : rows;
@@ -386,19 +390,23 @@ export function callPeople(s: Thread, st: AppState = getApp()): CallPerson[] {
   for (const r of startedOf(s, st)) if (!out.some((x) => x.id === r.id)) out.push({ id: r.id, agent: r.agent, label: r.label, name: r.label, effective: r.effective });
   return out;
 }
-// The threads a thread started (side threads, tasks) that can be written to, the latest first: its page's, as their
-// rows have them now, and those that started since.
+// The threads a thread started (side threads, tasks), or its subthreads did, that can be written to, the latest first: its
+// page's, as their rows have them now, and those that started since. A subthread has none: they're its parent's.
 function startedOf(s: Thread, st: AppState): Thread[] {
   const read = st.open?.detail?.id === s.id ? st.open.detail.startedThreads || [] : [];
   const rows = new Map<string, Thread>(read.map((r) => [r.id, { ...r, ...threadRow(r.id, st) }]));
-  for (const r of rowsKin(st).started.get(s.id) || []) rows.set(r.id, r);
+  for (const r of rowsKin(st).started.get(s.id) || []) if (!r.under) rows.set(r.id, r);
+  for (const r of rowsKin(st).below.get(s.id) || []) rows.set(r.id, r);
   return [...rows.values()].filter((r) => r.mine !== false && r.label && !r.archived && !r.hidden && !r.cloud).sort((a, b) => (b.updated || b.started || "").localeCompare(a.updated || a.started || ""));
 }
+// The thread a thread is under (parentOf), as its row says it: its page's record doesn't say the topmost.
+const overOf = (s: Thread, st: AppState = getApp()) => parentOf(threadRow(s.id, st) || s);
 // Who else is in a thread the way its tabs have them (SubTabs.tsx), beside its conversation: the threads it started, and,
-// for one that another started, that thread, its guests and the others it started.
+// for a subthread, the thread it's under, that one's guests and the others under it.
 function besideOf(s: Thread, st: AppState = getApp()): Thread[] {
   const out = startedOf(s, st);
-  const from = s.started_from ? threadForReply(s.started_from, st) : null;
+  const up = overOf(s, st);
+  const from = up ? threadForReply(up, st) : null;
   if (from && from.mine !== false && !from.talk && from.label && !from.archived && !from.hidden && !from.cloud) {
     const guests = [...guestsOn(from).map((g) => ({ ...g, ...threadRow(g.id, st) })), ...(rowsKin(st).guests.get(from.id) || [])];
     out.push(from, ...guests.filter((g) => g.label && !g.archived), ...startedOf(from, st));

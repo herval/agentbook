@@ -71,6 +71,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   first?: Message;
   workspaces?: string[];
   guest_of?: GuestOf | string | null;
+  // The topmost thread it's under, for one that a subthread of that one made (server/api/views.ts, topsOf).
+  under?: string | null;
   guests?: Thread[];
   talk?: boolean;
   messages?: Message[] | number;
@@ -682,7 +684,7 @@ export interface SharedPart {
 }
 
 // A thread still starting, with the command that waits for its machine.
-export type LaunchRow = Partial<Launch> & Pick<Launch, "id"> & { post?: string | null; waiting?: string | null; guest_of?: string | null };
+export type LaunchRow = Partial<Launch> & Pick<Launch, "id"> & { post?: string | null; waiting?: string | null; guest_of?: string | null; under?: string | null };
 
 // A machine of the person's, or one shared with them.
 // `here`: the machine agentbook-server runs on. Yours: what waits for it, and whether it signs.

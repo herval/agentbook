@@ -1,13 +1,14 @@
 // The tabs over a thread's conversation, wherever that shows (its page, the board's open card, its feed card, a page's
 // threads column): the thread's own, then one for each of its subthreads (tabsOf in lib/subs.ts). The Workbench has them
-// among its editor's tabs instead (views/feed/WbIde.tsx), with the same store of which is open. A subthread's own page has
-// its parent's (ParentTabs), and under those its own, when it has any.
+// among its editor's tabs instead (views/feed/WbIde.tsx), with the same store of which is open. Subthreads are one level: a
+// subthread's own page has its parent's (ParentTabs), and what it starts is among those.
 // One is open at a time, and what's under them is that one's (on its page and its feed card, what the thread is about and
 // its buttons too, not only its conversation and box): a subthread's is SubPane.tsx's.
 // One that's archived keeps its tab, greyed and after the others, and is a line among the messages too, where that
 // happened (SubLines), which opens the tab. A thread with no subthreads has no tabs. Its agent's background tasks never
 // have one: BgTasks.tsx has them.
 import { useLayoutEffect, useRef, useState } from "react";
+import type { HTMLAttributes } from "react";
 import { create } from "zustand";
 import { archivedNow, threadName } from "../../lib/agents.ts";
 import { NARROW, setChrome } from "../../lib/chrome.ts";
@@ -37,12 +38,13 @@ export interface TabsOn {
   // The subthread whose tab is open, or null for the thread's own.
   x: Sub | null;
   pick: (id: string) => void;
-  // Where each goes, on a subthread's own page: a link, not what shows under them here.
-  href?: (id: string) => string;
+  // Where each goes, on a subthread's own page: a link, or null for one that shows under them here.
+  href?: (id: string) => string | null;
 }
 // A thread's tabs, and the one that's open. Until you pick one, that's its own; but one that needs you, if it did when
 // this first showed and the thread itself doesn't. What's open never changes under you.
-export function useSubTabs(s: Thread, subs: Sub[], has?: (x: Sub) => boolean): TabsOn {
+export function useSubTabs(s: Thread, all: Sub[], has?: (x: Sub) => boolean): TabsOn {
+  const subs = all.filter((x) => !x.above);
   const picked = useTabs((st) => st.at[s.id]);
   const [first] = useState(() => (s.effective === "needs" || s.open_questions ? "" : subs.find((x) => x.state === "needs")?.id || ""));
   const at = picked ?? first;
@@ -78,16 +80,23 @@ const Dot = ({ needs, on, unread }: { needs: boolean; on: boolean; unread: boole
 export const SubDot = Dot;
 
 // On a subthread's own page, the tabs of the thread it's under, its own open: each of the others is a link to its page,
-// and one with no page (an agent still starting, a person) to its tab on the parent's. `s`: the subthread; `parent`:
-// useParent's.
-export function ParentTabs({ s, parent, className }: { s: Thread; parent: Thread; className?: string }) {
-  // One you sent on the side that isn't a thread yet is a line under what you sent, in the parent's conversation.
+// and one with no page (an agent still starting, a person) to its tab on the parent's. The people who wrote on the
+// subthread itself (`on`, its own tabs) come right after it, and open here. `s`: the subthread; `parent`: useParent's.
+export function ParentTabs({ s, parent, on, className }: { s: Thread; parent: Thread; on: TabsOn; className?: string }) {
+  // One you sent on the side that isn't a thread yet is a line under what you sent, in that conversation.
   const tabs = tabsOf(useSubs(parent), s.id, (x) => x.kind !== "side" || !!x.thread);
-  const x = subAt(tabs, s.id);
-  if (!x) return null;
-  const href = (id: string) => (!id ? threadPageHref(parent.id) : subAt(tabs, id)?.can.open === "thread" ? threadPageHref(id) : threadPageHref(parent.id, id));
-  return <SubTabs s={parent} on={{ tabs, x, pick: () => {}, href }} className={className} />;
+  const self = subAt(tabs, s.id);
+  if (!self) return <SubTabs s={s} on={on} className={className} />;
+  // Someone may have written on the parent too: this one's go by its id and theirs.
+  const here = new Map(on.tabs.map((y) => [`${s.id}/${y.id}`, y]));
+  const mine = [...here].map(([id, y]) => ({ ...y, id }));
+  const i = tabs.indexOf(self) + 1;
+  const href = (id: string) => (!id ? threadPageHref(parent.id) : id === self.id || here.has(id) ? null : subAt(tabs, id)?.can.open === "thread" ? threadPageHref(id) : threadPageHref(parent.id, id));
+  return <SubTabs s={parent} on={{ tabs: [...tabs.slice(0, i), ...mine, ...tabs.slice(i)], x: mine.find((y) => here.get(y.id) === on.x) || self, pick: (id) => on.pick(here.get(id)?.id || ""), href }} className={className} />;
 }
+
+// One of them: a link where it goes to another page, else a button.
+const Tab = ({ href, onClick, ...p }: HTMLAttributes<HTMLElement> & { href?: string | null }) => (href ? <a role="tab" href={href} {...p} /> : <button type="button" role="tab" onClick={onClick} {...p} />);
 
 // Where they stick to the top of a page, something over them carries data-tabs-of (the thread's id): what openInTab finds,
 // and how far back the page scrolls as one opens, since a stuck strip's own place doesn't say.
@@ -107,14 +116,12 @@ export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s:
   if (!tabs.length) return null;
   const open = (id: string) => () => {
     pick(id);
-    const mark = strip.current?.parentElement?.querySelector<HTMLElement>(`[data-tabs-of="${CSS.escape(s.id)}"]`);
+    const mark = strip.current?.parentElement?.querySelector<HTMLElement>("[data-tabs-of]");
     if (mark) requestAnimationFrame(() => toTabs(mark));
   };
-  const Tab = href ? "a" : "button";
-  const to = (id: string) => (href ? { href: href(id) } : { type: "button" as const, onClick: open(id) });
   return (
     <div className={`stabs ${className}`} role="tablist" aria-label="Subthreads" ref={strip} data-sub-tabs={s.id}>
-      <Tab className={`stab${x && s.unread ? " is-unread" : ""}`} role="tab" aria-selected={!x} data-sub-tab="" title={href ? s.title : undefined} style={hueVars(s.agent)} {...to("")}>
+      <Tab className={`stab${x && s.unread ? " is-unread" : ""}`} aria-selected={!x} data-sub-tab="" title={href ? s.title : undefined} style={hueVars(s.agent)} href={href?.("")} onClick={open("")}>
         <Avatar agent={s.agent} size="av--xs" />
         <span>{s.label || threadName(s)}</span>
         <Dot needs={s.effective === "needs"} on={showsLive(s)} unread={!!x && !!s.unread} />
@@ -122,7 +129,7 @@ export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s:
       {tabs.map((y) => {
         const off = !!y.thread && archivedNow(y.thread);
         return (
-          <Tab key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} role="tab" aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} {...to(y.id)}>
+          <Tab key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} href={href?.(y.id)} onClick={open(y.id)}>
             {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
             <span>{y.name}</span>
             {off ? (

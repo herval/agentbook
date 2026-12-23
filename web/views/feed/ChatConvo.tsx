@@ -86,7 +86,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
   const open = firstOpen(qs);
   // What's another thread's, a guest's or what started a side thread, is in that thread, which has a line here. What a
   // person elsewhere wrote that you sent on is this one's own.
-  const theirs = inTabs(subs.filter((x) => x.kind !== "person"));
+  const theirs = inTabs(subs.filter((x) => x.kind !== "person"), true);
   const own = s.messages.filter((m) => !theirs.has(m.id) && !pollShown(m, s));
   const polls = (s.polls || []).filter((p) => !detail.older || p.created >= (said[0]?.at || ""));
   const shown = foldPics(own, knownFiles(s, s.files));

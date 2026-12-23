@@ -61,6 +61,13 @@ test("a subthread's own subthreads go under the topmost", () => {
   assert.deepEqual(keys(feed([parent, other, side, deeper], { filter: "needs" })), ["thread:egret"]);
 });
 
+test("it goes by the topmost, whatever is between them", () => {
+  const deeper = t("deeper", { started: at(50), started_from: "side", under: "egret" });
+  assert.deepEqual(keys(feed([parent, other, { ...side, archived: true }, deeper])), ["thread:egret", "thread:quail"]);
+  // The topmost archived, each still going has a card of its own: neither has a tab for the other.
+  assert.deepEqual(keys(feed([{ ...parent, archived: true }, other, side, deeper])).sort(), ["thread:deeper", "thread:quail", "thread:side"]);
+});
+
 test("it has its own card where its parent can't have one", () => {
   // Its parent isn't in the view.
   assert.deepEqual(keys(feed([other, side])), ["thread:side", "thread:quail"]);
