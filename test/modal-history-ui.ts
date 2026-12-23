@@ -11,6 +11,9 @@ const { req } = t;
 try {
   await req("POST", "/api/procs/box-1/post", { body: { title: "Rotate the keys" } });
   await req("POST", "/api/procs/box-1/status", { body: { state: "idle", turn: "end" } });
+  await req("POST", "/api/hello", { body: { proc: "box-2", label: "kite", agent: "Claude", session_id: "sess-b", cwd: t.project } });
+  await req("POST", "/api/procs/box-2/post", { body: { title: "Book the venue" } });
+  await req("POST", "/api/procs/box-2/status", { body: { state: "idle", turn: "end" } });
   const tab = await t.openTab();
   const MACHINES = "#/people/oscar/machines";
   const AGENTS = "#/people/oscar/agents";
@@ -86,19 +89,64 @@ try {
   await back();
   check(!!agentUp && agentAt === AGENTS && (await hash()) === "#/people/oscar" && !(await modal()), `Add agent, opened over Agents and shut: Back leaves Agents in one step (${agentAt} → ${await hash()})`);
 
-  // ---------- A thread over the board ----------
+  // ---------- A machine's panel opened from a link to it, on another screen ----------
   await tab.go("#/people/oscar");
+  await to(`${MACHINES}?machine=${encodeURIComponent(String(name))}`);
+  await opened(new RegExp(`^${String(name)}$`));
+  await until(() => tab.js(`[...document.querySelectorAll(${JSON.stringify(access)})].some((b) => b.textContent.trim() === "Access")`), 10e3);
+  await tab.js(`[...document.querySelectorAll(${JSON.stringify(access)})].find((b) => b.textContent.trim() === "Access").click()`);
+  await until(async () => (await hash()).includes("open=access"), 4000);
+  await shut("x");
+  const linkShut = await hash();
+  await back();
+  check(linkShut === MACHINES && (await hash()) === "#/people/oscar" && !(await modal()), `a machine's panel opened from a link on another screen, then a step: shut, Back leaves Machines without the panel (${linkShut} → ${await hash()})`);
+
+  // ---------- A thread over the board ----------
   await tab.js(`localStorage.setItem("agentbook.feedView", "board")`);
+  const card = (id: string) => `.fcard[data-thread="${id}"]`;
+  const overBoard = async (id: string) => {
+    await until(() => tab.js(`!!document.querySelector(${JSON.stringify(card(id))})`), 10e3);
+    await tab.click(card(id));
+    return until(async () => (await hash()).includes(`open=${id}`), 8000);
+  };
+  const shutThread = async () => {
+    await tab.key("Escape");
+    await until(async () => !(await hash()).includes("open="), 4000);
+    await sleep(300);
+  };
+  await tab.go("#/people/oscar");
   await to("#/");
-  const card = `.fcard[data-thread="sess-a"]`;
-  await until(() => tab.js(`!!document.querySelector(${JSON.stringify(card)})`), 10e3);
-  await tab.click(card);
-  const threadUp = await until(async () => (await hash()).includes("open=sess-a"), 8000);
-  await tab.key("Escape");
-  await until(async () => !(await hash()).includes("open="), 4000);
-  await sleep(300);
+  const threadUp = await overBoard("sess-a");
+  await shutThread();
   await back();
   check(!!threadUp && (await hash()) === "#/people/oscar", `a thread opened over the board and shut with Esc: Back leaves the board, without the thread (${await hash()})`);
+
+  await tab.go("#/people/oscar");
+  await to("#/");
+  await to("#/?status=idle");
+  await overBoard("sess-a");
+  await shutThread();
+  const filtered = await hash();
+  await back();
+  check(filtered === "#/?status=idle" && (await hash()) === "#/", `over a filtered board: shut, Back goes to the board before the filter, in one step (${filtered} → ${await hash()})`);
+
+  await tab.go("#/people/oscar");
+  await to("#/");
+  await to("#/?status=idle");
+  await to("#/");
+  await overBoard("sess-a");
+  await shutThread();
+  await back();
+  check((await hash()) === "#/?status=idle", `after a filter and back to all: shut, Back goes to the filter, and not further (${await hash()})`);
+
+  await tab.go("#/people/oscar");
+  await to("#/?open=sess-a");
+  await to("#/?open=sess-b");
+  await until(async () => /^#\/\?open=sess-b/.test(await hash()) && !!(await tab.js("!!document.querySelector('[data-view]')")), 8000);
+  await shutThread();
+  const twoShut = await hash();
+  await back();
+  check(twoShut === "#/" && (await hash()) === "#/people/oscar", `a thread opened over the board from a link, then another: shut, Back leaves the board, without either (${twoShut} → ${await hash()})`);
 
   check(!t.errors.length, "no errors on the page", t.errors.join("\n"));
 } catch (e) {
