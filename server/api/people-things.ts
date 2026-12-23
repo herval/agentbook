@@ -372,8 +372,9 @@ function withPeople(type: string, body: Record<string, any>): Record<string, any
   const list = (xs: unknown) => (Array.isArray(xs) ? xs.map((x): OnTheirs => ({ ...shownAs(x?.acct, x?.handle), acct: typeof x?.acct === "string" ? x.acct : null, role: x?.role, made: !!x?.made })) : xs);
   // What you ask the relay with whether they're online is this page's alone (./presence.ts).
   if (type === "person") return { ...body, presence: undefined };
-  if (type === "group") return { ...body, members: list(body.members), threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
-  if (body.people) return { ...body, people: list(body.people) };
+  const asked = body.asked ? { asked: list(body.asked) } : {};
+  if (type === "group") return { ...body, members: list(body.members), ...asked, threads: (body.threads || []).map(({ acct, ...t }: Record<string, any>) => ({ ...t, ...shownAs(acct, t.by) })) };
+  if (body.people) return { ...body, people: list(body.people), ...asked };
   return body;
 }
 // For your page: whom it names, as your page knows them (the rest it can't name: nobody can be looked up); who wrote it

@@ -105,7 +105,7 @@ export function PersonAvatar({ who, size = "av--sm", letter = "", self = false }
   const me = useApp((s) => s.me);
   const pic = u?.avatar;
   const you = !!u?.username && u.username === me?.username;
-  const dot = useApp((s) => (you ? (self && s.auth.prefs?.invisible ? "Invisible" : "") : size !== "av--xs" && u?.username && s.data?.online?.includes(u.username) ? "Online" : ""));
+  const dot = useApp((s) => (you ? (self && s.auth.prefs?.invisible ? "Invisible" : "") : !size.startsWith("av--xs") && u?.username && s.data?.online?.includes(u.username) ? "Online" : ""));
   return (
     <span className={`av ${size}${pic?.image ? " av--pic" : ""}${you ? " you" : ""}`} style={you ? undefined : ({ "--hue": "#4a5462", "--tint": "#eef0f3" } as React.CSSProperties)} title={u?.username ? (you ? "You" : `@${u.username}`) : undefined}>
       <Face pic={pic} src={personPic(u)} letter={letter || (u?.display_name || u?.username || "?")[0].toUpperCase()} />

@@ -18,6 +18,8 @@ import { Sharing } from "./Sharing.tsx";
 export interface ShareProps {
   // Who's on it besides you: people by username, agents by id; and how many more see it that aren't named.
   people: string[];
+  // Those asked onto it who haven't answered, by username.
+  pending?: string[];
   agents?: string[];
   more?: number;
   // You can put someone on it: Share, else People.
@@ -32,7 +34,7 @@ export interface ShareProps {
   onShut?: () => void;
   children: (close: () => void) => ReactNode;
 }
-export function Share({ people, agents = [], more = 0, can = true, small = false, cls = "", float = false, start = false, onShut, children }: ShareProps) {
+export function Share({ people, pending = [], agents = [], more = 0, can = true, small = false, cls = "", float = false, start = false, onShut, children }: ShareProps) {
   const [open, setOpen] = useState(start);
   useEffect(() => {
     if (start) setOpen(true);
@@ -45,9 +47,9 @@ export function Share({ people, agents = [], more = 0, can = true, small = false
     shut.current?.();
   }, []);
   const word = can ? "Share" : "People";
-  const names = [...people.map((u) => `@${u}`), ...agents.map((a) => agentOf(a).name || "an agent"), ...(more ? [`${more} more`] : [])];
+  const names = [...people.map((u) => `@${u}`), ...pending.map((u) => `@${u} (pending)`), ...agents.map((a) => agentOf(a).name || "an agent"), ...(more ? [`${more} more`] : [])];
   const says = `${word}: ${names.length ? `you, ${listText(names)}` : "only you"}`;
-  const faces = [...people.map((u) => <PersonAvatar key={`u:${u}`} who={u} size="av--xs" letter={u[0]?.toUpperCase()} />), ...agents.map((a) => <Avatar key={`a:${a}`} agent={a} size="av--xs" />)];
+  const faces = [...people.map((u) => <PersonAvatar key={`u:${u}`} who={u} size="av--xs" letter={u[0]?.toUpperCase()} />), ...pending.map((u) => <PersonAvatar key={`p:${u}`} who={u} size="av--xs av--pending" letter={u[0]?.toUpperCase()} />), ...agents.map((a) => <Avatar key={`a:${a}`} agent={a} size="av--xs" />)];
   return (
     // A card it's on may be a link, or open on a click: what's pressed here stays here.
     <span className="share-at" onClick={(e) => e.stopPropagation()}>

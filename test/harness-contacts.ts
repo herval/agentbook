@@ -1,5 +1,6 @@
 // Two agentbooks, alice's and bob's, that are contacts of each other, over a relay of the test's own: what a test of
-// sharing between two of them starts from (shared-with-you.ts, shared-groups-tasks.ts).
+// sharing between two of them starts from (shared-with-you.ts, shared-groups-tasks.ts); and carol's, a contact of
+// alice's alone, for one with three (pending-members.ts).
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -51,8 +52,9 @@ export async function pastSetup(tab: { js: (s: string) => Promise<any> }) {
     })()`));
 }
 
-// `test` with the two of them, then everything stopped and removed. `ports`: where their bands start (harness-ports.ts).
-export async function twoContacts(name: string, ports: [number, number], test: (o: { alice: Who; bob: Who; stop: (w: Who) => Promise<void>; start: (w: Who) => Promise<void> }) => Promise<void>): Promise<never> {
+// `test` with the two of them, then everything stopped and removed. `ports`: where their bands start (harness-ports.ts);
+// a third is carol's.
+export async function twoContacts(name: string, ports: [number, number, number?], test: (o: { alice: Who; bob: Who; carol: Who | null; stop: (w: Who) => Promise<void>; start: (w: Who) => Promise<void> }) => Promise<void>): Promise<never> {
   if (!irohModule()) {
     console.log("SKIP  iroh isn't installed here (npm install)");
     process.exit(0);
@@ -142,29 +144,34 @@ export async function twoContacts(name: string, ports: [number, number], test: (
     await signIn(w, w.name[0].toUpperCase() + w.name.slice(1));
   };
 
-  const [pA, pB] = await Promise.all(ports.map((p) => freePort(p, 30)));
+  const [pA, pB, pC] = await Promise.all(ports.map((p) => freePort(p!, 30)));
   const alice = person("alice", pA);
   const bob = person("bob", pB);
+  const carol = pC ? person("carol", pC) : null;
+  const guests = [bob, ...(carol ? [carol] : [])];
+  const all = [alice, ...guests];
   try {
-    for (const w of [alice, bob]) {
+    for (const w of all) {
       const r = await logIn(w);
       if (r.status !== 0) throw new Error(`login failed for ${w.name}: ${r.out}`);
     }
-    await Promise.all([start(alice), start(bob)]);
-    const [dA, dB] = await Promise.all([connectionUp(alice), connectionUp(bob)]);
-    if (!dA || !dB) throw new Error("contacts connections did not come up");
-    await post(bob, "/api/people/find", { link: dA.invite });
-    await post(bob, "/api/people/alice/contact", { act: "ask" });
-    await until(async () => ((await get(alice, "/api/contacts")).asks || []).some((a: Json) => a.user === "bob"));
-    await post(alice, "/api/people/bob/contact", { act: "yes" });
-    check(await until(async () => ((await get(bob, "/api/contacts")).contacts || []).some((c: Json) => c.user === "alice")), "alice and bob are contacts");
-    await test({ alice, bob, stop, start });
+    await Promise.all(all.map(start));
+    const ups = await Promise.all(all.map(connectionUp));
+    if (ups.some((d) => !d)) throw new Error("contacts connections did not come up");
+    for (const w of guests) {
+      await post(w, "/api/people/find", { link: ups[0]!.invite });
+      await post(w, "/api/people/alice/contact", { act: "ask" });
+      await until(async () => ((await get(alice, "/api/contacts")).asks || []).some((a: Json) => a.user === w.name));
+      await post(alice, `/api/people/${w.name}/contact`, { act: "yes" });
+      check(await until(async () => ((await get(w, "/api/contacts")).contacts || []).some((c: Json) => c.user === "alice")), `alice and ${w.name} are contacts`);
+    }
+    await test({ alice, bob, carol, stop, start });
   } catch (e) {
     check(false, `ran to the end: ${(e as Error).stack}`);
   } finally {
-    await Promise.all([stop(alice), stop(bob)]);
+    await Promise.all(all.map(stop));
     await relay.close();
-    if (failures) for (const w of [alice, bob]) console.log(`--- ${w.name}'s log\n${fs.readFileSync(path.join(BASE, `${w.name}.log`), "utf8").split("\n").slice(-25).join("\n")}`);
+    if (failures) for (const w of all) console.log(`--- ${w.name}'s log\n${fs.readFileSync(path.join(BASE, `${w.name}.log`), "utf8").split("\n").slice(-25).join("\n")}`);
     fs.rmSync(BASE, { recursive: true, force: true });
   }
   console.log(failures ? `\n${failures} failed` : "\nAll passed");
