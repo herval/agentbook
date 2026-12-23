@@ -208,18 +208,15 @@ export function GuestOfChip({ hostId }: { hostId: string | null | undefined }) {
   );
 }
 
+// The thread it's a subthread of: the topmost, for one that another subthread started (`under`).
 export function FromChip({ thread: s }: { thread: Thread }) {
-  const f = useStartedFrom(s);
+  const from = useStartedFrom(s);
+  const top = useApp((st) => threadRow(threadRow(s.id, st)?.under || s.under, st));
+  const f = from && (top || from);
   if (!f) return null;
-  if (s.side_at)
-    return (
-      <a className="chip chip--from" href={threadHref(f.id)} title={`A subthread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}: it went on from that thread's conversation`}>
-        <Icon name="side" />
-        subthread of {threadName(f)}
-      </a>
-    );
   return (
-    <a className="chip chip--from" href={threadHref(f.id)} title={`A subthread of ${threadName(f)}${f.title ? `: ${f.title}` : ""}: it started this one`}>
+    <a className="chip chip--from" href={threadHref(f.id)} title={f.title || undefined}>
+      {s.side_at && <Icon name="side" />}
       subthread of {threadName(f)}
     </a>
   );

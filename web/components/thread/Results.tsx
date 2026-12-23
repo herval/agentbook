@@ -83,7 +83,7 @@ export function subPrsOf(s: Thread, subs: Sub[]): { x: Sub; thread: Thread; skip
   const seen = new Set(prsOf(s).map((p) => p.url.toLowerCase()));
   const out: { x: Sub; thread: Thread; skip: Set<string> }[] = [];
   for (const x of subs) {
-    if (!x.thread) continue;
+    if (!x.thread || x.above) continue;
     const urls = prsOf(x.thread).map((p) => p.url.toLowerCase());
     if (urls.every((u) => seen.has(u))) continue;
     // Someone else's thread: nothing to ask of its subthreads either.

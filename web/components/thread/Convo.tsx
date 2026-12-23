@@ -164,7 +164,7 @@ export function Convo({ s, detail, steps, turn = 0, qs, canWrite, opts = true }:
   const subs = useSubs(t);
   const theirs = inTabs(subs);
   const own = s.messages.filter((m) => !theirs.has(m.id) && !pollShown(m, s));
-  const guests = new Set(subs.filter((x) => x.kind === "guest").map((x) => x.thread?.id));
+  const guests = new Set(subs.filter((x) => x.kind === "guest" && !x.above).map((x) => x.thread?.id));
   const asks = qs.filter((x) => !guests.has(x.post));
   // What you sent on the side whose subthread is still starting: its line is under it.
   const going = new Set(subs.filter((x) => x.kind === "side" && !x.thread && runs(x) && x.from).map((x) => x.from));

@@ -46,6 +46,8 @@ export interface Sub {
   // When it last had a message (what it said, what you said to it), else when it started: a feed card has a tab for one
   // that had one lately (onCard).
   at: string;
+  // Its tab is over the thread this one is under, not here: subthreads are one level, and this one is a subthread itself.
+  above?: boolean;
   // A guest's messages, as its parent's conversation has them: what it said there and what you said to it. A person's:
   // what you sent on to its agent of theirs, and its agent's answers. They show in its tab, not among its parent's own.
   said?: Message[];
@@ -84,7 +86,8 @@ function threadState(r: Thread): SubState {
 export const firstPara = (t: string | null | undefined) => (t || "").split(/\n\s*\n/)[0].replace(/\s+/g, " ").trim() || null;
 
 export interface SubsIn {
-  // The threads it started, as its page has them (with their reply), or the rows the page has (a card's).
+  // The threads it started, and those its subthreads did (`under` it), as its page has them (with their reply), or the
+  // rows the page has (a card's).
   started?: Thread[] | null;
   // Starts on their way (a side thread before its session is up, or one that couldn't start).
   launches?: LaunchRow[] | null;
@@ -105,8 +108,11 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
   const sideMsgs = (messages || []).filter((m) => m.via === "side" && m.launch);
   const msgOf = (lid?: string | null) => (lid ? sideMsgs.find((m) => m.launch === lid)?.id || null : null);
 
-  // Threads of its own: a side thread (side_at), or one it started.
-  const threads = (started || []).filter((r) => r.started_from === t.id && r.id !== t.id);
+  const above = (r: { under?: string | null } | null | undefined) => (r?.under && r.under !== t.id ? { above: true } : {});
+
+  // Threads of its own: a side thread (side_at), or one it started. And what those started: a subthread of this one too.
+  const deep = (r: Thread) => r.under === t.id && r.started_from !== t.id;
+  const threads = (started || []).filter((r) => (r.started_from === t.id || (deep(r) && !guests?.some((g) => g.id === r.id))) && r.id !== t.id);
   const named = new Set<string>();
   for (const r of threads) {
     const side = !!r.side_at;
@@ -117,7 +123,8 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
     const started = r.side_at || r.started || "";
     out.push({
       id: r.id,
-      kind: side ? "side" : "task",
+      kind: side ? "side" : r.started_from ? "task" : "guest",
+      ...above(r),
       name: r.label || title,
       title,
       state,
@@ -127,7 +134,7 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
       result: reply ? reply.verdict?.line || firstPara(reply.text) : null,
       // What you sent on the side: by its launch, which it keeps until it's written to (then it's the launch that
       // became it), else by when it went on.
-      from: side ? msgOf(r.launch) || msgOf((launches || []).find((l) => l.side_of === t.id && l.post === r.id)?.id) || sideFrom(sideMsgs, r) : null,
+      from: side && !deep(r) ? msgOf(r.launch) || msgOf((launches || []).find((l) => l.side_of === t.id && l.post === r.id)?.id) || sideFrom(sideMsgs, r) : null,
       thread: r,
       can: { open: "thread", stop: r.mine !== false && (!!r.busy || r.effective === "working"), say: r.mine !== false ? "direct" : null, back: side && !!reply },
     });
@@ -145,6 +152,7 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
     out.push({
       id: g.id,
       kind: "guest",
+      ...above(g.under ? g : (launches || []).find((l) => l.id === g.id)),
       name,
       title: g.title || name,
       state,
@@ -159,11 +167,17 @@ export function subsOf(t: Thread, { started, launches, messages, guests, agentNa
       can: { open: g.label ? "thread" : null, stop: mine && g.mine !== false && (!!g.busy || g.effective === "working"), say: g.label && mine ? "direct" : null, back: false },
     });
   }
+  // An agent one of its subthreads brought in, whose thread isn't there yet.
+  for (const l of launches || []) {
+    if (l.under !== t.id || !l.guest_of || l.post || l.archived || out.some((x) => x.id === l.id)) continue;
+    const name = agentName?.(l.agent) || "A guest";
+    out.push({ id: l.id, kind: "guest", name, title: name, state: l.error ? "failed" : "starting", started: l.at || "", at: l.at || "", result: l.error || null, thread: { id: l.id, agent: l.agent } as Thread, can: { open: null, stop: false, say: null, back: false } });
+  }
   // What you sent on the side that hasn't become a thread yet: starting, or couldn't start.
   for (const l of launches || []) {
-    if (l.side_of !== t.id || named.has(l.id) || (l.post && threads.some((r) => r.id === l.post)) || l.archived) continue;
+    if ((l.side_of !== t.id && !(l.side_of && l.under === t.id)) || named.has(l.id) || (l.post && threads.some((r) => r.id === l.post)) || l.archived) continue;
     const title = firstPara(l.prompt) || "Side thread";
-    out.push({ id: `l:${l.id}`, kind: "side", name: title, title, state: l.error ? "failed" : "starting", started: l.at || "", at: l.at || "", result: l.error || null, now: l.error ? null : l.waiting ? `Waits for ${l.waiting}` : l.step || null, from: msgOf(l.id), launch: l, can: { open: null, stop: false, say: null, back: false } });
+    out.push({ id: `l:${l.id}`, kind: "side", ...above(l), name: title, title, state: l.error ? "failed" : "starting", started: l.at || "", at: l.at || "", result: l.error || null, now: l.error ? null : l.waiting ? `Waits for ${l.waiting}` : l.step || null, from: msgOf(l.id), launch: l, can: { open: null, stop: false, say: null, back: false } });
   }
   // Its subagents.
   for (const w of workers) {
@@ -274,18 +288,21 @@ export const fullName = (x: Sub) => (x.title && x.title !== x.name ? `${x.name}:
 // Where a subthread that's over stays in its parent's conversation, as a line: when a subagent ended, or when a thread of
 // its own (a side thread, a task, a guest) was archived. Until then a subagent is a row at the conversation's end. A
 // thread of its own has its tab before and after. Null for one that runs or needs you, and for every other that can still
-// be written to.
+// be written to; and for one whose tab is over another thread (`above`), whose conversation has its line.
 export function settledAt(x: Sub): string | null {
-  if (runs(x)) return null;
+  if (runs(x) || x.above) return null;
   if (x.kind === "subagent") return x.ended || x.started;
   return x.thread?.archived ? x.thread.archived_at || x.at : null;
 }
 
 // Its parent's messages that are a subthread's, which show in its tab and not among its parent's own: a guest's
 // (what it said, what you said to it), and what you sent on the side once that's a thread of its own (it starts it).
-export function inTabs(subs: Sub[]): Set<string> {
+// Those of one with no tab here (`above`) stay in the conversation, but in the Chat, which has no tabs and a line for each
+// (`all`).
+export function inTabs(subs: Sub[], all = false): Set<string> {
   const ids = new Set<string>();
   for (const x of subs) {
+    if (x.above && !all) continue;
     for (const m of x.said || []) ids.add(m.id);
     if (x.kind === "side" && x.thread && x.from) ids.add(x.from);
   }
@@ -352,10 +369,12 @@ export const STATE_WORDS: Record<SubState, string> = { starting: "Starting", run
 // Its state in a word, in its tab and on its row: a thread of its own that's archived says so, not that it's idle.
 export const stateWord = (x: Sub) => (x.state === "idle" && x.thread?.archived ? "Archived" : STATE_WORDS[x.state]);
 
-// The thread a subthread that's a thread of its own is under: the one it went on from or that started it, or the one
-// it's a guest in (not a thread of a person's own, whose guests are its agents; not once it was taken out).
+// The thread a subthread that's a thread of its own is under: the topmost (`under`, the server's), for one another
+// subthread made; else the one it went on from or that started it, or the one it's a guest in (not a thread of a
+// person's own, whose guests are its agents; not once it was taken out).
 export function parentOf(r: Thread | null | undefined): string | null {
   if (!r) return null;
+  if (r.under) return r.under;
   if (r.started_from) return r.started_from;
   const g = r.guest_of;
   const host = !g ? null : typeof g === "string" ? g : g.removed || g.talk ? null : g.id;
@@ -394,7 +413,7 @@ export function statusSub(s: Thread, under: Map<string, Thread[]>, launches: Lau
   const needs = kids.find(needsYouIn);
   if (needs) return needs;
   if (s.effective !== "idle" && s.effective !== "done") return null;
-  return kids.find((r) => r.effective === "working") || launches.find((l) => seen.has(l.side_of || l.guest_of || "") && !l.post && !l.error && !l.archived) || null;
+  return kids.find((r) => r.effective === "working") || launches.find((l) => seen.has(l.under || l.side_of || l.guest_of || "") && !l.post && !l.error && !l.archived) || null;
 }
 const isThread = (x: Thread | LaunchRow): x is Thread => "effective" in x && !!x.effective;
 // It needs you, so its parent shows Needs you (statusSub); else it's working or starting, so its parent shows Live.

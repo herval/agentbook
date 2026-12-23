@@ -16,7 +16,7 @@ function underOf(st: AppState) {
 // by id and how many: "" when what the page has of each, its latest reply, is still so.
 export const sidesMoved = (id: string, read: Thread[], st: AppState = getApp()): string =>
   (underOf(st).get(id) || [])
-    .filter((r) => r.side_at && r.started_from === id && r.messages !== read.find((x) => x.id === r.id)?.messages)
+    .filter((r) => r.side_at && r.messages !== read.find((x) => x.id === r.id)?.messages)
     .map((r) => `${r.id}:${r.messages}`)
     .join();
 // The row it returns is the page's own, so a selector can return it as it is.

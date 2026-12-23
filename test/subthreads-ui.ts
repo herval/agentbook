@@ -10,7 +10,7 @@
 // tab, greyed, and is a line where that was, which opens the tab, until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
 // in a page's threads column. One you send on the side while the page is open has a line that says how its start goes,
 // then its tab, with nothing reloaded. A subthread's own page has its parent's tabs, its own open, each of the others a
-// link to its page.
+// link to its page. Subthreads are one level: what one starts is its parent's, with a tab beside it.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
 import { type ChildProcess, spawnSync } from "node:child_process";
@@ -596,22 +596,53 @@ check((await until(`location.hash.startsWith('#/threads/${DUNNOCK}?') && !!docum
 await click(`${QT} [data-sub-tab=""]`);
 check((await until(`location.hash.startsWith('#/threads/${QUAIL}?') && !!document.querySelector('form[data-comment="${QUAIL}"]')`)) && (await on()) === "own", "and on quail's to quail's, on its own tab");
 
-// One with subthreads of its own has both rows, its own under its parent's.
+// Subthreads are one level: whinchat, which you started from ibis, a subthread itself, is quail's as ibis is. ibis's page
+// has quail's tabs alone, with whinchat's among them, and what you sent stays in ibis's conversation, with a link to it.
 await api("/api/hello", { proc: "demo-whinchat", label: "whinchat", agent: "Claude", session_id: WHINCHAT, cwd: platform, root: platform, host: "orchard", pid: 1012 });
 await api("/api/procs/demo-whinchat/messages", { from: "human", via: "terminal", text: FROM_TAB });
+await api("/api/procs/demo-whinchat/messages", { from: "agent", text: "Yes, on its own." });
 await api("/api/procs/demo-whinchat/status", { state: "idle", turn: "end" });
-const IT = `[data-sub-tabs="${IBIS}"]`;
-check((await load(`/threads/${IBIS}`, `!!document.querySelector('${IT} [data-sub-tab="${WHINCHAT}"]') && !!document.querySelector('${QT}')`)) && (await tabs(IT)) === `own,${WHINCHAT}` && (await on(QT)) === IBIS && (await on(IT)) === "own", `ibis, once whinchat goes on from it, has its own tabs too (${await tabs(IT)})`);
-check(await js(`document.querySelector('${QT}').getBoundingClientRect().bottom <= document.querySelector('${IT}').getBoundingClientRect().top && getComputedStyle(document.querySelector('${QT}')).position === 'static' && getComputedStyle(document.querySelector('${IT}')).position === 'sticky'`), "under quail's, and only those stick");
-await pick(WHINCHAT, IT);
-check((await until(`!!document.querySelector('${pane(WHINCHAT)}')`)) && (await on(QT)) === IBIS, "whinchat's opens in ibis's page, which stays ibis's");
-await shot(process.env.SHOT_OWN_BOTH);
+const oneRow = () => js<boolean>(`document.querySelectorAll('[data-sub-tabs]').length === 1`);
+const THREE = `own,${WHINCHAT},${DUNNOCK},${IBIS}`;
+check((await load(`/threads/${IBIS}`, `!!document.querySelector('${QT} [data-sub-tab="${WHINCHAT}"]')`)) && (await tabs(QT)) === THREE && (await on(QT)) === IBIS && (await oneRow()), `whinchat, started from ibis, has its tab among quail's on ibis's page, in the one row there (${await tabs()})`);
+await js(`document.querySelector('[data-convo-all]')?.click()`);
+check((await until(`document.querySelector('[data-sub-above="${WHINCHAT}"]')?.getAttribute('href')?.startsWith('#/threads/${WHINCHAT}')`)) && (await js(`document.querySelector('[data-sub-above="${WHINCHAT}"]').closest('[data-msg]')?.innerText.includes(${JSON.stringify(FROM_TAB)})`)), "what you sent is in ibis's conversation, with a link to whinchat under it");
+await shot(process.env.SHOT_OWN_ONE);
+await click(`${QT} [data-sub-tab="${WHINCHAT}"]`);
+check((await until(`location.hash.startsWith('#/threads/${WHINCHAT}?') && !!document.querySelector('form[data-comment="${WHINCHAT}"]')`)) && (await until(`document.querySelector('${QT} [aria-selected="true"]')?.dataset.subTab === '${WHINCHAT}'`)) && (await tabs(QT)) === THREE && (await oneRow()), "whinchat's page has the same row, its own open");
+check(await until(`[...document.querySelectorAll('.chip--from')].some((c) => c.innerText.trim() === 'subthread of Claude quail')`), `and says it's a subthread of quail, not of ibis (${await text('.chip--from')})`);
+check((await load(`/threads/${QUAIL}`, `!!document.querySelector('${QT} [data-sub-tab="${WHINCHAT}"]')`)) && (await tabs(QT)) === THREE, `and so has quail's (${await tabs(QT)})`);
+await pick(WHINCHAT, QT);
+check(await until(`[...document.querySelectorAll('${pane(WHINCHAT)} [data-msg]')].some((m) => m.innerText.includes('Yes, on its own'))`), "where it opens in place, with its messages");
+// Its reply goes back to ibis, whose conversation it went on from, not to quail.
+await click(`${pane(WHINCHAT)} [data-side-back]`);
+const heardBack = async (id: string) => {
+  const q = await js<Json>(`fetch('/api/q/thread/${id}?n=20').then((r) => r.json())`);
+  return q?.messages?.map((k: string) => q.records[k]?.text || "").find((t: string) => t.includes("Yes, on its own")) || "";
+};
+let toIbis = "";
+for (let i = 0; i < 50 && !toIbis; i++) {
+  await sleep(200);
+  toIbis = await heardBack(IBIS);
+}
+check(/^From my side thread Claude whinchat.*, which went on from this conversation:/.test(toIbis) && !(await heardBack(QUAIL)), `Bring back there sends its reply to ibis, which started it, not quail (${toIbis.slice(0, 120)})`);
+
+// An agent brought into ibis is a subthread of quail's too, from its start.
+const BRAMBLING = "brambling-0000-4000-8000-demo-brambling";
+fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), BRAMBLING);
+check(await load(`/threads/${IBIS}`, `!!document.querySelector('${QT}')`), "ibis's page again");
+const brought3 = await js<Json>(`(async () => { const { records } = await fetch('/api/q/side').then((r) => r.json()); const agent = records['thread:${IBIS}'].agent; const r = await fetch('/api/sessions/${IBIS}/guests', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agent, text: 'Check the sanitizer' }) }); return { status: r.status }; })()`);
+check(brought3?.status === 200 && (await until(`document.querySelectorAll('${QT} [data-sub-tab]').length === 5`)) && (await oneRow()), `an agent brought into ibis has a tab in quail's row as it starts (${await tabs()})`);
+await api("/api/hello", { proc: "demo-brambling", label: "brambling", agent: "Claude", session_id: BRAMBLING, cwd: platform, root: platform, host: "orchard", pid: 1013 });
+check((await until(`!!document.querySelector('${QT} a[data-sub-tab="${BRAMBLING}"]')`)) && (await js(`document.querySelectorAll('${QT} [data-sub-tab]').length === 5`)), `then its thread's (${await tabs()})`);
+check(await flag(BRAMBLING, true), "it's archived");
 
 // One archived longer ago than quail's card shows, which the page has no row of but what this one's brings.
 check(await flag(IBIS, true), "ibis is archived again");
 await sleep(1100);
+check(await js(`fetch('/api/q/thread/${WHINCHAT}?n=1').then((r) => r.json()).then((q) => !q.records[q.thread].archived)`), "and not whinchat, beside it now");
 for (const n of [1, 2, 3, 4, 5, 6, 7]) await api("/api/procs/demo-quail/messages", { from: "agent", text: `Frame ${n} is clean.` });
-check((await load(`/threads/${DUNNOCK}`, `!!document.querySelector('${QT}')`)) && (await until(`!!document.querySelector('${QT} [data-sub-tab="${IBIS}"].is-archived')`)) && (await tabs(QT)) === `own,${DUNNOCK},${IBIS}`, `dunnock's page has its tab, greyed and last (${await tabs(QT)})`);
+check((await load(`/threads/${DUNNOCK}`, `!!document.querySelector('${QT}')`)) && (await until(`!!document.querySelector('${QT} [data-sub-tab="${IBIS}"].is-archived')`)) && (await tabs(QT)) === `own,${WHINCHAT},${DUNNOCK},${IBIS},${BRAMBLING}`, `dunnock's page has its tab, greyed, after those that go on (${await tabs(QT)})`);
 check((await load(`/threads/${IBIS}`, `!!document.querySelector('${QT}')`)) && (await on(QT)) === IBIS, "and ibis's own page has the tabs still");
 await flag(IBIS, false);
 
