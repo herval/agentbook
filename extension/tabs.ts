@@ -5,7 +5,6 @@ import { hostAccess, pause } from "./connection.ts";
 
 // Agentbook's own page, at the hub's address or on this machine.
 const isBook = (u: URL, book: string) => u.origin === book || (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && ["4310", "4320"].includes(u.port));
-export const bookTab = (t: chrome.tabs.Tab, book: string) => !!t.url && URL.canParse(t.url) && isBook(new URL(t.url), book);
 
 // Only HTTP(S) top-level pages. The Agentbook tab is a control surface and
 // stays outside the agent's reach.
@@ -64,6 +63,8 @@ export const siteAccess = (url: string) => chrome.permissions.contains(hostAcces
 export class Tabs {
   windowId: number;
   book: string;
+  // The panel's own tab: the one the person means, whichever is in front by the time the agent asks.
+  home: number;
   scope = crypto.randomUUID();
   selected?: { tab: Snapshot; target: Target };
   attachment?: { tab: Snapshot; image: Screenshot };
@@ -75,9 +76,10 @@ export class Tabs {
   private picking?: Snapshot;
   private closed = false;
 
-  constructor(windowId: number, book: string) {
+  constructor(windowId: number, book: string, home: number) {
     this.windowId = windowId;
     this.book = book;
+    this.home = home;
   }
 
   async handoff(tabs: chrome.tabs.Tab[], docs: string[]): Promise<RunScope> {
@@ -298,7 +300,7 @@ export class Tabs {
       const selected = point?.tab.tab === t.id && await this.current(point.tab)
         ? { ...point.target, ...(point.tab.frame && { frame: point.tab.frame.ref }) } : undefined;
       return {
-        tab: t.id, active: t.active, ...(t.pinned && { pinned: true }), ...(t.groupId !== ungrouped && { group: t.groupId }),
+        tab: t.id, active: t.id === this.home, ...(t.pinned && { pinned: true }), ...(t.groupId !== ungrouped && { group: t.groupId }),
         site: u.origin,
         title: tabName(t).replace(/[\w-]{32,}/g, "[redacted]").slice(0, 180),
         url: (u.origin + u.pathname).replace(/[\w-]{32,}/g, "[redacted]").slice(0, 500),

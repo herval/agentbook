@@ -1,6 +1,6 @@
 import type { Message, ThreadQ } from "../plugin/shared/api.ts";
 import type { Book } from "./connection.ts";
-import { reply, result } from "./account.ts";
+import { pause, reply, result } from "./account.ts";
 
 type Frame = {
   event: "hello" | "put" | "del" | "messages" | "live";
@@ -27,7 +27,9 @@ function apply(q: ThreadQ, { event, data }: Frame): ThreadQ {
   return { ...q, records, messages };
 }
 
-export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void, fail: (e: Error) => void) {
+// `stream`: whether to keep a connection open for what changes. Over plain HTTP Chrome opens six to a hub, for every
+// panel together, so one nobody sees asks now and then instead.
+export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void, fail: (e: Error) => void, stream = true) {
   const controller = new AbortController();
   const { signal } = controller;
   let timer: ReturnType<typeof setTimeout>;
@@ -53,7 +55,7 @@ export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void
       const next = await book.thread(post);
       if (signal.aborted) return;
       publish(next);
-      timer = setTimeout(refresh, next.records[next.thread].busy ? 900 : 4000);
+      void pause(!next.records[next.thread].busy ? 4000 : stream ? 900 : 2500).then(refresh);
     } catch (e) { error(e); }
   }
   async function read() {
@@ -89,6 +91,6 @@ export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void
     clearTimeout(timer);
     await refresh();
   }
-  void read();
+  void (stream ? read() : refresh());
   return end;
 }

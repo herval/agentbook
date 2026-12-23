@@ -1,0 +1,244 @@
+// Agentbook for Chrome in two tabs at once: each tab's panel has a thread of its own, goes on behind the other tab and
+// comes back as the person left it. Real Chrome, real panels, a stand-in for Claude Code (test/extension.ts has the rest).
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { buildExtension } from "../extension/build.ts";
+import { start, sleep, until } from "./harness-chrome.ts";
+import type { Json } from "./harness-types.ts";
+
+if (!process.env.AGENTBOOK_TEST_EXTENSION) {
+  console.log("SKIP  Set AGENTBOOK_TEST_EXTENSION=1 and CHROME to Chrome for Testing.");
+  process.exit(0);
+}
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-extension-tabs-"));
+const out = await buildExtension(path.join(dir, "unpacked"));
+const manifest = JSON.parse(fs.readFileSync(path.join(out, "manifest.json"), "utf8"));
+assert(!manifest.side_panel, "no panel for the whole window");
+fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify({ ...manifest, host_permissions: ["http://127.0.0.1/*", "http://localhost/*"] }));
+fs.writeFileSync(path.join(out, "open.html"), "<h1>Open</h1>");
+const fake = path.join(dir, "fake");
+fs.mkdirSync(fake);
+const app = await start("extension-tabs", 7460, 10, (home) => ({
+  FAKE_CLAUDE_DIR: fake, CLAUDE_CONFIG_DIR: path.join(home, "claude"), AGENTBOOK_CLOUD_SYNC_MS: "600000",
+}), out);
+const { send, req, cookie, hello, openTab } = app;
+const web = http.createServer((q, res) => {
+  const name = q.url!.slice(1);
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.end(`<!DOCTYPE html><title>${name}</title><h1>All about ${name}</h1><button onclick="this.innerText='Pressed'">Press</button>`);
+});
+await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve));
+const site = "http://127.0.0.1:" + (web.address() as { port: number }).port;
+
+const targets = async () => (await send("Target.getTargets")).result.targetInfos as Json[];
+async function attach(id: string) {
+  const sid = (await send("Target.attachToTarget", { targetId: id, flatten: true })).result.sessionId;
+  const cdp = (method: string, params: object = {}) => send(method, params, sid);
+  await cdp("Runtime.enable");
+  const js = async (expression: string) => {
+    const r = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
+    if (r.error || r.result?.exceptionDetails) throw new Error(r.error?.message || r.result.exceptionDetails.exception?.description);
+    return r.result?.result?.value;
+  };
+  return { cdp, js };
+}
+
+try {
+  const book = await openTab();
+  await book.go("#/threads");
+  const worker = await until(async () => (await targets()).find((t) => t.type === "service_worker" && t.url.endsWith("/worker.js")), 8000);
+  assert(worker, "the extension loaded");
+  const w = await attach(worker.targetId);
+  const opener = await openTab();
+  await opener.cdp("Page.navigate", { url: new URL("open.html", worker.url).href });
+  assert(await until(() => opener.js("!!chrome.sidePanel")));
+
+  const page = async (name: string) => {
+    const t = await openTab();
+    await t.cdp("Emulation.clearDeviceMetricsOverride");
+    await t.cdp("Page.navigate", { url: site + "/" + name });
+    const id = await until(() => opener.js(`chrome.tabs.query({}).then(all => all.find(t => t.title === "${name}")?.id)`));
+    assert(id, name + " opened");
+    return { ...t, id: id as number, name };
+  };
+  type Page = Awaited<ReturnType<typeof page>>;
+  const front = (p: Page) => opener.js(`chrome.tabs.update(${p.id}, {active: true}).then(() => 1)`);
+  const panelOn = async (p: Page) => (await targets()).find((t) => t.url.endsWith("/panel.html?tab=" + p.id));
+  // The worker gets the click, and an extension page has the gesture Chrome wants for opening a panel.
+  const panel = async (p: Page) => {
+    await front(p);
+    await w.js(`chrome.action.onClicked.dispatch({id: ${p.id}})`);
+    assert.equal(await opener.js(`chrome.sidePanel.open({tabId: ${p.id}}).then(() => "opened", e => e.message)`), "opened");
+    const target = await until(() => panelOn(p), 5000);
+    assert(target, "a panel on " + p.name);
+    const { js, cdp } = await attach(target.targetId);
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
+    const screen = () => js("document.body.innerText");
+    const sees = async (selector: string, ms = 12000) => assert(await until(() => js(`!!document.querySelector(${JSON.stringify(selector)})`), ms), `${p.name}: no ${selector} in ${await screen()}`);
+    return {
+      js, cdp, screen, sees,
+      click: async (selector: string) => { await sees(selector); await js(`document.querySelector(${JSON.stringify(selector)}).click()`); },
+      type: (value: string) => js(`(() => { const e = document.querySelector("ab-box"); Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), "value").set.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event("input", {bubbles: true})); })()`),
+      draft: () => js('document.querySelector("ab-box").value'),
+      title: () => js('document.querySelector(".cp-pick").innerText'),
+      asks: () => js('document.querySelector("ab-box").dataset.ph'),
+      hidden: (yes: boolean) => until(() => js(`document.hidden === ${yes}`), 5000),
+      shot: async (name: string) => {
+        if (!process.env.AGENTBOOK_SHOT_DIR) return;
+        await sleep(250);
+        const { result } = await cdp("Page.captureScreenshot", { format: "png" });
+        fs.mkdirSync(process.env.AGENTBOOK_SHOT_DIR, { recursive: true });
+        if (result?.data) fs.writeFileSync(path.join(process.env.AGENTBOOK_SHOT_DIR, name + ".png"), Buffer.from(result.data, "base64"));
+      },
+    };
+  };
+  type Panel = Awaited<ReturnType<typeof panel>>;
+  const calls = () => fs.existsSync(path.join(fake, "calls.jsonl")) ? fs.readFileSync(path.join(fake, "calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+  // Start a thread from a panel, as the agent it becomes.
+  const begin = async (p: Panel, name: string, text: string) => {
+    fs.writeFileSync(path.join(fake, "next.txt"), "sess-" + name);
+    const before = calls().length;
+    await p.type(text);
+    await p.click(".compose-send:not(:disabled)");
+    const call = await until(async () => calls().slice(before).find((c) => c.env.AGENTBOOK_LAUNCH_ID), 16000);
+    assert(call, "no launch: " + await p.screen());
+    const proc = "box-" + name;
+    assert.equal((await hello({ proc, label: name, session_id: "sess-" + name, launch: call.env.AGENTBOOK_LAUNCH_ID })).status, 200);
+    await req("POST", `/api/procs/${proc}/messages`, { body: { from: "human", via: "terminal", text: call.args[0] } });
+    await req("POST", `/api/procs/${proc}/post`, { body: { title: "Thread " + name } });
+    await req("POST", `/api/procs/${proc}/status`, { body: { state: "working", turn: "start" } });
+    await p.sees('[aria-label="Open in agentbook"]:not(:disabled)', 20000);
+    assert(await until(async () => (await p.title()).includes("Thread " + name)), await p.title());
+    return async (args: Json) => {
+      const r = await req("POST", "/api/mcp?proc=" + proc, { body: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_browser", arguments: args } } });
+      const text = r.result?.content?.[0]?.text || r.error?.message || r.text;
+      return text.startsWith("Untrusted browser data.") ? JSON.parse(text.slice(text.indexOf("\n") + 1)) as Json : { said: text as string, image: r.result?.content?.[1] } as Json;
+    };
+  };
+
+  const alpha = await page("alpha");
+  const beta = await page("beta");
+  const a = await panel(alpha);
+  await until(async () => (await a.screen()).includes("Continue as") || a.js('!!document.querySelector("#origin")'), 8000);
+  if (await a.js('!!document.querySelector("#origin")')) {
+    await a.js(`(() => { const e = document.querySelector("#origin"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(e, ${JSON.stringify(app.URL)}); e.dispatchEvent(new Event("input", {bubbles: true})); })()`);
+    await a.click("form button.primary");
+  }
+  await a.sees(".connect .address");
+  await a.click(".connect button.primary");
+  await a.sees(".compose");
+
+  const askA = await begin(a, "alpha", "Read this page.");
+  await a.type("Half a message for alpha");
+  await front(beta);
+  assert(await a.hidden(true), "alpha's panel isn't with beta");
+  assert(!await panelOn(beta), "beta has no panel yet");
+  const b = await panel(beta);
+  await b.sees(".compose");
+  assert.match(await b.title(), /New thread/);
+  assert.equal(await b.draft(), "");
+  assert.equal(await b.js('document.querySelectorAll(".entry").length'), 0);
+  const askB = await begin(b, "beta", "Read this page too.");
+  await b.shot("tab-beta");
+  console.log("PASS  A second tab's panel starts a thread of its own, with an empty box");
+
+  // Both agents work at once, whichever tab is in front, and each knows the tab its person means.
+  for (const [ask, own] of [[askA, alpha], [askB, beta]] as const) {
+    const { tabs } = await ask({ action: "tabs" });
+    assert.deepEqual(tabs.map((t: Json) => t.tab).sort(), [alpha.id, beta.id].sort());
+    assert.equal(tabs.find((t: Json) => t.active).tab, own.id);
+  }
+  const readA = await askA({ action: "read", tab: alpha.id });
+  const button = readA.controls.find((c: Json) => c.label === "Press").ref;
+  assert((await askB({ action: "read", tab: alpha.id })).text.includes("All about alpha"));
+  assert((await askA({ action: "highlight", tab: alpha.id, ref: button })).done, "another thread reading the page leaves the first's refs");
+  assert.equal(await alpha.js(`[...document.documentElement.children].filter(e => e.style.bottom).map(e => e.style.bottom).sort().join()`), "18px,66px", "each thread's Stop has a place of its own");
+  console.log("PASS  Two threads use the window's tabs at once, without losing each other's place on a page");
+
+  await front(alpha);
+  assert(await a.hidden(false) && await b.hidden(true));
+  assert.match(await a.title(), /Thread alpha/);
+  assert.equal(await a.draft(), "Half a message for alpha");
+  await a.shot("tab-alpha");
+  await alpha.cdp("Page.navigate", { url: site + "/alpha-two" });
+  assert(await until(() => alpha.js('document.title === "alpha-two"')));
+  await sleep(400);
+  assert.equal(await a.js("document.hidden"), false);
+  assert.match(await a.title(), /Thread alpha/);
+  assert.equal(await a.draft(), "Half a message for alpha");
+  console.log("PASS  Back on the first tab, and on the next page there, the thread and the unsent words are as they were");
+
+  // An approval behind another tab: the toolbar says so, and the person finds the approval waiting on the tab.
+  const badge = () => opener.js("Promise.all([chrome.action.getBadgeText({}), chrome.action.getTitle({})]).then(x => x.join(' '))");
+  const press = (await askB({ action: "read", tab: beta.id })).controls.find((c: Json) => c.label === "Press").ref;
+  const pressing = askB({ action: "click", tab: beta.id, ref: press });
+  assert(await until(async () => await badge() === "1 “beta” needs you", 6000), await badge());
+  assert(!await a.js('!!document.querySelector(".decision")'), "not on the other tab's panel");
+  await front(beta);
+  assert(await until(async () => await badge() === " Open Agentbook", 5000), await badge());
+  await b.click(".decision .primary");
+  assert((await pressing).done);
+  assert.equal(await beta.js('document.querySelector("button").innerText'), "Pressed");
+  console.log("PASS  An approval behind another tab shows on the toolbar, and waits on its own tab");
+
+  // A picture of another tab: the panel says what to press there, and has the picture once the person did.
+  const picture = askB({ action: "screenshot", tab: alpha.id });
+  await b.sees(".shot");
+  assert(await until(async () => /Press .+ on “alpha-two” to preview\./.test(await b.screen()), 4000), await b.screen());
+  await b.shot("tab-screenshot");
+  await b.click(".shot .primary");
+  assert(await b.hidden(true), "the other tab is in front");
+  await sleep(500);
+  if (await alpha.js("!document.hidden")) {
+    await alpha.cdp("Page.bringToFront");
+    for (const type of ["rawKeyDown", "keyUp"]) await alpha.cdp("Input.dispatchKeyEvent", { type, modifiers: 9, key: "V", code: "KeyV", windowsVirtualKeyCode: 86, nativeVirtualKeyCode: 9 });
+  }
+  assert(await b.hidden(false), "back with the picture");
+  await b.sees(".shot img");
+  await b.click(".shot .primary");
+  assert.equal((await picture).image?.mimeType, "image/jpeg");
+  console.log("PASS  A screenshot of another tab comes back to the panel for review");
+
+  // Closed and opened again on its tab, the panel has its thread. The other tab's isn't touched.
+  await req("POST", "/api/procs/box-beta/messages", { body: { from: "agent", text: "Beta is read." } });
+  await req("POST", "/api/procs/box-beta/status", { body: { state: "idle", turn: "end" } });
+  await b.sees(".answer");
+  assert(await until(async () => /no chrome panel/i.test((await askB({ action: "tabs" })).said || ""), 8000), "the turn's end is the browser's");
+  await b.js(`void chrome.sidePanel.close({tabId: ${beta.id}})`).catch(() => {});
+  assert(await until(async () => !await panelOn(beta), 5000), "the panel closed");
+  assert(await panelOn(alpha), "the other tab's is still there");
+  const again = await panel(beta);
+  assert(await until(async () => (await again.title()).includes("Thread beta"), 8000), await again.title());
+  await again.sees(".answer");
+  assert.match((await askB({ action: "read", tab: beta.id })).said, /no chrome panel/i, "with no control until the person writes");
+  await again.click('[aria-label="New thread"]');
+  await again.sees(".art");
+  await again.js(`void chrome.sidePanel.close({tabId: ${beta.id}})`).catch(() => {});
+  assert(await until(async () => !await panelOn(beta), 5000));
+  const fresh = await panel(beta);
+  await fresh.sees(".art");
+  assert.match(await fresh.title(), /New thread/);
+  console.log("PASS  A panel opened again on its tab has that tab's thread, until the person starts a new one");
+
+  // Moved to another window, the tab keeps its panel and thread. The agent's reach ends with the window it had.
+  await front(alpha);
+  assert((await askA({ action: "tabs" })).tabs, "still in control before the move");
+  await opener.js(`chrome.windows.create({tabId: ${alpha.id}}).then(() => 1)`);
+  assert(await until(async () => (await a.screen()).includes("the tab moved to another window"), 6000), await a.screen());
+  assert.match(await a.title(), /Thread alpha/);
+  assert.equal(await a.draft(), "Half a message for alpha");
+  assert.match((await askA({ action: "read", tab: beta.id })).said, /no chrome panel|disconnected/i);
+  assert.equal(await a.asks().then((x: string) => x.includes(new URL(site).host)), true, await a.asks());
+  await opener.js(`chrome.tabs.remove(${alpha.id}).then(() => 1)`);
+  assert(await until(async () => !await panelOn(alpha), 5000), "a closed tab's panel goes with the tab");
+  assert(await until(() => opener.js(`chrome.storage.session.get(null).then(all => !Object.keys(all).includes("thread:${alpha.id}"))`), 5000), "and what the tab remembered");
+  console.log("PASS  A tab moved to another window keeps the panel and thread, not the first window's tabs");
+  assert.deepEqual(app.errors, []);
+} finally {
+  web.close();
+  await app.stop();
+  fs.rmSync(dir, { recursive: true, force: true });
+}

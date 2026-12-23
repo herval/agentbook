@@ -7,21 +7,21 @@ import type { RunStatus } from "./run.ts";
 import { tabName } from "./tabs.ts";
 
 // This subscription is independent of the worker's channel. Reopening the
-// panel reattaches to the running turn only for the original window and login.
-export function useRun(book: Book, windowId: number, run: RunStatus | undefined, result: (s: RunStatus) => void) {
+// panel reattaches to the running turn only for the original tab and login.
+export function useRun(book: Book, tab: number, run: RunStatus | undefined, result: (s: RunStatus) => void) {
   useEffect(() => {
     let closed = false, changed = false;
     const receive = ({ runStatus: s }: { runStatus?: RunStatus }, sender: chrome.runtime.MessageSender) => {
-      if (sender.id !== chrome.runtime.id || sender.tab || !s || s.user !== book.user || s.origin !== book.origin || s.windowId !== windowId) return;
+      if (sender.id !== chrome.runtime.id || sender.tab || !s || s.user !== book.user || s.origin !== book.origin || s.tab !== tab) return;
       changed = true;
       result(s);
     };
     chrome.runtime.onMessage.addListener(receive);
-    void requestRun({ op: "status", windowId, origin: book.origin, user: book.user! }).then(s => {
+    void requestRun({ op: "status", tab, origin: book.origin, user: book.user! }).then(s => {
       if (!closed && !changed && s) result(s);
     }).catch(() => {});
     return () => { closed = true; chrome.runtime.onMessage.removeListener(receive); };
-  }, [book, windowId]);
+  }, [book, tab]);
 
   // Chrome can discard a worker, losing its in-memory grant. Never leave a
   // stale progress bar or restart the task when the panel notices.
@@ -29,11 +29,11 @@ export function useRun(book: Book, windowId: number, run: RunStatus | undefined,
     if (!run?.active) return;
     let closed = false;
     const timer = setInterval(async () => {
-      const current = await requestRun({ op: "status", windowId, user: book.user!, origin: book.origin }).catch(() => undefined);
+      const current = await requestRun({ op: "status", tab, user: book.user!, origin: book.origin }).catch(() => undefined);
       if (!closed && !current) result({ ...run, active: false, error: "Unattended run disconnected." });
     }, 6000);
     return () => { closed = true; clearInterval(timer); };
-  }, [book, windowId, run]);
+  }, [book, tab, run]);
 }
 
 export function ConfirmRun({ pages, agent, attached, frame, pending, close, start }: {
@@ -61,7 +61,7 @@ export function RunBar({ run, fail }: { run: RunStatus; fail: (e: Error) => void
     return () => clearInterval(timer);
   }, []);
   const left = Math.max(0, Math.ceil((run.until - now) / 1000));
-  const stop = () => void requestRun({ op: "stop", windowId: run.windowId, id: run.id }).catch(fail);
+  const stop = () => void requestRun({ op: "stop", tab: run.tab, id: run.id }).catch(fail);
   return <div className="run-bar row">
     <Icon name="clock" /><strong>Unattended</strong>
     <time>{Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</time>

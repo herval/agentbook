@@ -6,16 +6,19 @@ import { qrCode, qrPath } from "../web/lib/qr.ts";
 import { accountAt, activeHub, begin, bookOrigin, finish, forget, grant, hostAccess, onHub, pairing, profileFrom, result, saved, showHub } from "./account.ts";
 import type { Credential, Profile } from "./account.ts";
 import { Book, BookError } from "./connection.ts";
+import { homeTab, lastThread } from "./home.ts";
 import { Brand, Icon } from "./parts.tsx";
 import { Edition, useEdition, watchAppearance } from "./theme.ts";
+import { useShown } from "./use-tabs.ts";
 
-export interface Connection { book: Book; home: BrowserHome; windowId: number }
+// `tab`: the panel's own, in `windowId`. `last`: the thread a panel had there before.
+export interface Connection { book: Book; home: BrowserHome; tab: number; windowId: number; last?: string }
 type Pair = Awaited<ReturnType<typeof begin>>;
 type Gate = (session: Connection, disconnect: (e?: Error) => void) => ReactNode;
 const local = "http://127.0.0.1:4310";
 
-// All windows share the same profile. A local disconnect or remote removal
-// ends active panels (and the worker) even while a different window has focus.
+// All tabs share the same profile. A local disconnect or remote removal
+// ends active panels (and the worker) even while a different tab is in front.
 export function Pairing({ children }: { children: Gate }) {
   const [windowId, setWindow] = useState<number>();
   const [session, setSession] = useState<Connection>();
@@ -23,10 +26,13 @@ export function Pairing({ children }: { children: Gate }) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const version = useRef(0);
+  // The window the tab is in now: the person can move a tab to another.
+  const at = useRef<number>(undefined);
 
-  async function restore(profile: Profile, current: number, ask = false) {
+  async function restore(profile: Profile, ask = false) {
     const own = ++version.current;
-    const book = new Book(profile, current);
+    const book = new Book(profile, at.current!);
+    const tab = homeTab();
     setBusy(true);
     setRetry(book);
     setError("");
@@ -34,9 +40,10 @@ export function Pairing({ children }: { children: Gate }) {
       if (ask ? !await grant(book.origin) : !await chrome.permissions.contains(hostAccess(book.origin))) {
         throw new Error("Agentbook site access removed.");
       }
-      const home = await book.home();
+      const [home, last] = await Promise.all([book.home(), lastThread(tab, profile.id)]);
       if (own === version.current) {
-        setSession({ book, home, windowId: current });
+        const windowId = at.current!;
+        setSession({ book: new Book(profile, windowId), home, tab, windowId, last });
         setRetry(undefined);
       }
     } catch (e) {
@@ -46,26 +53,36 @@ export function Pairing({ children }: { children: Gate }) {
     }
   }
   useEffect(() => {
-    let current: number;
     const changed = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
-      if (area !== "local" || !changes.connection || !current) return;
+      if (area !== "local" || !changes.connection || !at.current) return;
       version.current++;
       setSession(undefined);
       setRetry(undefined);
       setBusy(false);
       setError("");
       const next = profileFrom(changes.connection.newValue);
-      if (next) void restore(next, current);
+      if (next) void restore(next);
+    };
+    const moved = (tab: number, { newWindowId }: chrome.tabs.OnAttachedInfo) => {
+      if (tab !== homeTab()) return;
+      at.current = newWindowId;
+      setWindow(newWindowId);
+      setRetry(b => b && new Book(b, newWindowId));
+      setSession(s => s && { ...s, book: new Book(s.book, newWindowId), windowId: newWindowId });
     };
     chrome.storage.onChanged.addListener(changed);
+    chrome.tabs.onAttached.addListener(moved);
     void (async () => {
-      current = (await chrome.windows.getCurrent()).id!;
-      setWindow(current);
+      at.current = (await chrome.tabs.get(homeTab())).windowId;
+      setWindow(at.current);
       const profile = await saved();
-      if (profile) await restore(profile, current);
+      if (profile) await restore(profile);
       else setBusy(false);
     })().catch(e => { setError(e.message); setBusy(false); });
-    return () => chrome.storage.onChanged.removeListener(changed);
+    return () => {
+      chrome.storage.onChanged.removeListener(changed);
+      chrome.tabs.onAttached.removeListener(moved);
+    };
   }, []);
 
   const disconnect = (e?: Error) => {
@@ -125,7 +142,7 @@ export function Pairing({ children }: { children: Gate }) {
         <div className="connect">
           <h1>{new URL(retry.origin).host}</h1>
           <div role="alert">{error}</div>
-          <button className="primary" onClick={() => restore(retry, windowId, true)}>Reconnect</button>
+          <button className="primary" onClick={() => restore(retry, true)}>Reconnect</button>
           <button onClick={() => forget(retry.id)}>Forget on Chrome</button>
         </div> : <Connect windowId={windowId} />}
     </main>
@@ -140,6 +157,8 @@ function Connect({ windowId }: { windowId: number }) {
   const [account, setAccount] = useState<ChromeAccount>();
   const [phone, setPhone] = useState<Pair>();
   const [login, setLogin] = useState(false);
+  const shown = useShown();
+  const looked = useRef(false);
 
   async function inspect(address: string, ask: boolean) {
     setBusy(true);
@@ -157,7 +176,11 @@ function Connect({ windowId }: { windowId: number }) {
       if (e.status !== 401) setError(e.message);
     } finally { setBusy(false); }
   }
+  // Once the person sees the panel: looking for the account can open a tab, and every tab's panel gets here at once
+  // when Chrome is disconnected.
   useEffect(() => {
+    if (!shown || looked.current) return;
+    looked.current = true;
     void (async () => {
       const active = await activeHub(windowId).catch(() => undefined);
       const { origin: previous } = await chrome.storage.local.get("origin");
@@ -170,7 +193,7 @@ function Connect({ windowId }: { windowId: number }) {
       setEdit(true);
       setBusy(false);
     })().catch(() => { setBusy(false); setEdit(true); });
-  }, [windowId]);
+  }, [windowId, shown]);
 
   async function connect(way: "tab" | "phone") {
     setBusy(true);

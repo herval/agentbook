@@ -87,8 +87,7 @@ const shopPort = (shop.address() as { port: number }).port;
 
 const unpacked = await buildExtension(path.join(dir, "unpacked"));
 // What opens the panel, as a click on the toolbar does: Chrome's toolbar can't be clicked from here.
-fs.writeFileSync(path.join(unpacked, "open.html"), '<button>Open</button><script src="open.js"></script>');
-fs.writeFileSync(path.join(unpacked, "open.js"), 'chrome.windows.getCurrent().then(w => document.querySelector("button").onclick = () => chrome.sidePanel.open({windowId: w.id}))');
+fs.writeFileSync(path.join(unpacked, "open.html"), "<h1>Open</h1>");
 const fake = path.join(dir, "fake");
 fs.mkdirSync(fake);
 
@@ -146,14 +145,22 @@ try {
   const orders = await open(SHOP + "/orders");
   const opener = await openTab();
   await opener.cdp("Page.navigate", { url: new URL("open.html", worker.url).href });
-  must(await until(() => opener.js('!!document.querySelector("button")?.onclick')), "no way to open the panel");
-  await opener.click("button");
-  await orders.cdp("Page.bringToFront");
-  const target = must(await until(async () => (await targets()).find((t) => t.url.endsWith("/panel.html")), 60e3), "the side panel didn't open");
-  const { js, cdp } = await attach(target.targetId);
+  must(await until(() => opener.js("!!chrome.sidePanel")), "no way to open the panel");
+  // The panel in the pictures, and the one of another tab: each tab has its own, from a click there.
+  let js: (expression: string) => Promise<Json> = opener.js;
+  let cdp = opener.cdp;
+  const beside = async (page: Pick<typeof orders, "cdp">, url: string) => {
+    await page.cdp("Page.bringToFront");
+    const id = await js(`chrome.tabs.query({}).then(all => all.find(t => t.url === ${JSON.stringify(url)}).id)`);
+    await js(`chrome.sidePanel.setOptions({tabId: ${id}, path: "panel.html?tab=${id}", enabled: true}).then(() => 1)`);
+    await js(`chrome.sidePanel.open({tabId: ${id}}).then(() => 1)`);
+    const target = must(await until(async () => (await targets()).find((t) => t.url.endsWith("/panel.html?tab=" + id)), 60e3), "the side panel didn't open");
+    ({ js, cdp } = await attach(target.targetId));
+    await cdp("Emulation.setDeviceMetricsOverride", { width: PANEL, height: HIGH, deviceScaleFactor: 1, mobile: false });
+    await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  };
+  await beside(orders, SHOP + "/orders");
   await js(`chrome.tabs.query({}).then(all => chrome.tabs.remove(all.filter(t => t.url.endsWith("/open.html") || t.url === "about:blank").map(t => t.id)))`);
-  await cdp("Emulation.setDeviceMetricsOverride", { width: PANEL, height: HIGH, deviceScaleFactor: 1, mobile: false });
-  await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   // The window as big as makes the page's part of it what it is in the pictures.
   const { windowId } = (await orders.cdp("Browser.getWindowForTarget")).result;
   for (let i = 0; i < 4; i++) {
@@ -182,10 +189,6 @@ try {
     await menu(name);
     await js(`[...document.querySelectorAll(".pk-menu [data-pk-value]")].find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
     must(await until(() => js('!document.querySelector(".pk-menu")')), name + " stayed open");
-  };
-  const fresh = async () => {
-    if (await js(`!!document.querySelector('[aria-label="New thread"]:not(:disabled)')`)) await click('[aria-label="New thread"]');
-    await sees(".art");
   };
 
   type Tab = Awaited<ReturnType<typeof openTab>>;
@@ -269,8 +272,9 @@ try {
   }
 
   // 2. Asks before a change to a page.
-  await fresh();
   const release = await open(SHOP + "/releases/2.4");
+  await beside(release, SHOP + "/releases/2.4");
+  await sees(".art");
   {
     const { tool, say, id } = await ask("plover", "Release note for 2.4", "Draft the note for 2.4 from what's merged. Don't publish.");
     const tab = id(SHOP + "/releases/2.4");
@@ -287,8 +291,9 @@ try {
   }
 
   // 3. A screenshot, with its fields and frames covered, before it's sent.
-  await fresh();
   const checkout = await open(SHOP + "/checkout");
+  await beside(checkout, SHOP + "/checkout");
+  await sees(".art");
   await type("ab-box", "What happened to checkout on these three days?");
   await sees('[aria-label="Screenshot"]:not(:disabled)');
   await click('[aria-label="Screenshot"]');
@@ -302,8 +307,9 @@ try {
   await click(".shot .outline");
 
   // 4. What a run on its own may do, before it starts.
-  await type("ab-box", "");
   const reports = await open(SHOP + "/reports");
+  await beside(reports, SHOP + "/reports");
+  await sees(".art");
   await js(`chrome.tabs.query({}).then(all => chrome.tabs.remove(all.filter(t => /docs\\.|releases|checkout|orders/.test(t.url)).map(t => t.id)))`);
   await open(SHOP + "/reports/refunds");
   await reports.cdp("Page.bringToFront");
@@ -318,6 +324,7 @@ try {
 
   // 5. Finds a thread by what was said in it.
   const again = await open(SHOP + "/orders");
+  await beside(again, SHOP + "/orders");
   await menu("Threads");
   await type("[data-pk-q]", "coupon");
   must(await until(() => js('[...document.querySelectorAll(".pk-menu [data-pk-value]")].filter(e => !e.hidden).length >= 2')), "no thread found: " + (await screen()));

@@ -1,6 +1,7 @@
 // Runs only in the isolated world of an Agentbook document. The profile
 // credential never enters this tab, including when a passkey is required.
 import { signWithPasskey } from "../web/lib/passkey-sign.ts";
+import { fromPanel } from "./home.ts";
 
 export interface Challenge {
   kind: string;
@@ -50,8 +51,7 @@ const bridge = globalThis as typeof globalThis & { agentbookBridge?: boolean };
 if (!bridge.agentbookBridge && location.pathname === "/" && window === top) {
   bridge.agentbookBridge = true;
   chrome.runtime.onConnect.addListener(port => {
-    if (port.sender?.id !== chrome.runtime.id || port.sender.url !== chrome.runtime.getURL("panel.html") ||
-        port.name !== "appearance:" + location.origin || !document.querySelector('meta[name="apple-mobile-web-app-title"][content="agentbook"]')) return;
+    if (!port.sender || !fromPanel(port.sender) || port.name !== "appearance:" + location.origin || !document.querySelector('meta[name="apple-mobile-web-app-title"][content="agentbook"]')) return;
     const root = document.documentElement;
     const notify = (changed: boolean) => {
       // A background tab can still display an older mode. Read the single browser
@@ -68,8 +68,7 @@ if (!bridge.agentbookBridge && location.pathname === "/" && window === top) {
   });
 
   chrome.runtime.onMessage.addListener((call: Call, sender, reply) => {
-    if (sender.id !== chrome.runtime.id || (sender.url !== chrome.runtime.getURL("panel.html") &&
-        (sender.tab || sender.url !== chrome.runtime.getURL("worker.js")))) return;
+    if (!fromPanel(sender) && (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL("worker.js"))) return;
     if (!["account", "authorize", "sign"].includes(call?.op)) return;
     void serve(call).then(reply, (e) => reply({ status: 400, data: { error: e.message } }));
     return true;

@@ -36,10 +36,9 @@ for (const size of [16, 32, 48, 128]) {
 }
 // Limit the temporary test copy to the local fixtures.
 fs.writeFileSync(manifest, JSON.stringify({ ...extension, host_permissions: ["http://127.0.0.1/*", "http://localhost/*"] }));
-// A toolbar click isn't exposed by CDP. Click a test-only extension button
-// with the same user gesture to open Chrome's actual side panel.
-fs.writeFileSync(path.join(out, "open.html"), '<button>Open</button><script src="open.js"></script>');
-fs.writeFileSync(path.join(out, "open.js"), 'chrome.windows.getCurrent().then(w => document.querySelector("button").onclick = () => chrome.sidePanel.open({windowId: w.id}))');
+// A toolbar click isn't exposed by CDP. The worker hears of one, and a test-only
+// extension page has the user gesture that opens Chrome's actual side panel.
+fs.writeFileSync(path.join(out, "open.html"), "<h1>Open</h1>");
 const fake = path.join(dir, "fake");
 fs.mkdirSync(fake);
 fs.writeFileSync(path.join(fake, "next.txt"), "sess-chrome");
@@ -152,12 +151,17 @@ try {
   assert(tab.url.startsWith(site + "/notes"));
   const opener = await openTab();
   await opener.cdp("Page.navigate", { url: new URL("open.html", worker.url).href });
-  assert(await until(() => opener.js('!!document.querySelector("button")?.onclick')));
-  await opener.click("button");
-  await page.cdp("Page.bringToFront");
-  const target = await until(async () => (await targets()).find((t) => t.url.endsWith("/panel.html")), 5000);
-  assert(target, "native side panel opened");
-  let { js, cdp } = await attach(target.targetId);
+  assert(await until(() => opener.js('!!document.querySelector("h1") && !!chrome.sidePanel')));
+  const panelOn = async (id: number) => (await targets()).find((t) => t.url.endsWith("/panel.html?tab=" + id));
+  const openOn = async (id: number, view: Pick<typeof page, "cdp">) => {
+    await w.js(`chrome.action.onClicked.dispatch({id: ${id}})`);
+    await view.cdp("Page.bringToFront");
+    assert.equal(await opener.js(`chrome.sidePanel.open({tabId: ${id}}).then(() => "opened", e => e.message)`), "opened");
+    const target = await until(() => panelOn(id), 5000);
+    assert(target, "native side panel opened");
+    return attach(target.targetId);
+  };
+  let { js, cdp } = await openOn(tab.id, page);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
   const shot = async (name: string) => {
     if (!process.env.AGENTBOOK_SHOT_DIR) return;
@@ -187,7 +191,10 @@ try {
     await js(`${menuRows(name)}.find(e => !e.hidden && e.textContent.includes(${JSON.stringify(row)})).click()`);
     assert(await until(() => js('!document.querySelector(".pk-menu")')), name + " menu closed");
   };
-  const closePanel = () => js(`(async () => { const w = await chrome.windows.getCurrent(); if (chrome.sidePanel.close) void chrome.sidePanel.close({ windowId: w.id }); else window.close(); })()`).catch(() => {});
+  const closePanel = async () => {
+    await js(`(() => { if (chrome.sidePanel.close) void chrome.sidePanel.close({ tabId: ${tab.id} }); else window.close(); })()`).catch(() => {});
+    assert(await until(async () => !await panelOn(tab.id), 5000), "native panel closed");
+  };
   const threadIn = (timeout: number) => sees('[aria-label="Open in agentbook"]:not(:disabled)', timeout);
   const enabled = (label: string) => until(() => js(`!!document.querySelector('[aria-label=${JSON.stringify(label)}]:not(:disabled)')`), 6000);
   const screen = () => js("document.body.innerText");
@@ -260,21 +267,22 @@ try {
   const groupOf = (id: number) => js(`chrome.tabs.get(${id}).then(t => t.groupId)`);
   assert(!(await screen()).includes("Search report"));
   console.log("PASS  The drawing alone before a thread, and the Feed's chips under the box: agent, mode, workspace and browser");
-  // With Agentbook in front, a new thread is still about the page before.
+  // The panel is about its own tab, whichever is in front.
   const front = (id: number) => js(`chrome.tabs.update(${id}, {active:true}).then(() => 1)`);
-  const inFront = () => js(`chrome.tabs.query({active:true, windowId:${tab.windowId}}).then(t => t[0].id)`);
   const asks = () => js('document.querySelector("ab-box").dataset.ph');
-  await front(await js(`chrome.tabs.query({windowId:${tab.windowId}}).then(all => all.find(t => t.url.startsWith(${JSON.stringify(origin)})).id)`));
-  await choose("Threads", "New thread");
-  assert(await until(async () => await asks() === "Ask about " + new URL(site).host, 3000), await asks());
   await click('[aria-label="Point to page"]');
   assert(await sees(".picking"), await screen());
-  assert(await until(async () => await inFront() === tab.id, 3000), "pointing goes to the page: " + await screen());
+  await sleep(450);
   await click('[aria-label="Stop picking"]');
   assert(await until(() => js('!document.querySelector(".picking")')));
+  await front(extra.id);
+  assert(await until(() => js("document.hidden")), "another tab in front hides the panel");
+  assert.equal(await asks(), "Ask about " + new URL(site).host);
+  await front(tab.id);
+  assert(await until(() => js("!document.hidden")), "and the panel is back with its own");
   // A page of Chrome's own: both buttons say so.
-  const chromes = await js(`chrome.tabs.create({url: "chrome://extensions/", active: true, windowId: ${tab.windowId}}).then(t => t.id)`);
-  assert(await until(() => js(`chrome.tabs.get(${chromes}).then(t => t.title === "Extensions" && t.status === "complete")`), 8000));
+  await js(`chrome.tabs.update(${tab.id}, {url: "chrome://extensions/"}).then(() => 1)`);
+  assert(await until(() => js(`chrome.tabs.get(${tab.id}).then(t => t.title === "Extensions" && t.status === "complete")`), 8000));
   assert(await until(async () => await asks() === "Ask"));
   for (const label of ["Point to page", "Screenshot"]) {
     await click(`[aria-label="${label}"]`);
@@ -282,10 +290,10 @@ try {
     if (label === "Screenshot") await shot("no-page");
     await click('[aria-label="Dismiss"]');
   }
-  await js(`chrome.tabs.remove(${chromes})`);
-  await front(tab.id);
+  await js(`chrome.tabs.update(${tab.id}, {url: ${JSON.stringify(tab.url)}}).then(() => 1)`);
+  assert(await until(() => page.js('document.title === "Release notes" && document.readyState === "complete"')));
   assert(await until(async () => await asks() === "Ask about " + new URL(site).host));
-  console.log("PASS  Before a thread, pointing goes back to the page from Agentbook, and a page of Chrome's own says why not");
+  console.log("PASS  The panel shows with its own tab alone, stays as that tab navigates, and a page of Chrome's own says why not");
   await click('[aria-label="Point to page"]');
   assert(await sees(".picking"));
   await sleep(450);
@@ -616,7 +624,12 @@ try {
   await pull.cdp("Network.enable");
   await pull.cdp("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await pull.cdp("Page.navigate", { url: "https://github.com/acme/search/pull/71/files?w=1" });
-  await pull.cdp("Page.bringToFront");
+  const pullTab = await until(() => js('chrome.tabs.query({}).then(all => all.find(t => t.url.startsWith("https://github.com/"))?.id)'), 5000);
+  const own_ = { js, cdp };
+  ({ js, cdp } = await openOn(pullTab, pull));
+  assert(await sees(".compose"), await screen());
+  assert.match(await js('document.querySelector(".cp-pick").innerText'), /New thread/, "another tab's panel starts a thread of its own");
+  await choose("Threads", "December release");
   assert(await until(async () => (await asks()).endsWith(" about github.com"), 5000), await asks());
   const heads = () => js('[...document.querySelectorAll(".pk-menu .pk-div")].filter(e => !e.hidden).map(e => e.textContent).join()');
   await open("Threads");
@@ -624,7 +637,7 @@ try {
   assert(await js(`${shown}[1].textContent.includes("December release") && ${shown}[1].querySelector(".cp-hit mark")?.textContent === "/pull/71"`), await js('document.querySelector(".pk-menu").innerText'));
   assert.equal(await js(`${shown}.filter(e => e.textContent.includes("December release")).length`), 1, "listed once");
   await shot("threads-on-pull");
-  await click(chip("Threads"));
+  ({ js, cdp } = own_);
   await front(tab.id);
   await open("Threads");
   assert(await until(async () => !(await heads()).includes("Pull request")), "another page: " + await heads());
@@ -788,7 +801,7 @@ try {
   console.log("PASS  A thread started in the mode picked, with a pasted file, and switched modes from the box");
   const own = await result({ action: "tabs" }, proc);
   assert.deepEqual(own.tabs.map((t) => t.tab).sort(), [tab.id, opened.tab, pinned.id].sort());
-  assert(own.tabs.some((t) => t.tab === pinned.id && t.pinned && t.active));
+  assert(own.tabs.some((t) => t.tab === pinned.id && t.pinned) && own.tabs.filter((t) => t.active).map((t) => t.tab).join() === String(tab.id), "active is the panel's own tab");
   assert.equal(own.groups[0]?.title, "Release work");
   const codexRead = await result({ action: "read", tab: pinned.id }, proc);
   assert(codexRead.text.includes("Three fixes for search"));
@@ -810,7 +823,7 @@ try {
   fs.writeFileSync(codexLog + ".release", "");
   assert(await sees(".answer"));
   fs.unlinkSync(codexLog + ".release");
-  await js(`chrome.tabs.update(${pinned.id},{active:true})`);
+  await front(tab.id);
   await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
   await cdp("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
 
@@ -878,7 +891,6 @@ try {
   assert.equal(await groupOf(opened.tab), -1);
   console.log("PASS  Unattended: tab groups, but no automatic screenshots, new sites, closing or a tab opened later");
   await closePanel();
-  assert(await until(async () => !(await targets()).some(t => t.url.endsWith("/panel.html")), 5000), "native panel closed");
   const remote = async () => result({action:"read",tab:pinned.id},away);
   const live = await remote();
   const getRef = (name: string) => live.controls.find(c => c.label === name).ref;
@@ -901,11 +913,7 @@ try {
     assert.match(await tool({ action: "read", tab: managed.tab }, away), /no tab/i);
   }
   console.log("PASS  Navigating a tab off site and back permanently revoked access for the run");
-  await opener.cdp("Page.bringToFront");
-  await opener.click("button");
-  const restored = await until(async () => (await targets()).find(t=>t.url.endsWith("/panel.html")), 5000);
-  assert(restored);
-  ({ js, cdp } = await attach(restored.targetId));
+  ({ js, cdp } = await openOn(tab.id, page));
   await cdp("Emulation.setDeviceMetricsOverride", { width: 370, height: 780, deviceScaleFactor: 1, mobile: false });
   assert(await sees(".run-bar"));
   assert(await threadIn(12000));
@@ -961,6 +969,7 @@ try {
   }
   assert(stoppedByPage);
   await ended();
+  await front(tab.id);
   console.log("PASS  The page's Stop control ended browser access without using a panel button");
   const stopOtherWork = async () => {
     if (await sees(".cp-stop", 1500)) await click(".cp-stop");
@@ -978,7 +987,7 @@ try {
 
   // Transfer the approved selection and JPEG from the panel to the worker.
   const trialUrl = site + "/notes-trial";
-  await js(`chrome.tabs.update(${pinned.id},{active:true,url:${JSON.stringify(trialUrl)}})`);
+  await js(`chrome.tabs.update(${tab.id},{active:true,url:${JSON.stringify(trialUrl)}})`);
   const trial = await until(async () => (await targets()).find(t => t.url === trialUrl));
   assert(trial);
   const view = await attach(trial.targetId);
@@ -986,7 +995,7 @@ try {
   assert(await enabled("Point to page"), await screen());
   await click('[aria-label="Point to page"]');
   await choose("Frame", "Frame 1");
-  await pickWidget(pinned.id, view);
+  await pickWidget(tab.id, view);
   assert(await enabled("Screenshot"));
   await click('[aria-label="Screenshot"]');
   assert(await sees(".shot"));
@@ -1001,16 +1010,16 @@ try {
   const approvedJpeg = await js('document.querySelector(".shot img").src.split(",")[1]');
   await click(".shot .primary");
   assert(await sees('[aria-label="Remove screenshot"]'));
-  const combined = (await runAgain("Review the chart and check the slow widget.")).tabs.find(t => t.tab === pinned.id);
+  const combined = (await runAgain("Review the chart and check the slow widget.")).tabs.find(t => t.tab === tab.id);
   assert(combined.screenshotReady && combined.selected?.frame && combined.selected.label === "Widget controls");
-  const shotCommand = { action: "screenshot", tab: pinned.id };
+  const shotCommand = { action: "screenshot", tab: tab.id };
   assert.equal((await mcp(shotCommand, away)).result?.content?.[1]?.data, approvedJpeg);
   assert.match(await tool(shotCommand, away), /preview/i);
-  const inWidget = { action: "read", tab: pinned.id, frame: combined.selected.frame };
+  const inWidget = { action: "read", tab: tab.id, frame: combined.selected.frame };
   assert((await result(inWidget, away)).text.includes("Widget controls"));
   await view.js('new Promise(resolve=>{const f=document.querySelector("iframe");f.onload=()=>resolve(true);f.src=f.src})');
   assert.match(await tool(inWidget, away), /frame changed/i);
-  const fresh = (await result({ action: "frames", tab: pinned.id }, away)).frames[0];
+  const fresh = (await result({ action: "frames", tab: tab.id }, away)).frames[0];
   assert(fresh.frame !== combined.selected.frame);
   assert((await result({ ...inWidget, frame: fresh.frame }, away)).text.includes("Widget controls"));
   await click(".run-bar button");
@@ -1023,7 +1032,6 @@ try {
     const deadline = Date.parse(expiring.expires);
     assert(deadline - Date.now() > 570_000 && deadline - Date.now() <= 600_000);
     await closePanel();
-    assert(await until(async () => !(await targets()).some(t => t.url.endsWith("/panel.html")), 5000));
     // No signed-in tab, panel or debugger can keep the MV3 worker awake.
     await agentbook.cdp("Page.close");
     await w.detach();
@@ -1036,9 +1044,9 @@ try {
     assert(await until(() => opener.js('chrome.action.getBadgeText({}).then(b=>!b)'), 6000));
     assert.match(await tool({action:"read",tab:pinned.id},away), /no chrome panel/i);
     console.log("PASS  The background session survived nine minutes and expired after ten with the sidebar closed");
-    await opener.cdp("Page.bringToFront");
-    await opener.click("button");
-    const after = await until(async () => (await targets()).find(t=>t.url.endsWith("/panel.html")), 5000);
+    await page.cdp("Page.bringToFront");
+    assert.equal(await opener.js(`chrome.sidePanel.open({tabId: ${tab.id}}).then(() => "opened", e => e.message)`), "opened");
+    const after = await until(() => panelOn(tab.id), 5000);
     assert(after);
     ({ js, cdp } = await attach(after.targetId));
     assert(await sees(".compose"));
@@ -1066,6 +1074,8 @@ try {
   await cdp("Page.reload");
   await sleep(350);
   assert(await sees(".compose"), await screen());
+  assert(await sees(".answer"), "the tab's own thread is back");
+  assert(!/New thread|December release/.test(await js('document.querySelector(".cp-pick").innerText')), await screen());
   await choose("Threads", "December release");
   assert(await sees(".answer"));
   assert.equal(await hubTabs(), 0);
@@ -1088,9 +1098,8 @@ try {
   const authPage = await openTab();
   await authPage.cdp("Page.navigate", { url: origin + "/#/threads" });
   assert(await until(() => authPage.js('!!document.querySelector("[data-view]")')));
-  await authPage.cdp("Page.bringToFront");
-  await cdp("Page.reload");
-  await sleep(350);
+  const authTab = await js(`chrome.tabs.query({}).then(all => all.find(t => t.url.startsWith(${JSON.stringify(origin)})).id)`);
+  ({ js, cdp } = await openOn(authTab, authPage));
   assert(await sees(".connect .address"), await screen());
   assert.match(await screen(), /Continue as @oscar/);
   assert.equal((await req("GET", "/api/browsers", { cookie })).browsers.length, 0);
