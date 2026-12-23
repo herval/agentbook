@@ -13,6 +13,7 @@ import { agentDirectory, bindAgentConfig, canonicalAgentDirectory, currentAgentC
 import { createClaudeProfiles } from "./claude-profiles.ts";
 import { readPageKeys } from "./page-keys.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
+import { WipTables } from "../shared/storage/wip.ts";
 import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
@@ -1083,7 +1084,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if ((fresh || c.key !== key || Date.now() - c.at > WIP_MS) && !c.reading) {
       c.reading = true;
       const working = many ? many.working() : workingDirs();
-      listWip(root, posts, MACHINE, working)
+      listWip(root, posts, MACHINE, working, store.storage.use(WipTables))
         .catch(() => null)
         .then((data) => {
           const changed = JSON.stringify(data) !== JSON.stringify(c.data);
