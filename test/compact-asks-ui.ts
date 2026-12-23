@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What needs you, answered from a compact feed, in a real browser (web/views/feed/CompactThread.tsx): a yellow box under
 // each row that needs you, with what it asks and its buttons; what doesn't fit opens in the box first; answered, the
-// row is an ordinary one again.
+// row is an ordinary one again. And a row says what its thread is on: tasks, a page, a group.
 // Run: node test/compact-asks-ui.ts
 
 import fs from "node:fs";
@@ -143,6 +143,16 @@ try {
   await fails("osprey", "Hello world", "authentication_failed", "Not logged in");
   await thread("lark", "Dinner on Friday");
   await req("POST", "/api/procs/p-lark/status", { body: { state: "idle", turn: "end" } });
+  // The queue's thread is on a group, a page and a task, and the one that asks on the group; the dinner's on nothing.
+  await thread("robin", "Drain the queue overnight");
+  await req("POST", "/api/procs/p-robin/status", { body: { state: "idle", turn: "end" } });
+  const billing = await req("POST", "/api/groups", { cookie, body: { name: "Billing", brief: "Invoices and the queue behind them." } });
+  const queuePage = await req("POST", "/api/pages", { cookie, body: { title: "A page about the queue and everything that waits in line behind it until Tuesday" } });
+  const queueTask = await req("POST", "/api/tasks", { cookie, body: { text: "Empty the queue" } });
+  const idOf = (r: Json) => r.id || r.group?.id || r.page?.id || r.task?.id;
+  for (const post of ["robin-0001", "heron-0001"]) await req("POST", `/api/groups/${idOf(billing)}/threads`, { cookie, body: { post } });
+  await req("POST", `/api/pages/${idOf(queuePage)}/threads`, { cookie, body: { post: "robin-0001" } });
+  await req("POST", `/api/tasks/${idOf(queueTask)}/link`, { cookie, body: { post: "robin-0001" } });
 
   const browser = await connectChrome();
   const boxOf = (name: string) => `document.querySelector('[data-row-ask="${name}-0001"]')`;
@@ -158,7 +168,8 @@ try {
   const said = (tab: Tab, name: string): Promise<string> => tab.js(`${boxOf(name)}?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
   const buttons = (tab: Tab, name: string): Promise<string> => tab.js(`[...(${boxOf(name)}?.querySelectorAll("button, a.btn") || [])].map((b) => b.textContent.trim()).filter(Boolean).join("|")`);
   const press = (tab: Tab, name: string, label: string) => tab.js(`[...${boxOf(name)}.querySelectorAll("button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
-  const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = document.querySelector('.feed-rows a.act-row[href*="${name}-0001"]'); return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
+  const rowOf = (name: string) => `document.querySelector('.feed-rows .act-row:has(a[href*="${name}-0001"]), .feed-rows a.act-row[href*="${name}-0001"]')`;
+  const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = ${rowOf(name)}; return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
 
   const tab = await open(1280, 1600, false);
   check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 9, "every thread that needs you has a box under its row, and the idle one has none");
@@ -177,6 +188,29 @@ try {
   const colors = new Set(await Promise.all(["wren", "dunlin", "egret", "osprey"].map(yellow)));
   check(colors.size === 1, `all in the same yellow (${[...colors].join(", ")})`);
   await tab.shot("compact-asks-desktop");
+
+  // What a thread is on, in its row: links of their own, over the row's, which opens the thread everywhere else.
+  const on = (t: Tab, name: string): Promise<Json> => t.js(`(() => {
+    const r = ${rowOf(name)}, chips = [...r.querySelectorAll(".put-in > .chip")], box = r.getBoundingClientRect();
+    const at = (e) => { const b = e.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest("a")?.getAttribute("href") || ""; };
+    r.scrollIntoView({ block: "center" });
+    return {
+      chips: chips.map((c) => c.lastElementChild.textContent.trim()).join("|"),
+      edits: r.querySelectorAll(".put-add, .put-x").length,
+      own: chips.every((c) => at(c) === c.getAttribute("href")),
+      thread: [r.querySelector(".av"), r.querySelector("b"), r.querySelector("small")].every((e) => at(e).includes("${name}-0001")),
+      inside: chips.every((c) => { const b = c.getBoundingClientRect(); return b.left >= box.left && b.right <= box.right && b.height < 24; }) && document.documentElement.scrollWidth <= innerWidth,
+      tall: Math.round(box.height),
+    };
+  })()`);
+  const all = "Empty the queue|A page about the queue and everything that waits in line behind it until Tuesday|Billing";
+  await until(async () => (await on(tab, "robin")).chips === all, 5e3);
+  const [robinOn, heronOn, larkOn] = [await on(tab, "robin"), await on(tab, "heron"), await on(tab, "lark")];
+  check(robinOn.chips === all && !robinOn.edits && robinOn.inside, `a row says the task, page and group its thread is on, with no + or × (${JSON.stringify(robinOn)})`);
+  check(robinOn.own && robinOn.thread, "each chip opens what it names, and the rest of the row the thread");
+  check(heronOn.tall - larkOn.tall <= 2 && robinOn.tall - larkOn.tall <= 22, `one is beside who and where, so the row is no taller, and three take a line more at most (${heronOn.tall}, ${robinOn.tall}, and ${larkOn.tall} on nothing)`);
+  check(heronOn.chips === "Billing" && heronOn.own && heronOn.thread, `so does one with a box under it (${JSON.stringify(heronOn)})`);
+  check(!larkOn.chips && !larkOn.edits && larkOn.thread, `one on nothing has none (${JSON.stringify(larkOn)})`);
 
   // Opened in place, and shut again.
   await press(tab, "kite", "See it all");
@@ -217,8 +251,11 @@ try {
 
   const phone = await browser.openTab(`${URL}/`, cookie, 390, 844, true);
   await until(() => phone.js("document.querySelectorAll('[data-row-ask]').length >= 3"));
-  const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = document.querySelector('.feed-rows a.act-row[href*="kite-0001"] .av').getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
+  const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = ${rowOf("kite")}.querySelector(".av").getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
   check(fits.wide <= 390 && fits.left < 2 && fits.right <= 390, `on a phone the box is as wide as the row, and the page no wider than the screen (${JSON.stringify(fits)})`);
+  const small = await on(phone, "robin");
+  check(small.chips === all && !small.edits && small.inside && small.own && small.thread, `a row on a phone has the chips too, inside the row (${JSON.stringify(small)})`);
+  await sleep(200);
   await phone.shot("compact-asks-phone");
 } finally {
   ws?.close();
