@@ -1,6 +1,6 @@
-// The thread a card of the board opens (Board.tsx), over the board: who and where, its pull requests as the Workbench's
-// About lists them, its conversation as the Workbench has it, and the box to write to it. Its page, with its changes,
-// files and terminal, is a click away.
+// The thread a card of the board opens (Board.tsx), over the board: who and where, the groups, tasks and pages it's on
+// (with + to add or remove one), its pull requests as the Workbench's About lists them, its conversation as the
+// Workbench has it, and the box to write to it. Its page, with its changes, files and terminal, is a click away.
 // It's in the address (#/?open=<thread>), so Back shuts it and a reload brings it back; while the board shows, a
 // thread's address (⌘K, the bell, a link in the conversation) opens here too (route.ts followHash). ✕, Esc or a click
 // beside it shuts it, and what you were writing is kept, as any box's is (hooks.ts useDraft).
@@ -16,6 +16,7 @@ import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
 import { threadQs } from "../../components/post/Ask.tsx";
+import { PutChips } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
@@ -103,6 +104,9 @@ export function BoardThread({ id, close }: { id: string; close: () => void }) {
                 <Who t={t} />
                 {where && <span className="where">{where}</span>}
                 <StatusChip thread={t} />
+                <span className="post-meta bmodal-on">
+                  <PutChips thread={t} />
+                </span>
               </div>
             ) : null}
           </div>
