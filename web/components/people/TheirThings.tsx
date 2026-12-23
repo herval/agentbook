@@ -19,7 +19,7 @@ import { Icon } from "../Icon.tsx";
 import { FollowMenu } from "../agents/FollowMenu.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { WIDTH_COLS } from "../pages/pages.ts";
-import { widgetColumns } from "../pages/grid.tsx";
+import { DashboardGrid } from "@open-relics/react";
 import { TheirArtifactFrame } from "./their-frames.tsx";
 import { TheirWidget, type TheirWidgetRow } from "./TheirWidget.tsx";
 import { rangeLabel } from "../../../plugin/shared/dashboards.ts";
@@ -537,13 +537,12 @@ function PageOf({ t, who }: { t: TheirThing; who: Person }) {
       {b.about ? <Text text={b.about} /> : null}
       <Names t={t} />
       {b.view ? <p className="their-view">{[rangeLabel(b.view.range), ...(b.view.vars || []).map((v: { label?: string; value?: string }) => `${v.label}: ${v.value}`)].join(" · ")}</p> : null}
-      <div className="wg-grid">
-        {widgetColumns<TheirWidgetRow>(b.widgets || [], (w, stacked) => (
-          <section key={w.id} className={`card wg wg--${w.type}`} data-span={stacked ? undefined : WIDTH_COLS[w.width || ""] || 6}>
+      <DashboardGrid<TheirWidgetRow> panels={b.widgets || []} className="wg-grid" stackClassName="wg-col"
+        renderPanel={(w, stacked) => (
+          <section className={`card wg wg--${w.type}`} data-span={stacked ? undefined : WIDTH_COLS[w.width || ""] || 6}>
             <TheirWidget username={who.username} page={t.id} w={w} />
           </section>
-        ))}
-      </div>
+        )} />
       {sharing ? <div className="card box">{sharing}</div> : null}
     </section>
   );

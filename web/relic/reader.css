@@ -1,0 +1,33 @@
+@import "@open-relics/react/styles.css";
+
+/* Keep the package theme in the preview's shadow tree, away from the dashboard behind the dialog. */
+:host {
+  display: block;
+  contain: layout paint;
+  isolation: isolate;
+  padding: clamp(10px, 2vw, 24px);
+  overflow-wrap: anywhere;
+  --or-card: var(--card);
+  --or-text: var(--ink);
+  --or-muted: var(--ink-2);
+  --or-border: var(--line);
+  --or-accent: var(--green);
+  --or-positive: var(--green);
+  --or-negative: var(--red);
+  --or-warning: var(--sun-ink);
+}
+:is(.or-tools, .or-filter) [aria-pressed="true"] {
+  color: var(--on-ink);
+}
+
+/* The drawing and HTML readers use fixed ink, swatches and white artboards. */
+.or-plane, .or-shadow {
+  color-scheme: light;
+  --paper: #fff;
+  --ink: #172329;
+  --line: #d8ddd9;
+  color: var(--ink);
+}
+:is(.or-doc, .or-prose) :is(th, td)[style*="background-color"] {
+  color: #172329;
+}

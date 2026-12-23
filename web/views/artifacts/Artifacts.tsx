@@ -8,12 +8,13 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { setCompose } from "../../components/bar/compose.ts";
 import { FromChatGPT } from "../../components/artifacts/FromChatGPT.tsx";
+import { RelicPreview } from "../../components/artifacts/RelicPreview.tsx";
 import { DocTile, noteAsks, PageTile, SharedTile } from "../../components/artifacts/tiles.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import { Menu } from "../../components/Menu.tsx";
 import { noteMake } from "../../components/notes/store.ts";
-import { dropArtifact, makeBoard, makeSheet, uploadArtifact } from "../../components/pages/artifact.tsx";
+import { dropArtifact, makeBoard, makeSheet, pickArtifact, uploadArtifact, type ArtifactUpload } from "../../components/pages/artifact.tsx";
 import { dashFace, loadDash } from "../../components/pages/dash.tsx";
 import { hasQueries, pageWaits } from "../../components/pages/pages.ts";
 import type { PageRec } from "../../components/pages/pages.ts";
@@ -42,6 +43,7 @@ export function Artifacts() {
   const making = usePageUi((s) => s.making);
   const [q, setQ] = useState("");
   const [gpt, setGpt] = useState(false);
+  const [preview, setPreview] = useState<ArtifactUpload | null>(null);
   const questions = data?.questions || [];
   const waits = (x: ArtRow) => (x.shared ? false : x.note ? noteAsks(x.note, questions).length > 0 : pageWaits(x.page as unknown as PageRec) > 0);
   const all = artRows(data);
@@ -84,7 +86,7 @@ export function Artifacts() {
       const files = [...(e.dataTransfer?.files || [])];
       if (e.defaultPrevented || !files.length) return;
       e.preventDefault();
-      dropArtifact(files);
+      if (!preview) dropArtifact(files);
     };
     addEventListener("dragover", over);
     addEventListener("drop", drop);
@@ -92,7 +94,7 @@ export function Artifacts() {
       removeEventListener("dragover", over);
       removeEventListener("drop", drop);
     };
-  }, []);
+  }, [preview]);
 
   // The pictures on the cards that have none yet, or an older one: each comes on its own as it's taken.
   useEffect(() => void post("/api/pages/shots", {}, { quiet: true }), []);
@@ -130,6 +132,10 @@ export function Artifacts() {
                   <Icon name="folder" />
                   <span className="fb-nm">Folder</span>
                 </button>
+                <button className="fb-row" type="button" role="menuitem" data-import="preview" onClick={() => (close(), pickArtifact(setPreview, false, ".relic"))}>
+                  <Icon name="eye" />
+                  <span className="fb-nm">Preview .relic</span>
+                </button>
               </>
             )}
           </Menu>
@@ -151,6 +157,7 @@ export function Artifacts() {
           )}
         </div>
       </div>
+      {preview ? <RelicPreview upload={preview} onClose={() => setPreview(null)} /> : null}
       <FromChatGPT
         open={gpt}
         onClose={() => setGpt(false)}

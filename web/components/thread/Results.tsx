@@ -15,13 +15,13 @@ import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Thread } from "../../lib/types.ts";
-import type { Attachment as AttachmentRec, PlanItem, PostPr as PostPrRec, PrCard } from "../../../plugin/shared/types.ts";
-import { sortedRows, tableBars } from "../../lib/visual.ts";
-import type { DiagramIn, TableData } from "../../lib/visual.ts";
+import type { Attachment as AttachmentRec, PlanItem, PostPr as PostPrRec, PrCard, WidgetData } from "../../../plugin/shared/types.ts";
+import { TextBlock } from "@open-relics/react";
+import type { DiagramIn } from "../../lib/visual.ts";
 import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
-import { Cell, WChart, WMetric } from "../pages/widgets.tsx";
+import { WChart, WLink, WMetric, WTable } from "../pages/widgets.tsx";
 import type { ChartData } from "../pages/widgets.tsx";
 import { NextLines } from "../post/Loops.tsx";
 import { Hl } from "../post/util.tsx";
@@ -601,47 +601,6 @@ export function Updates({ thread: s, max = 4, feed = true }: { thread: Thread; m
 }
 
 // What it attached (ab_attach), in its results: a note, a link, a number, a chart, a diagram or a table.
-const looksNumeric = (v: unknown) => /^[\s$€£+\-−]*[\d.,]+\s*[%kKmMbB]?$/.test(String(v ?? ""));
-type CellIn = Parameters<typeof tableBars>[0][number][number];
-function AttTable({ d }: { d: AttachmentRec["data"] }) {
-  // Rows as arrays, in the order of its columns, as a page's table has them; ones attached before were objects.
-  const raw = (Array.isArray(d.rows) ? d.rows : []) as unknown[];
-  const cols = (d.columns?.length ? d.columns : Object.keys((raw.find((r) => r && !Array.isArray(r)) as object) || {})) as string[];
-  const rows = sortedRows({ sort: d.sort, columns: cols, rows: raw.map((r) => (Array.isArray(r) ? r : cols.map((c) => (r as Record<string, unknown>)?.[c]))) as CellIn[][] } as TableData);
-  // Its cells are a page table's ({ status, text } a badge, long words wrap), and it scrolls inside its card.
-  const num = cols.map((_, i) => rows.length > 0 && rows.every((r) => r[i] == null || r[i] === "" || (typeof r[i] !== "object" && looksNumeric(r[i]))));
-  const bars = tableBars(rows, cols.length);
-  const bar = (i: number, ri: number) => (bars.has(i) && bars.get(i)[ri] != null ? bars.get(i)[ri] : null);
-  return (
-    <div className="md-tbl">
-      <table className="mini-tbl wg-tbl">
-        <thead>
-          <tr>
-            {cols.map((c, i) => (
-              <th key={i} className={num[i] && i ? "num" : ""}>
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, ri) => (
-            <tr key={ri}>
-              {cols.map((_, i) => {
-                const w = bar(i, ri);
-                return (
-                  <td key={i} className={`${num[i] && i ? "num" : ""}${w != null ? " has-bar" : ""}`} style={w != null ? ({ "--w": `${w.toFixed(1)}%` } as React.CSSProperties) : undefined}>
-                    <Cell c={r[i]} />
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
   const d = a.data || {};
   const head = a.title ? <p className="att-title">{a.title}</p> : null;
@@ -649,30 +608,15 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
     return (
       <div className="att att-note">
         {head}
-        <Markdown text={String(d.text || "")} peek={peekOf(s)} pics={postPics(s)} />
+        <TextBlock><Markdown text={String(d.text ?? "")} peek={peekOf(s)} pics={postPics(s)} /></TextBlock>
       </div>
     );
-  if (a.type === "link") {
-    const url = String(d.url || "");
-    return (
-      <a className="pr pr--link" href={webUrl(url) || "#"} target="_blank" rel="noopener">
-        <div className="pr-in">
-          <small>{url.replace(/^https?:\/\//, "").split("/")[0]}</small>
-          <b>{String(d.title || a.title || url)}</b>
-          {d.text && (
-            <div className="pr-stats">
-              <span>{String(d.text)}</span>
-            </div>
-          )}
-        </div>
-      </a>
-    );
-  }
+  if (a.type === "link") return <WLink d={{ ...d, title: String(d.title || a.title || d.url || "") } as WidgetData} />;
   if (a.type === "metric")
     return (
       <div className="att att-metric">
         {head}
-        <WMetric d={d as Parameters<typeof WMetric>[0]["d"]} />
+        <WMetric d={d as WidgetData} />
       </div>
     );
   if (a.type === "chart")
@@ -693,7 +637,7 @@ export function Attachment({ a, s }: { a: AttachmentRec; s: Thread }) {
     return (
       <div className="att">
         {head}
-        <AttTable d={d} />
+        <WTable d={d as WidgetData} />
       </div>
     );
   return null;
