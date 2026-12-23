@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { agentName } from "../../lib/agents.ts";
 import { nowOf } from "../../lib/feed.ts";
 import { ago, hueVars, plural } from "../../lib/format.ts";
-import { go, openHref, openOn, pushHash, scopeHref, threadHref, useRoute } from "../../lib/route.ts";
+import { closeTo, go, openHref, openOn, scopeHref, threadHref, useRoute } from "../../lib/route.ts";
 import { getApp, threadRow, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -70,7 +70,7 @@ export const plainLine = (text: string) =>
 // The thread open over it (&open=<thread>): a card's, or any thread's address while Board is the mode (route.ts inMode).
 export function BoardOpen() {
   const asked = openOn(useRoute());
-  const close = useCallback(() => pushHash(openHref(getApp().route)), []);
+  const close = useCallback(() => closeTo(openHref(getApp().route)), []);
   // A start, or a new thread being written (the Workbench's and the chat's), isn't a thread to open here.
   return asked && asked !== "new" && !asked.startsWith("launch:") ? <BoardThread id={asked} close={close} /> : null;
 }

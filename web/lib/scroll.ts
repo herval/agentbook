@@ -65,11 +65,12 @@ export function initScroll() {
 }
 
 // The address changed (lib/route.ts followHash): which entry of the history this is, and where its screen goes.
-// `sameScreen`: the same screen with another tab or filter, which stays where it is when it's a new entry.
-export function arrive(sameScreen: boolean) {
+// `sameScreen`: the same screen with another tab or filter, which stays where it is when it's a new entry. Says which:
+// the same entry, its address replaced; one Back or Forward went to; or a new one.
+export function arrive(sameScreen: boolean): "same" | "moved" | "new" {
   const k = keyOf(history.state);
   // The same entry, its address replaced.
-  if (k && k === here) return;
+  if (k && k === here) return "same";
   if (here && !want) places[here] = Math.round(scrollY);
   // Back or Forward: where it was. A new entry, or one whose place is gone: a new screen starts at its top.
   const y = k && places[k] != null ? places[k] : sameScreen ? null : 0;
@@ -86,4 +87,5 @@ export function arrive(sameScreen: boolean) {
   want = y == null ? null : { y, until: performance.now() + WAIT };
   // After the route's screen is drawn (React draws it before the frame), and again as it grows.
   if (want) requestAnimationFrame(reach);
+  return k ? "moved" : "new";
 }

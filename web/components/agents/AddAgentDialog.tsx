@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ButtonHTMLAttributes } from "react";
 import { create } from "zustand";
 import { isCloudRuntime } from "../../lib/agent-groups.ts";
-import { personHref, replaceHash, useRoute } from "../../lib/route.ts";
+import { closeTo, personHref, useRoute } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
@@ -41,7 +41,7 @@ export function AddAgentDialog() {
   const close = () => {
     closeAgentBox();
     if (linked) {
-      replaceHash(personHref(username, "agents"));
+      closeTo(personHref(username, "agents"));
     }
   };
   const cloud = target?.open === "cloud" || isCloudRuntime(target?.open);

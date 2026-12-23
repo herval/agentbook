@@ -227,15 +227,45 @@ function arriveAt(was: Route | null) {
   }
   return route;
 }
+// Each entry the app makes keeps where its run of entries on one path (the address before ?) began, and how many came
+// after that: a modal shown at ?open= over a screen, and the steps inside it, make such a run (closeTo).
+const RUN_FROM = "abRunFrom";
+const RUN = "abRun";
+const pathOf = (hash: string) => hash.split("?")[0];
+let entry = { hash: "", from: "", run: 0 };
+function track(how: "same" | "moved" | "new") {
+  const s = (history.state || {}) as Record<string, unknown>;
+  const hash = location.hash || "#/";
+  if (how === "moved") {
+    entry = { hash, from: typeof s[RUN_FROM] === "string" ? s[RUN_FROM] : hash, run: Number(s[RUN]) || 0 };
+    return;
+  }
+  const on = how === "new" ? !!entry.hash && pathOf(entry.hash) === pathOf(hash) : entry.run > 0;
+  entry = { hash, from: on ? entry.from : hash, run: how === "new" ? (on ? entry.run + 1 : 0) : entry.run };
+  history.replaceState({ ...s, [RUN_FROM]: entry.from, [RUN]: entry.run }, "");
+}
+// Shut what the address shows over a screen (a modal, a thread over the board), back to `href`, that screen: Back past
+// the entries it made, when they came from `href`, so Back doesn't show it again; else (it opened from a link or from
+// another screen) this entry becomes `href`.
+export function closeTo(href: string) {
+  const back = entry.from === href ? entry.run : 0;
+  entry = { ...entry, run: 0 };
+  if (back) history.go(-back);
+  else replaceHash(href);
+}
+
 // The page opened on this address.
-export const openedAt = () => setApp({ route: arriveAt(null) });
+export function openedAt() {
+  setApp({ route: arriveAt(null) });
+  track("moved");
+}
 
 // The address changed (a link, Back, go()): the route follows it, and the window goes where its screen was or to its
 // top (scroll.ts).
 export function followHash() {
   const was = getApp().route;
   const route = arriveAt(was);
-  arrive(!!was && viewKey(was) === viewKey(route));
+  track(arrive(!!was && viewKey(was) === viewKey(route)));
   setApp({ route });
 }
 // The address changes without a new screen or a step Back can undo: the route follows it. The entry keeps its state,
