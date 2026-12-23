@@ -18,6 +18,7 @@ import { Avatar, PersonAvatar, ThingFace, YouAvatar } from "../Avatar.tsx";
 import { CopyLink } from "../CopyLink.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
+import { usePending } from "../people/AskedElsewhere.tsx";
 import { RoleWord } from "../people/Sharing.tsx";
 import { GroupShare } from "./Share.tsx";
 import type { Wip } from "../worktrees/wips.ts";
@@ -213,6 +214,7 @@ export function GroupHead({ g, tab, about = false }: { g: GroupRow; tab: string;
   const live = ts.filter((s) => s.effective === "working").length;
   const needs = ts.filter((s) => s.effective === "needs").length;
   const people = groupPeople(g);
+  const pending = usePending("group", g.id);
   const last = g.last_file;
   const n = (t: string, label: string, count?: number) => (
     <a className={tab === t ? "is-on" : ""} href={groupHref(g, t === "group" ? "" : t)}>
@@ -249,8 +251,14 @@ export function GroupHead({ g, tab, about = false }: { g: GroupRow; tab: string;
               {people.map((u) => (
                 <PersonAvatar key={`u:${u}`} who={u} size="av--xs" />
               ))}
+              {pending.map((p) => (
+                <PersonAvatar key={`p:${p.user}`} who={p.user} size="av--xs av--pending" />
+              ))}
             </span>
-            <a href={groupHref(g, "members")}>{plural(people.length + 1, "member")}</a>
+            <a href={groupHref(g, "members")}>
+              {plural(people.length + 1, "member")}
+              {pending.length ? `, ${pending.length} pending` : ""}
+            </a>
           </p>
           {g.archived ? <p className="prof-vis">Archived. Threads get no messages from this group.</p> : null}
           <div className="prof-now">

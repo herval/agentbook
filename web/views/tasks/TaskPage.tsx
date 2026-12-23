@@ -24,7 +24,7 @@ import { TaskEditForm, TaskSource, TaskSourceNote, TaskTick } from "../../compon
 import { connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, setUi, taskById, taskLaunches, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
 import { shipOfTask, type TaskShip } from "../../components/worktrees/ship.ts";
 import { sessionById, useWorld } from "../../components/worktrees/wips.ts";
-import { ThreadsElsewhere } from "../../components/people/AskedElsewhere.tsx";
+import { ThreadsElsewhere, usePending } from "../../components/people/AskedElsewhere.tsx";
 import { canEdit, isOwner, mayOn } from "../../lib/may.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
 import { Share } from "../../components/people/Share.tsx";
@@ -203,8 +203,9 @@ function TaskHead({ t }: { t: TaskRow }) {
 function TaskShare({ t }: { t: TaskRow }) {
   const full = useLoad<{ task: TaskRow }>(`/api/tasks/${encodeURIComponent(t.id)}`, t.posts.length);
   const agents = full.data?.task.agents;
+  const pending = usePending("task", t.id);
   return (
-    <Share people={[...(taskMine(t) ? [] : [t.owner_name || "?"]), ...taskPeople(t)].filter((u, i, all) => u !== me() && all.indexOf(u) === i)} agents={(agents || []).map((a) => a.id)} can={isOwner(t)}>
+    <Share people={[...(taskMine(t) ? [] : [t.owner_name || "?"]), ...taskPeople(t)].filter((u, i, all) => u !== me() && all.indexOf(u) === i)} pending={pending.map((p) => p.user)} agents={(agents || []).map((a) => a.id)} can={isOwner(t)}>
       {(close) => (
         <Sharing
           kind="task"

@@ -527,6 +527,8 @@ export interface PageData {
   online?: string[];
   // The pages and docs of other agentbooks shared with you.
   shared?: SharedRow[];
+  // Who's asked into something of yours and hasn't answered, by what it is (group:<id>, task:<id>, page:<id>, note:<id>).
+  asked?: Record<string, AskedRow[]>;
   // Your composer's presets and when each was last used, as /api/auth/me says them.
   presets?: { list: Preset[]; used: Record<string, Iso> };
   // Your machines logged out (Disconnect, Unlink), by name: their threads stay, and your Machines, Agents and
@@ -900,6 +902,8 @@ export interface SharedRow {
   role: Role;
   title: string;
   here: boolean;
+  // When that copy came: one that's open is read again as a newer one does.
+  got?: string;
   type?: "doc" | PageType;
   updated?: string;
   emoji?: string;
@@ -908,6 +912,12 @@ export interface SharedRow {
   done?: boolean;
   done_at?: string;
   off?: string;
+}
+// Someone on another agentbook asked into something of yours, as what, and when: not in it until they say yes.
+export interface AskedRow {
+  user: string;
+  role: Role;
+  at: string;
 }
 // The key a line under the bell is dismissed by (bell.dismiss, with when it happened: the same thing again later is a
 // new line).
