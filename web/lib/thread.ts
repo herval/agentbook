@@ -34,7 +34,7 @@ export async function openThread(id: string, { bar = false, around }: { bar?: bo
   const talk = isTalkId(id);
   const [q, steps, chg] = await Promise.all([query("/api/q/thread/:id", { id, n: 100, ...(around ? { around } : {}), ...(s.liveId ? { live: s.liveId } : {}) }), talk ? null : getJSON<Steps>(`/api/sessions/${enc(id)}/steps`), talk || bar ? null : getJSON<Changes>(changesUrl(id))]).finally(() => asking === id && (asking = null));
   if (getApp().open?.id !== id) return void (held.length = 0);
-  if (q?.thread_rows?.length) takeRows(q.thread_rows);
+  takeRows([...(q?.thread_rows || []), ...(q?.beside || [])]);
   setOpen({ detail: q && threadDetailOf(q), gone: !q, steps, chg, loading: false });
   for (const [event, d] of held.splice(0)) heardLive(event, d);
 }

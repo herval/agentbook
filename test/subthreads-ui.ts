@@ -9,7 +9,8 @@
 // marks a tab, and one that asks you something is open when you get to the page. Archived, one keeps its
 // tab, greyed, and is a line where that was, which opens the tab, until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
 // in a page's threads column. One you send on the side while the page is open has a line that says how its start goes,
-// then its tab, with nothing reloaded.
+// then its tab, with nothing reloaded. A subthread's own page has its parent's tabs, its own open, each of the others a
+// link to its page.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
 import { type ChildProcess, spawnSync } from "node:child_process";
@@ -561,7 +562,7 @@ check(brought2.includes("markdown-it is no faster") && !brought2.includes("marke
 
 // ibis is neither the open thread nor on the feed, so the page has only its row: its box's New subthread still starts one.
 const FROM_TAB = "Is DOMPurify enough on its own?";
-fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), "wren-0000-4000-8000-demo-wren");
+fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), "whinchat-0000-4000-8000-demo-whinchat");
 check(await load(`/threads/${QUAIL}`, `!!document.querySelector('[data-sub-tab="${IBIS}"]')`), "quail's page once more");
 await pick(IBIS);
 check(await until(`!!document.querySelector(${JSON.stringify(box)})`), "ibis's tab has its box");
@@ -577,6 +578,58 @@ for (let i = 0; i < 50 && !fromTab; i++) {
   fromTab = await onSide();
 }
 check(fromTab, "on the side, from ibis");
+
+/* ---------- a subthread's own page ---------- */
+
+// It has the tabs of the thread it's under, its own open. Each of the others is a link to that thread's own page.
+const WHINCHAT = "whinchat-0000-4000-8000-demo-whinchat";
+const QT = `[data-sub-tabs="${QUAIL}"]`;
+check(await load(`/threads/${IBIS}`, `!!document.querySelector('${QT}')`), "ibis's own page has quail's tabs");
+check((await tabs(QT)) === `own,${DUNNOCK},${IBIS}` && (await on(QT)) === IBIS, `quail's own, then dunnock and ibis, with ibis's open (${await tabs(QT)}; ${await on(QT)})`);
+check((await text(`${QT} [data-sub-tab=""]`)).includes("quail") && (await js(`!!document.querySelector('#convo') && !document.querySelector('[data-sub-pane]')`)) && (await acts(".post--full")) === "Pin,Hide,Archive", "over ibis's own conversation, whole, with its page's buttons");
+check((await until(`!!document.querySelector(${JSON.stringify(box)})`)) && (await js(`document.querySelectorAll('form[data-comment]').length === 1`)), "and its box");
+check(await js(`(async () => { window.scrollTo(0, 99999); await new Promise((r) => setTimeout(r, 300)); const top = document.querySelector('${QT}').getBoundingClientRect().top; return scrollY > 0 ? top >= 59 : true; })()`), "they stay under the top bar as the page scrolls");
+await shot(process.env.SHOT_OWN);
+await shot(process.env.SHOT_OWN_PHONE, true);
+await click(`${QT} [data-sub-tab="${DUNNOCK}"]`);
+check((await until(`location.hash.startsWith('#/threads/${DUNNOCK}?') && !!document.querySelector('form[data-comment="${DUNNOCK}"]')`)) && (await until(`document.querySelector('${QT} [aria-selected="true"]')?.dataset.subTab === '${DUNNOCK}'`)), "a click on dunnock's goes to dunnock's page, with its tab open there");
+await click(`${QT} [data-sub-tab=""]`);
+check((await until(`location.hash.startsWith('#/threads/${QUAIL}?') && !!document.querySelector('form[data-comment="${QUAIL}"]')`)) && (await on()) === "own", "and on quail's to quail's, on its own tab");
+
+// One with subthreads of its own has both rows, its own under its parent's.
+await api("/api/hello", { proc: "demo-whinchat", label: "whinchat", agent: "Claude", session_id: WHINCHAT, cwd: platform, root: platform, host: "orchard", pid: 1012 });
+await api("/api/procs/demo-whinchat/messages", { from: "human", via: "terminal", text: FROM_TAB });
+await api("/api/procs/demo-whinchat/status", { state: "idle", turn: "end" });
+const IT = `[data-sub-tabs="${IBIS}"]`;
+check((await load(`/threads/${IBIS}`, `!!document.querySelector('${IT} [data-sub-tab="${WHINCHAT}"]') && !!document.querySelector('${QT}')`)) && (await tabs(IT)) === `own,${WHINCHAT}` && (await on(QT)) === IBIS && (await on(IT)) === "own", `ibis, once whinchat goes on from it, has its own tabs too (${await tabs(IT)})`);
+check(await js(`document.querySelector('${QT}').getBoundingClientRect().bottom <= document.querySelector('${IT}').getBoundingClientRect().top && getComputedStyle(document.querySelector('${QT}')).position === 'static' && getComputedStyle(document.querySelector('${IT}')).position === 'sticky'`), "under quail's, and only those stick");
+await pick(WHINCHAT, IT);
+check((await until(`!!document.querySelector('${pane(WHINCHAT)}')`)) && (await on(QT)) === IBIS, "whinchat's opens in ibis's page, which stays ibis's");
+await shot(process.env.SHOT_OWN_BOTH);
+
+// One archived longer ago than quail's card shows, which the page has no row of but what this one's brings.
+check(await flag(IBIS, true), "ibis is archived again");
+await sleep(1100);
+for (const n of [1, 2, 3, 4, 5, 6, 7]) await api("/api/procs/demo-quail/messages", { from: "agent", text: `Frame ${n} is clean.` });
+check((await load(`/threads/${DUNNOCK}`, `!!document.querySelector('${QT}')`)) && (await until(`!!document.querySelector('${QT} [data-sub-tab="${IBIS}"].is-archived')`)) && (await tabs(QT)) === `own,${DUNNOCK},${IBIS}`, `dunnock's page has its tab, greyed and last (${await tabs(QT)})`);
+check((await load(`/threads/${IBIS}`, `!!document.querySelector('${QT}')`)) && (await on(QT)) === IBIS, "and ibis's own page has the tabs still");
+await flag(IBIS, false);
+
+// An agent you bring in from a guest's page joins the thread the guest is in: its tab shows as it starts, and goes to
+// the parent's page, open on it, since it has no page yet.
+const ET = `[data-sub-tabs="${EGRET}"]`;
+check((await load(`/threads/${PIPER}`, `!!document.querySelector('${ET}')`)) && (await tabs(ET)) === `own,${PIPER}` && (await on(ET)) === PIPER, `piper's page has egret's tabs (${await tabs(ET)})`);
+check(await until(`(document.querySelector(${JSON.stringify(gbox)})?.dataset.ph || "").includes("piper")`), "and its box says it writes to piper");
+fs.writeFileSync(path.join(HOME, "fake-claude", "next.txt"), "siskin-0000-4000-8000-demo-siskin");
+await click(gbox);
+await cdp("Input.insertText", { text: "@Claude rebase it" });
+await js(`document.querySelector('form[data-comment="${PIPER}"] button[type="submit"]').click()`);
+check(await until(`document.querySelectorAll('${ET} [data-sub-tab]').length === 3`), `an agent @-ed there has a tab as it starts (${await tabs(ET)})`);
+await shot(process.env.SHOT_OWN_GUEST);
+const coming = (await tabs(ET)).split(",").find((t) => t !== "own" && t !== PIPER) || "";
+await click(`${ET} [data-sub-tab="${coming}"]`);
+check((await until(`location.hash.startsWith('#/threads/${EGRET}?') && !!document.querySelector('[data-sub-pane="${coming}"]')`)) && (await on()) === coming, `which opens on egret's page (${await js(`location.hash`)})`);
+check((await load(`/threads/${EGRET}`, `!!document.querySelector('[data-sub-tabs="${EGRET}"]')`)) && (await js(`document.querySelectorAll('[data-sub-tabs]').length === 1 && !document.querySelector('a[data-sub-tab]')`)), "a thread that's under no other has only its own tabs");
 
 check(!errors.length, `no error on the page${errors.length ? `: ${errors[0]}` : ""}`);
 console.log(failures ? `\n${failures} failed` : "\nall passed");

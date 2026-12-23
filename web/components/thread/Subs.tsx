@@ -9,7 +9,7 @@ import { post } from "../../lib/api.ts";
 import { ago, hueVars } from "../../lib/format.ts";
 import { agentOf, threadRow, useApp, type AppState } from "../../lib/store.ts";
 import { useShallow } from "zustand/react/shallow";
-import { SUB_KINDS, fullName, hrefOf, inBackground, listOrder, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
+import { SUB_KINDS, fullName, hrefOf, inBackground, listOrder, parentOf, runs, settledAt, stateWord, subLine, subsOf } from "../../lib/subs.ts";
 import { guestsOn } from "../post/PostHead.tsx";
 import { rowsKin } from "./guest-rows.ts";
 import type { Sub, SubKind } from "../../lib/subs.ts";
@@ -56,6 +56,14 @@ export function useSubs(s: Thread): Sub[] {
     const people = detail?.people_said || s.people_said || heldNotes(s);
     return subsOf(s, { started: live, launches, messages, guests, agentName: (id) => agentOf(id).name, people });
   }, [s, detail, launches, started, kin, rostered, hosted]); // read and roster come from s and detail
+}
+// The thread a subthread that's a thread of its own is under, from the rows, with the agents just brought into it, which
+// have no row yet. Null for any other thread, and where you don't see its parent.
+export function useParent(s: Thread): Thread | null {
+  const id = parentOf(s);
+  const row = useApp((st) => (id && threadRow(id, st)) || null);
+  const coming = useApp(useShallow((st) => (id && st.data?.launches?.filter((l) => l.guest_of === id && !l.post && !l.archived)) || NONE));
+  return useMemo(() => row && (coming.length ? { ...row, guests: coming.map((l) => ({ id: l.id, agent: l.agent, effective: l.error ? "failed" : "starting", error: l.error, at: l.at }) as unknown as Thread) } : row), [row, coming]);
 }
 // A card's: what's held for you, as its row has it.
 export const heldNotes = (s: Thread): PersonSaid[] => (s.held_people || []).map((h) => ({ id: h.id, who: h.who, handle: null, name: null, from: "them", text: h.text, at: h.at, passed: null, held: true }));
