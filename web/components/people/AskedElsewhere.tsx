@@ -58,30 +58,28 @@ export function useAsked(kind: Kind | null, id: string) {
   return { waiting, away, cancel };
 }
 
-// Their threads in it, for its rail (a group's) or under its threads (a task's).
-export function ThreadsElsewhere({ kind, id, card = false }: { kind: "group" | "task"; id: string; card?: boolean }) {
-  const got = useLoad<{ people: Asked[]; threads: Theirs[] }>(`/api/spaces/${kind}/${enc(id)}/elsewhere`, usePending(kind, id));
-  const list = (got.data?.threads || []).filter((t) => t.username);
+// The threads the people in it on other agentbooks put in it: on their machines, and here as their copies, read only.
+export function useTheirThreads(kind: "group" | "task" | null, id: string): Theirs[] {
+  const got = useLoad<{ people: Asked[]; threads: Theirs[] }>(kind && `/api/spaces/${kind}/${enc(id)}/elsewhere`, usePending(kind, id));
+  return (got.data?.threads || []).filter((t) => t.username);
+}
+// Those of a group, in a card of its rail (a task's are rows of its Links, tasks/Links.tsx).
+export function ThreadsElsewhere({ id }: { id: string }) {
+  const list = useTheirThreads("group", id);
   if (!list.length) return null;
-  const rows = list.map((t) => (
-    <p key={t.key} className="asked-row">
-      <a href={theirThingHref(t.username!, t.key)}>{t.title || "A thread"}</a>
-      <span className="muted">
-        {" "}
-        @{t.username || t.handle}'s{t.state ? ` · ${t.state}` : ""} · {agoText(t.updated)}
-      </span>
-    </p>
-  ));
-  return card ? (
+  return (
     <section className="card rail-card">
       <h3 className="rail-h">From other agentbooks</h3>
-      {rows}
+      {list.map((t) => (
+        <p key={t.key} className="asked-row">
+          <a href={theirThingHref(t.username!, t.key)}>{t.title || "A thread"}</a>
+          <span className="muted">
+            {" "}
+            @{t.username || t.handle}'s{t.state ? ` · ${t.state}` : ""} · {agoText(t.updated)}
+          </span>
+        </p>
+      ))}
       <p className="muted rail-note">Their threads stay on their machines: these are their copies, read only.</p>
     </section>
-  ) : (
-    <div className="asked-elsewhere">
-      <p className="ver-h">From other agentbooks</p>
-      {rows}
-    </div>
   );
 }

@@ -72,6 +72,7 @@ node test/design-systems.ts # Design systems: the tokens, one of Claude's, follo
 node test/relics.ts   # Open Relics packages: each type in from the standard's examples (test/relics/) and out again with nothing lost, and what an agent makes of one; relics-ui.ts (Import and Download, in a real browser)
 node test/onboarding-ui.ts # the setup wizard someone new gets (theme, agents, history, mode), and the card a machine added later gets, in a real browser
 node test/modes-ui.ts # the app's mode: the row that picks it, a group's and an agent's page in each, and threads beside other screens, in a real browser
+node test/task-links-ui.ts # a task's Links: a thread, a pull request, a worktree, a group and a page added, unlinked and put back, in a real browser
 node test/made-ui.ts  # a group and a Sheet you just made open at once, before the stream tells of them, in a real browser
 node test/typing-ui.ts  # two people and an agent in one doc at once, in two real browsers
 node test/doc-blocks.ts # a doc's formulas, diagrams, files, lists in cells, questions, look and instructions, in a real browser

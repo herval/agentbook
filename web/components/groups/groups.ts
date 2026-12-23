@@ -177,7 +177,7 @@ export const groupReaders = (g: GroupRow) => {
   return [...new Set([groupMine(g) ? null : g.owner, ...groupPeople(g)])].filter((u): u is string => !!u && u !== me);
 };
 // One of yours with other people in the group it's going in: who'll see it is said first, in the group's card, and it
-// goes once you say so (Home.tsx's SeeFirst).
+// goes once you say so (SeeFirst.tsx).
 export function groupAsk(g: GroupRow, kind: "page" | "note" | "task", title: string, run: () => void) {
   const readers = groupReaders(g);
   if (!readers.length) return run();
