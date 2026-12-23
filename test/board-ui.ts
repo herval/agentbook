@@ -220,8 +220,18 @@ try {
   await until(() => tab.js(`!!${row}`));
   await tab.click(row);
   await until(async () => (await on(head))?.off === 1);
-  await tab.click(`${modal}.querySelector(".bmodal-sub .put-x")`);
-  check(await until(async () => (await on(head))?.chips === "" && (await on(card("lark")))?.chips === ""), "and the × on its chip there takes the group off too");
+  // With a mouse, the × over its chip does too. With none (hover: none, as headless Chrome on Linux says it is) there's
+  // no × to press, and the + is the way.
+  const off = `${modal}.querySelector(".bmodal-sub .put-x")`;
+  const mouse = !(await tab.js("matchMedia('(hover: none)').matches"));
+  if (mouse) await tab.click(off);
+  else {
+    check(await tab.js(`!${off}.offsetWidth`), "with no mouse, its chip there has no ×");
+    await tab.click(plus);
+    await until(() => tab.js(`!!${row}`));
+    await tab.click(row);
+  }
+  check(await until(async () => (await on(head))?.chips === "" && (await on(card("lark")))?.chips === ""), `and ${mouse ? "the × on its chip there" : "the + there"} takes the group off too`);
   await tab.key("Escape");
   await shut();
 
