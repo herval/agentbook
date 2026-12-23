@@ -709,6 +709,9 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const refusedResume = useApp((st) => (st.data?.launches || []).some((x) => x.resume && x.post === receiver.id && !x.archived && (!!untrustedIn(x.error) || unaccepted(x.error))));
   const showRecipient = hasReplyPicker(s);
   const hasMentions = named.host || named.to.length > 0;
+  // To agents it names and not to this thread, which `receiver` only stands in for then: whether this thread takes
+  // messages, or has its folder, is nothing to them.
+  const toOthers = hasMentions && !named.host && receivers.length !== 1;
   const selected = showRecipient && !hasMentions ? replyPerson(s) : null;
   // Who its button can send to: the agents here, and one of the threads it started while that's who it writes to.
   const people = !showRecipient && !fresh ? [] : [...replyPeople(s), ...(selected && !replyPeople(s).some((p) => p.id === selected.id) ? [selected] : [])];
@@ -731,7 +734,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   if (s.mine === false) return null;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
   if (s.off) return <p className="ended muted">You stopped following this thread, so nothing written here reaches its session until you follow it again.</p>;
-  const unavailable = receiver.rt?.kind === "cloud" && !runtimeOfRow(receiver).caps.replies ? (
+  const takesNone = receiver.rt?.kind === "cloud" && !runtimeOfRow(receiver).caps.replies ? (
       <p className="ended muted">
         {runtimeOfRow(receiver).place} takes replies on{" "}
         <a href={webUrl(receiver.rt.url) || "#"} target="_blank" rel="noopener">
@@ -740,11 +743,12 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         .
       </p>
     ) : receiver.rt?.blocked ? <p className="ended muted">{receiver.rt.blocked}</p> : done && !resumable(receiver) ? <p className="ended muted">This thread has ended.</p> : null;
+  const unavailable = toOthers ? null : takesNone;
   // An agent it's bringing in, before there's a thread to write to.
   const starting = !fresh && !targets ? guestStarting(s) : null;
   if (unavailable && !showRecipient && !named.to.length && !fresh && !starting) return unavailable;
   const q = !fresh && receivers.some(queues);
-  const gone = (done || receiver.asleep) && !!gone_;
+  const gone = !toOthers && (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
   const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
   const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
@@ -770,7 +774,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
     );
   return (
     <>
-      {!unavailable && ((plain ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || refusedResume) && <ResumeNote s={receiver} />}
+      {!takesNone && ((plain ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || refusedResume) && <ResumeNote s={receiver} />}
       {!plain && <NextBar thread={s} />}
       <ShareAsk thread={s} />
       <form
