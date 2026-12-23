@@ -100,6 +100,9 @@ export const archiveThread = (id: string, on: boolean, undo = false) => setFlag(
 // Pin it or take its pin off, as its Pin button does: the chat's menu has one too.
 export const pinnable = (s: Thread) => !s.archived || !!s.pinned;
 export const pinThread = (id: string, on: boolean) => setFlag(id, "pinned", on);
+// Hide it off the feed or bring it back, as its Hide button does: the sidebar's menu has one too.
+export const hideable = (s: Thread) => s.mine !== false && !s.talk && !s.archived;
+export const hideThread = (id: string, on: boolean) => setFlag(id, "hidden", on);
 // Whether it has Archive (yours, or one you're an Owner of; one you stopped following comes back by following it again).
 export const archivable = (s: Thread) => isOwner(s) && !s.off;
 // Stop following it, or follow it again: its machine keeps its session off agentbook, and
@@ -191,7 +194,7 @@ export function Actions({ thread: s, watch = true, opts }: { thread: Thread; wat
   const pin = !pinnable(s) ? null : <Flag s={s} k="pinned" on={!!s.pinned} label={s.pinned ? "Pinned" : "Pin"} icon="pin" />;
   // One you stopped following comes back by following it again, not by Unarchive.
   const archive = !archivable(s) ? <OffButton s={s} className="" /> : <Flag s={s} k="archived" on={!!s.archived} label={s.archived ? "Unarchive" : "Archive"} icon="archive" />;
-  const hide = s.talk || s.archived ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
+  const hide = !hideable(s) ? null : <Flag s={s} k="hidden" on={!!s.hidden} label={s.hidden ? "Unhide" : "Hide"} icon="eyeOff" />;
   const look = watch ? (
     <a href={threadHref(s.id)}>
       <Icon name="eye" />

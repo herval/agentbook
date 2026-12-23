@@ -21,7 +21,9 @@ import type { AgentRow, ConnectorRow, FolderRow, GroupRow, LaunchRow, MachineRow
 
 // A thread as the chrome reads it, besides what the feed does.
 export interface SideThread extends FeedThread {
-  rt?: { syncing?: boolean } | null;
+  rt?: { syncing?: boolean; kind?: string } | null;
+  proc?: string | null;
+  cwd?: string | null;
   updated?: Iso;
   model?: string | null;
   // How many files it has (a list, where the view has them).
@@ -68,12 +70,13 @@ export interface SideView extends FeedView {
 export type Side = Omit<SideQ, "watching">;
 
 // A thread's row: what lists, links, counts and chips read of it.
-export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at", "unread", "unread_reason", "notable_at", "people", "through"] as const;
+export const ROW = ["id", "agent", "label", "title", "state", "effective", "waking", "finished", "busy", "asleep", "archived", "archived_at", "hidden", "started", "updated", "ended", "end_reason", "page", "group", "mine", "owner", "root", "machine", "offline", "branch", "repo", "model", "files", "messages", "pinned", "pinned_at", "routine", "launch", "rev", "cloud", "open_questions", "asking", "failed", "guest_of", "pickup", "talk", "started_from", "side_at", "unread", "unread_reason", "notable_at", "people", "through", "role", "off"] as const;
 type RowFields = Partial<Pick<Thread, Extract<(typeof ROW)[number], keyof Thread>>>;
-export function rowOf(s: RowFields & { id: string }, ws: Workspaces | null): Thread {
+export function rowOf(s: RowFields & { id: string } & Pick<SideThread, "rt" | "proc" | "cwd">, ws: Workspaces | null): Thread {
   const out: Thread = { workspaces: ws ? ws.of(s) : [], id: s.id };
   const into = out as unknown as Record<string, unknown>;
   for (const k of ROW) if (s[k] !== undefined) into[k] = s[k];
+  if (s.rt || s.cwd) out.runs_at = { proc: s.proc, cwd: s.cwd, rt: s.rt ? { kind: s.rt.kind } : undefined };
   return out;
 }
 

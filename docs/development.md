@@ -61,6 +61,7 @@ node test/one-storage.ts # storage.db: the databases from before folded in once,
 node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, server/storage/) writes SQL
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
 node test/full-ui.ts  # an artifact in full screen, in a real browser
+node test/sidebar-actions-ui.ts # the menu of a thread's row in the sidebar: each action from the row, in a real browser
 node test/canvas-ui.ts # large canvases on phones, preview limits, screen links and rotation
 node test/docs-ui.ts  # a doc's tables, pictures, figures and tabs, in a real browser
 node test/chatgpt.ts  # Import from ChatGPT, with a stand-in for Codex that has one in it; chatgpt-page.ts (a page as a doc), chatgpt-ui.ts (in a real browser)

@@ -37,11 +37,13 @@ async function copy(text: string) {
   toast("Copied. Paste it in a terminal.");
 }
 
-// A terminal in its folder, on its machine (lib/terminal.ts), for its owner; not for one that runs in the cloud.
+// Whether it has a terminal: for its owner, not for one that runs in the cloud.
+export const hasTerminal = (s: Thread) => s.mine !== false && s.rt?.kind !== "cloud" && !!(s.cwd || s.root);
+// A terminal in its folder, on its machine (lib/terminal.ts).
 // While it opens one, it says so, unless one is on the page already (only hidden).
 export function TermButton({ s }: { s: Thread }) {
   const [busy, setBusy] = useState<"" | "wait" | "opening">("");
-  if (s.mine === false || s.rt?.kind === "cloud" || !(s.cwd || s.root)) return null;
+  if (!hasTerminal(s)) return null;
   const title = s.offline ? `${s.machine || "The machine"} is off` : `A shell in ${tildeOn(s.machine, s.cwd || s.root)}, on ${s.machine || "its machine"}`;
   return (
     <button

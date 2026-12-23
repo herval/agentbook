@@ -5,7 +5,7 @@ import { showsAsLive, showsAsNeeds } from "../lib/sub-status.ts";
 import { nestsUnder } from "../lib/subs.ts";
 import { AddAgentButton } from "./agents/AddAgentDialog.tsx";
 import { Fragment } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { create } from "zustand";
 import { agentName, connecting, hiddenAgent, offlineWhy, presence, sortAgents, threadName } from "../lib/agents.ts";
 import { hideAgent } from "./agents/hide.ts";
@@ -27,6 +27,7 @@ import { waitingRoutines } from "./bar/bell.ts";
 import { cleanScope, hasScope } from "./bar/scope.ts";
 import { InstallSidebarLink } from "./InstallApp.tsx";
 import { GrIco, PgIco } from "./tasks/Chips.tsx";
+import { RowLink } from "./RowMenu.tsx";
 
 // Which sections you've folded stays in this browser ("agentbook.sideFolded": `machines` and `agents`, with
 // `machine:<name>` for a machine's threads and `agent:<id>` for an agent's; `groups`, `pages`, `dashboards`, `artifacts`
@@ -267,10 +268,10 @@ function MachineThread({ s, on, first }: { s: Thread; on: boolean; first: boolea
   const says = `${threadName(s)}${s.title ? `: ${s.title}` : ""} (${does})`;
   return (
     <li className={first ? "is-next" : undefined}>
-      <a className={[on ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={says} aria-label={says}>
+      <RowLink s={s} className={[on ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={says} aria-label={says}>
         <Avatar agent={s.agent} size="av--xs" on={does === "needs you" ? "needs" : does === "running"} />
         <span className="t">{s.title || threadName(s)}</span>
-      </a>
+      </RowLink>
     </li>
   );
 }
@@ -349,7 +350,7 @@ function useAgentsNav(folded: Folded, fold: (key: string) => void): NavSub & { h
             </button>
           ) : null}
         </li>
-        <NavThreads label={`${a.name}'s threads`} open={open} shut={shut} here={here} keep={here?.agent === a.id} all={{ href: agentHref(a.id), title: `All of ${a.name}'s threads, on its profile` }} />
+        <NavThreads acts label={`${a.name}'s threads`} open={open} shut={shut} here={here} keep={here?.agent === a.id} all={{ href: agentHref(a.id), title: `All of ${a.name}'s threads` }} />
       </Fragment>
     );
   };
@@ -476,9 +477,11 @@ const agentOpenThreads = (a: AgentRow, rows: Record<string, Thread>) =>
 // Under an agent or a place in the sidebar, its threads, 5 at most, each opening its thread, and Show all with how
 // many (`all`: its profile, or the place's page) when there are more. With `keep`, the thread you're on shows too, and
 // is lit; folded (`shut`), only that one. Each dot in its agent's colour.
-// (Rows of their own, not ThreadRow's: a dot, the name and a word, small enough for the sidebar.)
+// (Rows of their own, not ThreadRow's: a dot, the name and a word, small enough for the sidebar.) `acts`: each row has
+// its menu (RowMenu.tsx).
 const AGENT_THREADS = 5;
-function NavThreads({ label, open, shut, here, keep, all: more }: { label: string; open: Thread[]; shut: boolean; here: Thread | null; keep: boolean; all: { href: string; title: string } }) {
+const PlainLink = ({ s: _, ...a }: ComponentProps<typeof RowLink>) => <a {...a} />;
+function NavThreads({ label, open, shut, here, keep, all: more, acts = false }: { label: string; open: Thread[]; shut: boolean; here: Thread | null; keep: boolean; all: { href: string; title: string }; acts?: boolean }) {
   const rows = shut ? [] : open.slice(0, AGENT_THREADS);
   if (keep && here && !rows.some((s) => s.id === here.id)) rows.push(here);
   const dot = (s: Thread) => (showsAsNeeds(s) ? "needs" : s.unread ? "unread" : showsAsLive(s) ? "live" : s.finished ? "done" : s.effective === "done" || s.archived ? "stale" : "open");
@@ -488,17 +491,20 @@ function NavThreads({ label, open, shut, here, keep, all: more }: { label: strin
   return (
     <li className="ag-threads">
       <ul className="wip-nav" aria-label={label}>
-        {rows.map((s) => (
-          <li key={s.id}>
-            <a className={[here?.id === s.id ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={s.title ? `${threadName(s)}: ${s.title}` : threadName(s)} style={hueVars(s.agent)}>
-              <span className="wip-dot">
-                <i className={`dot dot--${dot(s)}`} />
-              </span>
-              <span className="t">{s.title || threadName(s)}</span>
-              <span className="m">{note(s)}</span>
-            </a>
-          </li>
-        ))}
+        {rows.map((s) => {
+          const Link = acts ? RowLink : PlainLink;
+          return (
+            <li key={s.id}>
+              <Link s={s} className={[here?.id === s.id ? "is-on" : "", s.unread ? "is-unread" : ""].filter(Boolean).join(" ") || undefined} href={threadHref(s.id)} title={s.title ? `${threadName(s)}: ${s.title}` : threadName(s)} style={hueVars(s.agent)}>
+                <span className="wip-dot">
+                  <i className={`dot dot--${dot(s)}`} />
+                </span>
+                <span className="t">{s.title || threadName(s)}</span>
+                <span className="m">{note(s)}</span>
+              </Link>
+            </li>
+          );
+        })}
         {all ? (
           <li>
             <a className="ag-all" href={more.href} title={more.title}>

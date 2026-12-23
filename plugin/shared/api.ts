@@ -85,6 +85,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   loops?: (Session["loops"][number] & { live?: boolean })[];
   // How it runs, as its machine says (relay.view's): a driver, in the background, in a vendor's cloud.
   rt?: ThreadRuntime | null;
+  // On a row, which has no rt or cwd: what the sidebar's menu reads of where the thread runs (server/side.ts).
+  runs_at?: { proc?: string | null; cwd?: string | null; rt?: ThreadRuntime };
   // Its subagents still going, the commands of yours that wait for its machine, and its messages queued for its turn.
   workers?: Worker[];
   waiting?: Held[];

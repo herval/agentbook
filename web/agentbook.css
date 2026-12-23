@@ -1078,7 +1078,7 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 /* A menu's "12 more: type to find one", under its rows' names, until you type. */
 .pk-more { margin: 0; padding: 4px 8px 6px 39px; color: var(--ink-3); font-size: 0.78125rem; }
 .pk-div:empty { padding: 0 0 3px; }
-:is(.pk-menu, .vis-pop) .fb-row:focus-visible { outline: none; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--ink); }
+:is(.pk-menu, .vis-pop, .row-menu) .fb-row:focus-visible { outline: none; background: var(--well); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .fb-row.is-off { cursor: default; }
 .fb-row.is-off:hover { background: none; }
 .fb-row.is-off .fb-nm, .fb-row.is-off > :first-child { opacity: 0.5; }
@@ -3597,6 +3597,18 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .nav .wip-nav a.is-on { background: var(--card); box-shadow: var(--shadow); }
 .wip-nav .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wip-nav .m { color: var(--ink-3); font: 500 0.71875rem var(--mono); white-space: nowrap; }
+/* A sidebar row's menu (RowMenu.tsx): where you pressed, over the drawer on a phone. Its Share… panel has its button
+   at the row's end while it's open. */
+.wip-nav a[aria-haspopup="menu"] { -webkit-touch-callout: none; }
+.wip-nav li:has(> .row-share) { position: relative; }
+.row-share { position: absolute; top: 50%; right: 4px; background: var(--card); border-radius: 8px; transform: translateY(-50%); }
+.fb-menu.row-menu { position: fixed; z-index: 60; width: 220px; max-height: calc(100dvh - 16px); overflow-y: auto; }
+.row-menu:focus { outline: none; }
+.row-menu hr { height: 1px; margin: 5px 8px; border: 0; background: var(--line); }
+@media (hover: none) {
+  .wip-nav a[aria-haspopup="menu"] { -webkit-user-select: none; user-select: none; }
+  .row-menu .fb-row { min-height: 44px; }
+}
 .wip-dot { display: grid; place-items: center; width: 14px; height: 14px; color: var(--green); }
 .wip-dot svg.i { width: 13px; height: 13px; }
 .dot { display: block; width: 8px; height: 8px; border-radius: 50%; }
