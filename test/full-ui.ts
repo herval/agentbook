@@ -52,7 +52,11 @@ try {
   check(s && /profile-top/.test(s.chrome) && (await f!.js("document.getElementById('b').textContent")) === "3", "Escape brings everything back, and the app is still as it was", JSON.stringify(await seen(a)));
 
   await a.go(`#/pages/${app}?full=1`);
-  check((await full(a))?.frame === "0,40,1280,860", "a link with it opens in full screen");
+  // The header can render before the app frame mounts on a fresh load.
+  check(await until(async () => {
+    const view = await seen(a);
+    return view.full && view.head === 40 && view.frame === "0,40,1280,860";
+  }, 6000), "a link opens the app in full screen", JSON.stringify(await seen(a)));
   await a.click(".full-x");
   check(await out(a), "and its button leaves it");
 
@@ -65,8 +69,16 @@ try {
 
   /* ---------- from one to another, and away ---------- */
 
-  await a.click("[data-full]");
-  await full(a);
+  // askPage scrolls the draft into view. Wait for the scroll to settle before measuring the button for a real click.
+  let previousY: number | undefined;
+  await until(async () => {
+    const y = await a.js("scrollY");
+    const settled = y === previousY;
+    previousY = y;
+    return settled;
+  }, 6000);
+  await a.click(".tabs [data-full]");
+  check((await full(a))?.full, "full screen reopens after the question", JSON.stringify(await seen(a)));
   await a.js(`location.hash = "#/pages/${page.id}"`);
   s = await until(async () => ((x) => (x.says === "Launch" && x.full ? x : null))(await seen(a)), 6000);
   check(s && !s.chrome && s.head === 40, "it stays on from one artifact to another, and the address says so", JSON.stringify(await seen(a)));
