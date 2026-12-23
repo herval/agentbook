@@ -27,7 +27,7 @@ import { fileBase, fileDir, groupBy, groupById, groupIn, groupMine, groupPeople,
 import { canEdit, isOwner } from "../../lib/may.ts";
 import type { GroupPr } from "./groups.ts";
 import { WipDot } from "./parts.tsx";
-import { ThreadsElsewhere } from "../people/AskedElsewhere.tsx";
+import { ThreadsElsewhere, usePending } from "../people/AskedElsewhere.tsx";
 import { FeedStream } from "../FeedStream.tsx";
 import { listWords, threadLabelled, threadName } from "../../lib/agents.ts";
 
@@ -156,6 +156,7 @@ function WhoCard({ g }: { g: GroupRow }) {
   const me = useApp((s) => s.me?.username);
   useApp((s) => s.rows);
   const mine = groupMine(g);
+  const pending = usePending("group", g.id);
   const ts = groupThreads(g);
   // What someone's threads in it are doing: asking you, working, or how many there are.
   const doing = (theirs: typeof ts, none: string) => {
@@ -211,6 +212,17 @@ function WhoCard({ g }: { g: GroupRow }) {
         </div>
       )}
       {groupPeople(g).map(person)}
+      {pending.map((p) => (
+        <div className="mem" key={`p:${p.user}`}>
+          <PersonAvatar who={p.user} size="av--sm av--pending" />
+          <span>
+            <a href={personHref(p.user)}>
+              <b>@{p.user}</b>
+            </a>
+            <small>Pending</small>
+          </span>
+        </div>
+      ))}
     </section>
   );
 }

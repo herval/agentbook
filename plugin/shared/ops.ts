@@ -97,6 +97,8 @@ export type AgentOp =
   // The name its owner gave it, kept over the one its runtime says.
   | { t: "agent.rename"; agent: string; name: string }
   | { t: "agent.hidden"; agent: string; hidden: boolean }
+  // Whether the runs of a job of its own scheduler post to the feed (routine-feed.ts).
+  | { t: "agent.job_feed"; agent: string; job: string; on: boolean }
   // Its runtime no longer has it, or has it again (Agent's `gone`).
   | { t: "agent.gone"; agent: string; gone: boolean }
   // An agent gone for good, with its threads, their processes and starts, and who follows it: one of a runtime

@@ -447,22 +447,40 @@ function PrRowOf({ s, p, via }: { s: Thread; p: PostPr; via?: string }) {
   const title = g?.title || x?.title || p.title || `Pull request #${p.number}`;
   // Not read from GitHub yet: where its page says it stands, or when it was linked.
   const says = g ? prSays(g) : (x ? prWhy(x.pr).split(", ").slice(1).join(", ") : "") || `${p.how === "opened" || !p.how ? "opened" : "linked"} ${agoText(p.at)}`;
-  const line = [`${(p.repo || "").split("/").pop()} #${g?.number || p.number}`, via ? `from ${via}` : "", says].filter(Boolean).join(" · ");
+  const num = `${(p.repo || "").split("/").pop()} #${g?.number || p.number}`;
+  const rest = [via ? `from ${via}` : "", says].filter(Boolean).join(" · ");
+  // Its repo and number go straight to GitHub, wherever its title goes; the rest of the row to its title's link,
+  // stretched over it.
+  const gh = webUrl(p.url);
   const over = state === "merged" || state === "closed" ? g?.closed : null;
   const need = g ? prNeeds(s, p, g) : null;
   return (
     <li className="prr" data-pr-row={p.url}>
-      <a className="sr-btn" href={href} {...out} title={p.repo ? `${p.repo}, pull request #${g?.number || p.number}` : undefined}>
+      <div className="sr-btn">
         <span className={`rt-dot${dot ? ` rt-dot--${dot}` : ""}`} />
         <span className="sr-t">
-          <b>{title}</b>
-          <small>{line}</small>
+          <b>
+            <a className="prr-go" href={href} {...out} title={p.repo ? `${p.repo}, pull request #${g?.number || p.number}` : undefined}>
+              {title}
+            </a>
+          </b>
+          <small>
+            {gh ? (
+              <a className="pr-gh" href={gh} target="_blank" rel="noopener" title="Open on GitHub">
+                {num}
+                <Icon name="external" />
+              </a>
+            ) : (
+              num
+            )}
+            {rest ? ` · ${rest}` : ""}
+          </small>
         </span>
         <span className="sr-m">
           {ready ? "Ready" : (PR_CHIP[state] || PR_CHIP.open)[0]}
           {over ? ` · ${ago(over)}` : ""}
         </span>
-      </a>
+      </div>
       {need && (
         <div className="prr-acts">
           <button className="btn btn--line btn--sm" type="button" title={`Writes to ${threadName(s)}`} onClick={(e) => prFix(e, s, p, g, need[0])}>

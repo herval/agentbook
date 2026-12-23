@@ -16,10 +16,11 @@ import type { Mode } from "./actions.ts";
 import { answerWith } from "./app-api.ts";
 import { Art } from "./art.tsx";
 import { Composer } from "./composer.tsx";
+import { keepThread } from "./home.ts";
 import { Kit, takeHome } from "./kit.tsx";
 import { useLaunch } from "./launch.ts";
 import { Top } from "./threads.tsx";
-import { useTabs } from "./use-tabs.ts";
+import { useShown, useTabs } from "./use-tabs.ts";
 import { useThread } from "./use-thread.ts";
 import { requestRun } from "./run.ts";
 import type { RunStatus } from "./run.ts";
@@ -33,14 +34,15 @@ function App() {
 }
 
 function Panel({ session, disconnect }: { session: Connection; disconnect: (e?: Error) => void }) {
-  const { book, windowId } = session;
+  const { book, tab, windowId } = session;
   // The chips read the app's store from their first draw.
   const [data, setData] = useState(() => {
     answerWith(book);
     takeHome(session.home);
     return session.home;
   });
-  const [start, setStart] = useState<{ n: number; id?: string }>({ n: 0 });
+  useEffect(() => answerWith(book), [book]);
+  const [start, setStart] = useState<{ n: number; id?: string }>({ n: 0, id: session.last });
   const [mode, setMode] = useState<Mode>("Auto");
   const [run, setRun] = useState<RunStatus>();
   const [error, setError] = useState("");
@@ -72,14 +74,14 @@ function Panel({ session, disconnect }: { session: Connection; disconnect: (e?: 
     if (s.error) setError(s.error);
     if (s.post) setStart(prev => prev.id === s.post ? prev : { n: prev.n + 1, id: s.post });
   };
-  useRun(book, windowId, run, updateRun);
+  useRun(book, tab, run, updateRun);
   const select = (id?: string) => {
     setRun(undefined);
     if (mode === "Unattended") setMode("Auto");
     setError("");
     setStart((s) => ({ n: s.n + 1, id }));
   };
-  return <Conversation key={start.n} {...{ book, data, refresh, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect }} initial={start.id} />;
+  return <Conversation key={start.n} {...{ book, data, refresh, tab, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect }} initial={start.id} />;
 }
 
 interface Props {
@@ -88,6 +90,7 @@ interface Props {
   updateRun: (s: RunStatus) => void;
   data: BrowserHome;
   refresh: () => void;
+  tab: number;
   windowId: number;
   mode: Mode;
   setMode: (m: Mode) => void;
@@ -99,9 +102,23 @@ interface Props {
   initial?: string;
 }
 
-function Conversation({ book, data, refresh, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect, initial }: Props) {
-  const { tabs, web, current, none, changed } = useTabs(book, windowId);
+function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect, initial }: Props) {
+  const { tabs, web, title: page, current, none, changed } = useTabs(book, windowId, home);
   const t = useThread(book, tabs, initial, mode, fail);
+  useEffect(() => void keepThread(home, book.id, t.post), [t.post]);
+  // An approval behind another tab shows on the toolbar (worker.ts). Chrome can stop the worker meanwhile: a new
+  // connection starts the worker again.
+  const unseen = !useShown() && !!t.review;
+  useEffect(() => {
+    if (!unseen) return;
+    let port: chrome.runtime.Port;
+    const connect = () => {
+      port = chrome.runtime.connect({ name: page });
+      port.onDisconnect.addListener(connect);
+    };
+    connect();
+    return () => port.disconnect();
+  }, [unseen]);
   const launch = useLaunch(!!data.app, () => void book.addWorkspace().catch(fail));
   const files = useStaged(t.box);
   const [picking, setPicking] = useState(false);
@@ -167,7 +184,7 @@ function Conversation({ book, data, refresh, windowId, run, updateRun, mode, set
       const scope = await tabs.handoff(plan.pages, plan.docs);
       const started = await requestRun({
         op: "run", account: { id: book.id, origin: book.origin, user: book.user },
-        windowId, agent: plan.agent.id, post: t.post, text: plan.text, how: plan.how, files: ids, scope,
+        tab: home, title: page, windowId, agent: plan.agent.id, post: t.post, text: plan.text, how: plan.how, files: ids, scope,
       });
       if (started) {
         t.setDraft("");
@@ -205,7 +222,6 @@ function Conversation({ book, data, refresh, windowId, run, updateRun, mode, set
     moving.current = undefined;
     try {
       if (!await grant(tab.url!)) throw new Error("Chrome denied site access.");
-      await tabs.focus(tab.id!);
       setFrames(await tabs.frames(await tabs.snapshot(tab.id!)));
       let at = "";
       for (;;) {

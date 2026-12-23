@@ -678,6 +678,8 @@ export interface AgentCron {
 // One routine of an agent's, open: it, its runs, and the threads started on it.
 export interface CronJob {
   routine?: AgentCron & { when?: string };
+  // Whether its runs post to the feed; null when they start no thread.
+  feed?: boolean | null;
   runs?: CronRun[];
   total?: number | null;
   more?: boolean;
@@ -905,6 +907,8 @@ export interface RoutineForm {
   root: string;
   links: RoutineLink[];
   into: string;
+  // Whether its runs post to the feed, when each is a thread of its own.
+  feed: boolean;
 }
 // A routine of yours, open (routineDetail): it, its versions and runs, and the threads started on it.
 export type RoutineView = Partial<RoutineRow> & {

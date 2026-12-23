@@ -20,6 +20,7 @@ import { taskMoved } from "../../plugin/shared/task-changes.ts";
 import { routinesOfPage } from "../../plugin/shared/routines.ts";
 import { bookOf } from "../../plugin/shared/presets.ts";
 import { WAKE_SHOWN_MS } from "../../plugin/shared/reducers/launches.ts";
+import { isRun } from "../../plugin/shared/routine-feed.ts";
 import { liveNow, sessionDetail } from "../../plugin/shared/store.ts";
 import { COMMANDS } from "../../plugin/shared/protocol.ts";
 import { ACCOUNT, PREVIEW_URL } from "../config.ts";
@@ -28,10 +29,10 @@ import type { User } from "../accounts.ts";
 import type { Device, QueuedCommand } from "../relay.ts";
 import type { StartArgs } from "../storage/relay.ts";
 import type { PageSeen } from "../policy.ts";
-import type { CodeRun, Iso, NewsItem, Page, Question, Task, VerdictKind } from "../../plugin/shared/types.ts";
+import type { CodeRun, Iso, Launch, NewsItem, Page, Question, RoutineRef, Task, VerdictKind } from "../../plugin/shared/types.ts";
 import { accounts, commit, relay, state } from "../core/state.ts";
 import type { Req, Viewer } from "../core/http.ts";
-import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, viewerName, agentOfPost } from "../core/refs.ts";
+import { firstMachine, isOwner, keptOff, ownerName, ownerOf, postRef, quietThread, runOf, viewerName, agentOfPost } from "../core/refs.ts";
 import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, sharedOf, sharesOf, threadPeopleRows, throughOf, knowsAgent, agentPeopleRows, seesAgent } from "../core/follows.ts";
 import { signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
@@ -105,6 +106,8 @@ type ThreadRow = MachineQ["sessions"][number] & {
   role?: Role;
   // Who else sees it through what it's in (yours only): throughOf.
   through?: Through[];
+  // A run of a routine: whether the routine's runs post to the feed (yours only).
+  runs_post?: boolean;
   // A thread's row is no talk (talkRecord's rows are), so it has none of a talk's agents.
   talk?: false;
 };
@@ -125,6 +128,8 @@ interface HeldStart {
   waiting?: string | null;
   cid?: string;
   named?: boolean;
+  // The routine it's a run of.
+  routine?: RoutineRef | null;
 }
 // A page's row (policy.ts's pageFor), with a dashboard's card, which picture an artifact's card has (app-pictures.ts),
 // and whether it's on their feed.
@@ -187,6 +192,7 @@ export interface View {
   prefs?: PageData["prefs"];
   online?: PageData["online"];
   shared?: PageData["shared"];
+  asked?: PageData["asked"];
   presets?: PageData["presets"];
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
@@ -306,6 +312,37 @@ export function addedFor(req: Viewer): BellLine[] {
 const heldRow = (c: QueuedCommand) => ({ cid: c.cid, kind: c.kind, at: c.at, text: typeof c.args.text === "string" ? c.args.text || null : null });
 const heldOf = (D: Device) => relay.waiting(D).filter((c) => !COMMANDS[c.kind]?.kept);
 
+// The runs of routines that don't post to the feed (routine-feed.ts), by id, each with its subthreads: off the feed of
+// whoever sees them, unless one of them needs its person (theirs alone), has their words in it, or is pinned by the
+// viewer. And a run still starting, unless it couldn't start.
+function quietIn(v: View): Set<string> {
+  const off = new Set<string>();
+  if (!Object.values(state.routines).some((r) => r.feed === false) && ![...relay.devices.values()].some((D) => Object.values(D.store.state.agents).some((a) => a.feed_off))) return off;
+  const rows = new Map(v.sessions.map((s) => [s.id, s]));
+  const refs = new Map(v.sessions.map((s) => [s.id, postRef(s.id)]));
+  const quiet = new Set(v.sessions.filter((s) => quietThread(refs.get(s.id)?.D, refs.get(s.id)?.s)).map((s) => s.id));
+  // The run each thread is, or is under.
+  const runOf = (s: ThreadRow): string | null => {
+    const met = new Set<string>();
+    for (let x: ThreadRow | undefined = s; x && !met.has(x.id); x = rows.get(x.started_from || x.guest_of || "")) {
+      if (quiet.has(x.id)) return x.id;
+      met.add(x.id);
+    }
+    return null;
+  };
+  const shown = new Set<string>();
+  const under = new Map<string, string>();
+  for (const s of v.sessions) {
+    const run = runOf(s);
+    if (!run) continue;
+    under.set(s.id, run);
+    if (s.pinned || refs.get(s.id)?.s.wrote || (s.effective === "needs" && s.mine !== false)) shown.add(run);
+  }
+  for (const [id, run] of under) if (!shown.has(run)) off.add(id);
+  for (const l of v.launches) if (!l.error && isRun(l as Launch) && state.routines[l.routine.id]?.feed === false) off.add(l.id);
+  return off;
+}
+
 // The page as one person sees it: every machine's part they may see, and their own pins, workspaces and tasks.
 export function viewForReq(req: Viewer): View {
   const v: View = { seq: 0, agents: [], sessions: [], questions: [], launches: [], folders: [], cloning: [], live: {}, pages: [], machines: [] };
@@ -328,7 +365,7 @@ export function viewForReq(req: Viewer): View {
     v.launches.push(...q.launches.map((l) => ({ ...l, machine: D.name })));
     // Starts its machine hasn't taken yet: waiting for it while it's off, starting while it's on. One it took is its
     // launch there (above while it's new, then its thread), even while its answer hasn't come back.
-    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid });
+    for (const c of held) if (isStart(c) && !D.store.state.launches[c.args.lid] && !q.launches.some((l) => l.id === c.args.lid)) v.launches.push({ id: c.args.lid, agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: null, machine: D.name, waiting: online ? null : D.name, cid: c.cid, ...(c.args.routine ? { routine: c.args.routine as RoutineRef } : {}) });
     // Starts it refused once it took them (its gate, a folder it couldn't use): said, until archived.
     if (mine) for (const c of relay.failedStarts(D)) if (!q.launches.some((l) => l.id === relay.idOf(D, c.args.lid))) v.launches.push({ id: relay.idOf(D, c.args.lid), agent: relay.idOf(D, c.args.agent), root: c.args.root || null, prompt: c.args.prompt, files: [], at: c.at, post: null, error: c.result.error, machine: D.name, named: false });
     for (const [k, l] of Object.entries(seen.live || {})) v.live[relay.idOf(D, k)] = l;
@@ -411,6 +448,7 @@ export function viewForReq(req: Viewer): View {
   for (const p of v.pages) if (p.kind === "dashboard") p.face = dashboards.face(state.pages[p.id]);
   const pins = req.user ? accounts.pins(req.user.id) : new Map();
   for (const s of v.sessions) Object.assign(s, { pinned: pins.has(s.id), pinned_at: pins.get(s.id) || null });
+  for (const s of v.sessions) if (s.mine !== false && (s.routine || s.cron)) Object.assign(s, runOf(postRef(s.id)));
   // The people you put on a thread of yours, on its row too: its card's + menu ticks them. And on an agent of yours.
   for (const s of v.sessions) if (state.thread_people?.[s.id]) s.mine !== false ? (s.people = threadPeopleRows(s.id)) : Object.assign(s, rolesOn(req, s.id));
   for (const a of v.agents) if (a.mine && state.agent_people?.[a.id]) a.people = agentPeopleRows(a.id);
@@ -464,6 +502,7 @@ export function viewForReq(req: Viewer): View {
   const inMine = (id: string) => !!uid && sharesOf(uid, id).some((x) => x.kind !== "thread");
   for (const s of v.sessions) if (!(s.mine !== false || (s.agent ? agentOn(s.agent, s.owner) : followed(s.owner)) || followedPages.has(s.page) || inMine(s.id))) offFeed.add(s.id);
   for (const t of v.talks) if (!(t.mine || followed(t.owner) || inMine(t.id))) offFeed.add(t.id);
+  for (const id of quietIn(v)) offFeed.add(id);
   Object.defineProperty(v, "offFeed", { value: offFeed });
   // The bell's notifications (addedFor), and the lines they took off it.
   v.added = agent === undefined ? addedFor(req) : [];
@@ -719,7 +758,7 @@ export function threadDetail(req: Viewer, id: string) {
   const pinnedAt = req.user ? accounts.pins(req.user.id).get(p.id) || null : null;
   const names = namesFor(req, [d]);
   if (names) d.title = titleNamed(d.title, ...names);
-  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
+  const detail = { ...withGuests(req, p, relay.qualify(p.D, d)), page: onPage && pageSeen(req, onPage) ? onPage : null, machine: p.D.name, offline: !relay.online(p.D), pinned: !!pinnedAt, pinned_at: pinnedAt, waiting: mine ? heldOf(p.D).filter((c) => c.args.post === p.local).map(heldRow) : [], ...(mine ? { ...runOf(p), people: threadPeopleRows(p.id), through: throughOf(req.user?.id || ownerOf(p.D)?.id, [p.id]).get(p.id) } : rolesOn(req, p.id)), ...moreOf(req, p.id) };
   return { p, mine, detail };
 }
 // The code blocks of a thread's messages that were run (post.run), each as its latest run went: as its machine kept

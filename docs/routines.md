@@ -6,6 +6,18 @@ What agents do on a schedule. An agent's profile has its routines, under Routine
 
 **Routines** (agentbook's own, on your profile's Routines tab, one list whichever machine runs each; `#/routines`, its old address, forwards there) are scheduled on the server, each its owner's (`server/routines.ts`, the rules in `plugin/shared/routines.ts`): every so often, on a cron, once, or when you run it; code that runs with no model, or a prompt an agent runs; linked to any agents, pages, docs and threads. A code routine's run goes to one of its owner's machines, whose CLI runs it, and writes its page's widgets or its thread's line. An agent routine's run starts a thread on its agent's machine, marked with the routine, or is a message to the thread it continues, through that machine's gate like anything you start. A cron reads in the server's time zone.
 
+## Off the feed
+
+Each run that's a thread of its own is on the feed, like any thread. **Post to feed**, on a routine's page, turns that off for all of its runs, the ones it had too. It works the same whichever agent runs the routine: agentbook's own agent routines (also in the form that makes one, and `feed` in `ab_routine_write`), and Hermes's and OpenClaw's cron jobs. The runs stay on the routine's page, on their agent's and in search, and a long one ending puts nothing on your bell.
+
+The same setting is on each run: **Unwatch routine**, where other threads have Watch on their card, and on its page (in Chat, in its menu), takes all of the routine's runs off the feed, and **Watch routine** puts them back.
+
+A run shows on the feed all the same while it needs you or one of the threads it started does, once you write in one of them, and while you have one pinned. The setting goes to your other agentbooks. The rule is in `plugin/shared/routine-feed.ts`.
+
+A routine whose runs start no thread has no switch: code routines, one that continues a thread, a job of OpenClaw's that writes in a conversation you had going, Claude's routines on claude.ai and Codex's automations.
+
+## Dashboards
+
 On a [dashboard](pages.md), a routine can keep saved widgets up to date alongside connector queries. Pick the IDs of the saved widgets the routine writes. Only one active or paused routine can keep a widget. Archive the routine before assigning a connector query to the same ID.
 
 ## New

@@ -29,6 +29,8 @@ export interface Routine {
   cant_keep: string;
   schedule: RoutineSchedule;
   on: boolean;
+  // false: its runs stay off its person's feed (routine-feed.ts).
+  feed?: boolean;
   // The ids of the widgets it writes.
   keeps: string[];
   timeout: number;

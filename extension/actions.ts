@@ -5,6 +5,7 @@ import type { BrowserRequest, Screenshot } from "../plugin/shared/browser.ts";
 import type { Book } from "./connection.ts";
 import type { Tabs, Snapshot } from "./tabs.ts";
 import { site, pageUrl, siteAccess, tabName } from "./tabs.ts";
+import { pause } from "./account.ts";
 
 export type Mode = "Auto" | "Manual" | "Unattended";
 export const runMinutes = 10;
@@ -68,16 +69,15 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
       if (until) throw new Error("Action requires approval. Use Auto or Manual.");
       const decision = await new Promise<{ allow: boolean; image?: Screenshot }>((resolve) => {
         let settled = false;
-        const timer = setTimeout(() => finish(false), Math.max(0, deadline - Date.now()));
         function finish(allow: boolean, image?: Screenshot) {
           if (settled) return;
           settled = true;
-          clearTimeout(timer);
           decline = undefined;
           if (!stopped) review(null);
           resolve({ allow, image });
         }
         decline = () => finish(false);
+        void pause(Math.max(0, deadline - Date.now())).then(decline);
         review({ ...details, decide: finish });
       });
       check();

@@ -49,6 +49,15 @@ export function applyAgent(state: State, op: AgentOp, now: Iso): void {
       if (a) a.hidden = !!op.hidden;
       break;
     }
+    case "agent.job_feed": {
+      const a = state.agents[op.agent];
+      if (!a || !op.job) break;
+      const off = (a.feed_off || []).filter((id) => id !== op.job);
+      if (!op.on) off.push(op.job);
+      if (off.length) a.feed_off = off;
+      else delete a.feed_off;
+      break;
+    }
     case "agent.gone": {
       const a = state.agents[op.agent];
       if (a && op.gone) a.gone = true;

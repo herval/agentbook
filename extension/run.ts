@@ -7,6 +7,9 @@ import type { ChromeStart } from "../plugin/shared/chrome.ts";
 export interface StartRun {
   op: "run";
   account: { id: string; origin: string; user: string };
+  // The panel's tab. A run belongs to that tab, and reaches the window's.
+  tab: number;
+  title: string;
   windowId: number;
   agent: string;
   text: string;
@@ -18,11 +21,12 @@ export interface StartRun {
 }
 
 export type RunMessage = StartRun
-  | { op: "status"; windowId: number; user: string; origin: string }
-  | { op: "stop"; windowId: number; id: string };
+  | { op: "status"; tab: number; user: string; origin: string }
+  | { op: "stop"; tab: number; id: string };
 
 export interface RunStatus {
   id: string;
+  tab: number;
   windowId: number;
   origin: string;
   user: string;

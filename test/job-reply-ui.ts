@@ -14,9 +14,12 @@ const t = await start("job-reply", 7860, 25, (home) => {
 });
 try {
   const thread = async (id: string) => t.req("GET", `/api/sessions/${encodeURIComponent(id)}`, { cookie: t.cookie });
-  const now = Date.now() / 1000;
-  H.db.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd) VALUES (?, 'cron', 'Water the plants', ?, ?, ?)").run(RUN, now, now, t.project);
-  for (const [role, content] of [["user", "Remind me to water the plants"], ["assistant", "Water the ferns today."]]) H.db.prepare("INSERT INTO messages (session_id, role, content, timestamp, finish_reason) VALUES (?, ?, ?, ?, 'stop')").run(RUN, role, content, now);
+  const addRun = (id: string) => {
+    const now = Date.now() / 1000;
+    H.db.prepare("INSERT INTO sessions (id, source, title, started_at, last_activity_at, cwd) VALUES (?, 'cron', 'Water the plants', ?, ?, ?)").run(id, now, now, t.project);
+    for (const [role, content] of [["user", "Remind me to water the plants"], ["assistant", "Water the ferns today."]]) H.db.prepare("INSERT INTO messages (session_id, role, content, timestamp, finish_reason) VALUES (?, ?, ?, ?, 'stop')").run(id, role, content, now);
+  };
+  addRun(RUN);
   check(await until(async () => /scheduled job/.test((await thread(RUN)).rt?.blocked || "")), "a job's run is a thread that takes no messages");
 
   const form = `document.querySelector('form[data-comment="${RUN}"]')`;
@@ -54,6 +57,25 @@ try {
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "and fits a phone");
   await tab.go("#/threads/cli_1");
   check(await until(() => tab.js(`!!document.querySelector('form[data-comment="cli_1"]') && !document.querySelector('form[data-comment="cli_1"]').textContent.includes("New subthread")`)), "a thread that takes messages has the box it had");
+
+  // Another agent named there, that isn't in the thread yet: the message is for that agent, not for the run.
+  const RUN2 = "cron_water09_20261006_090000";
+  addRun(RUN2);
+  await until(async () => /scheduled job/.test((await thread(RUN2)).rt?.blocked || ""));
+  const form2 = `document.querySelector('form[data-comment="${RUN2}"]')`;
+  const send2 = `${form2}?.querySelector(".q-main, button[type=submit]")`;
+  const words2 = async () => String(await tab.js(`(${form2}?.parentElement || document.body).innerText.slice(0, 500)`));
+  await tab.go(`#/threads/${RUN2}`);
+  await until(() => tab.js(`!!${send2}`));
+  await tab.click(`form[data-comment="${RUN2}"] .text-box [contenteditable], form[data-comment="${RUN2}"] .text-box textarea`);
+  await tab.type("@Claude which ferns are these?");
+  check(await until(() => tab.js(`/^Claude joins /m.test(${form2}?.innerText || "")`)), "naming another agent there says that agent joins", await words2());
+  check(await until(() => tab.js(`!!${send2} && !${send2}.disabled`), 5e3), "and Send is on", await words2());
+  check(!/takes no messages/.test(await words2()), "with nothing about what the run takes", await words2());
+  await tab.shot("box-named");
+  await tab.js(`${send2}.click()`);
+  const claude = await until(async () => (await thread(RUN2)).guests?.[0], 10e3);
+  check(claude && claude.agent !== (await thread(RUN2)).agent, "sending brings in the agent named", JSON.stringify(claude));
   check(!t.errors.length, "no browser exceptions", t.errors.join("\n"));
 } catch (e) {
   check(false, `it ran to the end (${e.stack})`);

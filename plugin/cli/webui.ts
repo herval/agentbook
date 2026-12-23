@@ -24,6 +24,7 @@ import { setAppsHost } from "../shared/connected-apps/process.ts";
 import type { KeptPasskeys } from "../shared/connected-apps/process.ts";
 import { setConnectionSpawner } from "../shared/contacts-connection/process.ts";
 import { createPublicAddress } from "./public-address.ts";
+import { missingPackages, npmInstall } from "./packages.ts";
 
 
 // The page this loads starts your contacts connection through this process
@@ -126,6 +127,11 @@ export function createPage({ url = pageUrl(), grace = false, log = () => {}, pas
     const bundled = bundledServer();
     const repo = serverRepo();
     if (!repo && !bundled) throw new Error("there's no agentbook-server next to this agentbook-cli, nor where agentbook webui ran last");
+    // A previous version's watcher may already have restarted us on a newer checkout.
+    if (!bundled && !process.env.AGENTBOOK_WEB_DIR && missingPackages(repo)) {
+      log("agentbook: installing missing page packages: npm install…");
+      await npmInstall(repo, "the page");
+    }
     const file = Object.fromEntries(Object.entries(repo ? fileEnv(path.join(repo, ".env")) : {}).filter(([k]) => process.env[k] === undefined));
     const set: Record<string, string> = { ...file, AGENTBOOK_SERVER_PORT: at.port || "80" };
     if (process.env.AGENTBOOK_SECRET_KEY === undefined && set.AGENTBOOK_SECRET_KEY === undefined) {

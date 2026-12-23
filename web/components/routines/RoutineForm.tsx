@@ -256,7 +256,7 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const body: Record<string, unknown> = { name: f.name.trim(), prompt: f.prompt.trim(), schedule: scheduleOfForm(f), links: f.links, thread: into || null };
-    if (!into) Object.assign(body, { agent: f.agent, root: f.root.trim().replace(/^~(?=\/|$)/, data.home || "~") });
+    if (!into) Object.assign(body, { feed: f.feed, agent: f.agent, root: f.root.trim().replace(/^~(?=\/|$)/, data.home || "~") });
     setBusy(true);
     // post: a change your machines run only once your passkey OKs it (428) asks for it and goes again, signed.
     const { ok, data: out } = await post<{ id?: string; name?: string; next?: string; passkey?: boolean }>(f.rid ? `/api/routines/${encodeURIComponent(f.rid)}` : "/api/routines", body, { quiet: true });
@@ -307,6 +307,17 @@ export function RoutineFormView({ machine }: { machine?: string } = {}) {
             </select>
             {linkedThreads.length ? null : <small className="rtf-help">Link a thread to continue it instead.</small>}
           </dd>
+          {into ? null : (
+            <>
+              <dt>Post to feed</dt>
+              <dd className="rtf-switch">
+                <label className="switch switch--sm switch--flush">
+                  <input type="checkbox" name="feed" aria-label="Post to feed" checked={f.feed} onChange={(e) => setForm({ feed: e.target.checked })} />
+                  <span className="track" />
+                </label>
+              </dd>
+            </>
+          )}
           <dt>Runs as</dt>
           <dd>{where}</dd>
         </dl>

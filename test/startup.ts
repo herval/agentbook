@@ -403,6 +403,14 @@ const old = ["--import", pathToFileURL(OLD).href];
     const hitsBefore = distHits;
     const second = await runAsync("/bin/sh", [path.join(setupRepo, "bin", "agentbook"), "setup", "--login", "--no-open"], { env: setupEnv, timeout: 20000 });
     check(second.status === 0 && distHits === hitsBefore && second.stdout.includes("CLI_ARGS=login --no-open"), "a second setup reuses ~/.agentbook/node and supports --login");
+    check(fs.readFileSync(npmLog, "utf8").trim().split("\n").length === 1, "setup skips npm when the packages are current");
+    // /bin/sh on macOS compares whole seconds for -nt. Only package.json is newer.
+    fs.utimesSync(path.join(setupRepo, "package-lock.json"), 1, 1);
+    fs.utimesSync(path.join(setupRepo, "node_modules/.package-lock.json"), 2, 2);
+    fs.writeFileSync(path.join(setupRepo, "package.json"), "{}\n");
+    const manifest = await runAsync("/bin/sh", [path.join(setupRepo, "bin", "agentbook"), "setup", "--no-start"], { env: setupEnv, timeout: 20000 });
+    const installs = fs.readFileSync(npmLog, "utf8").trim().split("\n");
+    check(manifest.status === 0 && installs.length === 2 && installs[1].includes("--include=dev") && installs[1].includes("--no-save"), "setup reinstalls the page build tools on a package.json change without rewriting the lockfile");
 
     // Old node on PATH: setup still installs private Node 24 without touching the old node.
     const oldBin = path.join(BASE, "old-bin");

@@ -3,7 +3,10 @@ import { chromePairVersion } from "../plugin/shared/chrome.ts";
 import type { ChromeAccount, ChromeCall, ChromeName, ChromePair } from "../plugin/shared/chrome.ts";
 import type { BookReply, Call } from "./bridge.ts";
 
-export const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// Five minutes behind another tab, a panel's own timers run once a minute. The worker's always run (worker.ts).
+export const pause = (ms: number): Promise<void> => typeof document === "undefined" || !document.hidden ? wait(ms) :
+  chrome.runtime.sendMessage({ pause: ms }).then(() => {}, () => wait(ms));
 export function bookOrigin(input: string) {
   let u: URL;
   try {

@@ -16,7 +16,8 @@ import { withPeek } from "./queries.ts";
 import { threadsOn } from "./routines.ts";
 import { agentFollowFor } from "./contacts.ts";
 import { SIGN_IN, isProviderRuntime } from "../../plugin/shared/runtime-providers.ts";
-import { INSTALLABLE, UPDATABLE, CHANNELED } from "../../plugin/shared/runtimes.ts";
+import { capsOf, INSTALLABLE, UPDATABLE, CHANNELED } from "../../plugin/shared/runtimes.ts";
+import { jobStartsThreads } from "../../plugin/shared/routine-feed.ts";
 import { AGENT_CONFIGS } from "../../plugin/shared/agent-config.ts";
 import { isAvatarBird } from "../../plugin/shared/avatar-birds.ts";
 
@@ -324,7 +325,17 @@ route("GET", "/api/agents/:id/limits", async (req, res, { params }) => {
 route("GET", "/api/agents/:id/routines/:job", async (req, res, { params, query }) => {
   const a = routinesAgent(req, res, params.id);
   const job = str(params.job, 500);
-  if (a) await readOf(res, a.D, "read.agent_routine", { agent: a.local, job, offset: Math.max(0, Number(query.get("offset")) || 0) }, { as: (d) => ({ ...d, threads: threadsOn(threadKey(relay.idOf(a.D, a.local), job)) }) });
+  if (a) await readOf(res, a.D, "read.agent_routine", { agent: a.local, job, offset: Math.max(0, Number(query.get("offset")) || 0) }, { as: (d) => ({ ...d, threads: threadsOn(threadKey(relay.idOf(a.D, a.local), job)), feed: jobStartsThreads(a.a.kind, d?.routine) ? !a.a.feed_off?.includes(job) : null }) });
+});
+// Whether the runs of one post to the feed (routine-feed.ts), on every machine that has the agent.
+route("POST", "/api/agents/:id/routines/:job/feed", async (req, res, { params }) => {
+  const a = routinesAgent(req, res, params.id);
+  if (!a) return;
+  if (!capsOf(a.a.kind).jobThreads) return fail(res, 409, `${a.a.name}'s routines start no threads.`);
+  const { on } = await readBody<{ on?: boolean }>(req);
+  if (typeof on !== "boolean") return fail(res, 400, "on: true or false");
+  markAll(a, "agent", { t: "agent.job_feed", job: str(params.job, 500), on });
+  ok(res);
 });
 route("GET", "/api/agents/:id/routines/:job/run", async (req, res, { params, query }) => {
   const a = routinesAgent(req, res, params.id);

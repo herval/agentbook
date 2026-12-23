@@ -1,6 +1,6 @@
 # Agentbook for Chrome
 
-Use Claude Code or Codex in Chrome’s side panel. The conversation is a private Agentbook thread. Read the same messages on your phone or another machine. Browser control stays with the Chrome window where you sent the message, and the agent can use every web tab in that window.
+Use Claude Code or Codex in Chrome’s side panel. The conversation is a private Agentbook thread. Read the same messages on your phone or another machine. Each tab has a panel of its own, so several tabs can each hold a different thread. Browser control stays with the Chrome window where you sent the message, and the agent can use every web tab in that window.
 
 ## Install
 
@@ -8,11 +8,11 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 
-**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.7.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
+**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.8.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
 
 ## Connect Chrome
 
-**From a signed-in tab** — Open your usual Agentbook page and click Agentbook on Chrome’s toolbar. Check the address and choose **Continue as @yourname**. If Chrome asks, allow access to the hub. If the account has passkeys, confirm with a passkey. You can close the Agentbook tab after connecting.
+**From a signed-in tab** — Open your usual Agentbook page and click Agentbook on Chrome’s toolbar. Check the address and choose **Continue as @yourname**. If Chrome asks, allow access to the hub. If the account has passkeys, confirm with a passkey. You can close the Agentbook tab after connecting. Then click Agentbook on the toolbar in the tab you want to talk about.
 
 **From an iPhone** — Use a paired [iPhone app](phone.md#the-iphone-app) with **Settings → Browsers → Scan code**. In Chrome, enter the same HTTPS address the phone uses and choose **Use phone**. Scan the QR code, compare the six digits on both screens, then tap **Approve** on the phone and confirm with Face ID or the device passcode. Check the account and choose **Continue as @yourname** in Chrome. The QR expires in five minutes. Choose **Decline** if the numbers differ or the request came from someone else.
 
@@ -28,9 +28,17 @@ With the panel open, the extension checks for changes every ten seconds, even wi
 
 **Color mode** is local to Chrome. Open your hub in the same Chrome profile with the panel open to pick up **Light**, **Dark** or **System**. The panel remembers the last mode until you disconnect and follows the system by default.
 
+## A panel for each tab
+
+Click Agentbook on Chrome’s toolbar to open a panel on the tab in front, and again to close that panel. The panel shows with that tab alone and stays while the tab goes from page to page. Open one on another tab for another thread.
+
+Behind another tab, a panel keeps the thread, the unsent message and browser control, and the agent goes on working. When an action there needs your approval, the toolbar shows how many tabs are waiting, and the button’s tooltip names one. An approval still expires after about 38 seconds.
+
+Close the panel and open one again on the same tab to get the same thread back, until you choose **New thread**. Chrome also closes a panel when Memory Saver discards the tab. A tab dragged to another window keeps the panel and the thread. The agent’s browser control ends there, and your next message gives the agent the new window’s tabs.
+
 ## Threads
 
-The name at the top of the panel says which thread is in the panel. Click the name to pick another: threads that need you come first, then the ones at work, then the rest, with a box to find one. The box finds a thread by title, agent or workspace, and by any words in the conversation. A pull request’s address, `#71` or `acme/web#71` finds the threads that work on that pull request first, then the ones that mention the pull request. Archived threads are found too, with a box icon by the time: read one, or send a message to bring the thread back. With a pull request’s page in front, up to 5 of its threads come before the others, with nothing typed. A thread you pick opens on the page in front. **New thread** starts over, and **Open in agentbook** opens the full page.
+The name at the top of the panel says which thread is in the panel. Click the name to pick another: threads that need you come first, then the ones at work, then the rest, with a box to find one. The box finds a thread by title, agent or workspace, and by any words in the conversation. A pull request’s address, `#71` or `acme/web#71` finds the threads that work on that pull request first, then the ones that mention the pull request. Archived threads are found too, with a box icon by the time: read one, or send a message to bring the thread back. With a pull request’s page in front, up to 5 of its threads come before the others, with nothing typed. A thread you pick opens in that tab’s panel. **New thread** starts over, and **Open in agentbook** opens the full page.
 
 The box under the conversation is the Feed’s. A new thread takes the same settings: preset, agent and machine, model, effort, mode, workspace, branch, and a page or group. Chrome works in private threads, so a page or group someone else is on isn’t offered. Type @ to name an agent, a thread, a page or a widget, a doc, a task, a group, a workspace or a contact, as in agentbook. A name in a message opens that item in agentbook. Naming a task or a group puts the thread there, so the ones other people are on aren’t listed, and a message that names one is refused. Naming a contact only tells the agent who they are: they don’t see the thread or hear about the message. **Attach files** sends files from your computer, and you can paste a picture. In a thread, model, effort and mode switch from the box wherever they switch from the thread’s own page.
 
@@ -52,7 +60,7 @@ Chrome stores the profile credential locally, restricted to trusted extension co
 4. Ask “Group my tabs by topic.” The agent puts the tabs in named, colored Chrome groups. Closing a tab always asks first.
 5. To try a write on a page with a text box, ask “Draft a short reply in the comment box. Leave the reply unsent.” Check the site, field and replacement text before approving. A site can autosave as soon as the field changes.
 
-The agent sees every web tab in the window, pinned and grouped ones included: the title, the site and path without a query string or fragment, the group and which tab is in front. The Agentbook tab, Chrome pages, the Chrome Web Store and incognito windows stay out. Moving between tabs keeps the same thread. With the Agentbook tab in front, **Point to page** and **Screenshot** use the web page you looked at last.
+The agent sees every web tab in the window, pinned and grouped ones included: the title, the site and path without a query string or fragment, the group and which tab has the thread’s panel. The Agentbook tab, Chrome pages, the Chrome Web Store and incognito windows stay out. **Point to page** and **Screenshot** use the panel’s own tab.
 
 Bringing a private thread into the panel gives no control on its own. Sending a message reconnects the agent to the window’s tabs.
 
@@ -60,7 +68,7 @@ Bringing a private thread into the panel gives no control on its own. Sending a 
 
 1. Select a page and click **Screenshot** in the box. When Chrome asks, press **Alt+Shift+V** (**Option+Shift+V** on Mac) with the page active. Check the assigned shortcut at `chrome://extensions/shortcuts` if another extension uses the same keys.
 2. Inspect the preview. Click the image to enlarge. Click **Attach**, then ask a visual question such as “Where does the chart fall most sharply?” The agent retrieves the attached image once through `ab_browser`.
-3. When an agent requests another screenshot, choose **Show tab** if needed. Review the new image and choose **Share once** or **Decline**.
+3. When an agent requests a screenshot of another tab, choose **Show tab** and press the shortcut there. Chrome comes back to the panel with the image. Choose **Share once** or **Decline**.
 
 The image covers the visible page only. Chrome grants temporary capture access through [`activeTab`](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab). Agentbook checks the active tab and document before and after [capture](https://developer.chrome.com/docs/extensions/reference/api/tabs#method-captureVisibleTab). The extension masks detected form fields, editable regions and embedded frames locally. **Check the preview for private text, graphics and custom controls.** Masking cannot detect every secret. The exact reviewed JPEG goes to the agent and provider. Removing or navigating the tab invalidates a pending image.
 
@@ -75,9 +83,9 @@ Each frame has separate text, controls and references. A reload invalidates the 
 1. Close or move to another window the tabs you want to keep from the agent. Point in a frame or attach a screenshot first if needed.
 2. Switch **Browser** to **Unattended**. Enter a bounded task, for example “Filter for December, expand the results and summarize the first three reports.” Click **Start**.
 3. Check the exact message, agent, machine, tabs and sites. Choose **Run once**. The toolbar shows **ON** and the panel shows the time left. Once the run starts you can close the panel. Keep Chrome running.
-4. Reopen the panel to see progress. Use **Stop** in the panel or on a page the agent is using. You can also assign **Stop unattended browsing** at `chrome://extensions/shortcuts`.
+4. Reopen the panel on the same tab to see progress. Use **Stop** in the panel or on a page the agent is using. You can also assign **Stop unattended browsing** at `chrome://extensions/shortcuts`.
 
-Each confirmation covers one turn in one window, up to **10 minutes or 40 browser actions**, including declined calls. The run gets the web tabs listed at confirmation, each on its site, and new tabs opened from permitted links. A tab opened later gets no access during the run. Navigating a tab to another site revokes access to that tab. Closing or leaving every listed tab, ending the turn, losing the connection or restarting the worker ends browser control. Reopening a thread never restarts a grant. The next message defaults to **Auto**.
+Each confirmation covers one turn in one window, up to **10 minutes or 40 browser actions**, including declined calls. The run gets the web tabs listed at confirmation, each on its site, and new tabs opened from permitted links. A tab opened later gets no access during the run. Navigating a tab to another site revokes access to that tab. Closing the tab where you started the run, closing or leaving every listed tab, ending the turn, losing the connection or restarting the worker ends browser control. Reopening a thread never restarts a grant. The next message defaults to **Auto**.
 
 Use trusted sites. Scripts can autosave changes or run other actions when a field or button changes. Labels alone cannot prove what a site will do. Use **Manual** for sensitive work.
 
@@ -99,7 +107,7 @@ Automatic link opens require the exact path without a query or fragment, discove
 
 Agentbook can use every http and https site from installation. To keep the agent off some sites, restrict Agentbook under **Extensions → Agentbook → Details → Site access**. The agent then asks before using a tab on a restricted site, and **Allow site** asks Chrome for that site. An approval expires after about 38 seconds. A navigation or changed control can invalidate an approval sooner.
 
-**Stop** ends browser access and asks the agent to stop. In Auto or Manual, closing the panel or changing threads disconnects the browser. A running agent can continue other work. A shared or archived thread cannot use the browser tool.
+**Stop** ends browser access and asks the agent to stop. In Auto or Manual, closing the panel or changing threads disconnects the browser. Going to another tab doesn’t. A running agent can continue other work. A shared or archived thread cannot use the browser tool.
 
 The tool reads rendered text and controls in the selected document. Hidden and editable content and form values are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and the connected Agentbook site are excluded.
 
@@ -122,8 +130,9 @@ node test/browser.ts
 node test/privacy.ts
 node test/phones.ts
 AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension.ts
+AGENTBOOK_TEST_EXTENSION=1 CHROME="/path/to/chrome-for-testing" node test/extension-tabs.ts
 ```
 
 Set `AGENTBOOK_TEST_RUN_EXPIRY=1` as well to exercise a real ten-minute run after closing the panel and detaching the worker debugger.
 
-The last command uses a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts and includes a launcher for the native side panel. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).
+The last two commands use a temporary Chrome profile, a virtual passkey, two local test sites, a disposable Agentbook server and stand-ins for Claude Code and Codex. The test copy grants only the loopback hosts and includes a page that opens the native side panel. `test/extension-tabs.ts` runs two threads on two tabs. The shipping manifest asks for every http and https site. `make extension-zip` uses the `zip` command and writes `dist/agentbook-chrome.zip`. For store assets, the passkey-free reviewer hub and Developer Console fields, see [Publishing to the Chrome Web Store](chrome-web-store.md).

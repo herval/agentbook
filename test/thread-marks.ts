@@ -6,7 +6,7 @@
 // kept). A thread written in after it was archived there isn't archived here, a mark for a thread this page doesn't
 // have yet is set once its machine sends it, and what was set before marks traveled is kept as marks once. An agent's
 // picture and bio go too, a picture this page lacks fetched from another page of yours first; the picture its runtime
-// gives it doesn't. A thread dismissed from Needs you is off it on both, until it asks again. A thread's pull requests go as marks too: linked or unlinked on a page, and where each stands as a
+// gives it doesn't. So does which of its scheduler's jobs post to the feed. A thread dismissed from Needs you is off it on both, until it asks again. A thread's pull requests go as marks too: linked or unlinked on a page, and where each stands as a
 // page read it, the later read winning, with the lines a change makes on the thread.
 // Run: node test/thread-marks.ts
 
@@ -155,6 +155,14 @@ try {
   marks.hear(alpha, { t: "session.hello" });
   await sleep(1300);
   check(alpha.store.state.sessions["s-a9"]?.archived === true, "and set once its machine sends it");
+
+  // Whether a job of its scheduler posts to the feed, each by the job's id.
+  const offs = (D: typeof alpha) => JSON.stringify(D.store.state.agents.claude.feed_off || []);
+  markAll(agentRef("beta~claude"), "agent", { t: "agent.job_feed", job: "digest", on: false });
+  check(offs(beta) === '["digest"]' && state.thread_marks["agent:m-beta:claude"]?.set["feed:digest"]?.v === false && (await send()).some((r) => r.id === "agent:m-beta:claude"), "a job of beta's Claude kept off the feed here is a mark, which goes to beta's page");
+  check(take(fromBeta("agent", ME, "claude", { "feed:digest": { v: false, at: ago(2) }, "feed:water": { v: false, at: ago(2) } })) === 1 && offs(alpha) === '["digest","water"]', `alpha's, kept off there, are off here (${offs(alpha)})`);
+  check(take(fromBeta("agent", ME, "claude", { "feed:digest": { v: true, at: ago(1) } })) === 1 && offs(alpha) === '["water"]', "and one posting again there posts here, the other as it was");
+  check(take(fromBeta("agent", ME, "claude", { "feed:water": { v: true, at: ago(3) } })) === 0 && take(fromBeta("agent", ME, "claude", { "feed:water": { v: "no", at: ago(0.5) } })) === 0 && offs(alpha) === '["water"]', "an older one, or one that isn't yes or no, changes nothing");
 
   // ---------- set before marks traveled ----------
   alpha.store.commit({ t: "session.hello", proc: "pa3", session_id: "s-a3", agent: "claude", agent_name: "Claude", kind: "claude-code" });

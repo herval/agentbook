@@ -1,7 +1,7 @@
 // What you set on a thread or an agent on a page, kept so it travels to your other machines' pages (server/records.ts,
 // server/api/marks.ts): a thread archived, hidden or dismissed from Needs you; an agent hidden or renamed, its picture and its
-// bio. Each page keeps these on its own copy of the machine's store (session.flag, agent.hidden, agent.rename,
-// agent.avatar, agent.profile), which nothing sends anywhere; this record of them, one per thread or agent, goes page
+// bio, and which of its scheduler's jobs post to the feed. Each page keeps these on its own copy of the machine's store (session.flag, agent.hidden, agent.rename,
+// agent.avatar, agent.profile, agent.job_feed), which nothing sends anywhere; this record of them, one per thread or agent, goes page
 // to page as the other records do. A picture goes as its hash and type: a page without its bytes asks another page of yours for them.
 //
 // By the thread's or agent's machine and its id there (`local`), which is the same on every page, each mark with when
@@ -36,6 +36,9 @@ export type PrLink = Omit<PostPr, "gh" | "read">;
 // A thread's pull request's marks, by its link: its link, and where it stands.
 export const prMark = (url: string) => `pr:${String(url).toLowerCase()}` as const;
 export const ghMark = (url: string) => `gh:${String(url).toLowerCase()}` as const;
+// An agent's job's mark: whether its runs post to the feed (routine-feed.ts), by the job's id.
+export const feedMark = (job: string) => `feed:${job}` as const;
+const isFeedMark = (f: string) => f.startsWith("feed:") && f.length > 5 && f.length <= 505;
 const isPrMark = (f: string) => (f.startsWith("pr:") || f.startsWith("gh:")) && !!prOfUrl(f.slice(3));
 const HOWS: PrHow[] = ["opened", "worked", "you", "agent", "branch"];
 // A card as GitHub said a pull request stood goes whole, but not a big one (as a machine's post.pr, protocol.ts).
@@ -63,7 +66,7 @@ export const LONG_AGO = "2000-01-01T00:00:00.000Z";
 export const markId = (of: ThreadMark["of"], machine: string, local: string) => `${of}:${machine}:${local}`;
 
 const fieldsOf = (of: unknown): readonly string[] => (of === "post" || of === "agent" ? MARKS[of] : []);
-const isField = (of: unknown, f: string) => fieldsOf(of).includes(f) || (of === "post" && isPrMark(f));
+const isField = (of: unknown, f: string) => fieldsOf(of).includes(f) || (of === "post" ? isPrMark(f) : of === "agent" && isFeedMark(f));
 const TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 // An avatar as it travels: a picture by its hash and type, an emoji, a bird, or none (null).
 export function avatarOf(v: unknown): Avatar | null | undefined {

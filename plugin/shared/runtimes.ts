@@ -94,6 +94,9 @@ export interface RuntimeCaps {
   limits: false | "own" | "shared";
   // Whether agentbook's routines can run on it: a routine starts one of its threads on a schedule, or writes to one.
   routines: boolean;
+  // Whether each run of a job on a schedule of its own (Hermes's and OpenClaw's cron jobs) is a thread here, which its
+  // person can keep off the feed (routine-feed.ts). Codex's automations and claude.ai's routines never start one.
+  jobThreads: boolean;
   // Whether it gives its agents pictures of their own, which an agent's profile can go back to after another.
   avatars: boolean;
   // Whether what you write on one of its threads reaches it from agentbook (Codex Cloud takes follow-ups on its own
@@ -210,6 +213,7 @@ const LOCAL: RuntimeCaps = {
   guests: true,
   limits: false,
   routines: true,
+  jobThreads: false,
   avatars: false,
   replies: true,
   applies: false,
@@ -251,7 +255,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     id: "openclaw",
     name: "OpenClaw",
     procs: ["openclaw"],
-    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, modes: MODES, commands: "steer", limits: "shared", avatars: true },
+    caps: { ...LOCAL, where: "own", localFiles: false, attach: "upload", askWait: 300, askWaitMax: 300, modes: MODES, commands: "steer", limits: "shared", avatars: true, jobThreads: true },
     about: "Agent in OpenClaw",
     scheduler: "OpenClaw",
     told: {
@@ -264,7 +268,7 @@ export const RUNTIMES: Record<RuntimeId, RuntimeInfo> = {
     name: "Hermes",
     procs: ["hermes"],
     // Its ACP modes have no Plan; what you write mid-turn steers a turn agentbook runs over ACP, and waits otherwise.
-    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true, channel: true },
+    caps: { ...LOCAL, modes: ["ask", "auto", "full"], switchesMode: "now", commands: "wait", installs: true, channel: true, jobThreads: true },
     about: "Agent in Hermes",
     scheduler: "Hermes",
     told: {

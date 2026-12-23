@@ -23,6 +23,7 @@ import path from "node:path";
 import { CLI_LOG, cleanEnv, openLog } from "../lib/common.ts";
 import { BUNDLED, CODE_ROOT } from "../shared/bundle.ts";
 import { HOME } from "../shared/store.ts";
+import { checkPage, missingPackages, npmInstall } from "./packages.ts";
 import { INSTALL_MARK } from "./update.ts";
 
 const REPO = path.resolve(CODE_ROOT, "..");
@@ -35,7 +36,8 @@ const WAIT_MS = Number(process.env.AGENTBOOK_RELOAD_WAIT_MS || DEFAULT_WAIT_MS);
 const RETRY_MS = Number(process.env.AGENTBOOK_RELOAD_RETRY_MS || 5e3);
 
 // Whether a file a commit changed is code this process runs.
-export const runs = (file: string) => (/^(plugin|server)\//.test(file) && !/\.md$/i.test(file)) || /^package(-lock)?\.json$/.test(file);
+const manifest = (file: string) => /^package(-lock)?\.json$/.test(file);
+export const runs = (file: string) => (/^(plugin|server)\//.test(file) && !/\.md$/i.test(file)) || manifest(file);
 
 // The checkout this daemon starts itself again from as it changes, or null: run from a checkout's source (not the
 // one-file build), with the person's own data.
@@ -118,7 +120,7 @@ export function watchCheckout({ repo, busy = () => false, log = () => {}, check 
   const [gitDir, commonDir] = dirs;
   const short = (c: string) => c.slice(0, 7);
   // The commit it waits to start again on, and since when. `failed`: the last one whose code didn't build or start.
-  let pending: { to: string; since: number; files: number } | null = null;
+  let pending: { to: string; since: number; files: number; packages: boolean } | null = null;
   let failed: string | null = null;
   let settle: NodeJS.Timeout | null = null;
   let retry: NodeJS.Timeout | null = null;
@@ -154,7 +156,7 @@ export function watchCheckout({ repo, busy = () => false, log = () => {}, check 
       pending = null;
       return;
     }
-    pending = { to: now, since: pending?.since ?? Date.now(), files };
+    pending = { to: now, since: pending?.since ?? Date.now(), files, packages: !!changed?.some(manifest) };
     attempt();
   }
 
@@ -167,10 +169,15 @@ export function watchCheckout({ repo, busy = () => false, log = () => {}, check 
       retry.unref();
       return;
     }
-    const { to, files } = pending;
+    const { to, files, packages } = pending;
     checking = true;
     let why: string | null;
     try {
+      if (packages || missingPackages(repo)) {
+        log(`agentbook: installing packages for ${short(to)}: npm install…`);
+        await npmInstall(repo, short(to));
+        await checkPage(repo);
+      }
       why = await check(repo);
     } catch (e) {
       why = e.message;

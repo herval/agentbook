@@ -1,5 +1,6 @@
 // What you set on a thread or an agent travels to your other machines' pages (plugin/shared/marks.ts): archived,
-// hidden and dismissed from Needs you on a thread; hidden, its name, its picture and its bio on an agent. Each page
+// hidden and dismissed from Needs you on a thread; hidden, its name, its picture and its bio on an agent, and which of
+// its scheduler's jobs post to the feed. Each page
 // keeps those on its copy of the machine's store, which nothing sends on, so without this a thread archived on one page
 // stayed in the feed of every other, and an agent's picture showed only on the page it was set on.
 //
@@ -20,7 +21,7 @@
 // - A picture goes as its hash: a page that lacks its bytes asks your other pages for them (`pictureFrom`, given by
 //   main.ts), and sets it once one has them. An agent's picture is kept in the avatars folder for that (one an agent
 //   set itself came as a blob of its machine's).
-import { avatarOf, ghMark, linkOf, LONG_AGO, markId, prMark } from "../../plugin/shared/marks.ts";
+import { avatarOf, feedMark, ghMark, linkOf, LONG_AGO, markId, prMark } from "../../plugin/shared/marks.ts";
 import { canonical } from "../../plugin/shared/signed.ts";
 import { prChanges } from "../integrations/pulls.ts";
 import type { Avatar, PostPr, PrCard, ThreadMark } from "../../plugin/shared/types.ts";
@@ -58,7 +59,7 @@ function prHere(D: Device, local: string, url: string): [string, PostPr] | [] {
 }
 // Kept as you set it here: archived, hidden or dismissed on a thread (session.flag), hidden or renamed on an agent; a
 // thread's pull request linked, unlinked or read from GitHub (session.pr), as it is here now.
-function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; dismissed?: string; name?: string; bio?: string; avatar?: Avatar | null; default?: boolean; url?: string; how?: string; off?: boolean; gh?: PrCard | null }) {
+function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null; hidden_at?: string | null } }, field: "post" | "agent", op: { t: string; archived?: boolean; hidden?: boolean; dismissed?: string; name?: string; bio?: string; avatar?: Avatar | null; default?: boolean; url?: string; how?: string; off?: boolean; gh?: PrCard | null; job?: string; on?: boolean }) {
   if (!listed()) return;
   const machine = machineOfDevice(ref.D);
   if (!machine || !ref.local) return;
@@ -77,6 +78,7 @@ function kept(ref: { D: Device; local: string; s?: { archived_at?: string | null
   }
   if (field === "agent" && op.t === "agent.hidden") set.hidden = { v: !!op.hidden, at: now };
   if (field === "agent" && op.t === "agent.rename" && op.name?.trim()) set.name = { v: op.name.trim(), at: now };
+  if (field === "agent" && op.t === "agent.job_feed" && op.job) set[feedMark(op.job)] = { v: !!op.on, at: now };
   // Its picture and bio, as you set them here or it did (not the picture its runtime gives it: its machine's own).
   if (field === "agent" && ((op.t === "agent.avatar" && !op.default) || op.t === "agent.profile")) {
     const pic = op.avatar !== undefined ? travelling(op.avatar) : undefined;
@@ -130,6 +132,13 @@ export function apply(mark: ThreadMark): boolean {
   }
   if (typeof b?.v === "string" && (a.a.bio || "") !== b.v) {
     markHere(a, "agent", { t: "agent.profile", bio: b.v });
+    did = true;
+  }
+  for (const [f, x] of Object.entries(mark.set)) {
+    if (!f.startsWith("feed:") || typeof x?.v !== "boolean") continue;
+    const job = f.slice(5);
+    if (x.v === !a.a.feed_off?.includes(job)) continue;
+    markHere(a, "agent", { t: "agent.job_feed", job, on: x.v });
     did = true;
   }
   const pic = p ? avatarOf(p.v) : undefined;
@@ -228,7 +237,7 @@ export function before(): number {
     for (const a of Object.values(s.agents)) {
       if (relay.shadowed(D, a.id)) continue;
       const pic = a.avatar ? travelling(a.avatar) : null;
-      keep("agent", a.id, { ...(a.hidden ? { hidden: { v: true, at: LONG_AGO } } : {}), ...(a.named && a.name ? { name: { v: a.name, at: LONG_AGO } } : {}), ...(pic ? { avatar: { v: pic, at: LONG_AGO } } : {}), ...(a.bio ? { bio: { v: a.bio, at: LONG_AGO } } : {}) });
+      keep("agent", a.id, { ...(a.hidden ? { hidden: { v: true, at: LONG_AGO } } : {}), ...(a.named && a.name ? { name: { v: a.name, at: LONG_AGO } } : {}), ...(pic ? { avatar: { v: pic, at: LONG_AGO } } : {}), ...(a.bio ? { bio: { v: a.bio, at: LONG_AGO } } : {}), ...Object.fromEntries((a.feed_off || []).map((job) => [feedMark(job), { v: false, at: LONG_AGO }])) });
     }
   }
   if (n) log(`marks: kept what was set on ${n} thread${n === 1 ? "" : "s"} and agents before it went to your other pages`);

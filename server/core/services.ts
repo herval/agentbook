@@ -18,7 +18,7 @@ import { createSearch } from "../search.ts";
 import { HOME as AGENTBOOK_HOME } from "../../plugin/shared/home.ts";
 import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
-import { keptOff, ownerOf } from "./refs.ts";
+import { keptOff, ownerOf, quietThread } from "./refs.ts";
 import { feedSeen, sideOnce, signedInNow, threadSeen, workSeen } from "../api/views.ts";
 import { postSeenBy } from "../api/feed-posts.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
@@ -163,6 +163,6 @@ export const images = createImages({
 images.resume();
 imagesOf = images.summary;
 // Threads' news for the bell (news.ts). A turn is news from 10 minutes on.
-news = createNews({ commit, ownerOf, idOf: (D, local) => relay.idOf(D, local), hidden: keptOff, newsOf: (uid) => state.news?.[uid] || [], turnMs: Number(process.env.AGENTBOOK_NEWS_TURN_MS || 600e3), waitMs: Number(process.env.AGENTBOOK_NEWS_MS || 3000), log });
+news = createNews({ commit, ownerOf, idOf: (D, local) => relay.idOf(D, local), hidden: keptOff, quiet: (D, local) => quietThread(D, D.store.state.sessions[local]), newsOf: (uid) => state.news?.[uid] || [], turnMs: Number(process.env.AGENTBOOK_NEWS_TURN_MS || 600e3), waitMs: Number(process.env.AGENTBOOK_NEWS_MS || 3000), log });
 // Notifications on your phones (phone-push.ts), through agentbook-relay.
 phonePush = createPhonePush({ storage, secrets, look: wantsOf, send: relaySender(AGENTBOOK_HOME), log, ...(process.env.AGENTBOOK_PUSH_MS ? { pokeMs: Number(process.env.AGENTBOOK_PUSH_MS), holdMs: Number(process.env.AGENTBOOK_PUSH_HOLD_MS || 30e3), ...(process.env.AGENTBOOK_PUSH_ACTIVE_MS ? { activeMs: Number(process.env.AGENTBOOK_PUSH_ACTIVE_MS) } : {}), retryMs: Number(process.env.AGENTBOOK_PUSH_MS) } : {}) });

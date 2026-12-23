@@ -5,6 +5,7 @@ import type { Tabs } from "./tabs.ts";
 import type { Book } from "./connection.ts";
 import { useDraft } from "../web/lib/hooks.ts";
 import { listen } from "./actions.ts";
+import { useShown } from "./use-tabs.ts";
 import { watchThread } from "./watch.ts";
 import type { Activity, Mode, Review } from "./actions.ts";
 
@@ -68,13 +69,26 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
     };
   }, []);
 
+  // The tab went to another window. The person let the agent into the tabs of the one before.
+  const from = useRef(tabs);
   useEffect(() => {
-    if (!post) return;
+    if (from.current === tabs) return;
+    from.current = tabs;
+    if (!live) return;
+    release();
+    report.current(new Error("Browser disconnected: the tab moved to another window."));
+  }, [tabs]);
+
+  // Behind another tab, only a thread at work in the browser is followed: its turn's end is the browser's too.
+  const shown = useShown();
+  const follow = shown || live;
+  useEffect(() => {
+    if (!post || !follow) return;
     return watchThread(book, post, setThread, (e) => {
       release();
       report.current(e);
-    });
-  }, [book, post]);
+    }, shown);
+  }, [book, post, follow, shown]);
 
   useEffect(() => {
     const turn = sent.current;

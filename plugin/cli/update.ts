@@ -35,6 +35,7 @@ import { newestOf } from "../shared/versions.ts";
 import { CLI_HOME, DB_FILE, HOME } from "../shared/store.ts";
 import { updateClaudePlugin } from "./claude-plugin.ts";
 import { createGate } from "./gate.ts";
+import { checkPage, missingPackages, npmInstall } from "./packages.ts";
 import { installedByClaude } from "./uninstall.ts";
 import { runtimeOf } from "../lib/mac-runtime.ts";
 
@@ -393,11 +394,10 @@ export function tryVersion(repo: string, { commit, version }: Head) {
 interface Installed {
   root: string;
   oldRoot: string | null;
-  undo: () => void;
+  undo: () => void | Promise<void>;
 }
-// The files someone changed in a clone. package-lock.json changed by itself isn't one: `npm install`, which setup and an
-// update run, rewrites it (a field the committed one lacks, the "peer" lines some versions of npm add). With anything
-// else changed, package.json say, it counts.
+// Older installs ran npm without --no-save, which could rewrite package-lock.json
+// (the "peer" lines some versions add). Count it only alongside another change.
 function ownChanges(repo: string): string[] {
   const files = gitOk(repo, ["status", "--porcelain", "--untracked-files=no"])
     .split("\n")
@@ -405,42 +405,34 @@ function ownChanges(repo: string): string[] {
     .filter(Boolean);
   return files.every((f) => f === "package-lock.json") ? [] : files;
 }
-// A clone: its checkout moved to main's commit. One with changes of its own is left alone. A whole install (it has
-// node_modules: the page's React and esbuild, iroh) gets its packages again when the version changed them, as
-// `agentbook setup` installs them; going back puts the old ones back too.
-function installClone(repo: string, head: Head, print: (line: string) => void): Installed {
+// A clone: leave local changes alone. Install changed or missing packages before the
+// handover, and restore the previous commit's packages on rollback.
+async function installClone(repo: string, head: Head, print: (line: string) => void): Promise<Installed> {
   const own = ownChanges(repo);
   if (own.length) throw new UpdateError(`${repo} has changes of its own (${own.slice(0, 3).join(", ")}${own.length > 3 ? ` and ${own.length - 3} more` : ""}), so it isn't updated: undo them, or update it by hand`);
   const was = gitOk(repo, ["rev-parse", "HEAD"]);
   gitOk(repo, ["reset", "-q", "--hard", head.commit]);
   const root = path.join(repo, "plugin");
-  const packages = fs.existsSync(path.join(repo, "node_modules")) && git(repo, ["diff", "--quiet", was, head.commit, "--", "package.json", "package-lock.json"]).status !== 0;
-  const undo = () => {
+  const packages = git(repo, ["diff", "--quiet", was, head.commit, "--", "package.json", "package-lock.json"]).status !== 0 || missingPackages(repo);
+  const undo = async () => {
     gitOk(repo, ["reset", "-q", "--hard", was]);
-    if (packages) npmInstall(repo);
+    if (packages) await npmInstall(repo, was.slice(0, 7));
   };
   if (packages) {
-    print(`${head.version} changes agentbook's packages: npm install…`);
-    const why = npmInstall(repo);
-    if (why) {
+    print(`Installing agentbook's packages for ${head.version}: npm install…`);
+    try {
+      await npmInstall(repo, head.version);
+      await checkPage(repo);
+    } catch (e) {
       try {
-        undo();
-      } catch {}
-      throw new UpdateError(`npm install didn't work for ${head.version}: ${why}`);
+        await undo();
+      } catch (back) {
+        throw new UpdateError(`${e.message}. Couldn't restore the previous install: ${back.message}`);
+      }
+      throw new UpdateError(e.message);
     }
   }
   return { root, oldRoot: root, undo };
-}
-// -> null when it worked, else why not
-function npmInstall(repo: string): string | null {
-  const env = cleanEnv();
-  const sibling = path.join(path.dirname(process.execPath), "npm");
-  const npm = process.env.AGENTBOOK_NPM || (fs.existsSync(sibling) ? sibling : "npm");
-  if (!process.env.AGENTBOOK_NPM && npm === sibling) env.PATH = `${path.dirname(process.execPath)}${path.delimiter}${env.PATH || ""}`;
-  const r = spawnSync(npm, ["install", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: repo, encoding: "utf8", timeout: 10 * 60e3, env });
-  if (r.status === 0) return null;
-  if (missing(r.error)) return "npm isn't on this machine's path";
-  return ((r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).trim().split("\n").filter(Boolean).at(-1) || "").slice(0, 300);
 }
 
 const claudeDir = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "plugins");
@@ -572,7 +564,7 @@ export async function update({ to = null, print = () => {}, waitMs = Number(proc
     remember({ running: { pid: process.pid, to: head.version, ...(main ? { commit: head.commit } : {}), at: new Date().toISOString() } });
     print(`${main ? "main" : head.tag} has agentbook-cli ${head.version}, at ${head.commit.slice(0, 10)}.`);
     tryVersion(install.repo, head);
-    const put = install.kind === "clone" ? installClone(install.repo, head, print) : installClaude(install.repo, head, print);
+    const put = install.kind === "clone" ? await installClone(install.repo, head, print) : installClaude(install.repo, head, print);
     const oldRoot = put.oldRoot || (was?.data?.root && fs.existsSync(path.join(was.data.root, "cli", "main.mjs")) ? was.data.root : null);
     // What happened, kept: on main, with the commits.
     const last = () => ({ from, to: head.version, at: new Date().toISOString(), ...(main ? { commit: head.commit, from_commit: fromCommit } : {}) });
@@ -603,7 +595,7 @@ export async function update({ to = null, print = () => {}, waitMs = Number(proc
     if (copied) restoreDatabase();
     let undone = true;
     try {
-      put.undo();
+      await put.undo();
     } catch {
       undone = false;
     }

@@ -164,13 +164,10 @@ case "$1" in
         https://github.com/herval/agentbook|https://github.com/herval/agentbook.git|git@github.com:herval/agentbook.git) git -C "$here" config agentbook.install clone ;;
       esac
     fi
-    if [ ! -d "$here/node_modules" ] || [ "$here/package-lock.json" -nt "$here/node_modules/.package-lock.json" ]; then
+    installed="$here/node_modules/.package-lock.json"
+    if [ ! -f "$installed" ] || [ "$here/package.json" -nt "$installed" ] || [ "$here/package-lock.json" -nt "$installed" ]; then
       echo "Installing agentbook's packages (npm install)…"
-      if [ -n "$npm_bin_dir" ]; then
-        (cd "$here" && PATH="$npm_bin_dir:$PATH" npm install --no-audit --no-fund --loglevel=error) || exit 1
-      else
-        (cd "$here" && npm install --no-audit --no-fund --loglevel=error) || exit 1
-      fi
+      (cd "$here" && PATH="${npm_bin_dir:+$npm_bin_dir:}$PATH" npm install --include=dev --include=optional --no-save --no-audit --no-fund --loglevel=error) || exit 1
     fi
     if [ "$1" = "--no-start" ]; then
       echo "agentbook is installed here. agentbook login puts this machine on your account; agentbook webui starts it."

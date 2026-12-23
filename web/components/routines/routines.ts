@@ -7,13 +7,15 @@
 import { create } from "zustand";
 import { fromNow, inactiveAgent, pad2, scheduleWords } from "../../lib/agents.ts";
 import { getJSON, post } from "../../lib/api.ts";
+import { reloadFeed } from "../../lib/feed.ts";
 import { firstLine, plural } from "../../lib/format.ts";
 import { agentOf, getApp, threadRow } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import { scheduleText } from "../../../plugin/shared/routines.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { By, RoutineLink, RoutineSchedule } from "../../../plugin/shared/types.ts";
-import type { AgentCron, CronJobs, RoutineForm, RoutineRow } from "../../lib/types.ts";
+import type { AgentCron, CronJobs, RoutineForm, RoutineRow, Thread } from "../../lib/types.ts";
+import type { ThreadSeen } from "../post/util.tsx";
 
 /* ---------- what's open ---------- */
 
@@ -254,15 +256,15 @@ export function openRoutineForm(r: (Partial<RoutineRow> & { id: string }) | null
   const base = { ...formSchedule(r?.every) };
   if (r) {
     const runsAs = routineAgent(r as RoutineRow);
-    return setRoutineUi({ err: "", form: { ...base, rid: r.id, name: r.name, prompt: r.prompt || "", agent: r.runs_as || "", root: r.root || "", links: (r.links || []).filter((l) => !(l.kind === "agent" && l.id === runsAs)), into: r.thread || "" } });
+    return setRoutineUi({ err: "", form: { ...base, rid: r.id, name: r.name, prompt: r.prompt || "", agent: r.runs_as || "", root: r.root || "", links: (r.links || []).filter((l) => !(l.kind === "agent" && l.id === runsAs)), into: r.thread || "", feed: r.feed !== false } });
   }
   const links: RoutineLink[] = [...(pre.thread ? [{ kind: "thread" as const, id: pre.thread }] : []), ...(pre.page ? [{ kind: "page" as const, id: pre.page }] : []), ...(pre.note ? [{ kind: "note" as const, id: pre.note }] : [])];
-  setRoutineUi({ err: "", form: { ...base, kind: "agent", name: pre.name || "", prompt: pre.prompt || "", agent: pre.agent || (pre.thread && threadRow(pre.thread)?.agent) || routineAgents()[0]?.id || "claude", writer: "", root: "", links, into: pre.thread || "" } });
+  setRoutineUi({ err: "", form: { ...base, kind: "agent", name: pre.name || "", prompt: pre.prompt || "", agent: pre.agent || (pre.thread && threadRow(pre.thread)?.agent) || routineAgents()[0]?.id || "claude", writer: "", root: "", links, into: pre.thread || "", feed: true } });
 }
 
 /* ---------- what its buttons do ---------- */
 
-const base = (id: string) => `/api/routines/${encodeURIComponent(id)}`;
+export const base = (id: string) => `/api/routines/${encodeURIComponent(id)}`;
 export async function runRoutine(r: Pick<RoutineRow, "id" | "kind" | "page">) {
   const res = await post(`${base(r.id)}/run`);
   if (res.ok) toast(r.kind === "code" ? (r.page ? "Running it now. The page shows what it changes in a few seconds." : "Running it now.") : "Started. The run shows on the routine, and in its thread.");
@@ -275,6 +277,27 @@ export async function switchRoutine(id: string, on: boolean) {
   if (res.ok) toast(on ? "On again." : "Paused. It won't run until you turn it on.");
   bumpRoutines();
   return res.ok;
+}
+// Whether a routine's runs post to the feed (plugin/shared/routine-feed.ts). `url`: agentbook's routine or an agent's own.
+// `name`: the routine's, when a run's button did it, away from the routine's page: its toast names it, with Undo.
+export async function switchFeed(url: string, on: boolean, name = "") {
+  const res = await post(`${url}/feed`, { on });
+  if (res.ok) toast(name ? `${name} ${on ? "posts to" : "is off"} the feed.` : on ? "Runs post to the feed." : "Runs stay off the feed.", name ? { label: "Undo", run: () => void switchFeed(url, !on, name) } : undefined);
+  bumpRoutines();
+  // Unwatched, its runs leave the feed by themselves; watched again, they're put back in their places.
+  if (res.ok && on && getApp().route.name === "feed") reloadFeed();
+  return res.ok;
+}
+// Whether a thread is a run of a routine, one of agentbook's or a job of its agent's own.
+export const ofRoutine = (s: Thread): boolean => !!((s as ThreadSeen).routine || (s as ThreadSeen).cron);
+// Watch routine or Unwatch routine, on a run of one: its words and what it does. None on a thread that's no run of yours,
+// nor on a run whose routine isn't here.
+export function watchRoutine(s: Thread): { label: string; run: () => Promise<boolean> } | null {
+  const { routine, cron, runs_post: on } = s as ThreadSeen;
+  const of = routine || cron;
+  if (!of || typeof on !== "boolean" || s.mine === false) return null;
+  const url = routine ? base(routine.id) : routineWhereUrl(s.agent, cron.id);
+  return { label: on ? "Unwatch routine" : "Watch routine", run: () => switchFeed(url, !on, of.name) };
 }
 // Put a removed one back, as it was.
 export async function restoreRoutine(id: string) {

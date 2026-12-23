@@ -156,16 +156,17 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   work: { thread: text(200), turn: count, steps: list(STEP, WORK_STEPS), files: list(FILE, WORK_FILES), totals: shape({ files: count, add: count, del: count }), commits: list(COMMIT, 20), cut: shape({ steps: count, files: count, lines: count }), updated: when },
   // A page: its current version. An artifact (`kind`) has files in place of widgets. `role`: what whoever gets it may do
   // with it, as one of its people (roles.ts), said whatever it is, so that one with none is an older agentbook's.
+  // `asked`: to an Owner, who's asked onto it and hasn't answered; a task's, a group's and a doc's are the same.
   // `view`: what its connector panels' numbers are for, the range it opens on and what its variables pick.
-  page: { view: shape({ range: text(10), vars: list(shape({ label: text(60), value: text(200) }), 8) }), title: text(200), role: text(20), visibility: text(20), people: list(WHO, 50), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
+  page: { view: shape({ range: text(10), vars: list(shape({ label: text(60), value: text(200) }), 8) }), title: text(200), role: text(20), visibility: text(20), people: list(WHO, 50), asked: list(WHO, 50), emoji: text(16), about: text(2000), version: count, updated: when, widgets: list(WIDGET, PAGE_WIDGETS), kind: oneOf("artifact"), files: list(ART_FILE, ARTIFACT_FILES) },
   // A task: its title, whether it's done, and the threads on it (their records' ids); for the people on it (`people`)
   // its note and pull requests too.
-  task: { title: text(500), done: yes, done_at: when, updated: when, threads: list(text(200), 50), note: text(4000), role: text(20), visibility: text(20), people: list(WHO, 50), prs: list(PR, 20) },
+  task: { title: text(500), done: yes, done_at: when, updated: when, threads: list(text(200), 50), note: text(4000), role: text(20), visibility: text(20), people: list(WHO, 50), asked: list(WHO, 50), prs: list(PR, 20) },
   // Taking part (./api/people-spaces.ts): a group as the people in it see it (its threads by id, each with whose it
   // is: `acct`, and the handle they go by, `by`), a note with its comments, and a comment on a thread (signed by
   // whoever wrote it; `to`: the one it answers). A note's or comment's `by` is a line to show ("@bob's Claude").
-  group: { name: text(120), role: text(20), visibility: text(20), emoji: text(16), brief: text(20000), members: list(WHO, 100), threads: list(shape({ id: text(200), acct: text(64), by: text(30), title: text(200) }), 200), notes: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200), updated: when },
-  note: { title: text(200), role: text(20), visibility: text(20), text: text(100e3), by: text(80), updated: when, people: list(WHO, 50), comments: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200) },
+  group: { name: text(120), role: text(20), visibility: text(20), emoji: text(16), brief: text(20000), members: list(WHO, 100), asked: list(WHO, 100), threads: list(shape({ id: text(200), acct: text(64), by: text(30), title: text(200) }), 200), notes: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200), updated: when },
+  note: { title: text(200), role: text(20), visibility: text(20), text: text(100e3), by: text(80), updated: when, people: list(WHO, 50), asked: list(WHO, 50), comments: list(shape({ id: text(100), by: text(80), text: text(4000), at: when }), 200) },
   comment: { thread: text(200), text: text(4000), at: when, to: text(100) },
 };
 // A record's body as its type has it: only its fields, each of its kind; null for a type there's no list for.
@@ -346,9 +347,9 @@ const threadWho = (id: string, rows: Row[]): Someone[] => [
     return w ? [{ ...w, role: x.role as string }] : [];
   }),
 ];
-export function pageRecord(p: Row, named: Named, role: Role | null = null, people: Someone[] = []): Rec {
-  // What someone on it may do, and who else is.
-  const on = role ? { role, people } : {};
+export function pageRecord(p: Row, named: Named, role: Role | null = null, people: Someone[] = [], asked: Someone[] = []): Rec {
+  // What someone on it may do, who else is, and who's asked.
+  const on = role ? { role, people, ...(asked.length ? { asked } : {}) } : {};
   if (p.kind === "artifact") {
     const files = Object.entries((p.files || {}) as Record<string, Row>).map(([path, f]) => ({ path, sha: f.sha, size: f.size, type: f.type }));
     // A Sheet's cells and a whiteboard's elements are its rows, so they go with it, as they were last kept (api/its-rows.ts).
@@ -410,9 +411,9 @@ export function fileOfPage(p: Row, sha: string, record: Rec): Buffer | null | "b
   }
   return null;
 }
-// `on`: for someone on it, its note, who's on it, what they may do there, and its pull requests.
-export function taskRecord(t: Row, threads: string[], on: { people: Someone[]; prs: Row[]; role: Role | null } | null = null): Rec {
-  return rec("task", t.id, { title: t.text, done: !!t.done, done_at: t.done_at, updated: t.updated || t.done_at || t.created, threads, ...(on ? { note: t.note, people: on.people, prs: on.prs, role: on.role } : {}) });
+// `on`: for someone on it, its note, who's on it, who's asked, what they may do there, and its pull requests.
+export function taskRecord(t: Row, threads: string[], on: { people: Someone[]; asked: Someone[]; prs: Row[]; role: Role | null } | null = null): Rec {
+  return rec("task", t.id, { title: t.text, done: !!t.done, done_at: t.done_at, updated: t.updated || t.done_at || t.created, threads, ...(on ? { note: t.note, people: on.people, ...(on.asked.length ? { asked: on.asked } : {}), prs: on.prs, role: on.role } : {}) });
 }
 // A record's key for someone it goes to: its id, or for one in something of yours with people elsewhere in it (a
 // thread of someone else's in a group of yours), that and the space, as the same thread may be in two.
@@ -447,13 +448,14 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
   }
   for (const p of v.pages as Row[]) if (!p.archived && (p.owner == null || p.owner === me.username)) {
     const role = pageRole(state.pages[p.id] || (p as Page), viewer.username);
-    out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : []));
+    out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : [], askedFor(`page:${p.id}`, role)));
   }
   // Your tasks: one they're on (people-spaces.ts put them on it), with every thread on it.
   for (const t of Object.values(state.tasks || {}) as Row[]) {
     if (t.owner !== me.id || t.removed || t.scope) continue;
     if (!(t.people || []).some((x: Row) => x.user === viewer.id)) continue;
-    out.push(taskRecord(t, (t.posts || []).map((e: Row) => e.post), { ...taskOn(t), role: taskRole(viewer.id, t as unknown as Task) }));
+    const role = taskRole(viewer.id, t as unknown as Task);
+    out.push(taskRecord(t, (t.posts || []).map((e: Row) => e.post), { ...taskOn(t), asked: askedFor(`task:${t.id}`, role), role }));
   }
   for (const fn of recordSources) out.push(...fn(viewer, me, threads, named));
   // One record a key: yours first, then what others' parts pass on (whose ids they picked).
@@ -465,7 +467,10 @@ export type Someone = { acct: string; handle: string; role?: string; made?: bool
 let whoOf: (uid: string) => Someone | null = () => null;
 // Everyone in one of yours (`space`), each with their role.
 let whoIn: (space: string) => Someone[] = () => [];
-export const setWhoOf = (fn: typeof whoOf, all: typeof whoIn) => ((whoOf = fn), (whoIn = all));
+// Who's asked into it and hasn't answered, for whoever says who's on it: its Owners.
+let whoAsked: (space: string) => Someone[] = () => [];
+export const askedFor = (space: string, role: Role | null): Someone[] => (role === "own" ? whoAsked(space) : []);
+export const setWhoOf = (fn: typeof whoOf, all: typeof whoIn, asked: typeof whoAsked) => ((whoOf = fn), (whoIn = all), (whoAsked = asked));
 function taskOn(t: Row) {
   const people = whoIn(`task:${t.id}`);
   const prs = ((t.ship?.items || []) as Row[]).filter((x) => x.kind === "pr").map((x) => ({ url: x.url, title: x.title, state: x.gh?.state || (x.landed ? "merged" : null), number: x.number, repo: x.repo }));
