@@ -40,7 +40,7 @@ help:
 	@echo "make linux       CI's steps in a Linux container with systemd (docker; on a Mac, colima): make test, then the"
 	@echo "                 seats tests as root; STEPS=\"seats seat-helper\" for some of them"
 	@echo "make release-notes  list changes since the previous release and update RELEASE_NOTES.md for the plugin version"
-	@echo "make release     run checks, bump version, update RELEASE_NOTES.md, tag, push, and publish a GitHub Release (VERSION=, DRY_RUN=1, PUBLISH=)"
+	@echo "make release     run checks, bump version, update RELEASE_NOTES.md, build agentbook for Mac, tag, push, and publish a GitHub Release with both (VERSION=, DRY_RUN=1, PUBLISH=, SKIP_MAC=1)"
 	@echo "make typecheck   check the TypeScript types (tsc; npm install first, for it)"
 	@echo "make build       agentbook as one file, dist/plugin/agentbook.mjs: the CLI, hooks, MCP server, page's server and page"
 	@echo "make web         build the page (web/) as the server does, to see what esbuild says"

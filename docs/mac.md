@@ -47,21 +47,21 @@ A web view copies, pastes and undoes only through a menu, so [MainMenu.swift](..
 
 ## Release
 
+`make release` releases the app with each version of agentbook ([Cutting a release](development.md#cutting-a-release)): it builds and notarizes the app before the tag, and publishes the GitHub release with the app's files in it. To only build it, which uploads nothing:
+
 ```sh
-AGENTBOOK_MAC_PROFILE="agentbook Mac" AGENTBOOK_MAC_EXTENSION_PROFILE="agentbook Mac notifications" \
-  AGENTBOOK_SPARKLE_KEY=KzwNGBEECIhy0z1+gU3mV3oEzWt1R255KeCiexCHLIE= \
-  agentbook-cli vault run APPLE_NOTARY_KEY APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER -- make mac-release PUBLISH=1
+agentbook-cli vault run APPLE_NOTARY_KEY APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER -- make mac-release
 ```
 
-Run it in Terminal on the Mac whose Keychain has the certificate and the Sparkle key, not over ssh: the Keychain is locked there. Leave out `PUBLISH=1` to build and notarize without uploading anything to GitHub.
+Run either in Terminal on the Mac whose Keychain has the certificate and the Sparkle key, not over ssh: the Keychain is locked there. Both first try the certificate, the profiles, the Sparkle key and the notary key, and stop before the build if one doesn't work.
 
-This builds from a clean tree. It signs everything with the team's Developer ID, from the inside out: Node (with [node.entitlements](../mac/node.entitlements)), iroh, Sparkle's helpers and framework, the notification extension, then the app. Then it notarizes, staples, and makes `agentbook-<version>.dmg` to install, `agentbook-<version>-<build>.zip` for Sparkle, and `appcast.xml`. If Apple refuses to notarize something, the build stops and prints Apple's log, which names each file and what's wrong with it. With `PUBLISH=1`, it uploads them to the GitHub release `v<version>`, where the app looks for updates (`SUFeedURL`). The build number is the commit count on `main`, and Sparkle uses it to compare versions.
+This builds from a clean tree. It signs everything with the team's Developer ID, from the inside out: Node (with [node.entitlements](../mac/node.entitlements)), iroh, Sparkle's helpers and framework, the notification extension, then the app. Then it notarizes, staples, and makes `agentbook-<version>.dmg` to install, `agentbook-<version>-<build>.zip` for Sparkle, and `appcast.xml`. If Apple refuses to notarize something, the build stops and prints Apple's log, which names each file and what's wrong with it. The app looks for updates in the latest GitHub release (`SUFeedURL`). `make mac-release PUBLISH=1` uploads the files to the release `v<version>`, in place of any it has. The build number is the commit count on `main`, and Sparkle uses it to compare versions.
 
 `make mac-release` needs these, set once:
 
-- Apple: the App IDs `com.useagentbook.mac` and `com.useagentbook.mac.notifications` with Push Notifications, a Developer ID Application certificate in the Keychain, and a Developer ID provisioning profile for each App ID. Their names go in `AGENTBOOK_MAC_PROFILE` and `AGENTBOOK_MAC_EXTENSION_PROFILE`.
+- Apple: the App IDs `com.useagentbook.mac` and `com.useagentbook.mac.notifications` with Push Notifications, a Developer ID Application certificate in the Keychain, and a Developer ID provisioning profile for each App ID. The profiles are named `agentbook Mac` and `agentbook Mac notifications`; for other names, set `AGENTBOOK_MAC_PROFILE` and `AGENTBOOK_MAC_EXTENSION_PROFILE`.
 - Notarizing: an App Store Connect API key (a Team key), in the Vault as `APPLE_NOTARY_KEY` (the .p8 file's text), `APPLE_NOTARY_KEY_ID` and `APPLE_NOTARY_ISSUER`. The Vault takes no name that starts with `AGENTBOOK_`. Its box is one line, which takes the .p8's line breaks out; `make mac-release` puts them back.
-- Sparkle: the EdDSA key that Sparkle's `generate_keys` keeps in the Keychain (`dist/mac/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin`, after `make mac`). Its public half, which `generate_keys -p` prints, goes in `AGENTBOOK_SPARKLE_KEY`. Keep a copy of the private half: `generate_keys -x <file>` writes it to a file, and `generate_keys -f <file>` puts it in another Mac's Keychain.
+- Sparkle: the EdDSA key that Sparkle's `generate_keys` keeps in the Keychain (`dist/mac/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin`, after `make mac`). Its public half, which `generate_keys -p` prints, is `SPARKLE_KEY` in [mac.ts](../scripts/mac.ts) (`AGENTBOOK_SPARKLE_KEY` for another). Keep a copy of the private half: `generate_keys -x <file>` writes it to a file, and `generate_keys -f <file>` puts it in another Mac's Keychain.
 - The relay: `com.useagentbook.mac` in its push topics, so it passes the Mac's notifications to Apple.
 
 ## Test
