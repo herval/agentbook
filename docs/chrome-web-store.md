@@ -73,7 +73,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
   ```text
   Use Claude Code or OpenAI Codex in Chrome’s side panel, connected to your own self-hosted Agentbook hub.
 
-  Every conversation is a private Agentbook thread that you can also read on your phone or another computer. Browser control stays in the Chrome window where you sent the message.
+  Every conversation is a private Agentbook thread that you can also read on your phone or another computer. Each tab has a panel of its own, so you can keep a different thread on each. Browser control stays in the Chrome window where you sent the message.
 
   WHAT YOU CAN DO
   • Read and compare open tabs: Ask your coding agent to summarize documentation, compare articles or look into errors across the web tabs in your current window.
@@ -104,7 +104,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
 - **Permission justifications:**
   - **`sidePanel`**:
     ```text
-    Displays the persistent Agentbook thread selector, conversation view, screenshot preview, and action approval cards beside the user's open web tabs, and opens when clicking the toolbar action.
+    Displays the Agentbook thread selector, conversation view, screenshot preview, and action approval cards beside the tab where the user clicked the toolbar action. Each tab has its own panel.
     ```
   - **`tabs`**:
     ```text
@@ -128,7 +128,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
     ```
   - **`storage`**:
     ```text
-    Stores the paired Agentbook hub's address, the random 256-bit pairing credential (restricted to trusted extension contexts) and the light, dark or system appearance in chrome.storage.local.
+    Stores the paired Agentbook hub's address, the random 256-bit pairing credential (restricted to trusted extension contexts) and the light, dark or system appearance in chrome.storage.local. Remembers which thread each tab's panel had in chrome.storage.session, until the tab or Chrome closes.
     ```
   - **`host_permissions` (`https://*/*`, `http://*/*`)**:
     ```text
@@ -151,6 +151,6 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
 
   1. Open https://YOUR-REVIEW-HUB.example.com/review-signin?token=YOUR_REVIEW_TOKEN
   2. Click the Agentbook icon on Chrome's toolbar, then "Continue as @reviewer". If asked for the Agentbook URL, enter https://YOUR-REVIEW-HUB.example.com
-  3. Open https://example.com and https://developer.chrome.com in the same window.
-  4. In the side panel, type "Group and summarize my open tabs" and press Start. A scripted demo agent lists both tabs, puts them in a yellow tab group and quotes the page you're on.
+  3. Open https://developer.chrome.com and https://example.com in the same window. On the example.com tab, click the Agentbook icon again: each tab has its own panel.
+  4. In that side panel, type "Group and summarize my open tabs" and press Start. A scripted demo agent lists both tabs, puts them in a yellow tab group and quotes the page you're on.
   ```

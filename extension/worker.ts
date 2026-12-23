@@ -1,37 +1,61 @@
 import { listen, runMinutes } from "./actions.ts";
 import { profileFrom } from "./account.ts";
 import { Book, hostAccess } from "./connection.ts";
+import { dropThread, fromPanel, panelOf } from "./home.ts";
 import type { RunMessage, RunStatus, StartRun } from "./run.ts";
 import { Tabs } from "./tabs.ts";
 import { watchThread } from "./watch.ts";
 
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+// No panel for the whole window: a tab gets one with its first click, so that each tab has a thread of its own. From
+// then on Chrome opens and closes that tab's by itself, and this isn't called. Opening needs the click: nothing here
+// can wait for anything first.
+chrome.action.onClicked.addListener(({ id }) => {
+  if (!id) return;
+  chrome.sidePanel.setOptions({ tabId: id, path: panelOf(id), enabled: true }).catch(() => {});
+  chrome.sidePanel.open({ tabId: id }).catch(() => {});
+});
 
 // A run lives in this worker only. No start message, grant, prompt or
 // screenshot is persisted or replayed if Chrome restarts the worker.
 interface Job {
   profile: string;
+  // The title of the tab the run was started on.
+  title: string;
   state: RunStatus;
   tabs: Tabs;
   stop: (stopAgent?: boolean, error?: string) => void;
 }
 const runs = new Map<number, Job>();
+// Panels with an approval nobody can see, each by its tab's title: another tab is in front, and approvals expire.
+const waiting = new Map<chrome.runtime.Port, string>();
 const badge = () => {
-  void chrome.action.setBadgeText({ text: runs.size ? "ON" : "" });
-  void chrome.action.setTitle({ title: runs.size ? "Unattended browsing · Open to stop" : "Open Agentbook" });
+  const [asks] = waiting.values();
+  const [run] = runs.values();
+  void chrome.action.setBadgeText({ text: waiting.size ? String(waiting.size) : run ? "ON" : "" });
+  void chrome.action.setTitle({ title: asks ? `“${asks}” needs you` : run ? `Unattended browsing from “${run.title}”` : "Open Agentbook" });
 };
 badge();
+chrome.runtime.onConnect.addListener(port => {
+  if (!port.sender || !fromPanel(port.sender)) return;
+  waiting.set(port, port.name);
+  badge();
+  port.onDisconnect.addListener(() => {
+    waiting.delete(port);
+    badge();
+  });
+});
 
 function begin(input: StartRun) {
-  const { windowId, agent, account, scope, text } = input;
+  const { tab, windowId, agent, account, scope, text } = input;
   const { user, origin } = account;
-  if (runs.has(windowId)) throw new Error("An unattended run is active.");
+  if (runs.has(tab)) throw new Error("An unattended run is active.");
   if (!user || !text.trim() || !scope.pages.length) throw new Error("Choose a tab and enter a message.");
   const book = new Book(account, windowId);
-  const tabs = new Tabs(windowId, origin);
+  const tabs = new Tabs(windowId, origin, tab);
   const state: RunStatus = {
-    id: crypto.randomUUID(), windowId, origin, user, agent, active: true,
+    id: crypto.randomUUID(), tab, windowId, origin, user, agent, active: true,
     until: Date.now() + runMinutes * 60_000, events: [],
   };
   const active = () => state.active && Date.now() < state.until;
@@ -43,7 +67,7 @@ function begin(input: StartRun) {
     if (!state.active) return;
     state.active = false;
     state.error = error;
-    runs.delete(windowId);
+    runs.delete(tab);
     clearTimeout(timer);
     unobserve();
     unwatch?.();
@@ -52,7 +76,7 @@ function begin(input: StartRun) {
     badge();
     publish();
     if (stopAgent && state.post) void book.stop(state.post).catch(e => {
-      if (!runs.has(windowId)) {
+      if (!runs.has(tab)) {
         state.error = e.message;
         publish();
       }
@@ -65,7 +89,7 @@ function begin(input: StartRun) {
       if (!list.length) stop(false, "No approved tabs left.");
     }, fail);
   });
-  runs.set(windowId, { profile: account.id, state, tabs, stop });
+  runs.set(tab, { profile: account.id, title: input.title, state, tabs, stop });
   badge();
 
   async function start() {
@@ -114,15 +138,18 @@ function begin(input: StartRun) {
   return state;
 }
 
-chrome.runtime.onMessage.addListener((message: RunMessage & { stop?: string }, sender, reply) => {
+chrome.runtime.onMessage.addListener((message: RunMessage & { stop?: string; pause?: number }, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   if (message?.stop && sender.tab) {
-    const job = runs.get(sender.tab.windowId);
-    if (job && job.tabs.scope === message.stop && job.tabs.usable(sender.tab)) job.stop(true);
+    for (const job of runs.values()) if (job.tabs.scope === message.stop && job.tabs.usable(sender.tab)) job.stop(true);
     return;
   }
-  if (sender.url !== chrome.runtime.getURL("panel.html") || !message) return;
-  const job = runs.get(message.windowId);
+  if (!fromPanel(sender) || !message) return;
+  if (message.pause) {
+    setTimeout(reply, message.pause);
+    return true;
+  }
+  const job = runs.get(message.tab);
   try {
     if (message.op === "status") {
       const s = job?.state;
@@ -143,13 +170,18 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === "preview-screenshot" && tab?.id) {
     void chrome.runtime.sendMessage({ preview: tab.id }).catch(() => {});
   }
-  if (command === "stop-unattended" && tab) runs.get(tab.windowId)?.stop(true);
+  if (command === "stop-unattended" && tab) {
+    for (const job of runs.values()) if (job.state.windowId === tab.windowId) job.stop(true);
+  }
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "local" || !changes.connection) return;
   for (const job of runs.values()) if (profileFrom(changes.connection.newValue)?.id !== job.profile) job.stop(false, "Browser disconnected.");
 });
-chrome.windows.onRemoved.addListener(id => runs.get(id)?.stop());
+chrome.tabs.onRemoved.addListener(id => {
+  runs.get(id)?.stop();
+  void dropThread(id);
+});
 chrome.permissions.onRemoved.addListener(() => {
   for (const job of runs.values()) {
     const { state, tabs } = job;

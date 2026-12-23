@@ -35,13 +35,15 @@ export async function onPage(input: PageOp): Promise<PageResult> {
     notice?: HTMLElement;
     outline?: HTMLElement;
   };
-  const isolated = globalThis as typeof globalThis & { bookState?: State };
-  const last = isolated.bookState;
+  // One for each panel at work here: a thread reading the page leaves another's refs and selection alone.
+  const isolated = globalThis as typeof globalThis & { bookStates?: Map<string, State> };
+  const states = isolated.bookStates ??= new Map<string, State>();
+  const last = states.get(scope);
   function clear(s: State) {
     s.picking?.();
     s.notice?.remove();
     s.outline?.remove();
-    delete isolated.bookState;
+    states.delete(s.scope);
   }
   if (op === "clear" || op === "cancel") {
     if (last?.scope === scope) op === "clear" ? clear(last) : last.picking?.();
@@ -49,8 +51,11 @@ export async function onPage(input: PageOp): Promise<PageResult> {
   }
   if (location.href !== url || (window !== top) !== !!input.embedded || !document.body || !/^https?:$/.test(location.protocol)) return changed;
   if (input.until && Date.now() >= input.until) return { error: "Unattended access expired." };
-  if (last && (last.scope !== scope || last.url !== url)) clear(last);
-  const state: State = isolated.bookState ??= { scope, url, refs: new Map(), ids: new WeakMap() };
+  for (const s of states.values()) if (s.url !== url) clear(s);
+  const state: State = states.get(scope) || { scope, url, refs: new Map(), ids: new WeakMap() };
+  // A panel that closed without a word leaves its own behind.
+  if (!states.has(scope) && states.size >= 12) clear(states.values().next().value!);
+  states.set(scope, state);
   const controls = 'a[href],button,textarea,input,select,[contenteditable="true"],[role="button"],[role="link"],[role="tab"],[role="checkbox"],[role="menuitem"],[role="switch"]';
   const skip = 'script,style,noscript,template,iframe,object,embed,canvas,svg,[hidden],[inert],[aria-hidden="true"],[data-private],[data-sensitive]';
   const sensitive = /password|passcode|passwd|secret|one.?time|otp|token|api.?key|cc-|cvc|cvv|credit.?card|card.?number|security.?code|social.?security|\bssn\b|private.?key|recovery.?code|seed.?phrase/i;
@@ -130,8 +135,12 @@ export async function onPage(input: PageOp): Promise<PageResult> {
   }
   function activity() {
     state.notice?.remove();
+    // Clear of the ones other threads have here, so that each Stop can be clicked.
+    const taken = [...states.values()].map((s) => s.notice?.isConnected && s.notice.style.bottom);
+    let bottom = 18;
+    while (taken.includes(bottom + "px")) bottom += 48;
     const box = document.createElement("div");
-    box.style.cssText = "all:initial!important;position:fixed!important;z-index:2147483647!important;bottom:18px!important;left:50%!important;transform:translateX(-50%)!important";
+    box.style.cssText = "all:initial!important;position:fixed!important;z-index:2147483647!important;bottom:" + bottom + "px!important;left:50%!important;transform:translateX(-50%)!important";
     const root = box.attachShadow({ mode: "closed" });
     const pill = document.createElement("div");
     pill.style.cssText = "background:#202124;color:white;font:500 13px system-ui;display:flex;align-items:center;gap:11px;padding:0 6px 0 14px;border-radius:24px;box-shadow:0 3px 14px #1112;white-space:nowrap";

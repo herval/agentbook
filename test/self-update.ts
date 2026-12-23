@@ -399,13 +399,13 @@ process.exit(1);
   git(CLONE, "remote", "set-url", "origin", origin);
 
   // ---------- a version that changes agentbook's packages, on a whole install ----------
-  // A clone with node_modules (agentbook setup's) runs npm install for it, through a stand-in npm that says where it
-  // ran, fails while npm-fails is there, and rewrites package-lock.json as npm does.
-  fs.mkdirSync(path.join(CLONE, "node_modules"), { recursive: true });
+  // Even if node_modules is gone, the update must install the new packages. The stand-in
+  // npm says where it ran, fails while npm-fails is there, and rewrites package-lock.json.
+  check(!fs.existsSync(path.join(CLONE, "node_modules")), "the clone has no node_modules before the package update");
   const NPM = path.join(BASE, "npm");
   const npmLog = path.join(BASE, "npm.log");
   const npmFails = path.join(BASE, "npm-fails");
-  fs.writeFileSync(NPM, `#!/bin/sh\necho "$PWD $1" >> "${npmLog}"\nif [ -f "${npmFails}" ]; then echo "npm ERR! planted: no network" >&2; exit 1; fi\necho >> package-lock.json\n`, { mode: 0o755 });
+  fs.writeFileSync(NPM, `#!/bin/sh\necho "$PWD $1" >> "${npmLog}"\nif [ -f "${npmFails}" ]; then echo "npm ERR! planted: no network" >&2; exit 1; fi\nmkdir -p node_modules\necho >> package-lock.json\n`, { mode: 0o755 });
   const pkg = path.join(SRC, "package.json");
   fs.writeFileSync(pkg, JSON.stringify({ ...JSON.parse(fs.readFileSync(pkg, "utf8")), description: "with a package more" }, null, 2) + "\n");
   push("1.0.11");
@@ -472,6 +472,7 @@ if (process.argv[3] === "update") {
     return git(SRC, "rev-parse", "HEAD").stdout.trim();
   };
   const tagged = commitOf("1.0.11");
+  fs.appendFileSync(path.join(SRC, "package-lock.json"), "\n");
   const D1 = devCommit("1.0.11", "// a commit on main after 1.0.11");
   // Its own asks every 1.5 s, once an update has started it again with this.
   const env7 = { ...env6, AGENTBOOK_MAIN_CHECK_MS: "1500" };
@@ -485,6 +486,7 @@ if (process.argv[3] === "update") {
   check(changed() === "M package-lock.json", `the update's own npm install left package-lock.json changed (${changed()})`);
   const um = cli(AB1, env7, "update");
   const hm = await answer(health1);
+  check(fs.readFileSync(npmLog, "utf8").trim().split("\n").length === 2, "a lockfile-only update on main runs npm install too");
   check(um.status === 0 && /main has agentbook-cli 1\.0\.11, at [0-9a-f]{10}/.test(um.stdout) && new RegExp(`is running, at main's ${D1.slice(0, 7)}, updated from ${tagged.slice(0, 7)}`).test(um.stdout), `agentbook-cli update takes main's newest commit (${last(um)})`);
   check(hm?.version === "1.0.11" && hm.commit === D1 && head1() === D1 && stateOf(env7).last?.commit === D1 && stateOf(env7).last.from_commit === tagged, `and the new one answers as that commit (${hm?.commit})`);
   const again = cli(AB1, env7, "update");
