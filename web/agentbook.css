@@ -1460,7 +1460,7 @@ body.compose-sheet-open { overflow: hidden; }
 :root .post > .stabs.stabs { margin: 10px 0 12px; }
 .post > .stabs--page { position: sticky; top: calc(60px + var(--tabs)); z-index: 5; background: var(--card); }
 .stab { display: inline-flex; flex: none; align-items: center; gap: 6px; max-width: 200px; min-height: 42px; margin-bottom: -1px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink-2); font: inherit; font-size: 0.84375rem; font-weight: 550; cursor: pointer; }
-.stab:hover { color: var(--ink); }
+.stab:hover { color: var(--ink); text-decoration: none; }
 .stab[aria-selected="true"] { border-color: var(--ink); color: var(--ink); }
 .stab.is-unread { color: var(--ink); font-weight: 650; }
 .stab:focus-visible { outline: 2px solid var(--ink-3); outline-offset: -3px; border-radius: 8px; }

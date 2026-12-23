@@ -377,6 +377,7 @@ export interface ThreadQ {
   others?: Thread[];
   from?: Thread | null;
   started?: Thread[];
+  beside?: Thread[];
   thread_rows?: Thread[];
 }
 

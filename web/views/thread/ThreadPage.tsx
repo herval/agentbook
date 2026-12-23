@@ -1,9 +1,10 @@
 // A full agent thread (#/threads/:id). The main column holds the title, work, conversation and reply box.
-// SubTabs can swap in a subthread. Details, results, time, steps, files and tasks stay in the side column
-// so the conversation stays near the top. A conversation you start with people has a separate TalkPage.
+// SubTabs can swap in a subthread; a subthread's own page has its parent's tabs too (ParentTabs). Details, results, time,
+// steps, files and tasks stay in the side column so the conversation stays near the top. A conversation you start with
+// people has a separate TalkPage.
 // ?changes=<turn> opens its Changes on that turn (&at=, &file=: Changes.tsx); ?ask=<id> scrolls to that question, in its
 // subthread's tab when one asked it;
-// ?messages=all shows its whole conversation and scrolls to it.
+// ?messages=all shows its whole conversation and scrolls to it; ?tab=<subthread> opens that one's tab.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { agentName, postOwner } from "../../lib/agents.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
@@ -34,8 +35,8 @@ import { WithRow } from "../../components/thread/Guests.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { BgTasks } from "../../components/thread/BgTasks.tsx";
 import { SubBody, SubFoot, SubHead } from "../../components/thread/SubPane.tsx";
-import { useSubs } from "../../components/thread/Subs.tsx";
-import { SubTabs, leaveTabs, pickTab, useSubTabs } from "../../components/thread/SubTabs.tsx";
+import { useParent, useSubs } from "../../components/thread/Subs.tsx";
+import { ParentTabs, SubTabs, leaveTabs, pickTab, useSubTabs } from "../../components/thread/SubTabs.tsx";
 import { setThreadUi, resetThreadUi, ThemedThread } from "../../components/thread/page-ui.ts";
 import { plainParts } from "../../components/thread/Plain.tsx";
 import { QueueTray, ReplyBox, WaitTray, useGoneFolder } from "../../components/thread/ReplyBox.tsx";
@@ -112,7 +113,8 @@ export function ThreadPage() {
     toTab.current = !!(route.ask || route.msg);
     // Its Changes and its whole conversation are in its own tab.
     if (id && (route.changes || route.convo)) pickTab(id, "");
-  }, [id, route.name === "session" && route.convo, route.name === "session" && route.ask, route.name === "session" && route.msg, route.name === "session" && route.changes]);
+    else if (id && route.tab) pickTab(id, route.tab);
+  }, [id, route.name === "session" && route.convo, route.name === "session" && route.ask, route.name === "session" && route.msg, route.name === "session" && route.changes, route.name === "session" && route.tab]);
   useEffect(() => {
     if (!detail) return;
     // A guest's question or message isn't in the thread's own conversation, but in its tab.
@@ -208,6 +210,8 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
   // Its subthreads, a tab each under its title; `x`, the one open in place of what's its own.
   const tabs = useSubTabs(t, useSubs(t));
   const x = tabs.x;
+  // And, when it's one itself, the thread it's under, whose tabs are over those. Its own stick, when both show.
+  const parent = useParent(t);
   useReadInView(s.id, unread && !x);
   // One card per section under Thread details (empty sections are hidden by .rail > div:empty).
   const side = "card rail-card side-sec";
@@ -259,6 +263,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               <Hl text={s.title} />
             </h1>
           </Keyed>
+          {parent && <ParentTabs s={t} parent={parent} className={tabs.tabs.length ? "" : "stabs--page"} />}
           <Keyed k="subs" data-tabs-of={s.id} />
           <SubTabs s={t} on={tabs} className="stabs--page" />
           {x ? (
@@ -343,7 +348,7 @@ function ThreadBody({ detail, unread }: { detail: ThreadDetail; unread: boolean 
               ) : (
                 <>
                   <BgTasks s={t} />
-                  <ReplyBox s={t} wide name={tabs.tabs.length ? s.label : undefined} />
+                  <ReplyBox s={t} wide name={parent || tabs.tabs.length ? s.label : undefined} />
                 </>
               )}
             </div>

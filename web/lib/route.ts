@@ -50,12 +50,12 @@ export function parseRoute(hash: string = location.hash): Route {
   // ?changes=<turn>: open on what that turn changed (a "Changed 3 files" line links there). ?ask=<question>: on
   // that question, in its conversation (Needs you's Answer links there). ?messages=all: at its whole conversation
   // (the feed's View all links there).
-  // ?page=1: on its own page in every mode (threadPageHref).
+  // ?page=1: on its own page in every mode (threadPageHref). ?tab=<subthread>: with that one's tab open.
   // A subthread that isn't a thread of its own (a subagent, a command it left running), under its parent.
   if ((m = h.match(/^\/threads\/([^/?]+)\/sub\/([^?]+)/))) return { name: "sub", id: m[1], sub: m[2] };
   if ((m = h.match(/^\/(?:threads|posts|sessions)\/([^?]+)(?:\?(.*))?$/))) {
     const q = new URLSearchParams(m[2] || "");
-    return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all", own: q.get("page") === "1" };
+    return { name: "session", id: m[1], changes: q.get("changes"), at: q.get("at"), ask: q.get("ask"), msg: q.get("msg"), file: q.get("file"), convo: q.get("messages") === "all", own: q.get("page") === "1", tab: q.get("tab") };
   }
   // The Feed, Tasks and Worktrees say what the filter bar narrows them to: ?agent=<ids>&workspace=<ids>&page=<ids>, and
   // &status=<status> (and on the Feed, &sort=<sort>, and &open=<thread> for the one open in the Workbench,
@@ -153,7 +153,7 @@ export function parseRoute(hash: string = location.hash): Route {
 const enc = encodeURIComponent;
 export const threadHref = (id: string, q = "") => `#/threads/${enc(id)}${q ? `?${q}` : ""}`;
 // A thread on its own page, in the modes that would open it beside the list or over the board too.
-export const threadPageHref = (id: string) => threadHref(id, "page=1");
+export const threadPageHref = (id: string, tab = "") => threadHref(id, `page=1${tab ? `&tab=${enc(tab)}` : ""}`);
 export const agentHref = (id: string | null, tab = "threads") => `#/agents/${enc(id ?? "~private")}${tab === "threads" ? "" : `/${tab}`}`;
 export const personHref = (username: string, tab = "") => `#/people/${enc(username)}${tab ? `/${tab}` : ""}`;
 export const pipelinesHref = (page: PipelinePage = {}) => pipelineLink(getApp().me.username, page);

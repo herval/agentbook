@@ -1,6 +1,7 @@
 // The tabs over a thread's conversation, wherever that shows (its page, the board's open card, its feed card, a page's
 // threads column): the thread's own, then one for each of its subthreads (tabsOf in lib/subs.ts). The Workbench has them
-// among its editor's tabs instead (views/feed/WbIde.tsx), with the same store of which is open.
+// among its editor's tabs instead (views/feed/WbIde.tsx), with the same store of which is open. A subthread's own page has
+// its parent's (ParentTabs), and under those its own, when it has any.
 // One is open at a time, and what's under them is that one's (on its page and its feed card, what the thread is about and
 // its buttons too, not only its conversation and box): a subthread's is SubPane.tsx's.
 // One that's archived keeps its tab, greyed and after the others, and is a line among the messages too, where that
@@ -12,6 +13,7 @@ import { archivedNow, threadName } from "../../lib/agents.ts";
 import { NARROW, setChrome } from "../../lib/chrome.ts";
 import { hueVars, plural } from "../../lib/format.ts";
 import { markRead } from "../../lib/read.ts";
+import { threadPageHref } from "../../lib/route.ts";
 import { SUB_KINDS, fullName, inBackground, runs, subAt, tabsOf } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
 import type { Thread } from "../../lib/types.ts";
@@ -19,7 +21,7 @@ import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { BgBody, useBgOpen } from "./BgTasks.tsx";
 import { showsLive } from "./Live.tsx";
-import { KIND_ICON } from "./Subs.tsx";
+import { KIND_ICON, useSubs } from "./Subs.tsx";
 
 // The tab open on each thread, by its id: a subthread's address, or "" for the thread's own.
 const useTabs = create<{ at: Record<string, string> }>(() => ({ at: {} }));
@@ -35,6 +37,8 @@ export interface TabsOn {
   // The subthread whose tab is open, or null for the thread's own.
   x: Sub | null;
   pick: (id: string) => void;
+  // Where each goes, on a subthread's own page: a link, not what shows under them here.
+  href?: (id: string) => string;
 }
 // A thread's tabs, and the one that's open. Until you pick one, that's its own; but one that needs you, if it did when
 // this first showed and the thread itself doesn't. What's open never changes under you.
@@ -73,9 +77,21 @@ function toTabs(el: HTMLElement) {
 const Dot = ({ needs, on, unread }: { needs: boolean; on: boolean; unread: boolean }) => (needs ? <i className="stab-dot is-needs" title="Needs you" /> : on ? <i className="pulse" title="Working" /> : unread ? <i className="stab-dot is-new" title="Unread" /> : null);
 export const SubDot = Dot;
 
+// On a subthread's own page, the tabs of the thread it's under, its own open: each of the others is a link to its page,
+// and one with no page (an agent still starting, a person) to its tab on the parent's. `s`: the subthread; `parent`:
+// useParent's.
+export function ParentTabs({ s, parent, className }: { s: Thread; parent: Thread; className?: string }) {
+  // One you sent on the side that isn't a thread yet is a line under what you sent, in the parent's conversation.
+  const tabs = tabsOf(useSubs(parent), s.id, (x) => x.kind !== "side" || !!x.thread);
+  const x = subAt(tabs, s.id);
+  if (!x) return null;
+  const href = (id: string) => (!id ? threadPageHref(parent.id) : subAt(tabs, id)?.can.open === "thread" ? threadPageHref(id) : threadPageHref(parent.id, id));
+  return <SubTabs s={parent} on={{ tabs, x, pick: () => {}, href }} className={className} />;
+}
+
 // Where they stick to the top of a page, something over them carries data-tabs-of (the thread's id): what openInTab finds,
 // and how far back the page scrolls as one opens, since a stuck strip's own place doesn't say.
-export function SubTabs({ s, on: { tabs, x, pick }, className = "" }: { s: Thread; on: TabsOn; className?: string }) {
+export function SubTabs({ s, on: { tabs, x, pick, href }, className = "" }: { s: Thread; on: TabsOn; className?: string }) {
   const strip = useRef<HTMLDivElement>(null);
   const at = x?.id || "";
   // The open one whole in the strip, which scrolls sideways.
@@ -94,17 +110,19 @@ export function SubTabs({ s, on: { tabs, x, pick }, className = "" }: { s: Threa
     const mark = strip.current?.parentElement?.querySelector<HTMLElement>(`[data-tabs-of="${CSS.escape(s.id)}"]`);
     if (mark) requestAnimationFrame(() => toTabs(mark));
   };
+  const Tab = href ? "a" : "button";
+  const to = (id: string) => (href ? { href: href(id) } : { type: "button" as const, onClick: open(id) });
   return (
     <div className={`stabs ${className}`} role="tablist" aria-label="Subthreads" ref={strip} data-sub-tabs={s.id}>
-      <button className={`stab${x && s.unread ? " is-unread" : ""}`} type="button" role="tab" aria-selected={!x} data-sub-tab="" style={hueVars(s.agent)} onClick={open("")}>
+      <Tab className={`stab${x && s.unread ? " is-unread" : ""}`} role="tab" aria-selected={!x} data-sub-tab="" title={href ? s.title : undefined} style={hueVars(s.agent)} {...to("")}>
         <Avatar agent={s.agent} size="av--xs" />
         <span>{s.label || threadName(s)}</span>
         <Dot needs={s.effective === "needs"} on={showsLive(s)} unread={!!x && !!s.unread} />
-      </button>
+      </Tab>
       {tabs.map((y) => {
         const off = !!y.thread && archivedNow(y.thread);
         return (
-          <button key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} type="button" role="tab" aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} onClick={open(y.id)}>
+          <Tab key={y.id} className={`stab${off ? " is-archived" : y !== x && y.thread?.unread ? " is-unread" : ""}`} role="tab" aria-selected={y === x} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} style={hueVars(y.thread?.agent || s.agent)} {...to(y.id)}>
             {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
             <span>{y.name}</span>
             {off ? (
@@ -114,7 +132,7 @@ export function SubTabs({ s, on: { tabs, x, pick }, className = "" }: { s: Threa
             ) : (
               <Dot needs={y.state === "needs"} on={runs(y)} unread={y !== x && !!y.thread?.unread} />
             )}
-          </button>
+          </Tab>
         );
       })}
     </div>
