@@ -7660,6 +7660,18 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-pane--about .side-acts .btn { width: auto; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 0.78125rem; }
 /* Its pull requests, a row each as its subthreads have, and under one, the thing it needs of its agent. */
 .prr { padding-right: 6px; }
+/* its title's link covers the row, and its repo and number (.pr-gh) sit over that and go to GitHub */
+.prr .sr-btn { position: relative; }
+.subs-rail .prr .sr-btn:hover { background: var(--well); }
+.prr-go { color: inherit; }
+.prr-go:hover { text-decoration: none; }
+.prr-go::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.prr-go:focus-visible { outline: 0; }
+.prr-go:focus-visible::after { outline: 2px solid var(--ink); outline-offset: -2px; }
+.prr .sr-t small { margin-bottom: -5px; padding-bottom: 5px; }
+.prr .pr-gh { padding-bottom: 5px; color: inherit; }
+.prr .pr-gh:hover { color: var(--ink); }
+.prr .pr-gh svg.i { margin: 0 0 0 3px; }
 .prr-acts { display: flex; margin: 2px 0 6px 25px; }
 .prr-acts .btn { gap: 6px; padding: 4px 10px; border-radius: 8px; font-size: 0.78125rem; }
 .prr-acts .btn svg.i { width: 13px; height: 13px; }
