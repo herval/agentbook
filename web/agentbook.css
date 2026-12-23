@@ -2508,7 +2508,20 @@ svg.rs-price .low { fill: var(--green); }
 .act-row:hover { background: var(--well); text-decoration: none; }
 .feed-rows { padding: 6px 16px; }
 .feed-rows > div + div { border-top: 1px solid var(--line); }
-.feed-rows div.act-row:hover { background: none; }
+.feed-rows div.act-row:not(.act-row--on):hover { background: none; }
+/* A thread's row in a compact feed: what the thread is on, after who and where, or on the next line where they don't
+   fit. The title's link is the whole row, and what else can be pressed is over that. */
+.act-row--on { position: relative; }
+.act-row-t { display: block; color: inherit; }
+.act-row-t:hover, .act-row-end:hover { text-decoration: none; }
+.act-row-t::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.act-row-t:focus-visible { outline: none; }
+.act-row-t:focus-visible::after { outline: 2px solid var(--ink); outline-offset: -2px; }
+.act-row-end { position: relative; z-index: 1; display: flex; flex: none; align-items: center; gap: 12px; color: inherit; }
+.row-on { gap: 2px 6px; margin: 1px 0 0; padding: 0; }
+.act-row .row-on > small { flex: 0 1 auto; min-width: 0; margin: 0; }
+.row-on > .put-in { z-index: 1; max-width: min(190px, 100%); }
+.act-row .row-on .chip { flex: 0 1 auto; max-width: 100%; padding-block: 0; font-size: 0.71875rem; }
 /* Why it couldn't start is the row's point: three lines of it, not one cut short on a phone. */
 .act-row small.err { display: -webkit-box; color: var(--red); white-space: normal; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 /* What a thread needs from you, under its row in a compact feed, in the box its thread has for it (.ask), so the same
