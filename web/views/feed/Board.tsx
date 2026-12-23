@@ -1,9 +1,10 @@
 // The Board mode (lib/app-mode.ts, mocked in mockups/feed-board): its threads in four columns, the
 // Status filter's own: Idle, Running, Needs you and Done (herval's order, 2026-12-16). A card says who and where, the
-// thread's title, and one thing more by its column: what it asks you (answered right there when it's a button's worth),
-// what it's doing, what it last said, or what it finished with; and its pull request. In a column the feed's sort decides the order. Idle
-// shows 8 and then Show N more; Done shows the past week and links the older ones. Threads still starting are on top
-// of Running. Only threads: pages, tasks and posts have no status, so they stay in Cards and Compact.
+// groups, tasks and pages its thread is on (changed only on the thread it opens, with + and ×: herval, 2026-12-23),
+// the thread's title, and one thing more by its column: what it asks you (answered right there when it's a button's
+// worth), what it's doing, what it last said, or what it finished with; and its pull request. In a column the feed's
+// sort decides the order. Idle shows 8 and then Show N more; Done shows the past week and links the older ones. Threads
+// still starting are on top of Running. Only threads: pages, tasks and posts have no status, so they stay in Cards and Compact.
 // No dragging (herval, 2026-12-13): a card's column is its thread's state, set by its agent; you move a thread by
 // answering it, writing to it or archiving it (its corner, on hover).
 // A click anywhere on a card opens its thread over the board (BoardThread.tsx), which the address has (&open=<thread>).
@@ -30,6 +31,7 @@ import { ArchiveLaunch, RetryLaunch, retriable, TrustButton, untrustedStart } fr
 import { untrustedIn } from "../../components/thread/Bubble.tsx";
 import type { AskingThread } from "../../components/bar/bell.ts";
 import { answerQ, choicesOf, threadQs } from "../../components/post/Ask.tsx";
+import { PutChips } from "../../components/post/PostHead.tsx";
 import { Hl } from "../../components/post/util.tsx";
 import { archivable, archiveThread } from "../../components/thread/Actions.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -159,6 +161,9 @@ function BoardCard({ t, lane }: { t: Thread; lane: Lane }) {
             {ago(at)}
           </time>
         )}
+      </div>
+      <div className="post-meta fcard-on">
+        <PutChips thread={t} edit={false} />
       </div>
       <a className="bcard-t" href={threadHref(t.id)}>
         {t.pinned && <Icon name="pin" />}

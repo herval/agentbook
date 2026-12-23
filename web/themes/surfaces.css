@@ -82,8 +82,8 @@
   .sheet, .compose.card.compose--sheet { border-radius: var(--ab-corner) var(--ab-corner) 0 0; }
   .sheet .fb-menu { border-radius: 0; box-shadow: none; }
 
-  /* Keep actions reachable when larger type takes the rest of a row. */
-  .prof-now .chip, .post-meta:not(.post-meta--short) .chip {
+  /* Keep actions reachable when larger type takes the rest of a row. The board's chips stay on a line, cut to fit. */
+  .prof-now .chip, .post-meta:not(.post-meta--short, .fcard-on, .bmodal-on) .chip {
     max-width: 100%; white-space: normal; overflow-wrap: anywhere;
   }
   .person-top .prof-acts, .feed-rows div.act-row:has(> .btn) { flex-wrap: wrap; }

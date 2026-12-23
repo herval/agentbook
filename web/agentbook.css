@@ -3112,10 +3112,11 @@ button.link { padding: 0; border: 0; background: none; color: var(--ink-2); font
 .task-note a:hover { color: var(--ink); }
 .task.is-done .task-note { display: none; }
 .task-text :is(.chip--page, .chip--ws) { max-width: 220px; vertical-align: -3px; }
-.post-meta :is(.chip--page, .chip--ws, .chip--note) { max-width: min(260px, 100%); }
-:is(.task-text, .post-meta) :is(.chip--page, .chip--ws, .chip--note) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.post-meta :is(.chip--page, .chip--group, .chip--ws, .chip--note) { max-width: min(260px, 100%); }
+:is(.task-text, .post-meta) :is(.chip--page, .chip--group, .chip--ws, .chip--note) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A card's tasks, page and group (putChips): × over a chip's end while you point at it takes it out, and + puts it in
    one, from one menu. */
+.post-meta .chip > .face-in { flex: none; }
 .post-meta .chip--set { --hue: #5b3aa6; --tint: #f2edfb; gap: 4px; max-width: min(260px, 100%); background: var(--tint); color: var(--hue); font-weight: 600; }
 .post-meta .chip--set svg.i { flex: none; width: 12px; height: 12px; }
 .post-meta .chip--set span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -3336,6 +3337,11 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .fcard-top .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fcard-top .where::before { content: "· "; }
 .fcard-top time { flex: none; margin-left: auto; padding-left: 4px; }
+/* what its thread is on, under who and where: no line for a thread on nothing */
+.fcard-on { gap: 4px 5px; margin: 0; padding: 0; font-size: 0.75rem; }
+.fcard-on:empty { display: none; }
+.fcard-on .chip { font-size: 0.71875rem; }
+.fcard .put-in { z-index: 1; }
 .fcard .bcard-t { padding-right: 0; color: var(--ink); font-weight: 520; text-decoration: none; -webkit-line-clamp: 2; cursor: pointer; }
 /* its title's link is the whole card: what else can be pressed on it is over that */
 .fcard .bcard-t:hover { text-decoration: none; }
@@ -3393,8 +3399,9 @@ a.st-link:hover .st-pill { filter: brightness(0.97); }
 .bmodal-t { flex: 1; min-width: 0; min-height: 44px; margin-right: 10px; }
 .bmodal-t h2 { margin: 0; overflow: hidden; font-size: 1rem; font-weight: 650; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .bmodal-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; color: var(--ink-3); font-size: 0.78125rem; line-height: 1.3; }
-.bmodal-sub .av { width: 18px; height: 18px; font-size: 9px; }
+.bmodal-sub > .av { width: 18px; height: 18px; font-size: 9px; }
 .bmodal-sub > b { margin-left: -2px; color: var(--ink-2); font-weight: 600; }
+.bmodal-sub > .bmodal-on { display: contents; }
 .bmodal-sub .where { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Its pull requests, over the conversation: past a few, they scroll under their heading, so the conversation keeps its
    room. */
