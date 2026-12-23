@@ -51,7 +51,7 @@
     theme: "Change any time in Settings.",
     agents: "Add agents and machines any time from Agents.",
     history: `Skip leaves past sessions on ${MACHINE}.`,
-    mode: "Switch any time from Mode in the sidebar.",
+    mode: "Switch any time at the top of your feed.",
   };
   const FOLDERS = ["~/code/web", "~/code/api", "~/code/mobile", "~/code/infra", "~/notes", "~/code/site", "~/scratch"];
   const GPT = { pages: 38, sites: 4 };

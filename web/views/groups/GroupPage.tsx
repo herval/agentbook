@@ -14,7 +14,6 @@ import { groupLeft, groupRight, GroupTimeline } from "../../components/groups/Ho
 import { GroupHead } from "../../components/groups/parts.tsx";
 import { AboutTab, HereShell, useHereView } from "../../components/HereShell.tsx";
 import { Keyed } from "../../components/Keyed.tsx";
-import { SideMode } from "../../components/ModePicker.tsx";
 import { opensHere } from "../../lib/app-mode.ts";
 import { GroupBrief, GroupMembers } from "../../components/groups/Tabs.tsx";
 import { onHello } from "../../lib/live.ts";
@@ -92,7 +91,6 @@ export function GroupPage() {
     body = (
       <div className="shell gr-shell">
         <aside className="col-side gr-side">
-          {tab === "group" && <SideMode />}
           {[...left, ...copies(right)].map((x) => (
             <Keyed key={x.key} k={x.key}>
               {x.node}
@@ -113,7 +111,7 @@ export function GroupPage() {
   return (
     <>
       <section className={`profile-top${slim ? " is-slim" : ""}`} style={style}>
-        <div className={`profile-in${home ? " is-wide" : ""}`}>
+        <div className={`profile-in${home && !slim ? " is-wide" : ""}`}>
           <GroupHead g={g} tab={home ? "group" : tab} about={wide || tab === "about"} />
         </div>
       </section>

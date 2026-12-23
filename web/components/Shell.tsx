@@ -1,4 +1,4 @@
-// A screen's layout: the left column (the app's mode, and the menu or your threads: SideColumn), the screen's middle, and its right column (`right`, "rail"),
+// A screen's layout: the left column (the menu, or your threads: SideColumn), the screen's middle, and its right column (`right`, "rail"),
 // as agentbook.css lays out .shell. Below 1180px the left column is the menu drawer instead (App draws it), and below
 // 860px the right column is a drawer behind ▥, or isn't there at all (`wideRight`: what it has is elsewhere on a phone:
 // the Needs you sheet, the menu, the page itself). A screen with no left column of its own (a thread, a profile) passes

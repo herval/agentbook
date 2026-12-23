@@ -1,7 +1,6 @@
 // The Workbench's parts that make it an IDE (Workbench.tsx lays them out), as VS Code, Zed and Cursor lay out a
 // project (mockups/workbench-ide):
-// - the activity bar, the strip of views at its left edge (Threads, Changes, Needs you), and on a phone the row across
-//   the top of the list's drawer;
+// - the right sidebar's tabs: Details, Changes and Needs you;
 // - the editor's tabs: the threads you opened, and a thread's files, commits and preview. A click opens one in the
 //   peek tab (its name in italics), which the next click replaces; a double click, on the tab or its row, keeps it, as
 //   VS Code's preview tabs do. A new thread has a tab too, which becomes the start and then its thread, in place. The
@@ -9,7 +8,7 @@
 //   the address's, and the tab showing is always one of its. The open thread's subthreads have tabs too, after its
 //   own, for as long as it's open: the tabs that were over its conversation (SubTabs.tsx), whose store still says which
 //   is open, so a line in the conversation (openInTab) or one that needs you opens its tab here;
-// - the Changes view: the open thread's files and commits, each opening in a tab, with its diff;
+// - its Changes tab: the open thread's files and commits, each opening in a tab, with its diff;
 // - the panel under the editor: the thread's terminal and its steps.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
@@ -243,33 +242,47 @@ export function EdTabs({ pick, close, acts, subs }: { pick: (x: EdTab) => void; 
   );
 }
 
-/* ---------- the activity bar ---------- */
-export type WbView = "threads" | "changes" | "needs";
-export function WbAct({ view, on, pick, files, needs }: { view: WbView; on: boolean; pick: (v: WbView) => void; files: number; needs: number }) {
-  const b = (v: WbView, icon: IconName, name: string, badge: number, sun = false) => (
-    <button type="button" className={view === v && on ? "is-on" : undefined} data-wb-view={v} aria-pressed={view === v && on} title={name} aria-label={name} onClick={() => pick(v)}>
-      <Icon name={icon} />
-      {badge ? <span className={`wb-badge${sun ? " wb-badge--sun" : ""}`}>{badge}</span> : null}
-    </button>
-  );
+/* ---------- the right sidebar's tabs ---------- */
+export type WbView = "details" | "changes" | "needs";
+// Which is on, kept in this browser. A view of the strip these replaced ("threads") is Details.
+export function useWbView(): [WbView, (v: WbView) => void] {
+  const [kept, keep] = usePref<string>("wbView", "details");
+  return [kept === "changes" || kept === "needs" ? kept : "details", keep];
+}
+// `files`: how many the open thread changed; `needs`: how many threads need you.
+export function WbViews({ view, pick, files, needs, close }: { view: WbView; pick: (v: WbView) => void; files: number; needs: number; close: () => void }) {
+  const tabs: [WbView, string, number][] = [
+    ["details", "Details", 0],
+    ["changes", "Changes", files],
+    ["needs", "Needs you", needs],
+  ];
   return (
-    <nav className="wb-act" aria-label="Views">
-      {b("threads", "comment", "Threads", 0)}
-      {b("changes", "diff", "Changes", files)}
-      {b("needs", "bell", "Needs you", needs, true)}
-    </nav>
+    <div className="wb-ptabs">
+      <div className="wb-ptabs-in" role="tablist">
+        {tabs.map(([k, label, n]) => (
+          <button key={k} type="button" role="tab" aria-selected={view === k} data-wb-view={k} className={view === k ? "is-on" : undefined} onClick={() => pick(k)}>
+            {label}
+            {n ? <span className={`wb-pn${k === "needs" ? " wb-pn--sun" : ""}`}>{n}</span> : null}
+          </button>
+        ))}
+      </div>
+      <span className="wb-pacts">
+        <button className="icon-btn" type="button" title="Close" aria-label="Close" onClick={close}>
+          <Icon name="x" />
+        </button>
+      </span>
+    </div>
   );
 }
 
-/* ---------- the Changes view ---------- */
+/* ---------- the Changes tab ---------- */
 const KIND: Record<string, [string, string]> = { create: ["A", "Added"], delete: ["D", "Deleted"] };
 const kindOf = (f: ChangedFile): [string, string] => KIND[f.kind] || ["M", "Changed"];
 // The open thread's changes as a list: its turn or its whole session, its files (a file's name, then its folder), then
 // its commits. Each opens in a tab.
-export function WbChanges({ s, picked }: { s: ThreadDetail | null; picked?: () => void }) {
-  const c = useApp((st) => (s && st.open?.id === s.id ? st.open.chg : null));
+export function WbChanges({ s, picked }: { s: ThreadDetail; picked?: () => void }) {
+  const c = useApp((st) => (st.open?.id === s.id ? st.open.chg : null));
   const { on } = useEd();
-  if (!s) return <p className="wb-note muted">No thread open.</p>;
   if (!c) return <p className="wb-note muted">Loading…</p>;
   const latest = String(c.latest);
   const now = s.effective === "working" ? "Current turn" : "Last turn";

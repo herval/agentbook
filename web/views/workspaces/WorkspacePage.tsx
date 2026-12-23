@@ -15,7 +15,6 @@ import type { WsFull } from "../../components/workspaces/Workspace.tsx";
 import { setCompose } from "../../components/bar/compose.ts";
 import { FeedStream } from "../../components/FeedStream.tsx";
 import { AboutTab, HereShell, useHereView } from "../../components/HereShell.tsx";
-import { SideMode } from "../../components/ModePicker.tsx";
 import { opensHere } from "../../lib/app-mode.ts";
 
 const WS_STYLE = { "--hue": "var(--ink)", "--tint": "var(--well)" } as React.CSSProperties;
@@ -99,10 +98,7 @@ function Mine({ w, tab }: { w: WsFull; tab: string }) {
         <AboutTab style={WS_STYLE}>{about}</AboutTab>
       ) : (
         <div className="prof-body" style={WS_STYLE}>
-          <div className="prof-col">
-            {tab === "threads" && <SideMode />}
-            {about}
-          </div>
+          <div className="prof-col">{about}</div>
           <div className="prof-col">{tab === "worktrees" ? <WsWip w={w} /> : threads}</div>
         </div>
       )}

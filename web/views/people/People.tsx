@@ -131,7 +131,7 @@ export function People() {
       </div>
       <FollowingStrip contacts={contacts} />
       <div className="posts">
-        <FeedStream name="people" title="Shared with you" empty={(F, filter) => <Empty contacts={contacts} filter={filter} me={me} feed={F} />} />
+        <FeedStream name="people" empty={(F, filter) => <Empty contacts={contacts} filter={filter} me={me} feed={F} />} />
       </div>
     </Shell>
   );

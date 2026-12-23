@@ -301,8 +301,8 @@ try {
   // Chat has it in a conversation's menu, with Pin.
   const wide = await t.openTab(t.cookie, 1440, 900);
   await wide.go("#/");
-  await until(() => wide.js(`!!document.querySelector(".col-side > .mp > .mp-now")`));
-  await wide.click(".col-side > .mp > .mp-now");
+  await until(() => wide.js(`!!document.querySelector(".list-head .mp-now")`));
+  await wide.click(".list-head .mp-now");
   await wide.click('.mp-list [data-mode="chat"]');
   await until(() => wide.js(`!!document.querySelector('[data-chat-thread="${HR}"]')`));
   await wide.click(`[data-chat-thread="${HR}"]`);

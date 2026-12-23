@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // What needs you, answered from a compact feed, in a real browser (web/views/feed/CompactThread.tsx): a yellow box under
-// each row that needs you, with what it asks and its buttons; what doesn't fit opens in the box first; answered, the
-// row is an ordinary one again. And a row says what its thread is on: tasks, a page, a group.
+// each row that needs you, with what it asks and its buttons; a question that takes more is whole from the start, and
+// folds; a reply that asks opens first; answered, the row is an ordinary one again. And a row says what its thread is
+// on: tasks, a page, a group.
 // Run: node test/compact-asks-ui.ts
 
 import fs from "node:fs";
@@ -137,6 +138,13 @@ try {
   await ask("heron", "Ship the queue", { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release", "Not yet"] });
   await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the system icons", "Filled"], default: "Outline", until: "23:45" });
   await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?" });
+  await ask("snipe", "Split the tests", { kind: "multi", title: "Which run every night?", options: ["Unit", "Browser", "Load"] });
+  await req("POST", "/api/procs/p-snipe/questions", { body: { kind: "text", title: "At what time?" } });
+  // A subthread's, and a tool with a name wider than a phone.
+  const TOOL = "mcp__claude_ai_Google_Drive__download_file_content";
+  await thread("quail", "Watch the queue");
+  await ask("swift", "Check the alarms", { kind: "permission", title: "Allow the download?", tool_name: TOOL, preview: "fileId: 1Zk3\nexportMimeType: text/csv", request_id: "r3" });
+  await req("POST", "/api/sessions/swift-0001/from", { cookie, body: { from: "quail-0001" } });
   await ends("dunlin", "What's in the renewal", "3 clauses matter", "The rest is the same as last year's.", ["Renew it", "Not now"]);
   await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.");
   await fails("egret", "Speed up the importer", "rate_limit", "You've hit your limit, which resets at 14:00");
@@ -162,7 +170,7 @@ try {
     await until(() => tab.js("!!document.querySelector('[data-thread], .act-row, .compose')"));
     await tab.js("localStorage.setItem('agentbook.feedView', 'compact')");
     await tab.cdp("Page.reload");
-    await until(() => tab.js("document.querySelectorAll('[data-row-ask]').length === 9"));
+    await until(() => tab.js("document.querySelectorAll('[data-row-ask]').length === 11"));
     return tab;
   };
   const said = (tab: Tab, name: string): Promise<string> => tab.js(`${boxOf(name)}?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
@@ -172,11 +180,13 @@ try {
   const row = (tab: Tab, name: string): Promise<string> => tab.js(`(() => { const a = ${rowOf(name)}; return a ? a.innerText.replace(/\\s+/g, " ") : null; })()`);
 
   const tab = await open(1280, 1600, false);
-  check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 9, "every thread that needs you has a box under its row, and the idle one has none");
+  check((await tab.js("document.querySelectorAll('[data-row-ask]').length")) === 11, "every thread that needs you has a box under its row, and the idle one has none");
   check((await tab.js("document.querySelectorAll('.feed-rows .act-row .chip--sun').length")) === 0, "no row says Needs you over a box that says it");
   check((await tab.js("[...document.querySelectorAll('.feed-rows .act-row .chip')].filter((c) => c.textContent.trim() === 'Idle').length")) === 0 && /Dinner on Friday/.test(await row(tab, "lark")), `an idle thread's row doesn't say Idle (${await row(tab, "lark")})`);
   check((await said(tab, "wren"))?.startsWith("Wants to use Bash terraform apply -target=module.sinks Apply the plan") && (await buttons(tab, "wren")) === "Allow|Deny", `a command, whole, with Allow and Deny (${await said(tab, "wren")})`);
-  check((await buttons(tab, "kite")) === "See it all" && (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… See it all", `a command of several lines says how it starts, with no Allow until it's read (${await said(tab, "kite")})`);
+  check(/^Wants to use Bash .*cd \/srv\/app rm -rf build make all Allow Deny/.test(await said(tab, "kite")) && (await buttons(tab, "kite")) === "Allow|Deny|Show less", `a command of several lines is there whole, with Allow and Deny (${await said(tab, "kite")})`);
+  check((await buttons(tab, "snipe")) === "Skip|Unit|Browser|Load|Send your choices|Show less" && /1 more after this/.test(await said(tab, "snipe")), `so is a list to pick several from, which says how many more it asks (${await said(tab, "snipe")})`);
+  check((await said(tab, "quail"))?.startsWith(`Claude swift wants to use ${TOOL}`), `a subthread's is on its parent's row, by its name (${await said(tab, "quail")})`);
   check((await buttons(tab, "heron")) === "Merge now|Merge after the next release|Not yet|Skip", "a choice, as its buttons, and Skip");
   check((await said(tab, "dunlin"))?.startsWith("3 clauses matter") && (await buttons(tab, "dunlin")) === "Renew it|Not now|Read it|Dismiss", `one that asks in its reply: its line, the replies it suggests, the reply to read, and Dismiss (${await buttons(tab, "dunlin")})`);
   check((await buttons(tab, "tern")) === "Read it|Reply|Dismiss", "with none to suggest, its reply to read, Reply, and Dismiss");
@@ -212,12 +222,11 @@ try {
   check(heronOn.chips === "Billing" && heronOn.own && heronOn.thread, `so does one with a box under it (${JSON.stringify(heronOn)})`);
   check(!larkOn.chips && !larkOn.edits && larkOn.thread, `one on nothing has none (${JSON.stringify(larkOn)})`);
 
-  // Opened in place, and shut again.
-  await press(tab, "kite", "See it all");
-  await until(async () => /rm -rf build/.test(await said(tab, "kite")));
-  check(/rm -rf build/.test(await said(tab, "kite")) && /Allow/.test(await buttons(tab, "kite")), "read whole, it can be allowed");
+  // Folded in place, and opened again.
   await press(tab, "kite", "Show less");
-  check((await until(async () => (await buttons(tab, "kite")) === "See it all")) === true, "and it folds back");
+  check((await until(async () => (await said(tab, "kite")) === "Wants to use Bash cd /srv/app… Show all")) === true, `folded, a command says how it starts, with no Allow (${await said(tab, "kite")})`);
+  await press(tab, "kite", "Show all");
+  check((await until(async () => /rm -rf build/.test(await said(tab, "kite")) && /Allow/.test(await buttons(tab, "kite")))) === true, "and it opens again");
   await press(tab, "finch", "Compare");
   const marked = await until(() => tab.js(`[...${boxOf("finch")}.querySelectorAll(".poll-opt")].map((o) => o.innerText.replace(/\\s+/g, " ").trim()).join("|")`));
   check(marked === "Outline matches the system icons Default|Filled", `Compare says what each option means, and which is the default (${marked})`);
@@ -237,6 +246,10 @@ try {
   check((await answered("heron"))?.value === "Not yet", "a choice is sent as it's written");
   await tab.js(`(() => { const f = ${boxOf("plover")}.querySelector("form"); f.querySelector("input").value = "12%"; f.requestSubmit(); })()`);
   check((await answered("plover"))?.value === "12%", "so are your own words");
+  await press(tab, "snipe", "Unit");
+  await press(tab, "snipe", "Load");
+  await press(tab, "snipe", "Send 2 choices");
+  check((await answered("snipe"))?.value === "Unit, Load" && !!(await until(async () => /^At what time\?/.test(await said(tab, "snipe")))), `so are several, and its next question comes (${await said(tab, "snipe")})`);
   check(!!(await until(() => tab.js(`!${boxOf("wren")} && !${boxOf("heron")} && !${boxOf("plover")}`))), "their boxes go");
   check(!/Needs you/.test((await row(tab, "wren")) || "Needs you"), `and the row is an ordinary one (${await row(tab, "wren")})`);
   await press(tab, "dunlin", "Renew it");
@@ -253,6 +266,8 @@ try {
   await until(() => phone.js("document.querySelectorAll('[data-row-ask]').length >= 3"));
   const fits = (await phone.js(`(() => { const b = ${boxOf("kite")}.getBoundingClientRect(); const r = ${rowOf("kite")}.querySelector(".av").getBoundingClientRect(); return { wide: document.documentElement.scrollWidth, left: Math.abs(b.left - r.left), right: b.right }; })()`)) as Json;
   check(fits.wide <= 390 && fits.left < 2 && fits.right <= 390, `on a phone the box is as wide as the row, and the page no wider than the screen (${JSON.stringify(fits)})`);
+  const out = (await phone.js(`[...document.querySelectorAll("[data-row-ask]")].flatMap((b) => [...b.querySelectorAll(":not(.cmd *, svg *)")].filter((el) => el.getBoundingClientRect().right > b.getBoundingClientRect().right + 0.5 || (el.matches(".ask-flag, .ask-row") && el.scrollWidth > el.clientWidth + 1)).map((el) => b.dataset.rowAsk + " " + (el.className || el.tagName)))`)) as string[];
+  check((await said(phone, "quail"))?.includes(TOOL) && !out.length, `nor does anything stick out of a box, with a tool's name that long (${JSON.stringify(out)})`);
   const small = await on(phone, "robin");
   check(small.chips === all && !small.edits && small.inside && small.own && small.thread, `a row on a phone has the chips too, inside the row (${JSON.stringify(small)})`);
   await sleep(200);

@@ -26,7 +26,7 @@ export interface Chrome {
   drawer: "left" | "right" | null;
   // Whether this screen shows the left column itself (Shell with left): the menu drawer has it otherwise.
   sided: boolean;
-  // How many Mode rows the screen has (ModePicker.tsx): with none, the menu drawer has it.
+  // How many Mode rows the screen has (ModePicker.tsx), over its lists of threads: with none, the menu drawer has it.
   moded: number;
   searching: boolean;
   // What the search box says: the feed and the lists narrow to it.

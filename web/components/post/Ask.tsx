@@ -76,7 +76,8 @@ export function useAllowAuto(q: Question | null): boolean {
   return q?.kind === "permission" && !!full && full.mode === "ask" && switchesHere(full) && modesOf(full).includes("auto");
 }
 
-export function AskBlock({ q }: { q: Question }) {
+// `by`: who asks, by name, where nothing around it says so (a compact row's box, for a guest's or a subthread's).
+export function AskBlock({ q, by }: { q: Question; by?: string }) {
   const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
   const [sending, setSending] = useState(false);
@@ -220,7 +221,7 @@ export function AskBlock({ q }: { q: Question }) {
       </>
     );
   }
-  const flag = q.kind === "permission" ? `Wants to use ${q.tool_name || "a tool"}` : q.kind === "secret" ? "Asks you for a key" : "Asks you";
+  const flag = q.kind === "permission" ? `${by ? `${by} wants` : "Wants"} to use ${q.tool_name || "a tool"}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
   return (
     <div className={`ask${sending ? " is-sending" : ""}`} data-ask={q.id}>
       <p className="ask-flag">

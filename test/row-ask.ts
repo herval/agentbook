@@ -11,14 +11,14 @@ const opts = (...labels: string[]) => labels.map((label) => ({ label }));
 const long = "x".repeat(300);
 
 assert.deepEqual(rowAsk(q("permission", { detail: "Apply the plan", preview: "terraform apply" }), opts("Allow", "Deny")), { how: "buttons", open: "" }, "a command you can read whole is allowed on the row");
-for (const [why, preview] of [["a long command", long], ["one of several lines", "cd /tmp\nrm -rf build"]]) assert.deepEqual(rowAsk(q("permission", { preview }), opts("Allow", "Deny")), { how: "", open: "See it all" }, `${why} has no Allow until it's read`);
-assert.deepEqual(rowAsk(q("approve", { detail: long }), opts("Use v2", "Keep v1")), { how: "", open: "See it all" }, "nor has an approval with more to say");
+for (const [why, preview] of [["a long command", long], ["one of several lines", "cd /tmp\nrm -rf build"]]) assert.deepEqual(rowAsk(q("permission", { preview }), opts("Allow", "Deny")), { how: "", open: "Show all" }, `${why} has no Allow where it's folded`);
+assert.deepEqual(rowAsk(q("approve", { detail: long }), opts("Use v2", "Keep v1")), { how: "", open: "Show all" }, "nor has an approval with more to say");
 assert.deepEqual(rowAsk(q("approve"), opts("Signed in", "Not now")), { how: "buttons", open: "" });
 assert.deepEqual(rowAsk(q("choice"), opts("Merge now", "Merge after the next release", "Not yet")), { how: "buttons", open: "" });
 assert.deepEqual(rowAsk(q("choice"), [{ label: "Outline", detail: "matches the system icons" }, { label: "Filled" }]), { how: "buttons", open: "Compare" }, "what each option means is a press away");
 assert.deepEqual(rowAsk(q("choice"), opts("a", "b", "c", "d", "e")), { how: "", open: "Pick from 5" });
 assert.deepEqual(rowAsk(q("choice"), opts("a", long)), { how: "", open: "Pick from 2" });
-assert.deepEqual(rowAsk(q("choice", { preview: long }), opts("a", "b")), { how: "", open: "See it all" });
+assert.deepEqual(rowAsk(q("choice", { preview: long }), opts("a", "b")), { how: "", open: "Show all" });
 assert.deepEqual(rowAsk(q("multi"), opts("a", "b", "c")), { how: "", open: "Pick from 3" });
 assert.deepEqual(rowAsk(q("text"), []), { how: "text", open: "" });
 assert.deepEqual(rowAsk(q("text", { detail: long }), []), { how: "", open: "Answer" });
