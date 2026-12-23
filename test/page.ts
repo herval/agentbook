@@ -938,6 +938,35 @@ for (const theme of ["slip", "longhand", "getaway", "courier", "original", "cuto
   check(changed && single && thread.fits && thread.form, `${theme} keeps the PR, its actions and the open link form on screen (${JSON.stringify(thread)})`);
 }
 
+// On the Worktrees page, a pull request's #number goes to GitHub and the rest of its row to its page, as a list and as
+// a timeline, on both screens. Who's on it and when keep their tooltips, and a click on one goes to its page too.
+for (const t of [desktop, iphone])
+  for (const [view, row] of [["list", ".wl-row"], ["timeline", ".tl-card"]] as const) {
+    await t.js(`localStorage.setItem('agentbook.worktreesView', '${view}')`);
+    await t.load(`${BASE}/#/worktrees`);
+    const at = await t.js<{ n: number; plain: number; bad: string[]; tips: number }>(`(() => {
+      const bad = [];
+      let tips = 0;
+      const rows = [...document.querySelectorAll('.wips ${row}.wt-two')];
+      const on = (x, y) => document.elementFromPoint(x, y);
+      const mid = (el) => { const r = el.getBoundingClientRect(); return on(r.x + r.width / 2, r.y + r.height / 2); };
+      for (const r of rows) {
+        r.scrollIntoView({ block: 'center' });
+        const gh = r.querySelector('.pr-gh'), go = r.querySelector('.wt-go'), b = r.getBoundingClientRect();
+        const n = gh.textContent.trim();
+        if (mid(gh)?.closest('a') !== gh || !gh.href.endsWith('/pull/' + n.slice(1)) || gh.target !== '_blank') bad.push(n + ' to GitHub');
+        if (!go.getAttribute('href').startsWith('#/') || [on(b.left + 5, b.top + 5), on(b.right - 5, b.bottom - 5), mid(go)].some((el) => el?.closest('a') !== go)) bad.push(n + ' to its page');
+        for (const tip of r.querySelectorAll('time, .wl-who')) if (++tips && mid(tip)?.closest('[title]') !== tip) bad.push(n + ' ' + (tip.className || 'time') + ' tooltip');
+      }
+      return { n: rows.length, plain: document.querySelectorAll('.wips a${row}').length, bad, tips };
+    })()`);
+    const to = await t.js<string>(`document.querySelector('.wips ${row}.wt-two:has(time) .wt-go')?.getAttribute('href')`);
+    await t.click(`.wips ${row}.wt-two time`);
+    const went = await t.js<string>(`location.hash`);
+    check(at.n > 0 && at.plain > 0 && at.tips > 0 && !at.bad.length && went === to, `${t.kind}, ${view}: a pull request's number on the Worktrees page opens GitHub, and the rest of it its page (${JSON.stringify({ ...at, to, went })})`);
+  }
+for (const t of [desktop, iphone]) await t.js(`localStorage.removeItem('agentbook.worktreesView')`);
+
 // Highlighted spans must leave the source text intact and pass clicks through to the line.
 await iphone.load(`${BASE}/#/threads/petrel-0000-4000-8000-demo-petrel`);
 const wasFolded = await iphone.click('[data-sec="changes"][aria-expanded="false"]');

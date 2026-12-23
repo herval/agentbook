@@ -1,13 +1,14 @@
 // A pull request or a branch in a list (the Worktrees page, a workspace's, a group's, an agent's): where it stands in
 // a word, its title, who's on it, and what's in its way; and the bits other lists draw of it.
 import { listVerb, many, threadName } from "../../lib/agents.ts";
-import { ago, plural } from "../../lib/format.ts";
+import { ago, plural, webUrl } from "../../lib/format.ts";
+import { go } from "../../lib/route.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon, type IconName } from "../Icon.tsx";
 import { tasksOfPart } from "./ship.ts";
 import { cleanBranch, dropLabel, dropTitle, tilde, wipCleanable, wipHref, wipStatus, wipWhy, wipWs, wipWsName, type Wip, type WipSt } from "./wips.ts";
 import { create } from "zustand";
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 
 export function ChgSize({ add = 0, del = 0 }: { add?: number; del?: number }) {
   if (!add && !del) return null;
@@ -53,15 +54,31 @@ export function DropButton({ w, className = "btn btn--line btn--sm wl-drop" }: {
   );
 }
 
+// A pull request's #number, straight to GitHub, on a row or a card whose title's link (.wt-go) is stretched over the
+// rest of it (.wt-two).
+export function PrGh({ url, n, className = "" }: { url: string; n?: number; className?: string }) {
+  return (
+    <a className={`pr-gh${className ? ` ${className}` : ""}`} href={url} target="_blank" rel="noopener" title="Open on GitHub">
+      #{n}
+      <Icon name="external" />
+    </a>
+  );
+}
+// What says more under the pointer (who's on it, when, its task) sits over that link: a click there follows it too.
+export const wtTwoClick = (x: Wip) => (e: MouseEvent) => {
+  if (!(e.target as Element).closest("a")) go(wipHref(x));
+};
+
 // One pull request or branch in a list: where it stands, its title, and under it its workspace (`ws`), its number or
 // branch and the one reason it's where it is; who's on it, when it last changed and how big it is on the right. With
 // `task`, the task it's on, after its workspace (the Worktrees page's rows).
 export function WipListRow({ x, ws = true, task = false, chip = null }: { x: Wip; ws?: boolean; task?: boolean; chip?: ReactNode }) {
   const st = wipStatus(x);
   const pr = x.kind === "pr";
+  const gh = pr ? webUrl(x.pr.url) : null;
   const ref = pr ? (
     <span className="wl-ref">
-      #{x.number}
+      {gh ? <PrGh url={gh} n={x.number} /> : `#${x.number}`}
       {x.pr.state === "draft" && st.k !== "draft" ? " draft" : ""}
     </span>
   ) : (
@@ -89,28 +106,43 @@ export function WipListRow({ x, ws = true, task = false, chip = null }: { x: Wip
   // Nothing left on its branch (a pull request's, once it's merged): deleting it is right there, beside the row.
   // (Never one of someone else's you read: it isn't yours to delete.)
   const drop = x.shared ? null : pr ? (x.local || []).find(wipCleanable) : wipCleanable(x) ? x : null;
+  const inner = (title: ReactNode) => (
+    <>
+      <WipWord st={st} />
+      {title}
+      <span className="wl-r">
+        <WipWho x={x} />
+        {at}
+      </span>
+      <span className="wl-m">
+        {where}
+        {setChip}
+        {ref}
+        {why}
+        {chip}
+      </span>
+      {pr && (x.pr.add || x.pr.del) ? (
+        <span className="wl-size">
+          <ChgSize add={x.pr.add} del={x.pr.del} />
+        </span>
+      ) : null}
+    </>
+  );
   return (
     <li className={drop ? "wl-li--drop" : undefined}>
-      <a className="wl-row" href={wipHref(x)} title={wipWhy(x)}>
-        <WipWord st={st} />
-        <span className="wl-t">{x.title}</span>
-        <span className="wl-r">
-          <WipWho x={x} />
-          {at}
-        </span>
-        <span className="wl-m">
-          {where}
-          {setChip}
-          {ref}
-          {why}
-          {chip}
-        </span>
-        {pr && (x.pr.add || x.pr.del) ? (
-          <span className="wl-size">
-            <ChgSize add={x.pr.add} del={x.pr.del} />
-          </span>
-        ) : null}
-      </a>
+      {gh ? (
+        <div className="wl-row wt-two" onClick={wtTwoClick(x)}>
+          {inner(
+            <a className="wl-t wt-go" href={wipHref(x)} title={wipWhy(x)}>
+              {x.title}
+            </a>,
+          )}
+        </div>
+      ) : (
+        <a className="wl-row" href={wipHref(x)} title={wipWhy(x)}>
+          {inner(<span className="wl-t">{x.title}</span>)}
+        </a>
+      )}
       {drop ? (
         <span className="wl-side">
           <DropButton w={drop} />
