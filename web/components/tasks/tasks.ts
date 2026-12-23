@@ -135,11 +135,11 @@ export const taskAgents = (keep: string | null) => {
   return keep && !list.some((a) => a.id === keep) ? [...list, agentOf(keep)] : list;
 };
 export const taskGroups = (keep?: string | null) => (data()?.groups || []).filter((g) => groupMine(g) && (!g.archived || g.id === keep));
-// What putting a task in a group, or taking it out, says. Its threads hear of one that comes in.
+// What putting a task in a group, or taking it out, says.
 export function taskMovedText(t: TaskRow, to: string | null) {
   const g = to && groupById(to);
   const was = t.group && groupById(t.group);
-  return g ? `In ${g.name}${was ? `, out of ${was.name}` : ""}. The group's threads hear about it with their next message.` : `Out of ${was?.name || "its group"}.`;
+  return g ? `In ${g.name}${was ? `, out of ${was.name}` : ""}.` : `Out of ${was?.name || "the group"}.`;
 }
 
 // Connectors: the name of the one a task came in from (its issue's tool).

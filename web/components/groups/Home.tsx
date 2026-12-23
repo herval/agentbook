@@ -1,7 +1,7 @@
 // A group's Group tab, as a page has its Page: its feed in the middle, newest first, under the box that starts a thread
 // in it; who's in it, its files and what it's for on the left; its tasks, its WIP, pages and notes on the
 // right. Ported from the old page's groupTimeline, groupAddThread, groupLeft, groupRight, groupTasks and groupWipCard.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { pickFile, post } from "../../lib/api.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { setDraft, useDraft } from "../../lib/hooks.ts";
@@ -29,7 +29,8 @@ import type { GroupPr } from "./groups.ts";
 import { WipDot } from "./parts.tsx";
 import { ThreadsElsewhere, usePending } from "../people/AskedElsewhere.tsx";
 import { FeedStream } from "../FeedStream.tsx";
-import { listWords, threadLabelled, threadName } from "../../lib/agents.ts";
+import { SeeFirst } from "./SeeFirst.tsx";
+import { threadLabelled, threadName } from "../../lib/agents.ts";
 
 // Adding files to it (`dir`: the folder they go in), each as it's read: its threads hear about each.
 export function groupUpload(g: GroupRow, dir = "") {
@@ -270,7 +271,7 @@ export function groupRight(g: GroupRow, d: GroupView | null) {
   if (!groupIn(g)) return [];
   const mine = groupMine(g);
   return [
-    { key: "elsewhere", node: mine ? <ThreadsElsewhere kind="group" id={g.id} card /> : null },
+    { key: "elsewhere", node: mine ? <ThreadsElsewhere id={g.id} /> : null },
     { key: "tasks", node: mine ? <GroupTasks g={g} /> : <OwnersTasks g={g} d={d} /> },
     { key: "wips", node: mine ? <GroupWipCard g={g} /> : null },
     { key: "pages", node: <GroupThingsCard g={g} kind="page" /> },
@@ -302,39 +303,6 @@ function OwnersTasks({ g, d }: { g: GroupRow; d: GroupView | null }) {
         ))}
       </ul>
     </section>
-  );
-}
-// Who'll see one of yours once it's in the group, before it goes (groups.ts's groupAsk): in the card it's put in from.
-function SeeFirst({ g, kind }: { g: GroupRow; kind: "page" | "note" | "task" }) {
-  const ask = useGroupUi((s) => (s.ask?.gid === g.id && s.ask.kind === kind ? s.ask : null));
-  const go = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (ask) go.current?.focus({ preventScroll: true });
-  }, [ask]);
-  if (!ask) return null;
-  const close = () => useGroupUi.setState({ ask: null });
-  return (
-    <div className="gnote-ask" role="alertdialog" aria-label={`Put "${ask.title}" in ${g.name}`} onKeyDown={(e) => e.key === "Escape" && close()}>
-      <p>
-        {listWords(ask.readers.map((u) => `@${u}`))} will see "{ask.title}".
-      </p>
-      <div className="gnote-ask-acts">
-        <button
-          ref={go}
-          className="btn btn--sm btn--dark"
-          type="button"
-          onClick={() => {
-            close();
-            ask.run();
-          }}
-        >
-          Put in {g.name}
-        </button>
-        <button className="icon-btn" type="button" aria-label="Close" title="Close" onClick={close}>
-          <Icon name="x" />
-        </button>
-      </div>
-    </div>
   );
 }
 

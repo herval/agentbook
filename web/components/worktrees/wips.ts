@@ -221,8 +221,8 @@ function wipStatusOf(x: Wip): WipSt {
     return st("branch", [x.dirty ? `${plural(x.dirty, "file")} not committed` : "", x.ahead ? `${plural(x.ahead, "commit")} not on ${x.base}` : "", x.behind ? `${x.behind} behind ${x.base}` : "", onGitHub(ws) ? "no pull request" : ""].filter(Boolean).join(", "));
   }
   const p = x.pr;
-  // Merged or closed is what GitHub says, as on its page; files left uncommitted in its worktree are a note on that.
-  if (p.state === "merged" || p.state === "closed") return st(p.state, [p.state === "merged" ? `merged into ${p.base}` : "closed without merging", x.dirty ? `${plural(x.dirty, "file")} left uncommitted in its worktree` : ""].filter(Boolean).join(", "));
+  // Merged or closed is what GitHub says, as on its page; files left uncommitted are a note on that.
+  if (p.state === "merged" || p.state === "closed") return st(p.state, [p.state === "merged" ? `merged into ${p.base}` : "closed without merging", x.dirty ? `${plural(x.dirty, "file")} left uncommitted` : ""].filter(Boolean).join(", "));
   const c = p.checks;
   const blocked = [c?.fail ? `${plural(c.fail, "check")} failing` : "", p.mergeable === "conflicts" ? `conflicts with ${p.base}` : "", p.review === "changes" ? "changes requested" : ""].filter(Boolean);
   if (blocked.length) return st("stuck", [...blocked, p.threads ? `${plural(p.threads, "thread")} unresolved` : ""].filter(Boolean).join(", "), "bad");

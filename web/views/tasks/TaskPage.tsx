@@ -1,30 +1,29 @@
-// A task's page (#/tasks/:id): where it stands, its title and all of its body, the threads on it (any number: the
-// ones it was sent to, the ones linked to it from here or from a thread, the one that left it to you), and the work
-// in progress of those threads, each branch and pull request. You edit, tick, send and delete it here as on your
-// list, and link a thread to it or unlink one. Clicking a task's title anywhere opens it.
+// A task's page (#/tasks/:id): where it stands, its title and all of its body, and its Links (Links.tsx): the threads
+// on it (any number: the ones it was sent to, the ones linked to it from here or from a thread, the one that left it to
+// you), the branches and pull requests it ships, its group and its pages. You edit, tick, send and delete it here as
+// on your list, and link anything to it or unlink it. Clicking a task's title anywhere opens it.
 import { useEffect, useState, type ReactNode } from "react";
 import { agentName, threadCalled, workspaces } from "../../lib/agents.ts";
-import { ago, agoText, pageStyle } from "../../lib/format.ts";
+import { agoText } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { pageHref, threadHref, useRoute } from "../../lib/route.ts";
-import { takeRows, useApp } from "../../lib/store.ts";
+import { takeRows } from "../../lib/store.ts";
 import type { TaskRow, TaskSeen, Thread } from "../../lib/types.ts";
-import { Avatar, ThingFace } from "../../components/Avatar.tsx";
+import { Avatar } from "../../components/Avatar.tsx";
 import { Composer } from "../../components/Composer.tsx";
 import { CopyLink } from "../../components/CopyLink.tsx";
 import { Icon, type IconName } from "../../components/Icon.tsx";
 import { Loading } from "../../components/Loading.tsx";
-import { MenuPick } from "../../components/MenuPick.tsx";
 import { Shell, ShellMsg } from "../../components/Shell.tsx";
-import { LaunchRow, ThreadRow } from "../../components/ThreadRow.tsx";
 import { linked } from "../../components/thread/Plain.tsx";
-import { GroupChip, PgIco, WsChip } from "../../components/tasks/Chips.tsx";
-import { SetChanges, setChangesCount, setChgParts, setStory, TaskShipCard, type HistEvent } from "../../components/tasks/ShipCard.tsx";
+import { WsChip } from "../../components/tasks/Chips.tsx";
+import { TaskLinks } from "../../components/tasks/Links.tsx";
+import { SetChanges, setChangesCount, setChgParts, setStory, type HistEvent } from "../../components/tasks/ShipCard.tsx";
 import { TaskEditForm, TaskSource, TaskSourceNote, TaskTick } from "../../components/tasks/TaskRow.tsx";
-import { connectorName, deleteTask, editTask, groupById, leaveTask, linkableThreads, linkPage, linkThread, me, pageById, setUi, taskById, taskLaunches, taskMine, taskPageIds, taskPagesOf, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
+import { connectorName, deleteTask, editTask, leaveTask, me, pageById, setUi, taskById, taskMine, taskPeople, taskStatus, threadsOnTask, useTasksUi } from "../../components/tasks/tasks.ts";
 import { shipOfTask, type TaskShip } from "../../components/worktrees/ship.ts";
 import { sessionById, useWorld } from "../../components/worktrees/wips.ts";
-import { ThreadsElsewhere, usePending } from "../../components/people/AskedElsewhere.tsx";
+import { usePending } from "../../components/people/AskedElsewhere.tsx";
 import { canEdit, isOwner, mayOn } from "../../lib/may.ts";
 import { roleOf } from "../../../plugin/shared/roles.ts";
 import { Share } from "../../components/people/Share.tsx";
@@ -83,7 +82,6 @@ const TaskWord = ({ t }: { t: TaskRow }) => {
 function TaskHead({ t }: { t: TaskRow }) {
   const editing = useTasksUi((s) => s.taskEdit === t.id);
   const ws = t.workspace && workspaces().find((w) => w.id === t.workspace);
-  const gr = t.group && groupById(t.group);
   // One you're not on (you see a thread it's in) is only to read.
   const ro = t.on === false;
   // Its title and body are an Editor's to change, and ticking it off.
@@ -152,7 +150,6 @@ function TaskHead({ t }: { t: TaskRow }) {
         <TaskWord t={t} />
         <TaskSource t={t} />
         {ws ? <WsChip w={ws} /> : null}
-        {gr ? <GroupChip g={gr} /> : null}
         {t.scope || t.on === false || editing ? null : <TaskShare t={t} />}
       </div>
       <div className="tk-top">
@@ -224,132 +221,6 @@ function TaskShare({ t }: { t: TaskRow }) {
         />
       )}
     </Share>
-  );
-}
-
-// Its threads, a row each as in the feed, with its status chip and an × that unlinks it; the ones it just went out
-// as, starting; and Link a thread, which finds any thread of yours. The composer above them starts another on it.
-function TaskThreadsCard({ t, threads }: { t: TaskRow; threads: Thread[] }) {
-  const starting = taskLaunches(t, useApp((s) => s.data?.launches));
-  const more = linkableThreads(new Set(threads.map((s) => s.id)));
-  const n = threads.length + starting.length;
-  return (
-    <section className="card tk-sec tk-threads-card">
-      <h2 className="tk-h">
-        Threads
-        {n ? <span className="n">{n}</span> : null}
-        <span className="tk-h-end">
-          {more.length ? (
-            <MenuPick
-              id={`task-link:${t.id}`}
-              label="Thread"
-              title="Link a thread to this task"
-              face={
-                <>
-                  <Icon name="link" />
-                  <span className="opt-v">Link a thread</span>
-                </>
-              }
-              none
-              rows={more.map((s) => ({ value: s.id, text: s.title || s.label, face: <Avatar agent={s.agent} size="av--xs" />, note: ago(s.updated || s.started) }))}
-              onPick={(v) => v && void linkThread(t.id, v)}
-            />
-          ) : null}
-        </span>
-      </h2>
-      {starting.length || threads.length ? (
-        <ul className="act-list tk-threads">
-          {starting.map((l) => (
-            <li key={l.id}>
-              <LaunchRow launch={l} />
-            </li>
-          ))}
-          {threads.map((s) => (
-            <li className="tk-thread" key={s.id}>
-              <ThreadRow thread={s} />
-              {/* Only a thread's owner, or the task's, unlinks it; you link your own threads. */}
-              {isOwner(t) || (canEdit(t) && s.mine !== false) ? (
-                <button className="icon-btn" type="button" title="Unlink thread" aria-label="Unlink thread" onClick={() => void linkThread(t.id, s.id, false)}>
-                  <Icon name="x" />
-                </button>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {n ? null : (
-        <p className="muted tk-empty">
-          No threads on it yet.{t.done ? "" : " Start one above, or link one that works on it."}
-        </p>
-      )}
-    </section>
-  );
-}
-
-// Its pages, any number, as its threads: a row each as in the feed, with an × that unlinks it, and Link a page,
-// which finds any page you see. A page lists the tasks linked to it (its checklist, and its head), and an agent
-// that writes a page's checklist links the tasks on it. None, and done: no card. Its Editors change them: a Viewer has
-// no × or Link.
-function TaskPagesCard({ t }: { t: TaskRow }) {
-  const all = useApp((s) => s.data?.pages);
-  const on = new Set(taskPageIds(t));
-  const pages = taskPagesOf(t);
-  const own = canEdit(t);
-  if (!pages.length && (t.done || !own)) return null;
-  const by = new Map((t.pages || []).map((e) => [e.page, e]));
-  const more = (all || []).filter((p) => !p.archived && !on.has(p.id)).sort((a, b) => Number(!!b.mine) - Number(!!a.mine) || (b.updated || "").localeCompare(a.updated || ""));
-  return (
-    <section className="card tk-sec tk-pages-card">
-      <h2 className="tk-h">
-        Dashboards &amp; apps
-        {pages.length ? <span className="n">{pages.length}</span> : null}
-        <span className="tk-h-end">
-          {own && more.length && !t.done ? (
-            <MenuPick
-              id={`task-page:${t.id}`}
-              label="Link artifact"
-              title="Link artifact"
-              face={
-                <>
-                  <Icon name="link" />
-                  <span className="opt-v">Link artifact</span>
-                </>
-              }
-              none
-              rows={more.map((p) => ({ value: p.id, text: p.title, face: <PgIco p={p} />, note: ago(p.updated) }))}
-              onPick={(v) => v && void linkPage(t.id, v)}
-            />
-          ) : null}
-        </span>
-      </h2>
-      {pages.length ? (
-        <ul className="act-list tk-threads">
-          {pages.map((p) => {
-            const e = by.get(p.id);
-            const why = [p.about || (p.last?.summary ? `v${p.version}: ${p.last.summary}` : ""), e?.by === "agent" ? "on its checklist" : ""].filter(Boolean).join(" · ");
-            return (
-              <li className="tk-thread" key={p.id}>
-                <a className="act-row" href={pageHref(p)} style={pageStyle(p)}>
-                  <ThingFace kind="page" of={p} className="pg-ico" />
-                  <span>
-                    <b>{p.title}</b>
-                    {why ? <small>{why}</small> : null}
-                  </span>
-                  {p.archived ? <span className="chip">Archived</span> : null}
-                  <time>{ago(p.updated)}</time>
-                </a>
-                {own ? (
-                  <button className="icon-btn" type="button" title="Unlink artifact" aria-label="Unlink artifact" onClick={() => void linkPage(t.id, p.id, false)}>
-                    <Icon name="x" />
-                  </button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
-      {pages.length ? null : <p className="muted tk-empty">On no page. Link one, and the page lists it with its tasks.</p>}
-    </section>
   );
 }
 
@@ -482,23 +353,7 @@ function TaskSeenPage({ id }: { id: string }) {
       </p>
       <div className="feed">
         <TaskHead t={t} />
-        <section className="card tk-sec">
-          <h2 className="tk-h">
-            Threads<span className="n">{rows.length || ""}</span>
-          </h2>
-          {rows.length ? (
-            <ul className="tk-threads">
-              {rows.map((s) => (
-                <li className="tk-thread" key={s.id}>
-                  <ThreadRow thread={s} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">None you can see: only the public ones on it show to you.</p>
-          )}
-        </section>
-        {x.parts.length ? <TaskShipCard t={t} x={x} /> : null}
+        <TaskLinks t={t} x={x} threads={rows} />
         {hist.length ? (
           <section className="card tk-sec">
             <h2 className="tk-h">History</h2>
@@ -516,7 +371,6 @@ export function TaskPage() {
   const [tab, setTab] = useState("history");
   const t = taskById(route.id);
   if (!t) return <TaskSeenPage id={route.id} />;
-  const threads = threadsOnTask(t);
   const x = shipOfTask(t);
   // Its History, and, once it ships two or more, what each of them changes.
   const hist = taskHistory(t, x);
@@ -531,12 +385,9 @@ export function TaskPage() {
       </p>
       <div className="feed">
         <TaskHead t={t} />
-        {/* The feed's composer, for a thread on it, above its threads as on the feed (not once it's done). */}
+        {/* The feed's composer, for a thread on it, above its links as on the feed (not once it's done). */}
         {t.done || !canEdit(t) ? null : <Composer task={t.id} />}
-        <TaskThreadsCard t={t} threads={threads} />
-        {taskMine(t) ? <ThreadsElsewhere kind="task" id={t.id} card /> : null}
-        <TaskPagesCard t={t} />
-        <TaskShipCard t={t} x={x} />
+        <TaskLinks t={t} x={x} threads={threadsOnTask(t)} />
         {chg ? (
           <section className="card tk-sec tk-tabs">
             <Tabs
