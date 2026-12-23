@@ -3754,6 +3754,17 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .wl-row:hover { background: var(--hover); text-decoration: none; }
 .wl-row:hover .wl-t { text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
 .wl-row > .wst { grid-area: st; justify-self: start; }
+/* A pull request's row, or its card on the timeline: its title's link covers it, its #number (.pr-gh) sits over that and
+   goes to GitHub, and so does what says more under the pointer, for its tooltip. */
+.wt-two { position: relative; cursor: pointer; }
+.wt-go { color: inherit; }
+.tl-card .wt-go:hover { text-decoration: none; }
+.wt-go::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.wt-go:focus-visible { outline: 0; }
+.wt-go:focus-visible::after { outline: 2px solid var(--ink); outline-offset: -2px; }
+.wt-two :is(.wl-who, .wl-set, .is-loose, .chip--branch, .chip--set, time) { position: relative; z-index: 1; }
+.wl-row .pr-gh { margin: -6px -4px; padding: 6px 4px; }
+.tl-row .pr-gh svg.i { margin: 0; transform: none; }
 /* A row whose branch has nothing left: Delete worktree beside it, outside its link. */
 .wl-li--drop { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-top: 1px solid var(--line); }
 .wl-li--drop:hover { background: var(--hover); }

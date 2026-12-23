@@ -3,12 +3,13 @@
 // (WorktreesSeg) for both.
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { listVerb, many, threadName, wsWhere } from "../../lib/agents.ts";
-import { ago, clock, hueVars, plural } from "../../lib/format.ts";
+import { ago, clock, hueVars, plural, webUrl } from "../../lib/format.ts";
 import { usePref } from "../../lib/hooks.ts";
 import { workspaceHref } from "../../lib/route.ts";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { tasksOfPart } from "./ship.ts";
+import { PrGh, wtTwoClick } from "./WipRow.tsx";
 import { baseHeadOf, behindOf, forkOf, prMeta, tilde, wipHref, wipWhy, type Fork, type Wip, type WipGroup } from "./wips.ts";
 
 // List or Timeline, kept in this browser (agentbook.worktreesView, or the older agentbook.wipsView).
@@ -235,15 +236,27 @@ function TlCard({ x, side, row }: { x: Wip; side: string; row: number }) {
   const facts = meta === `#${x.number}` ? "" : meta;
   const bad = pr && (x.pr.mergeable === "conflicts" || x.pr.checks?.fail || x.pr.review === "changes");
   const set = tasksOfPart(x)[0];
-  return (
-    <a className={`tl-card tl-card--${side}${x.state === "needs" ? " is-needs" : ""}${x.stale ? " is-stale" : ""}`} href={wipHref(x)} title={wipWhy(x)} style={{ gridRow: `${row} / span 2`, ...hueVars(s?.agent || "claude") }}>
+  const gh = pr ? webUrl(x.pr.url) : null;
+  const box = {
+    className: `tl-card tl-card--${side}${x.state === "needs" ? " is-needs" : ""}${x.stale ? " is-stale" : ""}${gh ? " wt-two" : ""}`,
+    style: { gridRow: `${row} / span 2`, ...hueVars(s?.agent || "claude") },
+  };
+  const link = { href: wipHref(x), title: wipWhy(x) };
+  const inner = (
+    <>
       <span className="tl-top">
         <WipDot w={x} />
-        <span className="tl-t">{x.title}</span>
+        {gh ? (
+          <a className="tl-t wt-go" {...link}>
+            {x.title}
+          </a>
+        ) : (
+          <span className="tl-t">{x.title}</span>
+        )}
         {x.at ? <time title={new Date(x.at).toLocaleString()}>{ago(x.at)}</time> : null}
       </span>
       <span className="tl-row">
-        {pr ? <span className="chip">#{x.number}</span> : null}
+        {gh ? <PrGh url={gh} n={x.number} className="chip" /> : pr ? <span className="chip">#{x.number}</span> : null}
         <span className="chip chip--branch" title={x.worktree ? tilde(x.machine, x.worktree) : x.branch}>
           {x.branch}
         </span>
@@ -269,6 +282,15 @@ function TlCard({ x, side, row }: { x: Wip; side: string; row: number }) {
         )}
         {facts ? <span className={`tl-facts${bad ? " is-bad" : ""}`}>{facts}</span> : null}
       </span>
+    </>
+  );
+  return gh ? (
+    <div {...box} onClick={wtTwoClick(x)}>
+      {inner}
+    </div>
+  ) : (
+    <a {...box} {...link}>
+      {inner}
     </a>
   );
 }
