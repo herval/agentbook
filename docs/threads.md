@@ -89,6 +89,8 @@ You can open an [MCP App](https://github.com/modelcontextprotocol/ext-apps/blob/
 
 If the screen requests network access, choose **Block sites** or **Allow once** for the listed sites. The screen runs in a sandbox. You review each follow-up tool call and the arguments before the machine runs the call. The app can only request tools available to apps on the same server and connector. Links need your approval too. **Add to reply** puts suggested text in your draft for you to edit or send.
 
+Notion restricts where the full dashboard can appear. **Open in Notion** opens the dashboard or page directly. If the connected Notion app offers a recent pages list, choose **Show recent pages** and review the read-only request. **Allow once** loads up to five linked titles in the thread. Closing the card clears the preview.
+
 **Save copy** keeps the original screen, inputs and result as an Open Relics page in Artifacts. Anyone you share the copy with can read those inputs and results. The copy leaves out private result metadata and later interactions. Live tools and network access stay in the thread, so apps that depend on either can lose features offline.
 
 ## What it changed is on the thread

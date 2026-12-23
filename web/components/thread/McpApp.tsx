@@ -14,6 +14,7 @@ import type { PageRow } from "../../lib/types.ts";
 import { keptApp } from "./mcp-relic.ts";
 import { hostApp } from "./mcp-host.ts";
 import type { AppAction } from "./mcp-host.ts";
+import { notionPageTool, notionPreview, recentPages } from "./mcp-notion.ts";
 
 const endpoint = (thread: string) => "/api/sessions/" + encodeURIComponent(thread) + "/mcp-app";
 
@@ -66,6 +67,50 @@ export function useAppFinder(thread: string, candidates: Step[]) {
   return { labels, instance: list?.instance, control };
 }
 
+// Keep the list in this open card only. Reading titles goes through the same one-call
+// confirmation and signed, connector-scoped endpoint as a request from a sandboxed app.
+function NotionCard({ preview, confirm, call }: {
+  preview: ReturnType<typeof notionPreview>;
+  confirm: (action: AppAction | null) => void;
+  call: (request: McpAppCall) => Promise<McpAppResult>;
+}) {
+  const [pages, setPages] = useState<ReturnType<typeof recentPages>>(null);
+  const [status, setStatus] = useState<"idle" | "review" | "loading" | "failed">("idle");
+  function ask() {
+    const request = preview.recent;
+    if (!request || status === "review" || status === "loading") return;
+    setStatus("review");
+    let answered = false;
+    confirm({ call: request, answer: async (allow) => {
+      if (answered) return;
+      answered = true;
+      confirm(null);
+      if (!allow) return setStatus("idle");
+      setStatus("loading");
+      const rows = await call(request).then(recentPages).catch(() => null);
+      setPages(rows);
+      setStatus(rows ? "idle" : "failed");
+    } });
+  }
+  return (
+    <div className="mcp-confirm mcp-notion">
+      {pages ? <>
+        <strong>Recent pages</strong>
+        {pages.length ? <ul>{pages.map(({ href, title }) => (
+          <li key={href}><a href={href} target="_blank" rel="noopener noreferrer"><Icon name="file" /><bdi>{title}</bdi><Icon name="external" /></a></li>
+        ))}</ul> : <p>No recent pages.</p>}
+      </> : status === "loading" ? <p role="status">Loading recent pages…</p>
+        : status === "failed" ? <p role="alert">Notion couldn’t load recent pages.</p>
+        : <p>Notion blocks {preview.dashboard ? "the full dashboard" : "embedded pages"} in Agentbook.</p>}
+      <div>
+        {preview.recent && !pages && (status === "idle" || status === "failed") &&
+          <button type="button" className="btn btn--dark btn--sm" onClick={ask}>{status === "failed" ? "Retry" : "Show recent pages"}</button>}
+        <a href={preview.href} target="_blank" rel="noopener noreferrer" className="btn btn--line btn--sm">Open in Notion <Icon name="external" /></a>
+      </div>
+    </div>
+  );
+}
+
 // Keep the view out of previews and shared feeds. Opening is deliberate: an app runs third-party code
 // and may need a passkey. Reopening replays the original result, never the last button press.
 export function McpApp({ thread, step, instance }: { thread: string; step: Step; instance?: string }) {
@@ -80,7 +125,8 @@ export function McpApp({ thread, step, instance }: { thread: string; step: Step;
   const [saved, kept] = useState("");
   const ref = useRef<HTMLIFrameElement>(null);
   const label = step.mcpApp;
-  const name = label.tool.replace(/[_-]+/g, " ");
+  const notion = view && notionPreview(view, label.server);
+  const name = notion ? (notion.dashboard ? "Dashboard" : "Page") : label.tool.replace(notionPageTool, "Pages").replace(/[_-]+/g, " ");
   const url = endpoint(thread);
 
   async function keep() {
@@ -120,17 +166,20 @@ export function McpApp({ thread, step, instance }: { thread: string; step: Step;
     }
   }
 
+  async function callTool(call: McpAppCall) {
+    const { data } = await post<{ result: McpAppResult }>(url, { step: step.id, instance, call }, { quiet: true }).catch(() => ({ data: null }));
+    if (data?.result) return data.result;
+    throw new Error(data?.error || "No confirmation received. Check before repeating the call.");
+  }
+
   useEffect(() => {
-    if (!view || online === null) return;
+    if (!view || online === null || !ref.current) return;
     return hostApp(ref.current, view, online, {
       confirm,
       fail: (why) => { fail(why); show(null); confirm(null); reviewSave(false); },
       async call(call: McpAppCall) {
-        const { data } = await post<{ result: McpAppResult }>(url, { step: step.id, instance, call }, { quiet: true }).catch(() => ({ data: null }));
-        if (data?.result) return data.result;
-        const message = data?.error || "No confirmation received. Check before repeating the call.";
-        fail(message);
-        throw new Error(message);
+        try { return await callTool(call); }
+        catch (e) { fail(e.message); throw e; }
       },
       draft: (text) => {
         const key = "c:" + thread;
@@ -146,7 +195,7 @@ export function McpApp({ thread, step, instance }: { thread: string; step: Step;
         <Icon name="grid" />
         <strong>{label.title}</strong>
         <span>{name}</span>
-        {saved ? <a className="btn btn--line btn--sm" href={pageHref(saved)}>Saved copy</a> : view && online !== null && <button type="button" className="btn btn--line btn--sm" disabled={saving} onClick={() => reviewSave(!review)}>{saving ? "Saving…" : "Save copy"}</button>}
+        {saved ? <a className="btn btn--line btn--sm" href={pageHref(saved)}>Saved copy</a> : view && !notion && online !== null && <button type="button" className="btn btn--line btn--sm" disabled={saving} onClick={() => reviewSave(!review)}>{saving ? "Saving…" : "Save copy"}</button>}
         <button className="btn btn--line btn--sm" type="button" disabled={busy} aria-expanded={!!view} onClick={() => {
           if (view) { show(null); confirm(null); reviewSave(false); fail(""); }
           else void open();
@@ -157,7 +206,7 @@ export function McpApp({ thread, step, instance }: { thread: string; step: Step;
         <button type="button" className="btn btn--dark btn--sm" onClick={keep}>Save to Artifacts</button>
       </div>}
       {error && <p role="alert">{error}</p>}
-      {view && (online === null ? (
+      {notion ? <NotionCard preview={notion} confirm={confirm} call={callTool} /> : view && (online === null ? (
         <div className="mcp-confirm mcp-network">
           <strong>Allow the app to exchange data with these sites?</strong>
           <pre>{sites.join("\n")}</pre>

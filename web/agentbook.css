@@ -506,6 +506,14 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .mcp-head a { flex-shrink: 0; }
 .mcp-confirm pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; background: var(--well); padding: 8px; border-radius: 6px; }
 .mcp-confirm button + button { margin-left: 8px; }
+.mcp-notion { display: grid; gap: 10px; }
+.mcp-notion p, .mcp-notion ul { margin: 0; }
+.mcp-notion > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.mcp-notion ul { padding: 0; list-style: none; }
+.mcp-notion li + li { border-top: 1px solid var(--line); }
+.mcp-notion li a { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 0; color: var(--ink); }
+.mcp-notion li bdi { flex: 1; min-width: 0; }
+.mcp-notion li .i { color: var(--ink-2); flex-shrink: 0; }
 .comments { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; margin-bottom: 10px; }
 .more-c { color: var(--ink-2); font-size: 0.875rem; font-weight: 550; }
 button.more-c { border: 0; background: none; padding: 0; text-align: left; }
