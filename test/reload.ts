@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkCode, DEFAULT_WAIT_MS, reloadsFrom, runs, watchCheckout } from "../plugin/cli/reload.ts";
+import { missingPackages } from "../plugin/cli/packages.ts";
 import { freePort } from "./harness-ports.ts";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -144,6 +145,70 @@ check(DEFAULT_WAIT_MS === 30e3, "busy-wait cap defaults to 30 seconds");
   commit("plugin/cli/a.ts", "export const b = 4;\n");
   check(await until(() => s.restarts === 1), "a commit on a branch whose name has a slash (feature/x): it starts again");
   git("checkout", "-q", "main");
+}
+
+// ---------- package changes in a running checkout ----------
+{
+  const npm = path.join(tmp, "npm");
+  const previous = process.env.AGENTBOOK_NPM;
+  const trace = path.join(repo, "node_modules/trace");
+  const events = () => fs.existsSync(trace) ? fs.readFileSync(trace, "utf8").trim().split("\n") : [];
+  const lock = (version: string) => JSON.stringify({ packages: { "": {}, "node_modules/widget": { version }, "node_modules/other-os": { version, optional: true } } });
+  write(".gitignore", "node_modules/\n");
+  write("web/main.tsx", 'import "widget";\n');
+  write("build.ts", `
+    import fs from "node:fs";
+    fs.appendFileSync("node_modules/trace", "web\\n");
+    if (process.argv[2] !== "--web" || fs.existsSync("node_modules/broken")) throw new Error("missing widget");
+  `);
+  write("package.json", '{"type":"module"}');
+  commit("package-lock.json", lock("1.0.0"));
+  fs.writeFileSync(npm, `#!/bin/sh
+set -e
+mkdir -p node_modules/widget
+echo "$1" >> node_modules/trace
+if [ -f node_modules/offline ]; then echo "offline" >&2; exit 1; fi
+cp package-lock.json node_modules/.package-lock.json
+echo '{}' > node_modules/widget/package.json
+`, { mode: 0o755 });
+  process.env.AGENTBOOK_NPM = npm;
+  try {
+    check(missingPackages(repo), "a source checkout without node_modules needs an install");
+    write("node_modules/widget/package.json", "{}");
+    write("node_modules/.package-lock.json", lock("1.0.0"));
+    check(!missingPackages(repo), "an absent optional package for another OS doesn't require an install");
+    const s = watcher({ check: async () => { fs.appendFileSync(trace, "cli\n"); return null; } });
+    commit("package-lock.json", lock("2.0.0"));
+    check(await until(() => s.restarts === 1) && events().join() === "install,web,cli", "a lockfile change installs packages and builds the page before checking the CLI and restarting");
+    check(!missingPackages(repo) && git("status", "--porcelain") === "", "the checkout stays clean and the installed packages match");
+
+    const failed = watcher();
+    write("node_modules/offline", "");
+    commit("package.json", '{"type":"module","description":"updated"}');
+    check(await until(() => failed.lines.some((l) => l.includes("offline"))) && !failed.restarts, "a manifest-only change that fails npm install leaves the old daemon running");
+    fs.unlinkSync(path.join(repo, "node_modules/offline"));
+    write("node_modules/broken", "");
+    commit("plugin/cli/a.ts", "export const b = 5;\n");
+    check(await until(() => failed.lines.some((l) => l.includes("missing widget"))) && !failed.restarts, "a broken browser import holds the restart even after npm succeeds");
+    fs.unlinkSync(path.join(repo, "node_modules/broken"));
+    commit("plugin/cli/a.ts", "export const b = 6;\n");
+    check(await until(() => failed.restarts === 1), "the next commit retries and hands over once the page builds");
+
+    const clean = watcher();
+    const count = events().length;
+    commit("server/main.ts", "export const a = 5;\n");
+    check(await until(() => clean.restarts === 1) && events().length === count, "current packages skip npm on a code-only change");
+    write("node_modules/.package-lock.json", lock("1.0.0"));
+    check(missingPackages(repo), "the previous version's packages are stale even if installed more recently than the pull");
+    const stale = watcher();
+    commit("server/main.ts", "export const a = 6;\n");
+    check(await until(() => stale.restarts === 1) && !missingPackages(repo) && events().slice(count).join() === "install,web", "a later code-only change also repairs an earlier missed package update");
+    fs.unlinkSync(path.join(repo, "node_modules/widget/package.json"));
+    check(missingPackages(repo), "an installed package deleted from disk also needs repair");
+  } finally {
+    if (previous === undefined) delete process.env.AGENTBOOK_NPM;
+    else process.env.AGENTBOOK_NPM = previous;
+  }
 }
 
 // ---------- the check on the checkout's code ----------
