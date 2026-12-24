@@ -229,10 +229,17 @@ route("POST", "/api/pages/:id/live", async (req, res, { params }) => {
   }
   const inputs = { ...filterInputs(p, b.filters), params: asked };
   const fresh = pageKeptBy(p, req.user);
-  const live = Object.values(state.routines).filter((r) => r.page === p.id && !r.archived && r.schedule?.kind === "live" && r.on && r.live_v && (!widget || r.keeps.includes(widget)));
-  const out = await Promise.all(live.map(async (r) => ({ id: r.id, name: r.name, every: r.schedule.everyMs, keeps: r.keeps, ...((await routines.liveRun(r.id, inputs, { fresh })) || { at: null, widgets: null }) })));
+  const out = await Promise.all(liveOn(p, widget).map(async (r) => ({ id: r.id, name: r.name, every: r.schedule.everyMs, keeps: r.keeps, ...((await routines.liveRun(r.id, inputs, { fresh })) || { at: null, widgets: null }) })));
   ok(res, { routines: out });
 });
+const liveOn = (p: Page, widget: string | null = null) => Object.values(state.routines).filter((r) => r.page === p.id && !r.archived && r.schedule?.kind === "live" && r.on && r.live_v && (!widget || r.keeps.includes(widget)));
+// What they last returned, by widget, for a copy to take home (./alone.ts): asked now where nothing is kept, for someone
+// who may ask.
+export async function liveOut(p: Page, u: User): Promise<Map<string, unknown>> {
+  const inputs = { ...filterInputs(p, {}), params: {} };
+  const got = await Promise.all(liveOn(p).map(async (r) => (await routines.liveRun(r.id, inputs, { fresh: false })) || (pageKeptBy(p, u) ? routines.liveRun(r.id, inputs) : null)));
+  return new Map(got.flatMap((x) => (x?.widgets || []).map((w): [string, unknown] => [String(w.id), w.data])));
+}
 // A dashboard's panels for the range and variables you picked (dashboards.ts), as its owner's connectors answer
 // them: anyone who sees it asks, and an answer is kept a minute or so for everyone. With `live` (the page's stream),
 // the panels answered at once come back now, and each of the rest comes on the stream as a `panel` event as it's

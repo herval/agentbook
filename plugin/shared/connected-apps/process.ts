@@ -27,10 +27,8 @@ export interface AppsAddress {
   close(now: () => Opened | null, target: number, keep: (x: null) => void, still?: () => boolean): Promise<void>;
   recheck(now: () => Opened | null, target: number): Promise<void>;
 }
-// The passkeys this machine keeps of its person's (plugin/cli/gate.ts), and the page and site they sign on. The page's
-// own list isn't enough to connect an app by: a stolen session adds a passkey to that, and only a passkey this machine
-// keeps adds one here. Nor is the page a request says it's from: the app server's address has the page's host name, so a
-// passkey signs there too.
+// Passkeys that connect an app, and the page and site they sign on: the ones this machine keeps of its person's
+// (plugin/cli/gate.ts), where it keeps any (server/api/connected-apps.ts).
 export interface KeptPasskeys {
   keys: PasskeyKey[];
   origin: string;

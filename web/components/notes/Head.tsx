@@ -12,6 +12,7 @@ import { agentName, threadCalled, threadLabelled } from "../../lib/agents.ts";
 import { Avatar, ThingFace } from "../Avatar.tsx";
 import { FullBtn } from "../Full.tsx";
 import { CopyLink } from "../CopyLink.tsx";
+import { Download } from "../Download.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { usePending } from "../people/AskedElsewhere.tsx";
@@ -115,9 +116,7 @@ export function NoteTools({ n }: { n: NoteFull }) {
           <span>v{n.version}</span>
         </span>
       )}
-      <a className="btn btn--sm" href={`/api/notes/${encodeURIComponent(n.id)}/download`} download aria-label="Download" title="Download">
-        <Icon name="download" />
-      </a>
+      <Download at={`/api/notes/${encodeURIComponent(n.id)}/download`} button={<span className="btn btn--sm"><Icon name="download" /></span>} />
       <FullBtn words={false} />
       {isOwner(n) && <ArchiveBtn kind="note" id={n.id} archived={!!n.archived} tip="moves to Archived in Artifacts, still shared" className="btn btn--sm" />}
       {mine || on ? <NoteShare n={n} /> : null}

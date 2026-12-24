@@ -154,3 +154,19 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
   3. Open https://developer.chrome.com and https://example.com in the same window. On the example.com tab, click the Agentbook icon again: each tab has its own panel.
   4. In that side panel, type "Group and summarize my open tabs" and press Start. A scripted demo agent lists both tabs, puts them in a yellow tab group and quotes the page you're on.
   ```
+
+---
+
+## 4. Publish an update
+
+The console's sign-in isn't needed for a new version: a service account uploads the package and submits it, with its JSON key as `CHROME_WEB_STORE_KEY` in the Vault. From a clean checkout of `main`, with a higher `"version"` in `extension/manifest.json` and section 1's checks passed:
+
+```sh
+agentbook-cli vault run CHROME_WEB_STORE_KEY -- make extension-status    # the version people have, and the one in review
+agentbook-cli vault run CHROME_WEB_STORE_KEY -- make extension-publish   # builds, uploads and submits. Google still reviews it
+```
+
+- **Texts and pictures stay in the console.** Google's API takes the package alone, so `make extension-publish` stops when section 3 changed since the last version sent. Paste what changed in the console and save the draft, then run it with `TEXTS=1`. It can't see the pictures: upload new ones there too when the panel looks different.
+- **One version at a time.** It stops while a version is in review. To replace that one, cancel its submission in the console first.
+- **The demo in section 2** has to be up during every review, with its link in the reviewers' instructions.
+- **The key** can manage every item of the publisher. To cut it off, delete it in Google Cloud, or remove the service account under **Account** in the console, which takes one per publisher.

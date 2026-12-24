@@ -76,6 +76,17 @@ const ARTIFACT_BRIDGE_JS = `(() => {
 const ARTIFACT_BRIDGE_LINE = `${NO_RTC_JS} ${STORE_JS} ${ARTIFACT_BRIDGE_JS} ${CLAUDE_BRIDGE_JS}`.replace(/\n\s*/g, " ");
 // For a look at it (ab_artifact_check), which asks the server for its rows itself.
 const LOOK_LINE = ARTIFACT_BRIDGE_LINE.replace("const look = false;", "const look = true;");
+// In an artifact that's one HTML file (./api/alone.ts): what it asks goes to the code in it that answers
+// (web/alone/main.ts), and a file of it is "relic:/" and its path.
+export const ALONE_LINE = [
+  ["const top = parent;", "const top = relicAlone.top;"],
+  ['const own = location.pathname.split("/").slice(0, 4).join("/") + "/"; let data', "const own = location.pathname; let data"],
+  ['const own = location.pathname.split("/").slice(0, 4).join("/") + "/";', 'const own = "relic:/";'],
+  ["at: decodeURIComponent(location.pathname.slice(own.length))", "at: relicAlone.at"],
+].reduce((js, [was, is]) => {
+  if (!js.includes(was)) throw new Error(`The artifacts' part has no "${was}".`);
+  return js.replaceAll(was, is);
+}, ARTIFACT_BRIDGE_LINE);
 export function withArtifactBridge(html: string, look = false): string {
   const tag = `<script>${look ? LOOK_LINE : ARTIFACT_BRIDGE_LINE}</script>`;
   const at = html.match(/<head(\s[^>]*)?>/i) || html.match(/<html(\s[^>]*)?>/i) || html.match(/<!doctype[^>]*>/i);

@@ -43,7 +43,7 @@
   :is(.field, .set-form, .prof-edit, .modal-form, .task-edit, .rtf, .pipe-form, .pk-rename, .pipe-list-head, .pipe-group,
       .ask-form, .wp-rename, .prl-link, .goto-q)
     :is(input:not([type=checkbox], [type=radio], [type=range], [type=color]), textarea, select),
-  :is(.fb-find, .at-find, .cn-repos-search, .rtf-prompt, .mark-pop textarea, .wch-in, .vk-env, .art-edit) {
+  :is(.fb-find, .at-find, .cn-repos-search, .rtf-prompt, .wch-in, .vk-env, .art-edit) {
     border-radius: var(--ab-mini);
     border-color: var(--stroke);
   }

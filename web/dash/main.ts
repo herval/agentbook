@@ -17,7 +17,7 @@
 
 import "../themes/editor.ts";
 import * as d3 from "d3";
-import { dashSays } from "../../plugin/shared/dash-page.ts";
+import { dashSays, filtersOf } from "../../plugin/shared/dash-page.ts";
 import type { DashSays, Dataset } from "../../plugin/shared/dash-page.ts";
 import { paramFrom } from "../../plugin/shared/filter-rules.ts";
 import type { Params, ParamValue } from "../../plugin/shared/filter-rules.ts";
@@ -107,12 +107,6 @@ const given = (): Params => {
 let params: Params = given();
 let asks = 0;
 
-// The filters a dataset's query uses: it's asked again when one of them changes.
-const filtersOf = (d: Dataset): Params => {
-  const s = d.source;
-  if (s.kind !== "query") return {};
-  return Object.fromEntries([...Object.keys(s.rules || {}), "range"].map((n) => [n, params[n] ?? null]));
-};
 class Off extends Error {
   status: Status;
   constructor(status: Status, message: string) {
@@ -178,7 +172,7 @@ async function answer(s: Source): Promise<void> {
     return;
   }
   if (d.kind === "query" || d.kind === "widget") {
-    const r = await bridge.call("dash.query", { id: s.id, params: filtersOf(s.def) }, 60000).catch((e) => {
+    const r = await bridge.call("dash.query", { id: s.id, params: filtersOf(s.def, params) }, 60000).catch((e) => {
       throw ["not_granted", "revoked"].includes(e.code) ? new Off("connect", e.message) : e;
     });
     if (r.connect) throw new Off("connect", r.error || `The owner has no ${r.connect} connector here.`);
@@ -216,7 +210,7 @@ function set(s: Source, r: Result) {
 // Ask a dataset's source, unless what's shown is already the answer for these filters (`again` asks anyway). While it's
 // asked again, what it said before stays.
 function load(s: Source, again = false) {
-  const key = JSON.stringify(filtersOf(s.def));
+  const key = JSON.stringify(filtersOf(s.def, params));
   if (!again && s.key === key) return;
   const first = s.key === null;
   s.key = key;

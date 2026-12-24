@@ -1023,13 +1023,13 @@ const prKept = await inBox(desktop, prForm);
 type Way = { left: number; right: number; top: number; bottom: number; width: number };
 const waysIn = (width: string) =>
   desktop.js<{ words: Way; a: Way; b: Way }>(`(() => { const f = document.querySelector('${prForm}'); f.style.width = '${width}'; const box = f.querySelector('.text-box').getBoundingClientRect(); const at = (e) => { const r = e.getBoundingClientRect(); return { left: Math.round(r.left - box.left), right: Math.round(box.right - r.right), top: Math.round(r.top - box.top), bottom: Math.round(r.bottom - box.top), width: Math.round(r.width) }; }; const [a, b] = [...f.querySelectorAll('.text-acts > .btn')].map(at); const words = at(f.querySelector('ab-box')); f.style.width = ''; return { words, a, b }; })()`);
-const [beside, halves, stacked] = [await waysIn(""), await waysIn("320px"), await waysIn("240px")];
+const [beside, snug, halves, stacked] = [await waysIn(""), await waysIn("513px"), await waysIn("320px"), await waysIn("240px")]; // 513px: this column in a 1280px window
 const together = (w: typeof beside) => w.a.top === w.b.top && w.b.right <= 8 && w.a.right - w.b.right - w.b.width <= 8;
 check(
-  together(beside) && beside.a.top < beside.words.bottom && beside.a.left > 100 &&
+  [beside, snug].every((w) => together(w) && w.a.top < w.words.bottom && w.a.left > 100) &&
     together(halves) && halves.a.top >= halves.words.bottom && halves.a.left <= 8 && Math.abs(halves.a.width - halves.b.width) <= 2 &&
     stacked.b.top >= stacked.a.bottom && [stacked.a, stacked.b].every((w) => w.left <= 8 && w.right <= 8),
-  `Reply and resolve is right beside Send, half the line each under the words, and over it in a column too narrow for both (${JSON.stringify({ beside, halves, stacked })})`,
+  `Reply and resolve is right beside Send, half the line each under the words, and over it in a column too narrow for both (${JSON.stringify({ beside, snug, halves, stacked })})`,
 );
 await answered(desktop, "/api/pulls/reply", 502, { error: "GitHub refused the reply." });
 await desktop.js(`[...document.querySelectorAll('${prForm} button')].find((x) => x.textContent.trim() === 'Reply and resolve').click()`);

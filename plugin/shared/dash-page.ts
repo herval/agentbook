@@ -168,6 +168,10 @@ export function dashPageProblem(json: string, paths: string[]): string | null {
 
 /* ---------- asking one ---------- */
 
+// The filters a dataset's query uses, as its page asks with them: it's asked again when one of them changes.
+export const filtersOf = (d: Dataset, params: Params): Params =>
+  d.source.kind !== "query" ? {} : Object.fromEntries([...Object.keys(d.source.rules || {}), "range"].map((n) => [n, params[n] ?? null]));
+
 // What a query dataset is asked for a page's filters: its variables' values as a connector takes them ("*" for a filter
 // that's empty), and its range. Throws with what's wrong: a filter its rule doesn't allow.
 export function datasetAsk(says: DashSays, id: string, given: Record<string, unknown> = {}): { query: PanelQuery; vars: Record<string, string | string[]>; view: { range?: string; from?: string; to?: string } } {

@@ -37,7 +37,7 @@ import { agentOnFeed, followsPerson, liveAccount, rolesOn, seesPost, seesWork, s
 import { signingOf } from "../core/commands.ts";
 import { spokeAsking } from "../core/machines.ts";
 import { cloud, connectors, dashboards, images, imagesOf, live, pushLive } from "../core/services.ts";
-import { ghFor, workspaceView } from "./prs.ts";
+import { ghFor, linkedUrls, workspaceView } from "./prs.ts";
 import { titleOf } from "./cli.ts";
 import { cookieToken } from "./people.ts";
 import { boxOf, boxesFor, runsOn } from "./machines.ts";
@@ -554,7 +554,8 @@ export function viewForReq(req: Viewer): View {
   // Notes: theirs, the ones they're on, and others' they see by their level, newest first (notes.ts).
   const nk = req.user ? noteKnown(req) : null;
   v.notes = req.user ? Object.values(state.notes).filter((n) => noteSeen(req, n)).map((n) => noteFor(req, n, nk)).sort((a, b) => b.updated.localeCompare(a.updated)) : [];
-  v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, v.sessions)) : [];
+  const links = v.sessions.filter((s) => s.mine).flatMap(linkedUrls);
+  v.workspaces = req.user ? Object.values(state.workspaces).filter((w) => w.owner === req.user.id).map((w) => workspaceView(w, links)) : [];
   v.tasks = req.user ? tasksFor(req.user.id, v).filter((t) => agentSeesTask(req.user, state.tasks[t.id])) : [];
   // When each last moved up the feed (task-changes.ts), and whether its card is off it (`feed_archived`): ticked off
   // (until it's reopened), or archived by you since it last moved.

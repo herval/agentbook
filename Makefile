@@ -11,7 +11,7 @@ ifdef DEV
 export AGENTBOOK_PLUGIN_DIR := $(CURDIR)/plugin
 endif
 
-TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store mac mac-runtime mac-icons mac-release demo node cli release-notes release
+TARGETS := help install uninstall run dev start stop restart test linux typecheck build web extension extension-zip extension-store extension-status extension-publish mac mac-runtime mac-icons mac-release demo node cli release-notes release
 .PHONY: $(TARGETS)
 
 # make cli <command> …: what follows `cli` goes to bin/agentbook-cli instead of being make's goals, so each
@@ -47,6 +47,8 @@ help:
 	@echo "make extension   build the Chrome side panel in dist/chrome"
 	@echo "make extension-zip  package the side panel in dist/agentbook-chrome.zip"
 	@echo "make extension-store  the Chrome Web Store's icons, tiles and screenshots in dist/chrome-web-store (CHROME: Chrome for Testing)"
+	@echo "make extension-status   the version on the Chrome Web Store and the one in review (CHROME_WEB_STORE_KEY)"
+	@echo "make extension-publish  upload the side panel to the Chrome Web Store and submit it for review (docs/chrome-web-store.md, 4)"
 	@echo "make mac         agentbook for Mac, dist/mac/agentbook.app, with the agentbook it carries; signed for this Mac"
 	@echo "                 (OPEN=1 opens it; AGENTBOOK_KIT: agentbook-ios's Packages/AgentbookKit, docs/mac.md)"
 	@echo "make mac-runtime the agentbook it carries alone, in dist/mac/runtime: Node 24, the one-file build, iroh"
@@ -124,6 +126,12 @@ extension-store: node
 	@node scripts/chrome-store-assets.ts
 	@node scripts/chrome-store-shots.ts
 	@$(MAKE) --no-print-directory extension
+
+extension-status: node
+	@node scripts/chrome-publish.ts
+
+extension-publish: node
+	@node scripts/chrome-publish.ts --publish
 
 # agentbook for Mac (mac/, docs/mac.md): the menu bar app, which carries agentbook (scripts/mac-runtime.ts) and runs it.
 mac-runtime: node

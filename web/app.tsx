@@ -1,5 +1,5 @@
 // The page: the top bar, the screen the address names (views/index.ts), the menu drawer, and what floats over them
-// (the toast, ⌘K). Signed out, the sign-in page instead.
+// (the toast, ⌘K). Signed out, the sign-in page instead; and while Claude or ChatGPT signs in, only that (ConnectApp.tsx).
 import { useEffect, useLayoutEffect } from "react";
 import { FileViewer } from "./components/FileViewer.tsx";
 import { FullHead } from "./components/Full.tsx";
@@ -28,6 +28,7 @@ import { applyEdition, currentEdition, currentTheme } from "./lib/theme.ts";
 import { tellShell } from "./lib/shell.ts";
 import { useApp } from "./lib/store.ts";
 import { AddMac, addMacHash } from "./views/auth/AddMac.tsx";
+import { ConnectApp } from "./views/auth/ConnectApp.tsx";
 import { SignIn } from "./views/auth/SignIn.tsx";
 import { VIEWS } from "./views/index.ts";
 
@@ -37,13 +38,13 @@ export function App() {
   const edition = useApp(currentEdition);
   useLayoutEffect(() => applyEdition(edition), [edition]);
   const hasData = useApp((s) => !!s.data);
+  const route = useApp((s) => s.route);
   // agentbook for Mac's sign-in sheet, where only adding the Mac shows (AddMac.tsx).
-  useApp((s) => s.route);
   const mac = addMacHash();
   return (
     <>
       <IconSprite />
-      {!booted ? null : !me ? <SignIn /> : mac ? <AddMac app={mac} /> : !hasData ? <Loading /> : <SignedIn />}
+      {!booted ? null : !me ? <SignIn /> : mac ? <AddMac app={mac} /> : route?.name === "connectapp" ? <ConnectApp /> : !hasData ? <Loading /> : <SignedIn />}
       <Toaster />
     </>
   );

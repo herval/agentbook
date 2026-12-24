@@ -10,7 +10,7 @@ import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
-const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+export const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
 export const hasChrome = !!CHROME && fs.existsSync(CHROME);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {
@@ -104,8 +104,10 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
       ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   const errors: string[] = [];
+  const heard: { sid: string; method: string; f: (params: Json) => unknown }[] = [];
   ws.addEventListener("message", (e) => {
     const m: Json = JSON.parse(String(e.data));
+    for (const h of heard) if (m.method === h.method && m.sessionId === h.sid) void h.f(m.params);
     if (m.id && waiting.has(m.id)) {
       waiting.get(m.id)!.done(m);
       waiting.delete(m.id);
@@ -167,6 +169,8 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
     const targetId = (await send("Target.createTarget", { url: "about:blank", ...(browserContextId ? { browserContextId } : {}) })).result.targetId;
     const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
     const cdp = (method: string, params: object = {}) => send(method, params, sid);
+    // What Chrome tells of this tab, once its domain is on (Fetch.requestPaused, say).
+    const on = (method: string, f: (params: Json) => unknown) => void heard.push({ sid, method, f });
     await cdp("Runtime.enable");
     await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
     const eq = as.indexOf("=");
@@ -209,7 +213,7 @@ export async function browserFor(name: string, URL: string, cookie: string, exte
       for (const t of ["rawKeyDown", ...(k === "Enter" ? ["char"] : []), "keyUp"]) await cdp("Input.dispatchKeyEvent", { type: t, key: k, code: k, windowsVirtualKeyCode: KEYS[k] || 0, modifiers, ...(t === "char" ? { text: "\r" } : {}) });
       await sleep(60);
     };
-    return { js, go, shot, click, clickAt, type, key, cdp };
+    return { js, go, shot, click, clickAt, type, key, cdp, on };
   }
   const close = async () => {
     ws.close();

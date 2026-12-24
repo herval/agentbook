@@ -1403,7 +1403,7 @@ body.compose-sheet-open { overflow: hidden; }
 .cmd .md-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(233, 237, 242, 0.55); }
 .cmd .md-link:hover { text-decoration-color: var(--on-ink); }
 .ask .poll-opt { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
-.ask .btn:not(.btn--dark), .ask .cmt-in .text-box { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
+.ask .btn:not(.btn--dark), :is(.ask, .pipe-decision) .cmt-in .text-box { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
 /* Your own words, in the message box (Ask.tsx's AnswerBox). */
 .ask .cmt-form { margin-top: 10px; }
 .ask-form { display: flex; gap: 8px; margin-top: 10px; }
@@ -1771,14 +1771,7 @@ label.held-mark { margin: -4px 0 -4px -6px; padding: 6px 10px 6px 6px; cursor: p
 .marks-chip b { display: grid; flex: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #6a4fd1; color: #fff; font-size: 11.5px; }
 .marks-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .marks-chip i { color: var(--ink-3); }
-.mark-pop { position: fixed; z-index: 2; width: min(280px, calc(100vw - 16px)); margin: 0; padding: 10px; border-radius: 14px; background: var(--card); box-shadow: 0 12px 36px rgba(18, 24, 33, 0.24), 0 0 0 1px var(--line); }
-.mark-pop-h { display: flex; align-items: center; gap: 7px; margin: 0 0 7px; color: var(--ink-2); font-size: 0.78125rem; font-weight: 600; }
-.mark-pop-h b { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #6a4fd1; color: #fff; font-size: 11px; }
-.mark-pop textarea { display: block; width: 100%; min-height: 58px; max-height: 200px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--well); color: var(--ink); font: 0.875rem/1.45 var(--font); resize: none; }
-.mark-pop textarea:focus { outline: none; box-shadow: inset 0 0 0 1.5px #6a4fd1; }
-.mark-pop .rp-send { justify-content: flex-end; }
-.mark-pop .rp-send .btn { height: 1.875rem; padding: 0 12px; font-size: 0.8125rem; }
-.mark-pop .rp-quiet svg.i { width: 14px; height: 14px; }
+.mark-pop { position: fixed; z-index: 2; width: min(340px, calc(100vw - 16px)); margin: 0; padding: 8px 10px; border-radius: 27px; background: var(--card); box-shadow: 0 12px 36px rgba(18, 24, 33, 0.24), 0 0 0 1px var(--line); }
 @media (max-width: 600px) {
   .marks-pic img { max-height: calc(100vh - 190px); }
   .mark { width: 30px; height: 30px; margin: -15px 0 0 -15px; }
@@ -2301,9 +2294,10 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-in .text-box .icon-btn { width: 30px; height: 30px; margin: 4px 0; border-radius: 8px; }
 /* Poll and Attach side by side where they're under the words, with the way to send at the far end */
 .cmt-in .text-acts > [data-poll-new] + .icon-btn { margin-right: auto; }
-/* One button under the words is the way to send, so it's at that end alone too. A second way (Reply and resolve) is the
-   shape and size of Send, right beside it; under the words the two take half the line each, or a line each where one is
-   too short for both. */
+/* One button under the words is the way to send, so it's at that end alone too. A second way (Reply and resolve, Reject)
+   is the shape and size of Send, right beside it; under the words the two take half the line each, or a line each where
+   one is too short for both. They go under sooner than Send alone does: a phone has no room for words beside the two. */
+.cmt-in .text-box:has(> .text-acts > .btn--line) ab-box { flex-basis: 12rem; }
 .cmt-in .text-acts > :only-child { margin-left: auto; }
 .cmt-in .text-acts > .btn--line { border-radius: 15px; }
 .cmt-in .text-acts:has(> .btn--line) { flex-wrap: wrap; gap: 0 4px; }
@@ -2768,6 +2762,10 @@ body.signed-out .search, body.signed-out .top-right { visibility: hidden; }
 .auth-card h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.015em; }
 .auth-card p { margin: 0; }
 .auth-card .btn--dark { padding: 10px 14px; }
+/* Claude or ChatGPT signing in (ConnectApp.tsx). */
+.auth-card--app header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.auth-card--app header .icon-btn { margin: -4px -8px -4px 0; }
+.auth-card--app p b { font-weight: 600; white-space: nowrap; }
 .auth-alt { font-size: 0.84375rem; text-align: center; }
 .auth-err { margin: 0; color: var(--red); font-size: 0.84375rem; }
 .field { display: grid; gap: 5px; font-size: 0.84375rem; font-weight: 550; }
@@ -5735,7 +5733,7 @@ body:has(.term-dock.is-max:not(.is-min)) { overflow: hidden; }
   .nh-tools .btn--sm span { display: none; }
 }
 @media (max-width: 400px) { .nh-tools .btn--sm { min-width: 32px; padding: 8px 7px; } }
-@media (max-width: 360px) { .nh-tools .share-w, .nh-tools > a[download] { display: none; } }
+@media (max-width: 360px) { .nh-tools .share-w, .nh-tools > .at-down { display: none; } }
 .nh-emoji { display: block; margin: 2px 0 4px -6px; padding: 2px 6px; border: 0; border-radius: 12px; background: none; font-size: 2.75rem; line-height: 1.15; }
 .nh-emoji:hover { background: var(--well); }
 /* a note you only read */
@@ -6418,6 +6416,7 @@ del.sg .mchip { text-decoration: line-through; }
   .at-bar .ls-pills button { flex: none; }
   .at-menu > .fb-menu, .at-menu.at-new > .fb-menu { max-width: calc(100vw - 32px); }
   .people-head .at-menu > .fb-menu { right: auto; left: 0; }
+  .nh-tools .at-menu > .fb-menu { right: auto; left: 50%; transform: translateX(-50%); }
 }
 .vz-pt-thumb { position: relative; display: block; height: 150px; padding: 10px; background: var(--bg); overflow: hidden; }
 .vz-pt-thumb .g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -8155,6 +8154,11 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .pk-fresh-h { display: flex; align-items: center; justify-content: space-between; }
 .pk-fresh p { margin: 0 0 4px; font-size: 0.875rem; }
 .pk-fresh .btn { background: var(--card); }
+
+/* Connected apps, while one can sign in (ConnectedApps.tsx). */
+.app-signin { margin: 6px 0 10px; padding: 2px 14px; border-radius: 12px; background: var(--well); }
+.app-signin:last-child { margin-bottom: 0; }
+.app-signin .btn:not(.btn--dark) { background: var(--card); }
 
 /* A poll: the question's options as bars (.poll-opt, a question's), each with who picked it and how many. */
 .pl { margin-top: 10px; }

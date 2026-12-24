@@ -59,8 +59,9 @@ import { BOARD_DATA, boardAsset, boardDocument } from "../board-frame.ts";
 import { SHEET_DATA, sheetAsset, sheetDocument } from "../sheet-frame.ts";
 import { theirFiles } from "../their-files.ts";
 import { bring } from "../page-bytes.ts";
-import { artifactPackage, fileName, recordKind, recordMade, saidOn, sendGrid, sendPackage } from "./packages.ts";
+import { artifactPackage, fileName, recordKind, recordMade, saidOn, sendFile, sendGrid, sendPackage } from "./packages.ts";
 import type { Named } from "./packages.ts";
+import { artifactAlone, gridAlone, sendAlone } from "./alone.ts";
 import type { WebPieces } from "../artifact-web.ts";
 import type { SheetWrite } from "./sheets.ts";
 import type { Viewer } from "../core/http.ts";
@@ -646,23 +647,26 @@ route("GET", "/api/artifact/:token/(?<rest>.*)", async (req, res, { params, quer
   const kept = read(f.sha);
   if (!kept) return fail(res, 404, `agentbook doesn't have ${path}'s bytes here.`);
   // An HTML file of its talks to its page (agentbook.data, query, ask, open), as an html widget does.
-  const page = () => {
-    const html = kept.toString("utf8");
-    // A canvas keeps a copy for download. Run today's viewer even for old imports, leaving custom viewers alone.
-    if (path === ARTIFACT_INDEX && type === "canvas" && isViewer(html)) return canvasViewer(title);
-    if (deck) return deckDocument(html, files, (x) => read(files[x].sha));
-    if (path === ARTIFACT_INDEX && type === "sheet") return sheetDocument(title);
-    if (path === ARTIFACT_INDEX && board) return boardDocument(title);
-    const text = (x: string) => (files[x] ? (read(files[x].sha)?.toString("utf8") ?? null) : null);
-    if (design && isPreview(path)) return previewDocument(html, files, text);
-    if (design) return html.startsWith(DESIGN_MARK) ? designDocument(title, files, text) : ownDocument(html);
-    const json = dash ? read(dash.sha) : null;
-    return json ? dashDocument(html, json.toString("utf8"), title) : html;
-  };
-  const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(page(), !!l.look), "utf8") : kept;
+  const buf = /^text\/html/.test(f.type) ? Buffer.from(withArtifactBridge(documentOf(title, files, path!, kept.toString("utf8"), read), !!l.look), "utf8") : kept;
   res.writeHead(200, { ...common, "content-type": f.type, "content-length": buf.length, "cache-control": "private, max-age=600", "content-security-policy": isOtherDocument(f.type) ? STILL_CSP : artifactCsp(base, deck) });
   res.end(buf);
 });
+
+// An HTML file of an artifact as the document its frame opens: what its type draws it with, put in. `html`: its own.
+export function documentOf(title: string, files: ArtifactFiles, path: string, html: string, read: (sha: string) => Buffer | null): string {
+  const type = typeOfFiles(files);
+  const text = (x: string) => (files[x] ? (read(files[x].sha)?.toString("utf8") ?? null) : null);
+  if (type === "design system" && isPreview(path)) return previewDocument(html, files, text);
+  if (path !== ARTIFACT_INDEX) return html;
+  // A canvas keeps a copy for download. Run today's viewer even for old imports, leaving custom viewers alone.
+  if (type === "canvas") return isViewer(html) ? canvasViewer(title) : html;
+  if (type === "slides") return deckDocument(html, files, (x) => read(files[x].sha));
+  if (type === "sheet") return sheetDocument(title);
+  if (type === "whiteboard") return boardDocument(title);
+  if (type === "design system") return html.startsWith(DESIGN_MARK) ? designDocument(title, files, text) : ownDocument(html);
+  const json = type === "dashboard" ? text(DASH_JSON) : null;
+  return json ? dashDocument(html, json, title) : html;
+}
 
 /* ---------- a look at it (ab_artifact_check) ---------- */
 
@@ -798,17 +802,19 @@ route("GET", "/api/pages/:id/diff", async (req, res, { params, query }) => {
 // in one is small, and pictures are compressed already). A deck is one .html too, which presents from a disk
 // (../deck-frame.ts), and a Sheet an Excel file (../sheet-xlsx.ts), or their files with ?files=1. A Sheet's files and a
 // whiteboard's have its rows, so it can be brought back whole. Or, with ?as=relic, any of them as a package that any tool
-// that reads Open Relics opens (./packages.ts). As an attachment, never shown here.
+// that reads Open Relics opens (./packages.ts), or with ?as=html as one .html that any browser opens (./alone.ts). As an
+// attachment, never shown here.
 route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
   const p = pageOr404(req, res, params.id);
   if (!p) return;
   // A grid of widgets has no files of its own to give: its package is what there is.
-  if (!isArtifact(p)) return sendGrid(req, res, p);
+  if (!isArtifact(p)) return query.get("as") === "html" ? sendAlone(res, await gridAlone(req, p), fileName(p.title, p.id)) : sendGrid(req, res, p);
   const v = Number(query.get("v")) || p.version;
   const files = filesAt(p, v);
   if (!files) return fail(res, 404, `Couldn't download ${p.title}: v${v} isn't kept.`);
   const name = fileName(p.title, p.id) + (v !== p.version ? ` v${v}` : "");
   if (query.get("as") === "relic") return sendPackage(res, await artifactPackage(req, p, v, files), name);
+  if (query.get("as") === "html") return sendAlone(res, await artifactAlone(req, p, v, files), name);
   const why = await bring(p, Object.values(files));
   if (why) return fail(res, 503, `Couldn't download ${p.title}: ${why}`);
   const entries: [string, Buffer][] = [];
@@ -833,15 +839,7 @@ route("GET", "/api/pages/:id/download", async (req, res, { params, query }) => {
   const one = deck || (!sheet && !board && entries.length === 1);
   const has = new Map(entries);
   const body = deck ? Buffer.from(await deckAlone(has.get(ARTIFACT_INDEX)!.toString("utf8"), files, (x) => has.get(x) || null), "utf8") : one ? entries[0][1] : zipOf(entries, sheet || board);
-  res.writeHead(200, {
-    "content-type": "application/octet-stream",
-    "content-disposition": `attachment; filename="${name}.${one ? "html" : sheet && !query.get("files") ? "xlsx" : "zip"}"`,
-    "content-length": body.length,
-    "content-security-policy": "sandbox; default-src 'none'",
-    "x-content-type-options": "nosniff",
-    "cache-control": "no-store",
-  });
-  res.end(body);
+  sendFile(res, body, `${name}.${one ? "html" : sheet && !query.get("files") ? "xlsx" : "zip"}`);
 });
 
 // A zip of `entries` ([path, bytes]), stored, or `packed`: a Sheet's XML and JSON, a tenth of the size so.

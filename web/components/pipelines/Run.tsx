@@ -2,11 +2,15 @@ import { useRef, useState } from "react";
 import { lastVisit, pendingGate, PIPELINE_LIMIT, runStage } from "../../../plugin/shared/pipelines.ts";
 import type { Pipeline, PipelineAction, PipelineRun, PipelineSummary } from "../../../plugin/shared/pipelines.ts";
 import { post } from "../../lib/api.ts";
-import { dayTime, dur } from "../../lib/format.ts";
+import { dayTime, dur, tooLong } from "../../lib/format.ts";
+import { useDraft } from "../../lib/hooks.ts";
+import { plainMentions } from "../../lib/mentions.tsx";
 import { go, threadHref } from "../../lib/route.ts";
+import { toast } from "../../lib/toast.ts";
 import { Dialog } from "../Dialog.tsx";
 import { Icon } from "../Icon.tsx";
 import { Loading } from "../Loading.tsx";
+import { SendBox, SendButton } from "../SendBox.tsx";
 import { address, endpoint, href, labels, request, useRead, type Location } from "./data.ts";
 import { stageTitle, title } from "./diagram.ts";
 import { WorkflowMap } from "./WorkflowMap.tsx";
@@ -98,7 +102,9 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
   if (!r) return remote.error ? <Issue {...remote} /> : <Loading />;
   const { path, revision, agent, version } = r;
   const act = async (action: PipelineAction, answer = "", edge?: number) => {
-    if (await send({ id, action, agent, version, answer, edge, path, revision })) remote.refresh();
+    const sent = !!(await send({ id, action, agent, version, answer, edge, path, revision }));
+    if (sent) remote.refresh();
+    return sent;
   };
   const gate = pendingGate(r);
   const result = lastVisit(r).result;
@@ -132,31 +138,44 @@ export function RunPage({ loc, id }: { loc: Location; id: string }) {
   </>;
 }
 
+const DECISION_MAX = 1600; // what the machine running the pipeline takes (protocol.ts's post.pipeline)
+// What you decide, in the box a message is written in (SendBox), with its two ways to go where Send is. The box has no
+// onSend, so Enter is a new line in it: neither way is one to go by accident.
 function Decision({ run, busy, act }: {
-  run: PipelineRun; busy: boolean; act: (action: PipelineAction, answer: string, edge?: number) => void;
+  run: PipelineRun; busy: boolean; act: (action: PipelineAction, answer: string, edge?: number) => Promise<boolean>;
 }) {
   const gate = pendingGate(run);
   const stage = runStage(run);
   const visit = lastVisit(run);
-  const [answer, setAnswer] = useState("");
+  const draft = `pipe:${run.id}:${run.version}`;
+  const [answer, setAnswer] = useDraft(draft);
   const [edge, setEdge] = useState(0);
   const choose = stage.gates.length === visit.decisions.length + 1 && !!stage.to[0].when;
+  const decide = async (action: "approve" | "reject") => {
+    const over = tooLong("Decisions", answer.trim(), DECISION_MAX);
+    if (over) return toast(over);
+    if (await act(action, answer.trim(), (action === "approve" && edge) || undefined)) setAnswer("");
+  };
   return (
     <section className="pipe-decision" aria-label="Approval">
       <h3><Icon name="hand" />{gate.prompt}</h3>
       <div className="pipe-text">{visit.result}</div>
-      {visit.decisions.map((decision) => <div key={decision.gate}>{title(decision.gate)} · {decision.answer}</div>)}
-      <label className="field">{gate.outputs}
-        <textarea rows={2} value={answer} maxLength={1600} placeholder="Your decision" onChange={(e) => setAnswer(e.target.value)} />
-      </label>
+      {visit.decisions.map((decision) => <div key={decision.gate}>{title(decision.gate)} · {plainMentions(decision.answer)}</div>)}
       {choose && <fieldset>
         <legend>Next step</legend>
         {stage.to.map((e, i) => <label key={i}><input type="radio" name="route" checked={edge === i + 1} onChange={() => setEdge(i + 1)} />{e.when} → {stageTitle(run.definition.graph, e.stage)}</label>)}
       </fieldset>}
-      <div className="pipe-group">
-        <button className="btn btn--dark" type="button" disabled={busy || !answer.trim() || (choose && !edge)} onClick={() => act("approve", answer.trim(), edge || undefined)}><Icon name="check" />Approve</button>
-        <button className="btn btn--line" type="button" disabled={busy} onClick={() => act("reject", answer.trim())}>Reject</button>
-      </div>
+      <strong>{gate.outputs}</strong>
+      <form className="cmt-form" onSubmit={(ev) => {
+        ev.preventDefault();
+        void decide("approve");
+      }}>
+        <SendBox draft={draft} stageKey={null} placeholder="Your decision" label={gate.outputs || "Your decision"} extra={
+          <button className="btn btn--line" type="button" disabled={busy} onClick={() => void decide("reject")}>Reject</button>
+        }>
+          <SendButton says="Approve" icon="check" off={busy || !answer.trim() || (choose && !edge)} />
+        </SendBox>
+      </form>
     </section>
   );
 }

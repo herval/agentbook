@@ -270,7 +270,7 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
   }
   const request = (id: string): SignInRequest => {
     const r = isOpen() ? requests.get(id) : null;
-    if (!r) throw new Refused(404, "Sign-in closed. Press Add on agentbook, then connect again.");
+    if (!r) throw new Refused(404, isOpen() ? "That sign-in was answered already. Start again from the app." : "Sign-in closed. Press Add in Connected apps, then start again from the app.");
     return r;
   };
   // Where the app is told, by the browser of whoever signed in (RFC 9207's `iss` included, which ChatGPT checks).
@@ -391,6 +391,7 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
 
   /* ---------- what's connected ---------- */
 
+  const controls = tools.some((t) => !t.annotations.readOnlyHint);
   const mine = (owner: string, id: string): ConnectedAppRow => {
     const a = rows.get(id);
     if (!a || a.owner !== owner) throw new Refused(404, "No such app");
@@ -418,10 +419,10 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
       else await settle();
     },
     // `signin`: when it closes, while it's open. `error`: what's wrong with the address, or the program behind it, and
-    // `link`, where to let Tailscale open it.
+    // `link`, where to let Tailscale open it. `controls`: whether there's anything an app with Control can do.
     status(owner: string) {
       const url = base();
-      return { able: !!appsHost(), address: url && `${url}/mcp`, signin: isOpen() ? new Date(signin).toISOString() : null, error: shut || serverError || address?.error() || null, link: address?.link() || null, apps: rows.all().filter((a) => a.owner === owner).map(shown) };
+      return { able: !!appsHost(), address: url && `${url}/mcp`, signin: isOpen() ? new Date(signin).toISOString() : null, error: shut || serverError || address?.error() || null, link: address?.link() || null, controls, apps: rows.all().filter((a) => a.owner === owner).map(shown) };
     },
     open,
     close() {
@@ -430,7 +431,7 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
     },
     request: (id: string) => {
       const r = request(id);
-      return { id: r.id, client: r.client, name: r.name, until: new Date(signin).toISOString() };
+      return { id: r.id, client: r.client, name: r.name, controls, until: new Date(signin).toISOString() };
     },
     approve,
     refuse,
@@ -439,7 +440,7 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
       return shown(rows.get(id)!);
     },
     app: (owner: string, id: string) => shown(mine(owner, id)),
-    calls: (owner: string, id: string) => rows.calls(mine(owner, id).id, 200),
+    calls: (owner: string, id: string) => rows.calls(mine(owner, id).id, 200).map((c) => ({ ...c, title: tools.find((t) => t.name === c.tool)?.title || c.tool })),
     async remove(owner: string, id: string) {
       const a = mine(owner, id);
       rows.remove(a.id);

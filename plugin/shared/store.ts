@@ -33,7 +33,7 @@ import { uuidv7 } from "./ids.ts";
 import { presetName } from "./presets.ts";
 import { applyAgent } from "./reducers/agents.ts";
 import { applyFollow } from "./reducers/follows.ts";
-import { applyLaunch, helloLaunch, wakes } from "./reducers/launches.ts";
+import { applyLaunch, helloLaunch, wakes, wakesNow } from "./reducers/launches.ts";
 import { applyMessage } from "./reducers/messages.ts";
 import { applyFile, applyQuestion, applyTodo } from "./reducers/questions.ts";
 import { applyServer } from "./reducers/server.ts";
@@ -946,7 +946,7 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
   const filesBy: Record<string, FileRecord[]> = {};
   for (const f of state.files) if (!f.embedded && !f.pending && f.post) (filesBy[f.post] ||= []).push(f);
   const pageOf = postPages(state);
-  const resumes = Object.values(state.launches).filter((l) => l.resume && l.post && !l.error);
+  const resumes = wakesNow(state.launches);
   const sessions = Object.values(state.sessions).map((s) => {
     // One whose history is out of memory: as kept when it went (feedOf).
     const out = state.cold?.summary(s.id);

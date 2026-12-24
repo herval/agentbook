@@ -249,23 +249,20 @@ export class RelayTables {
   cancelCommand(device: string, cid: string): boolean {
     return this.#q("update commands set state = 'cancelled' where cid = ? and device = ? and state = 'queued'").run(cid, device).changes > 0;
   }
-  // The starts (post.start) a machine answered since `since` (an ISO time): [{ cid, args, by, at, result }], each
-  // launch's last try only. A Retry sent after it (answered or still on its way) takes its place, so a try that failed
-  // before one that started its thread isn't a start that couldn't start.
-  doneStarts(device: string, since: Iso): DoneStart[] {
+  // The starts (post.start) a machine answered with an error since `since` (an ISO time): [{ cid, args, by, at, result }],
+  // each launch's last try only. A Retry sent after it (answered or still on its way) takes its place, so a try that failed
+  // before one that started its thread isn't a start that couldn't start. Whether a later try exists is looked for only for
+  // those with an error in what they were answered: that reads every command the machine has, and each push asks.
+  refusedStarts(device: string, since: Iso): DoneStart[] {
     return (
       this.#q(
-        `select cid, args, by, at, result from commands c where device = ? and kind = 'post.start' and state = 'done' and at > ?
+        `select cid, args, by, at, result from commands c where device = ? and kind = 'post.start' and state = 'done' and at > ? and instr(result, '"error"') > 0
            and not exists (select 1 from commands n where n.device = c.device and n.kind = 'post.start' and n.state != 'cancelled'
              and json_extract(n.args, '$.lid') = json_extract(c.args, '$.lid') and n.at > c.at)`,
-      ).all(device, since) as { cid: string; args: string; by: string | null; at: string; result: string | null }[]
-    ).map((c) => ({
-      cid: c.cid,
-      args: JSON.parse(c.args),
-      by: c.by,
-      at: c.at,
-      result: c.result ? JSON.parse(c.result) : null,
-    }));
+      ).all(device, since) as { cid: string; args: string; by: string | null; at: string; result: string }[]
+    )
+      .map((c) => ({ cid: c.cid, args: JSON.parse(c.args), by: c.by, at: c.at, result: JSON.parse(c.result) }))
+      .filter((c) => c.result?.error);
   }
   // The last start sent for a launch (by its id there), as it went, while it's kept (two days): what Retry sends again.
   lastStart(device: string, lid: string): { args: Record<string, unknown>; result: { error?: string } | null } | null {

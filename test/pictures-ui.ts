@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The feed as pictures, in a real browser (web/views/feed/Wall.tsx): one pin a post, whatever its post has, its cover a
 // picture, what its agent drew, or its words; the rest of its pictures a click away; the wall as wide as the window has
-// room for, and where it was after Back.
+// room for, and where it was after Back. And comments on a picture (thread/viewer-marks.tsx), written in the message box.
 // Run: node test/pictures-ui.ts   (needs Chrome: CHROME=<path>)
 
 import fs from "node:fs";
@@ -104,6 +104,70 @@ await until(() => small.js("document.querySelectorAll('.pin').length > 5"));
 const fits = (await small.js("({ cols: document.querySelectorAll('.wall-col').length, wide: document.documentElement.scrollWidth })")) as { cols: number; wide: number };
 check(fits.cols === 2 && fits.wide <= 390, `two columns on a phone, no wider than the screen (${JSON.stringify(fits)})`);
 await small.shot("pictures-phone");
+
+// Comments on a picture of a thread, each written in the message box beside its spot.
+type Tab = typeof tab;
+const BOX = ".mark-pop ab-box";
+const openPicture = async (on: Tab, file: string) => {
+  await on.go("#/threads/wren-0001");
+  const link = `[...document.querySelectorAll("a[data-file]")].find((a) => a.dataset.name === ${JSON.stringify(file)})`;
+  await until(() => on.js(`!!${link}`));
+  await sleep(400);
+  await on.js(`${link}.click()`);
+  await until(() => on.js(`!!document.querySelector(".marks-pic img")?.naturalWidth`), 8000);
+  await sleep(300);
+};
+const spot = async (on: Tab, x: number, y: number) => {
+  const at = (await on.js(`(() => { const r = document.querySelector(".marks-pic img").getBoundingClientRect(); return [r.x + r.width * ${x}, r.y + r.height * ${y}]; })()`)) as [number, number];
+  await on.clickAt(...at);
+  await sleep(250);
+};
+interface Marking { viewer: string | null; focus: boolean; box: string | null; chips: string[] }
+const marking = (on: Tab) => on.js(`({ viewer: document.querySelector("dialog.viewer[open] .viewer-t small")?.textContent ?? null, focus: document.activeElement === document.querySelector("${BOX}"), box: document.querySelector("${BOX}")?.value ?? null, chips: [...document.querySelectorAll(".marks-chip span")].map((c) => c.textContent) })`) as Promise<Marking>;
+await openPicture(tab, "two.png");
+const opened = await marking(tab);
+await spot(tab, 0.3, 0.4);
+let at = await marking(tab);
+check(at.box === "" && at.focus && !!at.viewer, "a click on a picture opens the message box beside that spot, ready to type in", JSON.stringify(at));
+await tab.type("Too tight here");
+await tab.key("ArrowLeft");
+await tab.key("ArrowRight");
+at = await marking(tab);
+check(at.viewer === opened.viewer && at.box === "Too tight here", "the arrow keys move in the words, not to the next picture", JSON.stringify([opened, at]));
+await tab.type(" @hero");
+const list = await until(() => tab.js(`(() => { const e = document.querySelector(".mention-pop"); if (!e?.querySelector(".mp-row")) return null; const r = e.querySelector(".mp-row").getBoundingClientRect(); return { over: e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)), says: e.innerText }; })()`), 5000) as { over: boolean; says: string } | null;
+check(!!list?.over && /Where the disk went/.test(list.says), "@ lists your threads over the picture", JSON.stringify(list));
+await tab.key("Escape");
+at = await marking(tab);
+check(!(await has(".mention-pop")) && !!at.viewer && at.box === "Too tight here @hero", "Esc closes the list alone", JSON.stringify(at));
+await tab.js(`(() => { const b = document.querySelector("${BOX}"); b.value = "Too tight here"; b.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+await tab.key("Enter");
+at = await marking(tab);
+check(at.box === null && !!at.viewer && at.chips.join() === "Too tight here", "Enter adds the comment and sends nothing", JSON.stringify(at));
+await spot(tab, 0.8, 0.8);
+await tab.key("Escape");
+at = await marking(tab);
+check(at.box === null && !!at.viewer && at.chips.length === 1, "Esc on an empty box takes the mark off, and the picture stays open", JSON.stringify(at));
+await tab.click(".marks-chip");
+at = await marking(tab);
+const halves = (await tab.js(`[...document.querySelectorAll(".mark-pop .text-acts .btn")].map((b) => { const r = b.getBoundingClientRect(); return [b.innerText.trim(), Math.round(r.top), Math.round(r.width)]; })`)) as [string, number, number][];
+check(at.box === "Too tight here" && at.focus && halves.map((b) => b[0]).join() === "Remove,Save" && halves[0][1] === halves[1][1] && Math.abs(halves[0][2] - halves[1][2]) <= 1, "back on a comment: the words, with Remove and Save half the line each", JSON.stringify([at, halves]));
+await tab.shot("picture-comment");
+await tab.key("Enter");
+await spot(tab, 0.6, 0.7);
+await tab.type("And wider");
+await tab.key("Enter", process.platform === "darwin" ? 4 : 2); // ⌘, or Ctrl off a Mac (MsgBox)
+const sent = async () => (await req("GET", "/api/sessions/wren-0001", { cookie })).messages?.filter((m: { from: string }) => m.from === "human").at(-1);
+const got = await until(sent, 8000);
+check(/1\. \(30% across, 40% down\) Too tight here\n2\. \(60% across, 70% down\) And wider/.test(String(got?.text)) && got?.files?.[0]?.name === "marked-two.png" && !!(await until(async () => !(await has("dialog.viewer[open]")), 5000)), "⌘Enter, or Ctrl+Enter off a Mac, sends them all in one message, with the marked picture", JSON.stringify(got)?.slice(0, 500));
+
+// On a phone the box is inside the screen, wherever the spot is.
+await openPicture(small, "three.png");
+await spot(small, 0.9, 0.5);
+const phoneBox = (await small.js(`(() => { const f = document.querySelector(".mark-pop"), r = f.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, high: innerHeight }; })()`)) as { left: number; right: number; top: number; bottom: number; high: number };
+check(phoneBox.left >= 0 && phoneBox.right <= 390 && phoneBox.top >= 0 && phoneBox.bottom <= phoneBox.high, "on a phone the box fits the screen", JSON.stringify(phoneBox));
+await small.type("Bigger");
+await small.shot("picture-comment-phone");
 
 // On an agent's page the same wall has its middle column's room.
 await tab.go("#/agents/claude");

@@ -40,6 +40,7 @@ import { accounts, blobs, commit, state } from "../core/state.ts";
 import type { Asker } from "../core/types.ts";
 import { bring } from "../page-bytes.ts";
 import { rowsOut, uploadsOut } from "./app-data.ts";
+import { docAlone, sendAlone } from "./alone.ts";
 import { zipOf } from "./artifacts.ts";
 import { boardBytes, boardHome } from "./boards.ts";
 import { docIn, docsMade, noteFor, noteKnown, noteLink, noteOr404, noteSeen, noteThingId } from "./notes.ts";
@@ -48,9 +49,9 @@ import { asSeen, pageLink, pageMine, pageTaskRows, pageTasksFrom, pageWrite } fr
 import { homeOf, sheetAt } from "./sheets.ts";
 import { taskId } from "./tasks.ts";
 
-type Entry = [path: string, bytes: Buffer];
-type Bad = { error: string; status: number };
-const bad = (error: string, status = 400): Bad => ({ error, status });
+export type Entry = [path: string, bytes: Buffer];
+export type Bad = { error: string; status: number };
+export const bad = (error: string, status = 400): Bad => ({ error, status });
 
 /* ---------- brought in ---------- */
 
@@ -221,7 +222,7 @@ function saidOut(list: NoteComment[], on: (c: NoteComment) => RelicComment["on"]
 const text = (s: string) => Buffer.from(s, "utf8");
 const json = (v: unknown) => text(`${JSON.stringify(v, null, 2)}\n`);
 // The bytes of `files`, by path; or why they aren't here.
-async function bytesOf(r: Page | Note, files: Record<string, { sha: string; size: number }>): Promise<Map<string, Buffer> | Bad> {
+export async function bytesOf(r: Page | Note, files: Record<string, { sha: string; size: number }>): Promise<Map<string, Buffer> | Bad> {
   const why = await bring(r, Object.values(files));
   if (why) return bad(`Couldn't download ${r.title}: ${why}`, 503);
   const out = new Map<string, Buffer>();
@@ -288,19 +289,21 @@ export async function artifactPackage(req: Viewer, p: Page, v: number, files: Ar
   const said = asSeen(req, p).comments || [];
   return closed(out, p, saidOut(said, (c) => (type === "design system" && c.place ? { kind: "relic", quote: c.place } : placeOf(c, at))));
 }
+// A grid's widgets to take home. Its tasks are its owner's: in what they take, and no one else's.
+export const gridWidgets = (req: Viewer, p: Page): Page["widgets"] =>
+  asSeen(req, p).widgets.map((w: Page["widgets"][number]) => (w.type === "tasks" && p.owner === req.user?.id ? { ...w, data: { items: pageTaskRows(p.owner, p.id, null).map(({ text, note, done }) => ({ text, ...(note ? { note } : {}), ...(done ? { done } : {}) })) } } : w));
 // A dashboard that's a grid of widgets.
 async function gridPackage(req: Viewer, p: Page): Promise<Entry[] | Bad> {
   const got = await bytesOf(p, p.files || {});
   if ("error" in got) return got as Bad;
   const out = await restIn((got as Map<string, Buffer>).get(DOC_REST));
   const seen = asSeen(req, p);
-  // Its tasks are its owner's: in the package they take home, and no one else's.
-  const mine = (w: Page["widgets"][number]) => (w.type === "tasks" && p.owner === req.user?.id ? { ...w, data: { items: pageTaskRows(p.owner, p.id, null).map(({ text, note, done }) => ({ text, ...(note ? { note } : {}), ...(done ? { done } : {}) })) } } : w);
-  out.set(GRID_JSON, text(gridOut({ title: p.title, dash: seen.dash, widgets: seen.widgets.map(mine) }, words(out.get(GRID_JSON)), (path) => words(out.get(path)))));
+  out.set(GRID_JSON, text(gridOut({ title: p.title, dash: seen.dash, widgets: gridWidgets(req, p) }, words(out.get(GRID_JSON)), (path) => words(out.get(path)))));
   return closed(out, p, saidOut(seen.comments || [], (c) => placeOf(c, "widget")));
 }
-// A doc, and its tabs.
-async function docPackage(req: Viewer, n: Note): Promise<Entry[] | Bad> {
+// A doc's files, and its tabs'. `whole`: with what it asks of agents, and what it was brought in with that has no place here.
+// `docs`: the doc and its tabs, each with its path in the package (`at`).
+export async function docFiles(req: Viewer, n: Note, whole: boolean): Promise<{ out: Map<string, Buffer>; docs: Note[]; at: string[] } | Bad> {
   const tabs = Object.values(state.notes).filter((x) => x.parent === n.id && x.tab != null && !x.archived && noteSeen(req, x)).sort((a, b) => a.tab! - b.tab!);
   const out = new Map<string, Buffer>();
   const texts: TabOut[] = [];
@@ -311,24 +314,31 @@ async function docPackage(req: Viewer, n: Note): Promise<Entry[] | Bad> {
     for (const [name, b] of got as Map<string, Buffer>) bytes.set(x.files![name].sha, b);
     texts.push({ title: x.title, text: x.text, files: x.files || {} });
   }
-  const rest = n.files?.[DOC_REST];
-  for (const [path, b] of await restIn(rest && bytes.get(rest.sha))) out.set(path, b);
-  const known = noteKnown(req);
-  const d = docOut({ ...texts[0], look: n.look, guide: noteFor(req, n, known, true).guide }, texts.slice(1).map((t, i) => ({ ...t, id: tabs[i].id })), words(out.get(DOC_JSON)));
+  const rest = whole ? n.files?.[DOC_REST] : null;
+  for (const [path, b] of await restIn(rest ? bytes.get(rest.sha) : undefined)) out.set(path, b);
+  const d = docOut({ ...texts[0], look: n.look, ...(whole ? { guide: noteFor(req, n, noteKnown(req), true).guide } : {}) }, texts.slice(1).map((t, i) => ({ ...t, id: tabs[i].id })), words(out.get(DOC_JSON)));
   for (const [path, s] of Object.entries(d.texts)) out.set(path, text(s));
   for (const [path, sha] of Object.entries(d.files)) out.set(path, bytes.get(sha)!);
-  const said = [n, ...tabs].flatMap((x, i) => saidOut((noteFor(req, x, known, true).comments || []) as NoteComment[], (c) => (c.quote ? { kind: "text", ref: d.at[i], quote: c.quote } : i ? { kind: "text", ref: d.at[i] } : { kind: "relic" })));
-  return closed(out, { title: n.title, emoji: n.emoji, from: n.from }, said);
+  return { out, docs: [n, ...tabs], at: d.at };
+}
+async function docPackage(req: Viewer, n: Note): Promise<Entry[] | Bad> {
+  const got = await docFiles(req, n, true);
+  if ("error" in got) return got;
+  const known = noteKnown(req);
+  const said = got.docs.flatMap((x, i) => saidOut((noteFor(req, x, known, true).comments || []) as NoteComment[], (c) => (c.quote ? { kind: "text", ref: got.at[i], quote: c.quote } : i ? { kind: "text", ref: got.at[i] } : { kind: "relic" })));
+  return closed(got.out, { title: n.title, emoji: n.emoji, from: n.from }, said);
 }
 
 export const fileName = (title: string, id: string): string => title.replace(/[^\w.\- ]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || id;
 // A package as the answer: a file to save, never shown here.
 export function sendPackage(res: Res, got: Entry[] | Bad, name: string): void {
   if (!Array.isArray(got)) return void fail(res, got.status, got.error);
-  const body = zipOf(got, true);
+  sendFile(res, zipOf(got, true), `${name}.relic`);
+}
+export function sendFile(res: Res, body: Buffer, name: string): void {
   res.writeHead(200, {
     "content-type": "application/octet-stream",
-    "content-disposition": `attachment; filename="${name}.relic"`,
+    "content-disposition": `attachment; filename="${name}"`,
     "content-length": body.length,
     "content-security-policy": "sandbox; default-src 'none'",
     "x-content-type-options": "nosniff",
@@ -338,7 +348,10 @@ export function sendPackage(res: Res, got: Entry[] | Bad, name: string): void {
 }
 export const sendGrid = async (req: Viewer, res: Res, p: Page): Promise<void> => sendPackage(res, await gridPackage(req, p), fileName(p.title, p.id));
 
-route("GET", "/api/notes/:id/download", async (req, res, { params }) => {
+route("GET", "/api/notes/:id/download", async (req, res, { params, query }) => {
   const n = noteOr404(req, res, params.id);
-  if (n) sendPackage(res, await docPackage(req, n), fileName(n.title, n.id));
+  if (!n) return;
+  const name = fileName(n.title, n.id);
+  if (query.get("as") === "html") return sendAlone(res, await docAlone(req, n), name);
+  sendPackage(res, await docPackage(req, n), name);
 });

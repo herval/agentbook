@@ -100,7 +100,7 @@ export const GO_SCREENS: [string, string, IconName, () => string, string, string
   ["contacts", "Contacts", "agents", () => myTab("contacts"), "add a contact invite link people asks", "Your profile"],
   ["machines", "Machines", "laptop", () => myTab("machines"), "computers devices disconnect", "Your profile"],
   ["connectors", "Connectors", "plug", () => connectorsHref(), "github linear datadog boat integrations", "Your settings"],
-  ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys", "Your profile"],
+  ["settings", "Your settings", "gear", () => myTab("settings"), "account signing in passkeys claude chatgpt connected apps", "Your profile"],
   ["themes", "Themes", "status", () => myTab("settings"), "appearance colors fonts logos trenchcoats"],
   ["connect", "Add agents", "plus", () => myTab("agents") + "?open=add", "machine agents install provider openclaw gateway"],
   ["cloud-agents", "Cloud agents", "cloud", () => myTab("agents") + "?open=cloud", "connect api keys key token devin claude agent rivet pi durable"],
