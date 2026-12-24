@@ -167,6 +167,8 @@ const got = async (id: string, said: string): Promise<boolean> => {
 };
 const at = (ago: number) => new Date(Date.now() - ago * 1000).toISOString();
 const api = (p: string, body: unknown): Promise<Json> => fetch(BASE + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+// The page's reads of a thread, held until letRead().
+const holdRead = (id: string) => `(() => { const real = window.fetch; const go = new Promise((r) => (window.letRead = r)); window.fetch = (u, o) => (String(u).includes('/api/q/thread/${id}') ? go.then(() => real(u, o)) : real(u, o)); })()`;
 // The conversation in order: its messages by how they start, its lines by their subthreads.
 const rows = () => js<string>(`[...document.querySelectorAll('#convo > .cmt, #convo > .sline')].map((c) => c.dataset.subLine || (c.querySelector('.md, .plain')?.innerText || '').trim().slice(0, 19)).join(' | ')`);
 // The window, or a phone's, as a picture, when asked for one.
@@ -231,14 +233,23 @@ const IBIS = "ibis-0000-4000-8000-demo-ibis";
 check(await load(`/threads/${QUAIL}`, `!!document.querySelector('[data-sub-tab="${IBIS}"]')`), "quail's side thread ibis has a tab");
 check((await on()) === "own", "quail asks you something itself, so its own is open");
 check(!(await has("#convo [data-msg]", "Check whether marked is safe")), "what you sent on the side isn't among quail's own messages");
+// The box doesn't wait for what the tab reads: held up here, you write in it meanwhile, and stay in it as that comes.
+const box = `form[data-comment="${IBIS}"] ab-box`;
+await js(holdRead(IBIS));
 await pick(IBIS);
+check((await until(`!!document.querySelector(${JSON.stringify(box)})`, 2000)) && (await js(`!document.querySelector('${pane(IBIS)} [data-msg]')`)), "ibis's box is there before its messages are read");
+check(!(await has(".post--full .ended", "This thread has ended")), "and doesn't say it takes no messages, which isn't known yet");
+await click(box);
+await cdp("Input.insertText", { text: "While it reads" });
+await js(`window.letRead()`);
 check(await until(`!!document.querySelector('${pane(IBIS)} [data-msg]')`), "ibis's tab has its messages");
+check(await js(`(() => { const b = document.querySelector(${JSON.stringify(box)}); return b.value === "While it reads" && document.activeElement === b; })()`), "what you were writing is still there, with the cursor in it");
+await js(`document.execCommand("selectAll"), document.execCommand("delete")`);
 check(await has(`${pane(IBIS)} [data-msg]`, "Check whether marked is safe"), "what you sent on the side starts them");
 check(await js(`!!document.querySelector('${pane(IBIS)} [data-side-back]')`), "Bring back is in it");
 check(await js(`document.querySelector('[data-sub-acts="${IBIS}"] a')?.getAttribute('href') === '#/threads/${IBIS}'`), "and Watch, which goes to its own page");
 check((await acts(".post--full")) === "Watch,Archive", `with Archive, as it's a thread of its own, but no Pin or Hide (${await acts(".post--full")})`);
 // Its box is the one on its own page, which writes to ibis, with what it runs on under it.
-const box = `form[data-comment="${IBIS}"] ab-box`;
 check((await until(`!!document.querySelector(${JSON.stringify(box)})`)) && (await js(`document.querySelectorAll('form[data-comment]').length === 1`)), "the one box on the page is a reply box that writes to ibis");
 await shot(process.env.SHOT_SIDE);
 await click(box);
@@ -328,6 +339,16 @@ const ask = await api("/api/procs/demo-piper/questions", { title: "Build the ind
 check(await until(`!!document.querySelector('[data-sub-tab="${PIPER}"] .is-needs')`), "a question of its marks its tab");
 check((await on()) === "own" && !(await has("#convo", "Build the index tonight")), "but doesn't open it while you read egret's, nor show there");
 check((await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 2`)) && (await on()) === PIPER && (await until(`!!document.querySelector('${pane(PIPER)} [data-ask="${ask.id}"]')`)), "opened again, egret opens on piper, with the question");
+// Over the Board too, where the box has a card of its own: with nothing in it, that was a line for as long as the read took.
+const hold = (await cdp("Page.addScriptToEvaluateOnNewDocument", { source: holdRead(PIPER) })).result.identifier;
+const feedView = await js<string | null>(`localStorage.getItem('agentbook.feedView')`);
+await js(`localStorage.setItem('agentbook.feedView', 'board')`);
+check((await load(`/?open=${EGRET}`, `!!document.querySelector('.bmodal ${pane(PIPER)}')`)) && (await until(`document.querySelector('.bmodal .wb-replycard')?.offsetHeight > 40 && !!document.querySelector('.bmodal form[data-comment="${PIPER}"] ab-box')`, 2000)), `over the Board, piper's box is there in full before its messages are read (${await js(`document.querySelector('.bmodal .wb-replycard')?.offsetHeight`)} px)`);
+await shot(process.env.SHOT_READING);
+await js(`window.letRead()`);
+await cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: hold });
+await js(feedView === null ? `localStorage.removeItem('agentbook.feedView')` : `localStorage.setItem('agentbook.feedView', ${JSON.stringify(feedView)})`);
+await load(`/threads/${EGRET}`, `document.querySelectorAll('[data-sub-tab]').length === 2`);
 await pick("");
 check((await load(`/threads/${EGRET}?ask=${ask.id}`, `!!document.querySelector('[data-ask="${ask.id}"]')`)) && (await on()) === PIPER, "a link to the question opens its tab");
 check((await load(`/threads/${EGRET}?changes=1`, `!!document.querySelector('[data-sub-tab]')`)) && (await on()) === "own", "a link to what a turn of egret's changed opens egret's own, where its Changes are");
