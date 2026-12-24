@@ -1212,7 +1212,7 @@ export function createRelay<U extends { id: string; username: string }>({ home, 
   // the page says so instead of the start just going; archived, one goes. Only one that never became a launch there:
   // a launch says how it went itself (publicState), and what started it since (Trust sends folder.trust, not a start)
   // leaves this answer as its last, so going by the answer would bring a started or archived one back as failed.
-  const failedStarts = (D: Device, ms = FAILED_START_KEPT_MS): DoneStart[] => tables.doneStarts(D.id, new Date(Date.now() - ms).toISOString()).filter((c) => c.result?.error && !D.store.state.launches[String(c.args.lid)]);
+  const failedStarts = (D: Device, ms = FAILED_START_KEPT_MS): DoneStart[] => tables.refusedStarts(D.id, new Date(Date.now() - ms).toISOString()).filter((c) => !D.store.state.launches[String(c.args.lid)]);
   const archiveStart = (D: Device, lid: string): boolean => tables.archiveFailedStart(D.id, lid);
   const lastStart = (D: Device, lid: string) => tables.lastStart(D.id, lid);
   return { devices, device, load, fit, ownerOf, online, idOf, idsVersion: () => idsChanged, resolve, shadowed, twins, qualify, commitTo, ingest, hello, view, infoOf, command, startError, lifetimeOf, takeCommands, result, waiting, cancel, failedStarts, archiveStart, lastStart, read, nudge, forget, destroy, forgetHomes, adopt, audits, newId: () => crypto.randomBytes(6).toString("hex") };

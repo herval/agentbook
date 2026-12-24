@@ -83,13 +83,15 @@ export function lifeOf(s: LifeThread | null | undefined, { messages = [], questi
   return life.work.length || life.wait.length || life.marks.length ? life : null;
 }
 
-// Worked out again only when what it's made of changed.
-const kept = new Map<string, { sig: string; life: ThreadLife | null }>();
+// Worked out again only when what it's made of changed. Kept by the thread itself, not its id: one process can hold two
+// copies of a thread (agentbook with its page: the machine's store and what the page keeps of it), a change or two apart,
+// and by its id each took the other's place every time either's list was made.
+const kept = new WeakMap<Session, { sig: string; life: ThreadLife | null }>();
 export function lifeKept(s: Session, parts: LifeParts): ThreadLife | null {
   const sig = [s.rev, s.busy, s.updates?.length, parts.messages?.length, parts.questions?.length, parts.files?.length, s.turn_ended].join("|");
-  const was = kept.get(s.id);
+  const was = kept.get(s);
   if (was?.sig === sig) return was.life;
   const life = lifeOf(s, parts);
-  kept.set(s.id, { sig, life });
+  kept.set(s, { sig, life });
   return life;
 }

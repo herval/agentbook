@@ -328,19 +328,30 @@ export function applyNote(state: NoteState, op: NoteOp, now: Iso): void {
   }
 }
 
+// How a note starts (its first lines, one after another) and how many words it has. Read again only once its text
+// changed: every push of the page lists every note, and one can be a book.
+const wordsKept = new WeakMap<Note, { text: string; plain: (t: string) => string; start: string; words: number }>();
+function wordsOf(n: Note, plain: (t: string) => string): { start: string; words: number } {
+  const text = n.text || "";
+  const had = wordsKept.get(n);
+  if (had && had.text === text && had.plain === plain) return had;
+  const lines = plain(text).split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const words = lines.join(" ");
+  const now = { text, plain, start: lines.join(" · ").slice(0, 160), words: words ? words.split(" ").length : 0 };
+  wordsKept.set(n, now);
+  return now;
+}
 // What the list, the tree and the left column read of a note: all of it but its text and its conversations, which
 // its own page asks for. `plain`: its words without markdown (notes-md.js, on the server's side).
 export function noteSummary(n: Note, plain: (t: string) => string = (t) => t) {
   const open = openComments(n);
-  // how it starts: its first lines, one after another
-  const lines = plain(n.text || "").split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
-  const words = lines.join(" ");
+  const { start, words } = wordsOf(n, plain);
   return {
     id: n.id, title: n.title, emoji: n.emoji, ...(n.picture ? { picture: n.picture } : {}), parent: n.parent, owner: n.owner, by: n.by, made: n.made, workspace: n.workspace, page: n.page,
     visibility: levelOf(n.visibility), people: (n.people || []).map((p) => p.user),
     ...(n.from ? { from: n.from } : {}), ...(n.tab != null ? { tab: n.tab } : {}), ...(n.look && Object.keys(n.look).length ? { look: n.look } : {}),
     version: n.version, created: n.created, updated: n.updated, archived: n.archived, last: n.last, rev: n.rev || 0,
-    start: lines.join(" · ").slice(0, 160), words: words ? words.split(" ").length : 0,
+    start, words,
     comments: open.length, suggestions: openSuggestions(n).length,
     // the threads its comments talk to, so the page can say when one is working or waits on you
     threads: [...new Set(open.map((c) => c.post).filter(Boolean))],

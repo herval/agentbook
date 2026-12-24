@@ -11,7 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { accept, choicesOf, critic, cutBlocks, inlineHtml, joinBlocks, overlay, parseBlocks, plainText, sliceBlocks, plainMd } from "../plugin/shared/notes-md.ts";
-import { applyNote } from "../plugin/shared/notes.ts";
+import { applyNote, noteSummary } from "../plugin/shared/notes.ts";
 import { MENTION, mentionNote } from "../plugin/shared/mentions.ts";
 import type { State } from "../plugin/shared/types.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
@@ -134,6 +134,14 @@ async function until(fn, ms = 4000) {
   check(s.notes.n.version === 2 && s.note_versions.length === 2 && s.note_versions[1].text === "abcd", "your edits a few minutes apart are one version");
   applyNote(s, { t: "note.write", nid: "n", text: "abcde", by: { user: "h" }, hand: true }, at(20));
   check(s.notes.n.version === 3, "and an edit after a pause is the next one");
+
+  // How it starts and how long it is, on every list: its text is read for that once, until it changes.
+  let read = 0;
+  const plain = (t: string) => (read++, plainText(t));
+  const row = () => (({ start, words }) => `${start} (${words})`)(noteSummary(s.notes.n, plain));
+  check(row() === "abcde (1)" && row() === "abcde (1)" && read === 1, `a list made twice reads a note's text once (${read})`);
+  applyNote(s, { t: "note.write", nid: "n", text: "# Plan\n\nShip **Friday**", by: { user: "h" }, hand: true }, at(21));
+  check(row() === "Plan · Ship Friday (3)" && read === 2, `and again once it changed (${row()}, ${read})`);
 }
 
 try {
