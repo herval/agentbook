@@ -688,15 +688,15 @@ check((await load(`/threads/${EGRET}`, `!!document.querySelector('[data-sub-tabs
 
 /* ---------- the files a subthread hands over ---------- */
 
-// They show in its tab as on its own page: a file as its chip, and all its pictures in its reply, though each was a
-// message of its own before that. Its row has only how many files it has: their names are in its record (SubPane.tsx).
+// They show in its tab as on its own page: all in its reply, the pictures and then the file, though each was a message of
+// its own before that. Its row has only how many files it has: their names are in its record (SubPane.tsx).
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const hands = (name: string, content_base64: string) => api("/api/procs/demo-piper/files", { name, content_base64 });
 await hands("0043_orders_index.sql", Buffer.from("create index concurrently on orders (user_id);\n").toString("base64"));
 for (const n of [1, 2, 3, 4, 5]) await hands(`plan-${n}.png`, PNG);
 await api("/api/procs/demo-piper/messages", { from: "agent", text: "The migration, and the five plans I compared." });
-const HANDED = "0043_orders_index.sql | plan-1.png,plan-2.png,plan-3.png,plan-4.png,plan-5.png";
-const filesIn = (root: string) => `[...document.querySelectorAll('${root} ${pane(PIPER)} [data-msg]')].slice(-2).map((m) => [...m.querySelectorAll('[data-file]')].map((f) => f.dataset.name).join() || m.innerText).join(' | ')`;
+const HANDED = "plan-1.png,plan-2.png,plan-3.png,plan-4.png,plan-5.png,0043_orders_index.sql in the five plans I compared";
+const filesIn = (root: string) => `[...document.querySelectorAll('${root} ${pane(PIPER)} [data-msg]')].slice(-1).map((m) => [...m.querySelectorAll('[data-file]')].map((f) => f.dataset.name).join() + ' in ' + (/the five plans I compared/.exec(m.innerText) || ['nothing said'])[0]).join()`;
 const showsFiles = async (root: string, where: string) => {
   await pick(PIPER, root);
   check((await until(`${filesIn(root)} === ${JSON.stringify(HANDED)}`)) && !(await has(`${root} ${pane(PIPER)} [data-msg]`, "Sent a file")), `${where} (${(await js<string>(filesIn(root))).replace(/\s+/g, " ")})`);
