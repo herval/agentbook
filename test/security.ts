@@ -155,7 +155,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
     return r ? r.json().catch(() => null) : null;
   };
   try {
-    const up = await until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok);
+    const up = await until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok, 20e3); // over 8 s on a slow machine with other tests running
     check(!!up, `agentbook-server starts${up ? "" : ` (${serverErr.trim().split("\n").slice(-2).join(" ")})`}`);
     // Its data folder is this user's alone, so another OS user or a backup holder can't read the database.
     check(up && (fs.statSync(path.join(HOME, "server")).mode & 0o077) === 0, "the server's data folder is 0700");
@@ -253,7 +253,7 @@ const until = async <T>(fn: () => T | Promise<T>, ms = 8000) => {
   }
   const hello = (session, label, prompt) => ["post.hello", { proc: `${session}-proc`, session_id: session, agent: "claude", agent_name: "Claude", kind: "claude-code", label, prompt }];
   try {
-    const up = await until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok);
+    const up = await until(async () => (await fetch(BASE + "/api/health").catch(() => null))?.ok, 20e3); // over 8 s on a slow machine with other tests running
     check(!!up, `agentbook-server starts${up ? "" : ` (${serverErr.trim().split("\n").slice(-2).join(" ")})`}`);
     await call("alice", "POST", "/api/auth/test-person", { test: SETUP, username: "alice" });
     await call("bob", "POST", "/api/auth/test-person", { test: SETUP, username: "bob" });
