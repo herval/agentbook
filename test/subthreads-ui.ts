@@ -10,7 +10,8 @@
 // tab, greyed, and is a line where that was, which opens the tab, until it's brought back. The same on a phone, on the feed's card (but for one with nothing new), in the Workbench and
 // in a page's threads column. One you send on the side while the page is open has a line that says how its start goes,
 // then its tab, with nothing reloaded. A subthread's own page has its parent's tabs, its own open, each of the others a
-// link to its page. Subthreads are one level: what one starts is its parent's, with a tab beside it.
+// link to its page. Subthreads are one level: what one starts is its parent's, with a tab beside it. The files one hands
+// over show in its tab, wherever that is.
 // Run: node test/subthreads-ui.ts   (needs Chrome: CHROME=<path> if it isn't where Chrome usually is)
 
 import { type ChildProcess, spawnSync } from "node:child_process";
@@ -661,6 +662,38 @@ const coming = (await tabs(ET)).split(",").find((t) => t !== "own" && t !== PIPE
 await click(`${ET} [data-sub-tab="${coming}"]`);
 check((await until(`location.hash.startsWith('#/threads/${EGRET}?') && !!document.querySelector('[data-sub-pane="${coming}"]')`)) && (await on()) === coming, `which opens on egret's page (${await js(`location.hash`)})`);
 check((await load(`/threads/${EGRET}`, `!!document.querySelector('[data-sub-tabs="${EGRET}"]')`)) && (await js(`document.querySelectorAll('[data-sub-tabs]').length === 1 && !document.querySelector('a[data-sub-tab]')`)), "a thread that's under no other has only its own tabs");
+
+/* ---------- the files a subthread hands over ---------- */
+
+// They show in its tab as on its own page: a file as its chip, and all its pictures in its reply, though each was a
+// message of its own before that. Its row has only how many files it has: their names are in its record (SubPane.tsx).
+const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const hands = (name: string, content_base64: string) => api("/api/procs/demo-piper/files", { name, content_base64 });
+await hands("0043_orders_index.sql", Buffer.from("create index concurrently on orders (user_id);\n").toString("base64"));
+for (const n of [1, 2, 3, 4, 5]) await hands(`plan-${n}.png`, PNG);
+await api("/api/procs/demo-piper/messages", { from: "agent", text: "The migration, and the five plans I compared." });
+const HANDED = "0043_orders_index.sql | plan-1.png,plan-2.png,plan-3.png,plan-4.png,plan-5.png";
+const filesIn = (root: string) => `[...document.querySelectorAll('${root} ${pane(PIPER)} [data-msg]')].slice(-2).map((m) => [...m.querySelectorAll('[data-file]')].map((f) => f.dataset.name).join() || m.innerText).join(' | ')`;
+const showsFiles = async (root: string, where: string) => {
+  await pick(PIPER, root);
+  check((await until(`${filesIn(root)} === ${JSON.stringify(HANDED)}`)) && !(await has(`${root} ${pane(PIPER)} [data-msg]`, "Sent a file")), `${where} (${(await js<string>(filesIn(root))).replace(/\s+/g, " ")})`);
+};
+await load(`/`, `!!document.querySelector('[data-thread]')`);
+for (let i = 0; i < 20 && !(await js(`!!document.querySelector('${ecard}')`)); i++) {
+  await js(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+  await sleep(400);
+}
+await until(`!!document.querySelector('${ecard} [data-sub-tab="${PIPER}"]')`);
+await showsFiles(ecard, "the file and the five pictures piper hands over show in its tab on the feed's card");
+await load(`/threads/${EGRET}`, `!!document.querySelector('[data-sub-tab="${PIPER}"]')`);
+await showsFiles("", "on egret's page");
+await shot(process.env.SHOT_FILES);
+await js(`localStorage.setItem('agentbook.feedView', 'workbench')`);
+await load(`/?open=${EGRET}`, `!!document.querySelector('${WB} [data-sub-tab="${PIPER}"]')`);
+await showsFiles(WB, "in the Workbench");
+await js(`localStorage.removeItem('agentbook.feedView')`);
+await load(`/pages/${RELIABILITY}/threads/${EGRET}`, `!!document.querySelector('${BAR} [data-sub-tab="${PIPER}"]')`);
+await showsFiles(BAR, "and in a page's threads column");
 
 check(!errors.length, `no error on the page${errors.length ? `: ${errors[0]}` : ""}`);
 console.log(failures ? `\n${failures} failed` : "\nall passed");

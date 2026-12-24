@@ -27,6 +27,7 @@ check(knownFiles({ ...thread, files: 3 } as unknown as Thread, 3 as unknown as n
 const ids = (m: Message) => (m.files || []).map((f) => f.id).join();
 
 check(known.size === 6 && known.get("f6")?.name === "e.gif" && known.get("f4")?.name === "c.webp", "a thread's files are known from its page's list and its card's latest files and pictures");
+check(knownFiles({ id: "p", files: [file("f7", "clip.mp4")] } as unknown as Thread).get("f7")?.name === "clip.mp4", "and from the list a thread has itself, as its page and its tab have it");
 
 const turn = foldPics([msg("you", { from: "human", text: "show me" }), msg("a", { file_id: "f1" }), msg("b", { file_id: "f2" }), msg("c", { file_id: "f4" }), msg("reply", { text: "Here they are." })], known);
 check(turn.length === 2 && turn[1].id === "reply" && turn[1].text === "Here they are." && ids(turn[1]) === "f1,f2,f4", "pictures its agent sent in a turn go in its reply, in order");

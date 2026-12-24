@@ -15,7 +15,7 @@ import { useApp } from "../../lib/store.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { SUB_KINDS, firstPara, hrefOf, runs, talks } from "../../lib/subs.ts";
 import type { Sub } from "../../lib/subs.ts";
-import type { Message, PersonSaid, Question, Thread, ThreadDetail } from "../../lib/types.ts";
+import type { Message, PersonSaid, Question, Thread } from "../../lib/types.ts";
 import { PING_HEAD } from "../../../plugin/shared/guests.ts";
 import { passedFrom, passedNote } from "../../../plugin/shared/people-said.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
@@ -133,6 +133,9 @@ export function SubFoot({ parent, x }: { parent: Thread; x: Sub }) {
 /* ---------- a thread of its own: its latest messages, its question, what it's on ---------- */
 
 const MSGS_SHOWN = 3;
+// How many it reads for those: the pictures its agent sent on their own show in the reply after them (msg-pics.ts), so
+// up to twelve of those too, as many as a card has.
+const MSGS_READ = MSGS_SHOWN + 12;
 const MSGS_MOST = 200; // as many as q/thread gives at once
 // Its conversation, as its own page has it: its messages, its questions answered in place, what it's on while it works,
 // what waits to go in, its own background tasks, and Bring back. A guest's are what its parent's conversation has of it
@@ -140,14 +143,17 @@ const MSGS_MOST = 200; // as many as q/thread gives at once
 function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole: boolean; card: boolean }) {
   const r = x.thread;
   const asked = usePanes((st) => st.n[r.id] || 0);
-  const read = useSideRead(r, Math.max(whole ? 100 : MSGS_SHOWN, asked));
+  const read = useSideRead(r, Math.max(whole ? 100 : MSGS_READ, asked));
   const all = whole || !!asked;
   const qs = useOpenQs(r.id);
   useReadInView(card ? null : r.id, !!r.unread);
   if (!read?.messages && !x.said?.length) return <p className="wk-note muted">{read?.error || "Reading the messages…"}</p>;
-  const s = { ...(read?.rec || r), ...r } as Thread;
+  // Its row, which changes live, over the record read of it, but for its files: a row says only how many it has.
+  const s = { ...(read?.rec || r), ...r, files: read?.rec?.files ?? r.files } as Thread;
   const own = read?.messages || x.said;
-  const said = foldPics(own.filter((m) => !m.queued && !m.poll), knownFiles(s));
+  // Whose messages those are, and whose files they name: its own, or its parent's while it isn't read.
+  const whose = read?.messages ? s : parent;
+  const said = foldPics(own.filter((m) => !m.queued && !m.poll), knownFiles(whose));
   const shown = all ? said : said.slice(-MSGS_SHOWN);
   const hidden = (read?.earlier || 0) + said.length - shown.length;
   const total = Math.max(typeof r.messages === "number" ? r.messages : 0, hidden + shown.length);
@@ -168,7 +174,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
     <>
       <InFold x={x} card={card} top={more}>
         {shown.map((m, i) => (
-          <Bubble key={m.id} m={m} s={read?.messages ? s : parent} last={i === shown.length - 1} quick={i === shown.length - 1} card={card} tab />
+          <Bubble key={m.id} m={m} s={whose} last={i === shown.length - 1} quick={i === shown.length - 1} card={card} tab />
         ))}
         {!shown.length && !runs(x) && !qs.length && <p className="wk-note muted">No messages yet.</p>}
         {back && (
@@ -331,7 +337,7 @@ function PersonConvo({ parent, x }: { parent: Thread; x: Sub }) {
   const p = x.person;
   const to = agentTo(parent);
   const mine = mayAct(parent);
-  const known = knownFiles(parent, Array.isArray((parent as ThreadDetail).files) ? (parent as ThreadDetail).files : null);
+  const known = knownFiles(parent);
   const items = [...p.notes.map((n) => ({ at: n.at, n })), ...(x.said || []).map((m) => ({ at: m.at, m }))].sort((a, b) => a.at.localeCompare(b.at));
   const held = p.notes.filter((n) => n.held);
   const oldest = items.findIndex((it) => "n" in it && it.n.held);

@@ -7,13 +7,14 @@ import type { FileRecord, Message, Thread, ThreadDetail } from "../../lib/types.
 
 export type KnownFile = Pick<FileRecord, "id" | "name"> & Partial<Omit<FileRecord, "id" | "name">>;
 
-// What's loaded of a thread's files, by id: all of them on its page (`page`), its latest files and pictures on a card.
+// What's loaded of a thread's files, by id: all of them on its page and in its tab (its `files`, or `page`), its latest
+// files and pictures on a card.
 export function knownFiles(s: Thread | ThreadDetail, page?: KnownFile[] | null): Map<string, KnownFile> {
   const t = s as Thread;
   const out = new Map<string, KnownFile>();
   const list = (v: unknown): KnownFile[] => (Array.isArray(v) ? v : []);
-  // A card's thread has `files` as a count, not a list: only a list is files.
-  for (const f of [...list(page), ...list(t.last_files), ...list(t.last_pictures)]) if (f?.id && !out.has(f.id)) out.set(f.id, f);
+  // A card's thread, and a row, has `files` as a count, not a list: only a list is files.
+  for (const f of [...list(page), ...list(t.files), ...list(t.last_files), ...list(t.last_pictures)]) if (f?.id && !out.has(f.id)) out.set(f.id, f);
   return out;
 }
 
