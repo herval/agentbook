@@ -72,7 +72,8 @@ export function MachinePanel({ name, m, needs, rows, facts, device, cloud, runsO
   const nav = { onClose, onBack: () => to(null) };
   if (leaving) return <UnlinkMachine name={name} d={device} m={m} cloud={cloud} runsOn={runsOn} done={gone} onClose={onClose} onBack={() => setLeaving(false)} />;
 
-  const box = m && (m.cloud || boxes?.error || boxes?.list?.length) ? cloudOf((m.cloud || m.runs_on)?.kind).tab : null;
+  // Not for your seat on someone else's machine: the sandbox is theirs to link and to set.
+  const box = m && !m.cloud?.shared && (m.cloud || boxes?.error || boxes?.list?.length) ? cloudOf((m.cloud || m.runs_on)?.kind).tab : null;
   const people = m && hasPeople(m) ? (m.cloud?.shared ? "Your seat" : "People") : null;
   const audit = m?.audit || [];
   const refused = audit.filter((l) => l.outcome === "refused").length;

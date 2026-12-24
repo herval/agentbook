@@ -2626,6 +2626,7 @@ svg.rs-price .low { fill: var(--green); }
 .set-line code { font-size: 0.8125rem; }
 .set-end { display: flex; flex: none; align-items: center; gap: 8px; max-width: 60%; color: var(--ink-2); font-size: 0.875rem; text-align: right; }
 .set-end > svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.set-end code { min-width: 0; overflow-wrap: anywhere; }
 .switch.set-line { align-items: center; }
 .set-line .track { margin: 0; }
 .set-none { margin: 4px 0 12px; color: var(--ink-2); font-size: 0.9375rem; }

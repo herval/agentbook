@@ -5,7 +5,8 @@
 // relay) has one switch, to delete the VM too: the one it says it's in, or one you pick when it doesn't say, with the
 // ones another machine of yours is in not offered. With no connector for that cloud, it offers to connect one. Deleted, the VM is
 // gone from the stand-in exe.dev and the machine from the page; left, only the machine is. Your own machine keeps its
-// two presses. What the server refuses and does is test/unlink-vm.ts's.
+// two presses. Your seat on someone else's machine has nothing to set about its sandbox, which is theirs. What the
+// server refuses and does is test/unlink-vm.ts's.
 // Run: node test/unlink-vm-ui.ts
 
 import fs from "node:fs";
@@ -191,6 +192,25 @@ try {
   await until(() => tab.js(`!!${row("tower")}`));
   await open(tab, "tower");
   check(await until(async () => (await tab.js(`${LEAVE}?.textContent`)) === "Disconnect tower?") && !(await tab.js(`!!${MODAL}`)), "your own machine asks nothing about a VM: a second press, as before");
+  await tab.js("document.querySelector('dialog[open] [aria-label=Close]').click()");
+  await until(() => tab.js("!document.querySelector('dialog[open]')"));
+
+  // ---------- your seat on someone else's machine ----------
+  // As the server tells it: the sandbox is the machine's owner's.
+  const tower = await req("GET", "/api/machines/tower");
+  fakes.set("GET /api/machines/tower", () => ({ json: { ...tower, status: undefined, cookie: undefined, seat: "oscar", cloud: { kind: "exe", sandbox: "ada-box", connector: null, waking: false, error: null, shared: { machine: "ada-box", owner: "ada" } } } }));
+  await tab.go("#/people/oscar/machines?machine=tower");
+  const rows = "[...document.querySelectorAll('dialog[open] .set-name')].map((x) => x.textContent.trim()).join()";
+  check(await until(async () => /Your seat/.test(String(await tab.js(rows)))), `your seat on ada's machine is a row of its panel (${await tab.js(rows)})`);
+  check(!/\bVM\b/.test(String(await tab.js(rows))), "with none for the VM: only ada links or sets that");
+  await tab.shot("shared-seat");
+  // This test's folders have long names, which its row for where it clones into shows.
+  check(await tab.js("(() => { const b = document.querySelector('dialog[open] .modal-body'); return /Clones into/.test(b.textContent) && b.scrollWidth <= b.clientWidth; })()"), "a long folder name doesn't make the panel scroll sideways");
+  await tab.go("#/people/oscar/machines?machine=tower&open=sandbox");
+  check(await until(async () => /Your seat/.test(String(await tab.js(rows)))) && !/Unlink|GitHub/.test(String(await tab.js(text))), `an old address of the VM's step opens the panel, with no Unlink and no GitHub switch (${await tab.js(rows)})`);
+  await tab.js("[...document.querySelectorAll('dialog[open] button')].find((b) => /Your seat/.test(b.textContent)).click()");
+  check(await until(async () => /Owner@ada/.test(String(await tab.js(text)))), `and the seat says whose machine it is (${await tab.js(text)})`);
+  fakes.clear();
   await tab.js("document.querySelector('dialog[open] [aria-label=Close]').click()");
   await until(() => tab.js("!document.querySelector('dialog[open]')"));
 
