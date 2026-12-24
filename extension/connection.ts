@@ -4,7 +4,7 @@ import type { ChromeCall, ChromeStart, PresetChange, ThreadSetting } from "../pl
 import type { ThreadQ, Said } from "../plugin/shared/api.ts";
 import { BookError, fetchChrome, fetchFile, forget, onHub, pause, reply, result, saved, showHub } from "./account.ts";
 import type { Profile } from "./account.ts";
-export { BookError, grant, hostAccess, pause } from "./account.ts";
+export { away, BookError, grant, hostAccess, pause } from "./account.ts";
 
 // The one kind of command each call may ask a passkey for.
 const commands = { start: "post.start", say: "post.deliver", stop: "post.stop", answer: "post.answer" };

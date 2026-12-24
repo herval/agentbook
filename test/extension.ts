@@ -374,6 +374,9 @@ try {
   const lookup = "/api/browser?launch=" + encodeURIComponent(call.env.AGENTBOOK_LAUNCH_ID);
   assert.equal((await req("GET", lookup, { cookie: otherCookie })).status, 404);
   assert.equal((await req("GET", lookup, { cookie })).post, "sess-chrome");
+  // The same agentbook at another of its addresses: Chrome is paired with it at localhost.
+  const elsewhere = await js(`chrome.tabs.create({url: ${JSON.stringify(app.URL + "/#/threads")}, active: false})`);
+  assert(await until(() => js(`chrome.tabs.get(${elsewhere.id}).then(t => t.status === "complete" && t.url.startsWith(${JSON.stringify(app.URL)}))`)), "agentbook at its other address");
   const list = await result({ action: "tabs" });
   assert.deepEqual(list.tabs.map((t) => t.tab).sort(), [tab.id, extra.id].sort(), JSON.stringify(list));
   const listed = list.tabs.find((t) => t.tab === tab.id);
@@ -383,7 +386,10 @@ try {
   assert.equal(list.tabs.find((t) => t.tab === extra.id).title, "Search report");
   assert(list.tabs.every((t) => t.group === undefined && !t.needsAccess) && list.groups.length === 0);
   assert(!JSON.stringify(list).includes("private-"));
-  console.log("PASS  Every web tab in the window, without the Agentbook tab, a query string or a fragment");
+  assert.match(await tool({ action: "read", tab: elsewhere.id }), /No tab/);
+  assert.match(await tool({ action: "open", url: app.URL + "/#/threads" }), /can't open the URL/);
+  await js(`chrome.tabs.remove(${elsewhere.id})`);
+  console.log("PASS  Every web tab in the window, without the Agentbook tab at any of its addresses, a query string or a fragment");
   assert.equal(listed.screenshotReady, true);
   const visual = { action: "screenshot", tab: tab.id };
   const response = await mcp(visual);

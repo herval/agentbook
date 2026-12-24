@@ -2,16 +2,18 @@
 import { browserAction, browserProtocol } from "../../plugin/shared/browser.ts";
 import type { BrowserFound, BrowserHome } from "../../plugin/shared/browser.ts";
 import { browserChannels } from "../browser.ts";
-import { fail, ok, readBody, route, str } from "../core/http.ts";
+import { PORT } from "../config.ts";
+import { fail, ok, PUBLIC_ORIGIN, readBody, route, str } from "../core/http.ts";
 import { postOr404, threadPeople, throughOf } from "../core/follows.ts";
 import type { Req, Res } from "../core/http.ts";
 import { ownerOf, postRef } from "../core/refs.ts";
-import { relay } from "../core/state.ts";
+import { accounts, relay } from "../core/state.ts";
 import type { Reply } from "../core/types.ts";
 import type { Device } from "../relay.ts";
 import { workspacesOf } from "../feed.ts";
 import { browserApp } from "./browser-app.ts";
 import { guestRecord } from "./guests.ts";
+import { linkedOf } from "./mesh.ts";
 import { prefsOf } from "./prefs.ts";
 import { threadsWith } from "./search.ts";
 import { viewForReq } from "./views.ts";
@@ -34,6 +36,13 @@ export async function browserFor(D: Device, local: string, input: unknown): Prom
   if (!command) return { error: "Invalid Chrome action.", status: 400 };
   return panels.ask(owner.id, p.id, command);
 }
+
+// Where agentbook's page is: the address people reach this one at, this machine's own, and the page of each of the
+// person's machines that's linked here. In a tab, all of them are where the person decides, never the agent.
+const booksOf = (req: Req) => [...new Set([
+  PUBLIC_ORIGIN, ...["127.0.0.1", "localhost", "[::1]"].map((host) => `http://${host}:${PORT}`),
+  ...accounts.devices(req.user.id).flatMap((d) => linkedOf(req, d.name)?.url || []),
+])];
 
 // A small subset of the signed-in person's sidebar. Resolve a start by its
 // launch id, never by title, last activity, or a guess at the new thread.
@@ -73,7 +82,7 @@ route("GET", "/api/browser", (req, res, { query }) => {
   if (q !== null) return ok(res, { threads: threadsWith(mine, q).map(({ s, ...found }) => ({ ...row(s), ...(s.archived ? { archived: true } : {}), ...found })) } satisfies BrowserFound);
   const threads = mine.filter((s) => !s.archived).sort((a, b) => b.updated.localeCompare(a.updated)).slice(0, 100).map(row);
   ok(res, {
-    protocol: browserProtocol, user: req.user.id, username: req.user.username, theme: prefsOf(req.user.id).theme, agents, threads, app: browserApp(req.user, view, ids),
+    protocol: browserProtocol, user: req.user.id, username: req.user.username, theme: prefsOf(req.user.id).theme, books: booksOf(req), agents, threads, app: browserApp(req.user, view, ids),
   } satisfies BrowserHome);
 });
 

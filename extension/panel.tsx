@@ -54,7 +54,7 @@ function Panel({ session, disconnect }: { session: Connection; disconnect: (e?: 
     return () => chrome.permissions.onRemoved.removeListener(revoked);
   }, [book]);
   const fail = (e: Error) => {
-    if (e instanceof BookError && (e.status === 401 || e.status === 0 || e.message.startsWith("Account changed"))) disconnect(e);
+    if (e instanceof BookError && (e.status === 401 || e.message.startsWith("Account changed"))) disconnect(e);
     else setError(e.message);
   };
   const refresh = () => void book.home().then((home) => { takeHome(home); setData(home); }, fail);
@@ -103,7 +103,8 @@ interface Props {
 }
 
 function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun, mode, setMode, fail, error, setError, select, disconnect, initial }: Props) {
-  const { tabs, web, title: page, current, none, changed } = useTabs(book, windowId, home);
+  const books = [book.origin, ...(data.books || [])];
+  const { tabs, web, title: page, current, none, changed } = useTabs(books, windowId, home);
   const t = useThread(book, tabs, initial, mode, fail);
   useEffect(() => void keepThread(home, book.id, t.post), [t.post]);
   // An approval behind another tab shows on the toolbar (worker.ts). Chrome can stop the worker meanwhile: a new
@@ -183,7 +184,7 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
       if (valid.includes(false)) throw new Error("Page changed. Review the tabs again.");
       const scope = await tabs.handoff(plan.pages, plan.docs);
       const started = await requestRun({
-        op: "run", account: { id: book.id, origin: book.origin, user: book.user },
+        op: "run", account: { id: book.id, origin: book.origin, user: book.user }, books,
         tab: home, title: page, windowId, agent: plan.agent.id, post: t.post, text: plan.text, how: plan.how, files: ids, scope,
       });
       if (started) {
@@ -288,7 +289,7 @@ function Conversation({ book, data, refresh, tab: home, windowId, run, updateRun
     <footer>
       {error && <div className="error" role="alert"><span>{error}</span><Small name="close" label="Dismiss" onClick={() => setError("")} /></div>}
       {!who && <button className="outline" onClick={() => book.show()}>Add an agent<Icon name="open" /></button>}
-      {who?.offline && !error && <div role="status">{who.machine} is offline.</div>}
+      {!error && (t.lost ? <div role="status">{t.lost}</div> : who?.offline && <div role="status">{who.machine} is offline.</div>)}
       {preview ? <ScreenshotReview source={preview} tabs={tabs} attach finish={(image) => {
         if (image) tabs.attachment = { tab: preview, image };
         else if (tabs.attachment?.tab === preview) tabs.attachment = undefined;

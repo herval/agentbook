@@ -284,6 +284,8 @@ function proxy(req: http.IncomingMessage, res: http.ServerResponse) {
         return res.end(data);
       }
       res.writeHead(r.statusCode, r.headers);
+      // A half that stops midway breaks what it was answering, here too.
+      r.on("error", () => res.destroy());
       r.pipe(res);
     });
     up.on("error", () => {

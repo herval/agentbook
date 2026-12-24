@@ -77,7 +77,7 @@ export async function start(name: string, port: number, span = 30, more: (home: 
     console.log(failures ? `\n${failures} failed` : "\nAll passed");
     process.exit(failures ? 1 : 0);
   };
-  return { HOME, URL, project, cookie, req, hello, openTab, frame, errors, stop, end, send };
+  return { HOME, URL, project, cookie, req, hello, openTab, frame, errors, stop, end, send, restart: server.restart };
 }
 
 // Tests with more than one agentbook can open a tab on a server they already started.

@@ -122,7 +122,7 @@ export function listen({ book, tabs, post, mode, until, review, log, fail }: Act
       return { group, tabs: ids };
     }
     if (command.action === "open") {
-      const u = site(command.url, book.origin);
+      const u = site(command.url, tabs.books);
       if (!u) throw new Error("Chrome can't open the URL.");
       const granted = await siteAccess(u.href);
       // Only a page that's still there, unchanged, can authorize following a

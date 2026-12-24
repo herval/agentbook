@@ -1,6 +1,6 @@
 import type { Message, ThreadQ } from "../plugin/shared/api.ts";
 import type { Book } from "./connection.ts";
-import { pause, reply, result } from "./account.ts";
+import { away, pause, reply, result } from "./account.ts";
 
 type Frame = {
   event: "hello" | "put" | "del" | "messages" | "live";
@@ -27,12 +27,19 @@ function apply(q: ThreadQ, { event, data }: Frame): ThreadQ {
   return { ...q, records, messages };
 }
 
+// The stream's first frame comes with its answer: one that doesn't is held back on the way. After that the hub gives a
+// sign of life every 20 seconds (server/live.ts), and one that gives none is gone without a word: either end slept.
+const FIRST_MS = 4000;
+const SILENT_MS = 50_000;
+
 // `stream`: whether to keep a connection open for what changes. Over plain HTTP Chrome opens six to a hub, for every
-// panel together, so one nobody sees asks now and then instead.
-export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void, fail: (e: Error) => void, stream = true) {
+// panel together, so one nobody sees asks now and then instead. `lost`: the hub can't be reached just now. This goes on
+// asking until it answers.
+export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void, fail: (e: Error) => void, stream = true, lost?: (e: Error) => void) {
   const controller = new AbortController();
   const { signal } = controller;
   let timer: ReturnType<typeof setTimeout>;
+  let misses = 0;
   function end() {
     controller.abort();
     clearTimeout(timer);
@@ -49,27 +56,40 @@ export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void
   }
   // Some reverse proxies buffer streamed responses. Fetch a snapshot in
   // that case and at the end of a stream, checking authorization each time.
-  async function refresh() {
+  // `streams`: they come through, so open the next once the hub answers.
+  async function refresh(streams = false) {
     if (signal.aborted) return;
+    let wait: number;
     try {
       const next = await book.thread(post);
       if (signal.aborted) return;
+      misses = 0;
       publish(next);
-      void pause(!next.records[next.thread].busy ? 4000 : stream ? 900 : 2500).then(refresh);
-    } catch (e) { error(e); }
+      wait = !next.records[next.thread].busy ? 4000 : stream ? 900 : 2500;
+    } catch (e) {
+      if (signal.aborted || !away(e)) return error(e);
+      lost?.(e);
+      wait = Math.min(1000 * 2 ** misses++, 15_000);
+    }
+    void pause(wait).then(() => streams && !misses ? read() : refresh(streams));
   }
   async function read() {
-    const stream = new AbortController();
-    signal.addEventListener("abort", () => stream.abort(), { once: true });
-    timer = setTimeout(() => stream.abort(), 4000);
+    if (signal.aborted) return;
+    const own = new AbortController();
+    const within = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => own.abort(), ms);
+    };
+    let q: ThreadQ | undefined;
+    within(FIRST_MS);
     try {
-      const response = await book.fetch({ op: "watch", post }, undefined, stream.signal);
+      const response = await book.fetch({ op: "watch", post }, undefined, AbortSignal.any([signal, own.signal]));
       if (!response.ok) return result<void>(await reply(response));
       const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
       let text = "";
-      let q: ThreadQ | undefined;
       for (;;) {
-        const { value, done } = await reader.read();
+        // One that breaks off is over, like one the hub ends.
+        const { value, done } = await reader.read().catch(() => ({ value: "", done: true }));
         if (signal.aborted || done) break;
         text += value;
         const lines = text.split("\n");
@@ -79,17 +99,15 @@ export function watchThread(book: Book, post: string, show: (q: ThreadQ) => void
           const frame = JSON.parse(line);
           if (frame.event === "snapshot") q = frame.data;
           else if (q) q = apply(q, frame);
-          if (q) {
-            clearTimeout(timer);
-            publish(q);
-          }
+          if (q) publish(q);
         }
+        if (q) within(SILENT_MS);
       }
     } catch (e) {
-      if (!stream.signal.aborted) return error(e);
+      if (!own.signal.aborted && !away(e)) return error(e);
     }
     clearTimeout(timer);
-    await refresh();
+    await refresh(!!q || !own.signal.aborted);
   }
   void (stream ? read() : refresh());
   return end;

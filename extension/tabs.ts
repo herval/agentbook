@@ -3,16 +3,16 @@ import { onPage } from "./page.ts";
 import type { PageOp, Target } from "./page.ts";
 import { hostAccess, pause } from "./connection.ts";
 
-// Agentbook's own page, at the hub's address or on this machine.
-const isBook = (u: URL, book: string) => u.origin === book || (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && ["4310", "4320"].includes(u.port));
+// Agentbook's own page, at any address of the hub's or on this machine.
+const isBook = (u: URL, books: string[]) => books.includes(u.origin) || (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && ["4310", "4320"].includes(u.port));
 
 // Only HTTP(S) top-level pages. The Agentbook tab is a control surface and
 // stays outside the agent's reach.
-export function site(url: string | undefined, book: string) {
+export function site(url: string | undefined, books: string[]) {
   if (!url) return null;
   try {
     const u = new URL(url);
-    if (!/^https?:$/.test(u.protocol) || u.username || u.password || isBook(u, book)) return null;
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || isBook(u, books)) return null;
     if (u.hostname === "chromewebstore.google.com" || (u.hostname === "chrome.google.com" && u.pathname.startsWith("/webstore"))) return null;
     return u;
   } catch {
@@ -21,8 +21,8 @@ export function site(url: string | undefined, book: string) {
 }
 
 export const ungrouped = -1;
-export function available(t: chrome.tabs.Tab, book: string) {
-  return !t.incognito && !!t.id && !!site(t.url, book);
+export function available(t: chrome.tabs.Tab, books: string[]) {
+  return !t.incognito && !!t.id && !!site(t.url, books);
 }
 export const tabName = (t: chrome.tabs.Tab) => t.title || new URL(t.url!).hostname;
 const changed = "Tab moved or changed. Read the tab again.";
@@ -62,7 +62,8 @@ export const siteAccess = (url: string) => chrome.permissions.contains(hostAcces
 // only the tabs confirmed for the run, on their sites, and links it opens.
 export class Tabs {
   windowId: number;
-  book: string;
+  // Where the hub's page is, and the person's other hubs' pages (BrowserHome's `books`): none of the agent's.
+  books: string[];
   // The panel's own tab: the one the person means, whichever is in front by the time the agent asks.
   home: number;
   scope = crypto.randomUUID();
@@ -76,9 +77,9 @@ export class Tabs {
   private picking?: Snapshot;
   private closed = false;
 
-  constructor(windowId: number, book: string, home: number) {
+  constructor(windowId: number, books: string[], home: number) {
     this.windowId = windowId;
-    this.book = book;
+    this.books = books;
     this.home = home;
   }
 
@@ -106,7 +107,7 @@ export class Tabs {
     this.scope = scope;
     for (const s of pages) {
       s.version = 0;
-      if (!site(s.url, this.book) || s.frame || !await siteAccess(s.url)) throw new Error(changed);
+      if (!site(s.url, this.books) || s.frame || !await siteAccess(s.url)) throw new Error(changed);
       this.allowed.set(s.tab, new URL(s.url).origin);
       await this.assert(s);
     }
@@ -131,14 +132,14 @@ export class Tabs {
   }
 
   usable(t: chrome.tabs.Tab) {
-    return t.windowId === this.windowId && available(t, this.book)
+    return t.windowId === this.windowId && available(t, this.books)
       && (!this.until || (Date.now() < this.until && this.allowed.get(t.id!) === new URL(t.url!).origin));
   }
 
   observe(refresh: () => void) {
     const updated: Parameters<typeof chrome.tabs.onUpdated.addListener>[0] = (id, change, t) => {
       if (t.windowId !== this.windowId) return;
-      const leftSite = !!this.until && !!change.url && this.allowed.has(id) && site(change.url, this.book)?.origin !== this.allowed.get(id);
+      const leftSite = !!this.until && !!change.url && this.allowed.has(id) && site(change.url, this.books)?.origin !== this.allowed.get(id);
       if (change.url || change.status === "loading") this.change(id, leftSite);
       refresh();
     };
@@ -254,7 +255,7 @@ export class Tabs {
     const children = new Map<string, Embedded>();
     // Resolve from the root down. Exclude prerendered, fenced, opaque and
     // non-web documents and any descendant of an excluded document.
-    const pending = (all || []).filter(f => f.frameType === "sub_frame" && live(f, f.url) && site(f.url, this.book));
+    const pending = (all || []).filter(f => f.frameType === "sub_frame" && live(f, f.url) && site(f.url, this.books));
     for (let i = 0; i < 16 && children.size < 100; i++) {
       const before = children.size;
       for (const f of pending) {
@@ -318,7 +319,7 @@ export class Tabs {
   }
 
   async open(url: string, active: () => boolean) {
-    const u = site(url, this.book);
+    const u = site(url, this.books);
     if (this.closed || !u || !active()) throw new Error("Chrome can't open the URL.");
     const tab = await chrome.tabs.create({ url, windowId: this.windowId, active: false });
     // Chrome can briefly report about:blank, or finish a redirect before

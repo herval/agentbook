@@ -236,6 +236,32 @@ try {
   assert(await until(async () => !await panelOn(alpha), 5000), "a closed tab's panel goes with the tab");
   assert(await until(() => opener.js(`chrome.storage.session.get(null).then(all => !Object.keys(all).includes("thread:${alpha.id}"))`), 5000), "and what the tab remembered");
   console.log("PASS  A tab moved to another window keeps the panel and thread, not the first window's tabs");
+
+  // agentbook restarts under a panel at work. The panel says so, stays as it is, and goes on with the thread by itself.
+  const gamma = await page("gamma");
+  const c = await panel(gamma);
+  await c.sees(".compose");
+  const askC = await begin(c, "gamma", "Read this page as well.");
+  assert((await askC({ action: "tabs" })).tabs, "in control before the restart");
+  await c.type("Half a message for gamma");
+  const back = app.restart("agentbook-server");
+  assert(await until(async () => (await c.screen()).includes(`Browser disconnected: couldn't reach ${new URL(app.URL).host}.`), 12000), await c.screen());
+  await c.shot("tab-restart");
+  await back;
+  await req("POST", "/api/procs/box-gamma/messages", { body: { from: "agent", text: "Back after the restart." } });
+  assert(await until(async () => (await c.screen()).includes("Back after the restart."), 25000), await c.screen());
+  assert.match(await c.title(), /Thread gamma/);
+  assert.equal(await c.draft(), "Half a message for gamma");
+  // It's on a stream again: what comes next is there at once, sooner than it would ask.
+  await sleep(6000);
+  const at = Date.now();
+  await req("POST", "/api/procs/box-gamma/messages", { body: { from: "agent", text: "And one more." } });
+  assert(await until(async () => (await c.screen()).includes("And one more."), 25000), await c.screen());
+  console.log(`      (${Date.now() - at} ms)`);
+  await c.click('[aria-label="Dismiss"]');
+  await c.click(".compose-send:not(.cp-stop):not(:disabled)");
+  assert(await until(async () => (await askC({ action: "tabs" })).tabs, 8000), "the next message has the browser again");
+  console.log("PASS  A panel goes on with its thread by itself once agentbook is back from a restart");
   assert.deepEqual(app.errors, []);
 } finally {
   web.close();

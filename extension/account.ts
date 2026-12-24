@@ -37,6 +37,9 @@ export class BookError extends Error {
   }
 }
 
+// The hub can't be reached just now: it restarts, the network dropped, or a proxy in front of it says so.
+export const away = (e: Error) => e instanceof BookError && [0, 502, 503, 504].includes(e.status);
+
 export interface Profile {
   id: string;
   origin: string;
@@ -97,8 +100,11 @@ export function result<T>(r: BookReply): T {
   return r.data as T;
 }
 export async function reply(response: Response): Promise<BookReply> {
-  const data = await response.json().catch(() => null);
-  if (!data) throw new BookError("Check the Agentbook address.", response.status);
+  // One that breaks off halfway is the network's.
+  const text = await response.text().catch(() => { throw new BookError("Couldn't reach " + new URL(response.url).host + ".", 0); });
+  let data: BookReply["data"] | null = null;
+  try { data = JSON.parse(text); } catch { /* not the hub's: a proxy's page, or another site's */ }
+  if (!data) throw new BookError(response.status >= 502 && response.status <= 504 ? "Couldn't reach " + new URL(response.url).host + "." : "Check the Agentbook address.", response.status);
   return { status: response.status, data };
 }
 export async function pairing<T>(credential: Credential, call: ChromeCall) {

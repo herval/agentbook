@@ -48,12 +48,12 @@ chrome.runtime.onConnect.addListener(port => {
 });
 
 function begin(input: StartRun) {
-  const { tab, windowId, agent, account, scope, text } = input;
+  const { tab, windowId, agent, account, books, scope, text } = input;
   const { user, origin } = account;
   if (runs.has(tab)) throw new Error("An unattended run is active.");
   if (!user || !text.trim() || !scope.pages.length) throw new Error("Choose a tab and enter a message.");
   const book = new Book(account, windowId);
-  const tabs = new Tabs(windowId, origin, tab);
+  const tabs = new Tabs(windowId, books, tab);
   const state: RunStatus = {
     id: crypto.randomUUID(), tab, windowId, origin, user, agent, active: true,
     until: Date.now() + runMinutes * 60_000, events: [],

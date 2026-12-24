@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import type { Book } from "./connection.ts";
 import { Tabs } from "./tabs.ts";
 
 // Whether the person sees the panel. With another tab in front, the panel's page goes on unseen.
@@ -10,8 +9,9 @@ function watchShown(changed: () => void) {
 export const useShown = () => useSyncExternalStore(watchShown, () => !document.hidden);
 
 // The web tabs of the window the panel's tab is in, and that tab's own page.
-export function useTabs(book: Book, windowId: number, home: number) {
-  const tabs = useMemo(() => new Tabs(windowId, book.origin, home), [book, windowId, home]);
+export function useTabs(books: string[], windowId: number, home: number) {
+  const tabs = useMemo(() => new Tabs(windowId, books, home), [windowId, home]);
+  tabs.books = books;
   const [list, setList] = useState<chrome.tabs.Tab[]>([]);
   const [, update] = useState(0);
   const changed = () => update((x) => x + 1);

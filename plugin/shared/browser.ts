@@ -108,6 +108,9 @@ export interface BrowserHome {
   user: string;
   username: string;
   theme?: ThemeId;
+  // Where agentbook's page is, at each address the hub knows, and the person's other hubs' pages. The agent uses none
+  // of them. An older hub sends none.
+  books?: string[];
   agents: { id: string; name: string; machine: string; kind: string; offline: boolean }[];
   // `label`, `where`, `state`: the thread's own name, the workspace, and whether the thread needs the person, is running
   // or has ended.

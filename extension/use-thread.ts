@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Message, ThreadQ } from "../plugin/shared/api.ts";
 import type { ChromeStart } from "../plugin/shared/chrome.ts";
 import type { Tabs } from "./tabs.ts";
+import { away } from "./connection.ts";
 import type { Book } from "./connection.ts";
 import { useDraft } from "../web/lib/hooks.ts";
 import { listen } from "./actions.ts";
@@ -22,6 +23,8 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
   const [draft, setDraft] = useDraft(box);
   const [live, setLive] = useState(false);
   const [stopping, setStopping] = useState(false);
+  // Why the thread stands still: the hub can't be reached just now.
+  const [lost, setLost] = useState("");
   const permission = useRef(mode);
   permission.current = mode;
   const report = useRef(onError);
@@ -53,7 +56,7 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
     close.current = listen({
       book, tabs, post: id, mode: () => permission.current, review: setReview,
       log: (e) => setEvents((all) => [...all.slice(-99), e]),
-      fail: (e) => { release(); report.current(e); },
+      fail: (e) => { release(); report.current(away(e) ? new Error("Browser disconnected: couldn't reach " + new URL(book.origin).host + ".") : e); },
     });
   }
 
@@ -84,10 +87,14 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
   const follow = shown || live;
   useEffect(() => {
     if (!post || !follow) return;
-    return watchThread(book, post, setThread, (e) => {
+    return watchThread(book, post, (q) => {
+      setThread(q);
+      setLost("");
+    }, (e) => {
+      setLost("");
       release();
       report.current(e);
-    }, shown);
+    }, shown, (e) => setLost(e.message));
   }, [book, post, follow, shown]);
 
   useEffect(() => {
@@ -161,5 +168,5 @@ export function useThread(book: Book, tabs: Tabs, initial: string | undefined, m
     chrome.runtime.onMessage.addListener(fromPage);
     return () => chrome.runtime.onMessage.removeListener(fromPage);
   }, [tabs]);
-  return { post, current, question, messages, events, review, step: thread?.live?.step, busy, live, sending, opening, box, draft, setDraft, send, stop, stopping, more, hasMore: !!(behind.current ?? thread?.older) };
+  return { post, current, question, messages, events, review, step: thread?.live?.step, busy, live, lost, sending, opening, box, draft, setDraft, send, stop, stopping, more, hasMore: !!(behind.current ?? thread?.older) };
 }

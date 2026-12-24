@@ -7,6 +7,7 @@ import type { ChromeStart } from "../plugin/shared/chrome.ts";
 export interface StartRun {
   op: "run";
   account: { id: string; origin: string; user: string };
+  books: string[];
   // The panel's tab. A run belongs to that tab, and reaches the window's.
   tab: number;
   title: string;

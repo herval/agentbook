@@ -8,7 +8,7 @@ Use Claude Code or Codex in Chrome’s side panel. The conversation is a private
 2. Unzip `agentbook-chrome.zip` into a folder you’ll keep. To build from source, run `npm ci` and `make extension` at the repository root. Use `dist/chrome` as the folder. Run `make extension-zip` to produce `dist/agentbook-chrome.zip`.
 3. In Chrome 120 or later, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select the folder containing `manifest.json`. Pin Agentbook on the toolbar.
 
-**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.8.0**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
+**Upgrading** — Close the panel, replace the files in the same folder, then click **Reload** on `chrome://extensions`. Check for version **0.8.1**. A paired profile stays connected. When upgrading from a build without pairing, confirm the saved address and approve the profile once.
 
 ## Connect Chrome
 
@@ -60,7 +60,7 @@ Chrome stores the profile credential locally, restricted to trusted extension co
 4. Ask “Group my tabs by topic.” The agent puts the tabs in named, colored Chrome groups. Closing a tab always asks first.
 5. To try a write on a page with a text box, ask “Draft a short reply in the comment box. Leave the reply unsent.” Check the site, field and replacement text before approving. A site can autosave as soon as the field changes.
 
-The agent sees every web tab in the window, pinned and grouped ones included: the title, the site and path without a query string or fragment, the group and which tab has the thread’s panel. The Agentbook tab, Chrome pages, the Chrome Web Store and incognito windows stay out. **Point to page** and **Screenshot** use the panel’s own tab.
+The agent sees every web tab in the window, pinned and grouped ones included: the title, the site and path without a query string or fragment, the group and which tab has the thread’s panel. Agentbook’s own tabs, Chrome pages, the Chrome Web Store and incognito windows stay out. That covers every address the hub knows for itself and for your other machines’ pages. **Point to page** and **Screenshot** use the panel’s own tab.
 
 Bringing a private thread into the panel gives no control on its own. Sending a message reconnects the agent to the window’s tabs.
 
@@ -109,7 +109,7 @@ Agentbook can use every http and https site from installation. To keep the agent
 
 **Stop** ends browser access and asks the agent to stop. In Auto or Manual, closing the panel or changing threads disconnects the browser. Going to another tab doesn’t. A running agent can continue other work. A shared or archived thread cannot use the browser tool.
 
-The tool reads rendered text and controls in the selected document. Hidden and editable content and form values are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and the connected Agentbook site are excluded.
+The tool reads rendered text and controls in the selected document. Hidden and editable content and form values are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and Agentbook’s own pages are excluded.
 
 The agent and provider can see any web tab in the window. Keep pages you want private in another window. Visible text and titles can contain private data. Browser requests use a short-lived in-memory channel. Tool results and messages can still appear in the agent’s transcript and the thread. Closing a tab cannot retract earlier results.
 
@@ -119,6 +119,7 @@ The agent and provider can see any web tab in the window. Keep pages you want pr
 - If the agent lacks `ab_browser`, check the CLI revision on the machine running the agent, then start a new session or reload the plugin.
 - If the panel offers the wrong account, check the hub URL, switch accounts on the page and reopen the panel. To change an existing connection, disconnect first.
 - If **Scan code** is missing on the phone, update both the hub and the iPhone app. You can also connect from a signed-in Chrome tab.
+- If the hub restarts or the network drops, the panel says **Couldn’t reach** with the hub’s address, keeps the thread and your unsent words, and goes on once the hub answers. Browser control ends there. Your next message brings the browser back.
 - If the connection fails after changing Chrome’s site permissions, choose **Reconnect** and allow access to the hub.
 
 ## Verify a build
