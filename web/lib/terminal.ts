@@ -14,6 +14,7 @@
 
 import "@xterm/xterm/css/xterm.css";
 import { post } from "./api.ts";
+import { dragBy } from "./drag.ts";
 import { openOn } from "./route.ts";
 import { getApp } from "./store.ts";
 import { effectiveTheme, onThemeChange } from "./theme.ts";
@@ -524,15 +525,7 @@ export function termGrip(grip: HTMLElement, e: PointerEvent) {
   const d = dock;
   if (!d || d.min || d.inline) return;
   e.preventDefault();
-  grip.setPointerCapture(e.pointerId);
   const from = e.clientY;
   const was = d.h;
-  const move = (m: PointerEvent) => sizeTo(was + (from - m.clientY));
-  const up = () => {
-    grip.removeEventListener("pointermove", move);
-    grip.removeEventListener("pointerup", up);
-    store.set(KEY_H, String(d.h));
-  };
-  grip.addEventListener("pointermove", move);
-  grip.addEventListener("pointerup", up);
+  dragBy(grip, e.pointerId, (m) => sizeTo(was + (from - m.clientY)), () => store.set(KEY_H, String(d.h)));
 }

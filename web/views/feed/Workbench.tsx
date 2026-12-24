@@ -23,6 +23,7 @@ import { agentName, agentWhere, inCloud, postOwner, threadName, workspaces } fro
 import { ago, hueVars, plural, tokens } from "../../lib/format.ts";
 import { NARROW, useMedia } from "../../lib/chrome.ts";
 import { useDismiss, usePref } from "../../lib/hooks.ts";
+import { dragBy } from "../../lib/drag.ts";
 import { useReadInView } from "../../lib/read.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import { agentHref, BY_ITSELF, go, openHref, openOn, replaceHash, threadHref, threadPageHref, useRoute } from "../../lib/route.ts";
@@ -50,7 +51,7 @@ import { Bubble } from "../../components/thread/Bubble.tsx";
 import { ChangesSection, EditFold } from "../../components/thread/Changes.tsx";
 import { Convo, ConvoOpts, useThinking } from "../../components/thread/Convo.tsx";
 import { ChgSize, writable } from "../../components/thread/diff-view.tsx";
-import { EdTabs, LANES, startOf, startTitle, subShown, WbChanges, WbCommit, WbFile, WbPanel, WbViews, closeEd, edKey, keepEd, laneOf, needsYou, openEd, pruneEd, showEd, syncEd, useEdOn, useWbView } from "./WbIde.tsx";
+import { EdTabs, LANES, startOf, startTitle, WbChanges, WbCommit, WbFile, WbPanel, WbViews, closeEd, edKey, keepEd, laneOf, needsYou, openEd, showEd, syncEd, useEdOn, useWbView } from "./WbIde.tsx";
 import type { EdTab, PTab, WbView } from "./WbIde.tsx";
 import { LiveLine, showsLive } from "../../components/thread/Live.tsx";
 import { resetThreadUi, setThreadUi } from "../../components/thread/page-ui.ts";
@@ -304,25 +305,21 @@ function Grip({ which, box, width, setWidth }: { which: "rail" | "side"; box: Re
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const grip = e.currentTarget;
-    grip.setPointerCapture(e.pointerId);
     const x0 = e.clientX;
     let w = width;
     document.body.classList.add("wb-dragging");
-    const move = (ev: PointerEvent) => {
-      w = clampW(width + (which === "rail" ? ev.clientX - x0 : x0 - ev.clientX), b);
-      box.current?.style.setProperty(`--wb-${which}`, `${w}px`);
-    };
-    const up = () => {
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      grip.removeEventListener("pointercancel", up);
-      document.body.classList.remove("wb-dragging");
-      setWidth(w);
-    };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
-    grip.addEventListener("pointercancel", up);
+    dragBy(
+      e.currentTarget,
+      e.pointerId,
+      (ev) => {
+        w = clampW(width + (which === "rail" ? ev.clientX - x0 : x0 - ev.clientX), b);
+        box.current?.style.setProperty(`--wb-${which}`, `${w}px`);
+      },
+      () => {
+        document.body.classList.remove("wb-dragging");
+        setWidth(w);
+      },
+    );
   };
   return (
     <div
@@ -516,9 +513,7 @@ export function Workbench({ feed: F, none, compose }: { feed: FeedList | null; n
   }, [loaded, current, asked]);
   // What's open has its tab showing.
   useEffect(() => {
-    if (!loaded || !current) return;
-    pruneEd(current);
-    syncEd(current);
+    if (loaded && current) syncEd(current);
   }, [loaded, current]);
   const fold = (key: string, on: boolean) => setFolded(on ? [...folded.filter((k) => k !== key), key] : folded.filter((k) => k !== key));
   const box = useRef<HTMLDivElement>(null);
@@ -815,8 +810,6 @@ function WbStartDetails({ l }: { l: Launch }) {
 function WbOpen({ id, start }: { id: string; start: Launch | null }) {
   const o = useOpenThread(id);
   const detail = o?.detail || null;
-  const rowUnread = useApp((st) => !!(st.rows[id]?.unread || st.more[id]?.unread));
-  useReadInView(id, !!(detail?.unread || rowUnread));
   // Its whole conversation, not its last three.
   useLayoutEffect(() => {
     setThreadUi({ convoAll: true });
@@ -858,11 +851,15 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
   const t = { ...detail, files: detail.files || [] } as unknown as ThreadX;
   const ed = useEdOn(detail.id);
   // Its subthreads, as tabs after its own; which is open is their store's (SubTabs.tsx), which a line in the
-  // conversation or one that needs you changes too.
+  // conversation or one that needs you changes too. One you pick shows over a file, its preview or a commit; one that
+  // needs you as the thread opens doesn't, and waits under its own tab.
   const subs = useSubTabs(detail as Thread, useSubs(detail as Thread));
-  const subId = subs.x?.id || "";
-  useEffect(() => subShown(detail.id, subId), [detail.id, subId]);
+  const x = ed.k === "t" ? subs.x : null;
+  useEffect(() => {
+    if (subs.picked) showEd(edKey({ k: "t", id: detail.id }));
+  }, [detail.id, subs.picked]);
   useEffect(() => () => leaveTabs(detail.id), [detail.id]);
+  useReadHere(detail, ed.k === "t" && !x);
   // A shell and its servers are its owner's, on its machine: not for one in the cloud, or one with no folder.
   const local = t.mine !== false && t.rt?.kind !== "cloud" && !!(t.cwd || t.root);
   // A terminal opened elsewhere (About's Open terminal, a block run with ▶) shows in the panel.
@@ -896,10 +893,10 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
             </span>
           ) : null}
           {ed.k === "f" ? (ed.path || "").split("/").map((p, i) => <span key={i}>{p}</span>) : null}
-          {ed.k === "s" && subs.x ? <span>{subs.x.name}</span> : null}
+          {x ? <span>{x.name}</span> : null}
         </p>
         <span className="wb-acts">
-          {ed.k === "t" ? <ConvoOpts s={{ ...detail, messages: (detail.messages || []).filter((m) => !m.queued), files: detail.files || [] }} steps={steps?.steps || []} /> : null}
+          {ed.k === "t" && !x ? <ConvoOpts s={{ ...detail, messages: (detail.messages || []).filter((m) => !m.queued), files: detail.files || [] }} steps={steps?.steps || []} /> : null}
           {local ? (
             <button className={`icon-btn${ed.k === "p" ? " is-on" : ""}`} type="button" title="Preview" aria-label="Preview" onClick={() => openEd({ k: "p", id: detail.id }, true)}>
               <Icon name="globe" />
@@ -932,6 +929,12 @@ function WbChat({ detail, start }: { detail: ThreadDetail; start: Launch | null 
     </div>
   );
 }
+// The open thread is read once its own conversation has shown a moment (`shows`), not while a file, its preview or one of
+// its subthreads does.
+function useReadHere(detail: ThreadDetail, shows: boolean) {
+  const unread = useApp((st) => !!(detail.unread || st.rows[detail.id]?.unread || st.more[detail.id]?.unread));
+  useReadInView(detail.id, shows && unread);
+}
 // The open thread's conversation, scrolled to its end and kept there as it goes on, and under it the box to write to
 // it, or those of one of its subthreads, by the tabs over them: the board's open thread (BoardThread.tsx). The
 // Workbench has the tabs among its editor's (ConvoIn). `first`: the start it shows until its session has your first
@@ -940,6 +943,7 @@ export function OpenConvo({ detail, first = null }: { detail: ThreadDetail; firs
   const t = detail as unknown as ThreadX;
   const tabs = useSubTabs(t, useSubs(t));
   useEffect(() => () => leaveTabs(detail.id), [detail.id]);
+  useReadHere(detail, !tabs.x);
   return <ConvoIn detail={detail} first={first} tabs={tabs} strip />;
 }
 // `tabs`: its subthreads' and which is open; `strip`: with their tabs over it.

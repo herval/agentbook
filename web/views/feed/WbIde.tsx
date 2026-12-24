@@ -7,7 +7,8 @@
 //   tabs, the one showing and the peek one are kept in this browser (wbTabs, wbEd, wbPeek); the open thread is still
 //   the address's, and the tab showing is always one of its. The open thread's subthreads have tabs too, after its
 //   own, for as long as it's open: the tabs that were over its conversation (SubTabs.tsx), whose store still says which
-//   is open, so a line in the conversation (openInTab) or one that needs you opens its tab here;
+//   is open, so a line in the conversation (openInTab) or one that needs you opens its tab here. Here they're all its
+//   own tab: which of them is lit is that store's to say;
 // - its Changes tab: the open thread's files and commits, each opening in a tab, with its diff;
 // - the panel under the editor: the thread's terminal and its steps.
 import { useEffect, useRef } from "react";
@@ -16,6 +17,7 @@ import { archivedNow } from "../../lib/agents.ts";
 import { hueVars } from "../../lib/format.ts";
 import { plural } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
+import { dragBy } from "../../lib/drag.ts";
 import { readPref, setPref, usePref } from "../../lib/hooks.ts";
 import { threadRow, useApp } from "../../lib/store.ts";
 import { showsAsLive, showsAsNeeds } from "../../lib/sub-status.ts";
@@ -51,19 +53,15 @@ export const startOf = new Map<string, Launch>();
 export const startTitle = (l: Launch) => plainMentions((l.prompt || "").split("\n")[0]) || "New thread";
 
 // A tab: a thread ("t", its id, or "new", or "launch:<id>" while one starts), one of its files ("f", in the changes it
-// was opened from), one of its commits ("c"), its preview ("p") or one of its subthreads ("s", by its address under
-// it; never kept in the list, which only its thread's tab is).
+// was opened from), one of its commits ("c") or its preview ("p").
 export interface EdTab {
-  k: "t" | "f" | "c" | "p" | "s";
+  k: "t" | "f" | "c" | "p";
   id: string;
   path?: string;
   sha?: string;
   scope?: string;
-  sub?: string;
 }
-export const edKey = (x: EdTab) => (x.k === "f" ? `f:${x.id}|${x.path}` : x.k === "c" ? `c:${x.id}|${x.sha}` : x.k === "s" ? `s:${x.id}|${x.sub}` : `${x.k}:${x.id}`);
-// The tab of a thread a subthread's tab is under, for where the next tab goes and which closes with it.
-const listed = (k: string) => (k.startsWith("s:") ? `t:${k.slice(2, k.indexOf("|"))}` : k);
+export const edKey = (x: EdTab) => (x.k === "f" ? `f:${x.id}|${x.path}` : x.k === "c" ? `c:${x.id}|${x.sha}` : `${x.k}:${x.id}`);
 const TABS = "wbTabs";
 const ON = "wbEd";
 const PEEK = "wbPeek";
@@ -72,6 +70,8 @@ const MAX_TABS = 12;
 const tabsNow = () => readPref<EdTab[]>(TABS, []).filter((x) => x && typeof x.id === "string" && x.k);
 const putAt = <T,>(list: T[], i: number, v: T) => list.map((x, j) => (j === i ? v : x));
 const starting = (x: EdTab | undefined) => !!x && x.k === "t" && (x.id === "new" || x.id.startsWith("launch:"));
+// Whether `tab` is what the new thread at `x` became (its start), or the start there (its thread).
+const follows = (x: EdTab | undefined, tab: EdTab) => !!x && starting(x) && tab.k === "t" && (x.id === "new" ? tab.id.startsWith("launch:") : `launch:${startOf.get(tab.id)?.id}` === x.id);
 
 export function useEd(): { tabs: EdTab[]; on: string; peek: string } {
   const [tabs] = usePref<EdTab[]>(TABS, []);
@@ -82,7 +82,6 @@ export function useEd(): { tabs: EdTab[]; on: string; peek: string } {
 // The tab showing, when it's one of the open thread's; else the thread's own.
 export function useEdOn(id: string): EdTab {
   const { tabs, on } = useEd();
-  if (on.startsWith(`s:${id}|`)) return { k: "s", id, sub: on.slice(id.length + 3) };
   return tabs.find((x) => edKey(x) === on && x.id === id) || { k: "t", id };
 }
 
@@ -90,7 +89,7 @@ export function useEdOn(id: string): EdTab {
 // the peek tab. A new thread's tab, and a start's, becomes the start or the thread that follows, where it is.
 export function openEd(tab: EdTab, keep = false) {
   let tabs = tabsNow();
-  const on = listed(readPref(ON, ""));
+  const on = readPref(ON, "");
   let peek = readPref(PEEK, "");
   const k = edKey(tab);
   const at = tabs.findIndex((x) => edKey(x) === on);
@@ -98,7 +97,7 @@ export function openEd(tab: EdTab, keep = false) {
   if (tab.k !== "t" && peek === `t:${tab.id}`) peek = "";
   if (tabs.some((x) => edKey(x) === k)) {
     if (keep && peek === k) peek = "";
-  } else if (starting(tabs[at]) && tab.k === "t" && tab.id !== "new") {
+  } else if (follows(tabs[at], tab)) {
     tabs = putAt(tabs, at, tab);
     if (peek === on) peek = keep ? "" : k;
   } else {
@@ -112,31 +111,19 @@ export function openEd(tab: EdTab, keep = false) {
   setPref(PEEK, peek);
   setPref(ON, k);
 }
-// The open thread changed (the list, ↑ ↓, the address): its tab shows, unless one of its tabs does already.
+// The open thread changed (the list, ↑ ↓, the address): its tab shows, unless one of its tabs does already. A new thread's
+// tab and a start's that didn't become it are done with then.
 export function syncEd(id: string) {
-  const on = tabsNow().find((x) => edKey(x) === listed(readPref(ON, "")));
-  if (on && on.id === id) return;
-  openEd({ k: "t", id }, id === "new");
-}
-// Tabs of a new thread or a start, other than the one open: they're done with.
-export function pruneEd(current: string) {
+  const on = tabsNow().find((x) => edKey(x) === readPref(ON, ""));
+  if (on?.id !== id) openEd({ k: "t", id }, id === "new");
   const tabs = tabsNow();
-  const keep = tabs.filter((x) => !starting(x) || x.id === current);
+  const keep = tabs.filter((x) => !starting(x) || x.id === id);
   if (keep.length !== tabs.length) setPref(TABS, keep);
 }
 export function keepEd(k: string) {
   if (readPref(PEEK, "") === k) setPref(PEEK, "");
 }
 export const showEd = (k: string) => setPref(ON, k);
-// Which subthread the open thread's store says is open (a line in its conversation, one that needs you), on its tabs:
-// that one's tab, or its own again where one of its subthreads' showed.
-export function subShown(id: string, sub: string) {
-  const on = readPref(ON, "");
-  if (sub) {
-    const k = edKey({ k: "s", id, sub });
-    if (on !== k) setPref(ON, k);
-  } else if (on.startsWith(`s:${id}|`)) setPref(ON, `t:${id}`);
-}
 // Close a tab. The one to show instead, when it was showing (the next, else the one before), or null for none.
 export function closeEd(k: string): EdTab | null | undefined {
   const tabs = tabsNow();
@@ -145,7 +132,7 @@ export function closeEd(k: string): EdTab | null | undefined {
   const rest = tabs.filter((_, j) => j !== i);
   setPref(TABS, rest);
   if (readPref(PEEK, "") === k) setPref(PEEK, "");
-  if (listed(readPref(ON, "")) !== k) return undefined;
+  if (readPref(ON, "") !== k) return undefined;
   const next = rest[i] || rest[i - 1] || null;
   setPref(ON, next ? edKey(next) : "");
   return next;
@@ -168,7 +155,7 @@ function TabDot({ id }: { id: string }) {
   return lane === "needs" || lane === "live" ? <i className={`wb-tdot wb-tdot--${lane}`} role="img" aria-label={lane === "needs" ? "Needs you" : "Working"} /> : null;
 }
 
-const TAB_ICON: Record<EdTab["k"], IconName> = { t: "comment", f: "file", c: "commit", p: "globe", s: "comment" };
+const TAB_ICON: Record<EdTab["k"], IconName> = { t: "comment", f: "file", c: "commit", p: "globe" };
 // The tabs over the editor. `pick`: show one (Workbench opens its thread); `close`: shut one. `subs`: the open thread
 // and its subthreads' tabs, which follow its own, have no ×, and say whether each works, needs you or has news.
 export function EdTabs({ pick, close, acts, subs }: { pick: (x: EdTab) => void; close: (k: string) => void; acts?: ReactNode; subs?: { s: Thread; on: TabsOn } }) {
@@ -185,8 +172,8 @@ export function EdTabs({ pick, close, acts, subs }: { pick: (x: EdTab) => void; 
       <div className="wb-etabs-in" role="tablist" aria-label="Tabs" ref={box}>
         {tabs.map((x) => {
           const k = edKey(x);
-          const isOn = k === on;
           const own = x.k === "t" && x.id === parent;
+          const isOn = k === on && !(own && subs?.on.x);
           return [
             <div key={k} className={`wb-etab${isOn ? " is-on" : ""}${k === peek ? " is-peek" : ""}`} data-ed={k} title={x.k === "f" ? x.path : undefined}>
               <button
@@ -211,14 +198,13 @@ export function EdTabs({ pick, close, acts, subs }: { pick: (x: EdTab) => void; 
             </div>,
             ...(own && subs
               ? kids.map((y) => {
-                  const sk = edKey({ k: "s", id: x.id, sub: y.id });
                   const off = !!y.thread && archivedNow(y.thread);
-                  const subOn = sk === on;
+                  const subOn = k === on && subs.on.x?.id === y.id;
                   return (
-                    <div key={sk} className={`wb-etab wb-etab--sub${subOn ? " is-on" : ""}${off ? " is-archived" : ""}`} data-ed={sk} style={hueVars(y.thread?.agent || subs.s.agent)}>
+                    <div key={y.id} className={`wb-etab wb-etab--sub${subOn ? " is-on" : ""}${off ? " is-archived" : ""}`} data-ed={`s:${x.id}|${y.id}`} style={hueVars(y.thread?.agent || subs.s.agent)}>
                       <button className="wb-etab-b" type="button" role="tab" aria-selected={subOn} data-sub-tab={y.id} title={`${SUB_KINDS[y.kind]} · ${fullName(y)}`} onClick={() => {
                           subs.on.pick(y.id);
-                          pick({ k: "s", id: x.id, sub: y.id });
+                          pick(x);
                         }}>
                         {y.person ? <PersonAvatar who={y.person.who} size="av--xs" /> : y.thread ? <Avatar agent={y.thread.agent} size="av--xs" /> : <Icon name={KIND_ICON[y.kind]} />}
                         <span className={subOn ? "wb-tn wb-title" : "wb-tn"}>{y.name}</span>
@@ -424,23 +410,21 @@ export function WbPanel({ s, local, steps, tab, setTab, close, big, setBig }: { 
   const drag = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    const grip = e.currentTarget;
-    grip.setPointerCapture(e.pointerId);
     const y0 = e.clientY;
     let next = h;
     document.body.classList.add("wb-dragging-y");
-    const move = (ev: PointerEvent) => {
-      next = Math.round(Math.max(120, Math.min(innerHeight * 0.75, h + y0 - ev.clientY)));
-      box.current?.style.setProperty("--wb-panel", `${next}px`);
-    };
-    const up = () => {
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      document.body.classList.remove("wb-dragging-y");
-      setH(next);
-    };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
+    dragBy(
+      e.currentTarget,
+      e.pointerId,
+      (ev) => {
+        next = Math.round(Math.max(120, Math.min(innerHeight * 0.75, h + y0 - ev.clientY)));
+        box.current?.style.setProperty("--wb-panel", `${next}px`);
+      },
+      () => {
+        document.body.classList.remove("wb-dragging-y");
+        setH(next);
+      },
+    );
   };
   return (
     <section className={`wb-panel${big ? " is-big" : ""}`} ref={box} style={{ "--wb-panel": `${h}px` } as React.CSSProperties} aria-label="Panel">

@@ -8,7 +8,6 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { hueVars, isTalkId } from "../../lib/format.ts";
-import { useReadInView } from "../../lib/read.ts";
 import { replaceHash, threadHref, threadPageHref } from "../../lib/route.ts";
 import { getApp, useApp } from "../../lib/store.ts";
 import { useOpenThread } from "../../lib/thread.ts";
@@ -32,8 +31,6 @@ const OVER = "dialog[open], .fb-menu, .mention-pop, .cmd-pop";
 export function BoardThread({ id, close }: { id: string; close: () => void }) {
   const o = useOpenThread(id);
   const detail = o?.detail || null;
-  const rowUnread = useApp((s) => !!(s.rows[id]?.unread || s.more[id]?.unread));
-  useReadInView(id, !!(detail?.unread || rowUnread));
   // Its whole conversation, not its last three.
   useLayoutEffect(() => {
     setThreadUi({ convoAll: true });

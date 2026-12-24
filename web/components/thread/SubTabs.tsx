@@ -24,9 +24,13 @@ import { BgBody, useBgOpen } from "./BgTasks.tsx";
 import { showsLive } from "./Live.tsx";
 import { KIND_ICON, useSubs } from "./Subs.tsx";
 
-// The tab open on each thread, by its id: a subthread's address, or "" for the thread's own.
-const useTabs = create<{ at: Record<string, string> }>(() => ({ at: {} }));
-export const pickTab = (thread: string, id: string) => useTabs.setState((s) => ({ at: { ...s.at, [thread]: id } }));
+// The tab you picked on each thread, by its id: a subthread's address, or "" for the thread's own. Each pick is a new one,
+// the same tab's again too, which the Workbench may be showing a file over.
+interface Picked {
+  id: string;
+}
+const useTabs = create<{ at: Record<string, Picked> }>(() => ({ at: {} }));
+export const pickTab = (thread: string, id: string) => useTabs.setState((s) => ({ at: { ...s.at, [thread]: { id } } }));
 export const leaveTabs = (thread: string) =>
   useTabs.setState((s) => {
     const { [thread]: _, ...at } = s.at;
@@ -37,6 +41,8 @@ export interface TabsOn {
   tabs: Sub[];
   // The subthread whose tab is open, or null for the thread's own.
   x: Sub | null;
+  // The last pick, when you made one: else what's open is so by itself.
+  picked?: Picked;
   pick: (id: string) => void;
   // Where each goes, on a subthread's own page: a link, or null for one that shows under them here.
   href?: (id: string) => string | null;
@@ -47,10 +53,11 @@ export function useSubTabs(s: Thread, all: Sub[], has?: (x: Sub) => boolean): Ta
   const subs = all.filter((x) => !x.above);
   const picked = useTabs((st) => st.at[s.id]);
   const [first] = useState(() => (s.effective === "needs" || s.open_questions ? "" : subs.find((x) => x.state === "needs")?.id || ""));
-  const at = picked ?? first;
+  const at = picked ? picked.id : first;
   return {
     tabs: tabsOf(subs, at, has),
     x: at ? subAt(subs, at) : null,
+    picked,
     pick: (id) => {
       pickTab(s.id, id);
       const r = id ? subAt(subs, id)?.thread : null;

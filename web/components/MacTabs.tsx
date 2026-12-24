@@ -2,6 +2,7 @@
 // Each is a page of its own, and draws the same row.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
+import { dragBy } from "../lib/drag.ts";
 import { useDismiss } from "../lib/hooks.ts";
 import { shell, tellShell } from "../lib/shell.ts";
 import type { MacTab } from "../lib/shell.ts";
@@ -74,12 +75,9 @@ export function MacTabs() {
       to = from + Math.round(dx / step);
       setHeld({ id: t.id, from, to, dx, step });
     };
-    const end = (ev: PointerEvent) => {
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", end);
-      grip.removeEventListener("pointercancel", end);
+    const end = (letGo: boolean) => {
       setHeld(null);
-      if (ev.type !== "pointerup" || to === from) return;
+      if (!letGo || to === from) return;
       // In its new place at once, not after the app's answer.
       setTabs((all) => {
         const rest = all.filter((o) => o.id !== t.id);
@@ -87,10 +85,7 @@ export function MacTabs() {
       });
       tellShell("tabs", { act: "move", id: t.id, i: to });
     };
-    grip.setPointerCapture(e.pointerId);
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", end);
-    grip.addEventListener("pointercancel", end);
+    dragBy(grip, e.pointerId, move, end);
   };
   const ask = (e: ReactMouseEvent, t: MacTab) => {
     // An app that doesn't say where a tab is can't open another there, and keeps no closed ones.
