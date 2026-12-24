@@ -529,7 +529,7 @@ function Versions({ r }: { r: Full }) {
   const sel = Number(picked) || r.live_v || r.code_v;
   const c = r.versions.find((x) => x.v === sel) || r.versions[0];
   if (!c) return null;
-  const status = (x: Full["versions"][number]) => (x.live ? "runs now" : x.ok ? `${x.ok.unasked ? "turned on" : "OK'd"} ${clock(x.ok.at)}` : x.passed === "kept" ? "kept out" : x.passed ? "passed over" : "waits for your OK");
+  const status = (x: Full["versions"][number]) => (x.live ? "runs now" : x.ok ? `${x.ok.unasked ? "turned on" : "OK'd"} ${clock(x.ok.at)}` : x.passed === "kept" ? "kept out" : x.passed === "failed" ? "test failed" : x.passed ? "passed over" : "waits for your OK");
   const diff = c.diff as RoutineDiff | undefined;
   const also = (c as { also?: string[] }).also;
   return (

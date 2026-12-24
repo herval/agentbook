@@ -127,6 +127,10 @@ check(/matches/.test(bad), "a check that returns something else is told what to 
   const otherWhy = okRefusal(ok, { rid: "disk", code: "export default async () => ({ matches: [{ id: 1 }] })", reach: chk.reach, check: true });
   const notCheck = okRefusal(ok, { rid: "disk", code: chk.code, reach: chk.reach });
   check(!/isn't the (version|check)/.test(mainWhy || "") && !/isn't the (version|check)/.test(checkWhy || "") && /isn't the check its owner OK'd/.test(otherWhy || "") && /isn't the version/.test(notCheck || ""), "one OK covers a watcher and its check: a machine runs that check's code as the check, and nothing else under it", { mainWhy, checkWhy, otherWhy, notCheck });
+  const inFolder = { ...ok, envelope: { ...env, root: "/work" } };
+  const checkIn = okRefusal(inFolder, { rid: "disk", code: chk.code, reach: chk.reach, check: true });
+  const agentOut = okRefusal(inFolder, { rid: "disk", prompt: "Tell me.", root: "/elsewhere" });
+  check(!/somewhere/.test(checkIn || "") && /somewhere its owner didn't OK/.test(agentOut || ""), "the folder an OK names is where its agent works, which doesn't keep its check from running", { checkIn, agentOut });
 }
 const m = await readSentence("PRs waiting for my review", cat, async () => ({ when: "PRs in acme/api waiting for my review", then: "have Claude review it" }));
 check(m.reader === "model" && m.watch?.query.includes("repo:acme/api") && m.watch.query.includes("review-requested:@me") && m.agent?.agent === "claude", "a model's reading goes through the same checks");
@@ -351,6 +355,9 @@ try {
   check(!!second, "a PR that stops changing billing/ runs it again, with what stopped matching, and its memo kept", await lines());
   const runs = ((await me.get(`/api/routines/${wrote.id}`)).runs || []) as Json[];
   check(runs.filter((x) => x.why === "watch").length === 2, "each is a run of the routine, as a watcher's", runs.map((x) => x.why));
+  // Saved with no test of its own first: the test a save runs gives its code an event too, with nothing in it.
+  const v2 = await agent.post("/routines", { routine: wrote.id, code: 'export default async (ctx) => ({ summary: `${ctx.event.started.length} new, ${ctx.event.stopped.length} gone` })' });
+  check(v2.status === 200 && v2.test?.ok && v2.live_v === 2, "a new version whose code reads its event passes the test that saving runs, and is on", v2.test || v2);
 
   // ---------- a check, written by an agent: disk space, as a file it reads ----------
   const FREE = path.join(HOME, "free-gb");

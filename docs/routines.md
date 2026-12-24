@@ -13,7 +13,7 @@ A routine an agent writes runs without your OK while it's nothing the agent coul
 - **A prompt it runs itself**, each run a new thread (in its own folder or one it named) or a message to the thread it wrote it in. A run is that agent, with the permissions it has in any thread, at most hourly. One written in a thread in Ask or Plan can only be a message to that thread: a new thread could ask less.
 - **Code that reaches nothing**: no command and no tool, so it can fetch, and write its page's widgets or its thread's line.
 
-It's on as the agent saves it, its thread says so ("Turned on “Nightly triage”: daily at 22:00."), and Pause is on its page. So is each change the agent makes to it. The rest waits for you, asked on the agent's thread, and the version that ran keeps running until you choose:
+It's on as the agent saves it, its thread says so ("Turned on “Nightly triage”: daily at 22:00."), and Pause is on its page. So is each change the agent makes to it, unless it's code whose test run fails (saving runs one): then the version that ran keeps running, and the agent is told why. The rest waits for you, asked on the agent's thread, and the version that ran keeps running until you choose:
 
 - code that runs commands or calls tools (its reach), since a routine's code runs with none of the questions its agent would be asked, and a watcher's check that does;
 - a prompt another agent runs, or into another thread;

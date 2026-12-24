@@ -107,7 +107,8 @@ export function pinOf(pin): { origin: string; rp_id: string; keys: Passkey[] } {
 // Why a routine's OK doesn't let this run, or null when it does: signed by a key the machine keeps, for this
 // routine, to use this version, and covering what the run is (its code and reach, or its prompt; its folder when
 // the OK names one). `run`: { rid, code, reach } or { rid, prompt, root }, or { rid, code, reach, check: true } for a
-// watcher's check, which its OK covers as `check`. `use: false` only checks it's theirs (a notice that they answered).
+// watcher's check, which its OK covers as `check`: the folder an OK names is its agent's runs', not its check's.
+// `use: false` only checks it's theirs (a notice that they answered).
 export function okRefusal(ok, run, { keys = [], origin, rpId, use = true }: Pinned & { use?: boolean } = {}) {
   const e = ok?.envelope;
   if (!e || e.v !== 1 || e.kind !== "routine.ok") return "it's a routine's run without its owner's OK";
@@ -116,7 +117,7 @@ export function okRefusal(ok, run, { keys = [], origin, rpId, use = true }: Pinn
     if (e.use !== true) return "its owner didn't OK that version";
     const hash = run.check ? e.check : e.hash;
     if (!hash || hash !== digestOf(routineRunnable(run))) return run.check ? "it isn't the check its owner OK'd" : "it isn't the version its owner OK'd";
-    if (e.root != null && e.root !== run.root) return "it runs somewhere its owner didn't OK";
+    if (!run.check && e.root != null && e.root !== run.root) return "it runs somewhere its owner didn't OK";
   }
   return assertionRefusal(e, ok.sig, { keys, origin, rpId });
 }

@@ -30,6 +30,7 @@ import { keysOf, linkedHere, signingOf, takesNot } from "../core/commands.ts";
 import { apis, connectors, pushLive } from "../core/services.ts";
 import { everyWords, watchText, WATCH_HOURLY } from "../../plugin/shared/watch.ts";
 import type { RoutineWatch, WatchEvent, WatchItem } from "../../plugin/shared/types.ts";
+import type { WatchTest } from "../integrations/watching.ts";
 import { titleOf } from "./cli.ts";
 import { notKept, pageKeptBy, pageLink, pageOr404, pageOwner, pageOwnerName, pageReachable, pageRoot, pageSeen, pageWrite, pagesSeenBy } from "./pages.ts";
 import { launchId, writesPages } from "./launch.ts";
@@ -390,12 +391,12 @@ const routineWhere = (r: Routine) => {
 
 // The OK for the version of a routine that waits for one: a question on the post that wrote it (so it's in Needs
 // you), which the routine's own buttons answer too. Its first option uses the version. It's the server's own
-// question, asked on the post where the post's machine keeps the rest.
-function askRoutineOk(rid: string, post: string) {
+// question, asked on the post where the post's machine keeps the rest. Only for `v`: a newer one asks for itself.
+function askRoutineOk(rid: string, v: number, post: string) {
   const r = state.routines[rid];
   const c = r && waiting(state, r);
   const pr = post && postRef(post);
-  if (!c || !pr) return null;
+  if (c?.v !== v || !pr) return null;
   const live = versionOf(state, rid, r.live_v);
   const yes = live ? `Use v${c.v}` : "Turn it on";
   const no = live ? `Keep v${live.v}` : "Not now";
@@ -494,11 +495,12 @@ function routineKeysFor(uid: string, targets: (Device | null | undefined)[]): st
   return shared.length ? shared : sets[0];
 }
 // Whether a stored signature will be accepted by D when sent from this server: matching origin, trusted passkey on D,
-// and matching machine id when the envelope pins one.
-function sigFitsDevice(signed: SignedRoutineOk, uid: string | null, D: Device): boolean {
+// and matching machine id when the envelope pins one. A watcher's check (`check`) may run on another machine than the
+// agent whose machine is pinned.
+function sigFitsDevice(signed: SignedRoutineOk, uid: string | null, D: Device, check = false): boolean {
   const s = signingOf(D);
   if (!s) return false;
-  if (signed.envelope?.machine != null && signed.envelope.machine !== s.machine) return false;
+  if (!check && signed.envelope?.machine != null && signed.envelope.machine !== s.machine) return false;
   if (signedOrigin(signed.sig) !== s.origin) return false;
   if (!uid) return true;
   const trusted = new Set((s.keys || []).map((k) => k.fingerprint));
@@ -574,7 +576,7 @@ function okFor(rid: string, runnable, D: Device, field: "hash" | "check" = "hash
   for (let i = versions.length - 1; i >= 0; i--) {
     const sigs = okSignatures(versions[i].ok);
     for (let j = sigs.length - 1; j >= 0; j--) {
-      if (sigs[j].envelope?.[field] === hash && sigFitsDevice(sigs[j], uid, D)) return sigs[j];
+      if (sigs[j].envelope?.[field] === hash && sigFitsDevice(sigs[j], uid, D, field === "check")) return sigs[j];
     }
   }
   return null;
@@ -605,9 +607,10 @@ function ownVersion(D: Device, o: User, me: Asker, r: Routine, c: RoutineCode, w
   return runsUnasked(state, r, c, me.agent, self);
 }
 // It's on, with a line on its thread saying so; the question an older version of it was waiting on has nothing to ask.
+// A newer version's question stays: it's for the owner to answer.
 function turnOnUnasked(r: Routine, c: RoutineCode, me: Asker) {
   const was = r.live_v;
-  for (const D of relay.devices.values()) for (const q of D.store.state.questions.filter((x) => !x.answered && x.routine?.rid === r.id)) D.store.commit({ t: "question.answer", qid: q.id, value: null, by: "skipped" });
+  for (const D of relay.devices.values()) for (const q of D.store.state.questions.filter((x) => !x.answered && x.routine?.rid === r.id && x.routine.v <= c.v)) D.store.commit({ t: "question.answer", qid: q.id, value: null, by: "skipped" });
   commit({ t: "routine.ok", rid: r.id, v: c.v, use: true, by: { agent: me.agent, post: me.post }, unasked: true });
   const p = me.post && postRef(me.post);
   if (p) relay.commitTo(p.D, { t: "session.update", post: p.local, text: was ? `“${r.name}” now runs v${c.v}.` : `Turned on “${r.name}”: ${scheduleText(r.schedule)}.`, link: routineLink(r.id) });
@@ -1069,7 +1072,7 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
       // A watcher's test: what it matches now, and its code run once on those as if they'd all just started matching.
       const watch = (input.schedule || r?.schedule)?.kind === "watch" ? input.watch || newest?.watch : null;
       const wt = watch ? await connectors.watching.test(o.id, { kind: "code", watch, rid: r?.id || null }, connectors.confFor(o.id, watch)?.conf || null, connectors.confFor(o.id, watch)?.kind || null) : null;
-      const event: WatchEvent | undefined = wt?.ok ? { watcher: r?.id || "test", source: watch.source, connector: wt.connector, started: wt.matches.map((m) => ({ id: m.id, source: watch.source, connector: wt.connector, key: m.key, title: m.title, url: m.url })), stopped: [], matching: wt.now } : undefined;
+      const event = watch ? testEvent(r?.id, watch, wt) : null;
       const t = await routines.test({ rid: r?.id, page: p?.id || null, code, reach, keeps, timeout: input.timeout, run: (args) => routineExec({ ...args, ...(event ? { event } : {}), root: routineRoot(args.page, r || { thread }, D) || undefined }, D) });
       return { test: t, reach: reachText(reach), ...(wt ? { watch_test: wt } : {}) };
     }
@@ -1079,22 +1082,40 @@ export async function routinesWriteForAgent(D: Device, o: User, me: Asker, pid: 
   commit({ t: "routine.write", rid, page: p?.id || null, thread, by: { agent, post }, ...(r ? {} : { owner: o.id }), ...input, summary: str(b.summary, 200) });
   r = state.routines[rid];
   if (!r) return { error: "That routine couldn't be made.", status: 400 };
+  // The version this save is about. Another save can come in while its test runs, and that one's version may be for the
+  // owner to OK: everything from here on is about `v`, whatever the newest is by then.
+  const v = r.code_v;
+  const fresh = v !== before;
+  const saved = versionOf(state, rid, v);
+  const own = !!saved && !saved.ok && (!saved.passed || saved.passed === "failed") && ownVersion(D, o, me, r, saved, Array.isArray(onRecord) ? (onRecord as WrotePrompt[]) : []);
   let test = null;
-  const newest = versionOf(state, rid, r.code_v);
-  const own = !!newest && !newest.ok && !newest.passed && ownVersion(D, o, me, r, newest, Array.isArray(onRecord) ? (onRecord as WrotePrompt[]) : []);
-  if (r.code_v !== before) {
-    if (r.kind === "code") {
-      // The OK shows how the new version did: the agent's own test of this same code, or one now.
-      const c = versionOf(state, rid, r.code_v);
-      test = routines.testedAlready(c.code, c.reach, r.keeps) || (await routines.test({ rid, page: r.page, code: c.code, reach: c.reach, keeps: r.keeps, timeout: r.timeout, run: (args) => routineExec(args, routineMachine(r) || D) }));
-      commit({ t: "routine.test", rid, v: r.code_v, test: testKept(test) });
-    }
-    if (!own) askRoutineOk(rid, post);
+  if (saved && r.kind === "code" && (fresh || (own && !saved.test?.ok))) {
+    // How it did, for the OK to show: the agent's own test of this same code when that worked, or one now.
+    const had = routines.testedAlready(saved.code, saved.reach, r.keeps);
+    const event = saved.watch ? testEvent(rid, saved.watch) : null;
+    test = had?.ok ? had : await routines.test({ rid, page: r.page, code: saved.code, reach: saved.reach, keeps: r.keeps, timeout: r.timeout, run: (args) => routineExec({ ...args, ...(event ? { event } : {}) }, routineMachine(r) || D) });
+    commit({ t: "routine.test", rid, v, test: testKept(test) });
   }
-  // One that waited, written again as it was, is on too.
-  if (own) turnOnUnasked(r, versionOf(state, rid, r.code_v), me);
+  r = state.routines[rid];
+  const c = versionOf(state, rid, v);
+  // Still to be turned on or asked about: no newer version came, and nobody answered about it, while it was tested.
+  const open = !!c && !c.ok && (!c.passed || c.passed === "failed") && !r.archived;
+  // One that waited, or whose test had failed, is on too when it's written again as it was. A version whose test failed
+  // doesn't take the place of the one that runs.
+  const broken = open && own && !!r.live_v && !!test && !test.ok;
+  const on = open && own && !broken;
+  if (on) turnOnUnasked(r, c, me);
+  else if (broken && !c.passed) commit({ t: "routine.ok", rid, v, use: false, failed: true, by: { agent: me.agent, post: me.post } });
+  else if (open && !own && fresh) askRoutineOk(rid, v, post);
   const w = waiting(state, r);
-  const c = versionOf(state, rid, r.code_v);
   if (r.schedule?.kind === "watch") connectors.watcherChanged(o.id, (c?.watch || versionOf(state, rid, r.live_v)?.watch)?.source || "github");
-  return { id: rid, kind: r.kind, name: r.name, page: r.page, thread: r.thread, code_v: r.code_v, live_v: r.live_v, waiting: w ? w.v : null, unasked: own, test: test && testKept(test), test_words: test ? testWords(test) : null, reach: r.kind === "code" ? reachText(c?.reach) : null, runs_as: r.kind === "agent" ? agentRef(c?.agent)?.a.name || c?.agent : null, every: scheduleText(r.schedule), url: routineLink(rid) };
+  // `out`: why the version this saved isn't used, when the owner has nothing to OK about it.
+  const out = broken ? "failed" : c?.passed === "newer" ? "newer" : null;
+  return { id: rid, kind: r.kind, name: r.name, page: r.page, thread: r.thread, saved_v: v, code_v: r.code_v, live_v: r.live_v, waiting: w ? w.v : null, unasked: on, out, test: test && testKept(test), test_words: test ? testWords(test) : null, reach: r.kind === "code" ? reachText(c?.reach) : null, runs_as: r.kind === "agent" ? agentRef(c?.agent)?.a.name || c?.agent : null, every: scheduleText(r.schedule), url: routineLink(rid) };
+}
+// What a watcher's code gets when it's tested (ctx.event): what matches now, as if all of that had just started
+// matching, or nothing at all, when that isn't known (`wt`, the watcher's own test).
+function testEvent(rid: string | undefined, watch: RoutineWatch, wt: WatchTest | null = null): WatchEvent {
+  const connector = wt?.connector || null;
+  return { watcher: rid || "test", source: watch.source, connector, started: (wt?.ok ? wt.matches : []).map((m) => ({ id: m.id, source: watch.source, connector, key: m.key, title: m.title, url: m.url })), stopped: [], matching: wt?.ok ? wt.now : 0 };
 }

@@ -147,8 +147,8 @@ export interface RoutineCode {
   watch?: RoutineWatch | null;
   test: RoutineTest | null;
   ok: RoutineOk | null;
-  // Passed over: its owner kept the one that runs, or a newer version came.
-  passed: "kept" | "newer" | null;
+  // Passed over: its owner kept the one that runs, a newer version came, or its test failed while another ran.
+  passed: "kept" | "newer" | "failed" | null;
 }
 // A test run of a version, as a version keeps it (without the widgets' data).
 export interface RoutineTest {

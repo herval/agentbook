@@ -2,11 +2,14 @@
 // Routines that aren't a page's: an agent routine you make yourself runs as you
 // made it, each run a session started with its prompt, or a message to the thread it's for; a run doesn't start
 // while the last one still works; one an agent writes to run itself is on with no OK, and runs at most hourly, while code
-// that runs commands, and a change to one you made, wait for yours; a code routine
-// for a thread posts its line there. Page routines (test/page-routines.ts) are the same routines, for a page.
+// that runs commands, and a change to one you made, wait for yours, however soon it's saved after one that needs none; a
+// version whose test fails leaves the one before running; a code routine for a thread posts its line there. Page routines
+// (test/page-routines.ts) are the same routines, for a page.
 // Run: node test/global-routines.ts
 
 import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -261,6 +264,43 @@ try {
   check(!!line, "it runs, and its line shows on the thread");
   t = await tool("ab_routine_write", { routine: ping, code: 'export default async () => ({ summary: "pong 2" })', summary: "Says pong 2" });
   check(!t.error && /^Saved "Ping"/.test(t.text) && /It's on: v2 runs from now on, with no OK to wait for\. Its test run worked: .* It said: pong 2/.test(t.text) && !/nothing saved/.test(t.text), "ab_routine_write saving new code says it saved it, with how its test went, not that nothing was saved");
+
+  // Saved again while the save before is still tested: each save turns on or asks about its own version, so one that
+  // runs a command waits for your OK however quickly it follows a harmless one.
+  const slowly = 'export default async () => { await new Promise((r) => setTimeout(r, 2500)); return { summary: "slow" }; }';
+  const first = claude.post("/routines", { routine: ping, code: slowly });
+  await until(async () => (await owner.get(`/api/routines/${ping}`)).code_v === 3);
+  const listing = 'export default async (ctx) => ({ summary: (await ctx.sh("ls", ["/"])).stdout })';
+  r = await claude.post("/routines", { routine: ping, code: listing, reach: { commands: ["ls"] } });
+  check(r.status === 200 && r.waiting === 4 && r.live_v === 2, `a version that runs a command waits for your OK, saved while a harmless one is tested (${JSON.stringify({ waiting: r.waiting, live: r.live_v })})`);
+  r = await first;
+  d = await owner.get(`/api/routines/${ping}`);
+  st = await stateOf(owner.get);
+  q = st.questions.find((x) => x.routine?.rid === ping && !x.answered);
+  check(r.status === 200 && !r.unasked && r.out === "newer" && d.live_v === 2 && d.waiting?.v === 4 && !d.versions.find((x) => x.v === 4).ok, `and it still does once the harmless one's test is done (${JSON.stringify({ live: d.live_v, waiting: d.waiting, unasked: r.unasked })})`);
+  check(q?.routine.v === 4, "with its question still open");
+  await owner.post(`/api/questions/${q?.id}/answer`, { value: "Keep v2" });
+
+  // A version that fails its test doesn't take the place of the one that runs.
+  const gate = path.join(HOME, "gate");
+  fs.writeFileSync(gate, "shut");
+  const site = http.createServer((_, res) => res.end(fs.readFileSync(gate, "utf8")));
+  await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
+  const at = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+  r = await claude.post("/routines", { name: "Pong", thread: "this", schedule: "1h", code: 'export default async () => ({ summary: "works" })' });
+  const pong = r.id;
+  const opens = `export default async () => { const t = await (await fetch(${JSON.stringify(at)})).text(); if (t !== "open") throw new Error("it is " + t); return { summary: t }; }`;
+  t = await tool("ab_routine_write", { routine: pong, code: opens });
+  d = await owner.get(`/api/routines/${pong}`);
+  st = await stateOf(owner.get);
+  check(!t.error && /v2 isn't on: v1 keeps running\. Its test run failed after .*it is shut/s.test(t.text), `an agent hears that its new version failed its test, and that the one before keeps running (${t.text})`);
+  check(d.live_v === 1 && !d.waiting && d.versions[0].passed === "failed" && !st.questions.some((x) => x.routine?.rid === pong && !x.answered), "which it does, with nothing for you to OK");
+  fs.writeFileSync(gate, "open");
+  r = await claude.post("/routines", { routine: pong, code: opens });
+  d = await owner.get(`/api/routines/${pong}`);
+  check(r.unasked && r.code_v === 2 && d.live_v === 2 && !d.versions[0].passed, `written again as it was once it works, it's tested again and on (${JSON.stringify({ unasked: r.unasked, live: d.live_v })})`);
+  site.close();
+  await owner.post(`/api/routines/${pong}/remove`);
 
   // For a page: a run starts from the page.
   const made = await claude.post("/pages", { title: "Inbox", widgets: [{ id: "n", type: "note", title: "Note", data: { text: "-" } }] });

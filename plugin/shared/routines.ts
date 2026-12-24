@@ -17,7 +17,7 @@
 // { user }, created, updated, fails (in a row), failing_since, last: { at, ok, ms, error, version, v, changed,
 // lid, post, skipped }, last_ok, memo }.
 // Its versions (state.routine_code): { id: "<rid>@<v>", routine, v, at, by, summary, test, ok: { at, by } | null,
-// passed: "kept" | "newer" | null }, with code and reach: { tools, commands } for code, and prompt, agent, root
+// passed: "kept" | "newer" | "failed" | null }, with code and reach: { tools, commands } for code, and prompt, agent, root
 // and model for an agent. One waits for an OK while it's newer than live_v and nothing passed it over. Its runs
 // (state.routine_runs), newest last.
 //
@@ -108,7 +108,7 @@ type Running = { has(rid: string): boolean } | null | undefined;
 export type RoutineOp =
   | (RoutineInput & { t: "routine.write"; rid: string; machine?: string | null; home?: string | null; owner?: string | null; page?: string | null; thread?: string | null; by?: By | null; summary?: string; test?: RoutineTest | null })
   | { t: "routine.test"; rid: string; v: number; test: RoutineTest | null }
-  | { t: "routine.ok"; rid: string; v: number; use?: boolean; by?: By | null; signed?: SignedRoutineOk | null; unasked?: boolean }
+  | { t: "routine.ok"; rid: string; v: number; use?: boolean; by?: By | null; signed?: SignedRoutineOk | null; unasked?: boolean; failed?: boolean }
   | { t: "routine.signed"; rid: string; v: number; signed?: SignedRoutineOk | null }
   | { t: "routine.on"; rid: string; on?: boolean }
   // Whether its runs post to its person's feed.
@@ -419,7 +419,8 @@ export const reachesNothing = (reach: Partial<RoutineReach> | null | undefined):
 //   runs it unsigned for that.
 // - Code that reaches nothing (no command, no tool), which its test ran already. What does reach something runs with
 //   none of the questions the agent would be asked.
-// Never one its owner made, nor one whose last version they turned down: writing it again doesn't turn it on.
+// Never one its owner made, nor one whose last version they turned down: writing it again doesn't turn it on. Nor, while
+// a version runs, one whose test failed (server/api/routines.ts keeps it out).
 export function runsUnasked(state: Pick<State, "routine_code">, r: Routine, c: RoutineCode, by: string | null, self: boolean): boolean {
   if (!by || r.by?.agent !== by) return false;
   if (versionsOf(state, r.id).some((x) => x.passed === "kept" && x.v > (r.live_v || 0))) return false;
@@ -552,18 +553,20 @@ export function applyRoutine(state: Pick<State, "routines" | "routine_code" | "r
       break;
     }
     case "routine.ok": {
-      // Use this version from now on (`use`), or keep the one that runs and pass this one over.
+      // Use this version from now on (`use`), or keep the one that runs and pass this one over: kept out by its owner,
+      // or because its test failed (`failed`), which it can still be used after, once a test of it works.
       const c = r && versionOf(state, r.id, op.v);
-      if (!c || c.ok || c.passed) break;
+      if (!c || c.ok || (c.passed && !(op.use && c.passed === "failed"))) break;
       if (op.use) {
         // `signed`: its owner's passkey's OK of it, which its runs carry to a machine that keeps their keys.
         const base: RoutineOk = { at: now, by: op.by || null, ...(op.unasked ? { unasked: true } : {}) };
         c.ok = op.signed ? withRoutineSig(base, op.signed, now) : base;
+        c.passed = null;
         for (const o of versionsOf(state, r.id)) if (o.v < c.v && o.v > (r.live_v || 0) && !o.ok && !o.passed) o.passed = "newer";
         r.live_v = c.v;
         r.ok_at = now;
         r.fails = 0;
-      } else c.passed = "kept";
+      } else c.passed = op.failed ? "failed" : "kept";
       r.updated = now;
       break;
     }

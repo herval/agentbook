@@ -241,6 +241,14 @@ try {
   check(reaching.live_v === 0 && reaching.waiting === 1, `code of its that runs a command still waits for yours (${reaching.error || `v${reaching.live_v}`})`);
   const okReaching = await signedPost(`/api/routines/${encodeURIComponent(reaching.id)}/ok`, { v: 1, use: true }, phone);
   check(okReaching.first.status === 428 && okReaching.final.status === 200, "signed, as before");
+  // A watcher whose agent works in a folder: the OK names the folder, and the laptop runs its check all the same.
+  const watcher = await signedPost("/api/routines", { kind: "agent", name: "Low disk", prompt: "Say what's full.", agent: host.agent, root: project, schedule: { kind: "watch" }, watch: { source: "check", query: "disk under 20 GB", check: { code: 'export default async (ctx) => { await ctx.sh("echo", ["12"]); return { matches: [{ id: "disk", title: "12 GB free" }] }; }', reach: { commands: ["echo"] }, every: 60, machine: "laptop" } } }, phone);
+  check(watcher.first.sign?.root === project && !!watcher.first.sign?.check && watcher.final.live_v === 1, `a watcher's OK names its agent's folder and covers its check (${watcher.final.error || JSON.stringify(watcher.first.sign)})`);
+  const checkedOn = await until(async () => {
+    const w = (await get(`/api/routines/${encodeURIComponent(watcher.final.id)}`)).watching;
+    return w?.at && w;
+  }, 15000);
+  check(checkedOn?.count === 1 && !checkedOn.error, `and the laptop runs that check (${JSON.stringify(checkedOn)})`);
   // A laptop with no record of it (its settings started over) refuses it, and then it's yours to sign.
   const record = path.join(lapEnv.AGENTBOOK_HOME, "cli", "routine-prompts.json");
   check(JSON.parse(fs.readFileSync(record, "utf8")).length === 1, "the laptop keeps its agents' prompts beside its gate's settings");
