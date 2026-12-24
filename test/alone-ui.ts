@@ -86,11 +86,20 @@ db.doc("poll/q").onSnapshot((s) => { document.getElementById("rows").textContent
   await shows("the rows it kept", "document.getElementById('rows').textContent.includes('Where?')");
   await a.js("db.doc('poll/q').update({ votes: 3 })");
   await shows("which change there", "JSON.parse(document.getElementById('rows').textContent).votes === 3");
-  const stored = () => js("(() => { try { return JSON.stringify(Object.entries(localStorage)).slice(0, 300); } catch (e) { return String(e); } })()");
-  const before = await stored();
+  // Chrome refuses a file its localStorage when the page asks too soon, now and then and mostly on a slow machine, so what
+  // the page asks for first is checked too (web/alone/main.ts says why).
+  await a.cdp("Page.enable");
+  const watch = await a.cdp("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.askedFor = []; for (const [on, name] of [[Document.prototype, "cookie"], [window, "localStorage"]]) {
+      const was = Object.getOwnPropertyDescriptor(on, name);
+      Object.defineProperty(on, name, { ...was, get() { askedFor.push(name); return was.get.call(this); } });
+    }`,
+  });
   await open(p.file);
-  const stays = await until(() => js("JSON.parse(document.getElementById('rows').textContent || '{}').votes === 3"));
-  check(stays, "and stay changed in that browser", `the browser had ${before} and has ${await stored()}; the page shows ${await js("document.getElementById('rows')?.textContent")}`);
+  await shows("and stay changed in that browser", "JSON.parse(document.getElementById('rows').textContent || '{}').votes === 3");
+  const asked = String(await js("askedFor.join()"));
+  check(asked.startsWith("cookie,localStorage"), "asking for localStorage only once the browser has the page", asked);
+  await a.cdp("Page.removeScriptToEvaluateOnNewDocument", { identifier: watch.result?.identifier });
   check((await outside()) === "", "nothing is asked of anywhere else", await outside());
   await a.shot("page");
   await a.click("#on");
