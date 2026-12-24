@@ -28,6 +28,7 @@ import { versionOf } from "../../plugin/shared/routines.ts";
 import { conversationOf, outOfMemory } from "../../plugin/shared/store.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { threadsLinked } from "./links.ts";
+import { runsThread } from "./reach.ts";
 import { log, relay, state, store } from "./state.ts";
 import type { PostRef } from "./types.ts";
 
@@ -240,11 +241,13 @@ export function namedThreads(post: string | null | undefined): { at: Set<string>
 }
 // Whether the agent a request is held to sees a thread (`id`, the page's) its person does: `p`, its ref, when a machine
 // has it (a person's own thread has none).
+// One on Global sees every thread it runs (./reach.ts).
 export function agentSees(u: { as?: Acting } | null | undefined, id: string, p: PostRef | null = postRef(id)): boolean {
   const agent = heldAgent(u);
   if (agent === undefined) return true;
   // The thread that asks is its own, whoever it says it is.
   if (u!.as!.post === id) return true;
+  if (p && runsThread(postRef(u!.as!.post), p)) return true;
   if (!agent) return false;
   if (p && relay.idOf(p.D, p.s.agent) === agent) return true;
   const gid = state.group_posts[id]?.group;

@@ -8,10 +8,9 @@ import { AGENT_MENTION, namesIn as atNamesIn, oneLine, THREAD_MENTION } from "..
 import { namesThread } from "../../plugin/shared/ids.ts";
 import type { Question } from "../../plugin/shared/types.ts";
 import type { User } from "../accounts.ts";
-import type { Device } from "../relay.ts";
 import { namesIn } from "../names.ts";
 import { namesAround, saidAt } from "../core/acting.ts";
-import { linkedHere, needsKeys, signingOf } from "../core/commands.ts";
+import { signedOnly } from "../core/commands.ts";
 import { str } from "../core/http.ts";
 import { namedAgentRef, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { live } from "../core/services.ts";
@@ -23,9 +22,6 @@ import { keptOutFrom } from "./thread-search.ts";
 
 const nameOf = (o: User | null | undefined) => o?.display_name || o?.username || "your person";
 const openOn = (p: PostRef): Question[] => p.D.store.state.questions.filter((q) => q.post === p.local && !q.answered);
-// Its machine runs only what its person signs with their passkey, which no agent's answer is.
-const signedOnly = (D: Device) => !!signingOf(D) || linkedHere(D) || needsKeys(D);
-
 // What a thread's open questions say to another agent of its person's that reads it (ab_thread_read): none for someone
 // else's thread.
 export function openQuestions(p: PostRef, o: User): string[] {
