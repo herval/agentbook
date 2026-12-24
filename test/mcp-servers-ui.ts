@@ -102,6 +102,8 @@ try {
   await tab.go(SETTINGS);
   check(await sees(tab, `!!${LIST}?.querySelector('.mcp-kinds') && !!${LIST}.querySelector('input[name=q]')`), "with no connectors, the card itself is what there is to connect");
   check((await tab.js(`[...${LIST}.querySelectorAll('.conn-panel-h')].map((h) => h.textContent).join()`)) === "Tools,Tasks & code,Data,APIs,Cloud", "by what they're for, tools first");
+  const plain = await tab.js(`[...${LIST}.querySelectorAll('.mcp-kinds .cn-brand')].filter((e) => !/cn-brand--(?!sm\\b)/.test(e.className)).map((e) => e.parentElement.innerText.trim()).join()`);
+  check(plain === "" && (await tab.js(`${LIST}.querySelectorAll('.mcp-kinds .cn-brand').length`)) > 20, "each with a mark of its own", plain);
   check((await tab.js("document.activeElement === document.body || !document.activeElement?.matches('input')")) === true, "and the cursor isn't taken there");
   await shot(tab, "none");
 

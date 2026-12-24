@@ -86,6 +86,16 @@ const BRAND_SVG: Record<string, ReactNode> = {
       <path fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" d="M19.5 14.2A8 8 0 0 1 9.8 4.5a8 8 0 1 0 9.7 9.7Z" />
     </svg>
   ),
+  // Sociallite's own, in its two colors.
+  sociallite: (
+    <svg viewBox="0 0 44 40" aria-hidden="true">
+      <g stroke="currentColor" strokeWidth="3.35" strokeLinecap="round" strokeLinejoin="round">
+        <path fill="none" d="M22.2 22C10.8 21.2 1.6 16.4 3.2 10.9C4.7 5.9 14.4 8.4 22.2 22C16.3 8.4 19.4 1.7 24.9 2.9C30.3 4.1 29.4 14.1 22.2 22Z" />
+        <path fill="currentColor" fillRule="evenodd" stroke="none" d="M17 26L29 18C34.2 14.8 39.3 16.3 41.4 20C43.9 24.4 42 29.2 37.2 31.6L23.3 37.1Z M36.9 22.6a2.1 2.1 0 1 0-4.2 0 2.1 2.1 0 1 0 4.2 0Z" />
+        <path fill="#d6f84c" d="M25.1 35C21.6 37.6 15.2 37.7 12.4 33.4C9.9 29.8 11.3 24.9 16 22.5C19.9 20.5 23.7 22.1 26.1 25.7C28.2 29.4 28.1 32.6 25.1 35Z" />
+      </g>
+    </svg>
+  ),
   boat: (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M12 4v8M12 4l6 5.5H12M4.5 14h15l-1.8 4.2a2 2 0 0 1-1.84 1.2H8.14a2 2 0 0 1-1.84-1.2L4.5 14Z" />
