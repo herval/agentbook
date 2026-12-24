@@ -89,6 +89,8 @@ const ANY = (bytes = 64 * 1024): Spec => ({ type: "any", bytes });
 const OBJ = (bytes = 64 * 1024): Spec => ({ type: "object", bytes });
 // A routine's OK, signed by its owner's passkey, that its runs carry.
 const OK = OBJ(64 * 1024);
+// (`wrote`, in place of an OK: the run's prompt is one the agent it's for wrote itself, on that machine, which has it on
+// record: gate.ts.)
 const ARR = (items: Spec, max = 100, bytes = 256 * 1024): Spec => ({ type: "array", items, max, bytes });
 const ID = S(300);
 // The threads an op's words name, pinned as they were written (pinsOf in reducers/sessions.ts): name -> thread id.
@@ -480,9 +482,9 @@ export const COMMANDS: Record<string, CommandSpec> = {
     root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, id: ID, version: N,
     action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
   } },
-  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "ok?": OK } },
+  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "ok?": OK, "wrote?": B } },
   // `queue`: while its turn runs, it waits for the turn to end.
-  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "own?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK } },
+  "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "own?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK, "wrote?": B } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10), "saved?": S(64) } },
   // An agent of its person's answers one of its questions (ab_answer), once they named the thread to it: `who`, that
   // agent's thread by its whole name. A kind of its own, not a field of post.answer: a machine that doesn't know the field

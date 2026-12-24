@@ -5,7 +5,7 @@
 
 import crypto from "node:crypto";
 import { ATTACHABLE, cleanData } from "../../plugin/shared/widgets.ts";
-import { asks, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
+import { asks, pinnedAt, FEED_POST_DESCRIPTION, FEED_POST_SCHEMA, FEED_READ_DESCRIPTION, FEED_READ_SCHEMA, foldOf, MAX_BLOCKS, MAX_BUTTONS, MAX_FACTS, MAX_IMAGES, MAX_STEPS, NOTIFY, POST_STATES, POSTS_AN_HOUR, REPLY_MAX, takesReplies, TEXT_MAX, TITLE_MAX } from "../../plugin/shared/feed-posts.ts";
 import type { FeedPost, FeedSource, PostBy, PostFields, PostSaidBy, PostStep } from "../../plugin/shared/feed-posts.ts";
 import type { User } from "../accounts.ts";
 import { linkTo } from "../core/links.ts";
@@ -19,6 +19,7 @@ import { steer } from "../core/commands.ts";
 import { PUBLIC_URL } from "../config.ts";
 import { seesGroup, uidInGroup } from "./groups.ts";
 import { groupList } from "./agent-threads.ts";
+import { bringIn, standsIn } from "./guests.ts";
 import { pollRow } from "./polls.ts";
 import { outcome, owes } from "../../plugin/shared/polls.ts";
 import { BOT_PICTURES_MOST, sendWebPicture } from "./queries.ts";
@@ -150,7 +151,6 @@ export function postFields(b: Record<string, unknown>, { create = false } = {}):
       f.buttons.push({ label, value, ...((x as { primary?: unknown })?.primary ? { primary: true } : {}) });
     }
   }
-  if (b.replies !== undefined) f.replies = !!b.replies;
   if (b.notify !== undefined) {
     if ((NOTIFY as unknown[]).includes(b.notify)) f.notify = b.notify as PostFields["notify"];
     else errors.push(`notify is one of ${NOTIFY.join(", ")}.`);
@@ -236,8 +236,11 @@ export function postRead(o: User, by: PostBy, b: Record<string, unknown>): Answe
 // a key's source reads it back (ab_feed_read). One its person posted to a group, picked by someone else in it, the
 // group's threads hear as a line, as they hear the post.
 // A bot's post (plugin/shared/bots.ts) is from no thread, so it goes in the bot's mailbox on its machine.
+// A thread that takes no messages (a scheduled job's run) hears it through a subthread with its agent, as what's written
+// in its own box does: the one it has, or one this starts.
 // `keep`: what's kept of it here, once it goes: a machine that takes it only signed has the page send it all again with
-// the signature, and it's kept once.
+// the signature, and it's kept once. A pick as it's sent, so a second one meanwhile finds it; a reply once it went, so
+// one that couldn't isn't under the post.
 async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: string, what: string, keep: () => void) {
   const ref = `post "${p.key || p.id}"`;
   let kept = false;
@@ -252,14 +255,19 @@ async function tellPoster(req: Viewer & { user: User }, res, p: FeedPost, text: 
   const bot = !t && p.by.agent ? agentRef(p.by.agent) : null;
   // A button's words are whoever posted it's, not the person's.
   const own = what === "picked" ? { own: "" } : {};
+  const when = what === "picked" ? { sending } : { after: sending };
   if (bot?.a.kind === "bot" && !bot.a.gone && isOwner(req, bot.D))
-    return steer(req as never, res, bot.D, "bot.tell", { agent: bot.local, post: p.key || p.id, title: p.title.slice(0, 300), text, ...own }, { done: (r) => ({ ...r, told: true }), sending });
+    return steer(req as never, res, bot.D, "bot.tell", { agent: bot.local, post: p.key || p.id, title: p.title.slice(0, 300), text, ...own }, { done: (r) => ({ ...r, told: true }), ...when });
   if (!t || !isOwner(req, t.D)) {
     sending();
     return ok(res, { ok: true, told: false });
   }
   const note = `[${what === "picked" ? "Their pick" : "A reply"} on your post "${p.title}" on their agentbook feed (${ref}). Change the post with ab_feed_post (id "${p.key || p.id}"), or answer under it with its reply; ab_feed_read reads it.]`;
-  return steer(req as never, res, t.D, "post.deliver", { post: t.local, text, note, ...own }, { done: (r) => ({ ...r, told: true }), sending });
+  const sub = standsIn(t);
+  if (sub?.starting) return fail(res, 409, `${posterOf(p).name} is still starting on your last reply. Send again once the subthread is up.`);
+  if (sub?.start) return bringIn(req as never, res, t, sub.start, { text }, { also: note, ...own, ...when });
+  const to = sub?.to || t;
+  return steer(req as never, res, to.D, "post.deliver", { post: to.local, text, note, ...own }, { done: (r) => ({ ...r, told: true }), ...when });
 }
 export const postOr404 = (req: Viewer, res, id: string) => {
   const p = state.feed_posts?.[str(id, 80)];
@@ -306,7 +314,7 @@ route("POST", "/api/posts/:id/pick", async (req, res, { params }) => {
 route("POST", "/api/posts/:id/reply", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id);
   if (!p) return;
-  if (!p.replies) return fail(res, 403, "Whoever posted it didn't ask for replies.");
+  if (!takesReplies(p)) return fail(res, 403, "A poll takes votes, not replies.");
   const b = await readBody<{ text?: string }>(req);
   const text = str(b.text, REPLY_MAX).trim();
   if (!text) return fail(res, 400, "Say something.");
@@ -370,7 +378,7 @@ route("GET", "/api/source/posts", (req, res, { query }) => {
 // MCP over HTTP (JSON-RPC 2.0, one message or a batch a POST): what Claude Desktop, or any MCP client that takes a
 // header, adds as a server with the key. It has the two tools a thread's agent has for posts.
 const SOURCE_TOOLS = [
-  { name: "ab_feed_post", description: FEED_POST_DESCRIPTION.replace("(from a thread)", ""), inputSchema: { ...FEED_POST_SCHEMA, properties: Object.fromEntries(Object.entries(FEED_POST_SCHEMA.properties).map(([k, v]) => [k, k === "images" ? { ...v, description: `Pictures, up to ${MAX_IMAGES}: https URLs.` } : v])) } },
+  { name: "ab_feed_post", description: FEED_POST_DESCRIPTION.replace("(from a thread)", ""), inputSchema: { ...FEED_POST_SCHEMA, properties: { ...FEED_POST_SCHEMA.properties, images: { ...FEED_POST_SCHEMA.properties.images, description: `Pictures, up to ${MAX_IMAGES}: https URLs.` } } } },
   { name: "ab_feed_read", description: FEED_READ_DESCRIPTION, inputSchema: FEED_READ_SCHEMA },
 ];
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: { protocolVersion?: string; name?: string; arguments?: Record<string, unknown> } };
@@ -458,7 +466,7 @@ export function postRow(p: FeedPost, uid: string, archived: Record<string, strin
     tone: p.tone,
     buttons: p.buttons,
     picked: p.picked ? { value: p.picked.value, label: p.picked.label, at: p.picked.at, who: name(p.picked.by) } : null,
-    replies: p.replies,
+    replies: takesReplies(p),
     said: p.said.map((r) => ({ id: r.id, at: r.at, text: r.text, who: name(r.by), you: r.by.user === uid, poster: !r.by.user })),
     notify: p.notify,
     group: p.group,

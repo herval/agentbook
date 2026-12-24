@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Writing on a thread that takes no messages (a Hermes scheduled job's run), in Chrome: its box starts a subthread with
-// the thread's own agent, which hears what the run said, and what's written after that goes to the subthread.
+// the thread's own agent, which hears what the run said, and what's written after that goes to the subthread. And
+// replying under a post Hermes put on the feed, which takes replies without Hermes asking for them: it goes to the
+// thread that posted it, or, where that's a job's run, to a subthread of it.
 // Run: node test/job-reply-ui.ts
 import path from "node:path";
 import { check, start, until } from "./harness-chrome.ts";
@@ -76,6 +78,37 @@ try {
   await tab.js(`${send2}.click()`);
   const claude = await until(async () => (await thread(RUN2)).guests?.[0], 10e3);
   check(claude && claude.agent !== (await thread(RUN2)).agent, "sending brings in the agent named", JSON.stringify(claude));
+
+  // Posts on the feed (ab_feed_post), made as an agent makes one that says nothing of replies.
+  const posted = async (thread: string, title: string) => {
+    const r = await t.req("POST", `/api/procs/${encodeURIComponent(`hermes:${thread}`)}/fposts`, { body: { id: title.toLowerCase().replace(/ /g, "-"), title, state: "done" } });
+    return { id: String(r.post), why: r.text };
+  };
+  const box = ".fp-reply input";
+  const under = async (id: string, text: string) => {
+    await tab.go(`#/feed/posts/${id}`);
+    if (!(await until(() => tab.js(`!!document.querySelector(${JSON.stringify(box)})`), 5e3))) return false;
+    await tab.click(box);
+    await tab.type(text);
+    await tab.key("Enter");
+    return !!(await until(() => tab.js(`[...document.querySelectorAll(".fp-said .cmt-bub p")].some((p) => p.textContent === ${JSON.stringify(text)})`), 15e3));
+  };
+  const brief = await posted("cli_1", "Daily brief");
+  check(await under(brief.id, "Pick the Emu War"), "a post Hermes made takes a reply, which shows under it", brief.why);
+  await tab.shot("post-reply");
+  check(await until(async () => ((await thread("cli_1")).messages || []).some((m: { text: string }) => m.text === "Pick the Emu War")), "and goes to the thread that posted it");
+  const RUN3 = "cron_water09_20261006_100000";
+  addRun(RUN3);
+  await until(async () => /scheduled job/.test((await thread(RUN3)).rt?.blocked || ""));
+  const news = await posted(RUN3, "Ferns watered");
+  check(await under(news.id, "And the moss?"), "so does a post a job's run made", news.why);
+  const sub = await until(async () => (await thread(RUN3)).guests?.find((g: { label?: string }) => g.label));
+  check(sub?.agent === (await thread(RUN3)).agent, "the reply starts a subthread of the run, with Hermes", JSON.stringify(sub));
+  const told = H.lines("calls.jsonl").map((x) => JSON.stringify(x)).find((x) => x.includes("And the moss?"));
+  check(told?.includes("Water the ferns today.") && told.includes("Ferns watered"), "which hears what the run said, and which post it's about", told?.slice(0, 900));
+  check(await under(news.id, "And the bamboo?"), "a second reply is taken too");
+  check(sub && (await until(async () => ((await thread(sub.id)).messages || []).some((m: { text: string }) => m.text === "And the bamboo?"))), "and goes to that subthread");
+  check((await thread(RUN3)).guests?.length === 1, "starting no other");
   check(!t.errors.length, "no browser exceptions", t.errors.join("\n"));
 } catch (e) {
   check(false, `it ran to the end (${e.stack})`);

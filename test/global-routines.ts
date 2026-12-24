@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Routines that aren't a page's: an agent routine you make yourself runs as you
 // made it, each run a session started with its prompt, or a message to the thread it's for; a run doesn't start
-// while the last one still works; one an agent writes waits for your OK, and runs at most hourly; a code routine
+// while the last one still works; one an agent writes to run itself is on with no OK, and runs at most hourly, while code
+// that runs commands, and a change to one you made, wait for yours; a code routine
 // for a thread posts its line there. Page routines (test/page-routines.ts) are the same routines, for a page.
 // Run: node test/global-routines.ts
 
@@ -9,11 +10,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { nextAt, routineInput, runsPerDay, scheduleFrom, scheduleText } from "../plugin/cli/routines.ts";
+import { nextAt, routineInput, runsPerDay, runsUnasked, scheduleFrom, scheduleText } from "../plugin/cli/routines.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
-import type { Routine } from "../plugin/shared/types.ts";
+import type { Routine, RoutineCode } from "../plugin/shared/types.ts";
 import { idIn } from "./harness-ids.ts";
 
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-global-routines-")));
@@ -88,6 +89,17 @@ async function stop() {
   check(scheduleFrom("0 8 * * 1-5").kind === "cron" && scheduleText(scheduleFrom("0 8 * * 1-5")) === "weekdays at 08:00" && scheduleText(scheduleFrom({ cron: "30 9 * * 1" })) === "Mondays at 09:30", "a cron reads as a schedule, and in words");
   check(scheduleFrom("manual").kind === "manual" && scheduleText({ kind: "manual" }) === "when you run it" && scheduleFrom({ at: "2026-10-12T09:00" }).kind === "at", "a routine can run only when it's run, or once");
   check(Math.round(runsPerDay(scheduleFrom("0 8 * * 1-5")) * 7) === 5 && runsPerDay(scheduleFrom("30m")) === 48, "it knows about how many runs a day a schedule makes");
+  // What an agent writes and runs with no OK: only what it could do without asking.
+  const theirs = { id: "r", kind: "agent", live_v: 1, by: { agent: "claude", post: "p" } } as Routine;
+  const v = (x: Partial<RoutineCode>) => ({ id: "r@2", routine: "r", v: 2, prompt: "x", ok: null, passed: null, ...x }) as RoutineCode;
+  const alone = (r: Partial<Routine>, c: Partial<RoutineCode>, self = true, had: Partial<RoutineCode>[] = []) => runsUnasked({ routine_code: had.map(v) }, { ...theirs, ...r }, v(c), "claude", self);
+  check(alone({}, {}) && !alone({}, {}, false), "an agent's prompt for itself runs with no OK, one another agent runs doesn't");
+  check(!alone({ by: { user: "oscar" } }, {}) && !alone({ by: { agent: "codex", post: "q" } }, {}), "nor does its change to a routine you made, or another agent did");
+  check(!alone({}, { v: 3 }, true, [{ passed: "kept" }]) && alone({ live_v: 3 }, { v: 4 }, true, [{ passed: "kept" }]), "nor one after a version you turned down, until you OK one since");
+  const none = { tools: [], commands: [] };
+  check(alone({ kind: "code" }, { reach: none }, false) && !alone({ kind: "code" }, { reach: { tools: [], commands: ["gh"] } }) && !alone({ kind: "code" }, { reach: { tools: ["a/b"], commands: [] } }), "code runs with no OK while it reaches nothing: no command, no tool");
+  const checked = (commands: string[]) => ({ watch: { source: "check", query: "disk", check: { code: "x", reach: { tools: [], commands }, every: 60 } } });
+  check(alone({}, checked([])) && !alone({}, checked(["df"])), "and so does a watcher's check");
   let threw = null;
   try {
     routineInput({ kind: "agent", name: "Triage", prompt: "x", schedule: "15m" }, null);
@@ -188,7 +200,14 @@ try {
   d = await owner.get(`/api/routines/${deploy}`);
   check(r.status === 200 && d.live_v === 2 && d.prompt === "Is the deploy done? Check CI too." && d.versions[0].diff.added >= 1, "you change its prompt, and v2 runs, with the diff kept");
 
-  // An agent writes one: it waits for your OK, asked on its thread.
+  // An agent changes yours: it waits for your OK, asked on its thread, and yours keeps running.
+  r = await claude.post("/routines", { routine: deploy, prompt: "Is the deploy done? Fix what broke." });
+  st = await stateOf(owner.get);
+  let q = st.questions.find((x) => x.routine?.rid === deploy && !x.answered);
+  check(r.status === 200 && r.waiting === 3 && r.live_v === 2 && q?.post === "sess-a" && /Fix what broke/.test(q.preview), "an agent's change to a routine you made waits for your OK");
+  await owner.post(`/api/questions/${q?.id}/answer`, { value: "Keep v2" });
+
+  // An agent writes one it runs itself: it's on, with nothing to OK.
   r = await claude.post("/routines", { kind: "agent", name: "Nightly triage", prompt: "Triage new issues.", schedule: "30m" });
   check(r.status === 400 && /at most hourly/.test(r.error), "an agent can't make an agent routine that runs more than hourly");
   r = await claude.post("/routines", { kind: "agent", name: "Nightly triage", prompt: "Triage new issues.", schedule: "0 22 * * *", test: true });
@@ -196,12 +215,13 @@ try {
   r = await claude.post("/routines", { kind: "agent", name: "Nightly triage", prompt: "Triage new issues.", schedule: "0 22 * * *", summary: "Triage every night" });
   const triage = r.id;
   st = await stateOf(owner.get);
-  const q = st.questions.find((x) => x.routine?.rid === triage && !x.answered);
-  check(r.status === 200 && r.waiting === 1 && r.live_v === 0 && r.runs_as === "Claude", "an agent's routine waits for your OK, and runs as that agent");
-  check(q && q.post === "sess-a" && q.title === "Run “Nightly triage” daily at 22:00?" && q.preview === "Triage new issues." && /about 1 model run a day/.test(q.detail), "the OK is on its thread, with the prompt and how many model runs a day");
-  await owner.post(`/api/questions/${q.id}/answer`, { value: "Turn it on" });
+  check(r.status === 200 && r.waiting === null && r.live_v === 1 && r.unasked && r.runs_as === "Claude" && !st.questions.some((x) => x.routine?.rid === triage), "a routine an agent writes to run itself is on, with no OK to give");
+  const said = (await owner.get("/api/sessions/sess-a")).updates?.find((u) => /Nightly triage/.test(u.text));
+  check(said?.text === "Turned on “Nightly triage”: daily at 22:00." && said.link?.includes(triage), `its thread says what it turned on and when it runs (${said?.text})`);
   d = await owner.get(`/api/routines/${triage}`);
-  check(d.live_v === 1 && !d.runs.length && d.next && Date.parse(d.next) > Date.now(), "once OK'd, an agent routine waits for its time");
+  check(d.live_v === 1 && !d.runs.length && d.next && Date.parse(d.next) > Date.now() && d.versions[0].ok?.unasked && d.versions[0].ok.by?.agent && !d.versions[0].ok.by.user, "and it waits for its time, its version on as the agent's, not as one you OK'd");
+  r = await claude.post("/routines", { routine: triage, prompt: "Triage new issues and label them." });
+  check(r.status === 200 && r.waiting === null && r.live_v === 2, "so is a change it makes to it");
   const mine = await claude.get("/routines");
   check(mine.routines.some((x) => x.id === triage) && mine.routines.some((x) => x.id === deploy), "ab_routine_read lists the routines it wrote, and its thread's");
 
@@ -214,24 +234,33 @@ try {
   let t = await tool("ab_routine_write", { kind: "agent", name: "Weekly recap", prompt: "Recap the week's merged PRs.", schedule: "0 17 * * 5", test: true });
   check(/Test \(nothing saved\)/.test(t.text) && /Fridays at 17:00/.test(t.text) && /Recap the week's merged PRs/.test(t.text), "ab_routine_write tests an agent routine without a page, showing what each run gets");
   t = await tool("ab_routine_write", { kind: "agent", name: "Weekly recap", prompt: "Recap the week's merged PRs.", schedule: "0 17 * * 5", thread: "this" });
-  check(!t.error && /Saved "Weekly recap" \(routine "[0-9a-f-]{36}"\) for its thread, Fridays at 17:00\. v1 waits for the person's OK/.test(t.text), "ab_routine_write saves one for its own thread, and says it waits for an OK");
+  check(!t.error && /Saved "Weekly recap" \(routine "[0-9a-f-]{36}"\) for its thread, Fridays at 17:00\. It's on: v1 runs from now on, with no OK to wait for/.test(t.text), "ab_routine_write saves one for its own thread, and says it's on");
+  // One that runs a command asks, and once turned down, so does what's written after it.
+  const merged = 'export default async (ctx) => ({ summary: (await ctx.sh("echo", ["3 merged"])).stdout })';
+  t = await tool("ab_routine_write", { name: "Merged PRs", thread: "this", schedule: "0 17 * * 5", code: merged, reach: { commands: ["echo"] } });
+  check(!t.error && /v1 waits for the person's OK/.test(t.text), "code that runs a command waits for your OK");
   const recap = idIn(t.text);
+  st = await stateOf(owner.get);
+  q = st.questions.find((x) => x.routine?.rid === recap && !x.answered);
+  check(q && q.post === "sess-a" && /^Run “Merged PRs”.* Fridays at 17:00\?$/.test(q.title) && q.preview === merged && /runs echo/.test(q.detail), `the OK is on its thread, with the code and what it runs (${q?.title})`);
+  await owner.post(`/api/questions/${q?.id}/answer`, { value: "Not now" });
+  t = await tool("ab_routine_write", { routine: recap, code: 'export default async () => ({ summary: "nothing" })', reach: { commands: [] } });
+  check(!t.error && /v2 waits for the person's OK/.test(t.text), "one you turned down isn't turned on by writing it again, whatever it reaches");
   t = await tool("ab_routine_read", {});
   check(t.text.includes(recap) && t.text.includes(triage), "ab_routine_read without a page lists the agent's routines");
   t = await tool("ab_routine_read", { routine: recap });
-  check(/"prompt": "Recap the week's merged PRs\."/.test(t.text) && /"waiting"/.test(t.text), "and one routine, with its prompt and the version waiting");
+  check(/"summary": "nothing"|summary: \\"nothing\\"/.test(t.text) && /"waiting"/.test(t.text), "and one routine, with its code and the version waiting");
 
   // A code routine for the agent's own thread: its line goes there.
   r = await claude.post("/routines", { name: "Ping", thread: "this", schedule: "1m", code: 'export default async () => ({ widgets: [{ id: "x", data: {} }] })', test: true });
   check(r.status === 200 && !r.test.ok && /isn't for a dashboard/.test(r.test.error), "a code routine that isn't for a page writes no widgets");
   r = await claude.post("/routines", { name: "Ping", thread: "this", schedule: "1m", code: 'export default async () => ({ summary: "pong" })' });
   const ping = r.id;
-  check(r.status === 200 && r.waiting === 1 && r.thread === "sess-a", "an agent makes a code routine for its own thread, which waits for an OK");
-  await owner.post(`/api/routines/${ping}/ok`, { v: 1, use: true });
+  check(r.status === 200 && r.waiting === null && r.live_v === 1 && r.thread === "sess-a", "an agent makes a code routine for its own thread that reaches nothing, which is on with no OK");
   const line = await until(async () => (await owner.get("/api/sessions/sess-a")).updates?.find((u) => /↻ Ping: pong/.test(u.text)));
-  check(!!line, "once OK'd it runs, and its line shows on the thread");
+  check(!!line, "it runs, and its line shows on the thread");
   t = await tool("ab_routine_write", { routine: ping, code: 'export default async () => ({ summary: "pong 2" })', summary: "Says pong 2" });
-  check(!t.error && /^Saved "Ping"/.test(t.text) && /v2 waits for the person's OK, .*v1 keeps running until then\. Its test run worked: .* It said: pong 2/.test(t.text) && !/nothing saved/.test(t.text), "ab_routine_write saving new code says it saved it, with how its test went, not that nothing was saved");
+  check(!t.error && /^Saved "Ping"/.test(t.text) && /It's on: v2 runs from now on, with no OK to wait for\. Its test run worked: .* It said: pong 2/.test(t.text) && !/nothing saved/.test(t.text), "ab_routine_write saving new code says it saved it, with how its test went, not that nothing was saved");
 
   // For a page: a run starts from the page.
   const made = await claude.post("/pages", { title: "Inbox", widgets: [{ id: "n", type: "note", title: "Note", data: { text: "-" } }] });
@@ -303,7 +332,7 @@ try {
   await start();
   d = await owner.get(`/api/routines/${triage}`);
   st = await stateOf(owner.get);
-  check(d.live_v === 1 && st.routines.filter((x) => !x.archived).length === 7 && st.routines.find((x) => x.id === longId)?.archived && st.routines.find((x) => x.id === digest)?.on === false, "routines and their runs survive a restart, an archived one too");
+  check(d.live_v === 2 && st.routines.filter((x) => !x.archived).length === 8 && st.routines.find((x) => x.id === longId)?.archived && st.routines.find((x) => x.id === digest)?.on === false, "routines and their runs survive a restart, an archived one too");
   await owner.post(`/api/routines/${deploy}/remove`);
   d = await owner.get(`/api/routines/${deploy}`);
   st = await stateOf(owner.get);
@@ -328,13 +357,13 @@ try {
   t = await tool("ab_routine_write", { routine: recap, remove: true });
   st = await stateOf(owner.get);
   d = await owner.get(`/api/routines/${recap}`);
-  check(!t.error && /^Removed "Weekly recap" \(routine "[0-9a-f-]{36}"\): it's archived/.test(t.text) && /restore: true/.test(t.text) && d.status === 200 && d.archived?.by?.agent && !(await tool("ab_routine_read", {})).text.includes(recap), "it removes one it wrote: archived, and out of its list");
+  check(!t.error && /^Removed "Merged PRs" \(routine "[0-9a-f-]{36}"\): it's archived/.test(t.text) && /restore: true/.test(t.text) && d.status === 200 && d.archived?.by?.agent && !(await tool("ab_routine_read", {})).text.includes(recap), "it removes one it wrote: archived, and out of its list");
   check(recapQ && st.questions.find((x) => x.id === recapQ.id)?.answered, "and the OK it still asked for is answered");
   t = await tool("ab_routine_write", { routine: recap, code: "x" });
   check(t.error && /is archived\. Put it back first/.test(t.text), "an archived one isn't changed");
   t = await tool("ab_routine_write", { routine: recap, restore: true });
   d = await owner.get(`/api/routines/${recap}`);
-  check(!t.error && /^Restored "Weekly recap" \(routine "[0-9a-f-]{36}"\), as it was: Fridays at 17:00/.test(t.text) && d.status === 200 && !d.archived && d.waiting?.v === 1, "it restores one it wrote when you ask, as it was, its version still waiting for an OK");
+  check(!t.error && /^Restored "Merged PRs" \(routine "[0-9a-f-]{36}"\), as it was: Fridays at 17:00/.test(t.text) && d.status === 200 && !d.archived && d.waiting?.v === 2, "it restores one it wrote when you ask, as it was, its version still waiting for an OK");
   r = await claude.post(`/pages/${made.id}/routines`, { name: "Inbox count", keeps: ["n"], schedule: "manual", code: 'export default async () => ({ widgets: [{ id: "n", data: { text: "3 new" } }] })' });
   const count = r.id;
   r = await claude.post(`/pages/${other.id}/routines`, { routine: count, remove: true });

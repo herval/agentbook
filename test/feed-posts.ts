@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { applyFeedPost, type FeedPost } from "../plugin/shared/feed-posts.ts";
+import { applyFeedPost, takesReplies, type FeedPost } from "../plugin/shared/feed-posts.ts";
 import { feedOf, foldPosts, type FeedFPost } from "../server/feed.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
@@ -36,6 +36,11 @@ test("the reducer: a post changes in place, moves up only when it ends or asks, 
   applyFeedPost(s, { t: "fpost.reply", fid: "f1", rid: "r1", by: { user: "u1" }, text: "Nice" }, at(9));
   applyFeedPost(s, { t: "fpost.reply", fid: "f1", rid: "r1", by: { user: "u1" }, text: "Nice" }, at(9));
   assert.equal(p.said.length, 1, "a reply is kept once");
+});
+
+test("takesReplies: any post but a poll", () => {
+  assert.equal(takesReplies({}), true);
+  assert.equal(takesReplies({ poll: {} as never }), false);
 });
 
 const fp = (id: string, fold: string, m: number, o: Partial<FeedFPost> = {}): FeedFPost => ({ id, fold, title: id, text: "", moved: at(m), created: at(m), notify: "quiet", asks: false, pinned: false, mine: true, group: null, poster: { name: "x", agent: null, thread: null, label: null, source: "s1" }, ...o }) as FeedFPost;
@@ -158,9 +163,8 @@ test("on a server: a key per source posts over MCP and JSON, picks and replies c
     const read = JSON.parse((await call(key, "ab_feed_read", { id: "build-1" })).text);
     assert.equal(read.post?.picked?.value ?? read.picked?.value, "ship", JSON.stringify(read));
 
-    // Replies, only where asked for.
-    assert.equal((await oscar.post(`/api/posts/${card.id}/reply`, { text: "hi" })).status, 403);
-    await call(key, "ab_feed_post", { id: "build-1", replies: true });
+    // Replies, without the source asking for them.
+    assert.equal(card.replies, true);
     assert.equal((await oscar.post(`/api/posts/${card.id}/reply`, { text: "Ship the docs too" })).status, 200);
     assert.match(JSON.stringify(JSON.parse((await call(key, "ab_feed_read", { id: "build-1" })).text)), /Ship the docs too/);
 

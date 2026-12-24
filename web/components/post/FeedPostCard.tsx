@@ -6,7 +6,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { ago, hueVars } from "../../lib/format.ts";
-import { agentHref, groupHref, threadHref } from "../../lib/route.ts";
+import { agentHref, go, groupHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { FPostRow, PollRow, Thread } from "../../lib/types.ts";
 import type { Attachment as AttachmentRec } from "../../../plugin/shared/types.ts";
@@ -164,7 +164,7 @@ function Buttons({ p }: { p: FPostRow }) {
   );
 }
 
-// What was said under it, and a box to say something (when its poster takes replies): it goes to the poster.
+// What was said under it, and a box to say something (but under a poll): it goes to the poster.
 function Replies({ p }: { p: FPostRow }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -174,10 +174,13 @@ function Replies({ p }: { p: FPostRow }) {
     const t = text.trim();
     if (!t || busy) return;
     setBusy(true);
-    const res = await post(`/api/posts/${encodeURIComponent(p.id)}/reply`, { text: t });
+    const res = await post<{ guest?: string }>(`/api/posts/${encodeURIComponent(p.id)}/reply`, { text: t });
     setBusy(false);
-    if (res.ok) setText("");
-    else toast(res.data?.error || "That didn't go through.");
+    if (res.ok) {
+      setText("");
+      // A scheduled job's run takes no messages: the reply started a subthread there.
+      if (res.data?.guest && p.poster.thread) toast(`Subthread started with ${p.poster.name}.`, { label: "Open", run: () => go(threadHref(p.poster.thread)) });
+    } else toast(res.data?.error || "That didn't go through.");
   };
   return (
     <div className="fp-said">

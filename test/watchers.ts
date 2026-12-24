@@ -338,8 +338,7 @@ try {
   const tried = await agent.post("/routines", { name: "Billing log", thread: "this", schedule: "watch", watch, code, test: true });
   check(tried.status === 200 && tried.watch_test?.ok && /\+acme\/shop#11 -/.test(JSON.stringify(tried.test)), "an agent's test of a code watcher runs its code on what matches now, as ctx.event", tried);
   const wrote = await agent.post("/routines", { name: "Billing log", thread: "this", schedule: "watch", watch, code });
-  check(wrote.status === 200 && wrote.waiting === 1, "an agent writes a code watcher, which waits for your OK", wrote.error || wrote);
-  await me.post(`/api/routines/${wrote.id}/ok`, { v: 1, use: true });
+  check(wrote.status === 200 && wrote.waiting === null && wrote.live_v === 1, "an agent writes a code watcher that reaches nothing, which is on with no OK", wrote.error || wrote);
   await sync();
   const first = await until(async () => (await lines()).find((x) => /Billing log: \+acme\/shop#11 - run 1/.test(x)));
   check(!!first && !/sees the watcher/.test(first), "it runs once with what started matching, and its line goes to its thread", await lines());

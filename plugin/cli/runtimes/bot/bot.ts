@@ -325,7 +325,6 @@ export function createBots(host: BotHost): Runtime & {
         ...(["running", "done", "failed"].includes(args.state as string) ? { state: args.state } : {}),
         ...(args.quiet === true ? { notify: "quiet" } : {}),
         ...(reply ? { reply } : {}),
-        ...(more ? { replies: true } : {}),
       };
       count(b, "post");
       const r = await host.server("POST", "/fposts/put", { write, post: null, agent: b.id });

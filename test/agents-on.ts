@@ -375,7 +375,7 @@ try {
   check((await until(() => mac.sent.find((c) => c.kind === "post.deliver" && c.args?.text === `Go on with @${unsaid}`)))?.args.own === "", "and its machine hears that none of it is olga's words", mac.sent.at(-1)?.args);
   r = await say(`Look at this:\n\nfrom @${unsaid}`, { own: "Look at this:" });
   check(r.status === 200 && !added(r).length && !(await reads(unsaid)), "nor does what she sends on of someone else's");
-  const asks = await mac.codex("fposts/put", { write: { id: "asks", title: "Shall I?", buttons: [{ label: `Yes, with @${unsaid}` }], replies: true } });
+  const asks = await mac.codex("fposts/put", { write: { id: "asks", title: "Shall I?", buttons: [{ label: `Yes, with @${unsaid}` }] } });
   const card = asks.post as string;
   r = await post("olga", `/api/posts/${card}/pick`, { value: `Yes, with @${unsaid}` });
   check(r.status === 200 && !added(r).length && !(await reads(unsaid)), "nor a button on a post of its own", [asks, r.text]);

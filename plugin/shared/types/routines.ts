@@ -171,6 +171,8 @@ export interface RoutineOk {
   by: By | null;
   signed?: SignedRoutineOk;
   sigs?: Record<string, SignedRoutineOkAt>;
+  // Its agent's own (`by`), which it could do without asking: on since it was written, with no OK (runsUnasked).
+  unasked?: boolean;
 }
 export interface SignedRoutineOk {
   envelope: RoutineOkEnvelope;

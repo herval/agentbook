@@ -2987,8 +2987,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (typeof b.code === "string") gate.wrote(b.code);
     // A watcher's check is code it wrote too.
     if (typeof b.watch?.check?.code === "string") gate.wrote(b.watch.check.code);
+    // A prompt it wrote for a routine it runs itself: on record here, so its runs need no OK.
+    const wrote = gate.wrotePrompt(params.id ? { page: params.id, ...b } : b, { post, agent: s.agent, roots: [s.cwd, s.root], mode: s.mode });
     // A test, or a save that tests it, runs its code on a machine first: up to its timeout (5 minutes at most).
-    await askOr(res, "POST", "/routines/write", { post, agent: s.agent, page: params.id || null, write: b }, 340e3);
+    await askOr(res, "POST", "/routines/write", { post, agent: s.agent, page: params.id || null, write: b, ...(wrote ? { wrote } : {}) }, 340e3);
   };
   route("POST", "/api/procs/:proc/pages/:id/routines", writeRoutine);
   route("POST", "/api/procs/:proc/routines", writeRoutine);

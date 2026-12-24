@@ -922,7 +922,7 @@ export type RoutineView = Partial<RoutineRow> & {
   threads?: { at: string; post?: string | null; lid?: string }[];
 };
 export type RoutineVersionRow = Pick<RoutineCode, "v" | "at" | "by" | "summary" | "code" | "reach" | "prompt" | "agent" | "root" | "model" | "test" | "passed"> & {
-  ok: { at: string; by: By | null; signed: boolean } | null;
+  ok: { at: string; by: By | null; signed: boolean; unasked?: boolean } | null;
   diff?: unknown;
   // The version that runs now, and the one it was made from.
   live?: boolean;
