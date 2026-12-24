@@ -5,7 +5,7 @@ import path from "node:path";
 import { detailFor, pageFor, viewFor } from "../policy.ts";
 import { feedOf, feedParams } from "../feed.ts";
 import { rowOf, sideOf, type Side } from "../side.ts";
-import { namesIn, namesNear } from "../names.ts";
+import { namesNear, namesUsed } from "../names.ts";
 import { workspacesOf } from "../feed.ts";
 import { bellLine } from "../news.ts";
 import { notableOf, unreadStateOf } from "../unread.ts";
@@ -714,7 +714,7 @@ export const theirFeeds: ((req: Viewer) => TheirCard[])[] = [];
 // the view's own thread, which their pages' feeds share).
 function cardsIn(req: Viewer, v: View, ctx: PushMemo) {
   const ws = workspacesOf(v);
-  const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesIn(namesNear(v.sessions, s), [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });
+  const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesUsed(v.sessions, s, [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });
   const open = new Map<string, Question[]>();
   for (const q of v.questions) if (!q.answered) open.set(q.post, [...(open.get(q.post) || []), q]);
   const cards = (ctx.cards ||= new Map()).get(req.user.id) || ctx.cards.set(req.user.id, new WeakMap()).get(req.user.id);
