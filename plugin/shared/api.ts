@@ -36,6 +36,8 @@ export interface Said {
   sign?: { machine?: string };
   keys?: string[];
   session?: number;
+  // The machine that takes it only signed, by name.
+  signs_for?: string;
 }
 
 // A POST's answer; one that never went out (no agent to start it, say) has no data.

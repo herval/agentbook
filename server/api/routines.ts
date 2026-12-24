@@ -554,7 +554,8 @@ function okOr428(req: Viewer, res: Res, r: Routine, c: RoutineCode, use: boolean
   if (!ownerSigns(req.user.id)) return null;
   const want = okEnvelope(r, c, use);
   if (!b?.signed) {
-    fail(res, 428, use ? "Sign with a passkey to approve this version." : "Sign with a passkey to keep the running version.", { sign: want, keys: routineKeysFor(req.user.id, targets) });
+    const on = targets.filter((D) => !!D);
+    fail(res, 428, use ? "Sign with a passkey to approve this version." : "Sign with a passkey to keep the running version.", { sign: want, keys: routineKeysFor(req.user.id, targets), ...(on.length === 1 ? { signs_for: on[0].name } : {}) });
     return false;
   }
   const e = b.signed.envelope;

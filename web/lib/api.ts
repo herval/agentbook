@@ -1,6 +1,7 @@
 import { askPasskeyFor } from "./passkey-ask.ts";
-import { sessionEnd, signCommand } from "./passkeys.ts";
-import { go, personHref } from "./route.ts";
+import { sessionEnd, signCommand, Unapproved } from "./passkeys.ts";
+import { go, passkeysHref } from "./route.ts";
+import { inBrowser, shell } from "./shell.ts";
 import { getApp } from "./store.ts";
 import { signedOut } from "./session.ts";
 import { toast, toastAlso } from "./toast.ts";
@@ -26,6 +27,16 @@ export function dropWatch(body: LiveWatchRequest): void {
   void fetch("/api/live/watch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 }
 
+// Why nothing was signed, with the way on: to your passkeys, or for the app's own key to that key, in a browser on a Mac.
+function unsigned(e: Error) {
+  const username = getApp().me?.username;
+  if (!username) return toast(e.message);
+  if (!(e instanceof Unapproved)) return toast(e.message, { label: "Manage passkeys", run: () => go(passkeysHref(username)) });
+  const at = passkeysHref(username, shell().key);
+  if (shell().platform === "macos") toast(e.message, { label: "Approve in browser", run: () => inBrowser(at) });
+  else toast(e.message, { label: "Approve", run: () => go(at) });
+}
+
 // What the server answers, as `T` says of the route (`Said`, what most say, when it's not given). A failure says why
 // in a toast, unless `quiet` (a form that shows it itself); a passkey that wouldn't sign says so in one either way.
 export async function post<T extends object = Said>(url: string, body?: object, opts?: { quiet?: boolean }): Promise<Reply<T & Said>>;
@@ -37,10 +48,9 @@ export async function post(url: string, body?: object, { quiet = false }: { quie
   if (res.status === 428 && data.sign) {
     let sig;
     try {
-      sig = await signCommand(data.sign, data.keys, data.session);
+      sig = await signCommand(data.sign, data.keys, data.session, data.signs_for);
     } catch (e) {
-      const username = getApp().me?.username;
-      toast(e.message, username ? { label: "Manage passkeys", run: () => go(personHref(username, "settings/passkeys")) } : undefined);
+      unsigned(e);
       return { ok: false, data: { error: e.message, passkey: true } };
     }
     res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(body || {}), signed: { envelope: data.sign, sig } }) });
@@ -77,10 +87,9 @@ export async function upload(file: File, params: Record<string, string>): Promis
   const body = await res.json().catch(() => ({}));
   if (res.status === 428 && body.sign && body.send) {
     try {
-      await post(body.send, { signed: { envelope: body.sign, sig: await signCommand(body.sign, body.keys, body.session) } });
+      await post(body.send, { signed: { envelope: body.sign, sig: await signCommand(body.sign, body.keys, body.session, body.signs_for) } });
     } catch (e) {
-      const username = getApp().me?.username;
-      toast(e.message, username ? { label: "Manage passkeys", run: () => go(personHref(username, "settings/passkeys")) } : undefined);
+      unsigned(e);
     }
     return;
   }
