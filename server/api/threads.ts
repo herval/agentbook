@@ -5,6 +5,7 @@ import { prOfUrl, prUrl } from "../integrations/pulls.ts";
 import { expandMentions, mentionNote } from "../../plugin/shared/mentions.ts";
 import { conversationOf } from "../../plugin/shared/store.ts";
 import { ADMIN } from "../../plugin/shared/admin.ts";
+import { codexTaskId } from "../../plugin/shared/cloud-refs.ts";
 import { isMode, RUNTIMES, runtimeOfThread, threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import { RUN_CODE_MAX } from "../../plugin/shared/protocol.ts";
 import { unaccepted } from "../../plugin/shared/full-access.ts";
@@ -34,6 +35,7 @@ import { resetPingHops, threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { launchId, modeFor } from "./launch.ts";
+import { peoplePicked, pullPeople } from "./thread-people.ts";
 import { underPost } from "./feed-posts.ts";
 import type { UnderPost } from "./feed-posts.ts";
 
@@ -392,13 +394,21 @@ route("POST", "/api/sessions/:id/apply", async (req, res, { params }) => {
   const b = await readBody<{ root?: string }>(req);
   await steer(req, res, p.D, "post.apply", { post: p.local, ...(b.root ? { root: str(b.root, 1000) } : {}) });
 });
-// Pull from the cloud, onto one of your machines.
+// Pull from the cloud, onto one of your machines, shared with the people picked for it as a start is (launch.ts): with
+// none said, its agent's.
 route("POST", "/api/cloud/pull", async (req, res, { query }) => {
-  const b = await readBody<{ machine?: string; ref?: string; root?: string }>(req);
+  const b = await readBody<{ machine?: string; ref?: string; root?: string; people?: unknown }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
   if (!D) return fail(res, 403, "Only a machine's owner can do that.");
-  const lid = launchId();
-  await steer(req, res, D, "cloud.pull", { ref: str(b.ref, 1000), ...(b.root ? { root: str(b.root, 1000) } : {}), lid }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r) });
+  const picked = b.people === undefined ? null : peoplePicked(req.user!.id, b.people);
+  if (picked?.error) return fail(res, picked.status!, picked.error);
+  const ref = str(b.ref, 1000);
+  const shared = picked?.people ? pullPeople(req, D, picked.people, codexTaskId(ref)) : null;
+  try {
+    await steer(req, res, D, "cloud.pull", { ref, ...(b.root ? { root: str(b.root, 1000) } : {}), lid: launchId() }, { done: (r) => (r.lid ? { ...r, lid: relay.idOf(D, r.lid) } : r), after: shared?.after, sending: shared?.sending });
+  } finally {
+    shared?.over();
+  }
 });
 
 // Archive a post out of the feed, or bring it back. Archiving a background session puts it to sleep too. Its

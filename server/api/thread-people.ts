@@ -3,7 +3,7 @@
 // Someone on an agent (agent_people) sees what it's called and its profile, and each thread it starts from then on starts
 // with them on it, as if you'd put each there yourself: taken off one, they stay off that one, and taken off the agent,
 // they stay on the threads they're on. A thread the composer started with other people picked has those instead
-// (launch_people), none of them too.
+// (launch_people), none of them too. So does one it pulled from the cloud.
 //
 // A thread gets them as its session's first hello arrives (startHear), once (thread_people's `started`). Should that be
 // missed, nobody sees the thread: never the other way round.
@@ -15,6 +15,7 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import { agentPeopleRows, contactOf, notContact, seesAgent } from "../core/follows.ts";
 import { noRole } from "../core/may.ts";
+import type { Viewer } from "../core/http.ts";
 import { agentRef, isOwner, ownerOf, viewerName } from "../core/refs.ts";
 import type { Device } from "../relay.ts";
 import { notReached, syncRel } from "./contacts-connection.ts";
@@ -60,6 +61,33 @@ export function peoplePicked(uid: string, asked: unknown): { people?: Picked; er
   return { people };
 }
 
+// A cloud session pulled here (threads.ts) with people picked. What teleports is a start like any other, and has them by
+// its launch. A Codex Cloud task (`task`: its id) has no launch, but the id of the thread it becomes: they're kept by
+// that, or go on the thread now when it's here already. `sending` and `after` are steer's; `over` is for once it's
+// answered: with nothing pulled, nobody's kept.
+export function pullPeople(req: Viewer, D: Device, people: Picked, task: string | null) {
+  const post = task ? relay.idOf(D, task) : null;
+  const here = !!task && !!D.store.state.sessions[task];
+  let kept: string | null = null;
+  return {
+    sending(args: Record<string, unknown>) {
+      if (here) return;
+      kept = post || relay.idOf(D, String(args.lid));
+      commit({ t: "launch.people", lid: kept, people, by: viewerName(req) });
+    },
+    after() {
+      kept = null;
+      if (!here) return;
+      const on = state.thread_people?.[post!]?.people || [];
+      for (const p of people) if (!on.some((x) => x.user === p.user)) commit({ t: "thread.people", post: post!, user: p.user, role: p.role, by: viewerName(req) });
+      syncRel();
+    },
+    over() {
+      if (kept) commit({ t: "launch.people", lid: kept, people: null });
+    },
+  };
+}
+
 // What a machine's changes say of a thread that started: the people it starts with go on it.
 export function startHear(D: Device, op): void {
   if (op?.t === "launch.archive") {
@@ -77,7 +105,7 @@ export function startHear(D: Device, op): void {
   if (state.thread_people?.[post]?.started) return;
   // Its own launch, not one that picked it up again later.
   const launched = Object.values(st.launches).filter((l) => l.post === s.id && !l.resume && state.launch_people?.[relay.idOf(D, l.id)]);
-  const lid = launched[0] ? relay.idOf(D, launched[0].id) : null;
+  const lid = launched[0] ? relay.idOf(D, launched[0].id) : state.launch_people?.[post] ? post : null;
   const picked = lid ? state.launch_people![lid] : null;
   // A start of this last hour with people picked whose session isn't known yet, with this agent: this may be the one, so its
   // agent's don't go on it meanwhile (launch.started says which).

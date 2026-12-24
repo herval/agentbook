@@ -22,7 +22,7 @@ const PORT = testPort(5000, 50);
 const URL = `http://127.0.0.1:${PORT}`;
 const FAKE = path.join(HOME, "fake-claude");
 fs.mkdirSync(FAKE);
-const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), FAKE_CLAUDE_DIR: FAKE, CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_CLONE_DIR: path.join(HOME, "clones"), GIT_ALLOW_PROTOCOL: "file" };
+const env = { ...process.env, AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_CLAUDE: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.ts"), AGENTBOOK_CODEX_BIN: path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-codex-cli.ts"), FAKE_CLAUDE_DIR: FAKE, CLAUDE_CONFIG_DIR: path.join(HOME, "claude"), AGENTBOOK_CLONE_DIR: path.join(HOME, "clones"), GIT_ALLOW_PROTOCOL: "file" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_OWNER", "AGENTBOOK_LAUNCH_ID", "AGENTBOOK_LABEL", "CLAUDE_JOB_DIR"]) delete env[k];
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "plugin");
 const project = path.join(HOME, "dev", "app");
@@ -171,6 +171,29 @@ try {
   check((await starts("sess-7", undefined, "Look again")) && (await until(() => sees(alice, "sess-7"))), "started with nothing said of who, it starts with its agent's people");
   await oscar.post("/api/agents/claude/people", { user: "alice", remove: true });
   check((await starts("sess-8", [{ user: "alice", role: "view" }], "Check the totals")) && (await until(async () => (await alice.get("/api/sessions/sess-8")).role)) === "view", "with alice picked as a Viewer, it starts with her on it");
+
+  // ---------- pulling one from the cloud with people picked ----------
+  const pulled = async (ref: string, people?: unknown) => oscar.post("/api/cloud/pull", { ref, root: project, people });
+  check((await pulled("https://claude.ai/code/session_01AAA", [{ user: "bob" }])).status === 409, "a pull shares with contacts alone too");
+  await oscar.post("/api/agents/claude/people", { user: "alice" });
+  const teleports = async (id: string, people?: unknown) => {
+    const r = await pulled(`https://claude.ai/code/session_01${id}`, people);
+    hook("SessionStart", { session_id: id, cwd: project, source: "startup" }, { AGENTBOOK_LAUNCH_ID: r.lid, AGENTBOOK_PID: "8106" });
+    return r.status === 200 && !!(await until(async () => (await stateOf(oscar.get)).sessions?.some((x) => x.id === id)));
+  };
+  const aloneToo = await teleports("sess-p1", []);
+  await sleep(300);
+  check(aloneToo && !(await sees(alice, "sess-p1")), "a claude.ai session pulled with nobody picked is oscar's alone, though Claude is shared with her");
+  check((await teleports("sess-p2")) && (await until(() => sees(alice, "sess-p2"))), "pulled with nothing said of who, it has its agent's people");
+  await oscar.post("/api/agents/claude/people", { user: "alice", remove: true });
+  check((await teleports("sess-p3", [{ user: "alice", role: "view" }])) && (await until(async () => (await alice.get("/api/sessions/sess-p3")).role)) === "view", "with alice picked as a Viewer, it comes with her on it");
+  const TASK = "task_e_0123456789abcdef";
+  const cloudTask = await pulled(TASK, [{ user: "alice", role: "view" }]);
+  check(cloudTask.kind === "codex" && (await until(async () => (await alice.get(`/api/sessions/${TASK}`)).role)) === "view", `so does a Codex Cloud task (${JSON.stringify(cloudTask).slice(0, 200)})`);
+  await put(TASK, "alice", { remove: true });
+  // By its link in other words: the gate takes the same pull twice in a row for a mistake.
+  check(!(await sees(alice, TASK)) && (await pulled(`https://chatgpt.com/codex/tasks/${TASK}`)).status === 200 && !(await sees(alice, TASK)), "pulled again with nothing said, one that's here keeps who's on it");
+  check((await pulled(`https://chatgpt.com/codex/tasks/${TASK}?again`, [{ user: "alice" }])).status === 200 && (await until(async () => (await alice.get(`/api/sessions/${TASK}`)).role)) === "comment", "and with alice picked, she's on it");
 
   // ---------- someone on a thread ----------
   check((await put("sess-a", "alice")).people?.map((p) => p.user).join() === "alice", "oscar shares wren's thread with her");

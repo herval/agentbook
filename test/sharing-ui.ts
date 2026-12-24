@@ -4,7 +4,8 @@
 // made it and the people on it with their roles; Add has the contacts who aren't on it, and then the roles, with none
 // picked; a row's role is a menu, which changes it or takes them off; each says with Undo what it did. A role that shows
 // someone private threads of yours, or the docs inside a doc, or lets them run an agent of yours, says so first, and
-// nothing happens until you say so. By mouse or keyboard, with a lot of contacts and with none.
+// nothing happens until you say so. By mouse or keyboard, with a lot of contacts and with none. And who you pick in the
+// box for a new thread goes with what that pulls from the cloud.
 // Run: node test/sharing-ui.ts
 
 import fs from "node:fs";
@@ -114,7 +115,7 @@ async function connectChrome() {
       const cdp = (method: string, params: object = {}) => send(method, params, sid);
       await cdp("Runtime.enable");
       await cdp("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: width < 600 });
-      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/spaces/*" }, { urlPattern: "*/people" }, { urlPattern: "*/members" }, { urlPattern: "*/contributors" }] });
+      await cdp("Fetch.enable", { patterns: [{ urlPattern: "*/api/spaces/*" }, { urlPattern: "*/people" }, { urlPattern: "*/members" }, { urlPattern: "*/contributors" }, { urlPattern: "*/api/cloud/pull" }] });
       const eq = cookie.indexOf("=");
       if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -364,6 +365,27 @@ try {
     await sleep(200);
     await phone.shot(`sharing-phone-${what}`);
   }
+
+  console.log("\n-- pulling from the cloud, in the box for a new thread");
+  const TASK = "https://chatgpt.com/codex/tasks/task_e_0123456789abcdef";
+  const SHARE = "document.querySelector('[data-launch] [data-share]')";
+  fakes.set("POST /api/cloud/pull", () => ({ json: { ok: true, id: "h2", kind: "codex" } }));
+  await tab.go("#/");
+  await press(SHARE);
+  await add("alice", "view");
+  check(await until(async () => (await tab.js(role("alice"))) === "Viewer"), `alice is picked as a Viewer (${await tab.js(TEXT)})`);
+  await press(SHARE);
+  await press("document.querySelector('[data-launch] [aria-label=\"Pull from the cloud\"]')");
+  const paste = `(() => { const i = document.querySelector('[data-cloud-url]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(TASK)}); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
+  await until(() => tab.js(paste));
+  await tab.shot("sharing-cloud-pull");
+  await press("document.querySelector('[data-cloud-pull]')");
+  const pull = await until(async () => sent.find((r) => r.at === "POST /api/cloud/pull"));
+  check(pull?.body.ref === TASK && JSON.stringify(pull.body.people) === JSON.stringify([{ user: "alice", role: "view" }]), `Pull says who's on the thread (${JSON.stringify(pull?.body)})`);
+  // The same page still, not loaded again: who's picked is only kept there.
+  await until(() => tab.js("location.hash.startsWith('#/threads/')"));
+  await tab.js("location.hash = '#/'");
+  check(await until(async () => (await tab.js(`${SHARE}?.title`)) === "Share: only you"), `and the next one starts with nobody picked (${await tab.js(`${SHARE}?.title`)})`);
 
   console.log("\n-- with more than ten contacts");
   for (const [user, name] of ["Ana Reis", "Bo Lind", "Cora Diaz", "Dov Katz", "Eli Moss", "Fay Wong", "Gus Holt", "Hana Ito", "Ivo Berg", "Jun Park", "Kit Vale"].map((n) => [n.split(" ")[0].toLowerCase(), n])) await contact(user, name);

@@ -426,7 +426,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
   const startWith = startWithOf(pick, sharePicked);
   const people = sharePicked ? startWith : undefined;
   const groupPicked = group?.id || pickedGroup(pageValue)?.id || null;
-  const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick };
+  const pullFrom: PullFrom = { clone: !!m.clone, root: m.root, agentId: pick, people };
 
   // The row under the box, and the presets as they'd start here.
   const { choices, savedNow, presetChip, agentChip, modelPair, modeChip, wsPair, whereChip } = launchChips(m, presets, {

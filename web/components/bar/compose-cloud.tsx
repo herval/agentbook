@@ -7,7 +7,8 @@ import { post } from "../../lib/api.ts";
 import { getDraft, setDraft, useDraft } from "../../lib/hooks.ts";
 import { go, NO_SCOPE, scopeHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
-import { cloudKind, setComposeUi } from "./compose-state.ts";
+import { cloudKind, setComposeUi, useStartWith } from "./compose-state.ts";
+import type { StartWith } from "./compose-state.ts";
 
 // What pulling needs of the composer under it: whether its workspace is one the machine has no checkout of (a
 // clone), its folder there, the agent picked (whose machine runs it), and who's on it (when that's not the agent's list).
@@ -15,6 +16,7 @@ export interface PullFrom {
   clone: boolean;
   root: string;
   agentId: string;
+  people?: StartWith;
 }
 
 function CloudHint({ link, project }: { link: string; project: string }) {
@@ -27,14 +29,15 @@ function CloudHint({ link, project }: { link: string; project: string }) {
 
 // A Claude session teleports into the workspace picked below, on its agent's machine, with the people picked.
 // A Codex Cloud task comes here, as a thread, with its changes to apply.
-export async function pullFromCloud(input: HTMLInputElement | null, { clone, root, agentId }: PullFrom) {
+export async function pullFromCloud(input: HTMLInputElement | null, { clone, root, agentId, people }: PullFrom) {
   const ref = (input?.value ?? getDraft("cloud")).trim();
   if (!ref) return input?.focus();
   if (clone) return toast("That machine has no checkout of this workspace yet. Pick one it has, or a folder, to teleport into.");
   const owner = agentOf(agentId).machine;
-  const r = await post<{ kind?: string; opened?: boolean; cmd?: string }>("/api/cloud/pull", { ref, root, machine: owner || undefined });
+  const r = await post<{ kind?: string; opened?: boolean; cmd?: string }>("/api/cloud/pull", { ref, root, machine: owner || undefined, people });
   if (!r.ok) return input?.focus();
   setDraft("cloud", "");
+  useStartWith.setState({ [agentId]: undefined });
   setComposeUi({ cloudOpen: false });
   input?.blur();
   if (r.data.kind === "codex") {

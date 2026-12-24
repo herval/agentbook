@@ -4498,7 +4498,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // session teleports into `root`, a checkout of its repository, in a terminal: Claude Code checks out its
   // branch there (asking before it stashes anything) and copies its conversation into a session here, whose
   // post takes the place of this launch's.
-  commands["cloud.pull"] = async ({ ref, root = "", visibility, lid: given }) => {
+  commands["cloud.pull"] = async ({ ref, root = "", lid: given }) => {
     if (given && !/^[\w-]{1,100}$/.test(given)) return no(400, "That isn't a launch id.");
     if (codexTaskId(ref)) {
       brought.add(codexTaskId(ref));
@@ -4512,7 +4512,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (!id) return no(400, "Paste a claude.ai/code session link, or a Codex Cloud task link (chatgpt.com/codex/tasks/…).");
     if (!root || !fs.existsSync(root) || !fs.statSync(root).isDirectory()) return no(400, "Pick the project to teleport it into: a checkout of its repository.");
     const lid = given || launchId();
-    commit({ t: "launch.add", lid, agent: "claude", root, prompt: `https://claude.ai/code/${id}`, teleport: id, visibility: isLevel(visibility) ? visibility : undefined });
+    commit({ t: "launch.add", lid, agent: "claude", root, prompt: `https://claude.ai/code/${id}`, teleport: id });
     const cmd = cloud.teleportCommand(id, { root, lid });
     try {
       await openTerminal(cmd);
