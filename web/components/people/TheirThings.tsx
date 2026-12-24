@@ -31,6 +31,7 @@ import { threadName } from "../../lib/agents.ts";
 import { ROLE_WORDS, atLeast, roleOf, viewsOnly } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
+import { SureButton } from "./Settings.tsx";
 import { SharedWait } from "./SharedAsk.tsx";
 import { Sharing } from "./Sharing.tsx";
 import type { ShareKind } from "./Sharing.tsx";
@@ -309,7 +310,12 @@ function TheirSharing({ kind, t, who, agents, most, leave, onChange }: { kind: S
               Rename
             </button>
           ) : null}
-          {owns ? btn(kind === "task" ? "Delete" : "Archive", { do: "archive", ...(kind === "task" ? {} : { archived: true }) }) : null}
+          {owns && kind === "task" ? (
+            <SureButton className="btn btn--sm btn--line" ask="Delete for everyone?" run={() => act({ do: "archive" })}>
+              Delete
+            </SureButton>
+          ) : null}
+          {owns && kind !== "task" ? btn("Archive", { do: "archive", archived: true }) : null}
         </div>
       ) : null}
     </div>

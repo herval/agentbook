@@ -1589,9 +1589,10 @@ try {
   const flakyNow = (await state()).tasks.find((t) => t.id === flaky.id);
   await post(`/api/tasks/${flaky.id}/delete`, {});
   check(!(await state()).tasks.some((t) => t.id === flaky.id) && (await post(`/api/tasks/${flaky.id}/done`, {})).status === 404, "a task can be deleted");
-  const restored = await post("/api/tasks", { text: flakyNow.text, rank: flakyNow.rank, sent: flakyNow.sent, posts: flakyNow.posts });
+  await post(`/api/tasks/${flaky.id}/restore`, {});
   tasks = (await state()).tasks;
-  check(tasks.find((t) => t.id === restored.id)?.sent[0]?.post === "sess-task" && tasks.find((t) => t.id === restored.id).posts.map((e) => `${e.post}:${e.by}`).join() === "sess-task:sent" && tasks.find((t) => t.id === restored.id).rank === flakyNow.rank, "and put back where it was, with its posts (Undo)");
+  const asIs = (t) => JSON.stringify({ ...t, changed: null });
+  check(flakyNow.sent[0]?.post === "sess-task" && asIs(tasks.find((t) => t.id === flaky.id)) === asIs(flakyNow), "and put back as it was, where it was, with its posts (Undo)");
 
   check((await post(`/api/workspaces/${notesWs.id}/delete`, {})).status === 200 && !(await state()).workspaces.some((w) => w.id === notesWs.id) && fs.existsSync(project) && (await post(`/api/workspaces/${notesWs.id}/delete`, {})).status === 404, "removing a workspace takes it off the list, and leaves its folder alone");
 
@@ -1716,7 +1717,7 @@ try {
   const kept = s.sessions.find((x) => x.id === "sess-1");
   check(kept?.title === "Add an embed widget" && kept.stats?.worked_ms === 65000 && kept.prs?.["https://github.com/x/dashy/pull/7"] && s.agents.length >= 1, "posts, with their transcript summaries, survive a restart");
   check(s.workspaces.some((w) => w.id === shopWs.id && w.repo === "github.com/acme/shop"), "and so do workspaces");
-  check(s.tasks.find((t) => t.id === dentist.id)?.text === "Book the dentist for Friday" && s.tasks.find((t) => t.id === restored.id)?.sent[0]?.post === "sess-task" && s.tasks.find((t) => t.id === restored.id).posts[0]?.post === "sess-task" && s.tasks.find((t) => t.text === "Review PR #1")?.from === "sess-1", "and tasks, with their posts");
+  check(s.tasks.find((t) => t.id === dentist.id)?.text === "Book the dentist for Friday" && s.tasks.find((t) => t.id === flaky.id)?.sent[0]?.post === "sess-task" && s.tasks.find((t) => t.id === flaky.id).posts[0]?.post === "sess-task" && s.tasks.find((t) => t.text === "Review PR #1")?.from === "sess-1", "and tasks, with their posts");
 } catch (e) {
   failures++;
   console.error(e);

@@ -196,7 +196,8 @@ export type TaskOp =
   // `forget`: a connector's task goes too, rather than staying out of sight so its issue doesn't come back.
   // `machine`: the one it belonged to (core/machines.ts stamps it), so its removal reaches the pages that had it.
   | { t: "task.remove"; tid: string; forget?: boolean; machine?: string | null }
-  | { t: "task.restore"; tid: string }
+  // What was deleted, put back as it was (`task`); or a connector's, back in sight.
+  | { t: "task.restore"; tid: string; task?: Task }
   // Sent to an agent (`launch`, the start it went out as).
   | { t: "task.send"; tid: string; launch: string; agent?: string | null; user?: string | null }
   // A session on another machine, which this one hears of from its server.
@@ -204,7 +205,8 @@ export type TaskOp =
   // A page linked to it, or unlinked (`linked: false`).
   | { t: "task.page"; tid: string; page?: string | null; linked?: boolean; by?: "agent" | "you" }
   // A thread linked to it, or unlinked, by you or by an agent from its thread (`by`, that thread).
-  | { t: "task.link"; tid: string; post: string; linked?: boolean; by?: string | null; user?: string | null }
+  // `was`: how it was on it, for one put back.
+  | { t: "task.link"; tid: string; post: string; linked?: boolean; by?: string | null; user?: string | null; was?: TaskPost }
   // A WIP of many from before tasks held pull requests: its task has what it had now, or it's put away.
   | { t: "wip.moved"; sid: string; task?: string | null };
 

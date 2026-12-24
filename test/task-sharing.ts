@@ -262,6 +262,30 @@ try {
   await alice.post(`/api/tasks/${X}/people`, { user: "oscar", role: "own" });
   check((await oscar.post(`/api/tasks/${X}/people`, { user: "bob", role: "view" })).status === 200 && (await taskIn(bob, X))?.role === "view", "made an Owner, he puts bob on it");
   check((await oscar.post(`/api/tasks/${X}/later`)).status === 403, "Later stays hers");
+  // Deleted by an Owner and undone: the task as it was, its creator's still.
+  const asIs = (t: Json) => JSON.stringify({ ...t, changed: null });
+  const whole = await taskIn(alice, X);
+  const undone = await oscar.post(`/api/tasks/${X}/delete`);
+  check(undone.status === 200 && !(await taskIn(alice, X)) && !(await taskIn(bob, X)), "he deletes it: it's gone for everyone on it");
+  check((await bob.post(`/api/tasks/${X}/restore`)).status === 404 && !(await taskIn(alice, X)), "which bob, a Viewer, can't undo");
+  check((await oscar.post(`/api/tasks/${X}/restore`)).status === 200 && asIs(await taskIn(alice, X)) === asIs(whole) && (await taskIn(oscar, X))?.owner_name === "alice" && (await taskIn(bob, X))?.role === "view", `he does: it's hers again, with the same threads, people and roles (${asIs(await taskIn(alice, X))})`);
+  check((await alice.post(`/api/tasks/${X}/restore`)).status === 200 && (await stateOf(alice.get)).tasks.filter((t) => t.text === whole.text).length === 1, "undone twice, there's still one");
+  // A thread taken off by an Owner and put back: hers, which he may not add himself.
+  const herTalk = (await alice.post("/api/talks", { text: "Hers, on her task" })).id;
+  await alice.post(`/api/tasks/${X}/link`, { post: herTalk });
+  const linkOf = async () => (await taskIn(alice, X)).posts.find((e: Json) => e.post === herTalk);
+  const first = await linkOf();
+  check(first && (await oscar.post(`/api/tasks/${X}/link`, { post: herTalk, linked: false })).status === 200 && !(await linkOf()), "an Owner takes her thread off");
+  check((await bob.post(`/api/tasks/${X}/link`, { post: herTalk })).status === 403 && !(await linkOf()), "bob can't put it back");
+  check((await oscar.post(`/api/tasks/${X}/link`, { post: herTalk })).status === 200 && JSON.stringify(await linkOf()) === JSON.stringify(first), `he can: linked by her, when she did (${JSON.stringify(await linkOf())})`);
+  await alice.post(`/api/tasks/${X}/link`, { post: herTalk, linked: false });
+  check((await oscar.post(`/api/tasks/${X}/link`, { post: herTalk })).status === 404 && !(await linkOf()), "but not once she took it off herself");
+  // And the creator, a thread she sees only by its being on her task.
+  const hisTalk = (await oscar.post("/api/talks", { text: "His, on her task" })).id;
+  await oscar.post(`/api/tasks/${X}/link`, { post: hisTalk });
+  const opens = async () => (await alice.get(`/api/q/thread/${hisTalk}?n=5`)).status === 200;
+  check((await opens()) && (await alice.post(`/api/tasks/${X}/link`, { post: hisTalk, linked: false })).status === 200 && !(await opens()), "she takes his off her task, and doesn't see it any more");
+  check((await alice.post(`/api/tasks/${X}/link`, { post: hisTalk })).status === 200 && (await opens()), "her Undo puts it back");
   await oscar.post(`/api/tasks/${X}/people`, { user: "bob", remove: true });
   await oscar.post(`/api/tasks/${X}/link`, { post: "sess-a", linked: false });
   const told = (await wren.get("/context")).text || "";

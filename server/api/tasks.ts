@@ -184,19 +184,34 @@ export const onTaskPage = (t: Task, page) => pagesOfTask(t).includes(page);
 const myGroupId = (req: Viewer, id: string) => (id && typeof id === "string" && myGroup(req, state.groups[id]) ? id : null);
 route("POST", "/api/tasks", async (req, res) => {
   if (!req.user) return fail(res, 403, "Tasks are kept where the page is.");
-  const b = await readBody<{ text?: string; note?: string; rank?: number; sent?: { launch?: string; agent?: string; post?: string; at?: string }[]; posts?: { post?: string; at?: string; by?: string }[]; pages?: (string | { page?: string; at?: string; by?: string })[]; page?: string; group?: string; workspace?: string; agent?: string; done?: boolean }>(req);
+  const b = await readBody<{ text?: string; note?: string; posts?: { post?: string; at?: string; by?: string }[]; pages?: string[]; page?: string; group?: string; workspace?: string; agent?: string }>(req);
   const { text, note } = titled(str(b.text, BODY_MAX), str(b.note, BODY_MAX));
   if (!text) return fail(res, 400, "Write the task.");
-  // A new task goes on top. Undoing a delete puts one back where it was, with the sessions it was sent to.
+  // A new task goes on top.
   const open = openTasks(req.user.id);
-  const rank = Number.isFinite(b.rank) ? b.rank : open.length ? rankFor(open[0], req.user.id) - 1 : 0;
-  const sent = (Array.isArray(b.sent) ? b.sent.slice(0, 20) : []).filter((e) => typeof e?.launch === "string").map((e) => ({ launch: str(e.launch, 200), agent: e.agent ? str(e.agent, 200) : null, post: e.post ? str(e.post, 300) : null, at: str(e.at, 40) || new Date().toISOString() }));
+  const rank = open.length ? rankFor(open[0], req.user.id) - 1 : 0;
   const posts = (Array.isArray(b.posts) ? b.posts.slice(0, 100) : []).filter((e) => typeof e?.post === "string").map((e) => ({ post: str(e.post, 300), at: str(e.at, 40) || new Date().toISOString(), by: ["sent", "you", "agent"].includes(e.by) ? (e.by as TaskPost["by"]) : "you" }));
-  // The pages it's on: `pages` (ids, or { page, at, by } as Undo puts back), or the one `page`.
-  const pages = [...(Array.isArray(b.pages) ? b.pages.slice(0, 50) : []), ...(b.page ? [b.page] : [])].map((e): { page?: string; at?: string; by?: string } => (typeof e === "string" ? { page: e } : e)).filter((e) => myPage(req, e?.page)).map((e) => ({ page: e.page, ...(e.at ? { at: str(e.at, 40) } : {}), ...(e.by === "agent" ? { by: "agent" as const } : {}) }));
-  const op = commit({ t: "task.add", tid: taskId(), owner: req.user.id, text, note: note || undefined, pages, group: myGroupId(req, b.group), workspace: myWorkspace(req, b.workspace), agent: taskAgent(b.agent), rank, done: !!b.done, sent, posts, who: viewerName(req) });
+  // The pages it's on: `pages`, or the one `page`.
+  const pages = [...(Array.isArray(b.pages) ? b.pages.slice(0, 50) : []), ...(b.page ? [b.page] : [])].filter((id) => myPage(req, id));
+  const op = commit({ t: "task.add", tid: taskId(), owner: req.user.id, text, note: note || undefined, pages, group: myGroupId(req, b.group), workspace: myWorkspace(req, b.workspace), agent: taskAgent(b.agent), rank, posts, who: viewerName(req) });
   ok(res, { id: op.tid });
 });
+// What was just taken away, kept in memory for its Undo.
+const UNDO_MS = 10 * 60e3;
+function undoable<T>() {
+  const kept = new Map<string, T>();
+  return {
+    get: (key: string) => kept.get(key),
+    drop: (key: string) => void kept.delete(key),
+    keep(key: string, x: T) {
+      kept.set(key, x);
+      setTimeout(() => kept.get(key) === x && kept.delete(key), UNDO_MS).unref();
+    },
+  };
+}
+const deleted = undoable<Task>();
+// A thread off a task (by both ids), as it was on it, by who took it off.
+const unlinked = undoable<{ by: string; was: TaskPost }>();
 // Its title and its note are its Editors'; its workspace, agent and group are its creator's own, and their things.
 route("POST", "/api/tasks/:id", async (req, res, { params }) => {
   const t = taskOr404(req, res, params.id, "edit");
@@ -244,33 +259,51 @@ route("POST", "/api/tasks/:id/delete", (req, res, { params }) => {
   const t = taskOr404(req, res, params.id, "own");
   if (!t) return;
   const people = peopleOn(t);
+  if (!t.source) deleted.keep(t.id, structuredClone(t));
   commit({ t: "task.remove", tid: t.id });
   people.forEach(flagsSoon);
+  ok(res);
+});
+// Undoing a delete: the task as it was, its creator's still, with everyone and everything on it. One from a connector was
+// only put out of sight.
+route("POST", "/api/tasks/:id/restore", (req, res, { params }) => {
+  const was = state.tasks[params.id] ? null : deleted.get(params.id);
+  if (was ? !atLeast(taskMay(req.user, was), "own") : !taskOr404(req, res, params.id, "own")) return was ? fail(res, 404, "No such task.") : undefined;
+  commit({ t: "task.restore", tid: params.id, ...(was ? { task: was } : {}) });
+  deleted.drop(params.id);
+  peopleOn(state.tasks[params.id]).forEach(flagsSoon);
   ok(res);
 });
 // Link a post you can see to the task (`linked: false` unlinks it). The post's id is the page's, with its
 // machine's prefix when it runs on another one.
 // On a task shared with others, its owner links any thread they see; anyone else on it adds and takes off their own
-// threads only.
+// threads only. What you just took off you can put back (Undo), someone else's too.
 route("POST", "/api/tasks/:id/link", async (req, res, { params }) => {
   const b = await readBody<{ post?: string; linked?: boolean }>(req);
   const linked = b.linked !== false;
-  // Anyone on it takes off their own.
-  const t = taskOr404(req, res, params.id, linked ? "edit" : "view");
-  if (!t) return;
   const post = str(b.post, 300);
+  const key = `${params.id} ${post}`;
+  const off = linked ? unlinked.get(key) : null;
+  const was = off && off.by === req.user?.id ? off.was : null;
+  const adds = linked && !was;
+  // Anyone on it takes off their own.
+  const t = taskOr404(req, res, params.id, adds ? "edit" : "view");
+  if (!t) return;
   if (!post) return fail(res, 400, "Say which thread.");
   // A thread you see: one on a machine, or one you started yourself (a talk).
-  if (linked && !(isTalkId(post) ? talkSeen(req, talkOf(post)) : viewForReq(req).sessions.some((s) => s.id === post))) return fail(res, 404, "No such thread.");
+  if (adds && !(isTalkId(post) ? talkSeen(req, talkOf(post)) : viewForReq(req).sessions.some((s) => s.id === post))) return fail(res, 404, "No such thread.");
   if (t.owner !== req.user.id) {
     const p = postRef(post);
     const theirs = p ? isOwner(req, p.D) : isTalkId(post) && talkMine(req, talkOf(post));
-    if (!theirs && (linked || !atLeast(taskMay(req.user, t), "own"))) return fail(res, 403, linked ? "You can only add your own threads here." : "Only the thread's owner, or an Owner of the task, can remove the thread.");
+    if (!theirs && (adds || !atLeast(taskMay(req.user, t), "own"))) return fail(res, 403, adds ? "You can only add your own threads here." : "Only the thread's owner, or an Owner of the task, can remove the thread.");
   }
   const p = linked ? postRef(post) : null;
   const shared = p ? keptOut(p.s, { tasks: [t.id] }) : null;
   if (shared) return fail(res, 403, `${shared} Pick another mode for ${whoOf(p!.id)} first.`);
-  commit({ t: "task.link", tid: t.id, post, linked, user: req.user.id });
+  const on = linked ? null : t.posts.find((e) => e.post === post);
+  if (on) unlinked.keep(key, { by: req.user.id, was: on });
+  else unlinked.drop(key);
+  commit({ t: "task.link", tid: t.id, post, linked, user: req.user.id, ...(was ? { was } : {}) });
   if (p) putOn(req, "task", t.id, relay.idOf(p.D, p.s.agent), { needs: "edit" });
   flagsTask(t);
   ok(res);
@@ -400,14 +433,6 @@ route("POST", "/api/tasks/:id/later", async (req, res, { params }) => {
   if (t.scope) commit({ t: "task.scope", tid: t.id, scope: null });
   ok(res);
 });
-// Undoing the delete of a task from a connector: it was only put out of sight.
-route("POST", "/api/tasks/:id/restore", (req, res, { params }) => {
-  const t = taskOr404(req, res, params.id, "own");
-  if (!t) return;
-  commit({ t: "task.restore", tid: t.id });
-  ok(res);
-});
-
 // --- sharing a task ---
 // Put someone with an account here on a task (on top of their list), say what they may do (`role`: Viewer, Editor or Owner;
 // Editor when none is said), or take them off (`remove`). Its Owners'.

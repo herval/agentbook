@@ -207,7 +207,8 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       break;
     }
     case "task.restore": {
-      if (state.tasks[op.tid]) state.tasks[op.tid].removed = null;
+      if (op.task) state.tasks[op.tid] ||= structuredClone(op.task);
+      if (state.tasks[op.tid]?.removed) state.tasks[op.tid].removed = null;
       break;
     }
     case "task.send": {
@@ -241,6 +242,7 @@ export function applyTask(state: State, op: Logged<TaskOp>, now: Iso): void {
       const t = state.tasks[op.tid];
       if (!t) break;
       if (op.linked === false) t.posts = t.posts.filter((e) => e.post !== op.post);
+      else if (op.was) linkPost(t, op.post, op.was.at, op.was.by, op.was.user);
       else linkPost(t, op.post, now, op.by ? "agent" : "you", op.user);
       break;
     }

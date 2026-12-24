@@ -278,6 +278,8 @@ try {
   const del = onB ? await post(B, `/api/tasks/${onB.id}/delete`, {}) : { status: 0 };
   check(del.status === 200, `oscar deletes it on beta's page (${del.status})`);
   check(await until(async () => !(await taskOn(A, "Check alpha's disk")) && !(await taskOn(C, "Check alpha's disk")), 20e3), "and it's gone from alpha's and gamma's pages too");
+  const undo = onB ? await post(B, `/api/tasks/${onB.id}/restore`, {}) : { status: 0 };
+  check(undo.status === 200 && (await until(async () => (await taskOn(A, "Check alpha's disk"))?.id === task.id && !!(await taskOn(C, "Check alpha's disk")), 20e3)), `undone there, it's back on all three (${undo.status} ${undo.error || ""})`);
   // An artifact's files come with it, and its versions' (server/page-bytes.ts): nobody has to open it there first.
   const sha = (text: string) => crypto.createHash("sha256").update(text).digest("hex");
   const blobAt = (name: string, text: string) => path.join(BASE, name, "server", "blobs", sha(text));

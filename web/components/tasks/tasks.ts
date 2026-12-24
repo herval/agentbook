@@ -9,7 +9,6 @@ import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { go, groupHref, NO_SCOPE, SCOPE_KEYS, scopeHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { canEdit } from "../../lib/may.ts";
-import { roleOf } from "../../../plugin/shared/roles.ts";
 import { sharedIn } from "../../lib/shared.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
@@ -184,18 +183,6 @@ export function cancelEdit() {
   for (const k of ["", "-ws", "-agent", "-group", "-note"]) setDraft(`task-${id}${k}`, "");
   setUi({ taskEdit: null, taskEditAt: null });
 }
-// The undo of a delete: one from a connector is only put out of sight, so its issue doesn't come back: Undo brings
-// it back as it was. A shared one comes back with its people.
-function undoDelete(task: TaskRow, { reshare = true, done = true } = {}) {
-  const again = async (id: string) => {
-    for (const p of task.people || []) await post(`/api/tasks/${encodeURIComponent(id)}/people`, { user: p.user, role: roleOf(p) });
-  };
-  return async () => {
-    if (task.source) return void post(`/api/tasks/${encodeURIComponent(task.id)}/restore`);
-    const x = await post<{ id: string }>("/api/tasks", { text: task.text, note: task.note, pages: task.pages, group: task.group, rank: task.rank, workspace: task.workspace, agent: task.agent, ...(done ? { done: task.done } : {}), sent: task.sent, posts: task.posts });
-    if (reshare && x.ok && x.data?.id) await again(x.data.id);
-  };
-}
 // Saving an edited task: only what changed; saving it empty deletes it.
 export async function saveTaskEdit(id: string, { text, note, ws, agent, group }: { text: string; note: string; ws: string | null; agent: string | null; group: string | null | undefined }) {
   if (ui().taskEdit !== id) return;
@@ -204,12 +191,7 @@ export async function saveTaskEdit(id: string, { text, note, ws, agent, group }:
   if (!task) return;
   // With no group of yours to pick, there's no menu, and its group stays as it is.
   const g = group === undefined ? (task.group ?? null) : group;
-  if (!text) {
-    const r = await post(`/api/tasks/${encodeURIComponent(id)}/delete`, {});
-    if (r.ok && getApp().route.name === "task" && getApp().route.id === id) go("#/tasks");
-    if (r.ok) toast("Deleted.", { label: "Undo", run: () => void undoDelete({ ...task, source: null }, { reshare: false, done: false })() });
-    return;
-  }
+  if (!text) return deleteTask(task);
   const change = { ...(text !== task.text ? { text } : {}), ...(note !== (task.note || "") ? { note } : {}), ...(ws !== task.workspace ? { workspace: ws } : {}), ...(agent !== (task.agent || null) ? { agent } : {}), ...(g !== (task.group || null) ? { group: g } : {}) };
   if (!Object.keys(change).length) return;
   const r = await post(`/api/tasks/${encodeURIComponent(id)}`, change);
@@ -233,14 +215,14 @@ export async function deleteTask(task: TaskRow | undefined) {
   if (!task) return;
   const r = await post(`/api/tasks/${encodeURIComponent(task.id)}/delete`, {});
   if (r.ok && getApp().route.name === "task" && getApp().route.id === task.id) go("#/tasks");
-  if (r.ok) toast("Deleted.", { label: "Undo", run: () => void undoDelete(task)() });
+  if (r.ok) toast("Deleted.", { label: "Undo", run: () => void post(`/api/tasks/${encodeURIComponent(task.id)}/restore`) });
 }
 // Taking yourself off a task shared with you.
 export async function leaveTask(task: TaskRow | undefined, id: string) {
   const r = await post(`/api/tasks/${encodeURIComponent(id)}/leave`, {});
   if (!r.ok) return;
   if (getApp().route.name === "task" && getApp().route.id === task?.id) go("#/tasks");
-  toast(`You're off "${task?.text || "it"}".`);
+  toast(task?.text ? `You're off "${task.text}".` : "You're off the task.");
 }
 // A new task, from a box: on top of your list, for a page, a group, a workspace and an agent. What was in the box
 // comes back when it didn't go.

@@ -101,6 +101,19 @@ await twoContacts("sharing-elsewhere", [7420, 7460], async ({ alice, bob, stop, 
       await until(async () => /Launch dates/.test(String(await his.js(textOf(".their-note")))));
       await new Promise((r) => setTimeout(r, 1000));
       check(!(await his.js(leave)) && /Viewer|Commenter/.test(String(await his.js(textOf(".their-note")))), `and has no Leave on the one inside it (${await his.js(textOf(".their-note"))})`);
+      // A task of hers he's an Owner of: Delete takes it from everyone, with no Undo here, so it asks first.
+      const badges = await make(alice, "/api/tasks", { text: "Order the badges" });
+      await post(alice, `/api/tasks/${badges}/people`, { user: "bob", role: "own" });
+      await asked(bob, "alice", `task:${badges}`);
+      await says(bob, "alice", `task:${badges}`, true);
+      const hersNow = async () => !!((await stateOf((p) => get(alice, p))).tasks || []).find((x: Json) => x.id === badges);
+      const del = (press: boolean) => his.js(`(() => { const b = [...document.querySelectorAll(".their-share button")].find((x) => x.textContent.trim().startsWith("Delete")); ${press ? "b?.click();" : ""} return b?.textContent.trim() || ""; })()`);
+      await until(() => has(badges));
+      await his.go(`#/people/alice/things/${badges}`);
+      check((await until(() => del(true))) === "Delete" && (await until(async () => (await del(false)) === "Delete for everyone?")) && (await hersNow()), `deleting a task of hers he's an Owner of asks first (${await del(false)})`);
+      await his.shot("sharing-elsewhere-delete");
+      await del(true);
+      check(await until(async () => !(await hersNow())), "and pressed again, it's gone from her page");
       check(!hers.errors.length && !bobs.errors.length, `no errors on either page (${[...hers.errors, ...bobs.errors].slice(0, 2).join(" | ")})`);
     } finally {
       await Promise.all([hers.close(), bobs.close()]);
