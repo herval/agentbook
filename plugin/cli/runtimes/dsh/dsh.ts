@@ -256,10 +256,10 @@ export function createDsh(): Runtime {
       }
       case "tool_call":
         c.calls.set(u.toolCallId, { name: u.title, args: u.rawInput });
-        if (quiet(u.title)) quietTool(d, u.toolCallId, u.title);
+        if (quiet(u.title, u.rawInput)) quietTool(d, u.toolCallId, u.title);
         else addTool(d, { id: u.toolCallId, at, name: u.title, args: u.rawInput, cwd: post(id)?.cwd });
         c.reply = null;
-        if (quiet(u.title)) return;
+        if (quiet(u.title, u.rawInput)) return;
         break;
       case "tool_call_update": {
         if (u.status !== "completed" && u.status !== "failed") return;

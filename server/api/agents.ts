@@ -7,8 +7,11 @@ import { blobs, relay } from "../core/state.ts";
 import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, ReadAnswer } from "../core/types.ts";
-import type { McpServerSeen } from "../../plugin/shared/types.ts";
+import type { McpServerSeen, Session } from "../../plugin/shared/types.ts";
 import { agentRef, agentsById, deviceFor, isOwner, markAll, ownerOf } from "../core/refs.ts";
+import { connectors, mcp } from "../core/services.ts";
+import { connectorKey } from "../../plugin/shared/mcps.ts";
+import { knownMcp, mcpSlug } from "../../plugin/shared/mcp-servers.ts";
 import { sharedOf, seesAgent, agentPeopleRows } from "../core/follows.ts";
 import { readOf, steer } from "../core/commands.ts";
 import { machineSeen } from "./views.ts";
@@ -266,6 +269,20 @@ route("GET", "/api/agents/:id", (req, res, { params }) => {
   if (!detail) return fail(res, 404, "No such agent");
   ok(res, detail);
 });
+type McpSeen = McpServerSeen & { used: number; sessions: number; seen: string };
+// The servers on its person's Connectors page that its threads called (ab_mcp), oldest thread first: a call is counted
+// by the name it was made to, which may be the connector's own or, for the first of a kind, the kind's ("gmail").
+function connectorsCalled(uid: string | undefined, threads: Session[]): McpSeen[] {
+  const theirs = connectors.mcps(uid);
+  const on = new Map((uid ? mcp.summary(uid) : []).map((s) => [s.id, s.on]));
+  return theirs.flatMap((c) => {
+    const kind = theirs.find((x) => x.server && x.server === c.server) === c ? knownMcp(c.server)?.name : null;
+    const names = [c.name, c.id, ...(kind && !theirs.some((x) => mcpSlug(x.name) === mcpSlug(kind)) ? [kind] : [])];
+    const keys = [...new Set(names.map(connectorKey))];
+    const uses = threads.map((s) => ({ s, n: keys.reduce((n, k) => n + (s.mcp_uses?.[k] || 0), 0) })).filter((x) => x.n);
+    return uses.length ? [{ name: c.name, key: keys[0], tools: on.get(c.id) || 0, state: c.signed_out ? ("auth" as const) : ("on" as const), used: uses.reduce((n, x) => n + x.n, 0), sessions: uses.length, seen: uses.at(-1).s.started }] : [];
+  });
+}
 function agentDetail(ref: AgentRef, req: Viewer) {
   const { D, local } = ref;
   const { mine, seen } = machineSeen(D, req);
@@ -289,11 +306,12 @@ function agentDetail(ref: AgentRef, req: Viewer) {
   const skillList = Object.values(skills).sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
   // Its MCP servers, for its owner: what its threads had (each as its newest thread listed it), in how many of them,
   // and how often they called its tools. Others don't see them: they're how it's set up, like its folders.
-  const mcps: Record<string, McpServerSeen & { used: number; sessions: number; seen: string }> = {};
+  const mcps: Record<string, McpSeen> = {};
   if (mine) {
     for (const s of newest)
       for (const m of s.mcps || []) mcps[m.key] = { ...m, used: mcps[m.key]?.used || 0, sessions: (mcps[m.key]?.sessions || 0) + 1, seen: s.started };
     for (const s of newest) for (const [key, n] of Object.entries(s.mcp_uses || {})) if (mcps[key]) mcps[key].used += n;
+    for (const m of connectorsCalled(ownerOf(D)?.id, newest)) mcps[m.key] = m;
   }
   const mcpList = Object.values(mcps).sort((a, b) => b.used - a.used || a.name.localeCompare(b.name));
   // Others see files only from posts whose work they see (whoever sees a thread does: the people it's shared with), and

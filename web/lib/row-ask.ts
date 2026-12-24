@@ -21,8 +21,10 @@ export interface RowAsk {
   // The button that opens it: "" when there's nothing more to see.
   open: string;
 }
-export function rowAsk(q: Pick<Question, "kind" | "detail" | "preview">, choices: { label: string; detail?: string | null }[]): RowAsk {
+export function rowAsk(q: Pick<Question, "kind" | "detail" | "preview" | "mcp">, choices: { label: string; detail?: string | null }[]): RowAsk {
   const whole = line(q.detail) && line(q.preview);
+  // A call to an MCP server: what it would send is a line for each of its arguments, which the box starts with.
+  if (q.mcp) return Object.keys(q.mcp.args).length ? { how: "", open: "Show all" } : { how: "buttons", open: "" };
   if (q.kind === "permission" || q.kind === "approve") return whole ? { how: "buttons", open: "" } : { how: "", open: "Show all" };
   if (q.kind === "multi") return { how: "", open: `Pick from ${choices.length}` };
   if (q.kind === "choice") {

@@ -8,6 +8,7 @@
 // when it's left out (an id, a default) is optional here. `seq` and `at` are the store's own (Logged).
 
 import type { AnswerFile, Avatar, AttachmentData, AttachmentType, BoxMember, FileRemote, Hook, HookWake, ImageBuild, ImageDef, Iso, Loop, MachineCloud, McpServerSeen, NewsItem, OutboxEvent, PingRef, PlanItem, PollWake, PostPr, Preset, QuestionOption, QuestionRoutine, RoutineRef, RunState, SessionState, SessionStats, SessionUpdate, Skill, SubRef, Task, TaskPage, TaskPost, TaskSent, TaskSource, TurnChanges, TurnShape, Visibility, Workspace } from "./types.ts";
+import type { McpAsked } from "./mcp-servers.ts";
 import type { ThemeId } from "./themes.ts";
 import type { AgentSet } from "./agents-on.ts";
 import type { Role } from "./roles.ts";
@@ -124,7 +125,7 @@ export type LaunchOp =
 /* ---------- questions, files and messages ---------- */
 
 export type QuestionOp =
-  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; always?: string | null; routine?: QuestionRoutine | null; sub?: SubRef | null; pins?: Record<string, string> }
+  | { t: "question.ask"; post: string; qid?: string; kind?: string; title: string; detail?: string; preview?: string; options?: QuestionOption[]; default?: string | null; until?: Iso | null; key?: string | null; request_id?: string | null; tool_name?: string | null; hook?: boolean; blocks?: boolean; other?: boolean; always?: string | null; routine?: QuestionRoutine | null; mcp?: McpAsked | null; sub?: SubRef | null; pins?: Record<string, string> }
   // `by`: "human" (with `user`, who), "agent" (one of theirs answered for them: `user` is its thread's name), or what
   // answered it instead ("terminal", "gone", "skipped", "expired"…).
   | { t: "question.answer"; qid: string; value: string | null; by?: string; user?: string | null; file_id?: string | null; file?: AnswerFile | null; mode?: Mode };

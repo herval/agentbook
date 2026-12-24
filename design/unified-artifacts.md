@@ -109,7 +109,7 @@ This already works: files, libraries from a CDN taken in, theme, deep links, sea
 | `artifact`: the page saves itself as a new version | New, through the bridge, for its owner and who can edit it |
 | `downloads`, `assets` | New, small |
 | `sample`: ask Claude | Our plan for `agentbook.ask(…, { answer: true })` (design/artifacts-quality.md, item 5) |
-| `mcp`: the viewer's connectors | Needs MCP connectors (design/mcp-connectors.md), which aren't built |
+| `mcp`: the viewer's connectors | MCP servers are on Connectors (docs/connectors.md); letting a page call them isn't built |
 | `room`, `comments`, `tts`, `dictation`, `files`, `desktop`, `ui` | `null`, which Claude's contract tells pages to expect |
 
 The frame gets a `window.claude.use` that answers for the abilities we have and gives `null` for the rest. An imported page then runs without its code being changed.

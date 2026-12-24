@@ -1,5 +1,6 @@
 // What a step names, in parts, for its row to show by name (StepName.tsx): the word its title starts with, the file's
-// name and folder, or the page's title and host. Pure, so test/step-names.ts checks it.
+// name and folder, the page's title and host, or the MCP server's name and its tool's. Pure, so test/step-names.ts
+// checks it.
 import type { Step } from "../../lib/types.ts";
 
 // The word the step's title starts with, when it's one that goes with what it names (transcript.ts describeTool).
@@ -32,9 +33,20 @@ export interface Named {
   name: string;
   dir: string;
   page: boolean;
+  server?: boolean;
+}
+// A call to an MCP server on Connectors: "Gmail search_threads", or "Ask to use Gmail send_message" of one that waits for
+// your yes (transcript.ts seenTitle, askedTitle).
+const ASKS = "Ask to use ";
+function serverParts(st: Step): Named | null {
+  const title = st.title || "";
+  const verb = title.startsWith(ASKS) ? ASKS.trim() : "";
+  const rest = verb ? title.slice(ASKS.length) : title;
+  return rest.startsWith(`${st.server} `) ? { verb, name: st.server, dir: rest.slice(st.server.length + 1), page: false, server: true } : null;
 }
 // What a step names, in parts, or null for one that names nothing (or a title in other words).
 export function namedOf(st: Step, title?: string | null): Named | null {
+  if (st.kind === "tool" && st.server) return serverParts(st);
   if (st.kind !== "tool" || !(st.path || st.url)) return null;
   const m = VERB.exec(st.title || "");
   if (!m) return null;

@@ -1,5 +1,5 @@
-// Connectors: other tools whose work comes in as tasks, or whose numbers your dashboards show (#/connectors, and the
-// card beside Tasks). What they say in words (each kind's name, what it's for, how its card and form say things),
+// Connectors: other tools whose work comes in as tasks, whose numbers your dashboards show, or that your agents use
+// (#/connectors, and the card beside Tasks). What they say in words (each kind's name, what it's for, how its card and form say things),
 // what's open on the page (a form, Remove pressed once, a sign-in with GitHub under way), and what their buttons do.
 import { Fragment, useState } from "react";
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
@@ -11,31 +11,29 @@ import { connectorsHref, go } from "../../lib/route.ts";
 import { signedOut } from "../../lib/session.ts";
 import { agentOf, getApp, setApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { AgentSeen, ApiUsage, ConnectorKind, ConnectorRow, GhApp, GhInstalls, GhSignin, GhSigninPoll } from "../../lib/types.ts";
+import type { AgentSeen, ApiUsage, ConnectorKind, ConnectorRow, GhApp, GhInstalls, GhSignin, GhSigninPoll, McpShort } from "../../lib/types.ts";
 import type { WorkspaceIssueSync } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
+import { MCP_MARKS } from "./mcp-marks.ts";
+import type { McpWhich } from "./mcp.ts";
 
 /* ---------- connectors: other tools whose work comes in as tasks ---------- */
 
-export type ConnectorCategory = "tasks" | "data" | "cloud" | "apis";
-export const CATEGORY_LABELS: Record<ConnectorCategory, string> = { tasks: "Tasks & code", data: "Data", cloud: "Cloud", apis: "APIs" };
-export const CATEGORY_TAG: Record<ConnectorCategory, string> = { tasks: "Tasks", data: "Data", cloud: "Cloud", apis: "APIs" };
+export type ConnectorCategory = "tools" | "tasks" | "data" | "cloud" | "apis";
+export const CATEGORY_LABELS: Record<ConnectorCategory, string> = { tools: "Tools", tasks: "Tasks & code", data: "Data", cloud: "Cloud", apis: "APIs" };
+export const CATEGORY_TAG: Record<ConnectorCategory, string> = { tools: "Tools", tasks: "Tasks", data: "Data", cloud: "Cloud", apis: "APIs" };
 
 export const KIND_NAMES: Record<string, string> = { linear: "Linear", github: "GitHub", datadog: "Datadog", boat: "boat", exe: "exe.dev", sprites: "Fly.io", openai: "OpenAI", gemini: "Gemini", jev: "Jev" };
+// A cloud's, on Add machine: what its machines cost while nothing runs on them.
 export const KIND_ABOUT: Record<string, string> = {
-  datadog: "Metrics, traces, monitors and events",
-  linear: "Issues assigned to you",
-  github: "Issues, reviews and pull requests",
   boat: "Sandboxes that sleep when idle, billed while on",
   exe: "VMs that stay on, billed by the month",
   sprites: "Sandboxes that sleep when idle, billed by use",
-  openai: "Text, images, speech and embeddings",
-  gemini: "Text, images, video, speech and embeddings",
-  jev: "Yes/no, choice and score answers",
 };
 
 export function categoryOf(x: ConnCtx, kind: string): ConnectorCategory {
   const k = kindOf(x, kind);
+  if (kind === "mcp") return "tools";
   if (k?.apis?.length) return "apis";
   if (k?.machines || kind === "boat") return "cloud";
   if ((k?.data && !k?.tasks) || kind === "datadog") return "data";
@@ -95,8 +93,15 @@ const BRAND_SVG: Record<string, ReactNode> = {
   ),
 };
 
-export function BrandIcon({ kind }: { kind?: string }) {
-  const known = kind ? BRAND_SVG[kind] : null;
+// The mark of a kind, or of an MCP server agentbook knows, by its id.
+const markOf = (kind: string | null | undefined): ReactNode =>
+  !kind ? null : (BRAND_SVG[kind] ?? (Object.hasOwn(MCP_MARKS, kind) ? (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path fill="currentColor" d={MCP_MARKS[kind]} />
+    </svg>
+  ) : null));
+export function BrandIcon({ kind }: { kind?: string | null }) {
+  const known = markOf(kind);
   return <span className="src-ico" aria-hidden="true">{known || <Icon name="plug" />}</span>;
 }
 
@@ -105,12 +110,12 @@ export const taskConnectorsOf = (list: ConnectorRow[] | undefined): ConnSeen[] =
   ((list || []) as ConnSeen[]).filter((c) => !c.off && TASK_CONNECTOR_KINDS.has(c.kind));
 
 export function BrandMark({ kind }: { kind: string }) {
-  const known = BRAND_SVG[kind];
+  const known = markOf(kind);
   return <span className={`brand-ico${known ? ` brand-ico--${kind}` : ""}`}>{known || <Icon name="plug" />}</span>;
 }
 
 export function ConnectorBrand({ kind, cat, size = "" }: { kind: string; cat?: ConnectorCategory; size?: "" | "sm" }) {
-  const known = BRAND_SVG[kind];
+  const known = markOf(kind);
   const fallback = cat === "cloud" ? "laptop" : cat === "data" ? "gauge" : "plug";
   return <span className={`cn-brand${known ? ` cn-brand--${kind}` : ""}${size ? ` cn-brand--${size}` : ""}`}>{known || <Icon name={fallback} />}</span>;
 }
@@ -152,7 +157,11 @@ export type ConnSeen = Omit<ConnectorRow, "teams"> & {
   lacks?: string[];
   workspace?: string | null;
   agent?: string | null;
+  // What your agents may use of its MCP server, for one with one (mcp.ts).
+  agents?: McpShort;
 };
+// Whose mark a connector has: its kind's, or its server's.
+export const brandOf = (c: Pick<ConnSeen, "kind" | "agents">): string => (c.kind === "mcp" && c.agents?.server) || c.kind;
 // What the page read besides the connectors: each kind there is, agentbook's GitHub App, and where it's installed.
 export interface ConnCtx {
   kinds: ConnectorKind[];
@@ -160,6 +169,8 @@ export interface ConnCtx {
   installs: GhInstalls | null;
   // An API connector's calls today and spending against its day limit (/api/connectors's api_usage).
   usage?: ApiUsage[];
+  // Whether the page's server takes MCP servers: one from before them doesn't.
+  servers?: boolean;
 }
 // What makes a key for one of the clouds, in your terminal, with what agentbook needs it to do (its `scopes`).
 export const keyCommand = (k: ConnectorKind | undefined): string | null =>
@@ -171,30 +182,49 @@ export const dataOnly = (x: ConnCtx, kind: string): boolean => (!!kindOf(x, kind
 export const secretLabel = (v: unknown, name: string): string => (typeof v === "string" ? v : (v as { label?: string } | null)?.label || name);
 
 // What's open on Connectors, all in one modal: a connector's panel (`open`: its id, or "add" for every kind there is),
-// and over it a step: its form (`edit`: its id, or "new:<kind>"), the one that asks before it's removed (`removing`), or
-// a new machine or image on a cloud (`making`). Besides: a sign-in with GitHub under way, what happened making
-// agentbook's GitHub App (`note`), and a count that asks for the list again (`seq`).
+// and over it a step: its form (`edit`: its id, or "new:<kind>"), the one that asks before it's removed (`removing`),
+// a new machine or image on a cloud (`making`), a part of an MCP server's panel (`part`), or what a server wants from you
+// to connect (`wants`). Besides: a server just connected, whose panel opens once the list has it (`coming`), what's typed
+// in Add's box (`find`), a sign-in with GitHub under way, what happened making agentbook's GitHub App (`note`), and a
+// count that asks for the list again (`seq`).
+export type McpPart = "tools" | "workspaces" | "machines" | "log";
+export interface McpWants {
+  which: McpWhich;
+  needs: "token" | "app";
+  name: string;
+  of: string; // whose app it takes (Google's, for Gmail)
+  get: string | null; // where to make one
+  redirect: string; // the address to give it
+  token: boolean; // a token does instead
+}
 interface ConnUi {
   open: string | null;
   making: "machine" | "image" | null;
   edit: string | null;
   removing: string | null;
+  part: McpPart | null;
+  wants: McpWants | null;
+  coming: string | null;
+  find: string;
   signin: GhSignin | null;
   note: string | null;
   seq: number;
 }
-export const useConnUi = create<ConnUi>(() => ({ open: null, making: null, edit: null, removing: null, signin: null, note: null, seq: 0 }));
+const NO_STEP = { making: null, edit: null, removing: null, part: null, wants: null, coming: null };
+export const useConnUi = create<ConnUi>(() => ({ open: null, ...NO_STEP, find: "", signin: null, note: null, seq: 0 }));
 export const setConnUi = useConnUi.setState;
 export const reloadConnectors = () => setConnUi((s) => ({ seq: s.seq + 1 }));
 
 // Open a connector's panel (its id), or every kind there is ("add").
-export const openPanel = (which: string) => setConnUi({ open: which, making: null, edit: null, removing: null });
+export const openPanel = (which: string) => setConnUi({ open: which, find: "", ...NO_STEP });
 // A connector's form (its id), or a new one's ("new:<kind>"): a step of the panel that's open, if one is.
-export const openForm = (which: string) => setConnUi({ edit: which, removing: null, making: null });
+export const openForm = (which: string) => setConnUi({ ...NO_STEP, edit: which });
+// A part of an MCP server's panel, over it.
+export const openPart = (part: McpPart) => setConnUi({ ...NO_STEP, part });
 // Back from a step to the panel under it, with any sign-in the step was waiting for.
-export const backToPanel = () => setConnUi({ edit: null, removing: null, making: null, signin: null });
+export const backToPanel = () => setConnUi({ ...NO_STEP, signin: null });
 // Close it all.
-export const closeForm = () => setConnUi({ open: null, making: null, edit: null, removing: null, signin: null });
+export const closeForm = () => setConnUi({ open: null, find: "", ...NO_STEP, signin: null });
 // Navigate to Connectors, optionally opening the setup form for a specific kind.
 export function goConnect(kind?: string) {
   closeForm();

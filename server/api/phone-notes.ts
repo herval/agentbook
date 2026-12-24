@@ -4,6 +4,7 @@
 
 import { conversationOf, stateOf } from "../../plugin/shared/store.ts";
 import { addedKey } from "../../plugin/shared/api.ts";
+import { MCP_ALLOW, MCP_DENY, argLines } from "../../plugin/shared/mcp-servers.ts";
 import { threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import type { Question } from "../../plugin/shared/types.ts";
 import type { Want } from "../phone-push.ts";
@@ -19,10 +20,16 @@ const RECENT_MS = 15 * 60e3;
 const enc = encodeURIComponent;
 const threadHash = (id: string) => `/threads/${enc(id)}`;
 
+// How much a notification shows of what a question is about.
+const SHOWN = 300;
+// A call to an MCP server (ab_mcp) as a notification says it: what it would send, by name.
+const callOf = (q: Pick<Question, "mcp">) => argLines(q.mcp?.args).map((a) => `${a.name}: ${a.says}`).join("\n");
 // What a question's notification offers: what its card does (choicesOf, web/components/post/Ask.tsx), when it's a tap.
-// Not a routine's OK, which Face ID signs each time: that's for the app.
-export function optionsOf(q: Pick<Question, "kind" | "options" | "routine">): { value: string; label: string; bad?: boolean }[] {
+// Not a routine's OK, which Face ID signs each time: that's for the app. A call to an MCP server is allowed from here
+// only when all it would send is shown; Always allow, which is for every call after it, is on its card.
+export function optionsOf(q: Pick<Question, "kind" | "options" | "routine"> & Partial<Pick<Question, "mcp">>): { value: string; label: string; bad?: boolean }[] {
   if (q.routine) return [];
+  if (q.mcp) return callOf(q).length <= SHOWN && !q.mcp.more ? [{ value: MCP_ALLOW, label: MCP_ALLOW }, { value: MCP_DENY, label: MCP_DENY, bad: true }] : [];
   if (q.kind === "permission") return [{ value: "allow", label: "Allow" }, { value: "deny", label: "Deny", bad: true }];
   if (q.kind === "approve") return [q.options?.[0]?.label || "Approve", q.options?.[1]?.label || "Reject"].map((x, i) => ({ value: x, label: x, ...(i ? { bad: true } : {}) }));
   if (q.kind === "choice") return (q.options || []).slice(0, 4).map((o) => ({ value: o.label, label: o.label }));
@@ -54,7 +61,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
     for (const q of open) {
       needy.add(p.id);
       const options = optionsOf(q);
-      wants.push({ kind: "question", key: `question:${q.id}`, ...thread(p), body: [cut(q.title, 300), cut(q.preview || q.detail, 300)].filter(Boolean).join("\n"), ...(options.length ? { question: { id: relay.idOf(p.D, q.id), options } } : {}), at: q.asked });
+      wants.push({ kind: "question", key: `question:${q.id}`, ...thread(p), body: [cut(q.title, 300), cut(q.mcp ? callOf(q) : q.preview || q.detail, SHOWN)].filter(Boolean).join("\n"), ...(options.length ? { question: { id: relay.idOf(p.D, q.id), options } } : {}), at: q.asked });
     }
     if (open.length) continue;
     const ended = p.s.failed?.at || p.s.turn_ended;

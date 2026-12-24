@@ -1,5 +1,5 @@
-// What a thread asks you, in its conversation (askBlock): a permission prompt, an approval, a pick of one or several,
-// a file, or words; and why it needs you when there's nothing to answer here (waitingElsewhere: a prompt elsewhere, or
+// What a thread asks you, in its conversation (askBlock): a permission prompt, a call to an MCP server, an approval, a
+// pick of one or several, a file, or words; and why it needs you when there's nothing to answer here (waitingElsewhere: a prompt elsewhere, or
 // an API error that cut off its turn, cutOffLine, which an expired login is, loginExpired).
 import { useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
@@ -20,7 +20,9 @@ import { modesOf, switchesHere } from "../thread/switches.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
+import { McpCall } from "./McpCall.tsx";
 import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
+import { MCP_ALLOW, MCP_ALWAYS, MCP_ANSWERS, MCP_DENY } from "../../../plugin/shared/mcp-servers.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { secretName } from "../../../plugin/shared/vault.ts";
 
@@ -66,18 +68,23 @@ export function AnswerBox({ q, other = false }: { q: Question; other?: boolean }
 const useMulti = create<Record<string, string[]>>(() => ({}));
 
 // What a question is about, as it is (the command, the message to send, the link to open), with its URLs as links:
-// every kind of question shows it, not only a yes/no, and still once it's answered (Answered).
+// every kind of question shows it, not only a yes/no, and still once it's answered (Answered). A call to an MCP server
+// is shown by its arguments' names; its `preview` is the same as JSON, for a page that doesn't know them.
 export const AskPreview = ({ q }: { q: Question }) =>
-  q.preview ? (
+  q.mcp ? (
+    <McpCall call={q.mcp} />
+  ) : q.preview ? (
     <pre className="cmd">
       <LinkUrls text={q.preview} />
     </pre>
   ) : null;
 export const Detail = ({ q }: { q: Question }) => (q.detail ? <p className="ask-text">{q.detail}</p> : null);
 // What a question offers to pick, as its buttons say and the answer it sends: a permission prompt's Allow and Deny,
-// an approval's two (Approve and Reject unless it named them), or its options.
+// an MCP call's three, an approval's two (Approve and Reject unless it named them), or its options.
 export const choicesOf = (q: Question): { label: string; value: string; detail?: string | null }[] =>
-  q.kind === "permission"
+  q.mcp
+    ? MCP_ANSWERS.map((x) => ({ label: x, value: x }))
+    : q.kind === "permission"
     ? [
         { label: "Allow", value: "allow" },
         ...(q.always ? [{ label: "Always allow", value: "always" }] : []),
@@ -86,6 +93,10 @@ export const choicesOf = (q: Question): { label: string; value: string; detail?:
     : q.kind === "approve"
       ? [q.options[0]?.label || "Approve", q.options[1]?.label || "Reject"].map((x) => ({ label: x, value: x }))
       : (q.options || []).map((o) => ({ label: o.label, value: o.label, detail: o.detail }));
+
+// What it wants to use, of a question that asks to use something: a permission prompt's tool, an MCP call's server. Its
+// title ("Allow Bash?") is what its Allow and Deny say already.
+export const usesOf = (q: Pick<Question, "kind" | "tool_name" | "mcp">): string => (q.mcp ? q.mcp.name : q.kind === "permission" ? q.tool_name || "a tool" : "");
 
 // Whether a permission can be allowed with Auto: on a thread in Ask that can be switched to Auto, so the prompts it would
 // ask next, it doesn't.
@@ -132,6 +143,26 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
             Deny
           </button>
           <span className="muted">{covers || elsewhere}</span>
+        </div>
+      </>
+    );
+  } else if (q.mcp) {
+    body = (
+      <>
+        <AskPreview q={q} />
+        <div className="ask-acts">
+          <button className="btn btn--dark" type="button" onClick={() => answer(MCP_ALLOW)}>
+            {MCP_ALLOW}
+          </button>
+          <button className="btn" type="button" onClick={() => answer(MCP_ALWAYS)}>
+            {MCP_ALWAYS}
+          </button>
+          <button className="btn" type="button" onClick={() => answer(MCP_DENY)}>
+            {MCP_DENY}
+          </button>
+          <span className="muted">
+            {MCP_ALWAYS} covers <code>{q.mcp.tool}</code> for every agent
+          </span>
         </div>
       </>
     );
@@ -223,15 +254,16 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
       </>
     );
   }
-  const flag = q.kind === "permission" ? `${by ? `${by} wants` : "Wants"} to use ${q.tool_name || "a tool"}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
+  const uses = usesOf(q);
+  const flag = uses ? `${by ? `${by} wants` : "Wants"} to use ${uses}` : `${by ? `${by} asks` : "Asks"} you${q.kind === "secret" ? " for a key" : ""}`;
   return (
     <div className={`ask${sending ? " is-sending" : ""}`} data-ask={q.id}>
       <p className="ask-flag">
         <Icon name="hand" />
         {flag}
         <span className="muted">{ago(q.asked)}</span>
-        {/* Any question but a permission prompt (that's what Deny is for) can be skipped. */}
-        {q.kind !== "permission" && (
+        {/* Any question but one with a Deny (a permission prompt, an MCP call) can be skipped. */}
+        {!uses && (
           <button
             className="ask-skip"
             type="button"
@@ -244,10 +276,10 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
           </button>
         )}
       </p>
-      {q.kind !== "permission" && (
+      {(!uses || (q.mcp && q.sub)) && (
         <p className="ask-q">
           {q.sub && <SubFrom parent={q.post} sub={q.sub} />}
-          {q.title}
+          {uses ? null : q.title}
         </p>
       )}
       {body}

@@ -35,7 +35,8 @@ export function SetRows({ children }: { children: ReactNode }) {
 // `sub`: a word or two beside the name (a version, a count). `note`: a line under it, for what someone would otherwise
 // lose or be stuck on. `wide`: its control goes under its name on a phone. `children`: what goes under the whole row.
 // `open` or `href`: what pressing the row does, said in full by `label` where the name alone doesn't ("Connect boat").
-export function SetRow({ icon, name, sub, note, end, open, href, label, mono = false, wide = false, children }: { icon?: ReactNode; name: ReactNode; sub?: ReactNode; note?: ReactNode; end?: ReactNode; open?: () => void; href?: string; label?: string; mono?: boolean; wide?: boolean; children?: ReactNode }) {
+// `act`: a button of its own on a row that opens, in the arrow's place.
+export function SetRow({ icon, name, sub, note, end, act, open, href, label, mono = false, wide = false, children }: { icon?: ReactNode; name: ReactNode; sub?: ReactNode; note?: ReactNode; end?: ReactNode; act?: ReactNode; open?: () => void; href?: string; label?: string; mono?: boolean; wide?: boolean; children?: ReactNode }) {
   return (
     <li className={wide ? "is-wide" : undefined}>
       <div className="set-line">
@@ -59,7 +60,7 @@ export function SetRow({ icon, name, sub, note, end, open, href, label, mono = f
         </span>
         <span className="set-end">
           {end}
-          {open || href ? <Icon name="next" /> : null}
+          {act ? <span className="set-over">{act}</span> : open || href ? <Icon name="next" /> : null}
         </span>
       </div>
       {children}

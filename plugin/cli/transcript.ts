@@ -18,7 +18,7 @@ import { commandKey, type Spawn } from "./detached.ts";
 import type { Loop } from "../shared/types.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import type { McpServerSeen, McpState } from "../shared/types.ts";
-import { countMcp, mcpKey, mcpTool } from "../shared/mcps.ts";
+import { answerIn, connectorCall, countMcp, mcpKey, mcpTool, NOT_RUN } from "../shared/mcps.ts";
 import { isVersion, olderVersion } from "../shared/versions.ts";
 
 // Claude Code's permission modes as a thread's (shared/runtimes.ts). Accept edits and Don't ask have none: a session
@@ -48,8 +48,11 @@ const BROWSE = /(?:^|__)(?:navigate|browser_navigate|navigate_page|new_page)$/;
 const webUrl = (u) => (typeof u === "string" && /^https?:\/\/[^\s]+$/i.test(u) && u.length <= 2000 ? u : null);
 // What a step names that its row can show by name: the file it read or changed (`path`, absolute) or the page it
 // read or went to (`url`). The page shows the file's name and the page's title, opens them, and the rest of the title
-// says what it did with them ("Read", "Edit", "Open").
-export function stepLink(name, input: ToolInput = {}) {
+// says what it did with them ("Read", "Edit", "Open"). Or the MCP server it called (`server`, its name on Connectors), which
+// the page shows with its mark.
+export function stepLink(name, input: ToolInput = {}): { path?: string; url?: string; server?: string } {
+  const server = connectorCall(name, input)?.server;
+  if (server) return { server };
   const p = ["Read", "Edit", "MultiEdit", "Write"].includes(name) ? input.file_path : name === "NotebookEdit" ? input.notebook_path : null;
   if (typeof p === "string" && path.isAbsolute(p)) return { path: p };
   const url = name === "WebFetch" || BROWSE.test(String(name || "")) ? webUrl(input.url) : null;
@@ -78,7 +81,14 @@ function notePages(d, text) {
 // ab_search and ab_thread_read, under whatever name an agent has them (mcp__plugin_agentbook_agentbook__ab_search,
 // mcp__agentbook__ab_search, ab_search): the agentbook tools that are steps, on every agent.
 export const SEEN_TOOL = /(?:^|_)ab_(?:search|thread_read)$/;
+// Whether a call to one of agentbook's own tools is a step all the same: those, and a call to a server on its person's
+// Connectors page (ab_mcp), by the server's name and the tool's.
+export const seenTool = (name, input): boolean => SEEN_TOOL.test(String(name || "")) || !!connectorCall(name, input);
+// A step's title once its call is back with `text`: one that only asked its person says so.
+export const askedTitle = (step: { tool?: string; title?: string }, text) => (/(?:^|_)ab_mcp$/.test(step.tool || "") && String(text || "").startsWith(NOT_RUN) ? `Ask to use ${step.title}` : step.title);
 export function seenTitle(name, input) {
+  const c = connectorCall(name, input);
+  if (c) return `${c.server} ${c.tool}`;
   let a = input;
   if (typeof a === "string") {
     try {
@@ -172,7 +182,7 @@ export function describeTool(name, input: ToolInput = {}, cwd = "") {
     case "ScheduleWakeup":
       return input.stop ? "Stop the loop" : `Check back in ${Math.round((Number(input.delaySeconds) || 60) / 60)}m${input.reason ? `: ${short(input.reason, 60)}` : ""}`;
     default: {
-      if (SEEN_TOOL.test(name)) return seenTitle(name, input);
+      if (seenTool(name, input)) return seenTitle(name, input);
       if (name.startsWith("mcp__")) {
         const [, server = "", tool = ""] = name.split("__");
         // Chrome's and computer use's screenshots, whichever tool takes them.
@@ -187,7 +197,7 @@ export function describeTool(name, input: ToolInput = {}, cwd = "") {
 
 // Tools that show up on agentbook anyway, or say nothing about the work. Not ab_search and a read of what it found:
 // you should see when an agent went through other threads, and for what.
-const QUIET = (name) => ((name.startsWith("mcp__plugin_agentbook_") || SHARED_CALL.test(name)) && !SEEN_TOOL.test(name)) || name === "ToolSearch" || name === "TodoWrite" || name === WRAP_UP;
+const QUIET = (name, input) => ((name.startsWith("mcp__plugin_agentbook_") || SHARED_CALL.test(name)) && !seenTool(name, input)) || name === "ToolSearch" || name === "TodoWrite" || name === WRAP_UP;
 
 // Claude Desktop's next-step box: a session there ends its turn by calling Desktop's own tool with a question for
 // the person (`ask`) and the buttons under it (`actions`: [{ label }], some with an `action` of Desktop's own, as
@@ -698,11 +708,12 @@ function take(d, e, cwd, span) {
         if (d.tasks.size > 200) d.tasks.delete(d.tasks.keys().next().value);
       }
       if (!b.is_error) noteLeft(d, step, e.toolUseResult, at);
+      const text = typeof b.content === "string" ? b.content : (b.content || []).map((x) => x.text || "").join(" ");
       if (b.is_error) {
-        const text = typeof b.content === "string" ? b.content : (b.content || []).map((x) => x.text || "").join(" ");
-        step.error = short(text, 160) || "Failed";
+        step.error = short(answerIn(text), 160) || "Failed";
         d.errors++;
       } else if (span) {
+        step.title = askedTitle(step, text);
         const lines = mcpLines.get(step);
         if (lines && !e.toolResultScreened && !e.toolUseResult?.backgroundTaskId && !e.mcpMeta?.isError) {
           lines.result = span;
@@ -726,7 +737,7 @@ function take(d, e, cwd, span) {
     if (b.type === "text" && b.text?.trim() && !filler) d.steps.push({ id: `t${d.n++}`, turn: d.turn, at, kind: "say", text: said(b.text) });
     if (b.type !== "tool_use") continue;
     if (b.name === "Skill" && b.input?.skill) d.skill_uses[b.input.skill] = (d.skill_uses[b.input.skill] || 0) + 1;
-    countMcp(d.mcp_uses, b.name);
+    countMcp(d.mcp_uses, b.name, b.input);
     if (b.name === "Skill" && b.input?.skill === "loop") d.slashLoop = true;
     if (b.name === "TodoWrite" && Array.isArray(b.input?.todos)) d.plan = b.input.todos.map((t) => ({ text: short(t.content, 120), now: short(t.activeForm || t.content, 120), status: t.status }));
     if (b.name === "Agent" || b.name === "Task") {
@@ -739,7 +750,7 @@ function take(d, e, cwd, span) {
     noteCall(d, b, at);
     noteWrapUp(d, b);
     if (b.name === "Bash") noteSpawn(d, b, at, describeTool(b.name, b.input, cwd));
-    if (QUIET(b.name)) continue;
+    if (QUIET(b.name, b.input)) continue;
     const step = { id: b.id, turn: d.turn, at, kind: "tool", tool: b.name, title: describeTool(b.name, b.input, cwd), ...stepLink(b.name, b.input) };
     if (span && mcpTool(b.name) && !OWN_CALL.test(b.name)) mcpLines.set(step, { use: span });
     d.steps.push(step);
@@ -778,7 +789,7 @@ function takeSub(d, sub, e, cwd, span) {
       if (w && b.type === "text" && b.text?.trim()) workerStep(w, { id: `${w.id}:say:${at}`, at, kind: "say", text: said(b.text, 1000) });
       if (b.type !== "tool_use") continue;
       if (w) w.step = { title: describeTool(b.name, b.input, cwd), at };
-      if (w && !QUIET(b.name)) workerStep(w, { id: b.id, at, kind: "tool", tool: b.name, title: w.step.title, ...stepLink(b.name, b.input) });
+      if (w && !QUIET(b.name, b.input)) workerStep(w, { id: b.id, at, kind: "tool", tool: b.name, title: w.step.title, ...stepLink(b.name, b.input) });
       sub.names.set(b.id, b.name);
       noteCommand(d, b, at);
       noteRead(d, b);
@@ -794,7 +805,9 @@ function takeSub(d, sub, e, cwd, span) {
     const st = b.type === "tool_result" && w?.steps?.find((x) => x.id === b.tool_use_id);
     if (st) {
       st.done = at;
-      if (b.is_error) st.error = short(typeof b.content === "string" ? b.content : (b.content || []).map((x) => x.text || "").join(" "), 160) || "Failed";
+      const text = typeof b.content === "string" ? b.content : (b.content || []).map((x) => x.text || "").join(" ");
+      if (b.is_error) st.error = short(answerIn(text), 160) || "Failed";
+      else st.title = askedTitle(st, text);
     }
     if (b.type !== "tool_result" || b.is_error || !sub.names.has(b.tool_use_id)) continue;
     const step = d.byId?.get(sub.step) || null;

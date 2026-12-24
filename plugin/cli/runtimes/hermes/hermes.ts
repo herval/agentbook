@@ -334,7 +334,7 @@ export function createHermes(): Runtime {
         // Hermes names an MCP server's tools mcp_<server>_<tool>, and a plugin's as they are; agentbook's are the ones
         // it has from here.
         const book = /^(?:mcp_agentbook_)?(ab_\w+)$/.exec(String(name || ""))?.[1];
-        if (book) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${book}`);
+        if (book) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${book}`, call.function?.arguments ?? call.arguments);
       }
     } else if (m.role === "tool") toolDone(d, m.tool_call_id, { at, error: /^(error|failed)\b/i.test(text) ? text : null, output: text });
     return { text, calls };

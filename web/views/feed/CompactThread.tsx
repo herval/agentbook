@@ -18,7 +18,7 @@ import { statusSubOf } from "../../lib/sub-status.ts";
 import { needsYouIn } from "../../lib/subs.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
-import { AnswerBox, answerWaits, AskBlock, choicesOf, threadQs, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { AnswerBox, answerWaits, AskBlock, choicesOf, threadQs, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { quickOk } from "../../components/thread/Bubble.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -99,14 +99,14 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
   };
   const answer = (value: string) => send({ value });
   const first = Math.max(0, choices.findIndex((c) => c.value === q.default));
-  const tool = q.tool_name || "a tool";
+  const uses = usesOf(q);
   return (
     <div className={`ask ask--row${sending ? " is-sending" : ""}`} data-ask={q.id}>
       <p className="ask-row-q">
-        {q.kind === "permission" ? (
+        {uses ? (
           <>
             {by ? <Asker t={by} /> : null}
-            {by ? " wants" : "Wants"} to use {tool}
+            {by ? " wants" : "Wants"} to use {uses}
           </>
         ) : (
           <>
@@ -115,7 +115,12 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
             {plainMentions(q.title)}
           </>
         )}
-        {q.preview && (a.how || q.kind === "permission") ? (
+        {q.mcp ? (
+          <>
+            {" "}
+            <code>{q.mcp.tool}</code>
+          </>
+        ) : q.preview && (a.how || q.kind === "permission") ? (
           <>
             {" "}
             <code>{a.how ? q.preview.trim() : startOf(q.preview)}</code>
@@ -141,8 +146,8 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
             {a.open}
           </button>
         ) : null}
-        {/* Nothing to answer: Skip, as where it opens. A permission prompt has Deny for that. */}
-        {q.kind === "permission" ? null : (
+        {/* Nothing to answer: Skip, as where it opens. A permission prompt, or an MCP call, has Deny for that. */}
+        {uses ? null : (
           <button className="btn btn--sm" type="button" onClick={() => void send({ skip: true })}>
             Skip
           </button>

@@ -1,9 +1,13 @@
 // What a step names, by name, wherever its steps show (a card's, its page's, its live line): the file it read or
 // changed (its name, its folder after it, quieter; a click opens it), the page it read or went to (its title, its
-// host after it; a click opens it), and the picture it saw, small, at the row's end (a click opens the viewer).
+// host after it; a click opens it), the MCP server it called (its mark and name, the tool after it), and the picture it
+// saw, small, at the row's end (a click opens the viewer).
 import type { Step } from "../../lib/types.ts";
 import { openPeek, openShot } from "../../lib/viewer.ts";
+import { knownNamed, mcpNamed } from "../../../plugin/shared/mcp-servers.ts";
+import { useApp } from "../../lib/store.ts";
 import { Icon } from "../Icon.tsx";
+import { BrandIcon } from "../tasks/connectors.tsx";
 import { hostOf, namedOf } from "./step-names.ts";
 import { useLinkSeen } from "./link-seen.ts";
 
@@ -17,6 +21,15 @@ function usePageTitle(thread: string | undefined, st: Step): string | null {
   return ask ? seen?.title || null : null;
 }
 
+// An MCP server's mark, by its name: one you named yourself ("Work mail") has the mark of the server your connector is for.
+function ServerMark({ name }: { name: string }) {
+  const kind = useApp((s) => {
+    const list = (s.data?.connectors || []).filter((c) => c.mcp).map((c) => ({ id: c.id, name: c.name, server: c.kind === "mcp" ? c.server || null : c.kind }));
+    return mcpNamed(list, name)?.server ?? knownNamed(name)?.id ?? null;
+  });
+  return <BrandIcon kind={kind} />;
+}
+
 // Its words: the verb, then the file or page by name (a link or a button, unless `plain`: inside a button already),
 // then its folder or host. A step that names nothing says its title.
 export function StepWords({ thread, st, all, plain = false }: { thread?: string; st: Step; all?: Step[]; plain?: boolean }) {
@@ -25,7 +38,14 @@ export function StepWords({ thread, st, all, plain = false }: { thread?: string;
   if (!n) return <>{st.title}</>;
   const icon = n.page ? <Icon name="globe" /> : null;
   let name;
-  if (plain || !thread) name = <span className="sp-name">{icon}{n.name}</span>;
+  if (n.server)
+    name = (
+      <span className="sp-name mcp-sp">
+        <ServerMark name={n.name} />
+        {n.name}
+      </span>
+    );
+  else if (plain || !thread) name = <span className="sp-name">{icon}{n.name}</span>;
   else if (n.page)
     name = (
       <a className="sp-name" href={st.url} target="_blank" rel="noopener" title={st.url}>
@@ -41,7 +61,8 @@ export function StepWords({ thread, st, all, plain = false }: { thread?: string;
     );
   return (
     <>
-      {n.verb} {name}
+      {n.verb ? `${n.verb} ` : ""}
+      {name}
       {n.dir && (
         <>
           {" "}

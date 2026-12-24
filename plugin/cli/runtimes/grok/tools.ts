@@ -3,7 +3,7 @@
 // tool, as `<server>__<tool>` with the tool's own input (agentbook's: agentbook__ab_post), and names one it calls
 // directly the same way.
 
-import { SEEN_TOOL } from "../../transcript.ts";
+import { seenTool } from "../../transcript.ts";
 
 type Input = Record<string, any>;
 
@@ -39,7 +39,8 @@ export function bookTool(u: Input | null | undefined): string | null {
 // after.
 export function toolOf(u: Input): { name: string; args: Input; quiet: boolean } {
   const book = bookTool(u);
-  if (book) return { name: `mcp__agentbook__${book}`, args: u.rawInput?.tool_input || u.rawInput || {}, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book}`) };
+  const given = u.rawInput?.tool_input || u.rawInput || {};
+  if (book) return { name: `mcp__agentbook__${book}`, args: given, quiet: !seenTool(book, given) };
   const raw: Input = u.rawInput && typeof u.rawInput === "object" ? u.rawInput : {};
   let name = nameOf(u);
   let args = raw;

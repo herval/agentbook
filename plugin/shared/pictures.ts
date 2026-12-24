@@ -22,6 +22,27 @@ export function imageType(buf: Buffer | null | undefined): PictureType | null {
   return null;
 }
 
+// A picture's width and height, from how it starts; null when that doesn't say.
+export function imageSize(buf: Buffer): { width: number; height: number } | null {
+  const type = imageType(buf);
+  if (type === "image/png" && buf.length >= 24) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  if (type === "image/gif") return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+  if (type === "image/webp" && buf.length >= 30) {
+    const kind = buf.toString("latin1", 12, 16);
+    if (kind === "VP8X") return { width: buf.readUIntLE(24, 3) + 1, height: buf.readUIntLE(27, 3) + 1 };
+    if (kind === "VP8 ") return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    if (kind === "VP8L") return { width: (buf.readUInt32LE(21) & 0x3fff) + 1, height: ((buf.readUInt32LE(21) >>> 14) & 0x3fff) + 1 };
+  }
+  // A JPEG is a row of pieces, each with its length: its frame's has the size.
+  for (let at = 2; type === "image/jpeg" && at + 9 <= buf.length && buf[at] === 0xff; ) {
+    const mark = buf[at + 1];
+    if (mark === 0xff) at++;
+    else if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark)) return { width: buf.readUInt16BE(at + 7), height: buf.readUInt16BE(at + 5) };
+    else at += 2 + buf.readUInt16BE(at + 2);
+  }
+  return null;
+}
+
 // A picture as an avatar: { image (the start of its sha256), type }. Throws, saying why, when it can't be one.
 export function pictureOf(buf: Buffer): { image: string; type: PictureType } {
   const type = imageType(buf);

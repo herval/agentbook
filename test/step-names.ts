@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // What a step names, by name: the file it read or changed, or the page it read or went to, kept on the step
 // (plugin/cli/transcript.ts stepLink; the other runtimes' tools through runtimes/kit/steps.ts toolLink), a page's
-// title from what its browser said, and the parts its row shows (web/components/thread/step-names.ts namedOf).
+// title from what its browser said, and the parts its row shows (web/components/thread/step-names.ts namedOf). And a
+// call to an MCP server on Connectors (ab_mcp): a step by the server's name and the tool's, though agentbook's other
+// tools are none, and counted under that server (plugin/shared/mcps.ts), on every runtime.
 // Run: node test/step-names.ts
 
 import fs from "node:fs";
@@ -9,6 +11,9 @@ import os from "node:os";
 import path from "node:path";
 import { createTranscripts, describeTool, pageTitles, stepLink } from "../plugin/cli/transcript.ts";
 import { toolLink, toolTitle } from "../plugin/cli/runtimes/kit/steps.ts";
+import { serverIn, stepOf } from "../plugin/cli/runtimes/codex/items.ts";
+import { fromTool } from "../plugin/cli/context.ts";
+import { connectorCall, connectorKey, countMcp, NOT_RUN } from "../plugin/shared/mcps.ts";
 import { namedOf } from "../web/components/thread/step-names.ts";
 import type { Step } from "../web/lib/types.ts";
 
@@ -67,6 +72,45 @@ check(same(pageTitles("### Page state\n- Page URL: https://example.com/\n- Page 
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+/* ---------- a call to an MCP server on Connectors ---------- */
+{
+  const book = "mcp__plugin_agentbook_agentbook__ab_mcp";
+  const find = { action: "call", server: "gmail", tool: "search_threads", args: { query: "invoice" } };
+  check(same(connectorCall(book, find), { server: "Gmail", tool: "search_threads", key: "ab:gmail" }), "a call with ab_mcp is to the server it names, as agentbook spells it");
+  check(same(connectorCall("ab_mcp", JSON.stringify({ server: "Work mail", tool: "send" })), { server: "Work mail", tool: "send", key: connectorKey("work-mail") }), "one of the person's own naming too, its arguments as JSON");
+  check(connectorCall(book, { action: "list", server: "gmail", tool: "search_threads" }) === null && connectorCall(book, { action: "call", server: "gmail" }) === null && connectorCall("mcp__x__tab_mcp", find) === null && connectorCall("ab_mcp", "{") === null, "a list isn't a call, nor is one that names no tool, nor another server's tool");
+  const uses: Record<string, number> = {};
+  for (const [name, input] of [[book, find], [book, find], [book, { action: "list" }], ["mcp__linear__list_issues", {}], ["Read", {}]] as [string, unknown][]) countMcp(uses, name, input);
+  check(same(uses, { "ab:gmail": 2, plugin_agentbook_agentbook: 1, linear: 1 }), "its calls count under it, a list under agentbook");
+  check(describeTool(book, find) === "Gmail search_threads" && toolTitle("mcp__agentbook__ab_mcp", find) === "Gmail search_threads", "its step says the server and the tool, on Claude Code and on the runtimes that share their steps");
+  const item = (text: string) => ({ type: "mcpToolCall", server: "agentbook", tool: "ab_mcp", arguments: find, result: { content: [{ type: "text", text }] } });
+  check(stepOf(item("3 threads"), "/w") === "Gmail search_threads" && stepOf(item(`${NOT_RUN} Allow…`), "/w") === "Ask to use Gmail search_threads", "and on Codex");
+  check(same(stepLink(book, find), { server: "Gmail" }) && same(toolLink("mcp__agentbook__ab_mcp", find, "/w"), { server: "Gmail" }) && same(serverIn(item("3 threads")), { server: "Gmail" }), "and each of them keeps which server, for its mark");
+  check(same(stepLink(book, { action: "list" }), {}) && same(serverIn({ type: "mcpToolCall", server: "linear", tool: "list_issues", arguments: {} }), {}) && same(serverIn({ type: "commandExecution", command: "ls" }), {}), "a list names none, nor does another server's own tool");
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-step-mcp-"));
+  const file = path.join(dir, "t.jsonl");
+  const entry = (e: object) => fs.appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), ...e }) + "\n");
+  const use = (id: string, name: string, input: object) => entry({ type: "assistant", message: { model: "claude-opus-5-6", content: [{ type: "tool_use", id, name, input }] } });
+  const result = (id: string, text: string, is_error = false) => entry({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }], is_error }] } });
+  entry({ type: "user", message: { role: "user", content: "find the invoice" } });
+  use("l1", book, { action: "list" });
+  result("l1", "Gmail:\n- search_threads");
+  use("c1", book, find);
+  result("c1", fromTool("Gmail", "search_threads", "3 threads", false));
+  use("c2", book, { ...find, tool: "send_message" });
+  result("c2", `${NOT_RUN} Allow send_message on Gmail? is on the person's Needs you (question 1).`);
+  use("c3", book, { ...find, tool: "get_thread" });
+  result("c3", fromTool("Gmail", "get_thread", "No thread 42.", true), true);
+  const d = createTranscripts().digest({ id: "t", transcript: file, cwd: "/w/shop" });
+  const steps = (d.steps as Step[]).filter((x) => x.kind === "tool");
+  check(same(steps.map((x) => x.title), ["Gmail search_threads", "Ask to use Gmail send_message", "Gmail get_thread"]), "in a transcript: each call is a step, one that only asked says so, and a list is none");
+  check(steps.every((x) => x.server === "Gmail"), "with its server on it");
+  check(steps[2]?.error === "No thread 42.", "and one that failed says what the server said, without the marks around it");
+  check((d.mcp_uses as Record<string, number>)["ab:gmail"] === 3, "all three counted under the server");
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
 /* ---------- other runtimes' tools ---------- */
 
 check(same(toolLink("read", { path: "src/a.ts" }, "/w/shop"), { path: "/w/shop/src/a.ts" }), "an OpenClaw read names its file, made whole from its folder");
@@ -89,6 +133,9 @@ check(same(namedOf(tool({ title: "Read xtermjs.org", url: "https://xtermjs.org/d
 check(same(namedOf(tool({ title: "Read xtermjs.org", url: "https://www.xtermjs.org/docs/api/addons/fit/" })), { verb: "Read", name: "xtermjs.org/docs/api/addons/fit", dir: "", page: true }), "one with no title: where it is");
 check(namedOf(tool({ title: "Use claude-in-chrome navigate", url: "http://localhost:5181/" })) === null, "a title in other words stays as it is");
 check(namedOf(tool({ title: "Open x", url: "javascript:alert(1)" })) === null && namedOf(tool({ title: "Open x", url: "file:///etc/passwd" })) === null, "an address that isn't a web page's names nothing (it never becomes a link)");
+check(same(namedOf(tool({ title: "Work mail send_message", server: "Work mail" })), { verb: "", name: "Work mail", dir: "send_message", page: false, server: true }), "a call to an MCP server: the server, then its tool");
+check(same(namedOf(tool({ title: "Ask to use Gmail send_message", server: "Gmail" })), { verb: "Ask to use", name: "Gmail", dir: "send_message", page: false, server: true }), "and one that waits for your yes");
+check(namedOf(tool({ title: "Look at the invoice", server: "Gmail" })) === null, "one with a title in other words stays as it is");
 check(namedOf(tool({ title: "Run the tests" })) === null && namedOf({ id: "s", kind: "say", text: "Read it", path: "/a" } as Step) === null, "and so does a step that names nothing, or something it said");
 
 console.log(failures ? `\n${failures} failed` : "\nAll passed");
