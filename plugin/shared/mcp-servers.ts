@@ -32,7 +32,7 @@ export interface KnownMcp {
 const GOOGLE = { of: "Google", get: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=web&isAgent=true" };
 // (Google's documents don't list openid and email, which say whose account it is.)
 const google = (names: string) => ["openid", "email", ...names.split(" ").map((n) => `https://www.googleapis.com/auth/${n}`)];
-// In the order Add lists them.
+// In the order Add lists them. Figma's isn't one: it takes only the clients Figma has put on its own list.
 export const KNOWN_MCPS: KnownMcp[] = [
   { id: "gmail", name: "Gmail", url: "https://gmailmcp.googleapis.com/mcp/v1", issuer: "https://accounts.google.com", app: GOOGLE, scopes: google("gmail.readonly gmail.compose gmail.modify gmail.settings.basic") },
   { id: "googlecalendar", name: "Google Calendar", url: "https://calendarmcp.googleapis.com/mcp/v1", issuer: "https://accounts.google.com", app: GOOGLE, scopes: google("calendar.calendarlist.readonly calendar.events.freebusy calendar.events.readonly calendar.events") },
@@ -41,13 +41,13 @@ export const KNOWN_MCPS: KnownMcp[] = [
   { id: "slack", name: "Slack", url: "https://mcp.slack.com/mcp", issuer: "https://mcp.slack.com", app: { of: "Slack", get: "https://api.slack.com/apps" } },
   { id: "sentry", name: "Sentry", url: "https://mcp.sentry.dev/mcp", issuer: "https://mcp.sentry.dev" },
   { id: "stripe", name: "Stripe", url: "https://mcp.stripe.com", issuer: "https://access.stripe.com/mcp" },
-  { id: "figma", name: "Figma", url: "https://mcp.figma.com/mcp", issuer: "https://api.figma.com" },
   { id: "atlassian", name: "Atlassian", url: "https://mcp.atlassian.com/v1/mcp", issuer: "https://mcp.atlassian.com" },
   { id: "vercel", name: "Vercel", url: "https://mcp.vercel.com", issuer: "https://vercel.com" },
   { id: "cloudflare", name: "Cloudflare", url: "https://mcp.cloudflare.com/mcp", issuer: "https://mcp.cloudflare.com" },
   { id: "supabase", name: "Supabase", url: "https://mcp.supabase.com/mcp", issuer: "https://api.supabase.com" },
   { id: "posthog", name: "PostHog", url: "https://mcp.posthog.com/mcp", issuer: "https://oauth.posthog.com" },
-  { id: "canva", name: "Canva", url: "https://mcp.canva.com/mcp", issuer: "https://mcp.canva.com" },
+  // (mcp.canva.com refuses the relay's address, "Invalid redirect URI"; this one takes an app of one's own.)
+  { id: "canva", name: "Canva", url: "https://api.canva.com/connect/v1/mcp", issuer: "https://www.canva.com", app: { of: "Canva", get: "https://www.canva.com/developers/apps" } },
   { id: "todoist", name: "Todoist", url: "https://ai.todoist.net/mcp", issuer: "https://todoist.com" },
   { id: "excalidraw", name: "Excalidraw", url: "https://mcp.excalidraw.com/mcp" },
 ];
