@@ -23,6 +23,7 @@ At launch, the app copies the agentbook it carries into `~/.agentbook/runtime/<v
 
 - If nothing is running, it starts agentbook-cli and the page, and points Claude Code's agentbook plugin at `runtime/current/agentbook`.
 - If another version is running, it waits until no agent is mid-turn, stops that version, copies the database, and starts its own. If the new version doesn't answer within a minute, it goes back to the one before, restores the database, and marks the new version bad in `runtime/state.json`, so it isn't tried again.
+- If the version the app carries is bad and nothing is running (after the Mac restarts, say), it starts the last good one: `runtime/current`, else `runtime/previous`.
 - `runtime/current` and `runtime/previous` are links to the two latest versions. Older versions that ran are removed.
 
 `agentbook-cli update` says "agentbook for Mac updates agentbook here" for agentbook run this way. `agentbook-cli runtime status` lists the versions.
@@ -90,7 +91,7 @@ This builds from a clean tree. It signs everything with the team's Developer ID,
 
 ## Test
 
-`node test/mac-runtime.ts` covers taking over, going back, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications. `node test/mac-tabs-ui.ts` covers the row of tabs, dragging one and its menu, in a real browser. `node test/hubs.ts` covers the list of servers, and `node test/no-page.ts` turning agentbook off.
+`node test/mac-runtime.ts` covers taking over, going back, starting the last good version in place of a bad one, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications. `node test/mac-tabs-ui.ts` covers the row of tabs, dragging one and its menu, in a real browser. `node test/hubs.ts` covers the list of servers, and `node test/no-page.ts` turning agentbook off.
 
 To try the app without touching the agentbook you use, point it at a scratch folder and ports. `AGENTBOOK_MAC_MENU` makes a Debug build write its menu, and what each window shows, to a file every 2 seconds. Leave out `AGENTBOOK_HOME`, which a session agentbook runs has: with it, the scratch agentbook is your account's, and takes the place of the one you use.
 

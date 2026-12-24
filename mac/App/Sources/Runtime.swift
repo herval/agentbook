@@ -222,7 +222,9 @@ final class Runtime {
                     if !Task.isCancelled { await use(dir, version: version) }
                 }
             case "bad":
-                await failed("agentbook \(version) \(said?["why"] as? String ?? "didn't start here").")
+                // The last good one runs in its place, unless there's none.
+                let why = "\(version) \(said?["why"] as? String ?? "didn't start here")."
+                await failed((said?["instead"] as? String).map { "agentbook \($0) is running, as \(why)" } ?? "agentbook \(why)")
             default:
                 await refresh()
             }

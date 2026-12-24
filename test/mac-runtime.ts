@@ -2,8 +2,9 @@
 // agentbook for Mac's versions of agentbook (plugin/cli/runtime.ts, plugin/lib/mac-runtime.ts): each in a folder of
 // its own under the runtime folder, as the app copies them in, and `runtime use` run from one makes it the one that
 // runs. Nothing running: it starts. Another running: it takes that one's place. One that doesn't start: the one before
-// comes back, and that version isn't tried again. And what runs from one isn't updated from GitHub, and Claude Code's
-// marketplace for the plugin is the version in use, whichever that is.
+// comes back, and that version isn't tried again: with nothing running, the last one that works starts in its place.
+// And what runs from one isn't updated from GitHub, and Claude Code's marketplace for the plugin is the version in use,
+// whichever that is.
 // Run: node test/mac-runtime.ts
 
 import { spawnSync } from "node:child_process";
@@ -55,6 +56,13 @@ function version(name: string, v: string, { broken = false } = {}) {
   if (broken) fs.writeFileSync(path.join(dir, "agentbook", "plugin", "cli", "main.mjs"), "process.exit(3);\n");
   return path.join(dir, "agentbook", "plugin");
 }
+const state = () => JSON.parse(fs.readFileSync(path.join(RUNTIMES, "state.json"), "utf8"));
+const stop = async () => {
+  const h = await health();
+  if (h?.pid) process.kill(h.pid, "SIGTERM");
+  for (let i = 0; i < 100 && (await health()); i++) await sleep(100);
+  return !(await health());
+};
 const use = (root: string, ...args: string[]) => {
   const r = spawnSync(process.execPath, [path.join(root, "agentbook.mjs"), "runtime", "use", "--json", ...args], { env, encoding: "utf8", timeout: 120e3 });
   let out: Json = null;
@@ -92,7 +100,7 @@ try {
   const v3 = version("0.6.1-c", "0.6.1", { broken: true });
   const bad = use(v3);
   check(bad.status !== 0 && /won't be tried again/.test(bad.text) && (await runsFrom(v2)), `one that doesn't start leaves the one before running (${bad.text.slice(-300)})`);
-  check(!!JSON.parse(fs.readFileSync(path.join(RUNTIMES, "state.json"), "utf8")).bad?.["0.6.1-c"] && link("current") === "0.6.0-b", "is marked bad, and isn't current");
+  check(!!state().bad?.["0.6.1-c"] && link("current") === "0.6.0-b", "is marked bad, and isn't current");
   check(use(v3).out?.state === "bad", "and isn't tried again unless asked");
 
   const back = use(v1);
@@ -114,12 +122,51 @@ try {
   const { claudePluginSteps } = await import("../plugin/cli/claude-plugin.ts");
   const steps = claudePluginSteps(path.dirname(v1));
   check(steps[0]?.join(" ") === `plugin marketplace add ${path.join(RUNTIMES, "current", "agentbook")}`, `Claude Code gets the plugin from the version in use (${JSON.stringify(steps[0])})`);
+
+  // The Mac restarted: nothing runs, and the version the app carries is still the bad one (0.6.1-c, copied in above).
+  check(use(v3).out?.instead === "0.6.0", "a bad one says which version runs in its place");
+  check(await stop(), "(the running one stopped)");
+  const nodeRan = path.join(BASE, "node-ran");
+  fs.mkdirSync(path.join(RUNTIMES, "0.6.0-a", "node", "bin"), { recursive: true });
+  fs.writeFileSync(path.join(RUNTIMES, "0.6.0-a", "node", "bin", "node"), `#!/bin/sh\necho "$1" >> "${nodeRan}"\nexec "${process.execPath}" "$@"\n`, { mode: 0o755 });
+  const after = use(v3);
+  check(after.status === 0 && after.out?.state === "bad" && after.out.version === "0.6.1" && after.out.instead === "0.6.0" && (await runsFrom(v1)), `with nothing running, a bad one starts the one in use, and says so (${after.text.slice(-300)})`);
+  check(link("current") === "0.6.0-a" && link("previous") === "0.6.0-b" && !!state().bad?.["0.6.1-c"], "which stays the one in use, and the bad one bad");
+  check(fs.existsSync(nodeRan) && fs.readFileSync(nodeRan, "utf8").trim() === path.join(v1, "agentbook.mjs"), "with that version's own Node: the bad one's goes with its folder");
+
+  // The folder of the one in use is gone.
+  check(await stop(), "(stopped again)");
+  fs.rmSync(path.join(RUNTIMES, "0.6.0-a"), { recursive: true });
+  version("0.6.1-c", "0.6.1", { broken: true });
+  const gone = use(v3);
+  check(gone.status === 0 && gone.out?.state === "bad" && gone.out.instead === "0.6.0" && (await runsFrom(v2)), `with the one in use gone, the one before starts (${gone.text.slice(-300)})`);
+  check(link("current") === "0.6.0-b" && !link("previous"), "and is the one in use, with none before it");
+  check(fs.existsSync(path.join(RUNTIMES, "current", "agentbook", ".claude-plugin", "marketplace.json")), "so Claude Code's marketplace is there again");
+
+  // The one in use is bad too, and the one before isn't.
+  check(await stop(), "(stopped again)");
+  version("0.6.0-a", "0.6.0");
+  version("0.6.1-c", "0.6.1", { broken: true });
+  fs.rmSync(path.join(RUNTIMES, "previous"), { force: true });
+  fs.symlinkSync("0.6.0-a", path.join(RUNTIMES, "previous"));
+  const markBad = (name: string) => {
+    const s = state();
+    fs.writeFileSync(path.join(RUNTIMES, "state.json"), JSON.stringify({ ...s, bad: { ...s.bad, [name]: { why: "didn't answer", at: new Date().toISOString() } } }));
+  };
+  markBad("0.6.0-b");
+  const other = use(v3);
+  check(other.out?.state === "bad" && other.out.instead === "0.6.0" && (await runsFrom(v1)) && link("current") === "0.6.0-a" && !link("previous"), `with the one in use bad too, the one before starts (${other.text.slice(-300)})`);
+
+  // None that works.
+  check(await stop(), "(stopped again)");
+  version("0.6.1-c", "0.6.1", { broken: true });
+  markBad("0.6.0-a");
+  const none = use(v3);
+  check(none.status === 0 && none.out?.state === "bad" && !none.out.instead && !(await health()) && link("current") === "0.6.0-a", `with every version bad, none starts (${none.text.slice(-300)})`);
 } catch (e) {
   check(false, `test crashed: ${e.stack || e}`);
 } finally {
-  const h = await health();
-  if (h?.pid) process.kill(h.pid, "SIGTERM");
-  for (let i = 0; i < 50 && (await health()); i++) await sleep(100);
+  await stop();
   fs.rmSync(BASE, { recursive: true, force: true });
 }
 console.log(failures ? `\n${failures} failed` : "\nAll passed");

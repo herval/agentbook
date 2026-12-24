@@ -8,15 +8,18 @@
 //       it isn't tried again without --again. With nothing running, it starts as `agentbook webui --no-open` does
 //       (`agentbook up` on a machine logged in to a page elsewhere). Then `current` is this version, `previous` the
 //       one before, and the others that ran here before go, as do bad ones. One copied in and never run stays.
+//       A bad one with nothing running (the Mac restarted, say) starts the last good one: `current`, else `previous`.
 //
 // runtime/state.json: { used: names of the versions that ran here, bad: { name: { why, at } } }. Kept apart from the
 // folders, so a bad one the app copies in again is still bad.
 //   runtime status [--json]
 //       The versions here, and which one runs.
 //
-// What it says with --json, one object: { state, version, from?, why? }, `state` one of running (this version ran
-// already), started, switched, busy, bad. A failure throws, as other commands do.
+// What it says with --json, one object: { state, version, from?, why?, instead? }, `state` one of running (this version
+// ran already), started, switched, busy, bad (`instead`: the version that runs in its place, if any does). A failure
+// throws, as other commands do.
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -32,6 +35,7 @@ export interface Used {
   version: string;
   from?: string;
   why?: string;
+  instead?: string;
 }
 
 const real = (p: string) => {
@@ -139,16 +143,37 @@ async function startHere(print: Print) {
   }
 }
 
+// With nothing running, a bad version's place goes to the last good one: started by its own command, with its own Node,
+// as the app started it before.
+function startLastGood(version: string) {
+  const good = (["current", "previous"] as const).map(target).find((dir) => dir && runtimeInfo(dir) && !badOf(dir));
+  if (!good) return;
+  if (target("current") !== good) {
+    // `current` is bad too, or its folder is gone. Left there, it would be the one to go back to (settle).
+    point("current", good);
+    fs.rmSync(linkAt("previous"), { force: true });
+  }
+  const node = path.join(good, "node", "bin", "node");
+  const r = spawnSync(fs.existsSync(node) ? node : process.execPath, [path.join(good, "agentbook", "plugin", "agentbook.mjs"), "runtime", "use", "--json", "--wait", "0"], { encoding: "utf8" });
+  if (r.status === 0) return;
+  const why = (r.stderr || r.stdout || r.error?.message || "").trim().split("\n").pop();
+  throw new Error(`agentbook ${version} didn't start here before, and ${runtimeInfo(good)?.version} didn't start now: ${why}`);
+}
+
 export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGENTBOOK_RUNTIME_UP_MS || 60e3), again = false, print = () => {} }: { waitMs?: number; upMs?: number; again?: boolean; print?: Print } = {}): Promise<Used> {
   const here = runtimeOf(CODE_ROOT);
   const info = here && runtimeInfo(here);
   if (!here || !info) throw new Error(`This agentbook isn't one agentbook for Mac carries (${CODE_ROOT} isn't in ${RUNTIMES}).`);
   const version = info.version;
   const bad = badOf(here);
-  if (bad && !again) return { state: "bad", version, why: bad.why };
+  const was = await health();
+  if (bad && !again) {
+    if (!was) startLastGood(version);
+    const instead = (was || (await health()))?.data?.version;
+    return { state: "bad", version, why: bad.why, ...(instead ? { instead } : {}) };
+  }
   const root = real(CODE_ROOT);
   const before = target("current");
-  const was = await health();
   const wasRoot = was?.data?.root ? real(was.data.root) : null;
   const from = was?.data?.version || undefined;
   if (was && wasRoot === root) {
@@ -208,7 +233,7 @@ const SAYS: Record<Used["state"], (u: Used) => string> = {
   started: (u) => `Started agentbook ${u.version}.`,
   switched: (u) => `agentbook ${u.version} is running${u.from ? `, in place of ${u.from}` : ""}.`,
   busy: (u) => `Agents are mid-turn: agentbook ${u.version} waits.`,
-  bad: (u) => `agentbook ${u.version} didn't start here before (${u.why}). --again tries again.`,
+  bad: (u) => `agentbook ${u.version} didn't start here before (${u.why}).${u.instead ? ` ${u.instead} is running.` : ""} --again tries ${u.version} again.`,
 };
 export async function runtimeCommand(args: string[], { print = (s: string) => console.log(s) }: { print?: Print } = {}) {
   const json = args.includes("--json");
