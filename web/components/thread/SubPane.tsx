@@ -30,11 +30,12 @@ import { AskBlock, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask
 import { Bubble, typedText } from "./Bubble.tsx";
 import { FileChip } from "./FileChip.tsx";
 import { BgTasks } from "./BgTasks.tsx";
-import { goingNow } from "./Live.tsx";
+import { StopButton, goingNow, stoppable } from "./Live.tsx";
 import { foldPics, knownFiles } from "./msg-pics.ts";
 import { QueueTray, ReplyBox, WaitTray, queues, sendAbout, useSending } from "./ReplyBox.tsx";
 import { archivable, archiveThread } from "./Actions.tsx";
 import { useSideRead, useSides } from "./side-read.ts";
+import type { SideRead } from "./side-read.ts";
 import { StagedChips } from "./staged.tsx";
 import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
 import { pickTab } from "./SubTabs.tsx";
@@ -51,21 +52,31 @@ function useOpenQs(id: string | undefined): Question[] {
   return id && all ? all.filter((q) => q.post === id && !q.answered) : NO_QS;
 }
 
+// A thread of its own, in full: its row, which changes live, over the record read of it (a row doesn't say what runs it,
+// `rt`, which Stop goes by), but for its files, which a row only counts.
+const fullOf = (r: Thread, read: SideRead | undefined) => ({ ...(read?.rec || r), ...r, files: read?.rec?.files ?? r.files }) as Thread;
+// Whether it shows what it's on at the end of its messages, by its box: its live line. Stop is on that line, next to the
+// step it stops, and over the messages only while there's no such line (it asks you something, or isn't read yet).
+const hasLine = (x: Sub) => x.state === "running" && !goingNow(x.thread);
+const stopOnLine = (x: Sub, read: SideRead | undefined) => x.can.open === "thread" && hasLine(x) && !!(read?.messages || x.said?.length) && stoppable(fullOf(x.thread, read));
+
 // Over what's in it: what it's about (its tab has only its name), and how long it's run or how it ended. Under that, its
-// buttons, as the thread's own tab has that one's, but only what a subthread takes: Watch (its page), Stop while it runs,
-// and, on a thread of its own, Archive. Not Pin or Hide, which say where a thread's card goes in the feed: a subthread
-// has none there. Archived, it's a line in the conversation, so its tab closes.
+// buttons, as the thread's own tab has that one's, but only what a subthread takes: Watch (its page), Stop while it runs
+// and its live line hasn't one, and, on a thread of its own, Archive. Not Pin or Hide, which say where a thread's card
+// goes in the feed: a subthread has none there. Archived, it's a line in the conversation, so its tab closes.
 export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
+  const read = useSides((st) => (x.thread ? st.side[x.thread.id] : undefined));
   if (x.person) return null;
   const href = x.can.open ? hrefOf(parent.id, x) : null;
   const own = x.can.open === "thread" && x.thread && archivable(x.thread) ? x.thread : null;
+  const stops = x.can.stop && runs(x) && !stopOnLine(x, read);
   return (
     <>
       <div className="spane-h" data-sub-head={x.id}>
         {x.thread && x.title === x.name ? null : <b>{x.title}</b>}
         <SubMeta x={x} />
       </div>
-      {(href || own || (x.can.stop && runs(x))) && (
+      {(href || own || stops) && (
         <div className="post-acts" data-sub-acts={x.id}>
           {href && (
             <a href={href}>
@@ -73,7 +84,7 @@ export function SubHead({ parent, x }: { parent: Thread; x: Sub }) {
               Watch
             </a>
           )}
-          <SubStop parent={parent} x={x} as="act" />
+          {stops && <SubStop parent={parent} x={x} as="act" />}
           {own && (
             <button
               type="button"
@@ -148,8 +159,7 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
   const qs = useOpenQs(r.id);
   useReadInView(card ? null : r.id, !!r.unread);
   if (!read?.messages && !x.said?.length) return <p className="wk-note muted">{read?.error || "Reading the messages…"}</p>;
-  // Its row, which changes live, over the record read of it, but for its files: a row says only how many it has.
-  const s = { ...(read?.rec || r), ...r, files: read?.rec?.files ?? r.files } as Thread;
+  const s = fullOf(r, read);
   const own = read?.messages || x.said;
   // Whose messages those are, and whose files they name: its own, or its parent's while it isn't read.
   const whose = read?.messages ? s : parent;
@@ -193,13 +203,18 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
           <WaitingElsewhere thread={s} />
         </InConvo>
       )}
-      {x.state === "running" && !goingNow(r) && (
+      {hasLine(x) && (
         <div className="cmt cmt-now" data-sub-now={x.id}>
           <Avatar agent={r.agent} size="av--sm" />
           <div className="live">
             <i className="pulse" />
             <b>{(step && (step.kind === "say" ? firstPara(step.text) : step.title)) || "Working"}</b>
             {step?.at && !step.done && <Since since={step.at} />}
+            {stopOnLine(x, read) && (
+              <span className="live-acts">
+                <StopButton s={s} />
+              </span>
+            )}
           </div>
         </div>
       )}

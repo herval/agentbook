@@ -285,9 +285,11 @@ await api("/api/procs/demo-piper/status", { state: "working", turn: "start" });
 check(await until(`!!document.querySelector('[data-sub-tab="${PIPER}"]')`), "once it's up, its tab is its thread's");
 check((await on()) === PIPER, "and stays open, if you had opened it as it started");
 check((await text(`[data-sub-tab="${PIPER}"]`)).includes("piper"), "it goes by its thread's label");
-check(await until(`!!document.querySelector('[data-sub-tab="${PIPER}"] .pulse') && !!document.querySelector('[data-sub-acts="${PIPER}"] [data-sub-stop="${PIPER}"]')`), "while it works its tab shows so, and it has Stop");
+check(await until(`!!document.querySelector('[data-sub-tab="${PIPER}"] .pulse')`), "while it works its tab shows so");
 check(await until(`[...document.querySelectorAll('${pane(PIPER)} [data-msg]')].some((m) => m.innerText.includes('orders index migration'))`), "what you wrote to it is in it");
 check(await until(`!!document.querySelector('[data-sub-now="${PIPER}"]')`), "and that it's working, under it");
+check(await until(`!!document.querySelector('[data-sub-now="${PIPER}"] [data-stop="${PIPER}"]') && !document.querySelector('[data-sub-acts="${PIPER}"] [data-sub-stop]')`), "with Stop on that line, by the box, and not over the messages too");
+await shot(process.env.SHOT_STOP);
 // egret goes on, then piper replies: each in its own tab.
 await pick("");
 check(!(await has("#convo [data-msg]", "orders index migration")), "what you wrote to it isn't among egret's own messages");
