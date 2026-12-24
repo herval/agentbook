@@ -5,7 +5,7 @@
 import { BIRDS, namesThread, wholeName } from "../plugin/shared/ids.ts";
 import { bird } from "../plugin/lib/common.ts";
 import { freeName, pinsOf, pinTexts } from "../plugin/shared/reducers/sessions.ts";
-import { namesNear } from "../server/names.ts";
+import { namesIn, namesNear, namesUsed } from "../server/names.ts";
 import type { Session, State } from "../plugin/shared/types.ts";
 
 let failures = 0;
@@ -91,6 +91,34 @@ check(guessed === "fc-codex", "unpinned, the server guesses the latest firecrest
 const pinnedNames = namesNear(viewed, { ...from, pins: { firecrest: "fc-now", "Claude firecrest": "fc-now" } });
 check(pinnedNames.get("firecrest")?.id === "fc-now" && pinnedNames.get("Claude firecrest")?.label === "firecrest", "pinned, a name links to the thread it meant", JSON.stringify([...pinnedNames]));
 check(!namesNear(viewed, { ...from, pins: { kite: "gone" } }).has("kite"), "a pin to a thread the person can't see names nothing");
+
+// The names a card's words use (namesUsed) are those of every name around it that are in them (namesIn of namesNear):
+// it only skips the names that can't be. Told apart by trying many: names that start alike, are inside one another,
+// have a number, a dash or a dot, or start with no letter; words around them that make them count or not; and pins.
+{
+  let seed = 7;
+  const rnd = (n: number): number => ((seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff), (seed >> 8) % n);
+  const one = <T>(xs: T[]): T => xs[rnd(xs.length)];
+  const NAMES = ["wren", "wren 2", "wren 22", "wrens", "jay", "jay-bird", "blue jay", "owl.old", "Élan", "écru 3", "🦉 owl", "-dash", "Claude wren", "claude (new)", "x"];
+  const AROUND = [" ", " ", " ", "", "/", ".", "-", "@", ",", "(", ")", "'s ", "\n", "é", "2", ":"];
+  let tried = 0;
+  let used = 0;
+  const off: string[] = [];
+  for (let round = 0; round < 400; round++) {
+    const list = Array.from({ length: 1 + rnd(30) }, (_, i) => ({ id: `t${i}`, label: rnd(9) ? one(NAMES) : null, agent: "claude", title: `T${i}`, root: one(["/a", "/b", null]), archived: !rnd(3), state: one(["idle", "done"]), started: at(`0${rnd(9)}:00`), updated: at(`1${rnd(9)}:00`) }));
+    for (let k = 0; k < 5; k++) {
+      const pins = rnd(2) ? { [one(NAMES)]: `t${rnd(40)}`, [one(NAMES)]: `t${rnd(40)}` } : undefined;
+      const card = { ...one(list), ...(pins ? { pins } : {}) };
+      const texts = Array.from({ length: rnd(4) }, () => (rnd(6) ? Array.from({ length: rnd(6) }, () => `${one(AROUND)}${one([...NAMES, "word", "the"])}${one(AROUND)}`).join("") : one([null, undefined, ""])));
+      const whole = JSON.stringify(namesIn(namesNear(list, card), texts));
+      const quick = JSON.stringify(namesUsed(list, card, texts));
+      tried++;
+      if (whole !== "{}") used++;
+      if (whole !== quick) off.push(`${JSON.stringify(texts)}: ${whole} / ${quick}`);
+    }
+  }
+  check(!off.length && used > tried / 4, `the names a card's words use are the same found quickly as among them all (${tried} tried, ${used} with some)`, off[0]);
+}
 
 console.log(failures ? `\n${failures} failed` : "\nall passed");
 process.exit(failures ? 1 : 0);

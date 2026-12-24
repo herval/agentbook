@@ -7,7 +7,7 @@ import { AGENT_MENTION, expandMentions, mentionNote, THREAD_MENTION } from "../.
 import { guestsOf, NEWS_LINES, newsQuote, newsText, PING_HEAD, PING_MAX_HOPS, READ_FILES, pingHeader, saidWith } from "../../plugin/shared/guests.ts";
 import { talkTitle } from "../../plugin/shared/talks.ts";
 import { postForGroup } from "../../plugin/shared/groups.ts";
-import { conversationOf, fileOf, sessionDetail } from "../../plugin/shared/store.ts";
+import { conversationOf, effectiveOf, fileOf } from "../../plugin/shared/store.ts";
 import { capsOf, RUNTIMES } from "../../plugin/shared/runtimes.ts";
 import type { User } from "../accounts.ts";
 import type { FileView, Message, Thread, ThreadPayload } from "../../plugin/shared/api.ts";
@@ -263,12 +263,11 @@ export function guestsSeen(host) {
   return guestsOf(state, host).map((g) => {
     const id = guestPost(g);
     const p = id && postRef(id);
-    const d = p && sessionDetail(p.D.store.state, p.local);
     // One still starting: how its start went, when its machine said it couldn't.
     const r = !p && g.launch && relay.resolve(g.launch);
     const failed = (r && r.D.store.state.launches[r.local]?.error) || null;
-    const now = p && d.state !== "done" && relay.online(p.D) ? relay.infoOf(p.D)[`post:${p.local}`]?.live ?? null : null;
-    return { id: id || g.launch, agent: g.agent, label: p?.s.label || null, title: p ? titleOf(p.s) : null, effective: d ? d.effective : failed ? "failed" : "starting", ...(failed ? { error: failed } : {}), live: g.removed ? null : now, at: g.at, removed: g.removed || null };
+    const now = p && p.s.state !== "done" && relay.online(p.D) ? relay.infoOf(p.D)[`post:${p.local}`]?.live ?? null : null;
+    return { id: id || g.launch, agent: g.agent, label: p?.s.label || null, title: p ? titleOf(p.s) : null, effective: p ? effectiveOf(p.D.store.state, p.local) : failed ? "failed" : "starting", ...(failed ? { error: failed } : {}), live: g.removed ? null : now, at: g.at, removed: g.removed || null };
   });
 }
 // A change on a guest's thread is one on the thread it's a guest in, which shows what it says and does.
@@ -311,8 +310,10 @@ function guestRoster(req: Viewer, host) {
     const p = postRef(g.id);
     if (!p) return g;
     const info = relay.infoOf(p.D)[`post:${p.local}`] || {};
-    const d = sessionDetail(p.D.store.state, p.local, { going: () => (relay.online(p.D) && info.going) || null });
-    return { ...g, proc: d.proc, cloud: d.cloud, state: d.state, busy: d.busy, asleep: d.asleep, session_id: d.session_id, rt: info.rt || null, going: d.going };
+    const { proc, cloud, state: is, busy, asleep, session_id } = p.s;
+    // What it has going between its turns, as its own page has it (sessionDetail).
+    const going = is !== "done" && !asleep && relay.online(p.D) && info.going?.length ? info.going : undefined;
+    return { ...g, proc, cloud, state: is, busy, asleep, session_id, rt: info.rt || null, going };
   });
 }
 // Thread `p`'s detail (`d`, as its page gets it) with its guests: who they are and how they're doing, what each said
@@ -475,7 +476,7 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
     const notes = notesNamed(req.user, text);
     noteRefs(notes, { post: gp.id });
     const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), presets: presetsNamed(req.user, text), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
-    const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
+    const busy = effectiveOf(gp.D.store.state, gp.local) === "working";
     await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { after: () => under?.keep(), done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
     if (res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });

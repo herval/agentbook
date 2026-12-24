@@ -49,8 +49,48 @@ function spansOf(sessions: Named[]) {
   return out;
 }
 
+// The threads by name, as their places in the list, and the names by the word they start with ("" for one that starts
+// with none), once per list too.
+const labels = new WeakMap<object, { places: Map<string, number[]>; starts: Map<string, string[]> }>();
+const startOf = (name: string): string => /^\w*/.exec(name)[0];
+function labelsOf(sessions: Named[]) {
+  const list = spansOf(sessions); // a list that changed is another one here too
+  const had = labels.get(list);
+  if (had) return had;
+  const out = { places: new Map<string, number[]>(), starts: new Map<string, string[]>() };
+  for (let i = 0; i < sessions.length; i++) {
+    const name = sessions[i].label;
+    if (!name) continue;
+    const at = out.places.get(name);
+    if (at) {
+      at.push(i);
+      continue;
+    }
+    out.places.set(name, [i]);
+    const start = startOf(name);
+    out.starts.has(start) ? out.starts.get(start).push(name) : out.starts.set(start, [name]);
+  }
+  labels.set(list, out);
+  return out;
+}
+
 // Each name around `from` (a thread, as the view has it), and the thread it means: name -> { id, agent, label, title }.
-export function namesNear(sessions: Named[], from: Named | null | undefined): Map<string, NameRef> {
+export const namesNear = (sessions: Named[], from: Named | null | undefined): Map<string, NameRef> => near(sessions, from);
+// Of those, the ones some words use (namesIn): only the names that start with a word that's there are looked at. A card
+// asks this of every thread there is, for the one or two its messages name, each time the feed is made again.
+export function namesUsed(sessions: Named[], from: Named | null | undefined, texts: unknown[]): Record<string, NameRef> {
+  const words = texts.map((t) => String(t || "")).filter(Boolean);
+  if (!words.length) return {};
+  // A name counts only as a whole word (namesIn), so the word it starts with is a whole one in the text.
+  const said = new Set([""]);
+  for (const t of words) for (const m of t.matchAll(/\w+/g)) said.add(m[0]);
+  const { places, starts } = labelsOf(sessions);
+  const at: number[] = [];
+  for (const w of said) for (const name of starts.get(w) || []) at.push(...places.get(name));
+  return namesIn(near(sessions, from, { at, pin: (name) => said.has(startOf(name)) }), words);
+}
+// `only`: the threads to look at, by their places in the list, and which of the names its machine pinned; all, left out.
+function near(sessions: Named[], from: Named | null | undefined, only?: { at: number[]; pin: (name: string) => boolean }): Map<string, NameRef> {
   const names = new Map<string, NameRef>();
   if (!from?.id) return names;
   const now = Date.now();
@@ -69,7 +109,9 @@ export function namesNear(sessions: Named[], from: Named | null | undefined): Ma
   };
   const best = new Map<string, Named>();
   const t = spansOf(sessions);
-  for (let i = 0; i < sessions.length; i++) {
+  const n = only ? only.at.length : sessions.length;
+  for (let k = 0; k < n; k++) {
+    const i = only ? only.at[k] : k;
     const s = sessions[i];
     if (s.id === from.id || !s.label || t.start[i] > end || (Number.isNaN(t.ended[i]) ? now : t.ended[i]) < start) continue;
     const had = best.get(s.label);
@@ -77,7 +119,7 @@ export function namesNear(sessions: Named[], from: Named | null | undefined): Ma
   }
   for (const [label, s] of best) names.set(label, { id: s.id, agent: s.agent ?? null, label: s.label, title: s.title || "" });
   // What its machine pinned, of the threads the person may see.
-  const pins = Object.entries(from.pins || {});
+  const pins = Object.entries(from.pins || {}).filter(([name]) => !only || only.pin(name));
   if (pins.length) {
     const want = new Set(pins.map(([, id]) => id));
     const byId = new Map(sessions.filter((s) => want.has(s.id)).map((s) => [s.id, s]));

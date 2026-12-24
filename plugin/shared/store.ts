@@ -1004,6 +1004,17 @@ export function publicState(state: State, { going = () => null }: { going?: Goin
   };
 }
 
+// How a thread is going (stateOf's `effective`), as sessionDetail says it when it's told of nothing going between turns,
+// without the rest of a thread in full: a list of many threads' guests asks for each.
+export function effectiveOf(state: State, key: string): ReturnType<typeof effective> | null {
+  const s = state.sessions[key];
+  if (!s) return null;
+  warm(state, key);
+  const open = state.questions.reduce((n, q) => n + (q.post === key && !q.answered ? 1 : 0), 0);
+  // Only what was started for it can be waking it, and nothing is while its turn runs.
+  const launches = s.busy ? [] : Object.values(state.launches).filter((l) => l.post === key);
+  return stateOf(s, open, 0, state.messages.filter((m) => m.post === key && !m.queued), launches).effective;
+}
 // One post, in full.
 // `going`: what it has going between its turns, as publicState's.
 export function sessionDetail(state: State, key: string, { going = () => null }: { going?: Going } = {}) {
