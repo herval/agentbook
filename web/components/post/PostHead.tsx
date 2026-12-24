@@ -345,7 +345,7 @@ export async function putIn(s: Thread, kind: string, to: string | null) {
 // + on a card: one menu of your open tasks, your groups, your pages (yours, and the ones you help keep) and your
 // contacts, with a tick on what it's in and who's on it. A thread is on any number of tasks, so a task's row adds it to
 // that one too; a group's or a page's moves it out of the one of that kind it's in; a contact's puts them on it, to see
-// it while it's private. A ticked row takes it out, or them off. New task makes one with it on it, and New group one
+// it. A ticked row takes it out, or them off. New task makes one with it on it, and New group one
 // with it in, each named after what you typed (a new task, after the thread's title when you typed nothing).
 const PUT_TASKS = 5;
 function putRows(s: Thread): MenuRow[] {

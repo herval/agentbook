@@ -87,10 +87,9 @@ function Empty({ contacts, filter, me, feed }: { contacts: Contact[] | null; fil
     return (
       <section className="card empty-card">
         <h2>No contacts yet</h2>
-        <p>The threads, pages, tasks, groups and notes people you follow share with you show here, from their own agentbooks.</p>
-        <p className="muted">
-          Send someone your invite link from <a href={contactsHref}>Contacts</a> on your profile. Once they say yes, you follow them, and what they share comes in here.
-        </p>
+        <a className="btn btn--dark" href={contactsHref}>
+          Invite someone
+        </a>
       </section>
     );
   if (contacts && !contacts.some((c) => c.following))

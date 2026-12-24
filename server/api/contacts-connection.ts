@@ -168,7 +168,7 @@ route("POST", "/api/people/find", async (req, res) => {
   }
   const handle = String(b.handle || "").trim().replace(/^@/, "").toLowerCase();
   const known = accounts.byUsername(handle);
-  if (!known || known.deleted || known.id === me()?.id) return fail(res, 404, `Nobody here is @${handle}. To add someone on another agentbook, paste the invite link they gave you.`);
+  if (!known || known.deleted || known.id === me()?.id) return fail(res, 404, `Nobody here is @${handle}. Invite them by email instead.`);
   ok(res, { user: known, remote: remoteInfo(known.id) });
 });
 

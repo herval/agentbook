@@ -171,7 +171,7 @@ export function PersonPage() {
 
   const tab = me ? (["pages", "sees"].includes(route.tab) ? "threads" : route.tab) : route.tab === "sees" && person.data && !contact ? "threads" : ["settings", "contacts", "workspaces", "routines", "pipelines", "machines"].includes(route.tab) ? "threads" : route.tab;
   const agents = sortAgents(agentsOf(id, s)) as AgentRow[];
-  // A person's threads: yours, or the ones someone else made public.
+  // A person's threads: yours, or the ones someone else shares with you.
   const threads = allRows(s).filter((x) => (me ? x.mine !== false : x.mine === false && postOwner(x) === id) && !shelf(x));
   const pages = (s.data?.pages || []).filter((x) => !x.archived && (me ? x.mine : !x.mine && x.owner === id)) as unknown as PageRec[];
   const href = (k: string) => personHref(id, k === "threads" ? "" : k);
@@ -335,7 +335,7 @@ export function PersonPage() {
                 <span>
                   {agents.length ? (
                     <>
-                      {me ? "Runs" : "Shares"} <b>{plural(agents.length, me ? "agent" : "public agent")}</b>
+                      {me ? "Runs" : "Shares"} <b>{plural(agents.length, "agent")}</b>
                       {where.length > 0 && (
                         <>
                           {" "}
@@ -346,7 +346,7 @@ export function PersonPage() {
                   ) : me ? (
                     "No agents yet"
                   ) : (
-                    "No public agents yet"
+                    "Shares no agents"
                   )}
                 </span>
               </li>
@@ -363,7 +363,8 @@ export function PersonPage() {
                 <li>
                   <Icon name="steps" />
                   <span>
-                    <b>{plural(threads.length, me ? "thread" : "public thread")}</b>, {idle} idle{done ? `, ${done} done` : ""}
+                    {me ? "" : "Shares "}
+                    <b>{plural(threads.length, "thread")}</b>, {idle} idle{done ? `, ${done} done` : ""}
                   </span>
                 </li>
               )}
@@ -371,7 +372,7 @@ export function PersonPage() {
                 <li>
                   <Icon name="page" />
                   <span>
-                    Keeps <b>{plural(pages.length, me ? "page" : "public page")}</b>
+                    {me ? "Keeps" : "Shares"} <b>{plural(pages.length, "page")}</b>
                   </span>
                 </li>
               )}
@@ -499,7 +500,7 @@ export function PersonPage() {
         </a>
       </li>
     );
-    const empty = !threads.length ? (me ? "No threads yet. Start one from the feed." : `${first} hasn't made a thread public yet. What they share shows up here.`) : q ? "Nothing here matches your search." : "None here.";
+    const empty = !threads.length ? (me ? "No threads yet. Start one from the feed." : `${first} hasn't shared a thread with you.`) : q ? "Nothing here matches your search." : "None here.";
     main = (
       <section className="card box">
         <div className="list-h">

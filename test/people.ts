@@ -225,7 +225,7 @@ try {
 
   // ---------- finding someone: by their invite link ----------
   const nobody = await post(alice, "/api/people/find", { handle: "bob" });
-  check(nobody.status === 404 && /invite link/.test(nobody.error || ""), `a handle finds only someone her page knows: nobody can be looked up (${nobody.status} ${nobody.error})`);
+  check(nobody.status === 404 && /Invite them by email/.test(nobody.error || ""), `a handle finds only someone her page knows: nobody can be looked up (${nobody.status} ${nobody.error})`);
   check(!relay.seen.some((x) => /\/(people|handle)\b/.test(x)), "and the relay is never asked");
   const otherRelay = await post(alice, "/api/people/find", { link: bConnection.invite.replace(relay.url, "https://elsewhere.example") });
   check(otherRelay.status === 400 && /another relay/.test(otherRelay.error || ""), `a link for another relay's agentbook: no (${otherRelay.error})`);

@@ -1,7 +1,8 @@
 /* ---------- the Contacts box on your profile ---------- */
 // Your contacts and the invites waiting (asks, in the code), in one list: those to you first, then yours (by email
-// too: server/api/email-invites.ts), then your contacts by name. Becoming contacts is an invite the other accepts; then each sees what the other made public. Whether a contact's things are in your feed is yours alone ("Follow is only used for
-// content staying in your main feed or not"). Removing one takes each of you off everything of the other's.
+// too: server/api/email-invites.ts), then your contacts by name. Becoming contacts is an invite the other accepts; then
+// each can share things with the other. Whether what a contact shares is in your feed is yours alone ("Follow is only
+// used for content staying in your main feed or not"). Removing one takes each of you off everything of the other's.
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
@@ -41,19 +42,18 @@ async function contactDo(username: string, act: string, reload: () => unknown, s
 }
 async function followDo(username: string, follow: boolean, reload: () => unknown) {
   const r = await post(`/api/people/${encodeURIComponent(username)}/follow`, { follow });
-  if (r.ok) toast(follow ? `@${username}'s public things are in your feed.` : `@${username}'s things stay on their profile, out of your feed.`);
+  if (r.ok) toast(follow ? `Following @${username}.` : `Not following @${username}.`);
   await reload();
 }
 const ASK_SAID = (u: string) => `Invited @${u}.`;
 const CANCEL_SAID = (u: string) => `Canceled your invite to @${u}.`;
 
-// A contact's menu: Following (their public things in your feed) or not, and removing them.
+// A contact's menu: Following (what they share in your feed) or not, and removing them.
 function ContactMenu({ user, following, reload }: { user: string; following: boolean; reload: () => unknown }) {
   return (
     <MenuPick
       id={`ct:${user}`}
       label="Contact"
-      title={following ? `@${user}'s public things are in your feed` : `@${user}'s public things are on their profile, not in your feed`}
       face={
         <>
           <Icon name={following ? "eye" : "eyeOff"} />
@@ -76,7 +76,7 @@ function RemoveConfirm({ user, reload }: { user: string; reload: () => unknown }
   return (
     <>
       <p className="fl-says">
-        <b>@{user}</b> stops seeing what you made public, and comes off everything of yours they're on (threads, tasks, groups, pages, notes), as you do off theirs.
+        Takes <b>@{user}</b> off everything of yours, and you off everything of theirs.
       </p>
       <div className="fl-asks">
         <button className="btn btn--dark btn--sm" type="button" onClick={(e) => ((e.currentTarget.disabled = true), contactDo(user, "remove", reload, `@${user} isn't your contact any more.`))}>
@@ -93,7 +93,7 @@ function RemoveConfirm({ user, reload }: { user: string; reload: () => unknown }
 function Answer({ user, reload }: { user: string; reload: () => unknown }) {
   return (
     <div className="fl-asks">
-      <button className="btn btn--dark btn--sm" type="button" title={`You each see what the other made public, and @${user}'s is in your feed`} onClick={() => contactDo(user, "yes", reload, `You and @${user} are contacts now.`)}>
+      <button className="btn btn--dark btn--sm" type="button" onClick={() => contactDo(user, "yes", reload, `You and @${user} are contacts now.`)}>
         Accept
       </button>
       <button className="btn btn--line btn--sm" type="button" onClick={() => contactDo(user, "no", reload, `Declined @${user}'s invite.`)}>

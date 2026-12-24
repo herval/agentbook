@@ -186,7 +186,7 @@ try {
   await tab.js(`${button(CARD, "Open Inbox")}.click()`);
   check(await until(async () => (await tab.js(DECK_KIND)) === "contact-ask"), `Open Inbox: the ask is the top card (${await tab.js(DECK_KIND)})`);
   const askText = String(await tab.js(DECK_TEXT));
-  check(/Alice Lee/.test(askText) && /@alice invited you to be their contact/.test(askText) && /We met at the meetup/.test(askText) && /Accept, and you each see what the other made public/.test(askText), `it says who, what she wrote, and what Accept does (${askText.slice(0, 240)})`);
+  check(/Alice Lee/.test(askText) && /@alice invited you to be their contact/.test(askText) && /We met at the meetup/.test(askText) && /Contacts see only what you share with them\./.test(askText), `it says who, what she wrote, and what Accept does (${askText.slice(0, 240)})`);
   await tab.shot("invites-inbox-ask");
   await tab.js(`${button(DECK, "Accept")}.click()`);
   check(await until(async () => sent.some((x) => x.at === "POST /api/people/alice/contact" && x.body.act === "yes")), `Accept says yes to her ask (${JSON.stringify(sent)})`);

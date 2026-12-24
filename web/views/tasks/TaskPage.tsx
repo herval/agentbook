@@ -322,8 +322,8 @@ function TaskHistory({ ev }: { ev: HistEvent[] }) {
   );
 }
 
-// A task that isn't on your list: one you're not on, opened by its link (a public one), as
-// the server has it, with the threads on it you may see; or, gone, a word that it is.
+// A task that isn't on your list, opened by its link, as the server has it, with the threads on it you may see; or,
+// gone, a word that it is.
 function TaskSeenPage({ id }: { id: string }) {
   const seen = useLoad<TaskSeen>(`/api/tasks/${encodeURIComponent(id)}`);
   useWorld();

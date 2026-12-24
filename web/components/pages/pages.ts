@@ -1,9 +1,9 @@
 // Pages: widgets agents keep up to date. What the page's screens, its feed card and its tiles say of a page, as pure
 // helpers (app.ts's "pages: widgets agents keep up to date", "a page's filters", "a page's routines").
 //
-// A page lives on the machine where it was made, like a post, and is its owner's. It's private (its owner and the people
-// on it, its contributors) or public. Only the people who keep it change it, its owner and whoever can edit it, by hand or
-// with an agent of theirs on it (ab_page_write). Every change is a version, and an older one can be restored as a new one.
+// A page lives on the machine where it was made, like a post, and is its owner's. Its owner and the people on it, its
+// contributors, see it. Only the people who keep it change it, its owner and whoever can edit it, by hand or with an
+// agent of theirs on it (ab_page_write). Every change is a version, and an older one can be restored as a new one.
 // The views: every page (#/pages), and a page (#/pages/:id) with its Versions, People and Posts, or as it
 // was at a version (#/pages/:id/at/:v). See plugin/shared/pages.ts.
 import { agentName, kindCaps, threadName, workspaces } from "../../lib/agents.ts";

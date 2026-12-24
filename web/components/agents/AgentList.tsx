@@ -51,7 +51,7 @@ export function AgentListRow({ agent: a, manage = false }: { agent: AgentRow; ma
         <span className="who">
           <b>{cloud ? a.name : agentName(a.id)}</b>
           <small>
-            {KIND_SHORT[a.kind] || a.kind}{cloud && a.machine ? ` · via ${a.machine}` : ""} · {plural(a.sessions || 0, a.mine === false ? "public thread" : "thread")}
+            {KIND_SHORT[a.kind] || a.kind}{cloud && a.machine ? ` · via ${a.machine}` : ""} · {plural(a.sessions || 0, "thread")}
           </small>
         </span>
         <span className="last">

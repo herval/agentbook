@@ -227,7 +227,7 @@ function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
         ) : (
           <div className="inbox-asking-note">
             <span className="chip chip--sun">Needs you</span>
-            <p>{x.kind === "contact-ask" ? "Accept, and you each see what the other made public." : isAsk(x) ? `You see nothing in "${x.title}" until you accept.` : x.kind === "mention" ? "They named you in a thread you can see." : x.kind === "comment" ? "The agent hasn't seen the message. Reply or send the message on from the thread." : "You're in now."}</p>
+            <p>{x.kind === "contact-ask" ? "Contacts see only what you share with them." : isAsk(x) ? `You see nothing in "${x.title}" until you accept.` : x.kind === "mention" ? "They named you in a thread you can see." : x.kind === "comment" ? "The agent hasn't seen the message. Reply or send the message on from the thread." : "You're in now."}</p>
           </div>
         )}
         {note ? <p className="inbox-invite-note">“{note}”</p> : null}

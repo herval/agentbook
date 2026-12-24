@@ -212,7 +212,7 @@ function prRows(g: PrCard, sameSize = false): PrRow[] {
     );
   return rows;
 }
-// Where a pull request stands, as a post's machine says (another person's, on someone else's public post): its
+// Where a pull request stands, as a post's machine says (another person's, on a post they share with you): its
 // numbers as numbers, its state one of GitHub's, its lists lists.
 type GhSeen = PrCard;
 function ghOf(g: unknown): GhSeen | null {

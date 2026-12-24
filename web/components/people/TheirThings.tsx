@@ -358,7 +358,7 @@ function GroupOf({ t, things, who, reload }: { t: TheirThing; things: Things; wh
   return (
     <section className="card box their-group">
       <p className="their-crumb">
-        <a href={personHref(who.username)}>@{who.username}</a> · {member ? "their group" : "their public group"} {member ? <span className="role">{ROLE_WORDS[space.role || roleOf(b)]}</span> : null} <CopyTheirLink t={t} />
+        <a href={personHref(who.username)}>@{who.username}</a> · their group {member ? <span className="role">{ROLE_WORDS[space.role || roleOf(b)]}</span> : null} <CopyTheirLink t={t} />
       </p>
       <h2>
         {b.emoji ? `${b.emoji} ` : ""}
@@ -659,7 +659,7 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
     tab === "agents"
       ? card(
           "Agents",
-          `${first} has no public agent.`,
+          `${first} hasn't shared an agent with you.`,
           things.agents.map((a) => <AgentRowOf key={a.id} a={a} owner={who.username} reload={reload} />),
         )
       : tab === "pages"

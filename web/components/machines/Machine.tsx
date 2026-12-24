@@ -311,7 +311,7 @@ export function MachinePeople({ m, reload, left }: { m: MachineFull; reload: Rel
               Add
             </button>
           </form>
-          <p className="set-foot">People here share the code, the bill on your account, and every thread that isn't Private.</p>
+          <p className="set-foot">People on {m.name} see every thread there, and share the code and your bill.</p>
         </>
       ) : (
         <>

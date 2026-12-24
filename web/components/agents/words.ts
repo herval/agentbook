@@ -20,7 +20,7 @@ export const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLo
 export const doneOf = (a: AgentRow) => a.finished || 0;
 export const idleOf = (a: AgentRow) => Math.max(0, (a.idle || 0) + (a.done || 0) - doneOf(a));
 
-// A person's agents, threads and pages: yours, or the ones someone else made public. (Components pass what they
+// A person's agents, threads and pages: yours, or the ones someone else shares with you. (Components pass what they
 // read of the store, `s`, so they draw again when it changes.)
 type Has = Pick<AppState, "me" | "data">;
 export const isMe = (username: string | null | undefined, s: Has = getApp()) => username === s.me?.username;
