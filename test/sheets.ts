@@ -117,6 +117,19 @@ check(got.notes.some((n: string) => /1 chart, merged cells/.test(n)) && got.note
 // ---------- a folder of one ----------
 const folder = bringIn(Object.fromEntries(Object.entries(sheetFiles()).map(([p, s]) => [`out/${p}`, new TextEncoder().encode(s)]))) as Json;
 check(folder.kind === "sheet" && Object.keys(folder.files).sort().join() === "rows.json,sheet.json", "a folder with a sheet.json and its rows is a Sheet", folder.error);
+{
+  const sheet = sheetFiles();
+  const of = (files: Record<string, string>) => {
+    const r = bringIn(Object.fromEntries(Object.entries(files).map(([p, s]) => [p, new TextEncoder().encode(s)]))) as Json;
+    return [r.kind ?? r.error, ...Object.keys(r.files || {}).sort()].join(" ");
+  };
+  const under = (dir: string) => Object.fromEntries(Object.entries(sheet).map(([p, s]) => [`${dir}/${p}`, s]));
+  const page = "<title>Orders</title><script src=app.js></script>";
+  const held = [of({ "index.html": page, ...under("data") }), of({ "shop/index.html": page, ...under("shop/data") }), of({ "shop.html": page, ...under("data") }), of({ "doc.md": "# Plan", "files/sheet.json": sheet["sheet.json"] }), of({ "board.json": '{"v":1,"title":"B","order":[]}', ...under("data") })];
+  check(held.join() === ["page data/rows.json data/sheet.json index.html", "page data/rows.json data/sheet.json index.html", "page data/rows.json data/sheet.json index.html", "doc doc.md files/sheet.json", "whiteboard board.json data/rows.json data/sheet.json rows.json"].join(), "one in a folder of a page, a doc or a whiteboard is a file of theirs", held);
+  const top = [of(sheet), of({ ...sheet, "index.html": page }), of({ "README.md": "Exported.", ...under("out") })];
+  check(top.join() === ["sheet rows.json sheet.json", "sheet index.html rows.json sheet.json", "sheet rows.json sheet.json"].join(), "one at the top still is a Sheet", top);
+}
 
 // ---------- on a server ----------
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-sheets-")));

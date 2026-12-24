@@ -5,8 +5,7 @@
 import path from "node:path";
 import zlib from "node:zlib";
 import { ARTIFACT_BYTES, ARTIFACT_FILES, ARTIFACT_INDEX, artifactPath, mb } from "../shared/artifacts.ts";
-import { boardFiles } from "../shared/board.ts";
-import { READ_FILES } from "../shared/canvas.ts";
+import { READ_FILES, boardFiles } from "../shared/canvas.ts";
 import { PACKAGE_FILE } from "../shared/relic.ts";
 import { PPTX_LIMITS, pptxDeck } from "../shared/pptx.ts";
 import { SHEET_FILE } from "../shared/sheet.ts";

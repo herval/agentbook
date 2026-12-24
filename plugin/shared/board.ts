@@ -576,15 +576,6 @@ export const boardShell = (title = "Whiteboard"): string => `${BOARD_MARK}
 </head><body><p id="board-old">Update agentbook to open this whiteboard.</p></body></html>
 `;
 
-// The files a board's rows are in on Open Artifacts' disk (db/board/meta.json, db/elements/e1.json), or as someone saved
-// claude.ai's, as rows. Null when there's no board there. `given`: the files' words, by path.
-export function boardFiles(paths: string[]): { under: string; rows: [path: string, file: string][] } | null {
-  const at = paths.filter((p) => /(^|\/)board\/meta\.json$/.test(p)).sort((a, b) => a.length - b.length)[0];
-  if (!at) return null;
-  const under = at.slice(0, -"board/meta.json".length);
-  return { under, rows: paths.filter((p) => p.startsWith(under) && p.endsWith(".json") && !pathProblem(p.slice(under.length, -5), true)).map((p) => [p.slice(under.length, -5), p]) };
-}
-
 /* ---------- its words ---------- */
 
 // Marks in an element's text: **bold**, *italic*, ***both***, `code` and [label](link), never one in another. A line that

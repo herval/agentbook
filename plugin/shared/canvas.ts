@@ -16,7 +16,8 @@ import { SHEET_JSON, SHEET_ROWS } from "./sheet.ts";
 import { DOC_MD, docFrom } from "./doc-package.ts";
 import { GRID_JSON, isGrid } from "./grid-package.ts";
 import { COMMENTS_JSON, RELIC_JSON, relicSays } from "./relic.ts";
-import { BOARD_JSON, ELEMENTS_MAX, META, PAGES, PICTURES, PICTURE_TYPES, boardFiles, boardSays, boardText, isElement, pictureId } from "./board.ts";
+import { BOARD_JSON, ELEMENTS_MAX, META, PAGES, PICTURES, PICTURE_TYPES, boardSays, boardText, isElement, pictureId } from "./board.ts";
+import { pathProblem } from "./app-rows.ts";
 
 export const CANVAS_JSON = "canvas.json";
 type Files = Record<string, Uint8Array>;
@@ -136,6 +137,8 @@ export interface BroughtIn {
 //   Claude's tools read one (project/…). A picture it keeps as an upload goes in assets/, by its name there.
 // - A doc (doc.md) or a dashboard of widgets (a dashboard.json with panels), as an Open Relics package has one.
 // - Anything else with an index.html: as it is.
+// A Sheet, a dashboard, a doc, a whiteboard or a design system is one when its file is at the top, or in the one folder
+// everything is in. Further down it's a file of what's above it (folderOf): a page's own data/board.json, say.
 // Whichever it is, its relic.json says its title first, and the files beside its own come with it (relic.ts).
 export function bringIn(given: Files): BroughtIn | { error: string } {
   const r = broughtIn(given);
@@ -143,10 +146,12 @@ export function bringIn(given: Files): BroughtIn | { error: string } {
   const says = r.files[RELIC_JSON] ? relicSays(new TextDecoder().decode(r.files[RELIC_JSON])) : null;
   return says?.title ? { ...r, title: says.title } : r;
 }
+// Whether claude.ai's own viewer is around it, as its tools read one: the index.html at the top is the viewer's.
+const inViewer = (paths: string[]) => paths.some((p) => p === "SKILL.md" || p.startsWith("artifact-type/"));
 // What's in a package's folder besides what its type makes of it, but for claude.ai's own viewer.
 function beside(given: Files, under: string): Files {
   const files: Files = {};
-  const claudes = !!given["SKILL.md"] || Object.keys(given).some((p) => p.startsWith("artifact-type/"));
+  const claudes = inViewer(Object.keys(given));
   for (const p of Object.keys(given)) {
     const to = p.startsWith(under) ? artifactPath(p.slice(under.length)) : null;
     if (to && !/^(SKILL\.md|artifact-type\/)/.test(to) && !(claudes && to === "index.html")) files[to] = given[p];
@@ -156,24 +161,33 @@ function beside(given: Files, under: string): Files {
 const deep = (p: string) => p.split("/").length;
 const MARKERS = [CANVAS_JSON, DECK_JSON, SHEET_JSON, BOARD_JSON];
 const OTHERS = [...MARKERS, GRID_JSON, DOC_MD];
-// The folder of the file called `name` nearest the top, when nothing that makes it something else is there or above.
-function folderOf(given: Files, name: string, others: string[]): string | null {
-  const paths = Object.keys(given);
+const ANY = [...OTHERS, DESIGN_JSON, "index.html"];
+// The folder of the file called `name` nearest the top, when nothing that makes it something else is above, nor any of
+// `first` there. One HTML file by itself makes it a page, whatever its name.
+function folderOf(paths: string[], name: string, first: string[] = []): string | null {
   const at = paths.filter((p) => p === name || p.endsWith(`/${name}`)).sort((a, b) => deep(a) - deep(b))[0];
   if (!at) return null;
   const under = at.slice(0, -name.length);
-  const above = paths.some((p) => deep(p) < deep(at) && [...others, "index.html"].includes(p.slice(p.lastIndexOf("/") + 1)));
-  return above || others.some((x) => given[under + x]) ? null : under;
+  const html = paths.filter((p) => /\.html?$/i.test(p));
+  const viewer = inViewer(paths) ? "index.html" : null;
+  const above = paths.some((p) => deep(p) < deep(at) && p !== viewer && (ANY.includes(p.slice(p.lastIndexOf("/") + 1)) || (html.length === 1 && p === html[0])));
+  return above || first.some((x) => paths.includes(under + x)) ? null : under;
+}
+// The files a board's rows are in on Open Artifacts' disk (db/board/meta.json, db/elements/e1.json), or as someone saved
+// claude.ai's, as rows. Null when it isn't a whiteboard. `paths`: all there is.
+export function boardFiles(paths: string[]): { under: string; rows: [path: string, file: string][] } | null {
+  const under = folderOf(paths, `${META}.json`);
+  if (under == null) return null;
+  return { under, rows: paths.filter((p) => p.startsWith(under) && p.endsWith(".json") && !pathProblem(p.slice(under.length, -5), true)).map((p) => [p.slice(under.length, -5), p]) };
 }
 function broughtIn(given: Files): BroughtIn | { error: string } {
   const paths = Object.keys(given);
   const read = (p: string) => (given[p] ? new TextDecoder().decode(given[p]) : null);
-  const sheetAt = paths.find((p) => /(^|\/)sheet\.json$/.test(p) && given[p.slice(0, -SHEET_JSON.length) + SHEET_ROWS]);
-  const empty = sheetAt ? null : folderOf(given, SHEET_JSON, [CANVAS_JSON, DECK_JSON]);
-  if (sheetAt || empty != null) return { files: beside(given, sheetAt ? sheetAt.slice(0, -SHEET_JSON.length) : empty!), kind: "sheet", title: "", missing: [], uploads: [] };
-  const grid = folderOf(given, GRID_JSON, MARKERS);
+  const sheet = folderOf(paths, SHEET_JSON, [CANVAS_JSON, DECK_JSON]);
+  if (sheet != null) return { files: beside(given, sheet), kind: "sheet", title: "", missing: [], uploads: [] };
+  const grid = folderOf(paths, GRID_JSON, MARKERS);
   if (grid != null && isGrid(read(grid + GRID_JSON))) return { files: beside(given, grid), kind: "dashboard", title: String((JSON.parse(read(grid + GRID_JSON)!) as { title?: unknown }).title || "").trim(), missing: [], uploads: [] };
-  const doc = folderOf(given, DOC_MD, [...MARKERS, GRID_JSON]);
+  const doc = folderOf(paths, DOC_MD, [...MARKERS, GRID_JSON]);
   if (doc != null) {
     const files = beside(given, doc);
     const d = docFrom(Object.keys(files), (p) => read(doc + p), "", [COMMENTS_JSON]);
@@ -182,7 +196,7 @@ function broughtIn(given: Files): BroughtIn | { error: string } {
   const board = boardIn(given);
   if (board) return board;
   // Claude's own page is above its project folder.
-  const system = folderOf(given, DESIGN_JSON, OTHERS) ?? (given[`project/${DESIGN_JSON}`] ? "project/" : null);
+  const system = folderOf(paths, DESIGN_JSON, OTHERS) ?? (given[`project/${DESIGN_JSON}`] ? "project/" : null);
   if (system != null) return designIn(given, system);
   const deckAt = paths.filter((p) => /(^|\/)deck\.json$/.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
   if (deckAt && paths.some((p) => p.startsWith(`${deckAt.slice(0, -DECK_JSON.length)}slides/`))) return deckIn(given, deckAt.slice(0, -DECK_JSON.length));
@@ -243,19 +257,16 @@ function broughtIn(given: Files): BroughtIn | { error: string } {
 
 
 function boardIn(given: Files): BroughtIn | { error: string } | null {
-  const at = Object.keys(given).filter((p) => /(^|\/)board\.json$/.test(p)).sort((a, b) => a.length - b.length)[0];
+  const at = folderOf(Object.keys(given), BOARD_JSON, [CANVAS_JSON, DECK_JSON, SHEET_JSON]);
   const text = (p: string) => new TextDecoder().decode(given[p]);
   const made = (meta: string, rows: string, under: string): BroughtIn | { error: string } => {
     const says = boardSays(meta);
     if ("error" in says) return says;
     const bytes = new TextEncoder();
     const { files, uploads } = picturesIn(given, under, rows);
-    return { files: { ...(at ? beside(given, under) : {}), [BOARD_JSON]: bytes.encode(boardText({ ...says.meta, asIs: true })), [SHEET_ROWS]: bytes.encode(rows), ...files }, kind: "whiteboard", title: String(says.meta.title || "").trim(), missing: [], uploads };
+    return { files: { ...(at != null ? beside(given, under) : {}), [BOARD_JSON]: bytes.encode(boardText({ ...says.meta, asIs: true })), [SHEET_ROWS]: bytes.encode(rows), ...files }, kind: "whiteboard", title: String(says.meta.title || "").trim(), missing: [], uploads };
   };
-  if (at) {
-    const under = at.slice(0, -BOARD_JSON.length);
-    return made(text(at), given[under + SHEET_ROWS] ? text(under + SHEET_ROWS) : "{}", under);
-  }
+  if (at != null) return made(text(at + BOARD_JSON), given[at + SHEET_ROWS] ? text(at + SHEET_ROWS) : "{}", at);
   const files = boardFiles(Object.keys(given));
   if (!files) return null;
   const rows = files.rows.filter(([path]) => path === PAGES || isElement(path)).map(([path, file]) => `${JSON.stringify(path)}:${text(file)}`);

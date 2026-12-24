@@ -197,6 +197,30 @@ check(inn.kind === "whiteboard" && inn.title === "Kayak orders" && same(JSON.par
   const r = bringIn(shared) as Json;
   check(same(Object.keys(r.files).sort(), ["_blob/abc.png", "board.json", "rows.json"]) && !r.uploads.length && same(inn.uploads, ["abc"]), "with the pictures its elements name, or which of them are missing", [Object.keys(r.files), inn.uploads]);
 }
+{
+  // One is a whiteboard when its board is at the top, or in the one folder everything is in. Further down it's a file of
+  // what's above.
+  const page = "<title>Go</title><script src=app.js></script>";
+  const of = (files: Record<string, unknown>) => {
+    const r = bringIn(Object.fromEntries(Object.entries(files).map(([p, x]) => [p, new TextEncoder().encode(typeof x === "string" ? x : JSON.stringify(x))]))) as Json;
+    return [r.kind ?? r.error, ...Object.keys(r.files || {}).sort()].join(" ");
+  };
+  const meta = { v: 1, title: "B", order: [] };
+  const rows = { "db/board/meta.json": meta, "db/elements/e1.json": { type: "shape", x: 0, y: 0, width: 80, height: 60 } };
+  const pages = [
+    of({ "index.html": page, "data/board.json": [[0, 1], [1, 0]] }),
+    of({ "index.html": page, "data/board.json": meta, "data/rows.json": {} }),
+    of({ "go/index.html": page, "go/data/board.json": meta }),
+    of({ "go.html": page, "data/board.json": meta }),
+    of({ "index.html": page, ...rows }),
+    of({ "go/index.html": page, "go/board/meta.json": meta }),
+  ];
+  check(same(pages, ["page data/board.json index.html", "page data/board.json data/rows.json index.html", "page data/board.json index.html", "page data/board.json index.html", "page db/board/meta.json db/elements/e1.json index.html", "page board/meta.json index.html"]), "a page with a board.json or a board/meta.json in a folder of its own is a page, with all of its files", pages);
+  const others = [of({ "design-system.json": { title: "Harbor" }, "README.md": "# Harbor", "components/Board/board.json": meta }), of({ "canvas.json": { boards: { "a.html": { x: 0, y: 0, w: 9, h: 9 } } }, "a.html": page, "data/board.json": meta }), of({ "doc.md": "# Plan", "files/board.json": meta })];
+  check(same(others, ["design system README.md components/Board/board.json design-system.json", "canvas a.html canvas.json data/board.json", "doc doc.md files/board.json"]), "and so is one in a design system, a canvas or a doc", others);
+  const boards = [of({ "board.json": meta, "rows.json": {} }), of({ "orders/board.json": meta, "orders/rows.json": {} }), of({ "board.json": meta, "index.html": page }), of({ "README.md": "Exported.", "orders/board.json": meta }), of({ "index.html": page, "SKILL.md": "x", ...rows })];
+  check(same(boards, ["whiteboard board.json rows.json", "whiteboard board.json rows.json", "whiteboard board.json index.html rows.json", "whiteboard board.json rows.json", "whiteboard board.json rows.json"]), "one at the top still is, alone, in a folder, with a page beside it or in claude.ai's viewer", boards);
+}
 
 // ---------- on a server ----------
 const HOME = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-boards-")));
