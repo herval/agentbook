@@ -86,8 +86,11 @@ db.doc("poll/q").onSnapshot((s) => { document.getElementById("rows").textContent
   await shows("the rows it kept", "document.getElementById('rows').textContent.includes('Where?')");
   await a.js("db.doc('poll/q').update({ votes: 3 })");
   await shows("which change there", "JSON.parse(document.getElementById('rows').textContent).votes === 3");
+  const stored = () => js("(() => { try { return JSON.stringify(Object.entries(localStorage)).slice(0, 300); } catch (e) { return String(e); } })()");
+  const before = await stored();
   await open(p.file);
-  await shows("and stay changed in that browser", "JSON.parse(document.getElementById('rows').textContent || '{}').votes === 3");
+  const stays = await until(() => js("JSON.parse(document.getElementById('rows').textContent || '{}').votes === 3"));
+  check(stays, "and stay changed in that browser", `the browser had ${before} and has ${await stored()}; the page shows ${await js("document.getElementById('rows')?.textContent")}`);
   check((await outside()) === "", "nothing is asked of anywhere else", await outside());
   await a.shot("page");
   await a.click("#on");
