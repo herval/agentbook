@@ -26,13 +26,15 @@ At launch, the app copies the agentbook it carries into `~/.agentbook/runtime/<v
 - If the version the app carries is bad and nothing is running (after the Mac restarts, say), it starts the last good one: `runtime/current`, else `runtime/previous`.
 - `runtime/current` and `runtime/previous` are links to the two latest versions. Older versions that ran are removed.
 
+While a new version waits for agents, or after one failed, the app uses the version that runs: its page is in the window, and you can add this Mac there. A version that waits isn't tried in the middle of that, because only the running server knows of the pairing.
+
 `agentbook-cli update` says "agentbook for Mac updates agentbook here" for agentbook run this way. `agentbook-cli runtime status` lists the versions.
 
 If agentbook is already running from a checkout (a git work tree with `bin/agentbook`) when the app starts, the app keeps it and runs `bin/agentbook` from there.
 
 **This Mac** in the menu shows what runs here, and changes it: the agentbook the app carries (**Bundled agentbook**), a checkout (**Checkout…**, which with one picked shows while you hold ⌥), or none (**Off**). Off is `agentbook-cli off`: it stops agentbook and leaves a file, `cli/off`, in agentbook's folder. While that's there, neither an agent's hook nor the app opening starts agentbook again, and this Mac's agents aren't followed. Starting it yourself takes the file away: another choice in **This Mac**, this Mac in **Server**, or `agentbook webui`.
 
-What you pick wins over a new version that waits for agents, which the app tries again every 30 seconds. After **Off**, the app doesn't try again until you start agentbook. **Restart** restarts the version that runs, and the new one goes on waiting. If the new version is taking over at that moment, your choice follows as soon as that's done.
+What you pick wins over a new version that waits for agents, which the app tries again every 30 seconds. After **Off**, the app doesn't try again until you start agentbook in the app. **Restart** restarts the version that runs, and the new one goes on waiting. If the new version is taking over at that moment, your choice follows as soon as that's done.
 
 The app honours `AGENTBOOK_ROOT`, `AGENTBOOK_RUNTIMES` and `AGENTBOOK_PORT`, as agentbook-cli does, and reads PATH from your login shell.
 

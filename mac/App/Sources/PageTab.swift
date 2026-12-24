@@ -25,13 +25,15 @@ enum Instead: Equatable {
         }
     }
 
-    /// Before this Mac is signed in anywhere: the servers to pick from, or with this Mac's alone, its page.
+    /// Before this Mac is signed in anywhere: the servers to pick from, or with this Mac's alone, its page. Not as the app
+    /// starts agentbook: what runs then may be about to give way to a new version.
     @MainActor static var signedOut: Instead {
         let servers = Servers.shared.list
         if servers.contains(where: { !$0.here }) { return .servers(servers) }
         let runtime = Runtime.shared
-        if let page = runtime.page, Site(page) != nil { return .page(page) }
-        return .words(runtime.says ?? "agentbook has no page on this Mac.", runtime.starts.map(Fix.start))
+        if runtime.down || runtime.state == .starting { return .words(runtime.says ?? "agentbook isn't running.", runtime.starts.map(Fix.start)) }
+        guard let page = runtime.page, Site(page) != nil else { return .words("agentbook has no page on this Mac.", nil) }
+        return .page(page)
     }
 
     /// While `hub` is out of reach: another server to use. This Mac's only has to start, unless you turned it off.
@@ -435,6 +437,8 @@ extension PageTab: WKNavigationDelegate {
         let e = error as NSError
         guard web === self.web, e.domain == NSURLErrorDomain, e.code != NSURLErrorCancelled, web.backForwardList.currentItem == nil else { return }
         show(hub.map(Instead.away) ?? .words("Can't reach agentbook on this Mac.", .again))
+        // This Mac's may have stopped just now, for a new version to take its place, say: then the words follow.
+        Task { await Runtime.shared.refresh(keep: true) }
     }
 
     func webViewWebContentProcessDidTerminate(_ web: WKWebView) { hub == nil ? showSignedOut() : load(at: place) }

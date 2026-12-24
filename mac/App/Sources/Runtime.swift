@@ -13,7 +13,7 @@ final class Runtime {
 
     enum State: Equatable {
         case starting
-        case running(version: String, page: String?)
+        case running
         case stopped
         /// By you, until you turn it on.
         case off
@@ -28,6 +28,9 @@ final class Runtime {
         }
     }
     private var since = Date.now
+    /// What answered here last, whatever the state: while the version this app carries waits for agents, or after that
+    /// one didn't start, another runs, with a page to use.
+    private(set) var runs: Health? { didSet { if runs != oldValue { changed?() } } }
     var changed: (() -> Void)?
 
     /// What there is to say when agentbook doesn't run here, or not as it should, and the button that starts it.
@@ -41,12 +44,7 @@ final class Runtime {
         }
     }
     /// Nothing answers here, as far as the app knows.
-    var down: Bool {
-        switch state {
-        case .starting, .stopped, .off, .trouble: true
-        case .running, .waiting: false
-        }
-    }
+    var down: Bool { runs == nil }
     var starts: String? {
         switch state {
         case .stopped: "Start"
@@ -125,18 +123,23 @@ final class Runtime {
 
     /// The last of these to be asked for, under way or done.
     private var last: Task<Void, Never>?
+    private var acting = false
     /// The version that waits for agents, to be tried again.
     private var retry: Task<Void, Never>?
 
     /// Starting, restarting and turning off go one after another: a version that takes another's place is marked as one
     /// that doesn't start when agentbook is stopped meanwhile. What you ask for last holds, so a version that waits for
-    /// agents isn't tried again by itself once you've asked for something else.
-    private func act(_ what: @escaping @MainActor () async -> Void) async {
+    /// agents isn't tried again by itself once you've asked for something else. `what` hears whether one waited.
+    private func act(_ what: @escaping @MainActor (_ waited: Bool) async -> Void) async {
         let before = last
         let task = Task {
             await before?.value
+            let waited = retry != nil
             retry?.cancel()
-            await what()
+            retry = nil
+            acting = true
+            await what(waited)
+            acting = false
         }
         last = task
         await task.value
@@ -146,7 +149,7 @@ final class Runtime {
 
     /// As the app opens: not while it's off.
     func launch() async {
-        await act { [self] in
+        await act { [self] _ in
             if off, await health() == nil { return state = .off }
             await begin()
         }
@@ -170,12 +173,13 @@ final class Runtime {
     }
 
     /// `switching`: from a checkout to the one carried, or back.
-    func start(switching: Bool = false) async { await act { [self] in await begin(switching: switching) } }
+    func start(switching: Bool = false) async { await act { [self] _ in await begin(switching: switching) } }
 
     private func begin(switching: Bool = false) async {
         try? FileManager.default.removeItem(at: mark)
         state = .starting
-        if checkout == nil, !switching, let repo = await runningCheckout() {
+        let now = await health()
+        if checkout == nil, !switching, let now, let repo = await runningCheckout(now) {
             // Someone who works on agentbook runs a checkout of it here: the app keeps to that, and doesn't put the
             // one it carries in its place until that's picked (This Mac → Bundled agentbook).
             checkout = repo
@@ -202,9 +206,9 @@ final class Runtime {
 
     /// The checkout the running agentbook-cli is from, when it's from one (its plugin folder in a git work tree with
     /// bin/agentbook), and the app hasn't been told otherwise.
-    private func runningCheckout() async -> String? {
-        guard !UserDefaults.standard.bool(forKey: "carried"), let h = await health() else { return nil }
-        var root = h.root
+    private func runningCheckout(_ now: Health) async -> String? {
+        guard !UserDefaults.standard.bool(forKey: "carried") else { return nil }
+        var root = now.root
         if root == nil {
             // A machine whose page is elsewhere says its root only to a caller with its key: then the command line of
             // what listens on the port says (node …/plugin/cli/main.mjs run).
@@ -245,11 +249,15 @@ final class Runtime {
             case "busy":
                 state = .waiting("agentbook \(version) waits for agents to finish.")
                 retry = Task {
-                    try? await Task.sleep(for: .seconds(30))
+                    // Not while this Mac is being added at the running one's page: only that server knows of it.
+                    repeat { try? await Task.sleep(for: .seconds(30)) } while !Task.isCancelled && AddMac.shared.going
                     guard !Task.isCancelled else { return }
-                    await act { [self] in
-                        // Turned off in a terminal meanwhile.
-                        if off, await health() == nil { return state = .off }
+                    await act { [self] _ in
+                        if await health() == nil {
+                            // Turned off in a terminal meanwhile.
+                            if off { return state = .off }
+                            state = .starting
+                        }
                         await use(dir, version: version)
                     }
                 }
@@ -272,7 +280,7 @@ final class Runtime {
 
     // MARK: What runs
 
-    struct Health {
+    struct Health: Equatable {
         var version: String
         /// Where you open its page (AGENTBOOK_SERVER_URL, a tailnet's https address, say), else where it is on this Mac.
         var page: String?
@@ -281,28 +289,35 @@ final class Runtime {
     func health() async -> Health? {
         var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/api/health")!, timeoutInterval: 2)
         r.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, _) = try? await URLSession.shared.data(for: r), let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], j["cli"] as? Bool == true else { return nil }
-        return Health(version: j["version"] as? String ?? "", page: j["address"] as? String ?? j["page"] as? String, root: j["root"] as? String)
+        let said = (try? await URLSession.shared.data(for: r)).flatMap { try? JSONSerialization.jsonObject(with: $0.0) as? [String: Any] }
+        runs = said.flatMap { j in
+            guard j["cli"] as? Bool == true else { return nil }
+            return Health(version: j["version"] as? String ?? "", page: j["address"] as? String ?? j["page"] as? String, root: j["root"] as? String)
+        }
+        return runs
     }
 
-    /// `keep`: a wait stays said, and a trouble until agentbook starts here, or the one that ran all the same stops.
+    /// `keep`: a wait stays said while the one before runs, and a trouble until agentbook starts here, or the one that
+    /// ran all the same stops.
     func refresh(keep: Bool = false) async {
         guard !stopping else { return }
         let h = await health()
         guard !stopping else { return }
+        if keep, acting {
+            // What's under way says how it ends. Nothing running, the version that waited is taking its turn.
+            if h == nil, case .waiting = state { state = .starting }
+            return
+        }
         if keep, case .trouble = state, ran == (h != nil) { return }
-        if keep, case .waiting = state { return }
+        if keep, case .waiting = state, h != nil { return }
         // Starting takes a while: not said to be off until a minute and a half went by with nothing answering.
         if state == .starting, h == nil, Date.now.timeIntervalSince(since) < 90 { return }
-        state = h.map { .running(version: $0.version, page: $0.page) } ?? (off ? .off : .stopped)
+        state = h != nil ? .running : off ? .off : .stopped
     }
 
     /// The page this Mac serves, when it serves one, at the address you use: a passkey signs only at the one it was made
     /// at, and your other machines take only what's signed there. With no address of its own, http://localhost:4310.
-    var page: URL? {
-        guard case .running(_, let page?) = state else { return nil }
-        return Self.local(page)
-    }
+    var page: URL? { runs?.page.flatMap(Self.local) }
     static func local(_ page: String) -> URL? {
         var c = URLComponents(string: page)
         if c?.host == "127.0.0.1" { c?.host = "localhost" }
@@ -312,10 +327,8 @@ final class Runtime {
     // MARK: From the menu
 
     func restart() async {
-        await act { [self] in
+        await act { [self] waited in
             guard await health() != nil else { return await begin() }
-            var waits = false
-            if case .waiting = state { waits = true }
             state = .starting
             do {
                 _ = try await agentbook(["restart", "--webui"])
@@ -324,7 +337,7 @@ final class Runtime {
                 guard await answers() else { return await failed(error.localizedDescription) }
             }
             // The version that waited is still to come.
-            if waits { return await begin() }
+            if waited { return await begin() }
             await refresh()
         }
     }
@@ -332,7 +345,7 @@ final class Runtime {
     private var stopping = false
     /// Off, and no agent's hook starts it again (`agentbook-cli off`).
     func turnOff() async {
-        await act { [self] in
+        await act { [self] _ in
             stopping = true
             do {
                 _ = try await agentbook(["off"])

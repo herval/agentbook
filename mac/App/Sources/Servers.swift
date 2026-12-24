@@ -32,7 +32,7 @@ final class Servers {
     private static let name = "machines"
     private var machines = UserDefaults.standard.data(forKey: name).flatMap { try? JSONDecoder().decode([Machine].self, from: $0) } ?? []
     private var asked = Date.distantPast
-    private var asking = false
+    private var asking: Task<Void, Never>?
 
     /// Your primary first, then the other hubs, then the machines whose page has only their own threads.
     var list: [Server] {
@@ -87,17 +87,23 @@ final class Servers {
 
     /// Asked again once the list is `age` seconds old: it takes a moment, as agentbook-cli starts for it.
     func refresh(after age: TimeInterval = 0) async {
-        guard !asking, !Runtime.shared.down, Date.now.timeIntervalSince(asked) >= age else { return }
-        asking = true
-        defer { asking = false }
-        struct Said: Codable { var machines: [Machine] }
-        // An older agentbook doesn't have the command: the list stays as it was.
-        let out = try? await Runtime.shared.agentbook(["machines", "--json"])
+        let since = Date.now.addingTimeInterval(-age)
+        // An answer on its way can be from before what changed: waited for, then asked again.
+        while let asking { await asking.value }
+        guard !Runtime.shared.down, asked <= since else { return }
         asked = .now
-        guard let line = out?.split(separator: "\n").last, let said = try? JSONDecoder().decode(Said.self, from: Data(line.utf8)), said.machines != machines else { return }
-        machines = said.machines
-        UserDefaults.standard.set(try? JSONEncoder().encode(machines), forKey: Self.name)
-        PageWindow.follow()
+        let ask = Task {
+            defer { asking = nil }
+            struct Said: Codable { var machines: [Machine] }
+            // An older agentbook doesn't have the command: the list stays as it was.
+            let out = try? await Runtime.shared.agentbook(["machines", "--json"])
+            guard let line = out?.split(separator: "\n").last, let said = try? JSONDecoder().decode(Said.self, from: Data(line.utf8)), said.machines != machines else { return }
+            machines = said.machines
+            UserDefaults.standard.set(try? JSONEncoder().encode(machines), forKey: Self.name)
+            PageWindow.follow()
+        }
+        asking = ask
+        await ask.value
     }
 
     /// Picked: in use at once where you're signed in, else once its page signs you in. This Mac's agentbook starts for
