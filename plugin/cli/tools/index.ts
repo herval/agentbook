@@ -37,6 +37,7 @@ import artifactData from "./artifact-data.ts";
 import sheet from "./sheet.ts";
 import source from "./source.ts";
 import api from "./api.ts";
+import mcp from "./mcp.ts";
 import browser from "./browser.ts";
 import noteList from "./note-list.ts";
 import noteRead from "./note-read.ts";
@@ -104,6 +105,7 @@ export const TOOLS: Tool[] = [
   sheet,
   source,
   api,
+  mcp,
   browser,
   vault,
   noteList,

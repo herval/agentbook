@@ -156,10 +156,10 @@ await tab.shot("picture-comment");
 await tab.key("Enter");
 await spot(tab, 0.6, 0.7);
 await tab.type("And wider");
-await tab.key("Enter", 4);
+await tab.key("Enter", process.platform === "darwin" ? 4 : 2); // ⌘, or Ctrl off a Mac (MsgBox)
 const sent = async () => (await req("GET", "/api/sessions/wren-0001", { cookie })).messages?.filter((m: { from: string }) => m.from === "human").at(-1);
 const got = await until(sent, 8000);
-check(/1\. \(30% across, 40% down\) Too tight here\n2\. \(60% across, 70% down\) And wider/.test(String(got?.text)) && got?.files?.[0]?.name === "marked-two.png" && !!(await until(async () => !(await has("dialog.viewer[open]")), 5000)), "⌘Enter sends them all in one message, with the marked picture", JSON.stringify(got)?.slice(0, 500));
+check(/1\. \(30% across, 40% down\) Too tight here\n2\. \(60% across, 70% down\) And wider/.test(String(got?.text)) && got?.files?.[0]?.name === "marked-two.png" && !!(await until(async () => !(await has("dialog.viewer[open]")), 5000)), "⌘Enter, or Ctrl+Enter off a Mac, sends them all in one message, with the marked picture", JSON.stringify(got)?.slice(0, 500));
 
 // On a phone the box is inside the screen, wherever the spot is.
 await openPicture(small, "three.png");

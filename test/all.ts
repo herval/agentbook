@@ -2,7 +2,7 @@
 // Every test here, as `npm test` runs them: AGENTBOOK_TEST_JOBS at a time (as many as the machine has cores unless
 // told otherwise, up to the SLOTS there are ports for in harness-ports.ts; CI runs four), each one's output whole as it
 // ends. They start real servers and work to real clocks, so one that fails gets one more try, alone: if that passes
-// it's flaky, which is named at the end and doesn't fail the run. One still going after LIMIT_MS is stopped, and counts as failed.
+// it's flaky, which is named at the end and doesn't fail the run. One still going after its limit (limitMs) is stopped, and counts as failed.
 
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -16,7 +16,8 @@ import { listed, settleListed } from "./harness-tmp.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const JOBS = Math.min(SLOTS, Math.max(1, Number(process.env.AGENTBOOK_TEST_JOBS) || os.availableParallelism()));
-const LIMIT_MS = 5 * 60e3;
+// page.ts goes through the whole page: about 7 to 10 minutes on CI beside three others, and nearly 5 alone.
+const limitMs = (test) => (test === "page.ts" ? 10 : 5) * 60e3;
 const tests = fs.readdirSync(here).filter((f) => f.endsWith(".ts") && !/^(all\.ts|demo\.ts|fake-|harness)/.test(f)).sort();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-tests-"));
 const passed = new Set<string>(); // the lists of the folders tests made (harness-tmp.ts), of the runs that passed
@@ -35,9 +36,9 @@ function run(test, slot = 0) {
   const made = path.join(tmp, `${test}.${runs++}.tmp-list`); // a run of its own, so a retry that passes leaves the failed one kept
   const child = spawn(process.execPath, ["--import", path.join(here, "harness-strip.ts"), "--import", path.join(here, "harness-tmp.ts"), `test/${test}`], { cwd: path.dirname(here), stdio: ["ignore", out, out], env: cleanEnv({ AGENTBOOK_TEST_SLOT: String(slot), AGENTBOOK_TEST_TMP_LIST: made, AGENTBOOK_TEST_RUNNER: String(process.pid), AGENTBOOK_NPM_REGISTRY: process.env.AGENTBOOK_NPM_REGISTRY || "http://127.0.0.1:9" }) });
   const limit = setTimeout(() => {
-    fs.writeSync(out, `\nStopped after ${LIMIT_MS / 1000}s.\n`);
+    fs.writeSync(out, `\nStopped after ${limitMs(test) / 1000}s.\n`);
     child.kill("SIGKILL");
-  }, LIMIT_MS);
+  }, limitMs(test));
   return new Promise((resolve) => {
     child.on("exit", async (code) => {
       clearTimeout(limit);

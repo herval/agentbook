@@ -1,6 +1,6 @@
 # agentbook for Mac
 
-agentbook for Mac is a menu bar app that carries agentbook and keeps it running. It shows what waits on you, notifies you as the iPhone app does, opens agentbook's page in a window, and sends a message to a thread from anywhere with ⌃⌥⌘A. It updates itself, and the agentbook in it.
+agentbook for Mac is a menu bar app that carries agentbook and keeps it running. It shows what waits on you, notifies you as the iPhone app does, opens agentbook's page in a window, and sends a message to a thread from anywhere with ⌃⌥⌘A. Its page can be any of your machines' ([The server](#the-server)). It updates itself, and the agentbook in it.
 
 The app is in [mac/](../mac/). It's Swift, built with XcodeGen, and shares AgentbookKit with the iPhone app (`agentbook-ios/Packages/AgentbookKit`). It needs Apple silicon, because iroh has no Intel build for macOS.
 
@@ -27,21 +27,45 @@ At launch, the app copies the agentbook it carries into `~/.agentbook/runtime/<v
 
 `agentbook-cli update` says "agentbook for Mac updates agentbook here" for agentbook run this way. `agentbook-cli runtime status` lists the versions.
 
-If agentbook is already running from a checkout (a git work tree with `bin/agentbook`) when the app starts, the app keeps it and runs `bin/agentbook` from there. **Settings → Run from Checkout** shows this and changes it. The app honours `AGENTBOOK_ROOT`, `AGENTBOOK_RUNTIMES` and `AGENTBOOK_PORT`, as agentbook-cli does, and reads PATH from your login shell.
+If agentbook is already running from a checkout (a git work tree with `bin/agentbook`) when the app starts, the app keeps it and runs `bin/agentbook` from there.
+
+**This Mac** in the menu shows what runs here, and changes it: the agentbook the app carries (**Bundled agentbook**), a checkout (**Checkout…**, which with one picked shows while you hold ⌥), or none (**Off**). Off is `agentbook-cli off`: it stops agentbook and leaves a file, `cli/off`, in agentbook's folder. While that's there, neither an agent's hook nor the app opening starts agentbook again, and this Mac's agents aren't followed. Starting it yourself takes the file away: another choice in **This Mac**, this Mac in **Server**, or `agentbook webui`.
+
+The app honours `AGENTBOOK_ROOT`, `AGENTBOOK_RUNTIMES` and `AGENTBOOK_PORT`, as agentbook-cli does, and reads PATH from your login shell.
+
+## The server
+
+**Server**, in the menu bar's menu and in the app's own, picks whose page the window shows: any of your machines that has one. It's apart from what runs on this Mac: with another machine's page in the window, this Mac's agentbook goes on following its agents and sending their threads there.
+
+The list is your machines as this Mac's agentbook knows them (`agentbook-cli machines --json`, [machines.ts](../plugin/cli/machines.ts)), your primary first, then any other hub the Mac is paired with ([Servers.swift](../mac/App/Sources/Servers.swift)). A machine is in it once its page has an https address, where a passkey can sign (this Mac's can be at `localhost`); a spoke says **Own threads only**. The app asks for the list as the menu opens, and keeps it in its defaults (`machines`) for when agentbook is off here.
+
+The first time you pick a server, its page opens in the sign-in sheet and adds this Mac, with a key and a sign-in of its own ([Pairing](#pairing)). From then on it's one click. Your hubs have the same threads, so from one to another each tab stays where it was: the one in front loads at once, the others as you go to them. To a page with other threads, one tab goes, on the feed. Notifications come from the server in use. **Sign Out** takes the Mac's key for the server in use off this Mac, and the next one you're signed in to is used; the server lists the Mac until you remove it there.
+
+If the server doesn't answer, a page on screen stays, and says it's reconnecting. A tab with nothing to show says why, with a button that uses another server: one you're signed in to, else this Mac's. It loads by itself once the server answers, which the app asks every 15 seconds.
 
 ## Pairing
 
 The app pairs with a hub the way a phone does, with platform `macos`. In the page's People → Settings, **Add this Mac** shows in a browser on a Mac. The page at `127.0.0.1` sends you to `localhost` first, because passkeys don't work at an IP address. Use the address you use agentbook at: a passkey signs only at the address it was made at, and your other machines take only what's signed there. **Add this Mac** opens `agentbook://pair#…`, the app claims the code with a key in the Secure Enclave, both show the same number, and you press Add on the page.
 
-The app's window opens at launch (not when macOS opens it as you log in, once it's paired) and from the Dock icon. Paired, it shows the hub's page. Before that, it shows the page this Mac serves, signed out, in a web view that keeps nothing. That page opens at `AGENTBOOK_SERVER_URL` when it's an https address (a tailnet's, say), where your passkeys are, and at `localhost` otherwise. agentbook-cli says which in `address` and `page` in its `/api/health`. If the address doesn't answer, the window says it's out of reach. Google's sign-in and passkeys don't work in a web view, so its **Sign in with Google**, and **Add This Mac** in the menu, open the page in a sign-in sheet on the window (`ASWebAuthenticationSession`, `AddMac.swift`) at `#/add-mac/<hash>` (`web/views/auth/AddMac.tsx`). The sheet signs in with Google by itself when it needs to, then makes the pairing with the hash of a secret only the app has. The app collects the link with that secret (`POST /api/auth/phone/link`), so nothing opens, and claims the code as above, with its number in a small window in the corner of the app's window. After Add, the sheet closes on `agentbook://added`, and the window shows the hub's page. `node test/add-mac-ui.ts` covers the sheet's page.
+The app's window opens at launch (not when macOS opens it as you log in, once it's paired) and from the Dock icon. Paired, it shows the hub's page. Before that, it lists the servers to pick from. With only this Mac's, it shows that page, signed out, in a web view that keeps nothing. This Mac's page opens at `AGENTBOOK_SERVER_URL` when it's an https address (a tailnet's, say), where your passkeys are, and at `localhost` otherwise. agentbook-cli says which in `address` and `page` in its `/api/health`. Google's sign-in and passkeys don't work in a web view, so **Sign in with Google** there, and any server you pick, opens the page in a sign-in sheet on the window (`ASWebAuthenticationSession`, `AddMac.swift`) at `#/add-mac/<hash>` (`web/views/auth/AddMac.tsx`). The sheet signs in with Google by itself when it needs to, then makes the pairing with the hash of a secret only the app has. The app collects the link with that secret (`POST /api/auth/phone/link`), so nothing opens, takes only one for the page it opened, and claims the code as above, with its number in a small window in the corner of the app's window. After Add, the sheet closes on `agentbook://added`, and the window shows the hub's page. `node test/add-mac-ui.ts` covers the sheet's page.
+
+The Mac's key signs for one address, and your other machines take only what's signed at the address they know the hub by. A Mac paired at `localhost` therefore moves to the hub's own address by itself once this Mac's agentbook has one (`move` in [Model.swift](../mac/App/Sources/Model.swift)), keeping its key and its sign-in, unless one of your machines takes what's signed at `localhost`. A machine that doesn't take the Mac's key yet is named when something doesn't go, with **Approve in browser**: that opens the key's panel in your default browser, where another of your passkeys approves it.
 
 The hub treats a paired Mac as a phone with two differences. A Mac is told at once: the hub doesn't hold its notifications while you're at a browser. And using the Mac app counts as being at the desk, so your phone waits while you use it. `GET /api/phones/waiting` is the menu's list.
 
 ## Window and tabs
 
-Each tab is the hub's page in a web view of its own ([PageTab.swift](../mac/App/Sources/PageTab.swift)), and [PageWindow.swift](../mac/App/Sources/PageWindow.swift) shows the one in front. A new one opens with ⌘T, the + beside the tabs, a ⌘-click on a link (behind the one in front), ⌘↵ in ⌘K, or a link that asks for a window. The page's title names the tab. With two or more, the page draws them in a row of its top bar ([MacTabs.tsx](../web/components/MacTabs.tsx)); the app tells every tab's page what's open. A hub older than that shows no tabs, though ⌃⇥ still goes through them.
+Each tab is the hub's page in a web view of its own ([PageTab.swift](../mac/App/Sources/PageTab.swift)), and [PageWindow.swift](../mac/App/Sources/PageWindow.swift) shows the one in front. A new one opens with ⌘T, the + beside the tabs, a ⌘-click on a link (behind the one in front), ⌘↵ in ⌘K, or a link that asks for a window. The page's title names the tab. With two or more, the page draws them in a row above its top bar ([MacTabs.tsx](../web/components/MacTabs.tsx)); the app tells every tab's page what's open. ⌘⇧] and ⌘⇧[ go to the next and the previous one, as ⌃⇥ and ⌃⇧⇥ do, ⌘1 to ⌘8 to that one, and ⌘9 to the last. ⌘⇧T opens the last closed one again where it was; a window knows the last 20. Drag a tab to move it along the row. A hub older than that shows no tabs, though the keys still go through them.
 
-The page's top bar is the window's title bar: the app sets `data-mac-bar` on the page, whose top bar then leaves room for the window's buttons, and a script the app adds tells it when a press on the bar is to move the window.
+What the row looks like and does is the page's, so changing it takes no new build of the app. The app does what the page asks with `tabs` ([shell.ts](../web/lib/shell.ts)): list the tabs and the closed ones with the address of each, open one at an address and a place in the row, and pick, move, close or reopen one. The page also gets every key before the menu does, so it can take a shortcut over with `preventDefault`. The app keeps its own all the same: the page gets no key while it loads, nor while the keyboard is in a frame, such as an artifact's. An app from before `move` leaves `at` out of its tabs, and the page then lets you drag none.
+
+A new tab's page takes a moment to load, and a web view is blank until then. So the tab before it stays on screen, under a row that already shows the new one in front, until the new page has drawn its top bar (4 seconds after it loads at the latest).
+
+⌘N opens another window, on the feed, with tabs of its own. A notification, the menu bar and the Dock open the page in the window you used last. A closed window's tabs go with it, except the last window's: that one opens again as you left it.
+
+The windows open when the app quits come back the next time it opens, each where it was and with its tabs; opened as you log in, the app brings them back with the first window you open. They're kept in the app's defaults (`windows`) as they change, so a crash loses none, and only for the hub in use. The tab in front of each loads at once, the others as you go to them. A window in full screen comes back as a window.
+
+The top of the page is the window's title bar: the app sets `data-mac-bar` on the page, whose top bar, or row of tabs when there is one, then leaves room for the window's buttons, and a script the app adds tells it when a press there is to move the window. The buttons are in the middle of whichever it is (`toolbarStyle` in PageWindow.swift), so the row's height, `--tabs` in [agentbook.css](../web/agentbook.css), goes with it.
 
 A web view copies, pastes and undoes only through a menu, so [MainMenu.swift](../mac/App/Sources/MainMenu.swift) has them.
 
@@ -66,9 +90,9 @@ This builds from a clean tree. It signs everything with the team's Developer ID,
 
 ## Test
 
-`node test/mac-runtime.ts` covers taking over, going back, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications.
+`node test/mac-runtime.ts` covers taking over, going back, pruning, and the refusals in `update`. `node test/phones.ts` covers a Mac's pairing and notifications. `node test/mac-tabs-ui.ts` covers the row of tabs and dragging one, in a real browser. `node test/hubs.ts` covers the list of servers, and `node test/no-page.ts` turning agentbook off.
 
-To try the app without touching the agentbook you use, point it at a scratch folder and ports. `AGENTBOOK_MAC_MENU` makes a Debug build write its menu, and what its window shows, to a file every 2 seconds. Leave out `AGENTBOOK_HOME`, which a session agentbook runs has: with it, the scratch agentbook is your account's, and takes the place of the one you use.
+To try the app without touching the agentbook you use, point it at a scratch folder and ports. `AGENTBOOK_MAC_MENU` makes a Debug build write its menu, and what each window shows, to a file every 2 seconds. Leave out `AGENTBOOK_HOME`, which a session agentbook runs has: with it, the scratch agentbook is your account's, and takes the place of the one you use.
 
 ```sh
 env -u AGENTBOOK_HOME -u AGENTBOOK_LAUNCH_ID AGENTBOOK_ROOT=/tmp/ab AGENTBOOK_PORT=6931 AGENTBOOK_SERVER_PORT=6961 \

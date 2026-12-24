@@ -8,11 +8,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isPicture, lifeOf } from "../plugin/shared/life.ts";
+import { isPicture, lifeKept, lifeOf } from "../plugin/shared/life.ts";
 import { localPictures, shapeOf } from "../plugin/shared/shapes.ts";
 import { createStore, publicState } from "../plugin/shared/store.ts";
 import { ATTACHABLE, cleanData, widgetDocs } from "../plugin/shared/widgets.ts";
 import { mermaidOf } from "../plugin/shared/mermaid.ts";
+import type { Session } from "../plugin/shared/types.ts";
 import { postForOthers } from "../server/policy.ts";
 import { parseHead } from "../server/integrations/unfurl.ts";
 import { blocksOf, cellNumber, checkDotsOf, diagramParts, layoutDiagram, miniChartOf, miniTableBars, movedOf, pickedOf, planParts, stepKind, sortedRows, sortsAsNumber, tableBars, tableOrder, tableSort, thumbWidgets, tilesOf, timelineOf, widgetSpan } from "../web/lib/visual.ts";
@@ -40,6 +41,14 @@ check(lifeOf({ id: "x", started: T(0), busy: true }, {}).work.join() === `${T(0)
 const many = lifeOf({ id: "m", started: T(0) }, { messages: Array.from({ length: 200 }, (_, i) => ({ from: i % 2 ? "agent" : "human", at: T(i * 3) })) });
 check(many.work.length <= 40, `a long thread's stretches are joined to 40 at most (${many.work.length})`);
 check(isPicture({ name: "x.PNG" }) && isPicture({ name: "blob", type: "image/webp" }) && !isPicture({ name: "x.pdf" }), "a picture, by its name or its type");
+
+// Kept until what it's made of changes, for each copy of the thread: agentbook with its page has two (the machine's, and
+// what the page keeps of it), a change apart.
+const [here, page] = [{ ...thread, rev: 7 }, { ...thread, rev: 8 }] as unknown as Session[];
+const [ours, pages] = [lifeKept(here, {}), lifeKept(page, {})];
+check(ours && lifeKept(here, {}) === ours && lifeKept(page, {}) === pages, "a thread's life is worked out once while nothing changes, each copy's its own");
+here.rev = 9;
+check(lifeKept(here, {}) !== ours && lifeKept(page, {}) === pages, "and again once that copy changes, not the other's");
 
 // ---------- the feed: its latest pictures and its life ----------
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-visual-"));

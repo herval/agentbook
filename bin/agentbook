@@ -20,6 +20,7 @@
 #                                or sends it commands after (every machine you log in to links to the others by itself)
 # agentbook stop                 stop it (the page and the sessions both), e.g. after changing its code; the next
 #                                session starts it again, and `agentbook webui` does too
+# agentbook off                  stop it, and keep it off: no session starts it again until agentbook webui does
 # agentbook restart              stop and start it again from a detached process (safe to run from inside an agent)
 # agentbook claude ... | dev ... Claude Code in a terminal with live delivery (agentbook-cli claude, dev)
 # What came before agentbook webui and agentbook cli still works: agentbook [up], connect SERVER, disconnect, and

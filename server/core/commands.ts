@@ -63,7 +63,7 @@ const sessionsOf = (D: Device) => {
 export function toSignFor(req: Viewer, D: Device, need: Envelope) {
   const trusted = (signingOf(D)?.keys || []).map(k => k.fingerprint);
   const keys = isOwner(req, D) ? accounts.passkeys(req.user.id).filter(k => trusted.includes(fingerprint(k.spki))).map(k => k.id) : keysOf(req.user.id);
-  return { sign: need, keys, ...(sessionsOf(D) ? { session: sessionsOf(D) } : {}) };
+  return { sign: need, keys, signs_for: D.name, ...(sessionsOf(D) ? { session: sessionsOf(D) } : {}) };
 }
 // A command for D as its owner's passkey should sign it, or null when D takes it unsigned.
 export function toSign(D: Device, kind: string, args: Record<string, unknown>, by: string | null, wait: number): Envelope | null {

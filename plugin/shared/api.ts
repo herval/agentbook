@@ -37,6 +37,8 @@ export interface Said {
   sign?: { machine?: string };
   keys?: string[];
   session?: number;
+  // The machine that takes it only signed, by name.
+  signs_for?: string;
 }
 
 // A POST's answer; one that never went out (no agent to start it, say) has no data.
@@ -430,8 +432,8 @@ export interface FeedCounts {
 
 // One of a thread's steps (plugin/cli/drivers/steps.ts's): something it said ("say"), or a tool it used, in turn
 // `turn`. A tool's `done`: when it ended; `error`: why it failed; `images`: how many pictures its result held; `path`:
-// the file it read or changed, or `url`: the page it read or went to, with `page`, that page's title as its result
-// said (transcript.ts stepLink), which its row shows by name.
+// the file it read or changed, `url`: the page it read or went to, with `page`, that page's title as its result said,
+// or `server`: the MCP server on Connectors it called (transcript.ts stepLink), which its row shows by name.
 export interface Step {
   id: string;
   mcpApp?: import("./mcp-apps.ts").McpAppLabel;
@@ -448,6 +450,7 @@ export interface Step {
   path?: string;
   url?: string;
   page?: string;
+  server?: string;
 }
 
 // A routine as the page lists it (plugin/shared/routines.ts's routineSummary): its record, how it runs in words, an
@@ -776,6 +779,11 @@ export interface ConnectorRow {
   lacks?: string[] | string | null;
   workspace?: string | null;
   agent?: string | null;
+  // One whose MCP server agents use (mcp-servers.ts), in the page's state: when it last changed, which server agentbook
+  // knows it's (its id), and whether its sign-in ended.
+  mcp?: string;
+  server?: string | null;
+  signed_out?: boolean;
 }
 
 // A folder a machine has threads in, or a checkout beside them (the composer's Where): its repo, its branch, and its

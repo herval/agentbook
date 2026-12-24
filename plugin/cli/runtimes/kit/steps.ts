@@ -4,8 +4,8 @@
 import path from "node:path";
 import { argEdits, COMMITS, filesChanged, noteEdit } from "../../changes.ts";
 import { notePrs } from "../../../shared/prs.ts";
-import { countMcp } from "../../../shared/mcps.ts";
-import { describeTool, liveStep, said, SEEN_TOOL, seenTitle, stepLink } from "../../transcript.ts";
+import { answerIn, countMcp } from "../../../shared/mcps.ts";
+import { askedTitle, describeTool, liveStep, said, seenTitle, seenTool, stepLink } from "../../transcript.ts";
 import type { PlanItem, PostPr, Session } from "../../../shared/types.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import type { KeptEdit as Edit, NewEdit } from "../../../shared/diff.ts";
@@ -29,10 +29,12 @@ export interface Step {
   mcpApp?: import("../../../shared/mcp-apps.ts").McpAppLabel;
   // The files it changed, and by how many lines (noteEdit).
   files?: { path: string; kind: string; add: number; del: number }[];
-  // The file it read or changed, or the page it read or went to (transcript.ts stepLink), and that page's title.
+  // The file it read or changed, the page it read or went to, or the MCP server it called (transcript.ts stepLink), and
+  // that page's title.
   path?: string;
   url?: string;
   page?: string;
+  server?: string;
 }
 
 // An edit a post made, as noteEdit (plugin/shared/diff.ts) keeps it: the file (`abs`, and `path` as the page shows
@@ -120,7 +122,7 @@ export function addTool(d: DriverDigest, { id, at, name, args, cwd }: { id: stri
   d.tools++;
   trim(d);
   for (const k of skillsOf(name, args)) d.skill_uses[k] = (d.skill_uses[k] || 0) + 1;
-  countMcp((d.mcp_uses ||= {}), name);
+  countMcp((d.mcp_uses ||= {}), name, args);
   const edits = argEdits(name, args, cwd);
   const command = ALIASES[String(name || "").toLowerCase()]?.[0] === "Bash" ? String(parsed(args).command ?? parsed(args).cmd ?? "") : "";
   if (edits.length || COMMITS.test(command) || /\bgh\s+pr\b/.test(command)) d.asked.set(id, { edits, commits: COMMITS.test(command), command, cwd });
@@ -139,9 +141,10 @@ export function toolDone(d: DriverDigest, id: string, { at, error, output }: { a
   if (!step || step.done) return;
   step.done = at;
   if (error) {
-    step.error = short(error, 300);
+    step.error = short(answerIn(error), 300);
     d.errors++;
   }
+  step.title = askedTitle(step, output);
   const asked = d.asked.get(id);
   d.asked.delete(id);
   if (!asked || error) return;
@@ -218,7 +221,7 @@ export function toolTitle(name, args, cwd = "") {
   a ||= {};
   const alias = ALIASES[String(name || "").toLowerCase()];
   if (alias) return describeTool(alias[0], alias[1](a), cwd);
-  if (SEEN_TOOL.test(String(name || ""))) return seenTitle(name, a);
+  if (seenTool(name, a)) return seenTitle(name, a);
   // OpenClaw's message tool (mcp__openclaw__message in a claude-cli agent): what it sent, a file or its words.
   if (/^(?:\w+__)?message$/i.test(String(name || "")) && /^send/i.test(String(a.action || ""))) {
     const file = [a.media, a.mediaUrl, a.path, a.filePath, a.fileUrl, ...(Array.isArray(a.attachments) ? a.attachments.map((x) => x?.media || x?.path) : [])].find((v) => typeof v === "string" && v.trim());

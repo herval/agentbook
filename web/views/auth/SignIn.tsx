@@ -4,7 +4,7 @@
 // machine was never logged in says how to.
 import { useEffect, useRef } from "react";
 import { signInElsewhere, signinNote, signInWithPhone, usePhoneSignIn } from "../../lib/session.ts";
-import { shell, tellShell } from "../../lib/shell.ts";
+import { hubsName, shell, tellShell } from "../../lib/shell.ts";
 import { useApp } from "../../lib/store.ts";
 import { addMacHash } from "./AddMac.tsx";
 
@@ -35,7 +35,7 @@ function PhoneSignIn() {
         </p>
         {error && (
           <button className="btn auth-relay" type="button" onClick={() => tellShell("hubs", {})}>
-            Hubs
+            {hubsName()}
           </button>
         )}
       </div>

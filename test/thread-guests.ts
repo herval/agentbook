@@ -10,7 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyGuest, guestsOf, newsText } from "../plugin/shared/guests.ts";
-import type { State } from "../plugin/shared/types.ts";
+import { effectiveOf, emptyState, sessionDetail } from "../plugin/shared/store.ts";
+import type { Launch, Session, State } from "../plugin/shared/types.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -85,6 +86,29 @@ async function until(fn, ms = 4000) {
   applyGuest(s, { t: "thread.seen", post: "h", upto: "2026-10-20T10:01:00.000Z" }, "x");
   check(s.thread_seen.h === "2026-10-20T10:02:00.000Z", "how far a thread heard only goes forward");
   const many = newsText(Array.from({ length: 8 }, (_, i) => ({ at: String(i), text: `line ${i}` })));
+  // How a guest is going, on its thread's card: what its own page says, without making all of that.
+  const st = emptyState();
+  const at = new Date(Date.now() - 2000).toISOString();
+  const said = (post: string, more = {}) => st.messages.push({ id: `m-${post}`, post, from: "agent", text: "Done.", at, ...more } as unknown as (typeof st.messages)[number]);
+  const thread = (id: string, more = {}) => (st.sessions[id] = { id, agent: "claude", state: "idle", started: at, updated: at, updates: [], ...more } as unknown as Session);
+  thread("idle");
+  thread("busy", { busy: true });
+  thread("asleep", { asleep: true });
+  thread("done", { state: "done" });
+  thread("asks");
+  st.questions.push({ id: "q", post: "asks", title: "Now?", asked: at, answered: null } as unknown as (typeof st.questions)[number], { id: "q2", post: "idle", title: "Then?", asked: at, answered: at } as unknown as (typeof st.questions)[number]);
+  thread("blocked");
+  said("blocked", { shape: { verdict: { kind: "blocked", line: "No key" } } });
+  thread("queued");
+  said("queued", { queued: true, shape: { verdict: { kind: "blocked", line: "No key" } } });
+  thread("failed", { failed: { at, error: "API Error" } });
+  for (const id of ["waking", "slow"]) {
+    thread(id, { state: "done", asleep: true });
+    st.launches[`l-${id}`] = { id: `l-${id}`, post: id, resume: true, prompt: "Go on", error: null, at: id === "slow" ? new Date(Date.now() - 120e3).toISOString() : at } as unknown as Launch;
+  }
+  const ways = Object.keys(st.sessions).map((id) => `${id}: ${effectiveOf(st, id)}`);
+  check(ways.every((w) => w === `${w.split(":")[0]}: ${sessionDetail(st, w.split(":")[0]).effective}`), "how a guest is going is what its own page says", ways.join(", "));
+  check(["busy: working", "asks: needs", "blocked: needs", "queued: idle", "waking: working", "slow: done"].every((w) => ways.includes(w)) && effectiveOf(st, "gone") === null, "working, asking, blocked, or waking with what you wrote", ways.join(", "));
   check(/^From your thread since your last turn:\n {2}line 2\n/.test(many) && /and 2 earlier lines: ab_thread_read has them$/.test(many), "news keeps the latest lines, and says where the rest are");
 }
 

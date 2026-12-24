@@ -9,7 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
-import { SEEN_TOOL } from "../../transcript.ts";
+import { seenTool } from "../../transcript.ts";
 import { addSay, addTool, blank, iso, quietTool, short, toolDone } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 import type { Models } from "../runtime.ts";
@@ -81,8 +81,8 @@ export function readLog(id: string) {
 }
 
 // agentbook's own tools show on the thread anyway (its headline, its results), so they aren't steps, as in Claude's,
-// but for going through other threads, which you should see.
-export const quiet = (name: unknown) => /^mcp__agentbook__/.test(String(name || "")) && !SEEN_TOOL.test(String(name));
+// but for going through other threads and a call to a server on Connectors, which you should see.
+export const quiet = (name: unknown, args: unknown) => /^mcp__agentbook__/.test(String(name || "")) && !seenTool(name, args);
 const contextOf = (u) => (u ? (u.inputTokens || 0) + (u.cacheReadTokens || 0) + (u.cacheWriteTokens || 0) : 0);
 
 // A thread's digest (blank's), with what's read of its session's log: the last record folded (`seq`), when its turn
@@ -117,7 +117,7 @@ export function foldEvent(d: DshDigest, e, cwd?: string | null) {
       break;
     }
     case "tool/call":
-      if (quiet(x.name)) quietTool(d, x.callId, x.name);
+      if (quiet(x.name, x.arguments)) quietTool(d, x.callId, x.name);
       else addTool(d, { id: x.callId, at, name: x.name, args: x.arguments, cwd });
       break;
     case "tool/result": {

@@ -16,8 +16,10 @@ final class Model {
     private(set) var badge = 0
     /// The hub turned the sign-in down: Touch ID signs in again (Sign In in the menu, or the page).
     private(set) var signedOut = false
-    /// Out of reach, and why.
-    private(set) var away: String?
+    /// Out of reach, and why, as things are now.
+    var away: String? { failed.flatMap { e in e is URLError ? hub.map { Servers.shared.away($0) } : e.localizedDescription } }
+    /// What came of the last look, when it wasn't the list.
+    private var failed: (any Error)?
     var changed: (() -> Void)?
     private var timer: Timer?
     /// Your theme on the hub (agentbook's themes: plugin/shared/themes.ts), for the menu bar and Dock icons. Kept for the
@@ -77,6 +79,7 @@ final class Model {
         #if DEBUG
         if Self.sample { return changed?() ?? () }
         #endif
+        await move()
         guard let hub else {
             waiting = []
             badge = 0
@@ -84,20 +87,25 @@ final class Model {
         }
         do {
             let a = try await HubClient(hub).get("/api/phones/waiting")
+            // Another server was picked meanwhile.
+            guard hub.id == self.hub?.id else { return }
+            // It answers: what was out of reach loads.
+            PageWindow.answered(hub)
             if a.status == 401 {
                 signedOut = true
             } else if a.ok {
                 signedOut = false
-                away = nil
+                failed = nil
                 badge = a.json["badge"]?.int ?? 0
                 use(theme: a.json["theme"]?.string)
                 waiting = (a.json["waiting"]?.array ?? []).compactMap(Self.note)
                 Notifier.shared.saw(waiting, badge: badge, from: hub)
             } else {
-                away = a.error
+                failed = Trouble(a.error)
             }
         } catch {
-            away = (error as? URLError).map { _ in "\(hub.site.host) is out of reach." } ?? error.localizedDescription
+            guard hub.id == self.hub?.id else { return }
+            failed = error
         }
         changed?()
     }
@@ -111,15 +119,41 @@ final class Model {
 
     // MARK: Hubs
 
+    private var moving = false
+    /// A hub added at localhost goes on at the address you use, once this Mac's agentbook has one (Runtime.page): your
+    /// other machines take only what's signed there. Not while one of them takes what's signed at localhost. The Mac's key
+    /// and sign-in are the same at both, and that address taking the sign-in says the hub there is this one.
+    private func move() async {
+        guard !moving, let was = hub, was.site.host == "localhost", let page = Runtime.shared.page, let site = Site(page), site.origin.hasPrefix("https:"), let url = URL(string: site.origin) else { return }
+        moving = true
+        defer { moving = false }
+        var moved = was
+        moved.url = url
+        guard let a = try? await HubClient(moved).get("/api/passkeys"), a.ok, let machines = a.json["machines"]?.array, !machines.contains(where: { $0["origin"]?.string == was.site.origin }), hub == was else { return }
+        do {
+            try store.save(moved)
+            // The key it signed for a while was signed at localhost.
+            try store.endSession(moved)
+        } catch { return }
+        hubs = store.hubs
+        PageWindow.reload(moved)
+    }
+
+    /// This Mac was added to `hub`, which is the one in use from now on.
     func added(_ hub: Hub) {
+        let was = self.hub
         do {
             try store.save(hub, first: true)
+            // Added there again: the one from before goes.
+            for old in store.hubs where old.id != hub.id && old.site == hub.site {
+                try? store.remove(old.id)
+                PageWindow.dropData(old)
+            }
             hubs = store.hubs
-            signedOut = false
             AddMac.shared.close()
             Notifier.shared.ask()
-            PageWindow.shared.show(hub, at: nil)
-            Task { await look() }
+            switched(from: was)
+            PageWindow.last.show(hub, at: nil)
         } catch {
             alert(error.localizedDescription)
         }
@@ -130,20 +164,45 @@ final class Model {
         let was = self.hub
         try? store.save(hub, first: true)
         hubs = store.hubs
-        // Notifications come from the hub in use: each hub has every thread, so two would tell of each twice.
-        if let was { Task { try? await HubClient(was).setPush(token: nil, environment: "", topic: "", secret: was.secret) } }
         Notifier.shared.refresh(force: true)
-        PageWindow.shared.reload(hub)
+        switched(from: was)
+    }
+
+    /// The hub in use is another than it was: the windows follow, and what waits is asked for there.
+    private func switched(from was: Hub?) {
+        guard let hub else { return }
+        (waiting, badge, signedOut, failed) = ([], 0, false, nil)
+        changed?()
+        if let was {
+            // Notifications come from the hub in use: each hub has every thread, so two would tell of each twice.
+            Task { try? await HubClient(was).setPush(token: nil, environment: "", topic: "", secret: was.secret) }
+            PageWindow.reload(hub, same: Servers.shared.same(was, hub))
+        }
         Task { await look() }
     }
 
-    /// Off this Mac. The hub keeps the Mac in its list until it's removed there.
-    func remove(_ hub: Hub) {
+    /// What a notification names: at the server in use, when that has it too.
+    func open(_ hash: String?, from hub: Hub) {
+        if let now = self.hub, now.id != hub.id, !Servers.shared.same(now, hub) { use(hub) }
+        PageWindow.last.show(self.hub ?? hub, at: hash)
+    }
+
+    /// The one in use, off this Mac, its key too: the next one signed in to, if there is one, is picked. The hub keeps the
+    /// Mac in its list until it's removed there.
+    func signOut(of hub: Hub) {
+        if let next = hubs.first(where: { $0.id != hub.id }) {
+            use(next)
+            try? store.remove(hub.id)
+            hubs = store.hubs
+            return PageWindow.dropData(hub)
+        }
         Task { try? await HubClient(hub).setPush(token: nil, environment: "", topic: "", secret: hub.secret) }
         try? store.remove(hub.id)
-        PageWindow.shared.forget(hub)
         hubs = store.hubs
+        PageWindow.forget(hub)
+        (waiting, badge, signedOut, failed) = ([], 0, false, nil)
         Notifier.shared.refresh(force: true)
+        PageWindow.last.open()
         Task { await look() }
     }
 
@@ -161,7 +220,7 @@ final class Model {
     func signIn() {
         guard let hub else { return }
         Task {
-            do { PageWindow.shared.reload(try await signIn(hub)) } catch { alert(error.localizedDescription) }
+            do { PageWindow.reload(try await signIn(hub)) } catch { alert(error.localizedDescription) }
         }
     }
 

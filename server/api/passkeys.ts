@@ -70,6 +70,8 @@ const machinesFor = (uid: string) => accounts.devices(uid).map(d => relay.device
 const trustedKeys = (D: Device): string[] => (signingOf(D)?.keys || []).map(k => k.fingerprint);
 const keepers = (uid: string) => machinesFor(uid).map(D => ({
   name: D.name, keys: trustedKeys(D), online: relay.online(D), source: linkedHere(D) ? PAGE_MACHINE_ID : "primary",
+  // The address it takes what's signed at: agentbook for Mac goes by it (move in mac/App/Sources/Model.swift).
+  origin: signingOf(D)?.origin,
 }));
 function approvalInFlight(d: Device, id: string) {
   return relay.waiting(d).some(c => {
@@ -78,6 +80,8 @@ function approvalInFlight(d: Device, id: string) {
     return (args?.change?.envelope?.add || args?.pin?.keys || []).some(k => k.id === id);
   });
 }
+// Your pages on other machines, each with passkeys of its own: one signs only at the address it was made at.
+const otherPages = () => storage.use(PeerTables).list().filter((r) => r.site).map((r) => ({ name: r.name, url: r.site }));
 // Multiple browsers can enroll at the same time. A challenge belongs to one person and can be consumed once.
 const passkeyChallenges = new Map<string, { uid: string; expires: number }>();
 route("GET", "/api/passkeys", (req, res) => {
@@ -88,7 +92,7 @@ route("GET", "/api/passkeys", (req, res) => {
     accounts.removePasskey(uid, k.id);
     return false;
   });
-  ok(res, { passkeys: [...passkeys.map(keyView), ...accounts.waitingPasskeys(uid).map(waitingView)], machines: keepers(uid) });
+  ok(res, { passkeys: [...passkeys.map(keyView), ...accounts.waitingPasskeys(uid).map(waitingView)], machines: keepers(uid), pages: otherPages() });
 });
 // Making one: a challenge for the browser, and what it should make.
 route("POST", "/api/passkeys/options", (req, res) => {
@@ -198,7 +202,7 @@ async function signedChange(req: Req, res: Res, machines: Device[], key: ReturnT
   const signers = mine.filter(k => (!adding || k.id !== id) && changes.some(d => trustedKeys(d).includes(fingerprint(k.spki))));
   if (!signers.length) return void fail(res, 409, "No registered passkey can approve this change. Open Settings → Passkeys and recover a key on the machine.");
   if (!b.signed) return void fail(res, 428, "Approve with a passkey the machine already trusts.", {
-    sign: { v: 1, kind: "keys.change", ...(target ? { machine: target } : {}), add, remove, at: new Date().toISOString() }, keys: signers.map(k => k.id),
+    sign: { v: 1, kind: "keys.change", ...(target ? { machine: target } : {}), add, remove, at: new Date().toISOString() }, keys: signers.map(k => k.id), ...(changes.length === 1 ? { signs_for: changes[0].name } : {}),
   });
   const { envelope, sig } = b.signed;
   const signer = signers.find(k => k.id === sig?.key);

@@ -60,7 +60,7 @@ import { createCommands } from "./commands.ts";
 import { AppError } from "../kit/mcp-apps.ts";
 import { codexApps, mcpToolApproval } from "./mcp-apps.ts";
 import { equip, modeSettings, offerTools, turnModeSettings } from "./tools.ts";
-import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, settingsOf, stepOf, unwrap } from "./items.ts";
+import { cwdOf, errorOf, failed, heartbeatOf, iso, ownTurns, PLAN, serverIn, settingsOf, stepOf, unwrap } from "./items.ts";
 import type { CodexConfigRead, CodexInput, CodexItem, CodexList, CodexMcpStatus, CodexModel, CodexSettings, CodexSkill, CodexThread, CodexThreadReply } from "./items.ts";
 import type { AnswerEvent, McpServerSeen, McpState, OutboxEvent, PermissionEvent, Session } from "../../../shared/types.ts";
 import type { Worker } from "../../workers.ts";
@@ -341,7 +341,7 @@ export function createCodex(): Runtime {
         const title = stepOf(item, cwd);
         if (!title) continue;
         const over = item.status ? item.status !== "inProgress" : !!end;
-        steps.push({ id: item.id, kind: "tool", tool: item.type, at, title, ...(over ? { done: end || at } : {}), ...(over && failed(item) ? { error: errorOf(item) } : {}) });
+        steps.push({ id: item.id, kind: "tool", tool: item.type, at, title, ...serverIn(item), ...(over ? { done: end || at } : {}), ...(over && failed(item) ? { error: errorOf(item) } : {}) });
       }
     }
     const n = steps.filter((x) => x.kind === "tool").length;
@@ -674,11 +674,11 @@ export function createCodex(): Runtime {
       if (!title) return;
       let step = d.byId.get(item.id);
       if (!step) {
-        step = { id: item.id, turn: d.turn, at, kind: "tool", tool: item.type, title };
+        step = { id: item.id, turn: d.turn, at, kind: "tool", tool: item.type, title, ...serverIn(item) };
         d.steps.push(step);
         d.byId.set(item.id, step);
         d.tools++;
-        if (item.type === "mcpToolCall") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(item.server)}__${item.tool}`);
+        if (item.type === "mcpToolCall") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(item.server)}__${item.tool}`, item.arguments);
       } else step.title = title;
       if (item.type === "fileChange") th.changes = { ...(th.changes || {}), [item.id]: item.changes as { path: string }[] };
       if (completed) {

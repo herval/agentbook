@@ -15,7 +15,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PANE_VARS, PORT, VERSION, seatsIn } from "../lib/common.ts";
+import { OFF_FILE, PANE_VARS, PORT, VERSION, seatsIn } from "../lib/common.ts";
 import { machineName } from "../shared/ids.ts";
 import { CLI_HOME, FILES_DIR, HOME } from "../shared/store.ts";
 import { keepPrivate, moveIntoCli } from "./cli-folder.ts";
@@ -247,6 +247,8 @@ export async function runCli({ port = PORT, host = "127.0.0.1", linkPollMs = Num
     server.listen(port, host, resolve);
   });
   server.on("error", (e) => faults.report(e, "the local server"));
+  // It runs, so it isn't turned off any more, whoever started it (agentbook-cli off).
+  fs.rmSync(OFF_FILE, { force: true });
   // Its files from the top of agentbook's folder, into its own, before it opens its database.
   moveIntoCli({ home: HOME, filesDir: FILES_DIR, log });
   savedPluginDir();

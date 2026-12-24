@@ -24,13 +24,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
-import { CLI_LOG, NOT_AGENTBOOK, PLUGIN_ROOT, PORT, VERSION, cleanEnv, localFetch, openLog, outdated, startRoot, stopCli, stopUnproved, updateUnderWay } from "../lib/common.ts";
+import { CLI_LOG, NOT_AGENTBOOK, OFF_FILE, PLUGIN_ROOT, PORT, VERSION, cleanEnv, localFetch, openLog, outdated, startRoot, stopCli, stopUnproved, updateUnderWay } from "../lib/common.ts";
 import { machineName } from "../shared/ids.ts";
 import { RUNTIMES, type RuntimeId } from "../shared/runtimes.ts";
 import { CLI_HOME, DB_FILE, HOME } from "../shared/store.ts";
 import { createGate } from "./gate.ts";
 import { ROOT, machineLogin, onNoAccount } from "../shared/machine-login.ts";
 import { relayLogin, relayLoginStep, relayLogout } from "./relay-login.ts";
+import { machineLines, type MachinePage } from "./machines.ts";
 import type { PageKeys } from "./page-keys.ts";
 import { fingerprint, pinOf } from "./signatures.ts";
 import { codexConfig, installedByClaude, removeCodexEntry } from "./uninstall.ts";
@@ -947,6 +948,23 @@ async function unlink(args: string[]) {
   return `Unlinked ${r.unlinked}: it's off your agentbook, so no page of yours shows its new threads or sends it commands now.${r.told ? "" : ` ${r.unlinked}'s page didn't hear (it's off, or can't be reached): it drops your other machines as it next hears from the relay.`}`;
 }
 
+// Your machines with a page, each at the address you open it at. --json: what agentbook for Mac reads (machines.ts).
+async function machines(args: string[]) {
+  const r = await daemon<{ machines?: MachinePage[] }>("GET", "/local/machines");
+  if (!r) throw new Error("agentbook isn't running on this machine: agentbook webui starts it.");
+  if (r.error || !r.machines) throw new Error(r.error || "agentbook-cli here is older than this command: run agentbook-cli restart.");
+  return args.includes("--json") ? JSON.stringify({ machines: r.machines }) : machineLines(r.machines);
+}
+
+// Stopped, and off from then on: `down` lasts until the next session starts, this until you start agentbook yourself
+// (common.ts, OFF_FILE). The file first, so a session that starts meanwhile doesn't bring it back.
+async function off() {
+  fs.mkdirSync(path.dirname(OFF_FILE), { recursive: true });
+  fs.writeFileSync(OFF_FILE, `${new Date().toISOString()}\n`);
+  await stopDaemon();
+  return "agentbook is off on this machine, and no agent starts it again. agentbook webui turns it on.";
+}
+
 const help = () => `${version()}: this machine's half of agentbook. It follows your agents, sends what they do to your
 agentbook server, and does what you ask from its page, through its gate.
 
@@ -968,6 +986,8 @@ Getting it on a server:
 Running it:
   agentbook-cli status                   Whether it's running, its server, and what's waiting to go up
   agentbook-cli up, down, restart        Start, stop, or restart the background process
+  agentbook-cli off                      Stop it, and keep it off: no agent starts it again, only you (up, webui)
+  agentbook-cli machines [--json]        Your machines with a page, and where each one's is
   agentbook-cli webui [--no-open]        agentbook on this machine alone: its page too, from the same process
   agentbook-cli webui off                No page here: its threads go to your other machines' pages
   agentbook-cli unlink <machine>         Take one of your machines off your agentbook: no page of yours gets its threads after.
@@ -1008,7 +1028,7 @@ Its log is ${CLI_LOG}.`;
 
 // What can come in place of a command.
 export const FLAGS = { "--help": "help", "-h": "help", "--version": "version", "-v": "version" };
-export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "restart", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "runtime", "uninstall", "unlink", "vault", "help", "version"];
+export const COMMANDS = ["login", "connect", "logout", "status", "up", "down", "off", "restart", "machines", "webui", "local", "allow", "deny", "gate", "approve", "log", "keys", "openclaw", "remote", "acp", "fold", "private", "seat", "update", "runtime", "uninstall", "unlink", "vault", "help", "version"];
 // A command: what to print. `print`: for what it says before it's done (a code to approve).
 export async function runCommand([cmd, ...args]: string[], { print = (s) => console.log(s) }: { print?: Print } = {}) {
   switch (cmd) {
@@ -1029,6 +1049,10 @@ export async function runCommand([cmd, ...args]: string[], { print = (s) => cons
       const page = (await daemon<Status>("GET", "/status").catch(() => null))?.page;
       return (await stopDaemon()) ? (page ? `Stopped agentbook-cli, and with it agentbook's page at ${page}.` : "Stopped agentbook-cli.") : "agentbook-cli isn't running.";
     }
+    case "off":
+      return off();
+    case "machines":
+      return machines(args);
     case "restart":
       return restart(args);
     case "webui":

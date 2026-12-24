@@ -24,6 +24,7 @@ import when from "./tools/when.ts";
 import attach from "./tools/attach.ts";
 import dashboardWrite from "./tools/dashboard-write.ts";
 import file from "./tools/file.ts";
+import mcp from "./tools/mcp.ts";
 import pageWrite from "./tools/page-write.ts";
 import post from "./tools/post.ts";
 import routineWrite from "./tools/routine-write.ts";
@@ -81,7 +82,8 @@ function caller(who: Who) {
     try {
       return await api(method, base + route, body, opts);
     } catch (e) {
-      if (!/isn't registered/.test(e.message)) throw e;
+      // (By its code: a call that fails with an MCP server's own words, whatever they are, isn't made again.)
+      if (e.code !== "unregistered") throw e;
       if (!isDriven(who.proc)) throw Object.assign(e, { unregistered: true });
       await sleep(3000);
       return await api(method, base + route, body, opts);
@@ -96,8 +98,9 @@ async function callTool(name: string, args, who: Who) {
   const t = byName.get(name);
   if (!t) return err(`Unknown tool ${name}`);
   // A Mermaid diagram in it (ab_diagram's, a widget's, a ```mermaid block in its text) that Mermaid can't parse would
-  // show as an error, not a diagram: the agent hears why now, and sends it again fixed.
-  const unparsed = await mermaidRefusal(args);
+  // show as an error, not a diagram: the agent hears why now, and sends it again fixed. (What ab_mcp sends isn't for
+  // agentbook to show.)
+  const unparsed = name === mcp.name ? null : await mermaidRefusal(args);
   if (unparsed) return err(`Not done: ${unparsed} Then call ${name} again.`);
   // Where its relative paths are: the folder the agent works in, on its machine.
   const disk = who.disk || localDisk;

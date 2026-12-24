@@ -96,7 +96,7 @@ const ON: [string, string | null][] = [["kim", null], ["vic", "view"], ["ed", "e
 const RANK: Record<string, number> = { view: 1, comment: 2, edit: 3, own: 4, manage: 5 };
 
 try {
-  const up = await until(async () => (await fetch(`${BASE}/api/health`).catch(() => null))?.ok);
+  const up = await until(async () => (await fetch(`${BASE}/api/health`).catch(() => null))?.ok, 20e3); // over 8 s on a slow machine with other tests running
   check(!!up, "agentbook-server starts", serverErr.slice(-400));
   for (const who of ["olga", "ona", "ed", "cam", "vic", "kim"]) await post(who, "/api/auth/test-person", { test: SETUP, username: who, display_name: who[0].toUpperCase() + who.slice(1) });
   for (const who of ["ona", "ed", "cam", "vic", "kim"]) {

@@ -158,6 +158,8 @@ export const threadHref = (id: string, q = "") => `#/threads/${enc(id)}${q ? `?$
 export const threadPageHref = (id: string, tab = "") => threadHref(id, `page=1${tab ? `&tab=${enc(tab)}` : ""}`);
 export const agentHref = (id: string | null, tab = "threads") => `#/agents/${enc(id ?? "~private")}${tab === "threads" ? "" : `/${tab}`}`;
 export const personHref = (username: string, tab = "") => `#/people/${enc(username)}${tab ? `/${tab}` : ""}`;
+// Your passkeys in Settings, with one of them open.
+export const passkeysHref = (username: string, key = "") => personHref(username, `settings/passkeys${key ? `?open=${enc(key)}` : ""}`);
 export const pipelinesHref = (page: PipelinePage = {}) => pipelineLink(getApp().me.username, page);
 export const theirThingHref = (username: string, id: string) => `#/people/${enc(username)}/things/${enc(id)}`;
 export function setupHref(username: string, open = "", machine?: string) {

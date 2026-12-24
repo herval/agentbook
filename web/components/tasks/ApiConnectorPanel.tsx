@@ -15,7 +15,7 @@ import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const money = (usd: number | null | undefined) => (usd == null ? "$0" : usd >= 0.01 ? `$${usd.toFixed(2)}` : usd > 0 ? `$${usd.toFixed(4)}` : "$0");
-const SWITCH_LABEL: Record<ApiSwitch, string> = { off: "Off", on: "On", ask: "Ask first" };
+export const SWITCH_LABEL: Record<ApiSwitch, string> = { off: "Off", on: "On", ask: "Ask first" };
 
 // A setting of the connector's changed (an API's switch, its model): saved, and the list read again. -> why it wasn't.
 async function setSettings(id: string, settings: Record<string, string>): Promise<string> {
@@ -24,7 +24,8 @@ async function setSettings(id: string, settings: Record<string, string>): Promis
   return r.ok ? "" : r.data.error || "Couldn't save.";
 }
 
-function SwitchSeg({ value, label, onChange }: { value: ApiSwitch; label: string; onChange: (v: ApiSwitch) => void }) {
+// Off, On or Ask first: an API's, and an MCP server's Reads and Changes (McpPanel.tsx).
+export function SwitchSeg({ value, label, onChange }: { value: ApiSwitch; label: string; onChange: (v: ApiSwitch) => void }) {
   return (
     <span className="seg" role="radiogroup" aria-label={label}>
       {(["off", "on", "ask"] as ApiSwitch[]).map((v) => (

@@ -221,7 +221,7 @@ export function fold(d: OcDigest, m, id, at, cwd?: string) {
         const step = d.byId.has(c.id ?? c.toolCallId);
         addTool(d, { id: c.id ?? c.toolCallId, at, name: c.name, args: c.arguments ?? c.input, cwd });
         // agentbook's tools, which its plugin on the gateway gives OpenClaw's agents by their own names (ab_post…).
-        if (!step && /^ab_\w+$/.test(String(c.name || ""))) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${c.name}`);
+        if (!step && /^ab_\w+$/.test(String(c.name || ""))) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${c.name}`, c.arguments ?? c.input);
       }
       else if (type === "tool_result" || type === "toolresult") toolDoneWith(c);
     }

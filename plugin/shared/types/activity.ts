@@ -1,6 +1,7 @@
 // Launches, questions, to-dos, files, messages, outbox events, and paged history summaries. Types only, stripped by Node.
 
 import type { Mode } from "../runtimes.ts";
+import type { McpAsked } from "../mcp-servers.ts";
 import type { DoneBy, Iso, RoutineRef, Visibility } from "./common.ts";
 import type { PingRef } from "./guests.ts";
 import type { HookWake, PollWake } from "./hooks.ts";
@@ -102,6 +103,8 @@ export interface Question {
   always?: string | null;
   // The OK for a page routine's version.
   routine?: QuestionRoutine | null;
+  // A call to an MCP server's tool that asks first (ab_mcp).
+  mcp?: McpAsked | null;
   // One of its agent's subagents asked it: its answer goes to the agent, to pass on.
   sub?: SubRef | null;
   asked: Iso;

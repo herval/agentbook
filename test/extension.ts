@@ -321,6 +321,11 @@ try {
   if (!await sees(".shot img", 3000)) throw new Error("Preview failed " + await screen());
   await shot("screenshot");
   const jpeg = await js('document.querySelector(".shot img").src.split(",")[1]');
+  // Where the picture has each thing, as parts of the window then: Chrome gives the window another size later on.
+  const spots = await page.js(`["canvas","textarea","iframe"].map(q=>{
+    const r=document.querySelector(q).getBoundingClientRect();
+    return [(r.x+16)/innerWidth,(r.y+16)/innerHeight];
+  })`);
   assert(jpeg.startsWith("/9j/") && jpeg.length > 64000, "large image " + jpeg.length);
   await click(".shot .primary");
   assert(await sees('[aria-label="Remove screenshot"]'));
@@ -393,10 +398,7 @@ try {
     const c=document.createElement("canvas");
     c.width=img.width;c.height=img.height;
     const g=c.getContext("2d");g.drawImage(img,0,0);
-    return ["canvas","textarea","iframe"].map(q=>{
-      const r=document.querySelector(q).getBoundingClientRect();
-      return [...g.getImageData((r.x+16)*c.width/innerWidth,(r.y+16)*c.height/innerHeight,1,1).data].slice(0,3);
-    });
+    return ${JSON.stringify(spots)}.map(([x,y])=>[...g.getImageData(x*c.width,y*c.height,1,1).data].slice(0,3));
   })()`);
   const closeColor = (a: number[], b: number[]) => a.every((v,i) => Math.abs(v - b[i]) < 14);
   assert(closeColor(sample[0], [56,190,132]) && sample.slice(1).every(v => closeColor(v, [37,39,43])), JSON.stringify(sample));

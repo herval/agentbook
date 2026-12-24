@@ -2,7 +2,7 @@
 // item as a step on a thread, in the voice of Claude's steps ("Run the tests", "Edit src/app.js").
 
 import { short } from "../kit/steps.ts";
-import { SEEN_TOOL, seenTitle } from "../../transcript.ts";
+import { askedTitle, seenTitle, seenTool, stepLink } from "../../transcript.ts";
 
 // What Codex's app-server answers (JSON-RPC over its socket): only what agentbook reads of it. Times are in seconds.
 // A thread, as thread/read, thread/list, thread/start, thread/resume and thread/fork say it.
@@ -184,7 +184,7 @@ export function stepOf(item, cwd) {
       return files.length ? `Edit ${short(files.join(", "), 70)}` : "Edit files";
     }
     case "mcpToolCall":
-      if (SEEN_TOOL.test(item.tool || "")) return seenTitle(item.tool, item.arguments);
+      if (seenTool(item.tool, item.arguments)) return askedTitle({ tool: item.tool, title: seenTitle(item.tool, item.arguments) }, item.result?.content?.[0]?.text);
       return `Use ${item.server} ${String(item.tool || "").replace(/[-_]/g, " ")}`;
     case "dynamicToolCall":
       return `Use ${item.tool}`;
@@ -205,5 +205,7 @@ export function stepOf(item, cwd) {
       return null;
   }
 }
+// The MCP server on Connectors it called (ab_mcp), for its step to say (transcript.ts stepLink).
+export const serverIn = (item): { server?: string } => (item.type === "mcpToolCall" ? stepLink(item.tool, item.arguments) : {});
 export const failed = (item) => item.status === "failed" || item.status === "declined" || (item.type === "commandExecution" && item.exitCode != null && item.exitCode !== 0) || !!item.error;
 export const errorOf = (item) => short(item.error?.message || (item.type === "commandExecution" ? `Exited with ${item.exitCode}${item.aggregatedOutput ? `: ${item.aggregatedOutput}` : ""}` : item.status), 160) || "Failed";

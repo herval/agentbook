@@ -12,7 +12,7 @@ import path from "node:path";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
-import { canon, SEEN_TOOL } from "../../transcript.ts";
+import { canon, seenTool } from "../../transcript.ts";
 import { byTitleOnly, CARRY_ON, createAcp, readTextFile, resolveAcpPath, writeTextFile } from "../kit/acp.ts";
 import type { AcpInit, AcpServer, AcpTerminalCreateParams, AcpWriteFileParams } from "../kit/acp.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
@@ -207,7 +207,7 @@ export function acpBookTool(u: Record<string, any> | null | undefined): string |
 
 export function acpToolOf(u: Record<string, any>, fallbackName = "ACP tool") {
   const book = acpBookTool(u);
-  if (book) return { name: `mcp__agentbook__${book}`, args: u.rawInput || {}, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book}`) };
+  if (book) return { name: `mcp__agentbook__${book}`, args: u.rawInput || {}, quiet: !seenTool(book, u.rawInput) };
   const diff = Array.isArray(u.content) ? u.content.find((x: any) => x?.type === "diff") : null;
   if (diff) return { name: "Edit", args: { file_path: diff.path, old_string: diff.oldText ?? "", new_string: diff.newText ?? "" }, quiet: false };
   const kind = u.kind || "other";

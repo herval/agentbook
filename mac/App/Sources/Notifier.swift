@@ -148,7 +148,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             return []
         }
         Task { await Model.shared.look() }
-        if let read = NoteContent.read(info), let hash = read.note.hash, read.hub == Model.shared.hub?.id, PageWindow.shared.isKey, PageWindow.shared.showing.hasPrefix(hash) { return [] }
+        if let read = NoteContent.read(info), let hash = read.note.hash, read.hub == Model.shared.hub?.id, PageWindow.key?.showing.hasPrefix(hash) == true { return [] }
         return [.banner, .list, .sound]
     }
 
@@ -157,7 +157,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         guard let (id, note) = NoteContent.read(r.notification.request.content.userInfo, hubs: model.store.hubs) else { return }
         let text = (r as? UNTextInputNotificationResponse)?.userText
         guard let said = NoteContent.said(r.actionIdentifier, text: text, note: note) else {
-            if r.actionIdentifier == NoteContent.openAction, let hub = model.hubs.first(where: { $0.id == id }) { PageWindow.shared.show(hub, at: note.hash ?? "/") }
+            if r.actionIdentifier == NoteContent.openAction, let hub = model.hubs.first(where: { $0.id == id }) { model.open(note.hash ?? "/", from: hub) }
             return
         }
         do {

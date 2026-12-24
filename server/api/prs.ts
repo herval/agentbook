@@ -94,10 +94,20 @@ export function pullsOf(repo, uid: string, fresh = false) {
 }
 // The pull requests a person's own posts linked (not the ones they unlinked), on every machine of theirs.
 export const linkedUrls = (s: Session) => Object.values(s.prs || {}).filter((p) => p.url && !p.off).map((p) => p.url);
-function prLinks(uid: string) {
-  const urls = [];
-  // By the machine's own field, not ownerOf: this walks every post, per workspace, for every open page on every push.
+// Walked once for all the workspaces that ask in one go (a person's view asks for each of theirs): nothing changes
+// between them, and what's kept is let go as soon as that's done.
+let linksNow: Map<string, string[]> | null = null;
+function prLinks(uid: string): string[] {
+  if (!linksNow) {
+    linksNow = new Map();
+    queueMicrotask(() => (linksNow = null));
+  }
+  const had = linksNow.get(uid);
+  if (had) return had;
+  const urls: string[] = [];
+  // By the machine's own field, not ownerOf: this walks every post, for every open page on every push.
   for (const p of allPosts()) if (uid && p.D.user_id === uid) urls.push(...linkedUrls(p.s));
+  linksNow.set(uid, urls);
   return urls;
 }
 // While a page is open, workspaces on GitHub keep reading it even when nothing else changes.
@@ -112,13 +122,14 @@ setInterval(() => {
 }, 10e3).unref();
 // A workspace as its person sees it: a repo on GitHub, once they've connected GitHub, carries its pull requests,
 // theirs: the ones their GitHub account opened, the ones their own posts linked, and their branches' (`pulls`
-// null: not read yet). Its WIP is its branches, each one with a pull request shown as that.
-export function workspaceView(w: Workspace, sessions): Omit<Workspace, "wip"> & { pulls?: ReturnType<typeof pullsOf> | null } {
+// null: not read yet). Its WIP is its branches, each one with a pull request shown as that. `links`: what the threads of
+// theirs that they see link (linkedUrls).
+export function workspaceView(w: Workspace, links: string[]): Omit<Workspace, "wip"> & { pulls?: ReturnType<typeof pullsOf> | null } {
   const { wip: _, ...view } = w;
   if (!githubRepo(w.repo) || !ghFor(w.owner)) return view;
   const data = pullsOf(w.repo, w.owner);
   if (!data) return { ...view, pulls: null };
-  const linked = new Set(pullNumbers(w.repo, sessions.filter((s) => s.mine).flatMap(linkedUrls)));
+  const linked = new Set(pullNumbers(w.repo, links));
   const heads = new Set(data.heads || []);
   return { ...view, pulls: { ...data, pulls: data.pulls.filter((p) => p.author === data.login || linked.has(p.number) || heads.has(p.number)) } };
 }

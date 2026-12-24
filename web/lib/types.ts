@@ -12,6 +12,7 @@ export type { FileView as FileRecord } from "../../plugin/shared/api.ts";
 export type { Question, Task, Page, Widget, Routine, Group, Note, Workspace, Visibility, Launch } from "../../plugin/shared/types.ts";
 import type { ApiInfo } from "../../plugin/shared/apis.ts";
 import type { LinkKind } from "../../plugin/shared/links.ts";
+import type { McpCall, McpSwitch } from "../../plugin/shared/mcp-servers.ts";
 import type { Role } from "../../plugin/shared/roles.ts";
 
 // What a request still on its way, or one that failed, leaves where its answer goes.
@@ -48,10 +49,12 @@ export interface AuthMe extends AuthInfo {
   user: Me | null;
 }
 // Your passkeys, and the machines of yours that keep them. `waiting`: made while you had another, which signs it in;
-// `recover` is what does without one, run on the machine this page runs on.
+// `recover` is what does without one, run on the machine this page runs on. `pages`: your pages on other machines, each
+// with passkeys of its own.
 export interface Passkeys {
   passkeys: { id: string; name: string; created: string; fingerprint: string; removing?: boolean; waiting?: boolean; recover?: { machine: string | null; command: string } }[];
   machines?: { name: string; keys: string[]; online: boolean; source: string | null }[];
+  pages?: { name: string; url: string }[];
 }
 // The apps you connect, Claude and ChatGPT (/api/connected-apps, server/connected-apps.ts). `signin`: when sign-in closes,
 // while it's open. `error`: why apps can't reach the address, and `link`, where Tailscale asks you to allow it.
@@ -966,6 +969,52 @@ export interface ConnectorsView {
   connectors?: ConnectorRow[];
   kinds?: ConnectorKind[];
   api_usage?: ApiUsage[];
+  mcps?: McpShort[];
+}
+// An MCP server's connector in short, for its row (server/api/connect.ts), and Linear's and GitHub's, whose servers agents
+// use too: which one agentbook knows (`server`, its id), whose account, how many of its tools are on or ask first (`on`) of
+// how many, whether they're here yet (`listed`), and what's wrong.
+export interface McpShort {
+  id: string;
+  server: string | null;
+  account: string | null;
+  signed_out: boolean;
+  lacks: boolean;
+  error: string | null;
+  on: number;
+  tools: number;
+  listed: boolean;
+}
+// A tool of one's: whether it only reads, what the server says it does, its switch, whether that's set apart from its
+// group's (Reads, Changes), and whether what it says it does changed in the last week.
+export interface McpToolSeen {
+  name: string;
+  reads: boolean;
+  title: string | null;
+  does: string;
+  switch: McpSwitch;
+  apart: boolean;
+  changed: boolean;
+}
+// One whole, for its panel: how it signs in (`way`, with the client ID of an app you made), what agents may do there, and
+// in which of your workspaces and on which of your machines.
+export interface McpSeen extends Omit<McpShort, "on" | "tools" | "listed"> {
+  kind: string;
+  name: string;
+  url: string;
+  way: "none" | "token" | "doc" | "reg" | "hand" | null;
+  client_id: string | null;
+  reads: McpSwitch;
+  changes: McpSwitch;
+  tools: McpToolSeen[];
+  listed: string | null;
+  workspaces: { id: string; name: string; on: boolean }[];
+  machines: { id: string; name: string; hub: boolean; on: boolean }[];
+}
+// Its log, newest first, each call with its thread's title, and how many reached the server today.
+export interface McpLog {
+  calls: (McpCall & { thread: string | null })[];
+  today: number;
 }
 // An API connector's day (design/api-connectors.md): what it spent against its limit, and each API's calls.
 export interface ApiUsage {

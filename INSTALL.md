@@ -56,4 +56,5 @@ That's all. Leave the picking to them: nothing from before goes up, and nothing 
   clone (it takes a while: a 21 GB download), then `login`, and give the person its link and code; `serve` and
   `claude-login` follow. The last two need the person too: Tailscale on the Mac, and a code from claude.ai.
 
-To stop it: `~/dev/agentbook/bin/agentbook stop`. To take it off this machine: `~/dev/agentbook/bin/agentbook logout`.
+To stop it: `~/dev/agentbook/bin/agentbook stop`; the next session starts it again, unless you stop it with
+`agentbook off`, which lasts until `agentbook webui`. To take it off this machine: `~/dev/agentbook/bin/agentbook logout`.

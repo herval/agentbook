@@ -41,7 +41,8 @@ try {
     await a.cdp("Page.navigate", { url: String(pathToFileURL(file)) });
     await until(() => js("document.readyState === 'complete' && location.protocol === 'file:' && !window.wasHere"));
   };
-  const shows = async (label: string, drawn: string, ms = 6000) => check(await until(() => js(drawn), ms), label, String(await js("document.body?.innerText.slice(0, 400)")));
+  // A doc with a diagram is 6 MB, and keeps a page as slow as CI's from answering for more than 6 s.
+  const shows = async (label: string, drawn: string, ms = 20e3) => check(await until(() => js(drawn), ms), label, String(await js("document.body?.innerText.slice(0, 400)")));
   const outside = () => a.js("performance.getEntriesByType('resource').map((r) => r.name).filter((x) => !/^(data|blob):/.test(x)).join()");
 
   /* ---------- a page ---------- */
@@ -85,8 +86,11 @@ db.doc("poll/q").onSnapshot((s) => { document.getElementById("rows").textContent
   await shows("the rows it kept", "document.getElementById('rows').textContent.includes('Where?')");
   await a.js("db.doc('poll/q').update({ votes: 3 })");
   await shows("which change there", "JSON.parse(document.getElementById('rows').textContent).votes === 3");
+  const stored = () => js("(() => { try { return JSON.stringify(Object.entries(localStorage)).slice(0, 300); } catch (e) { return String(e); } })()");
+  const before = await stored();
   await open(p.file);
-  await shows("and stay changed in that browser", "JSON.parse(document.getElementById('rows').textContent || '{}').votes === 3");
+  const stays = await until(() => js("JSON.parse(document.getElementById('rows').textContent || '{}').votes === 3"));
+  check(stays, "and stay changed in that browser", `the browser had ${before} and has ${await stored()}; the page shows ${await js("document.getElementById('rows')?.textContent")}`);
   check((await outside()) === "", "nothing is asked of anywhere else", await outside());
   await a.shot("page");
   await a.click("#on");

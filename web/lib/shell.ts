@@ -22,9 +22,14 @@ export interface ShellAsks {
   theme: { ask: { theme: "system" | "light" | "dark" }; answer: object };
   // The app's icon is the theme's (themes.ts). One with no icon in the app yet changes nothing.
   icon: { ask: { theme: ThemeId }; answer: object };
-  // agentbook for Mac's tabs, each a page like this one: what's open, after `act`. It says each change too, in an
-  // "agentbook-tabs" event on the window (MacTabs.tsx).
-  tabs: { ask: { act: "list" | "new" } | { act: "pick" | "close"; id: string }; answer: { tabs: MacTab[] } };
+  // agentbook for Mac's tabs, each a page like this one: what's open after `act`, and what was closed, the last one
+  // first. It says each change too, in an "agentbook-tabs" event on the window (MacTabs.tsx). `at`: an address after the
+  // #. `i`: a place in the row, from 0. `behind`: this tab stays in front. An app whose tabs have no `at` knows only
+  // list, new with nothing else, pick and close.
+  tabs: {
+    ask: { act: "list" } | { act: "new"; at?: string; i?: number; behind?: boolean } | { act: "pick" | "close"; id: string } | { act: "move"; id: string; i: number } | { act: "reopen"; id?: string };
+    answer: { tabs: MacTab[]; closed?: Omit<MacTab, "on">[] };
+  };
   // The app's own screens.
   scanBrowser: { ask: object; answer: object };
   hubs: { ask: object; answer: object };
@@ -33,6 +38,7 @@ export interface ShellAsks {
 export interface MacTab {
   id: string;
   title: string;
+  at?: string;
   on: boolean;
 }
 export interface Shell {
@@ -50,6 +56,11 @@ declare global {
 }
 // The app around this page, or null in a browser.
 export const shell = (): Shell | null => (typeof window === "undefined" ? null : window.agentbookShell || null);
+// This page at `hash`, from agentbook for Mac, in the browser, where your passkeys sign: the app keeps only the page's
+// "/" to its own window (isPage in mac/App/Sources/PageTab.swift).
+export const inBrowser = (hash: string): void => void window.open(`${location.origin}/index.html${hash}`);
+// What the app calls its list of hubs (the `hubs` ask): on a Mac, the Server menu.
+export const hubsName = (): string => (shell()?.platform === "macos" ? "Server" : "Hubs");
 // Ask it, where nobody waits for the answer.
 export function tellShell<K extends keyof ShellAsks>(t: K, body: ShellAsks[K]["ask"]): void {
   void shell()
