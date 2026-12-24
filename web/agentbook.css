@@ -415,11 +415,11 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .post-tools { display: flex; float: right; align-items: flex-start; gap: 10px; margin-left: 10px; overflow-wrap: normal; }
 .post-tools ~ .post-meta { clear: right; }
 .post-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 2px; color: var(--ink-3); font-size: 0.78125rem; }
-/* a card's on a phone, on one line: where it runs, when, its status, and how many more there are (PostHead.tsx ShortMeta) */
+/* a card's on a phone, on one line: its pin, where it runs, when, its status, and how many more there are (PostHead.tsx ShortMeta) */
 .post-meta--short { flex-wrap: nowrap; }
 .post-meta--short > * { flex: none; }
-.post-meta--short > :first-child, .post-meta--short > .pk:first-child > .chip { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-.post-meta--short > :first-child span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-meta--short > :is(:first-child:not(.pinned), .pinned + *), .post-meta--short > .pk:is(:first-child, .pinned + *) > .chip { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.post-meta--short > :is(:first-child:not(.pinned), .pinned + *) span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-rest { display: none; }
 .pm-more { position: relative; border: 0; font: inherit; font-size: 0.75rem; font-weight: 600; }
 .pm-more::before { content: ""; position: absolute; inset: -10px -8px; } /* 44px to tap */

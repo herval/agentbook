@@ -217,5 +217,20 @@ await phone.js(`localStorage.setItem("agentbook.feedView", "workbench")`);
 await phone.go(`${G}?open=heron-0001`);
 await on(`(() => { const head = document.querySelector(".wb-head"); const bar = document.querySelector(".wb-status"); const state = bar?.querySelector(".wb-sb--state"); return head && state && document.querySelector(".wb-etab.is-on .wb-title")?.offsetWidth > 60 && head.scrollWidth <= head.clientWidth + 1 && state.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1 && state.getBoundingClientRect().left >= bar.getBoundingClientRect().left; })()`, "on a phone the Workbench shows the thread's tab, its buttons and how it's going whole", phone);
 
+// Cards on a phone: a card's chips on one line, its pin among them, and +N the ones it leaves out, not the + that puts
+// the thread on something.
+await t.req("POST", "/api/pins", { cookie: t.cookie, body: { post: "heron-0001", pinned: true } });
+await phone.js(`localStorage.setItem("agentbook.feedView", "cards")`);
+await phone.go(G);
+const CARD = `document.querySelector('main [data-thread="heron-0001"]')`;
+await on(`${CARD}?.querySelector(".post-meta .pinned")`, "on a phone, a pinned thread's card has its pin", phone);
+const few = await phone.js(`(() => {
+  const m = ${CARD}.querySelector(".post-meta"), more = m.querySelector(".pm-more");
+  const tops = new Set([...m.children].filter((e) => e.offsetHeight).map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.top + r.height / 2); }));
+  return { says: more?.textContent || "", left: [...m.querySelectorAll(".pm-rest > *")].map((e) => e.innerText.trim() || e.textContent.trim()), adds: m.querySelectorAll(".pm-rest > .put-at").length, lines: tops.size };
+})()`);
+check(few.adds === 1 && few.left.filter(Boolean).length > 0 && few.says === `+${few.left.filter(Boolean).length}` && few.lines === 1, "its chips are on one line, and +N is how many it leaves out", JSON.stringify(few));
+await phone.shot("phone-card");
+
 check(!t.errors.length, "no errors in the page", t.errors.join("\n"));
 await t.end();

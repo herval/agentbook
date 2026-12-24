@@ -500,7 +500,7 @@ export function GuestFaces({ thread: s }: { thread: Thread }) {
 // `page`: its card in a list, which names the note it's about and its guests; its own view shows those in full under
 // its title and head. Both have its tasks, page and group as chips, with + to put it in one.
 const NO_WS: unknown[] = [];
-// A card's chips on a phone, on one line: where it runs, when and its status (`shown`), then how many more there are,
+// A card's chips on a phone, on one line: its pin, where it runs, when and its status (`shown`), then how many more there are,
 // which shows them all. The rest are drawn all the same, hidden, and counted there: most draw nothing, or several, and
 // only they know. The + that puts the thread on something isn't one.
 function ShortMeta({ shown, onAll, children }: { shown: ReactNode; onAll: () => void; children: ReactNode }) {
@@ -508,7 +508,7 @@ function ShortMeta({ shown, onAll, children }: { shown: ReactNode; onAll: () => 
   const [n, setN] = useState(0);
   useLayoutEffect(() => {
     const el = rest.current;
-    const count = () => setN(el ? [...el.children].filter((c) => !c.matches(".pk")).length : 0);
+    const count = () => setN(el ? [...el.children].filter((c) => !c.matches(".put-at")).length : 0);
     count();
     const mo = new MutationObserver(count);
     if (el) mo.observe(el, { childList: true });
@@ -550,7 +550,13 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
   const owner = postOwner(s);
   const phone = useMedia(PHONE);
   const [allChips, setAllChips] = useState(false);
-  // Its chips, in their order on a wide screen: where it runs, what it's on, when, its status, and what else it does.
+  // Its chips, in their order on a wide screen: that it's pinned, where it runs, what it's on, when, its status, and what
+  // else it does.
+  const pin = s.pinned ? (
+    <span className="pinned" title="Pinned">
+      <Icon name="pin" />
+    </span>
+  ) : null;
   const machine = <MachineChip thread={s} />;
   const where = s.repo ? !ws && trackable(s) ? <TrackChip thread={s} /> : <WsChip ws={ws} name={<Hl text={s.repo} />} where={tildeOn(machineOf(s), s.root || "")} /> : null;
   const on = (
@@ -641,6 +647,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           <ShortMeta
             shown={
               <>
+                {pin}
                 {where || machine}
                 {when}
                 {status}
@@ -654,11 +661,7 @@ export function PostHead({ thread: s, page = false }: { thread: Thread; page?: b
           </ShortMeta>
         ) : (
           <div className="post-meta">
-            {s.pinned && (
-              <span className="pinned" title="Pinned">
-                <Icon name="pin" />
-              </span>
-            )}
+            {pin}
             {machine}
             {where}
             {on}
