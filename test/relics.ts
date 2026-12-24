@@ -67,6 +67,18 @@ const inflate = (b: Uint8Array, size: number) => zlib.inflateRawSync(b, { maxOut
   check(back.texts["doc.md"].startsWith("# Plan\n\n![Plan]") && says.theme === "dusk" && says.tabs[0].pinned === true && says.tabs[0].file === "tabs/a.md" && back.texts["tabs/a.md"] && Object.keys(back.files).length === 3, "and going out it has its title, its tabs' own names and what agentbook doesn't know", back);
 }
 {
+  // The #s that close a heading have a space before them, so a title that ends in # keeps its own.
+  const read = (files: Record<string, string>): [title: string, text: string] | string => {
+    const d = docFrom(Object.keys(files), (p) => files[p] ?? null);
+    return "error" in d ? d.error : [d.title, d.tabs[0].text];
+  };
+  const titles = ["Intro to C#", "Notes #", "F# and C# ##", "#1 priority", "#", `${"C# ".repeat(39)}C#`];
+  const trips = titles.map((title) => read(docOut({ title, text: "Hello", files: {} }, []).texts));
+  check(same(trips, titles.map((title) => [title, "Hello"])), "a title that ends in # goes out and comes back as it was, said once", trips);
+  const alone = ["# Intro to C#\n\nHi", "# Intro to C# ##  \r\n\r\nHi", "# Plan #\nHi", "\n#\tPlan\n\n\nHi", "# Plan"].map((text) => read({ "doc.md": text }));
+  check(same(alone, [["Intro to C#", "Hi"], ["Intro to C#", "Hi"], ["Plan", "Hi"], ["Plan", "Hi"], ["Plan", ""]]), "and a doc.md alone is named by its heading, without the #s that close it", alone);
+}
+{
   const was = JSON.parse(example("dashboard-grid")["dashboard.json"].toString());
   was.panels.splice(1, 0, { id: "globe", type: "globe", title: "Where", spin: true });
   was.theme = "dusk";
@@ -324,6 +336,11 @@ try {
   check(kept(dout, "Launch plan") && !dout["package.relic"], "and so is everything that has no place in a doc here", Object.keys(dout));
   const dsaid = json(dout["comments.json"]) as unknown as Json[];
   check(dsaid?.length === 2 && dsaid.some((c) => c.on.ref === "tabs/notes.md" && c.id === "note one" && c.replies[0].via === "phone"), "its comments are on their tab's words", dsaid);
+
+  const sharp = await take({ "doc.md": Buffer.from("# Intro to C#\n\nSemicolons.\n") });
+  const sharpOut = await home(`/api/notes/${sharp.id}/download`);
+  const sharpBack = await req("GET", `/api/notes/${(await take(sharpOut)).id}`, undefined, me);
+  check(sharpOut["doc.md"]?.toString() === "# Intro to C#\n\nSemicolons.\n" && sharpBack.title === "Intro to C#" && sharpBack.text === "Semicolons.\n", "one named for C# is the same taken home and brought in again", [sharpOut["doc.md"]?.toString(), sharpBack.title, sharpBack.text]);
 
   // Someone who only looks isn't shown what a doc asks of agents: not in its package, nor in what it keeps of the one it came in.
   await req("POST", `/api/notes/${d.id}/people`, { user: "wen", role: "view" }, me);

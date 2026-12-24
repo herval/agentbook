@@ -51,10 +51,13 @@ export function docFrom(paths: string[], read: (path: string) => string | null, 
     if (!isObj(says)) return { error: `${DOC_JSON} is an object: { "title", "look", "guide", "tabs" }.` };
   }
   const main = (read(DOC_MD) || "").replace(/^\uFEFF/, "");
-  const heading = /^\s*#[ \t]+(.+?)[ \t]*#*[ \t]*(?:\r?\n|$)/.exec(main);
-  const title = line(called) || line(says.title) || line(heading?.[1]) || "Untitled";
-  // The title is the doc's here, above its words: once.
-  const text = heading && line(heading[1]) === title ? main.slice(heading[0].length).replace(/^\s*\n/, "") : main;
+  const first = /^\s*#[ \t]+(.+)(?:\r?\n|$)/.exec(main);
+  const said = line(first?.[1]);
+  // Without the #s that close a heading, which have a space before them: "C#" ends in its own.
+  const heading = said.replace(/ #+$/, "");
+  const title = line(called) || line(says.title) || heading || "Untitled";
+  // The title is the doc's here, above its words: once. One that ends in " #" went out as it is (docOut).
+  const text = first && (title === heading || title === said) ? main.slice(first[0].length).replace(/^\s*\n/, "") : main;
   const tabs: TabIn[] = [{ file: DOC_MD, title, text, files: {} }];
   const listed = Array.isArray(says.tabs) ? says.tabs.filter(isObj) : [];
   for (const t of listed) {
