@@ -10,9 +10,9 @@ import type { Asker, PostRef, Reply } from "../core/types.ts";
 import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { noFullAccess } from "../core/guards.ts";
 import { titleOf } from "./cli.ts";
-import { unasked } from "../../plugin/shared/global.ts";
+import { unasked } from "../../plugin/shared/admin.ts";
 import { agentInGroup, agentSees, heldAgent } from "../core/acting.ts";
-import { onGlobal, outOfReach, reachOf, runsThread } from "../core/reach.ts";
+import { onAdmin, outOfReach, reachOf, runsThread } from "../core/reach.ts";
 import { seesPost } from "../core/follows.ts";
 import { groupMay } from "../core/may.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
@@ -82,16 +82,16 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   const name = self ? "This thread" : `${threadNameOf(p)} ${quoted(titleOf(p.s), 60)}`;
   const was = state.group_posts[p.id]?.group;
   if (was === g.id) return { text: `${name} is in ${quoted(g.name)} already.` };
-  // The group a thread on Global is in is what it runs, so only its person moves it; and one held to something puts no
+  // The group a thread on Admin is in is what it runs, so only its person moves it; and one held to something puts no
   // thread from outside that in it.
-  if (onGlobal(p)) return { error: `${self ? "This thread" : threadNameOf(p)} is on Global, which runs the threads in the group it's in: only ${personOf(o)} puts it in one, or moves it.`, status: 403 };
+  if (onAdmin(p)) return { error: `${self ? "This thread" : threadNameOf(p)} is on Admin, which runs the threads in the group it's in: only ${personOf(o)} puts it in one, or moves it.`, status: 403 };
   const here = postRef(me.post);
-  if (onGlobal(here) && reachOf(here) && !runsThread(here, p)) return { error: outOfReach(here, threadNameOf(p), personOf(o)), status: 403 };
+  if (onAdmin(here) && reachOf(here) && !runsThread(here, p)) return { error: outOfReach(here, threadNameOf(p), personOf(o)), status: 403 };
   if (was && state.groups[was] && b.move !== true) return { error: `${name} is in the group ${quoted(state.groups[was].name)}. Say move: true to move it to ${quoted(g.name)}.`, status: 409 };
   // It puts nobody's agent in: only its person does.
   if (heldAgent(o) !== undefined && !agentInGroup(g, relay.idOf(p.D, p.s.agent))) return { error: `${p.agent?.name || "Its agent"} isn't in ${quoted(g.name)}, so its threads can't be: ${personOf(o)} adds it, under Share there.`, status: 403 };
   const shared = unasked(p.s) ? noFullAccess({ group: g.id }) : null;
-  if (shared) return { error: `${shared} ${self ? "This thread" : threadNameOf(p)} ${p.s.global ? "is on Global" : "runs in Full access"}: ${personOf(o)} takes it out of that first.`, status: 403 };
+  if (shared) return { error: `${shared} ${self ? "This thread" : threadNameOf(p)} ${p.s.admin ? "is on Admin" : "runs in Full access"}: ${personOf(o)} takes it out of that first.`, status: 403 };
   await groupPost(g.id, p, null, { putBy: self ? null : whoOf(me.post) });
   const moved = was && state.groups[was] ? `, out of ${quoted(state.groups[was].name)}` : "";
   return { text: `${self ? "This thread is" : `${threadNameOf(p)} is`} in the group ${quoted(g.name)} now${moved}: ${self ? "you'll hear" : "it hears"} what the others in it do, and its brief.` };
@@ -110,7 +110,7 @@ export function startedBy(st: Pick<State, "sessions">, local: string, by: string
   return false;
 }
 
-// ab_thread_archive: archive this thread, or one it started (startedBy; any it runs, on Global), as its
+// ab_thread_archive: archive this thread, or one it started (startedBy; any it runs, on Admin), as its
 // person's Archive does: out of their feed, what it asks them closed, its session put to sleep. Archiving itself, it
 // sleeps once this turn ends.
 export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
@@ -118,14 +118,14 @@ export async function threadArchiveFor(D: Device, o: User, me: Asker, b: Record<
   if (!here || here.D !== D) return { error: "ab_thread_archive works from a thread.", status: 400 };
   const st = D.store.state;
   const want = str(b.thread, 300).trim();
-  const all = onGlobal(here);
+  const all = onAdmin(here);
   let local = !want || want === "this" ? here.local : st.sessions[want] ? want : postRef(want)?.D === D ? postRef(want).local : null;
   if (all && want) {
     let t = namedThread(D, o, me, want, (p) => p.id === here.id || runsThread(here, p));
     if (!t.p && t.status !== 400) t = namedThread(D, o, me, want);
     if (!t.p) return { error: t.error, status: t.status };
     if (t.p.id !== here.id && !runsThread(here, t.p)) return { error: outOfReach(here, threadNameOf(t.p), personOf(o)), status: 403 };
-    if (t.p.D !== D) return { error: `${threadNameOf(t.p)} is on ${t.p.D.name}: a thread on Global runs only those on its own machine, ${D.name}.`, status: 403 };
+    if (t.p.D !== D) return { error: `${threadNameOf(t.p)} is on ${t.p.D.name}: a thread on Admin runs only those on its own machine, ${D.name}.`, status: 403 };
     local = t.p.local;
   }
   if (!local) {

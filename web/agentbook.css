@@ -1087,7 +1087,7 @@ button.opt { border: 0; background: none; font-family: inherit; text-align: left
 .pk-menu--up { top: auto; bottom: calc(100% + 6px); }
 .pk-menu--fixed { position: fixed; } /* in a column that scrolls on its own: over the window, not cut to the column */
 .pk-menu [hidden] { display: none; }
-/* A mode's name stays whole, and so does what's beside Global, which names a group, a task or a page: onto a second line. */
+/* A mode's name stays whole, and so does what's beside Admin, which names a group, a task or a page: onto a second line. */
 [data-pk$=":mode"] .pk-menu .fb-nm { flex: 0 0 auto; }
 [data-pk$=":mode"] .pk-menu .fb-n { flex: 1 1 0; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; text-align: right; }
 .pk-div { margin: 4px 2px 0; padding: 8px 8px 3px; border-top: 1px solid var(--line); color: var(--ink-3); font-size: 0.75rem; font-weight: 600; }

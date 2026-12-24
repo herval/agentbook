@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-// Global (plugin/shared/global.ts), the last of a thread's modes: one its person puts on it runs their other threads.
+// Admin (plugin/shared/admin.ts), the last of a thread's modes: one its person puts on it runs their other threads.
 // The machine's gate (who a message says it's from, once each, no hop count, its own budget of wakes, no limit on
 // starts), and the whole of it: only the person turns it on or off, with Full access, and ab_threads, ab_ping,
 // ab_thread_archive and ab_when from a thread on it and from one that isn't.
-// Run: node test/global.ts
+// Run: node test/admin.ts
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGate } from "../plugin/cli/gate.ts";
-import { GLOBAL_WAKES, takesGlobal, unasked } from "../plugin/shared/global.ts";
+import { ADMIN_WAKES, takesAdmin, unasked } from "../plugin/shared/admin.ts";
 import { PING_HEAD, PING_MAX_HOPS } from "../plugin/shared/guests.ts";
+import { createStore } from "../plugin/shared/store.ts";
 import type { Hook } from "../plugin/shared/types.ts";
 import { makePasskey } from "./fake-passkey.ts";
 import { type Agentbook, spawnAgentbook, testPort } from "./harness.ts";
@@ -23,23 +24,23 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   if (!cond) failures++;
 };
 
-check(unasked({ mode: "full" }) && unasked({ global: true }) && !unasked({ mode: "auto" }) && !unasked(null), "a thread in Full access or on Global never asks");
-check(takesGlobal("claude-code") && takesGlobal("codex") && takesGlobal("hermes") && !takesGlobal("devin"), "agents with agentbook's tools on this machine can be on it, and one that runs elsewhere can't");
+check(unasked({ mode: "full" }) && unasked({ admin: true }) && !unasked({ mode: "auto" }) && !unasked(null), "a thread in Full access or on Admin never asks");
+check(takesAdmin("claude-code") && takesAdmin("codex") && takesAdmin("hermes") && !takesAdmin("devin"), "agents with agentbook's tools on this machine can be on it, and one that runs elsewhere can't");
 
 // ---------- 1. The machine's gate ----------
 {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-global-gate-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-admin-gate-"));
   fs.mkdirSync(path.join(home, "cli"), { recursive: true });
   fs.writeFileSync(path.join(home, "cli", "gate.json"), JSON.stringify({ owner: "owner", folders: [home], starts_per_hour: 1 }));
   const on = new Set(["p-chief"]);
-  const gate = createGate({ home, globalOf: (p) => (on.has(p) ? { label: "swallow", agent: "Claude" } : null), hookOf: (_, id) => ({ id, on: "thread", until: "idle", subjects: [{ id: "sess-a", label: "Claude ibis" }], by: "", at: "" }) as unknown as Hook });
-  const say = (id: string, ping: Json = {}, args: Json = {}): Json => ({ cid: `c-${id}`, kind: "post.deliver", by: "owner", args: { post: "p-target", text: "Rebase on main", ping: { id, from_post: "sess-chief", from_label: "forged", from_agent: "Someone", hop: 0, global: "p-chief", ...ping }, ...args } });
+  const gate = createGate({ home, adminOf: (p) => (on.has(p) ? { label: "swallow", agent: "Claude" } : null), hookOf: (_, id) => ({ id, on: "thread", until: "idle", subjects: [{ id: "sess-a", label: "Claude ibis" }], by: "", at: "" }) as unknown as Hook });
+  const say = (id: string, ping: Json = {}, args: Json = {}): Json => ({ cid: `c-${id}`, kind: "post.deliver", by: "owner", args: { post: "p-target", text: "Rebase on main", ping: { id, from_post: "sess-chief", from_label: "forged", from_agent: "Someone", hop: 0, admin: "p-chief", ...ping }, ...args } });
   const one = say("g-1");
-  check((await gate.check(one)) === null, "the gate takes a message from a thread on Global");
-  check(PING_HEAD.test(one.args.text) && /Claude swallow/.test(one.args.text) && !/forged|Someone/.test(one.args.text) && /put on Global/.test(one.args.text) && one.args.text.endsWith("\n\nRebase on main"), "under a line of its own that says who it's from as this machine has it", one.args.text);
+  check((await gate.check(one)) === null, "the gate takes a message from a thread on Admin");
+  check(PING_HEAD.test(one.args.text) && /Claude swallow/.test(one.args.text) && !/forged|Someone/.test(one.args.text) && /put on Admin/.test(one.args.text) && one.args.text.endsWith("\n\nRebase on main"), "under a line of its own that says who it's from as this machine has it", one.args.text);
   check(one.args.queue === true && one.args.ping.max_hops == null, "queued for the turn's end, with no hop limit", JSON.stringify(one.args.ping));
   check(/already delivered/.test((await gate.check(say("g-1")))?.error || ""), "each goes in once");
-  check(/no such thread/.test((await gate.check(say("g-2", { global: "p-other" })))?.error || ""), "one that says it's from a thread that isn't on Global is refused");
+  check(/no such thread/.test((await gate.check(say("g-2", { admin: "p-other" })))?.error || ""), "one that says it's from a thread that isn't on Admin is refused");
   check(/itself/.test((await gate.check(say("g-3", {}, { post: "p-chief" })))?.error || ""), "nor does one message itself");
   let through = 0;
   for (let i = 0; i < 30; i++) if ((await gate.check(say(`g-many-${i}`))) === null) through++;
@@ -48,10 +49,10 @@ check(takesGlobal("claude-code") && takesGlobal("codex") && takesGlobal("hermes"
   for (let i = 0; i < PING_MAX_HOPS; i++) await gate.check(peer(`pg-${i}`, "p-target"));
   check(!!(await gate.check(peer("pg-over", "p-target"))), "two other threads still stop at the hop limit");
   await gate.check(say("g-again"));
-  check((await gate.check(peer("pg-after", "p-target"))) === null, "which a message from the one on Global resets, as their person's does");
+  check((await gate.check(peer("pg-after", "p-target"))) === null, "which a message from the one on Admin resets, as their person's does");
   let woken = 0;
-  for (let i = 0; i < GLOBAL_WAKES + 5; i++) if ((await gate.check(peer(`up-${i}`, "p-chief"))) === null) woken++;
-  check(woken === GLOBAL_WAKES, `others wake one on Global ${GLOBAL_WAKES} times a day`, woken);
+  for (let i = 0; i < ADMIN_WAKES + 5; i++) if ((await gate.check(peer(`up-${i}`, "p-chief"))) === null) woken++;
+  check(woken === ADMIN_WAKES, `others wake one on Admin ${ADMIN_WAKES} times a day`, woken);
   await gate.check({ cid: "c-human", kind: "post.deliver", by: "owner", args: { post: "p-chief", text: "go on" } });
   check((await gate.check(peer("up-more", "p-chief"))) === null, "until its person writes to it");
 
@@ -65,22 +66,41 @@ check(takesGlobal("claude-code") && takesGlobal("codex") && takesGlobal("hermes"
   for (let i = 1; i <= 5; i++) starts.push((await gate.check(start(i, { started_from: "p-chief" })))?.error || null);
   check(starts.every((e) => e === null), "it starts as many threads as it takes, past the machine's hourly limit", JSON.stringify(starts));
   check((await gate.check(start(6))) === null && /new threads an hour/.test((await gate.check(start(7)))?.error || ""), "which holds for every other start, and doesn't count its");
-  check(/no such thread/.test((await gate.check(start(8, { started_from: "p-other" })))?.error || ""), "a start that says a thread not on Global made it is refused");
-  const made = [(await gate.check(start(9, { started_from: "p-chief", global: true })))?.error, (await gate.check(start(10, { routine: { id: "r-1", name: "Nightly" }, global: true })))?.error];
-  check(made.every((e) => /only its person/.test(e || "")), "and one on Global that another thread or a routine makes", JSON.stringify(made));
+  check(/no such thread/.test((await gate.check(start(8, { started_from: "p-other" })))?.error || ""), "a start that says a thread not on Admin made it is refused");
+  const made = [(await gate.check(start(9, { started_from: "p-chief", admin: true })))?.error, (await gate.check(start(10, { routine: { id: "r-1", name: "Nightly" }, admin: true })))?.error];
+  check(made.every((e) => /only its person/.test(e || "")), "and one on Admin that another thread or a routine makes", JSON.stringify(made));
   fs.rmSync(home, { recursive: true, force: true });
 
-  const signed = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-global-signed-"));
+  const signed = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-admin-signed-"));
   fs.mkdirSync(path.join(signed, "cli"), { recursive: true });
   fs.writeFileSync(path.join(signed, "cli", "gate.json"), JSON.stringify({ owner: "owner", keys: [makePasskey(-7, "hub-key").record], origin: "https://hub.example", rp_id: "hub.example" }));
-  const strict = createGate({ home: signed, hosted: () => true, globalOf: () => ({ label: "swallow" }) });
+  const strict = createGate({ home: signed, hosted: () => true, adminOf: () => ({ label: "swallow" }) });
   check(/passkey/.test((await strict.check(say("g-signed")))?.error || ""), "a machine that takes only signed commands takes no message from one");
-  check(/passkey/.test((await strict.check({ cid: "c-mode", kind: "post.mode", by: "owner", args: { post: "p-target", mode: "global" } }))?.error || ""), "nor being put on Global unsigned");
+  check(/passkey/.test((await strict.check({ cid: "c-mode", kind: "post.mode", by: "owner", args: { post: "p-target", mode: "admin" } }))?.error || ""), "nor being put on Admin unsigned");
   fs.rmSync(signed, { recursive: true, force: true });
 }
 
+// ---------- Saved while Admin was called Global ----------
+{
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-admin-saved-"));
+  const open = () => createStore({ file: path.join(home, "agentbook.db"), filesDir: path.join(home, "files"), legacy: false });
+  const was = open();
+  for (const id of ["wide", "held", "plain"]) was.ingest({ t: "session.hello", proc: `p-${id}`, agent: "claude", session_id: id, cwd: home });
+  was.ingest({ t: "launch.add", lid: "l-held", agent: "claude", root: home, prompt: "Run the group" });
+  Object.assign(was.state.sessions.wide, { global: true });
+  for (const x of [was.state.sessions.held, was.state.launches["l-held"]]) Object.assign(x, { global: true, global_in: true });
+  was.close();
+  const now = open();
+  const { wide, held, plain } = now.state.sessions;
+  const start = now.state.launches["l-held"];
+  check(wide?.admin === true && !wide.admin_in && held?.admin === true && held.admin_in === true && start?.admin === true && start.admin_in === true, "a thread saved on Global is on Admin, over the same threads", JSON.stringify([wide, held, start]).slice(0, 600));
+  check(!!plain && !plain.admin && ![wide, held, plain, start].some((x) => "global" in x || "global_in" in x), "no other is, and the old name is gone");
+  now.close();
+  fs.rmSync(home, { recursive: true, force: true });
+}
+
 // ---------- 2. The whole of it ----------
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-global-"));
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-admin-"));
 fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
 fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME], starts_per_hour: 1 }));
 const PORT = testPort(6900);
@@ -155,21 +175,21 @@ try {
 
   // Off: nothing reaches past the thread, and only the person can change that.
   const no = await chief.post("/threads", {});
-  check(no.status === 403 && /only owner|Only owner/i.test(no.error), "a thread that isn't on Global lists nothing, and hears who turns that on", JSON.stringify(no));
+  check(no.status === 403 && /only owner|Only owner/i.test(no.error), "a thread that isn't on Admin lists nothing, and hears who turns that on", JSON.stringify(no));
   check((await chief.post("/threads", { do: "start", prompt: "Do it" })).status === 403 && (await chief.post("/threads", { do: "stop", thread: "ibis" })).status === 403, "nor starts or stops one");
   check((await chief.post("/thread/ping", { to: "ibis", text: "hi" })).status !== 200, "nor messages one its person didn't name");
   check((await chief.post("/archive", { thread: "ibis" })).status !== 200 && !(await thread("sess-work")).archived, "nor archives one it didn't start");
   const stranger = as((await req("POST", "/api/auth/test-person", { body: { username: "stranger" } })).cookie);
-  check((await stranger.post("/api/sessions/sess-chief/mode", { mode: "global" })).status >= 400 && !(await thread("sess-chief")).global, "nobody else puts it on Global");
-  check((await stranger.post("/api/launch", { agent: "claude", root: project, prompt: "Another", mode: "global" })).status >= 400, "nor starts one on it");
+  check((await stranger.post("/api/sessions/sess-chief/mode", { mode: "admin" })).status >= 400 && !(await thread("sess-chief")).admin, "nobody else puts it on Admin");
+  check((await stranger.post("/api/launch", { agent: "claude", root: project, prompt: "Another", mode: "admin" })).status >= 400, "nor starts one on it");
 
   // On.
-  const on = await mode("sess-chief", "global");
+  const on = await mode("sess-chief", "admin");
   const s1 = await thread("sess-chief");
-  check(on.status === 200 && s1.global === true && (s1.mode_pick || s1.mode) === "full", "its owner puts it on Global, with Full access", JSON.stringify({ on, global: s1.global, mode: s1.mode, pick: s1.mode_pick }));
+  check(on.status === 200 && s1.admin === true && (s1.mode_pick || s1.mode) === "full", "its owner puts it on Admin, with Full access", JSON.stringify({ on, admin: s1.admin, mode: s1.mode, pick: s1.mode_pick }));
   const told = await chief.get("/context");
-  check(/on Global/.test(told.text || "") && /ab_threads/.test(told.text || "") && !/steer another thread on your own/.test(told.text || ""), "its context says what it may do", (told.text || "").slice(-900));
-  check(!/on Global: you run/.test((await work.get("/context")).text || ""), "and no other thread's does");
+  check(/on Admin/.test(told.text || "") && /ab_threads/.test(told.text || "") && !/steer another thread on your own/.test(told.text || ""), "its context says what it may do", (told.text || "").slice(-900));
+  check(!/on Admin: you run/.test((await work.get("/context")).text || ""), "and no other thread's does");
 
   // ab_threads: list.
   const list = await chief.post("/threads", {});
@@ -191,18 +211,18 @@ try {
   for (let i = 0; i < PING_MAX_HOPS + 3; i++) if ((await chief.post("/thread/ping", { to: "ibis", text: `Step ${i}` })).status === 200) sent++;
   check(sent === PING_MAX_HOPS + 3, "it messages one as often as it takes", sent);
   const got = await heard(work);
-  check(got.length === sent && got.every((m) => PING_HEAD.test(m.text) && /Claude swallow/.test(m.text) && /put on Global/.test(m.text)), "each lands under a line that says who runs it", JSON.stringify(got[0]));
+  check(got.length === sent && got.every((m) => PING_HEAD.test(m.text) && /Claude swallow/.test(m.text) && /put on Admin/.test(m.text)), "each lands under a line that says who runs it", JSON.stringify(got[0]));
   const shown = (await thread("sess-work")).messages?.filter((m: Json) => m.via === "ping") || [];
   check(shown.length === sent && shown[0]?.ping?.from_label === "swallow", "and shows on that thread as its", JSON.stringify(shown[0]));
   const back = await work.post("/thread/ping", { to: "swallow", text: "Rebased, tests pass" });
   // Idle in the background, it's resumed with that, in the mode it was switched to.
   const woke = await until(() => calls().find((c) => JSON.stringify(c.args).includes("Rebased, tests pass")));
   const now = await until(async () => ((await thread("sess-chief")).mode === "full" ? thread("sess-chief") : null));
-  check(back.status === 200 && woke?.args.includes("sess-chief") && now?.global === true, "the thread answers it with ab_ping, which wakes it, in Full access", JSON.stringify([back, woke?.args, now?.mode]));
+  check(back.status === 200 && woke?.args.includes("sess-chief") && now?.admin === true, "the thread answers it with ab_ping, which wakes it, in Full access", JSON.stringify([back, woke?.args, now?.mode]));
   check((await chief.post("/thread/ping", { to: "nobody-here", text: "hi" })).status === 404, "a name nothing has is refused");
 
-  // Starting: with no hourly limit, never on Global.
-  check((await chief.post("/threads", { do: "start", prompt: "Take over", mode: "global" })).status === 403, "it can't start one on Global");
+  // Starting: with no hourly limit, never on Admin.
+  check((await chief.post("/threads", { do: "start", prompt: "Take over", mode: "admin" })).status === 403, "it can't start one on Admin");
   check((await chief.post("/threads", { do: "start" })).status === 400 && /There: /.test((await chief.post("/threads", { do: "start", prompt: "x", agent: "Nobody" })).error || ""), "a start with no prompt, or an agent that isn't there, says so");
   check(/at most 12000/.test((await chief.post("/threads", { do: "start", prompt: "x".repeat(12001) })).error || ""), "nor one whose prompt would be cut");
   for (const [i, name] of ["kite", "heron"].entries()) {
@@ -217,7 +237,7 @@ try {
     const words = JSON.stringify(call?.args || []);
     check(/"--permission-mode","auto"/.test(words) && /Claude swallow, in thread sess-chief, started this thread/.test(words), "on Auto, told who started it", words.slice(0, 900));
     const t = await thread(id);
-    check(t.started_from === "sess-chief" && !t.global, "it's a subthread of the one that started it, and not on Global", JSON.stringify({ from: t.started_from, global: t.global }));
+    check(t.started_from === "sess-chief" && !t.admin, "it's a subthread of the one that started it, and not on Admin", JSON.stringify({ from: t.started_from, admin: t.admin }));
   }
   const mine = await chief.post("/threads", { show: "started" });
   check(/kite/.test(mine.text) && /heron/.test(mine.text) && !/ibis/.test(mine.text), "it lists those it started", mine.text);
@@ -236,7 +256,7 @@ try {
   // Off again: at once.
   const off = await mode("sess-chief", "auto");
   const s2 = await thread("sess-chief");
-  check(off.status === 200 && !s2.global && (s2.mode_pick || s2.mode) !== "full", "another mode takes it off Global", JSON.stringify({ off, global: s2.global, mode: s2.mode, pick: s2.mode_pick }));
+  check(off.status === 200 && !s2.admin && (s2.mode_pick || s2.mode) !== "full", "another mode takes it off Admin", JSON.stringify({ off, admin: s2.admin, mode: s2.mode, pick: s2.mode_pick }));
   check((await chief.post("/threads", {})).status === 403 && (await chief.post("/thread/ping", { to: "barbet", text: "hi" })).status !== 200, "and its reach with it");
 } catch (e) {
   check(false, "ran to its end", (e as Error).stack);

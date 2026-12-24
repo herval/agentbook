@@ -412,20 +412,20 @@ export function applySession(state: State, op: SessionOp, ctx: ApplyContext): vo
       // a pick of the same. A mode its transcript says leaves a pick for another waiting.
       if (!post) break;
       const [pickKey, nowKey, nowValue] = op.t === "session.mode" ? (["mode_pick", "mode", op.mode] as const) : (["effort_pick", "effort", op.effort] as const);
-      const was = `${post[pickKey] || ""}|${post[nowKey] || ""}|${!!post.global}|${!!post.global_in}`;
-      // Global, on or off with a mode's pick, or on its own.
-      if (op.t === "session.mode" && op.global != null) {
-        if (op.global) post.global = true;
-        else delete post.global;
-        if (op.global && op.global_in) post.global_in = true;
-        else delete post.global_in;
+      const was = `${post[pickKey] || ""}|${post[nowKey] || ""}|${!!post.admin}|${!!post.admin_in}`;
+      // Admin, on or off with a mode's pick, or on its own.
+      if (op.t === "session.mode" && op.admin != null) {
+        if (op.admin) post.admin = true;
+        else delete post.admin;
+        if (op.admin && op.admin_in) post.admin_in = true;
+        else delete post.admin_in;
       }
       if ("pick" in op) post[pickKey] = (op.pick || null) as never;
       if (nowValue) {
         post[nowKey] = nowValue as never;
         if (post[pickKey] === nowValue) post[pickKey] = null;
       }
-      if (`${post[pickKey] || ""}|${post[nowKey] || ""}|${!!post.global}|${!!post.global_in}` !== was) touch(post, now);
+      if (`${post[pickKey] || ""}|${post[nowKey] || ""}|${!!post.admin}|${!!post.admin_in}` !== was) touch(post, now);
       break;
     }
     case "session.fold": {

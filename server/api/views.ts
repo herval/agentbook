@@ -157,8 +157,8 @@ interface MachineRow {
   update?: unknown;
   waiting?: number;
   signs?: boolean;
-  // No thread there can be on Global (runsItself).
-  no_global?: true;
+  // No thread there can be on Admin (runsItself).
+  no_admin?: true;
   cloud?: ReturnType<typeof cloudView>;
   people?: number;
 }
@@ -426,7 +426,7 @@ export function viewForReq(req: Viewer): View {
             ...(minfo?.history ? { history: minfo.history } : {}),
             waiting: held.length,
             signs: !!signingOf(D),
-            ...(runsItself(D) ? {} : { no_global: true }),
+            ...(runsItself(D) ? {} : { no_admin: true }),
             ...(cloudView(D) ? { cloud: cloudView(D) } : runsOn(D) ? { runs_on: runsOn(D) } : {}),
             ...(state.boxes?.[D.id] ? { people: Object.keys(state.boxes[D.id].members).length } : {}),
           }
@@ -484,7 +484,7 @@ export function viewForReq(req: Viewer): View {
   // And who sees one of yours through a group, a page, a task or a doc it's in, which its row says too.
   const through = req.user ? throughOf(req.user.id, v.sessions.filter((s) => s.mine !== false).map((s) => s.id)) : null;
   if (through?.size) for (const s of v.sessions) if (s.mine !== false && through.has(s.id)) s.through = through.get(s.id);
-  // What each of yours runs the threads of on Global, or would.
+  // What each of yours runs the threads of on Admin, or would.
   if (req.user) sayPlaces(v.sessions.filter((s) => s.mine !== false));
   // The groups they see (theirs, and the ones they're in), and the group each thread they see is in. Others' count
   // only the threads in them they see.

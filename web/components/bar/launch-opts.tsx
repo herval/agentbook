@@ -9,7 +9,7 @@ import { groupStyle, pageStyle } from "../../lib/format.ts";
 import { agentOf, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow } from "../../lib/types.ts";
-import { GLOBAL } from "../../../plugin/shared/global.ts";
+import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { presetId, samePreset } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
@@ -18,7 +18,7 @@ import { groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
-import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startGlobal, withBranches, writesPage } from "./compose-state.ts";
+import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startAdmin, withBranches, writesPage } from "./compose-state.ts";
 import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
@@ -233,8 +233,8 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
   const selected = choices.find((p) => presetId(p) === m.chosen && samePreset(presetAsPicked(p), current));
   const savedNow = you ? null : selected ?? available.find((p) => samePreset(presetAsPicked(p), current));
   const newBird = nextBird(presets.list);
-  // A preset never starts one on Global: that's picked for one thread.
-  const canSave = !you && !fixedAgent(agentOf(pick)) && mode?.pick !== GLOBAL;
+  // A preset never starts one on Admin: that's picked for one thread.
+  const canSave = !you && !fixedAgent(agentOf(pick)) && mode?.pick !== ADMIN;
 
   // The agent picks its machine too: the Agent menu lists every machine's agents, under each machine's name. A
   // task's, a worktree's or a routine's own composer keeps its picks for it alone.
@@ -244,8 +244,8 @@ export function launchChips(m: LaunchModel, presets: { list: Preset[]; used: Rec
     // Not a pick: what it adds is.
     if (kind === "ws" && value === ADD_WS) return addWorkspace((id) => setCompose((s) => toWs(s, id)));
     if (kind === "mode") {
-      startGlobal(draft, value === GLOBAL ? pick : null);
-      return value && value !== GLOBAL ? setComposeMode(pick, value === mode?.def ? "" : value) : undefined;
+      startAdmin(draft, value === ADMIN ? pick : null);
+      return value && value !== ADMIN ? setComposeMode(pick, value === mode?.def ? "" : value) : undefined;
     }
     const agent = pick;
     setCompose((s) => {

@@ -1,6 +1,6 @@
-// ab_threads: what a thread on Global (plugin/shared/global.ts) does to its person's others besides messaging them
+// ab_threads: what a thread on Admin (plugin/shared/admin.ts) does to its person's others besides messaging them
 // (ab_ping, ./guests.ts) and archiving them (ab_thread_archive, ./agent-threads.ts): lists them, starts one, stops one's
-// turn. All on its own machine, whose gate checks that it's on Global; and, turned on inside a group, a task, a page or a
+// turn. All on its own machine, whose gate checks that it's on Admin; and, turned on inside a group, a task, a page or a
 // doc, only that one's (../core/reach.ts).
 
 import type { User } from "../accounts.ts";
@@ -8,8 +8,8 @@ import type { Device } from "../relay.ts";
 import { workspacesOf } from "../feed.ts";
 import { isMode } from "../../plugin/shared/runtimes.ts";
 import type { Mode } from "../../plugin/shared/runtimes.ts";
-import { GLOBAL, startedByGlobal } from "../../plugin/shared/global.ts";
-import type { GlobalPlace } from "../../plugin/shared/global.ts";
+import { ADMIN, startedByAdmin } from "../../plugin/shared/admin.ts";
+import type { AdminPlace } from "../../plugin/shared/admin.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { plural } from "../../plugin/shared/text.ts";
 import { commit, relay, state } from "../core/state.ts";
@@ -18,7 +18,7 @@ import type { AgentRef, Answer, Asker, PostRef, Reply } from "../core/types.ts";
 import { ownerOf, postRef, threadNameOf } from "../core/refs.ts";
 import { agentInGroup, agentOnTask, personOf } from "../core/acting.ts";
 import { agentPageRole } from "../core/may.ts";
-import { onGlobal, outOfReach, placeWords, reachOf, runsThread } from "../core/reach.ts";
+import { onAdmin, outOfReach, placeWords, reachOf, runsThread } from "../core/reach.ts";
 import { signedOnly } from "../core/commands.ts";
 import { modelsOf, pickRun, runWords, startedOn } from "../core/models.ts";
 import { namedThread } from "./agent-threads.ts";
@@ -41,10 +41,10 @@ const PROMPT_MAX = 12000;
 // How long a start waits for its thread to say hello, so the answer can name it.
 const ARRIVES_MS = 20e3;
 
-export async function globalThreadsFor(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
+export async function adminThreadsFor(D: Device, o: User, me: Asker, b: Record<string, unknown>): Promise<Reply> {
   const here = me.post ? postRef(me.post) : null;
   if (!here || here.D !== D) return { error: "ab_threads works from a thread.", status: 400 };
-  if (!onGlobal(here)) return { error: `This thread isn't on Global${here.s.global ? " any more: it's out of what that was for" : ""}, so it reaches no other thread of ${nameOf(o)}'s on its own. Only ${nameOf(o)} turns that on, with the Mode chip under this thread's reply box: ask them if the work needs it.`, status: 403 };
+  if (!onAdmin(here)) return { error: `This thread isn't on Admin${here.s.admin ? " any more: it's out of what that was for" : ""}, so it reaches no other thread of ${nameOf(o)}'s on its own. Only ${nameOf(o)} turns that on, with the Mode chip under this thread's reply box: ask them if the work needs it.`, status: 403 };
   if (signedOnly(D)) return { error: `${D.name} runs only what ${nameOf(o)} signs with their passkey, so no thread there reaches another.`, status: 403 };
   const act = str(b.do, 20).trim() || "list";
   if (act === "list") return listed(D, o, here, b);
@@ -80,7 +80,7 @@ function listed(D: Device, o: User, here: PostRef, b: Record<string, unknown>): 
   const open = mine.filter((x) => !x.p.s.archived);
   const count = (e: string) => open.filter((x) => going(x) === e).length;
   const held = reachOf(here);
-  const out = [`${person}'s threads${held ? ` ${placeWords(held.places)},` : ""} on ${D.name}: ${open.length} open besides this one, ${count("needs")} waiting on ${person}, ${count("working")} working.${held ? ` ${person} put you on Global for those: the rest of their threads are out of your reach.` : ""}`];
+  const out = [`${person}'s threads${held ? ` ${placeWords(held.places)},` : ""} on ${D.name}: ${open.length} open besides this one, ${count("needs")} waiting on ${person}, ${count("working")} working.${held ? ` ${person} put you on Admin for those: the rest of their threads are out of your reach.` : ""}`];
   if (!found.length) out.push(show === "open" ? "None to list." : `None to list for show: "${show}"${place ? ` in ${place.name}` : ""}.`);
   for (const x of found.slice(0, n)) out.push(row(x.p, going(x), ws.of(x.s as never).map((id) => state.workspaces[id]?.name).filter(Boolean)[0], here, person));
   if (found.length > n) out.push(`And ${found.length - n} more: say n, a workspace, or show.`);
@@ -103,7 +103,7 @@ function row(p: PostRef, going: string, place: string | undefined, here: PostRef
     `"${line(titleOf(p.s), 90)}"`,
     `${p.s.archived ? "archived" : going === "needs" ? `waits on ${person}` : GOING[going] || going}${asks.length ? `: asks "${line(asks[0].title, 140)}"` : ""}`,
     ...(place ? [`${place}${p.s.branch ? `, ${p.s.branch}` : ""}`] : []),
-    ...(p.s.global ? ["on Global"] : p.s.mode ? [`mode ${p.s.mode}`] : []),
+    ...(p.s.admin ? ["on Admin"] : p.s.mode ? [`mode ${p.s.mode}`] : []),
     ...(p.s.started_from === here.local ? ["you started it"] : []),
     `last active ${String(p.s.updated || "").slice(0, 16).replace("T", " ")} UTC`,
     ...(last ? [`latest: ${line(last, 140)}`] : []),
@@ -137,9 +137,9 @@ async function started(D: Device, o: User, here: PostRef, b: Record<string, unkn
   const models = modelsOf(known);
   const { pick, error } = pickRun(models, `${known.a.name} on ${D.name}`, { model: str(b.model, 200).trim(), effort: str(b.effort, 40).trim() });
   if (!pick) return { error, status: 400 };
-  // Auto unless it says, where its agent has that. Global is only ever its person's to give.
+  // Auto unless it says, where its agent has that. Admin is only ever its person's to give.
   const asked = str(b.mode, 20).trim().toLowerCase();
-  if (asked === GLOBAL) return { error: `Only ${person} puts a thread on Global. Start it on ask, auto, plan or full.`, status: 403 };
+  if (asked === ADMIN) return { error: `Only ${person} puts a thread on Admin. Start it on ask, auto, plan or full.`, status: 403 };
   if (asked && !isMode(asked)) return { error: "mode is ask, auto, plan or full.", status: 400 };
   const mode: Mode | undefined | false = modeFor({ mode: asked || "auto" }, known.a);
   if (mode === false && asked) return { error: `${known.a.name} has no ${asked} mode.`, status: 400 };
@@ -156,7 +156,7 @@ async function started(D: Device, o: User, here: PostRef, b: Record<string, unkn
   const lid = launchId();
   const args = {
     lid, agent: known.local, prompt, own: "", files: [], started_from: here.local,
-    note: startedByGlobal(threadNameOf(here), here.id, person),
+    note: startedByAdmin(threadNameOf(here), here.id, person),
     ...(root ? { root } : {}), ...(branch ? { branch } : {}), ...(b.worktree === true ? { worktree: true } : {}),
     ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}), ...(mode ? { mode } : {}),
     ...joins.args,
@@ -175,7 +175,7 @@ async function started(D: Device, o: User, here: PostRef, b: Record<string, unkn
 // an agent on something, so another's stays outside, a subthread of this one, and it's told.
 function joining(here: PostRef, a: AgentRef): { args: Record<string, string>; tasks: string[]; said: string } {
   const places = reachOf(here)?.places || [];
-  const on = (x: GlobalPlace) => {
+  const on = (x: AdminPlace) => {
     if (x.kind === "group") return !state.groups[x.id]?.archived && agentInGroup(state.groups[x.id], a.id);
     if (x.kind === "task") return !!state.tasks[x.id] && agentOnTask(state.tasks[x.id], a.id);
     return x.kind === "page" && !state.pages[x.id]?.archived && atLeast(agentPageRole(a.id, state.pages[x.id]), "edit");
@@ -211,7 +211,7 @@ async function stopped(D: Device, o: User, me: Asker, here: PostRef, b: Record<s
   if (!t.p) return { error: t.error, status: t.status };
   if (t.p.id !== here.id && !runsThread(here, t.p)) return { error: outOfReach(here, threadNameOf(t.p), nameOf(o)), status: 403 };
   if (t.p.id === here.id) return { error: "That's this thread: end your turn instead.", status: 400 };
-  if (t.p.D !== D) return { error: `${threadNameOf(t.p)} is on ${t.p.D.name}: a thread on Global runs only those on its own machine, ${D.name}.`, status: 403 };
+  if (t.p.D !== D) return { error: `${threadNameOf(t.p)} is on ${t.p.D.name}: a thread on Admin runs only those on its own machine, ${D.name}.`, status: 403 };
   const r = (await relay.command(D, "post.stop", { post: t.p.local }, { by: o.username || null, wait: 30e3 })) as Answer;
   if (r?.error) return { error: r.error, status: r.status || 502 };
   return { text: `Stopped ${threadNameOf(t.p)}, "${titleOf(t.p.s)}": its turn ended, and it waits for the next message. ab_ping tells it what to do instead.` };

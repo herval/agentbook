@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// What a thread on Global (plugin/shared/global.ts) is held to (server/core/reach.ts): turned on inside a group, a task or
+// What a thread on Admin (plugin/shared/admin.ts) is held to (server/core/reach.ts): turned on inside a group, a task or
 // a page, that one's threads and the ones it started, in every tool; on the feed, all of them. No agent widens its own
 // reach, and one that's out of what it was on for is off, never on over the feed.
-// Run: node test/global-reach.ts
+// Run: node test/admin-reach.ts
 
 import fs from "node:fs";
 import os from "node:os";
@@ -18,7 +18,7 @@ const check = (cond: unknown, label: string, extra: unknown = ""): void => {
   if (!cond) failures++;
 };
 
-const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-global-reach-"));
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), "agentbook-admin-reach-"));
 fs.mkdirSync(path.join(HOME, "cli"), { recursive: true });
 fs.writeFileSync(path.join(HOME, "cli", "gate.json"), JSON.stringify({ folders: [HOME] }));
 const PORT = testPort(6960);
@@ -92,19 +92,19 @@ try {
   const work = agent("p-work");
 
   const row = async (id: string) => (await stateOf(owner.get)).sessions?.find((s: Json) => s.id === id) || {};
-  const places = async () => ((await row("sess-chief")).global_places || []).map((x: Json) => `${x.kind}:${x.name}`).join();
+  const places = async () => ((await row("sess-chief")).admin_places || []).map((x: Json) => `${x.kind}:${x.name}`).join();
   const lists = async () => (await chief.post("/threads", {})).text || "";
-  const offNow = () => until(async () => !(await thread("sess-chief")).global);
+  const offNow = () => until(async () => !(await thread("sess-chief")).admin);
 
   // ---------- In a group ----------
   const group = (await owner.post("/api/groups", { name: "Launch", brief: "Ship it." })).id;
   const inGroup = (post: string, remove = false) => owner.post(`/api/groups/${group}/threads`, { post, remove });
   await inGroup("sess-chief");
   await inGroup("sess-work");
-  check((await places()) === "group:Launch", "the page says what Global would run there: the group's threads", await places());
-  check((await mode("sess-chief", "global")).status === 200 && (await thread("sess-chief")).global === true, "its person puts a thread in the group on Global");
+  check((await places()) === "group:Launch", "the page says what Admin would run there: the group's threads", await places());
+  check((await mode("sess-chief", "admin")).status === 200 && (await thread("sess-chief")).admin === true, "its person puts a thread in the group on Admin");
   const told = (await chief.get("/context")).text || "";
-  check(/on Global, for the threads in the group "Launch"/.test(told) && /out of your reach/.test(told), "it's told what it's for", told.slice(-900));
+  check(/on Admin, for the threads in the group "Launch"/.test(told) && /out of your reach/.test(told), "it's told what it's for", told.slice(-900));
   const grouped = await lists();
   check(/Claude ibis/.test(grouped) && !/barbet/.test(grouped) && /in the group "Launch"/.test(grouped), "it lists the group's threads, and no other", grouped);
   check((await chief.post("/thread/ping", { to: "ibis", text: "Rebase" })).status === 200 && (await heard(work)).some((m) => m.text.includes("Rebase")), "and messages them");
@@ -141,19 +141,19 @@ try {
 
   // Out of the group: off, for good.
   await inGroup("sess-chief", true);
-  check((await chief.post("/threads", {})).status === 403, "taken out of the group, it's off Global at once, not on over the feed");
-  check(await until(async () => !(await row("sess-chief")).global), "which the page says");
+  check((await chief.post("/threads", {})).status === 403, "taken out of the group, it's off Admin at once, not on over the feed");
+  check(await until(async () => !(await row("sess-chief")).admin), "which the page says");
   await offNow();
   const news = JSON.stringify(await chief.get("/events?ack=1&news=1"));
-  check(/off Global now/.test(news), "and its agent hears with its next turn", news);
+  check(/off Admin now/.test(news), "and its agent hears with its next turn", news);
   await inGroup("sess-chief");
   await sleep(300);
-  check(!(await thread("sess-chief")).global && (await chief.post("/threads", {})).status === 403, "put back, it stays off until its person picks it again");
+  check(!(await thread("sess-chief")).admin && (await chief.post("/threads", {})).status === 403, "put back, it stays off until its person picks it again");
   await inGroup("sess-chief", true);
 
   // ---------- On the feed ----------
   check((await places()) === "", "on the feed, the page says it would run them all", await places());
-  await mode("sess-chief", "global");
+  await mode("sess-chief", "admin");
   const all = await lists();
   check(/ibis/.test(all) && /barbet/.test(all) && /egret/.test(all), "and it does", all);
   const task = (await owner.post("/api/tasks", { text: "Fix the login" })).id;
@@ -172,7 +172,7 @@ try {
   await chief.post("/tasks/link", { ids: [mine] });
   check((await places()) === "task:Fix the login", "a task the agent linked itself to doesn't count, one its person linked does", await places());
   await owner.post(`/api/tasks/${task}/link`, { post: "sess-solo" });
-  await mode("sess-chief", "global");
+  await mode("sess-chief", "admin");
   const tasked = await lists();
   check(/barbet/.test(tasked) && !/ibis/.test(tasked) && !/egret/.test(tasked) && /on the task "Fix the login"/.test(tasked), "on a task, it runs the task's threads", tasked);
   await chief.post("/tasks/link", { ids: [task], linked: false });
@@ -185,7 +185,7 @@ try {
   await onPage("sess-chief");
   await onPage("sess-near");
   check((await places()) === "page:Numbers", "on a page, the page's", await places());
-  await mode("sess-chief", "global");
+  await mode("sess-chief", "admin");
   const paged = await lists();
   check(/egret/.test(paged) && !/ibis/.test(paged) && !/barbet/.test(paged) && /on the artifact "Numbers"/.test(paged), "which are the ones it runs", paged);
   await onPage("sess-chief", true);
@@ -198,7 +198,7 @@ try {
     await until(() => calls().some((c) => JSON.stringify(c.args).includes(words)));
     await req("POST", "/api/hello", { body: { proc: `p-${label}`, label, agent: "Claude", session_id: id, cwd: project } });
     return until(async () => {
-      const x = (await row(id)).global_places || [];
+      const x = (await row(id)).admin_places || [];
       return x.length ? x.map((y: Json) => `${y.kind}:${y.name}`).join() : null;
     }).then((x) => x || JSON.stringify(r));
   };
@@ -208,11 +208,11 @@ try {
   const said = await begun("made-noted", "wren", () => owner.post(`/api/notes/${note}/comments`, { cid: "cabc1234", mid: "mabc1234", quote: "Tuesday", nth: 0, text: "@Claude is Tuesday enough?", to: { agent: "claude" } }), "is Tuesday enough");
   check(said === "note:Plan", "and one a comment on a doc started is on that", said);
 
-  // ---------- Started on Global ----------
+  // ---------- Started on Admin ----------
   // Its first words from agentbook are asked for as its session says hello, before a group or a task has the thread.
   const startOn = async (id: string, label: string, words: string, body: Json) => {
     fs.writeFileSync(path.join(FAKE, "next.txt"), id);
-    const r = await owner.post("/api/launch", { agent: "claude", root: project, prompt: words, mode: "global", ...body });
+    const r = await owner.post("/api/launch", { agent: "claude", root: project, prompt: words, mode: "admin", ...body });
     if (r.status !== 200) return { r, first: "", row: {} as Json, listed: "" };
     await until(() => calls().some((c) => JSON.stringify(c.args).includes(words)));
     await req("POST", "/api/hello", { body: { proc: `p-${label}`, label, agent: "Claude", session_id: id, cwd: project } });
@@ -222,39 +222,39 @@ try {
     await sleep(400);
     return { r, first, row: await row(id), listed };
   };
-  const over = (x: Json) => (x.global_places || []).map((y: Json) => `${y.kind}:${y.name}`).join();
+  const over = (x: Json) => (x.admin_places || []).map((y: Json) => `${y.kind}:${y.name}`).join();
   const began = (words: string) => calls().find((c) => JSON.stringify(c.args).includes(words))?.args || [];
 
   const wideOne = await startOn("new-feed", "heron", "Run the lot", {});
-  check(wideOne.row.global === true && !over(wideOne.row) && /bypassPermissions/.test(began("Run the lot").join(" ")), "a thread starts on Global over the feed, in Full access", JSON.stringify([wideOne.r, wideOne.row.global, over(wideOne.row), began("Run the lot")]));
-  check(/put this thread on Global: you run/.test(wideOne.first) && /barbet/.test(wideOne.listed), "it's told so before its first turn, and runs them all", wideOne.first.slice(-700));
+  check(wideOne.row.admin === true && !over(wideOne.row) && /bypassPermissions/.test(began("Run the lot").join(" ")), "a thread starts on Admin over the feed, in Full access", JSON.stringify([wideOne.r, wideOne.row.admin, over(wideOne.row), began("Run the lot")]));
+  check(/put this thread on Admin: you run/.test(wideOne.first) && /barbet/.test(wideOne.listed), "it's told so before its first turn, and runs them all", wideOne.first.slice(-700));
 
   const crew = (await owner.post("/api/groups", { name: "Crew" })).id;
   const mate = agent("p-work");
   await owner.post(`/api/groups/${crew}/threads`, { post: "sess-work" });
-  const inCrew = await startOn("new-crew", "egret", "Run the crew", { group: crew, global_in: true });
-  check(inCrew.row.global === true && over(inCrew.row) === "group:Crew", "started in a group, it's for that one", JSON.stringify([inCrew.r, inCrew.row.global, over(inCrew.row)]));
-  check(/on Global, for the threads in the group "Crew"/.test(inCrew.first) && /ibis/.test(inCrew.listed) && !/barbet/.test(inCrew.listed), "from its first words on", `${inCrew.first.slice(-500)} | ${inCrew.listed}`);
+  const inCrew = await startOn("new-crew", "egret", "Run the crew", { group: crew, admin_in: true });
+  check(inCrew.row.admin === true && over(inCrew.row) === "group:Crew", "started in a group, it's for that one", JSON.stringify([inCrew.r, inCrew.row.admin, over(inCrew.row)]));
+  check(/on Admin, for the threads in the group "Crew"/.test(inCrew.first) && /ibis/.test(inCrew.listed) && !/barbet/.test(inCrew.listed), "from its first words on", `${inCrew.first.slice(-500)} | ${inCrew.listed}`);
   const far = await agent("p-egret").post("/thread/ping", { to: "barbet", text: "Stop" });
   check(far.status !== 200 && !(await heard(solo)).some((m) => m.text.includes("Stop")), "and it reaches no thread outside", JSON.stringify(far));
   check((await agent("p-egret").post("/thread/ping", { to: "ibis", text: "Tidy up" })).status === 200 && (await heard(mate)).some((m) => m.text.includes("Tidy up")), "only the ones there");
   await owner.post(`/api/groups/${crew}/threads`, { post: "new-crew", remove: true });
-  check(!!(await until(async () => !(await thread("new-crew")).global)), "taken out of the group, it's off");
+  check(!!(await until(async () => !(await thread("new-crew")).admin)), "taken out of the group, it's off");
   await owner.post(`/api/groups/${crew}/threads`, { post: "new-crew" });
   await sleep(400);
-  check(!(await thread("new-crew")).global, "and put back, it stays off");
+  check(!(await thread("new-crew")).admin, "and put back, it stays off");
 
   const job = (await owner.post("/api/tasks", { text: "Fix checkout" })).id;
-  const onJob = await startOn("new-job", "siskin", "Run the fix", { task: "Fix checkout", on_task: job, global_in: true });
-  check(onJob.row.global === true && over(onJob.row) === "task:Fix checkout" && /on the task "Fix checkout"/.test(onJob.first) && !/barbet/.test(onJob.listed), "started on a task, it's for that one, from its first words on", JSON.stringify([onJob.r, onJob.row.global, over(onJob.row), onJob.first.slice(-400)]));
+  const onJob = await startOn("new-job", "siskin", "Run the fix", { task: "Fix checkout", on_task: job, admin_in: true });
+  check(onJob.row.admin === true && over(onJob.row) === "task:Fix checkout" && /on the task "Fix checkout"/.test(onJob.first) && !/barbet/.test(onJob.listed), "started on a task, it's for that one, from its first words on", JSON.stringify([onJob.r, onJob.row.admin, over(onJob.row), onJob.first.slice(-400)]));
   check((await stateOf(owner.get)).tasks?.find((t: Json) => t.id === job)?.sent.length === 1, "and it's on the task once");
-  const named = await startOn("new-named", "dunlin", `Run what @task:${job} needs`, { global_in: true });
+  const named = await startOn("new-named", "dunlin", `Run what @task:${job} needs`, { admin_in: true });
   check(over(named.row) === "task:Fix checkout", "so is one whose first message names the task", over(named.row));
-  const fromPage = await startOn("new-page", "godwit", "Run the numbers", { page, global_in: true });
-  check(fromPage.row.global === true && over(fromPage.row) === "page:Numbers" && /on the artifact "Numbers"/.test(fromPage.first), "and one started from a page is for that page's", JSON.stringify([fromPage.r, over(fromPage.row), fromPage.first.slice(-400)]));
+  const fromPage = await startOn("new-page", "godwit", "Run the numbers", { page, admin_in: true });
+  check(fromPage.row.admin === true && over(fromPage.row) === "page:Numbers" && /on the artifact "Numbers"/.test(fromPage.first), "and one started from a page is for that page's", JSON.stringify([fromPage.r, over(fromPage.row), fromPage.first.slice(-400)]));
 
   await owner.post(`/api/tasks/${job}/delete`);
-  const gone = await owner.post("/api/launch", { agent: "claude", root: project, prompt: "Run what's left", mode: "global", on_task: job, global_in: true });
+  const gone = await owner.post("/api/launch", { agent: "claude", root: project, prompt: "Run what's left", mode: "admin", on_task: job, admin_in: true });
   check(gone.status === 409 && /gone/.test(gone.error), "one for something that's gone doesn't start over the feed instead", JSON.stringify(gone));
   check((await owner.post("/api/launch", { agent: "claude", root: project, prompt: "Plain", mode: "auto", on_task: job })).status === 200, "in any other mode, it starts all the same");
 } catch (e) {

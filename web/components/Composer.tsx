@@ -19,7 +19,7 @@ import { toast } from "../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow, Route, TaskRow } from "../lib/types.ts";
 import { CloudBox } from "./bar/compose-cloud.tsx";
 import type { PullFrom } from "./bar/compose-cloud.tsx";
-import { branchRequest, cloudOf, FEED_DRAFT, pickedGroup, putBack, sending, setComposeUi, startGlobal, startMode, startWithOf, useComposeUi, useStartWith, wantBranches, writesPage } from "./bar/compose-state.ts";
+import { branchRequest, cloudOf, FEED_DRAFT, pickedGroup, putBack, sending, setComposeUi, startAdmin, startMode, startWithOf, useComposeUi, useStartWith, wantBranches, writesPage } from "./bar/compose-state.ts";
 import type { StartWith } from "./bar/compose-state.ts";
 import { setCompose, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
@@ -45,8 +45,8 @@ import { openAddWs } from "./workspaces/addws.ts";
 import { prLaunch, prPlace, useWorld, wipAgent, wipById, wipLaunch, wipWs } from "./worktrees/wips.ts";
 import type { Wip } from "./worktrees/wips.ts";
 import { startTalk } from "../views/thread/talk.ts";
-import { GLOBAL } from "../../plugin/shared/global.ts";
-import type { GlobalPlace } from "../../plugin/shared/global.ts";
+import { ADMIN } from "../../plugin/shared/admin.ts";
+import type { AdminPlace } from "../../plugin/shared/admin.ts";
 
 // Machine and agent have separate menus. Their picks name one agent on that machine, which decides the projects
 // it can work in. Switching machines keeps the agent's kind when one is available there.
@@ -300,8 +300,8 @@ function composeModel(props: ComposerProps, data: PageData, route: Route, picks:
 type Model = Exclude<ReturnType<typeof composeModel>, { kind: "empty" }>;
 
 // What the thread it starts is inside, as the server puts it there (server/api/launch.ts): its group, its page and its
-// tasks, the ones the box is for, and those named in what's written. On Global, it runs those ones' threads.
-function startsIn(m: Model, text: string, sendingTask: string | null): GlobalPlace[] {
+// tasks, the ones the box is for, and those named in what's written. On Admin, it runs those ones' threads.
+function startsIn(m: Model, text: string, sendingTask: string | null): AdminPlace[] {
   const { task, wip, routine, page, pageValue } = m;
   const named = [...text.matchAll(GROUP_MENTION)].map((x) => groupNamed(x[2])).find((g) => g && canEdit(g) && !g.archived);
   const group = m.group || pickedGroup(pageValue) || named;
@@ -322,9 +322,9 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
   const { agentId, bar, dash, art, canvas, slides, design, take, systems, system, box, task, wip, routine, page, group, you, pg, grp, pick, draft, ws, checkout, name, branch, model, effort, pageValue } = picked;
   const [text] = useDraft(draft);
   const sendingTask = useSendTask((s) => s.forTask);
-  const onGlobal = useComposeUi((s) => s.globalAt[draft] === pick);
+  const onAdmin = useComposeUi((s) => s.adminAt[draft] === pick);
   const places = you ? [] : startsIn(picked, text, sendingTask);
-  const mode = you ? null : startMode(pick, picked.mode, places, onGlobal);
+  const mode = you ? null : startMode(pick, picked.mode, places, onAdmin);
   const m = { ...picked, mode };
   const on = useComposeUi((s) => !!s.sending[draft]);
   const cloudOpen = useComposeUi((s) => s.cloudOpen);
@@ -493,14 +493,14 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
     const modelV = model ? model.pick || undefined : undefined;
     const effortV = effort ? effort.pick || undefined : undefined;
     const modeV = mode?.pick || undefined;
-    const global = modeV === GLOBAL ? { global_in: places.length > 0 } : {};
+    const admin = modeV === ADMIN ? { admin_in: places.length > 0 } : {};
     const bird = savedNow?.bird;
     // On a branch's or a pull request's page: it starts there, with the agent, model and effort picked there, and
     // what's attached. The agent picked stays picked there.
     if (wip) {
       const w = wipById(wip.id);
       if (!w) return;
-      const extra: { agent: string; model?: string; effort?: string; mode?: string; global_in?: boolean; people?: StartWith; bird?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, ...global, people, bird };
+      const extra: { agent: string; model?: string; effort?: string; mode?: string; admin_in?: boolean; people?: StartWith; bird?: string; files?: string[] } = { agent: agentIdNow, model: modelV, effort: effortV, mode: modeV, ...admin, people, bird };
       const staged = takeStaged("launch");
       sending(draft, true);
       setDraft(draft, "");
@@ -511,7 +511,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
         ok = r.ok;
         if (r.ok) {
           useStartWith.setState({ [pick]: undefined });
-          startGlobal(draft, null);
+          startAdmin(draft, null);
           if (bird) void presetUsed(bird);
           setCompose((s) => ({ taskPicks: { ...s.taskPicks, [`wip:${w.id}`]: { agent: agentIdNow } } }));
           blurIfEmpty();
@@ -591,11 +591,11 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
             : taking
               ? `Import this claude.ai artifact into agentbook with ab_artifact (its description says which files to read first), with keep: true, so it's mine here. If it's of a kind ab_artifact can't bring in, say which it is and stop. ${prompt}`
               : prompt;
-      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, ...global, gateway, people, task: taskText, on_task: (taskText && forTask) || undefined, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir || gateway ? {} : branchRequest(pickedBranch)) });
+      const r = await post<{ cloning?: boolean; making?: boolean; branch?: string }>("/api/launch", { prompt: saidWith(asked, staged), root, clone, repo: m.onRepo || undefined, agent: agentIdNow, files, machine, model: modelV, effort: effortV, mode: modeV, ...admin, gateway, people, task: taskText, on_task: (taskText && forTask) || undefined, page: pageId, group: groupId, bird, ...onRoutine, ...(clone || groupDir || gateway ? {} : branchRequest(pickedBranch)) });
       ok = r.ok;
       if (r.ok) {
         useStartWith.setState({ [pick]: undefined });
-        startGlobal(draft, null);
+        startAdmin(draft, null);
         if (r.data.queued) toast(waits(r.data, "it starts"));
         if (bird) void presetUsed(bird);
         // A post for a task: the task follows the session it starts.

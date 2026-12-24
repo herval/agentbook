@@ -16,7 +16,7 @@ import { toast } from "../../lib/toast.ts";
 import type { Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
 import { myRoutines } from "../bar/bell.ts";
-import { GLOBAL_ROW, modeName } from "../bar/compose-state.ts";
+import { ADMIN_ROW, modeName } from "../bar/compose-state.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
@@ -24,8 +24,8 @@ import { useStartedFrom } from "../post/util.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
 import { useWorld, wipHref, wipOfPost } from "../worktrees/wips.ts";
 import { applyCloud, OffButton, teleport } from "./Actions.tsx";
-import { GLOBAL } from "../../../plugin/shared/global.ts";
-import { modeSetIn, modesOf, modeWaits, offersGlobal, ranOn, switchesHere, switchTo } from "./switches.ts";
+import { ADMIN } from "../../../plugin/shared/admin.ts";
+import { modeSetIn, modesOf, modeWaits, offersAdmin, ranOn, switchesHere, switchTo } from "./switches.ts";
 import { PR_CHIP, openPrLink, prReady, prsOf, subPrsOf } from "./Results.tsx";
 import { loopAct, useLoopBusy } from "../post/Loops.tsx";
 import { SubsCard, useSubs } from "./Subs.tsx";
@@ -117,15 +117,15 @@ export function ModelRow({ s }: { s: Thread }) {
 }
 
 // The mode it's in (shared/runtimes.ts's Mode): how much it does without asking. Full access, which never asks, in the
-// warning color, and Global, on which it runs its person's other threads too (shared/global.ts). Where agentbook can
+// warning color, and Admin, on which it runs its person's other threads too (shared/admin.ts). Where agentbook can
 // switch it, a picker, as Model is: from its next turn, or at once where its runtime switches a live session's mode.
-// One whose mode is its own app's to set is put on Global or taken off it here.
+// One whose mode is its own app's to set is put on Admin or taken off it here.
 export function ModeRow({ s }: { s: Thread }) {
   const [refused, setRefused] = useState(0);
   const here = switchesHere(s);
   const modes = here ? modesOf(s) : [];
-  const global = !!s.global;
-  const apart = !modes.length && (global ? s.mine !== false : here && offersGlobal(s));
+  const admin = !!s.admin;
+  const apart = !modes.length && (admin ? s.mine !== false : here && offersAdmin(s));
   if (!modes.length && !apart)
     return s.mode ? (
       <>
@@ -133,12 +133,12 @@ export function ModeRow({ s }: { s: Thread }) {
         <dd className={s.mode === "full" ? "mode-full" : undefined}>{s.mode === "full" ? "Full access, never asks" : modeName(s.mode)}</dd>
       </>
     ) : null;
-  const pick = global ? GLOBAL : apart ? "" : s.mode_pick || s.mode || "";
+  const pick = admin ? ADMIN : apart ? "" : s.mode_pick || s.mode || "";
   const waits = modeWaits(s);
   return (
     <>
       <dt>Mode</dt>
-      <dd className={pick === "full" || global ? "mode-full" : undefined}>
+      <dd className={pick === "full" || admin ? "mode-full" : undefined}>
         <select
           key={`${pick}|${refused}`}
           className="model-pick"
@@ -160,7 +160,7 @@ export function ModeRow({ s }: { s: Thread }) {
               {x === "full" ? "Full access" : modeName(x)}
             </option>
           ))}
-          {(global || offersGlobal(s)) && <option value={GLOBAL}>{GLOBAL_ROW.text}</option>}
+          {(admin || offersAdmin(s)) && <option value={ADMIN}>{ADMIN_ROW.text}</option>}
         </select>
         {s.mode_pick && <small className="model-next">{waits ? `${s.mode_pick === "full" ? "Full access" : modeName(s.mode_pick)} from the next turn` : `Switching to ${modeName(s.mode_pick)}…`}</small>}
       </dd>

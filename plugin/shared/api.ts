@@ -2,7 +2,7 @@
 // Browser state belongs in web/lib/types.ts; stored records belong in shared/types.ts.
 import type { Agent, By, CodeRun, FileRecord, Group, GroupFile, GroupMember, ImageBuild, Iso, Launch, MachineCloud, Message as StoredMessage, Note, Page, PlanItem, PrChecks, Prefs, Preset, Question, Routine, RoutineLast, RoutineLink, RoutineReach, RoutineSchedule, RoutineWatch, Session, SessionUpdate, Task, ThreadLife, TurnChanges, UnreadReason, Visibility, WatchItem, WatchPart, Workspace } from "./types.ts";
 import type { RunsOn } from "./clouds.ts";
-import type { GlobalPlace } from "./global.ts";
+import type { AdminPlace } from "./admin.ts";
 import type { Mode, RuntimeId } from "./runtimes.ts";
 import type { BotView } from "./bots.ts";
 import type { Role } from "./roles.ts";
@@ -110,8 +110,8 @@ export type Thread = Partial<Omit<Session, "runs" | "loops" | "state" | "updates
   role?: Role;
   // Who else sees it, on its owner's page: through the groups, pages, tasks and docs it's in.
   through?: Through[];
-  // What it runs the threads of on Global, or would (server/core/reach.ts), on its owner's page: none is the whole feed.
-  global_places?: GlobalPlace[];
+  // What it runs the threads of on Admin, or would (server/core/reach.ts), on its owner's page: none is the whole feed.
+  admin_places?: AdminPlace[];
   // What people on other agentbooks wrote on it, and its owner's replies, oldest first: each person's card on its page
   // (server/api/people-comments.ts).
   people_said?: PersonSaid[];
@@ -712,8 +712,8 @@ export interface MachineRow {
   update?: { mode?: string; state?: string; to?: string; at?: string; error?: string; why?: string; checked?: { at: string; error?: string }; track?: string; commit?: string; head?: string } | null;
   waiting?: number;
   signs?: boolean;
-  // No thread there can be on Global (server/core/commands.ts, runsItself).
-  no_global?: true;
+  // No thread there can be on Admin (server/core/commands.ts, runsItself).
+  no_admin?: true;
   cloud?: CloudView | null;
   // With no `cloud` (no sandbox of it is known here): the provider's VM it says it is.
   runs_on?: RunsOn | null;

@@ -36,7 +36,7 @@ import { createHermes } from "./runtimes/hermes/hermes.ts";
 import { hermesHomeLive } from "./runtimes/hermes/profile.ts";
 import { createThreads } from "./runtimes/threads.ts";
 import { capsOf, isDrivenProc, isMode, RETIRED, RUNTIMES } from "../shared/runtimes.ts";
-import { GLOBAL, globalFacts, takesGlobal } from "../shared/global.ts";
+import { ADMIN, adminFacts, takesAdmin } from "../shared/admin.ts";
 import type { Mode } from "../shared/runtimes.ts";
 import { createClaudeCode, createClaudeMachinery, createCloudRuntime } from "./runtimes/claude-code/claude-code.ts";
 import { mine as claudeThread } from "./runtimes/claude-code/host.ts";
@@ -1936,12 +1936,12 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       keys: Array.isArray(c.keys) ? c.keys : [],
       vault_cli: vaultCliShown(),
       // What it's held to is its server's to say, and so is that it's out of that, and off.
-      global: !!(s || l)?.global && c.global !== false && { where: c.global?.where || null },
+      admin: !!(s || l)?.admin && c.admin !== false && { where: c.admin?.where || null },
       mcps: notItsOwn(Array.isArray(c.mcps) ? c.mcps : [], agentId, s),
       untrusted: hosted(),
     });
-    // It says whether it's on Global, so a switch it hadn't heard of yet is told.
-    if (post) globalNews.delete(post);
+    // It says whether it's on Admin, so a switch it hadn't heard of yet is told.
+    if (post) adminNews.delete(post);
     return lost ? `${lost}\n\n${told}` : told;
   }
   // The servers on Connectors its agent doesn't have itself, by name: by what this thread listed as its own, or, as one
@@ -3143,14 +3143,14 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   }
   // What changed in a post's group, and in its WIP of many, since it last heard, as one message (the server keeps
   // both, and marks it told): text, or null when it's in neither, or nothing did.
-  // And, first, that its person put it on Global or took it off since its last turn.
-  const globalNews = new Map<string, string>();
+  // And, first, that its person put it on Admin or took it off since its last turn.
+  const adminNews = new Map<string, string>();
   const personNamed = () => owner?.display_name || owner?.username || "your person";
   // Switched back before it heard of the first switch, it hears of neither.
-  const tellGlobal = (post: string, line: string) => void (globalNews.delete(post) || globalNews.set(post, line));
+  const tellAdmin = (post: string, line: string) => void (adminNews.delete(post) || adminNews.set(post, line));
   async function groupNews(post: string) {
-    const said = globalNews.get(post) || null;
-    globalNews.delete(post);
+    const said = adminNews.get(post) || null;
+    adminNews.delete(post);
     return [said, await placeNews(post)].filter(Boolean).join("\n\n") || null;
   }
   async function placeNews(post: string) {
@@ -3295,7 +3295,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const b = await readBody(req);
     await askOr(res, "POST", "/group/add", { post, agent: state.sessions[post].agent, gid: str(b.group, 200).trim() || null, thread: localThread(b.thread), move: b.move === true }, 30e3, "group");
   });
-  // ab_threads: a thread on Global looking over its person's threads, starting one, or stopping one (shared/global.ts).
+  // ab_threads: a thread on Admin looking over its person's threads, starting one, or stopping one (shared/admin.ts).
   route("POST", "/api/procs/:proc/threads", async (req, res, { params }) => {
     const post = postOf(res, params.proc);
     if (!post) return;
@@ -4402,13 +4402,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   commands["post.mode"] = async ({ post, mode, where }) => {
     const s = state.sessions[post];
     if (!s) return no(404, "No such thread");
-    if (mode === GLOBAL) return goGlobal(s, str(where, 1000) || null);
+    if (mode === ADMIN) return goAdmin(s, str(where, 1000) || null);
     if (mode && !isMode(mode)) return no(400, "That isn't a mode.");
-    // Any other pick, or taking one back, ends Global: at once, and even when the mode itself can't be switched here.
-    const was = !!s.global;
+    // Any other pick, or taking one back, ends Admin: at once, and even when the mode itself can't be switched here.
+    const was = !!s.admin;
     if (was) {
-      commit({ t: "session.mode", post, global: false });
-      tellGlobal(post, `agentbook: this thread is off Global now: it no longer runs ${personNamed()}'s other threads, and ab_threads, and ab_ping to a thread they didn't name here, answer that.`);
+      commit({ t: "session.mode", post, admin: false });
+      tellAdmin(post, `agentbook: this thread is off Admin now: it no longer runs ${personNamed()}'s other threads, and ab_threads, and ab_ping to a thread they didn't name here, answer that.`);
     }
     if (was && !mode && !s.mode_pick) return { mode: null };
     return switchMode(s, mode || null);
@@ -4421,23 +4421,23 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const { caps } = rt.info;
     return !caps.switchesMode || !(rt.modes?.() || caps.modes || []).includes("full") || (!!caps.channel && !!rt.switches?.refuse?.(s, "mode"));
   }
-  // Global (shared/global.ts): it runs its person's other threads here from now on, and goes to Full access, as any
+  // Admin (shared/admin.ts): it runs its person's other threads here from now on, and goes to Full access, as any
   // switch of its mode does; one whose mode only its own app sets stays on that. `where`: inside a group, a task, a page
   // or a doc, what its server holds it to, in words.
-  async function goGlobal(s: Session, where: string | null): Promise<{ mode: Mode | null; now?: boolean; global?: boolean } | { error: string; status: number }> {
-    if (s.cloud) return no(409, `${s.label || "This thread"} runs in the cloud, so Global has no threads to reach there.`);
+  async function goAdmin(s: Session, where: string | null): Promise<{ mode: Mode | null; now?: boolean; admin?: boolean } | { error: string; status: number }> {
+    if (s.cloud) return no(409, `${s.label || "This thread"} runs in the cloud, so Admin has no threads to reach there.`);
     const rt = rtOf(s);
-    if (!rt || !takesGlobal(rt.info.id)) return no(409, `${rt?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Global.`);
+    if (!rt || !takesAdmin(rt.info.id)) return no(409, `${rt?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
     let r: Awaited<ReturnType<typeof switchMode>> = { mode: null };
     if (!ownsMode(s)) {
       r = await switchMode(s, "full");
       if ("error" in r) return r;
     }
-    if (!s.global || !!s.global_in !== !!where) {
-      commit({ t: "session.mode", post: s.id, global: true, ...(where ? { global_in: true } : {}) });
-      globalNews.set(s.id, `agentbook: ${globalFacts(personNamed(), MACHINE, where)}`);
+    if (!s.admin || !!s.admin_in !== !!where) {
+      commit({ t: "session.mode", post: s.id, admin: true, ...(where ? { admin_in: true } : {}) });
+      adminNews.set(s.id, `agentbook: ${adminFacts(personNamed(), MACHINE, where)}`);
     }
-    return { ...r, global: true };
+    return { ...r, admin: true };
   }
   // Switch a thread's mode: at once where its runtime switches a live session's (caps.switchesMode "now", but for a
   // switch its runtime holds), else from its next turn, a pick its runtime takes up then. None (or the one it's in)
@@ -5481,8 +5481,8 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     if (inTemp && (b.worktree || b.branch || b.base || b.fresh)) return no(400, "Pick a folder for it to work in.");
     const lid = b.lid;
     // What it's told with its prompt. One whose app is given no context as it starts (contextFor) hears there that it's
-    // on Global.
-    const note = [b.note, b.global === true && runtime && NO_CONTEXT.has(runtime.id) && `agentbook: ${globalFacts(personNamed(), MACHINE, str(b.where, 1000).trim() || null)}`].filter(Boolean).join("\n\n") || null;
+    // on Admin.
+    const note = [b.note, b.admin === true && runtime && NO_CONTEXT.has(runtime.id) && `agentbook: ${adminFacts(personNamed(), MACHINE, str(b.where, 1000).trim() || null)}`].filter(Boolean).join("\n\n") || null;
     // The server sends a start again when agentbook-cli stopped before answering it (restarted while `claude --bg`
     // ran): the session Claude Code started for it then is its own, rather than a second one.
     if (state.launches[lid] && !again) {
@@ -5497,19 +5497,19 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const effort = b.effort ? str(b.effort, 20).trim() : undefined;
     if (effort && !/^[a-z]+$/.test(effort)) return no(400, "That isn't an effort level.");
     // How much it may do without asking: one of the modes its runtime offers, or none for its agent's own default.
-    // On Global (shared/global.ts), Full access, where agentbook starts it in a mode at all; `where`, as post.mode's.
+    // On Admin (shared/admin.ts), Full access, where agentbook starts it in a mode at all; `where`, as post.mode's.
     const startModes = rtOfAgent(agent)?.modes?.() ?? capsOf(state.agents[agent]?.kind).modes;
-    const global = b.global === true;
-    if (global && !(runtime && takesGlobal(runtime.id))) return no(409, `${runtime?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Global.`);
-    const where = global ? str(b.where, 1000).trim() || null : null;
-    const mode = global ? (!gateway && startModes.includes("full") ? "full" : undefined) : (!gateway && b.mode) || undefined;
+    const admin = b.admin === true;
+    if (admin && !(runtime && takesAdmin(runtime.id))) return no(409, `${runtime?.info.name || "This agent"} has none of agentbook's tools, so none of those threads can be on Admin.`);
+    const where = admin ? str(b.where, 1000).trim() || null : null;
+    const mode = admin ? (!gateway && startModes.includes("full") ? "full" : undefined) : (!gateway && b.mode) || undefined;
     if (mode && !(isMode(mode) && startModes.includes(mode))) return no(400, "The agent can't start in that mode.");
     const task = str(b.task, 500).trim() || undefined;
     const page = b.page || undefined;
     const routine = b.routine || undefined;
     // Started from a preset: its name, which the thread's name takes with a number (store.ts's stamp).
     const bird = presetNameFrom(b.bird) || undefined;
-    // The thread on Global that started it (its gate checked).
+    // The thread on Admin that started it (its gate checked).
     const started_from = typeof b.started_from === "string" && state.sessions[b.started_from] ? b.started_from : undefined;
     // The repo a thread that doesn't run here clones where it runs (Claude Agent, Devin): nothing's cloned here.
     const repo = rtOfAgent(agent)?.info.caps.where === "repo" ? str(b.repo, 1000).trim() || undefined : undefined;
@@ -5521,7 +5521,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       const url = cloneUrl(str(b.clone, 1000));
       if (!url) return no(400, "That isn't a repo agentbook can clone.");
       const job = cloneHere(url);
-      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(global ? { global, ...(where ? { global_in: true } : {}) } : {}) });
+      commit({ t: "launch.add", lid, agent, root: job.dir, prompt, files, named: claudeAgent(agent), cloning: job.exists ? null : job.repo, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}) });
       (async () => {
         const dir = await job.promise;
         if (!job.exists) commit({ t: "launch.cloned", lid });
@@ -5563,7 +5563,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     // Who can see it, when it differs from its agent: kept on the post once its session registers.
     const visibility = isLevel(b.visibility) ? b.visibility : undefined;
     if (make) m = makeWorktree(root, cwd, onBranch, make);
-    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(global ? { global, ...(where ? { global_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
+    commit({ t: "launch.add", lid, agent, root, cwd: cwd !== root ? cwd : undefined, branch: onBranch, prompt, files, named: claudeAgent(agent), visibility, task, page, model, effort, mode, routine, group, bird, noted: note ? true : undefined, own: typeof b.own === "string" ? b.own : undefined, started_from, ...(admin ? { admin, ...(where ? { admin_in: true } : {}) } : {}), ...(m ? { step: WORKTREE_STEP } : {}) });
     // A new worktree is checked out first, which can take minutes (in a 62k-file monorepo), so this answers right
     // away and the post shows how far the checkout got (every second or so), then starting, or why it couldn't.
     if (m) {
@@ -5897,10 +5897,10 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     notify: notifyHere,
     log,
     hosted,
-    // Whether one of its threads is on Global (shared/global.ts), and who that is, for the line its messages go in under.
-    globalOf: (post) => {
+    // Whether one of its threads is on Admin (shared/admin.ts), and who that is, for the line its messages go in under.
+    adminOf: (post) => {
       const s = state.sessions[post];
-      return s?.global && !s.cloud && !s.off ? { label: s.label, agent: state.agents[s.agent]?.name || null } : null;
+      return s?.admin && !s.cloud && !s.off ? { label: s.label, agent: state.agents[s.agent]?.name || null } : null;
     },
     // What its threads wait for with ab_when (hooks.ts): a wake goes in only with one of them, which it ends.
     hookOf: (post, id) => state.sessions[post]?.when?.[id] || null,

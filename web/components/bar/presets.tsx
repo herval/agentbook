@@ -22,7 +22,7 @@ import type { MenuRow } from "../MenuPick.tsx";
 import { pageById } from "../pages/pages.ts";
 import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
 import type { ComposePicks } from "./compose.ts";
-import { effortName, launchEffort, launchMode, launchModel, modelName, placeAt, setComposeUi, startGlobal } from "./compose-state.ts";
+import { effortName, launchEffort, launchMode, launchModel, modelName, placeAt, setComposeUi, startAdmin } from "./compose-state.ts";
 
 // What a preset sets, without its name and when it was made: the composer's picks as it keeps them.
 export type PresetPicks = Omit<Preset, "bird" | "made">;
@@ -97,7 +97,7 @@ export function applyPreset(p: Preset, { place, agentId, tpKey, draft, hereWs, p
     return next;
   });
   setComposeMode(p.agent, p.mode || "");
-  startGlobal(draft, null);
+  startAdmin(draft, null);
 }
 
 // A preset as the composer would have it once picked: a model, effort or mode that is its agent's default

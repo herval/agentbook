@@ -241,7 +241,7 @@ export function namedThreads(post: string | null | undefined): { at: Set<string>
 }
 // Whether the agent a request is held to sees a thread (`id`, the page's) its person does: `p`, its ref, when a machine
 // has it (a person's own thread has none).
-// One on Global sees every thread it runs (./reach.ts).
+// One on Admin sees every thread it runs (./reach.ts).
 export function agentSees(u: { as?: Acting } | null | undefined, id: string, p: PostRef | null = postRef(id)): boolean {
   const agent = heldAgent(u);
   if (agent === undefined) return true;
