@@ -8,6 +8,7 @@ import path from "node:path";
 import { qrCode, qrPath } from "../web/lib/qr.ts";
 import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { buildExtension } from "../extension/build.ts";
+import { afterPage } from "../plugin/shared/browser.ts";
 import { THEMES, DEFAULT_THEME, type ThemeId } from "../plugin/shared/themes.ts";
 import { findEdition } from "../web/themes/catalog.ts";
 import { tokens } from "../web/themes/palette.ts";
@@ -363,6 +364,8 @@ try {
   };
   const tool = async (args: Json, proc = "box-chrome") => {
     const r = await mcp(args, proc);
+    // What a page said never has the last word.
+    if (r.result && !r.result.isError) assert.equal(r.result.content.at(-1).text, afterPage);
     return r.result?.content?.[0]?.text || r.error?.message || r.text;
   };
   const result = async (args: Json, proc?: string) => {
@@ -389,6 +392,7 @@ try {
   const response = await mcp(visual);
   const image = response.result?.content?.[1];
   assert(image && image.type === "image" && image.mimeType === "image/jpeg", response.result?.content?.[0]?.text);
+  assert.equal(response.result.content.at(-1).text, afterPage);
   assert.equal(image.data, jpeg);
   assert(!(await result({ action: "tabs" })).tabs.find((t) => t.tab === tab.id).screenshotReady);
   const sample = await page.js(`(async () => {
