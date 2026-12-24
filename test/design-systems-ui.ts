@@ -6,9 +6,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { zipOf } from "../server/api/artifacts.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
 import type { Json } from "./harness-types.ts";
+import { zipOf } from "./harness-zip.ts";
 
 const t = await start("design-systems-ui", 7625, 15, (home) => {
   const [fake, config] = ["fake", "claude"].map((x) => path.join(home, x));
@@ -46,7 +46,7 @@ try {
         const e = made(tag, ...more);
         if (tag === "input") e.click = () => {
           const all = new DataTransfer();
-          all.items.add(new File([Uint8Array.from(atob(${JSON.stringify(zipOf(list, true).toString("base64"))}), (c) => c.charCodeAt(0))], "harbor.relic"));
+          all.items.add(new File([Uint8Array.from(atob(${JSON.stringify(zipOf(Object.fromEntries(list)).toString("base64"))}), (c) => c.charCodeAt(0))], "harbor.relic"));
           e.files = all.files;
           e.dispatchEvent(new Event("change"));
         };

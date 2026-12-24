@@ -7,6 +7,7 @@ import { conversationOf } from "../../plugin/shared/store.ts";
 import { isMode, RUNTIMES, runtimeOfThread, threadCapsOf } from "../../plugin/shared/runtimes.ts";
 import { RUN_CODE_MAX } from "../../plugin/shared/protocol.ts";
 import { unaccepted } from "../../plugin/shared/full-access.ts";
+import { MCP_ALWAYS, MCP_ANSWERS } from "../../plugin/shared/mcp-servers.ts";
 import type { Device } from "../relay.ts";
 import type { Session } from "../../plugin/shared/types.ts";
 import { blobs, commit, relay, work } from "../core/state.ts";
@@ -16,8 +17,8 @@ import type { Res, Viewer } from "../core/http.ts";
 import type { Answer, PostRef } from "../core/types.ts";
 import { agentOfPost, deviceFor, isOwner, markAll, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { postOr404, seesPost } from "../core/follows.ts";
-import { canStart, readOf, signedOr428, steer } from "../core/commands.ts";
-import { news } from "../core/services.ts";
+import { canStart, isSpokePage, readOf, signedOr428, steer } from "../core/commands.ts";
+import { connectors, mcp, news } from "../core/services.ts";
 import { aroundThread, threadDetail } from "./views.ts";
 import { prLooked, watchPrs } from "./prs.ts";
 import { workOf } from "./queries.ts";
@@ -554,6 +555,22 @@ route("POST", "/api/questions/:id/answer", async (req, res, { params }) => {
   if (q.routine) return answerRoutineQuestion(req, res, r.D, q, b);
   // A key an agent asked for goes into your Vault from its card (vault.ts's /secret), never into an answer.
   if (q.kind === "secret" && !b.skip) return fail(res, 400, "A key goes into your Vault from its card, never into an answer.");
+  // A call to an MCP server (ab_mcp): Allow, Always allow or Deny, nothing else. Always allow sets the tool On for every
+  // agent, where the server's sign-in is kept: on one of your hubs' pages, not a spoke's.
+  if (q.mcp && !b.skip) {
+    if (!MCP_ANSWERS.includes(str(b.value, 100))) return fail(res, 400, `${MCP_ANSWERS.join(", ")}: pick one.`);
+    if (b.value === MCP_ALWAYS) {
+      // The server its card names, and no other: the question came from its thread's machine.
+      const c = connectors.mcp(req.user.id, q.mcp.connector);
+      if (!c && isSpokePage()) return fail(res, 409, "Always allow works on your hub's page. Allow works here.");
+      if (c?.name !== q.mcp.name) return fail(res, 409, `${q.mcp.name} was renamed or removed. Allow works for this call.`);
+      try {
+        mcp.set(req.user.id, c.id, { tool: q.mcp.tool, is: "on" });
+      } catch (e) {
+        return fail(res, e.status || 500, e.message);
+      }
+    }
+  }
   if (req.user && q.post) commit({ t: "thread.read", user: req.user.id, post: relay.idOf(r.D, q.post) });
   // Allow + Auto (`mode`): allowed, and its thread switched to that mode; not to Full access, which needs its own pick.
   const mode = !b.skip && b.value === "allow" && q.kind === "permission" && isMode(b.mode) && b.mode !== "full" ? b.mode : null;

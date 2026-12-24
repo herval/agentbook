@@ -281,7 +281,7 @@ export function createClaudeAgent(): Runtime {
         addTool(d, { id: e.id, at, name: e.name, args: e.input, cwd: dir });
         // Under its server: an MCP server's (GitHub's), or agentbook's, whose tools it has as custom tools.
         if (e.type === "agent.mcp_tool_use") countMcp((d.mcp_uses ||= {}), `mcp__${mcpKey(e.mcp_server_name || "mcp")}__${e.name}`);
-        else if (/^ab_/.test(e.name || "")) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${e.name}`);
+        else if (/^ab_/.test(e.name || "")) countMcp((d.mcp_uses ||= {}), `mcp__agentbook__${e.name}`, e.input);
         c.calls.set(e.id, { id: e.id, name: e.name, input: e.input || {}, custom: e.type === "agent.custom_tool_use" });
         break;
       case "agent.tool_result":

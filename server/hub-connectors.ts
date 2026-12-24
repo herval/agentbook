@@ -13,12 +13,22 @@
 // - Sent soon after anything here changes (a connector, a lease renewed each minute), to each of your hubs linked to
 //   this one; the keys again only once they changed since that page last took them, or once it said hello again.
 //   One that couldn't be reached gets it a minute later, three times, then as it's next heard from.
+// - An MCP server's sign-in found run out by a hub that doesn't renew it (integrations/mcp.ts): it asks the one that
+//   does, which renews it and answers with the new keys. And each hub logs the calls it made, so a server's log is put
+//   together from all of them as its owner looks at it.
 
 import { canonical } from "../plugin/shared/signed.ts";
 import type { PeerRow } from "../plugin/shared/storage/peers.ts";
+import type { McpCall } from "../plugin/shared/mcp-servers.ts";
+import type { Ref } from "./core/machines.ts";
 import type { Shared } from "./integrations/connectors.ts";
 
+// A call as another hub's log has it: its thread by its machine and its id there.
+export type SentCall = Omit<McpCall, "post"> & { post: Ref | null };
+
 export const CONNECTORS_PATH = "/api/cli/mesh/connectors";
+export const RENEW_PATH = "/api/cli/mesh/connectors/renew";
+export const CALLS_PATH = "/api/cli/mesh/connectors/calls";
 
 interface Deps {
   // Your other machines' pages, linked to this one, and a call to one over iroh.
@@ -75,7 +85,32 @@ export function createHubConnectors(d: Deps) {
     }, ms);
     timer.unref?.();
   }
+  const post = (row: PeerRow, path: string, body: unknown, ms: number) => d.fetch(row, path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+  // Ask the hub that runs a connector for its keys renewed, `keys_at` being this page's: the connector as that one has it
+  // then. Throws when it can't be asked, or couldn't.
+  async function renew(machine: string, id: string, keys_at: string | null): Promise<unknown> {
+    const row = pages().find((r) => r.machine === machine);
+    if (!row) throw new Error("not linked");
+    const r = await post(row, RENEW_PATH, { id, keys_at }, 45e3);
+    const b = (await r.json().catch(() => ({}))) as { connector?: unknown; error?: string };
+    if (!r.ok) throw new Error(b.error || `HTTP ${r.status}`);
+    return b.connector;
+  }
+  // What your other hubs' logs have of a connector: those that are on (`on`) and answer within `ms`.
+  async function calls(id: string, on: (row: PeerRow) => boolean, ms = 4000): Promise<{ calls: SentCall[]; today: number }> {
+    const got = await Promise.all(
+      pages().filter(on).map(async (row) => {
+        try {
+          const r = await post(row, CALLS_PATH, { id }, ms);
+          return r.ok ? ((await r.json()) as { calls?: SentCall[]; today?: number }) : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return { calls: got.flatMap((g) => (Array.isArray(g?.calls) ? g.calls : [])), today: got.reduce((n, g) => n + (Number(g?.today) || 0), 0) };
+  }
   // A page said hello again (it restarted, or linked anew): it gets the keys again, as it may not have them.
   const forget = (name?: string) => (name ? sent.delete(name) : sent.clear());
-  return { sendTo, soon, forget };
+  return { sendTo, soon, forget, renew, calls };
 }

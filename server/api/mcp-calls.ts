@@ -1,0 +1,68 @@
+// Agents and the MCP servers on their person's Connectors page (ab_mcp), as their machine's CLI asks for them (cli.ts):
+// the servers and tools a thread may use, a call to one, and the names its brief gives it. Who asks, on which machine and in
+// which workspace, is worked out here; what they may do is the service's (integrations/mcp.ts).
+//
+// A spoke's own page keeps no sign-in of your hubs' (design/hubs-and-spokes.md), so it answers for the servers added on it, and
+// asks the hub acting as your primary for the rest: the ones ticked for this machine. The hub goes by the machine that
+// asks, whatever it says.
+
+import type { User } from "../accounts.ts";
+import type { Device } from "../relay.ts";
+import type { McpAsker } from "../integrations/mcp.ts";
+import type { McpServerListed } from "../../plugin/shared/mcp-servers.ts";
+import { mcpNamed, mcpSlug } from "../../plugin/shared/mcp-servers.ts";
+import type { Asker, Reply } from "../core/types.ts";
+import { hubMachine, machineOfDevice } from "../core/machines.ts";
+import { isSpokePage } from "../core/commands.ts";
+import { str } from "../core/http.ts";
+import { log, state } from "../core/state.ts";
+import { connectors, mcp } from "../core/services.ts";
+import { inWorkspace } from "./tasks.ts";
+
+type Body = Record<string, unknown>;
+// How this page asks one of your hubs, as this machine (mesh.ts says): what askFor answers there.
+let hub: ((what: string, body: Body, ms: number) => Promise<Reply>) | null = null;
+export const sayHubAsk = (f: typeof hub) => void (hub = f);
+const asksHub = () => isSpokePage() && !!hub;
+
+// What a machine is called in a server's Machines: its id on your account, or this page's for one that has none.
+export const machineKey = (D: Device): string => machineOfDevice(D) || D.id;
+
+const asker = (D: Device, o: User, me: Asker, b: Body): McpAsker => ({
+  post: me.post,
+  agent: me.agent,
+  workspaces: Object.values(state.workspaces).filter((w) => w.owner === o.id && inWorkspace(w, me)).map((w) => w.id),
+  machine: machineKey(D),
+  hub: hubMachine(D),
+  plan: !!b.post && D.store.state.sessions[String(b.post)]?.mode === "plan",
+});
+const failed = (e: Error & { status?: number }): Reply => ({ error: e.message, status: e.status || 400 });
+
+export async function mcpList(D: Device, o: User, me: Asker, b: Body): Promise<Reply> {
+  const q = { server: str(b.server, 200) || null, tool: str(b.tool, 200) || null, search: str(b.search, 300) || null };
+  const here = mcp.list(o.id, asker(D, o, me, b), q).then((r): Reply => ({ ...r }), failed);
+  if (!asksHub()) return here;
+  const [mine, theirs] = await Promise.all([here, hub("mcp/list", { ...b }, 60e3).catch(failed)]);
+  // What the hub has can't be said now: said beside what this page has.
+  if (mine.error) return theirs;
+  if (theirs.error) return q.server || q.tool ? mine : { ...mine, note: theirs.error };
+  // The same name on both: this page's own.
+  const own = (mine.servers || []) as McpServerListed[];
+  return { servers: [...own, ...((theirs.servers || []) as McpServerListed[]).filter((s) => !own.some((x) => mcpSlug(x.server) === mcpSlug(s.server)))] };
+}
+export async function mcpCall(D: Device, o: User, me: Asker, b: Body): Promise<Reply> {
+  const server = str(b.server, 200);
+  if (asksHub() && !mcpNamed(connectors.mcps(o.id), server)) return hub("mcp/call", { ...b }, 150e3).catch(failed);
+  try {
+    return { ...(await mcp.call(o.id, asker(D, o, me, b), { server, tool: str(b.tool, 200), args: b.args && typeof b.args === "object" && !Array.isArray(b.args) ? (b.args as Body) : {}, approved: b.approved ? str(b.approved, 100) : null, asked: b.asked ? str(b.asked, 100) : null })) };
+  } catch (e) {
+    return failed(e);
+  }
+}
+// The servers a thread may use, by name, for what its agent is told as it starts. A hub that doesn't say soon isn't waited for.
+export async function mcpNames(D: Device, o: User, me: Asker, b: Body): Promise<{ name: string; server: string | null }[]> {
+  const mine = mcp.names(o.id, asker(D, o, me, b));
+  if (!asksHub()) return mine;
+  const theirs = await hub("mcp/names", { ...b }, 3e3).catch((e) => (log(`mcp: ${e.message}`), null));
+  return [...mine, ...((theirs?.names || []) as typeof mine).filter((s) => !mine.some((x) => mcpSlug(x.name) === mcpSlug(s.name)))];
+}

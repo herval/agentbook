@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { canon, SEEN_TOOL } from "../../transcript.ts";
+import { canon, seenTool } from "../../transcript.ts";
 import { addSay, addTool, blank, quietTool, short, toolDone } from "../kit/steps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 
@@ -72,7 +72,7 @@ export function namedTool(name: unknown, args: Record<string, any> | null | unde
   if (!n) return null;
   const a = args && typeof args === "object" ? args : {};
   const book = bookCall(n, a);
-  if (book) return { name: `mcp__agentbook__${book.tool}`, args: book.args, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book.tool}`) };
+  if (book) return { name: `mcp__agentbook__${book.tool}`, args: book.args, quiet: !seenTool(book.tool, book.args) };
   const [tool, input] = TOOLS[n]?.(a) || [n, a];
   return { name: tool, args: input, quiet: false };
 }

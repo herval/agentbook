@@ -202,12 +202,17 @@ try {
   // ---------- one killed under it ----------
   const first = await post(`/api/sessions/${GONE}/messages`, { text: "First, while it's there" });
   check(first.stuck === "terminal", "a message to the other one is held for its terminal too");
+  // Claude Code takes a while to list them, as on a busy machine: the list in hand, and one on its way, are from before.
+  const slow = path.join(FAKE, "agents-slow");
+  fs.writeFileSync(slow, "900");
+  await sleep(1200);
   procs[GONE].kill("SIGKILL");
   listed.delete(GONE);
   list();
   await sleep(300);
   const second = await post(`/api/sessions/${GONE}/messages`, { text: "Second, once it's gone" });
   check(second.status === 200 && second.resumed === true && !!second.lid, `once its process is gone, your message resumes it (${JSON.stringify(second)})`);
+  fs.rmSync(slow);
   check(resumes(GONE).length === 1, "Claude Code is asked to resume it, once");
   const ended = await seen(GONE);
   check(ended.messages?.some((m) => m.text === "First, while it's there") && ended.messages?.some((m) => m.text === "Second, once it's gone"), "both messages are on its thread");

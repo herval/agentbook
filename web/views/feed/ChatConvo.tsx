@@ -407,10 +407,11 @@ function Asked({ l, q, t }: { l: ChatLine; q: Question; t: ThreadX }) {
       you={false}
       by={from}
       cls={q.answered ? "" : "cm-asks"}
-      under={q.answered && q.value == null ? <p className="cm-aside">{closedBy(q, askerOf(q, t))}</p> : q.agent ? <p className="cm-aside">{q.agent} answered “{q.value}”</p> : q.by === "default" ? <p className="cm-aside">Went with “{q.value}” when time ran out</p> : !q.answered && q.default && q.until ? <p className="cm-aside">“{q.default}” at {clock(q.until)} without an answer</p> : null}
+      under={q.answered && q.value == null ? <p className="cm-aside">{closedBy(q, askerOf(q, t))}</p> : q.agent ? <p className="cm-aside">{q.agent} answered “{q.value}”</p> : q.by === "default" ? <p className="cm-aside">Went with “{q.value}” when time ran out</p> : !q.answered && q.default && q.until ? <p className="cm-aside">“{q.default}” at {clock(q.until)} without an answer</p> : !q.answered && q.mcp ? <p className="cm-aside">Always allow covers {q.mcp.tool} for every agent</p> : null}
     >
       <div className="cm-words" data-ask={q.answered ? undefined : q.id}>
-        <p className="cm-line">{plainMentions(askWords(q))}</p>
+        {/* An open call to an MCP server names its tool with what it would send. */}
+        <p className="cm-line">{q.mcp && !q.answered ? `Wants to use ${q.mcp.name}` : plainMentions(askWords(q))}</p>
         {q.detail ? <p className="plain">{plainMentions(q.detail)}</p> : null}
         {q.answered ? null : <AskPreview q={q} />}
         {described.length ? (

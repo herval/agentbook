@@ -57,6 +57,7 @@ import { groupAddFor, groupNamed, threadArchiveFor } from "./agent-threads.ts";
 import { browserFor } from "./browser.ts";
 import { aLine, putIn, shipFacts, taskLink, taskOpen, taskPostsOf } from "./task-ship.ts";
 import { meshChanged } from "../../plugin/shared/storage/peers.ts";
+import { mcpCall, mcpList, mcpNames } from "./mcp-calls.ts";
 import { postPut, postRead } from "./feed-posts.ts";
 import { pollPut, pollVote } from "./polls.ts";
 
@@ -321,7 +322,8 @@ route("POST", "/api/cli/ask/(?<what>.+)", async (req, res, { params }) => {
 // belongs to it (design/hubs-and-spokes.md, core/machines.ts). What it may ask is listed: a kind added later is
 // refused for a spoke until it's put through here. Not the feed (show), nor what uses this page's connectors' keys
 // (sources, git, and dashboards/write, which runs the panels it writes), nor a ping or an answer to another machine's thread.
-const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote"]);
+// An MCP server only when its owner ticked the machine there (mcp-calls.ts).
+const SPOKE_ASKS = new Set(["profile", "tasks", "tasks/done", "tasks/link", "todos", "context", "prefs", "pages/list", "pages/read", "pages/write", "artifacts/write", "artifacts/data", "artifacts/sheet", "artifacts/check", "notes/list", "notes/read", "notes/write", "notes/import", "notes/suggest", "notes/comment", "routines/read", "routines/write", "group/list", "group/news", "group/file", "group/edit", "group/read", "group/add", "thread/read", "thread/search", "thread/archive", "fposts/put", "fposts/read", "polls/put", "polls/vote", "mcp/list", "mcp/call", "mcp/names"]);
 // The fields of an ask (and of its write) that name something. What answers reads each as text (str), so one sent as
 // a list (["a-hub-page"]) would pass the checks below as no name at all and still name it there.
 const ASK_IDS = ["page", "artifact", "note", "parent", "gid", "thread", "routine", "post", "launch", "agent", "file", "dashboard"];
@@ -554,6 +556,13 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
         return { error: e.message, status: e.status || 400 };
       }
     }
+    // Its person's MCP servers (ab_mcp, mcp-calls.ts): what a thread may use, and a call.
+    case "mcp/list":
+      return mcpList(D, o, me, b);
+    case "mcp/call":
+      return mcpCall(D, o, me, b);
+    case "mcp/names":
+      return { names: await mcpNames(D, o, me, b) };
     case "apis/job": {
       const j = await apis.waitJob(o.id, str(b.job, 60), Math.min(Math.max(Number(b.wait) || 0, 0), 45) * 1000);
       return j ? { job: j } : { error: "No such job: it was another person's, or it's over a day old.", status: 404 };
@@ -646,7 +655,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
 
 // What a session is told about agentbook that only the server knows: its link, who sees it, the task and the page
 // it's for, the pages its agent keeps, its person, and the other posts working in the same folder.
-function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
+async function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const local = b.post ? D.store.state.sessions[b.post] : null;
   const l = D.store.state.launches[local?.launch || b.launch] || null;
   const agent = D.store.state.agents[local?.agent || b.agent] || null;
@@ -673,7 +682,7 @@ function contextFacts(D: Device, o: User, me: Asker, b: AskBody) {
   const through = me.post && o ? (throughOf(o.id, [me.post]).get(me.post) || []).map((x) => `@${x.user}, through ${x.by.map((w) => `${w.whose ? `@${w.whose}'s` : seen(w) ? "the" : w.kind === "page" ? "an" : "a"} ${w.kind === "note" ? "doc" : w.kind !== "page" ? w.kind : !w.whose && seen(w) ? typeOfPage(state.pages[w.id]) : "artifact"}${seen(w) ? ` "${aLine(w.name, 80)}"` : ""}`).join(" and ")}${x.more ? `, with ${x.more} more ${x.more === 1 ? "person" : "people"} in it` : ""}`) : [];
   // The names in its person's Vault it may use, when there are any (`agentbook-cli vault run`).
   const keys = o && !vaultRefusal(D) ? vault.names(o.id).map((k) => k.name) : [];
-  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys };
+  return { person: o?.display_name || o?.username || null, link: me.post ? postLink(me.post) : null, visibility: "private", people, through, task, page: forPage, pages, others, group, guests: me.post ? guestFacts(me.post, o) : null, keys, mcps: o ? await mcpNames(D, o, me, b) : [] };
 }
 // A thread's folder as its workspace is named: the repo's, for a worktree inside it.
 const folderName = (root: string | null | undefined): string | null => {

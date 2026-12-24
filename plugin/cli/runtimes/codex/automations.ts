@@ -18,7 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "../../../shared/storage/sqlite.ts";
 import { short } from "../kit/steps.ts";
-import { cwdOf, errorOf, failed, heartbeatOf, iso as isoSec, stepOf } from "./items.ts";
+import { cwdOf, errorOf, failed, heartbeatOf, iso as isoSec, serverIn, stepOf } from "./items.ts";
 import type { CodexThread } from "./items.ts";
 import type { Session } from "../../../shared/types.ts";
 import type { Runtime } from "../runtime.ts";
@@ -332,7 +332,7 @@ export function codexRoutines({ read, post, log }: { read(thread: string): Promi
           reply = { text: item.text, at: done };
         } else if (item.type !== "userMessage") {
           const title = stepOf(item, cwd);
-          if (title) steps.push({ id: item.id, kind: "tool", at: isoSec(turn.startedAt), tool: item.type, title, done, error: failed(item) ? errorOf(item) : null });
+          if (title) steps.push({ id: item.id, kind: "tool", at: isoSec(turn.startedAt), tool: item.type, title, ...serverIn(item), done, error: failed(item) ? errorOf(item) : null });
         }
       }
     }

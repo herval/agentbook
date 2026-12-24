@@ -204,6 +204,10 @@ a.chip:hover, button.chip:hover { text-decoration: none; filter: brightness(0.97
 .mac-tab { display: flex; flex: 0 1 220px; align-items: center; align-self: flex-end; min-width: 44px; height: 34px; border-radius: var(--ab-mini, 8px) var(--ab-mini, 8px) 0 0; }
 .mac-tab:hover { background: color-mix(in srgb, currentColor 6%, transparent); }
 .mac-tab.is-on { background: var(--ab-top, var(--card)); }
+/* dragged to another place: the others make room */
+@media (prefers-reduced-motion: no-preference) { .mac-tabs.is-moving .mac-tab { transition: transform 0.15s; } }
+.mac-tabs.is-moving .mac-tab.is-held { z-index: 1; transition: none; }
+.mac-tab.is-held:not(.is-on) { background: color-mix(in srgb, currentColor 15%, var(--ab-top, var(--card))); }
 .mac-tabs button { border: 0; background: none; color: inherit; font: inherit; }
 .mac-tab-t { flex: 1; min-width: 0; height: 100%; padding: 0 0 0 10px; overflow: hidden; font-size: 0.8125rem; text-align: left; text-overflow: ellipsis; white-space: nowrap; opacity: 0.7; }
 .mac-tab.is-on .mac-tab-t { font-weight: 600; opacity: 1; }
@@ -8247,6 +8251,62 @@ select.cn-api-model { padding: 1px 4px; border: 1px solid var(--line-2); border-
 .cn-api-log { margin: 0 0 12px; padding: 0; list-style: none; font-size: 0.75rem; }
 .cn-api-log li { display: grid; grid-template-columns: 6.5em 1fr auto auto; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
 .cn-api-bad { color: var(--red-ink); }
+
+/* MCP servers on Connectors (components/tasks/McpPanel.tsx, AddConnector.tsx): the marks of the ones agentbook knows,
+   tinted as the other connectors' are */
+.cn-brand--gmail { background: #fcebe9; color: #c5221f; }
+.cn-brand--googlecalendar { background: #e8f0fd; color: #1a62d6; }
+.cn-brand--googledrive { background: #e7f4ea; color: #1b7a3a; }
+.cn-brand--sentry { background: #efeaf6; color: #46326b; }
+.cn-brand--slack { background: #f6e9f5; color: #611f69; }
+.cn-brand--stripe { background: #ecebff; color: #533afd; }
+.cn-brand--figma { background: #fdeee8; color: #c8401a; }
+.cn-brand--atlassian { background: #e6effd; color: #0c55c9; }
+.cn-brand--cloudflare { background: #fdf0e3; color: #b85607; }
+.cn-brand--supabase { background: #e5f6ee; color: #167a50; }
+.cn-brand--posthog { background: #fdf3dc; color: #8a5a00; }
+.cn-brand--canva { background: #e4f6f8; color: #0a7480; }
+.cn-brand--todoist { background: #fdebe8; color: #c62f1c; }
+.cn-brand--excalidraw { background: #eeedfc; color: #5a54c4; }
+.cn-brand--notion, .cn-brand--vercel { background: light-dark(#f0f0ef, var(--well)); color: var(--ink); }
+/* a button of a row's own, over what the row's name covers */
+.set-over { position: relative; z-index: 1; }
+/* Add: a box that searches or takes an address, over every connector by what it's for, two to a line */
+.mcp-find { display: block; padding: 14px 0 4px; }
+.mcp-find input::-webkit-search-cancel-button { appearance: none; }
+.mcp-kinds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; margin: 0 -8px; padding: 0; list-style: none; }
+.mcp-kinds button { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 44px; padding: 7px 8px; border: 0; border-radius: var(--ab-mini, 10px); background: none; color: var(--ink); font: 550 0.9375rem/1.25 var(--font); text-align: left; cursor: pointer; }
+.mcp-kinds button:hover { background: var(--well); }
+.mcp-have { display: grid; margin-left: auto; color: var(--ink-3); font-size: 0.8125rem; font-weight: 450; }
+.mcp-have svg.i { width: 16px; height: 16px; }
+/* a server's panel and its steps: a tool's switch is a plain word that opens the three, bold when it's set apart */
+.set-what small code { font-size: 0.78125rem; }
+.mcp-tools li { padding: 3px 0; }
+.mcp-tools .mcp-does { white-space: pre-line; }
+.mcp-pick { appearance: none; min-height: 32px; margin: -2px -8px -2px 0; padding: 0 26px 0 8px; border: 0; border-radius: var(--ab-mini, 8px); background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23808489' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") right 6px center / 14px no-repeat; color: var(--ink-3); font: 450 0.875rem/1 var(--font); text-align: right; text-align-last: right; cursor: pointer; }
+.mcp-pick:hover { background-color: var(--well); }
+.mcp-pick.is-set { color: var(--ink); font-weight: 650; }
+.mcp-pick option { background: var(--card); color: var(--ink); }
+.set-line:has(.mcp-pick) .set-name button::after { right: 110px; }
+.mcp-log .set-line { min-height: 42px; }
+.mcp-log small a { color: inherit; }
+.mcp-log .set-end time { min-width: 5em; color: var(--ink-3); }
+@media (max-width: 600px) {
+  .mcp-log .set-end { flex-direction: column; align-items: flex-end; gap: 2px; font-size: 0.8125rem; }
+  .mcp-log .set-name { white-space: nowrap; }
+}
+.field > .cmd { margin: 0; font-weight: 400; }
+/* a call that asks first: everything it would send, by name (components/post/McpCall.tsx) */
+.mcp-args { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 10px 0 0; padding: 12px 14px; border-radius: var(--ab-mini, 10px); background: light-dark(#fffef7, rgb(0 0 0 / 0.22)); font-size: 0.875rem; line-height: 1.45; }
+.mcp-args dt { color: var(--ink-3); font: 450 0.8125rem/1.55 var(--mono); }
+.mcp-args dd { margin: 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.cmt-ask .mcp-args { background: var(--card); }
+.cm-words .mcp-args { background: var(--well); }
+.ask-text code { color: var(--ink); font-size: 0.8125rem; }
+.ask-acts .muted code { font-size: 0.75rem; }
+/* a step that called one, by its mark and name */
+.mcp-sp .src-ico svg { width: 14px; height: 14px; margin-right: 6px; vertical-align: -2px; }
+:is(.steps, .live, .side-sec) .mcp-sp + .sp-dir { display: inline; }
 
 /* The New box's sentence (routines/SayBox.tsx): what's picked from @ marked behind its words, which a textarea can't
    mark itself. The marks and the textarea share one cell, font and padding, so they wrap alike. */

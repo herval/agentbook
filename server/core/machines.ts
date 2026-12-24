@@ -30,6 +30,15 @@ export const ownMachine = (): string | null => own().id;
 // null with none signed yet, when your machines share as they did before there were hubs.
 let hubs: () => string[] | null = () => null;
 export const sayHubs = (f: typeof hubs) => void (hubs = f);
+// Whether a machine of this page's is one of your hubs, or the page's own: the ones an MCP server is on until its owner
+// says otherwise (server/api/mcp-calls.ts). A page on no agentbook account knows none as its own, and its machines have
+// no page but this one: each of them is.
+export function hubMachine(D: Device): boolean {
+  const o = own();
+  const m = machineOfDevice(D);
+  if (!o.name && !o.id && !hubs()) return true;
+  return (!!o.name && D.name === o.name) || (!!m && (m === o.id || !!hubs()?.includes(m)));
+}
 // Whether this page runs what your primary hub runs (server/primary.ts, as server/api/mesh.ts says): it's the hub
 // acting as primary, or no list of hubs is signed (every page does it itself, as before).
 let primary: () => boolean = () => true;

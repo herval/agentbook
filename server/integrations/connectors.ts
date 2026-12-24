@@ -31,6 +31,11 @@
 // one whose issue is done, canceled or no longer yours. Deleting such a task here keeps the issue out until it
 // leaves the connector's issues. A GitHub connector's token is also how agentbook reads GitHub as its owner
 // (keyFor): their workspaces' pull requests.
+//
+// An MCP server is one too (kind "mcp"), whose tools its person's agents use (mcp.ts): it fills nothing, so it never
+// syncs, and keeps `mcp` (where it is, and what agents may do there: plugin/shared/mcp-servers.ts) and `signin` (how
+// it's signed in to: mcp-signin.ts). Linear's and GitHub's connectors keep `mcp` as well, once their agents may use
+// their servers, which take the connector's own key.
 
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -47,7 +52,11 @@ import type { PanelQuery, State, TaskSource } from "../../plugin/shared/types.ts
 import type { TaskOp } from "../../plugin/shared/ops.ts";
 import type { RoutineOp } from "../../plugin/shared/routines.ts";
 import type { RoutineWatch } from "../../plugin/shared/types.ts";
+import { mcpConf, newMcp } from "../../plugin/shared/mcp-servers.ts";
+import type { McpConf } from "../../plugin/shared/mcp-servers.ts";
 import { createWatching } from "./watching.ts";
+import { ENDED, refreshSignin, signinOf } from "./mcp-signin.ts";
+import type { McpSignin } from "./mcp-signin.ts";
 import { ConnectorTables } from "../storage/connectors.ts";
 import type { ConnectorRow } from "../storage/connectors.ts";
 import * as github from "./connectors/github.ts";
@@ -61,6 +70,8 @@ import * as sprites from "./connectors/sprites.ts";
 import * as openai from "./connectors/openai.ts";
 import * as gemini from "./connectors/gemini.ts";
 import * as jev from "./connectors/jev.ts";
+import * as mcp from "./connectors/mcp.ts";
+import type { OwnMcp } from "./connectors/mcp.ts";
 import type { ApiDef } from "./connectors/api-kit.ts";
 
 // A connector's secrets, by their field.
@@ -84,6 +95,9 @@ export interface Connector {
   expires_at: string | null;
   app_key: string;
   settings: Record<string, string>;
+  // Its MCP server, when it has one, and how that's signed in to: `mcp` goes with its settings, `signin` with its keys.
+  mcp: McpConf | null;
+  signin: McpSignin | null;
   // When its settings last changed, and its keys (a sign-in renewed, a key pasted), on whichever page: of two hubs'
   // copies, the later of each is kept (hub sharing, below). And the machine it was made on, when that's another one.
   changed: string | null;
@@ -199,13 +213,15 @@ export interface ConnectorKind {
   // (design/api-connectors.md), and the models its key can use.
   APIS?: Record<string, ApiDef>;
   models?(key: string): Promise<string[]>;
+  // The MCP server its person's agents use with its key (Linear's, GitHub's): null when there's none here.
+  MCP?: OwnMcp | null;
 }
 
 // A kind may fill Tasks (`pull`), answer a dashboard's queries (its Data side, `data`: dashboards-plan.md), or both;
 // or offer APIs (OpenAI, Gemini, Jev: `APIS`, api-connectors.md).
 // One that needs more than a key says so: SECRETS (another sealed field, like Datadog's application key) and FIELDS
 // (settings, like its site).
-export const KINDS: Record<string, ConnectorKind> = { linear, github, datadog, boat, exe, sprites, openai, gemini, jev };
+export const KINDS: Record<string, ConnectorKind> = { linear, github, datadog, boat, exe, sprites, openai, gemini, jev, mcp };
 // Where they were kept before the database.
 const FILE = () => path.join(SERVER_HOME, "connectors.json");
 // A connector's secrets, each sealed on its own, for that connector and field: its key, a sign-in's refresh token, and
@@ -260,6 +276,8 @@ function normal(c: ConnectorInput): Connector {
     // A kind's second key, and its settings (FIELDS: one of `of`, or its default).
     app_key: typeof c.app_key === "string" ? c.app_key.trim() : "",
     settings: Object.fromEntries(Object.entries(fields).map(([f, d]) => [f, settingOf(c.settings?.[f], d)])),
+    mcp: c.kind === "mcp" || k?.MCP !== undefined ? mcpConf(c.mcp) : null,
+    signin: c.kind === "mcp" ? signinOf(c.signin) : null,
     changed: isoOr(c.changed),
     keys_at: isoOr(c.keys_at),
     made: typeof c.made === "string" && c.made ? c.made : null,
@@ -273,6 +291,11 @@ function settingOf(v: unknown, d: KindField): string {
 }
 // A key that ran out (a sign-in nobody could renew) signs nobody in.
 const expired = (c: Connector) => !!c.expires_at && Date.parse(c.expires_at) <= Date.now();
+// How long before it runs out a sign-in is renewed: RENEW_MS, or for an MCP server's, which may last ten minutes, a
+// quarter of what it lasts when that's sooner.
+const renewLead = (c: Connector) => (c.kind === "mcp" && c.keys_at && c.expires_at ? Math.min(RENEW_MS, Math.max(0, (Date.parse(c.expires_at) - Date.parse(c.keys_at)) / 4)) : RENEW_MS);
+// An MCP server fills nothing, so there's nothing to sync.
+const syncs = (c: Connector) => c.kind !== "mcp";
 const keyOf = (c: Connector) => (c.api_key.startsWith("$") ? process.env[c.api_key.slice(1)] || "" : c.api_key);
 // The task an issue comes in as: its id made from whose it is and the issue, the same on every page, so two hubs that
 // both bring it in (each syncing before it heard the other) make one task, not two (records.ts: the later wins). A
@@ -307,6 +330,8 @@ function dataOf(c: Connector): ConnectorData {
   if (c.off) o.off = true;
   if (c.via) Object.assign(o, { via: c.via, expires_at: c.expires_at });
   if (Object.keys(c.settings || {}).length) o.settings = c.settings;
+  if (c.mcp) o.mcp = c.mcp;
+  if (c.signin) o.signin = c.signin;
   if (c.changed) o.changed = c.changed;
   if (c.keys_at) o.keys_at = c.keys_at;
   if (c.made) o.made = c.made;
@@ -379,8 +404,25 @@ export interface HubSide {
   // The hub acting as your primary (server/primary.ts), which runs every shared connector; null while no hub is known
   // to, when each one's lease decides as before.
   primary?: () => string | null;
+  // Ask the hub that runs a connector for its keys renewed, `keys_at` being this page's: the connector as that hub has
+  // it then (hub-connectors.ts). Throws when it can't be reached, or couldn't.
+  renew?: (machine: string, id: string, keys_at: string | null) => Promise<unknown>;
 }
-// A sign-in's tokens (github-app.ts, linear-app.ts).
+// An MCP server of someone's (mcps, below): its connector's id, kind and name, what agents may do there, the account it's
+// signed in as, whether that sign-in ended, and why it can't be used now, if it can't.
+export interface McpConn {
+  id: string;
+  kind: string;
+  name: string;
+  server: string | null;
+  conf: McpConf;
+  signin: McpSignin | null;
+  account: string | null;
+  signed_out: boolean;
+  why: string | null;
+  keys_at: string | null;
+}
+// A sign-in's tokens (github-app.ts, linear-app.ts, mcp-signin.ts).
 export interface AppTokens {
   access_token: string;
   refresh_token?: string | null;
@@ -484,7 +526,7 @@ export function createConnectors(host: ConnectorsHost) {
   // A change to one this page runs, made on another hub (its settings, a new key): synced now, as it would have been
   // where it was made.
   function soonSync(c: Connector | undefined) {
-    if (!c || c.off || c.locked || !keyOf(c) || expired(c) || !runsHere(c)) return;
+    if (!c || !syncs(c) || c.off || c.locked || !keyOf(c) || expired(c) || !runsHere(c)) return;
     const prev = pendingSync.get(c.id);
     if (prev) clearTimeout(prev);
     const t = setTimeout(() => {
@@ -608,6 +650,8 @@ export function createConnectors(host: ConnectorsHost) {
     }
   }
 
+  // One as it goes to another hub.
+  const sent = (c: Connector, self: string): SharedConnector => ({ id: c.id, kind: c.kind, data: { ...dataOf(c), made: c.made || self }, keys: Object.fromEntries(SECRETS.filter((f) => c[f]).map((f) => [f, c[f]])) });
   // What this page tells your other hubs: its connectors that travel, with their keys, those removed lately, and who
   // runs each. Null while it isn't a hub.
   function share(): Shared | null {
@@ -617,7 +661,7 @@ export function createConnectors(host: ConnectorsHost) {
     for (const [id, at] of Object.entries(gone)) if (now - Date.parse(at) > GONE_MS) delete gone[id];
     const list = config.list.filter(travels);
     return {
-      connectors: list.map((c) => ({ id: c.id, kind: c.kind, data: { ...dataOf(c), made: c.made || self }, keys: Object.fromEntries(SECRETS.filter((f) => c[f]).map((f) => [f, c[f]])) })),
+      connectors: list.map((c) => sent(c, self)),
       gone: { ...gone },
       leases: Object.fromEntries(list.filter((c) => leased(c) && leases.has(c.id)).map((c) => [c.id, leases.get(c.id)])),
     };
@@ -679,8 +723,11 @@ export function createConnectors(host: ConnectorsHost) {
     const s = x as SharedConnector;
     if (!s || typeof s !== "object" || typeof s.id !== "string" || !/^[\w.-]{1,100}$/.test(s.id) || !KINDS[s.kind] || !s.data || typeof s.data !== "object" || s.data.kind !== s.kind) return null;
     const keys = (s.keys && typeof s.keys === "object" ? s.keys : {}) as Partial<Record<Secret, unknown>>;
-    if (SECRETS.some((f) => keys[f] != null && typeof keys[f] !== "string") || typeof keys.api_key !== "string" || !keys.api_key || keys.api_key.startsWith("$")) return null;
+    if (SECRETS.some((f) => keys[f] != null && typeof keys[f] !== "string") || String(keys.api_key || "").startsWith("$")) return null;
+    // An MCP server may want no sign-in at all, so no key; anything else has one.
+    if (!keys.api_key && s.kind !== "mcp") return null;
     const got = normal({ ...s.data, id: s.id, kind: s.kind, api_key: keys.api_key, refresh_token: keys.refresh_token, app_key: keys.app_key });
+    if (s.kind === "mcp" && !got.mcp) return null;
     const person = hub.person();
     if (!person || host.ownerOf(got.owner)?.id !== person || (gone[got.id] && gone[got.id] >= stampOf(got))) return null;
     const here = config.list.find((c) => c.id === got.id);
@@ -691,10 +738,14 @@ export function createConnectors(host: ConnectorsHost) {
       return null;
     }
     const settings = !here || (got.changed || LONG_AGO) > (here.changed || LONG_AGO);
-    const keysToo = !here || !!here.locked || (got.keys_at || LONG_AGO) > (here.keys_at || LONG_AGO);
+    // The same keys, which an MCP server stopped taking there: they've ended here too.
+    const ended = !!here?.signin && !here.signin.ended && !!got.signin?.ended && got.keys_at === here.keys_at;
+    const keysToo = !here || !!here.locked || ended || (got.keys_at || LONG_AGO) > (here.keys_at || LONG_AGO);
     if (!settings && !keysToo) return null;
-    const signIn = (c: Connector) => ({ api_key: c.api_key, refresh_token: c.refresh_token, app_key: c.app_key, via: c.via, expires_at: c.expires_at, keys_at: c.keys_at });
+    const signIn = (c: Connector) => ({ api_key: c.api_key, refresh_token: c.refresh_token, app_key: c.app_key, via: c.via, expires_at: c.expires_at, keys_at: c.keys_at, signin: c.signin });
     const next: Connector = { ...(settings ? got : here), ...signIn(keysToo ? got : here), id: got.id };
+    // A hub from before connectors had MCP servers sends one without: what's set here stays.
+    next.mcp ||= here?.mcp || null;
     delete next.sealed;
     delete next.locked;
     put(next);
@@ -761,7 +812,8 @@ export function createConnectors(host: ConnectorsHost) {
   // One sync at a time per connector: asking for one while it runs gets that one.
   const running = new Map<string, Promise<Status>>(); // id -> its sync
   const pendingSync = new Map<string, ReturnType<typeof setTimeout>>();
-  function sync(c: Connector, opts?: { fresh?: boolean }) {
+  function sync(c: Connector, opts?: { fresh?: boolean }): Promise<Status> {
+    if (!syncs(c)) return Promise.resolve(statusOf(c.id));
     if (!running.has(c.id)) running.set(c.id, syncing(c, opts).finally(() => running.delete(c.id)));
     return running.get(c.id);
   }
@@ -880,16 +932,20 @@ export function createConnectors(host: ConnectorsHost) {
   }
 
   // A sign-in is renewed before it runs out: new tokens for old, with the app's client ID. One that won't be renewed
-  // (GitHub or Linear signed agentbook out, or the app changed) says so, and its person signs in again.
-  const renewing = new Set<string>();
-  async function renew(c: Connector) {
+  // (GitHub or Linear signed agentbook out, or the app changed) says so, and its person signs in again. One at a time
+  // per connector: whoever asks while it's being renewed waits for that.
+  const renewing = new Map<string, Promise<void>>();
+  function renew(c: Connector): Promise<void> {
+    if (!renewing.has(c.id)) renewing.set(c.id, renewed(c).finally(() => renewing.delete(c.id)));
+    return renewing.get(c.id);
+  }
+  async function renewed(c: Connector): Promise<void> {
     const app = c.kind === "github" ? appConfig() : null;
-    renewing.add(c.id);
     try {
       if (c.kind === "github" && !app) throw new Error("agentbook has no GitHub App any more. Sign in again once its admin sets one up, or use a token.");
       // The new tokens take the place of the old ones there: not asked for when they couldn't be kept here.
       if (config.error) throw broken();
-      const t = c.kind === "github" ? await refreshApp(app, c.refresh_token) : await refreshLinear(c.refresh_token);
+      const t = c.kind === "mcp" ? await refreshSignin(c.signin, c.refresh_token, c.app_key) : c.kind === "github" ? await refreshApp(app, c.refresh_token) : await refreshLinear(c.refresh_token);
       const now = config.list.find((x) => x.id === c.id);
       if (!now) return;
       put({ ...now, api_key: t.access_token, refresh_token: t.refresh_token || now.refresh_token, expires_at: t.expires_at, keys_at: nowAfter(now.keys_at) });
@@ -898,13 +954,52 @@ export function createConnectors(host: ConnectorsHost) {
       told();
     } catch (e) {
       // Kept apart from a sync's error: a sync that works with the old key until it runs out doesn't clear it.
-      statusOf(c.id).renew_error = /signed agentbook out|Sign in/.test(e.message) ? e.message : `Couldn't renew its sign-in with ${kindName(c)}: ${e.message}`;
+      statusOf(c.id).renew_error = /signed agentbook out|Sign in/.test(e.message) ? e.message : `Couldn't renew the sign-in${c.kind === "mcp" ? "" : ` with ${kindName(c)}`}: ${e.message}`;
       log(`connector ${c.id}: ${e.message}`);
+      if (c.kind === "mcp" && e.code === ENDED) endMcp(c);
     } finally {
-      renewing.delete(c.id);
       host.changed();
     }
   }
+  // An MCP server took back a sign-in, with the keys `was` had: it's signed out, here and on your other hubs, unless it
+  // has other keys by now. Its `keys_at` stays, so a hub that did renew it isn't told these are the newer ones.
+  function endMcp(was: Connector) {
+    const now = config.list.find((x) => x.id === was.id);
+    if (!now?.signin || now.signin.ended || now.keys_at !== was.keys_at || config.error) return;
+    put({ ...now, signin: { ...now.signin, ended: new Date().toISOString() } });
+    load();
+    told();
+    log(`connectors: ${now.name} (${now.id}) signed agentbook out`);
+  }
+  // An MCP server's keys, renewed now for a call that found them run out or refused: by this page, when it runs the
+  // connector, else by the hub that does. Throws with why they can't be.
+  async function fresher(c: Connector): Promise<Connector> {
+    const latest = () => config.list.find((x) => x.id === c.id) || c;
+    if (latest().keys_at !== c.keys_at) return latest();
+    if (!c.refresh_token) {
+      endMcp(c);
+      throw signedOut(c);
+    }
+    const p = leased(c) ? primary() : null;
+    const there = elsewhere(c)?.machine || (p && p !== me() ? p : null);
+    if (!there) {
+      // Two hubs that renew it at once could have the server cancel the sign-in: not before this page knows it's the one.
+      if (!runsHere(c)) claim(c);
+      if (!runsHere(c)) throw Object.assign(new Error(`agentbook just started, and is hearing which of your hubs renews ${c.name}'s sign-in. Try again in a minute.`), { status: 503 });
+      await renew(c);
+    } else {
+      const name = hub.nameOf(there) || "another hub";
+      const got = await hub.renew(there, c.id, c.keys_at).catch((e) => {
+        throw Object.assign(new Error(`Couldn't renew ${c.name}'s sign-in on ${name}: ${e.message.replace(/\.$/, "")}. Another hub takes over within ${Math.ceil(LEASE_MS / 60e3)} minutes.`), { status: 503 });
+      });
+      if (takeOne(got, name)) load();
+    }
+    const now = latest();
+    if (now.keys_at !== c.keys_at && !now.signin?.ended) return now;
+    if (now.signin?.ended) throw signedOut(c);
+    throw Object.assign(new Error(statusOf(c.id).renew_error || `Couldn't renew ${c.name}'s sign-in.`), { status: 502 });
+  }
+  const signedOut = (c: Connector) => Object.assign(new Error(`${c.name} signed agentbook out. Its owner signs in again on the Connectors page.`), { status: 409, signed_out: true });
 
   // Each connector syncs when it's due: not one whose key can't be read here, until it can. One shared with your other
   // hubs only on the one that holds its lease, which takes it first, or renews it.
@@ -914,18 +1009,18 @@ export function createConnectors(host: ConnectorsHost) {
     for (const c of config.list) {
       claim(c);
       if (!runsHere(c)) continue;
-      if (c.via === "app" && c.refresh_token && c.expires_at && Date.parse(c.expires_at) - Date.now() < RENEW_MS && !renewing.has(c.id) && Date.now() - (statusOf(c.id).renewed || 0) > RENEW_RETRY_MS) {
+      if (c.via === "app" && c.refresh_token && !c.signin?.ended && c.expires_at && Date.parse(c.expires_at) - Date.now() < renewLead(c) && !renewing.has(c.id) && Date.now() - (statusOf(c.id).renewed || 0) > RENEW_RETRY_MS) {
         statusOf(c.id).renewed = Date.now();
         renew(c);
       }
-      if (!c.off && !c.locked && !running.has(c.id) && !renewing.has(c.id) && !expired(c) && Date.now() - statusOf(c.id).ran >= c.every * 1000) sync(c);
+      if (syncs(c) && !c.off && !c.locked && !running.has(c.id) && !renewing.has(c.id) && !expired(c) && Date.now() - statusOf(c.id).ran >= c.every * 1000) sync(c);
     }
   }, TICK_MS);
   timer.unref();
 
   /* ---------- for the API ---------- */
 
-  const kindName = (c: Connector) => KINDS[c.kind]?.name || c.kind;
+  const kindName = (c: Connector) => (c.kind === "mcp" ? c.name : KINDS[c.kind]?.name || c.kind);
   // Why a connector's key can't be read here, and what brings it back.
   const lockedWhy = (c: Connector) =>
     !c.locked
@@ -933,10 +1028,11 @@ export function createConnectors(host: ConnectorsHost) {
       : c.locked === "none"
         ? `The key is kept encrypted, and agentbook-server has no secret key to read it with (${KEY_ENV} isn't set, or isn't a key): its admin starts it with the one it was saved with.`
         : `${c.locked === "other" ? "The key was saved with another secret key than the one agentbook-server has now" : "The key can't be read here"}: ${c.via === "app" ? `sign in with ${kindName(c)} again` : "paste it again"}, or ask its admin to start agentbook-server with the ${KEY_ENV} it was saved with.`;
-  const errorOf = (c: Connector, st = statusOf(c.id)) => lockedWhy(c) || st.error || st.renew_error || (expired(c) ? `The sign-in with ${kindName(c)} ran out. Sign in again.` : null);
+  const errorOf = (c: Connector, st = statusOf(c.id)) => lockedWhy(c) || st.error || st.renew_error || (syncs(c) && expired(c) ? `The sign-in with ${kindName(c)} ran out. Sign in again.` : null);
 
   // A connector for the page: everything but its key, and how it's doing.
-  const HIDDEN: { api_key: undefined; refresh_token: undefined; app_key: undefined; sealed: undefined; ord: undefined } = { api_key: undefined, refresh_token: undefined, app_key: undefined, sealed: undefined, ord: undefined };
+  // (Of its MCP server, api/connect.ts says what the page shows.)
+  const HIDDEN: { api_key: undefined; refresh_token: undefined; app_key: undefined; sealed: undefined; ord: undefined; signin: undefined; mcp: undefined } = { api_key: undefined, refresh_token: undefined, app_key: undefined, sealed: undefined, ord: undefined, signin: undefined, mcp: undefined };
   // How it's doing: as this page's syncs say, or, for one another hub runs, as that hub said of its last.
   const shown = (c: Connector): Status => {
     const there = elsewhere(c);
@@ -952,6 +1048,23 @@ export function createConnectors(host: ConnectorsHost) {
     const k = KINDS[c.kind];
     return { ...c, ...HIDDEN, locked: !!c.locked, key_set: !!keyOf(c) && !expired(c), key_env: c.api_key.startsWith("$") ? c.api_key : null, ...(k?.SECRETS ? { app_key_set: !!c.app_key } : {}), known: !!k, tasks: !!k?.pull, data: !!k?.data, apis: !!k?.APIS, syncing: st.syncing, synced: st.synced, error: errorOf(c, st), count: st.count, who: st.who, runs_on: runsOn(c), ...(k?.lacks ? { lacks: st.lacks || [] } : {}), ...(k?.data ? { calls: callsIn(c.id) } : {}) };
   };
+  // A new Linear or GitHub connector's agents may use its MCP server as they may any new one's.
+  const firstMcp = (k: ConnectorKind): McpConf | null => (k.MCP ? newMcp(k.MCP.url, k.MCP.server) : null);
+  // An MCP server of someone's, for mcp.ts and the page: a connector of its own, or Linear's or GitHub's. One of those
+  // from before agents could use them gives agents nothing until its person switches it on.
+  const mcpOf = (c: Connector): McpConf | null => {
+    if (c.kind === "mcp") return c.mcp;
+    const own = KINDS[c.kind]?.MCP;
+    return own ? { ...(c.mcp || { ...newMcp(own.url, own.server), reads: "off", changes: "off" }), ...own } : null;
+  };
+  function mcpView(c: Connector): McpConn {
+    const conf = mcpOf(c);
+    const gone = c.kind === "mcp" ? !!c.signin?.ended || (expired(c) && !c.refresh_token) || !!c.locked : !keyOf(c) || expired(c) || !!c.locked;
+    const why = c.off ? `${c.name} is turned off on the Connectors page.` : c.locked ? lockedWhy(c) : gone ? signedOut(c).message : null;
+    return { id: c.id, kind: c.kind, name: c.name, server: conf.server, conf, signin: c.signin, account: c.signin ? c.signin.account : shown(c).who, signed_out: gone, why, keys_at: c.keys_at };
+  }
+  // Another connector of theirs with an MCP server that has this name.
+  const nameTaken = (uid: string, name: string, but?: string) => mine(uid).some((c) => c.id !== but && !!mcpOf(c) && c.name.toLowerCase() === name.toLowerCase());
 
   // connectors.json isn't moved in yet: nothing is changed until it is (config.error says why, to the admin).
   const broken = () => Object.assign(new Error("Connectors can't be changed until agentbook-server's admin finishes moving them into its database."), { status: 409 });
@@ -962,12 +1075,12 @@ export function createConnectors(host: ConnectorsHost) {
 
   // Everything below is one person's (`uid`, an account's id): their own connectors, never anyone else's.
   return {
-    kinds: () => Object.values(KINDS).map((k) => ({ kind: k.kind, name: k.name, states: k.STATES, default_states: k.DEFAULT_STATES, optional: !!k.OPTIONAL, signin: !!k.SIGNIN, key: k.KEY || "API key", tasks: !!k.pull, data: !!k.data, machines: !!k.machines, secrets: k.SECRETS || null, fields: k.FIELDS || null, scopes: k.SCOPES || null, about: k.ABOUT || null, apis: k.APIS ? Object.entries(k.APIS).map(([id, a]) => ({ id, name: a.name, about: a.about, gives: a.gives, long: !!a.long, ask_first: !!a.ask_first, try: !!a.try, files: Object.keys(a.files || {}), model: a.model, price: a.price })) : null })),
+    kinds: () => Object.values(KINDS).filter((k) => k.kind !== "mcp").map((k) => ({ kind: k.kind, name: k.name, states: k.STATES, default_states: k.DEFAULT_STATES, optional: !!k.OPTIONAL, signin: !!k.SIGNIN, key: k.KEY || "API key", tasks: !!k.pull, data: !!k.data, machines: !!k.machines, secrets: k.SECRETS || null, fields: k.FIELDS || null, scopes: k.SCOPES || null, about: k.ABOUT || null, apis: k.APIS ? Object.entries(k.APIS).map(([id, a]) => ({ id, name: a.name, about: a.about, gives: a.gives, long: !!a.long, ask_first: !!a.ask_first, try: !!a.try, files: Object.keys(a.files || {}), model: a.model, price: a.price })) : null })),
     // `owner`: the machine's, who sees what's wrong with the file, and where it is.
     list: (uid: string, { owner }: { owner?: boolean } = {}) => ({ connectors: mine(uid).map(view), error: cantKeep(owner) }),
     cantKeep,
     // The ones filling this person's Tasks, briefly, for the page's state.
-    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, states: c.states, teams: c.teams, ...(KINDS[c.kind]?.machines ? { settings: { size: c.settings?.size || KINDS[c.kind].FIELDS?.size?.default || "" } } : {}), ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(shown(c)), error: lockedWhy(c) || shown(c).error, runs_on: runsOn(c) })),
+    summary: (uid: string) => mine(uid).map((c) => ({ id: c.id, kind: c.kind, name: c.name, off: c.off, close: c.close, states: c.states, teams: c.teams, ...(KINDS[c.kind]?.machines ? { settings: { size: c.settings?.size || KINDS[c.kind].FIELDS?.size?.default || "" } } : {}), ...(({ syncing, synced, count }) => ({ syncing, synced, count }))(shown(c)), error: lockedWhy(c) || shown(c).error, runs_on: runsOn(c), ...(c.mcp ? { mcp: stampOf(c), server: c.mcp.server, signed_out: mcpView(c).signed_out } : {}) })),
     // Add one of your own (it's `by`'s, a username), or change one of yours (`id`). A new API key is tried before
     // it's kept. A key named from agentbook's environment ("$LINEAR_API_KEY") is the machine owner's to use (`env`):
     // anyone else would be using whoever's key that is.
@@ -977,7 +1090,7 @@ export function createConnectors(host: ConnectorsHost) {
       const was = input.id ? mine(uid).find((c) => c.id === input.id) : null;
       if (input.id && !was) throw Object.assign(new Error("No such connector."), { status: 404 });
       const kind = KINDS[was?.kind || input.kind];
-      if (!kind) throw Object.assign(new Error("agentbook has no connector of that kind."), { status: 400 });
+      if (!kind || kind.kind === "mcp") throw Object.assign(new Error("agentbook has no connector of that kind."), { status: 400 });
       // Ids are unique across everyone's: a task names its connector by it.
       let id = was?.id || kind.kind;
       for (let n = 2; !was && config.list.some((c) => c.id === id); n++) id = `${kind.kind}-${n}`;
@@ -988,6 +1101,7 @@ export function createConnectors(host: ConnectorsHost) {
       const next = normal({ ...(was || { owner: by || null }), ...input, id, kind: kind.kind, ...pasted, ...second, settings: { ...(was?.settings || {}), ...(input.settings || {}) } });
       // One whose key can't be read here keeps it as it was sealed, until another is pasted.
       if (!input.api_key?.trim() && was?.sealed) next.sealed = was.sealed;
+      if (!was) next.mcp = firstMcp(kind);
       // Changed here now: its settings, and its keys when they're new (for your other hubs, which keep the later).
       next.changed = nowAfter(was?.changed);
       next.keys_at = !was || next.api_key !== was.api_key || next.app_key !== was.app_key || next.via !== was.via ? nowAfter(was?.keys_at) : was.keys_at;
@@ -1118,7 +1232,7 @@ export function createConnectors(host: ConnectorsHost) {
       for (let n = 2; !was && config.list.some((c) => c.id === id); n++) id = `${kindId}-${n}`;
       const base = was || { owner: by || null, states: kind.DEFAULT_STATES };
       const next = normal({ ...base, ...(was ? {} : settings), id, kind: kindId, api_key: tokens.access_token, via: "app", refresh_token: tokens.refresh_token, expires_at: tokens.expires_at });
-      Object.assign(next, { changed: was ? was.changed : nowAfter(), keys_at: nowAfter(was?.keys_at), made: was?.made || null });
+      Object.assign(next, { changed: was ? was.changed : nowAfter(), keys_at: nowAfter(was?.keys_at), made: was?.made || null, mcp: was ? was.mcp : firstMcp(kind) });
       put(next);
       load();
       told();
@@ -1166,6 +1280,85 @@ export function createConnectors(host: ConnectorsHost) {
       const key = keyOf(c);
       if (!key) throw Object.assign(new Error(`${c.name} has no API key.`), { status: 409 });
       return { c, kind: KINDS[c.kind], conf: { ...c, key } as ConnectorConf };
+    },
+    /* ---------- MCP servers ---------- */
+    // A person's (mcp.ts): the connectors that are one, and Linear's and GitHub's. And one of them, by its id.
+    mcps: (uid: string | null | undefined): McpConn[] => mine(uid).filter((c) => !!mcpOf(c)).map(mcpView),
+    mcp(uid: string | null | undefined, id: string): McpConn | null {
+      const c = mine(uid).find((x) => x.id === id && !!mcpOf(x));
+      return c ? mcpView(c) : null;
+    },
+    // Everyone's, by whose each is: for what this page does of its own (mcp.ts). Null while they can't be read.
+    mcpAll: (): { uid: string; id: string }[] | null => config.error ? null : config.list.filter((c) => !!mcpOf(c)).flatMap((c) => ((uid) => (uid ? [{ uid, id: c.id }] : []))(host.ownerOf(c.owner)?.id)),
+    // One of theirs ready to call: its key (null when it wants none), renewed first when it has run out, or when it's
+    // `refused`, the one the server just turned down ("" for none). Throws with why it can't be, and marks one signed
+    // out that is.
+    async mcpKey(uid: string, id: string, refused: string | null = null): Promise<string | null> {
+      let c = mine(uid).find((x) => x.id === id && !!mcpOf(x));
+      if (!c) throw Object.assign(new Error("No such connector."), { status: 404 });
+      const { why } = mcpView(c);
+      if (why) throw Object.assign(new Error(why), { status: 409, signed_out: !c.off });
+      if (c.kind === "mcp" && c.signin && (expired(c) || refused === keyOf(c))) c = await fresher(c);
+      return keyOf(c) || null;
+    },
+    // What agents may do with one of theirs, changed (`to` makes the new from the old), or its name.
+    setMcp(uid: string, id: string, to: (conf: McpConf) => McpConf): McpConn {
+      if (config.error) throw broken();
+      const c = mine(uid).find((x) => x.id === id && !!mcpOf(x));
+      if (!c) throw Object.assign(new Error("No such connector."), { status: 404 });
+      put({ ...c, mcp: mcpConf(to(mcpOf(c))), changed: nowAfter(c.changed) });
+      load();
+      told();
+      return mcpView(config.list.find((x) => x.id === id));
+    },
+    nameMcp(uid: string, id: string, name: string): McpConn {
+      if (config.error) throw broken();
+      const c = mine(uid).find((x) => x.id === id && x.kind === "mcp");
+      const to = name.trim().slice(0, 60);
+      if (!c) throw Object.assign(new Error("No such connector."), { status: 404 });
+      if (!to) throw Object.assign(new Error("Type a name."), { status: 400 });
+      if (nameTaken(uid, to, id)) throw Object.assign(new Error(`Another connector is called ${to}.`), { status: 409 });
+      if (to !== c.name) {
+        put({ ...c, name: to, changed: nowAfter(c.changed) });
+        load();
+        told();
+      }
+      return mcpView(config.list.find((x) => x.id === id));
+    },
+    // An MCP server added (`id` is new), or one of theirs signed in to again: its keys, and how it's signed in to.
+    putMcp(uid: string, by: string | null, one: { id: string; name: string; mcp: McpConf; signin: McpSignin; keys: Partial<Record<Secret, string | null>>; expires_at?: string | null }): McpConn {
+      if (config.error) throw broken();
+      if (SECRETS.some((f) => one.keys[f]) && !secrets.ready) throw noKey(false);
+      const was = mine(uid).find((c) => c.id === one.id && c.kind === "mcp");
+      if (!was && config.list.some((c) => c.id === one.id)) throw Object.assign(new Error("No such connector."), { status: 404 });
+      const next = normal({ ...(was || { id: one.id, kind: "mcp", owner: by || null, name: one.name, mcp: one.mcp }), ...one.keys, signin: one.signin, via: one.signin.way === "none" || one.signin.way === "token" ? null : "app", expires_at: one.expires_at || null });
+      Object.assign(next, { changed: was ? was.changed : nowAfter(), keys_at: nowAfter(was?.keys_at), made: was?.made || null });
+      put(next);
+      load();
+      told();
+      Object.assign(statusOf(one.id), { error: null, renew_error: null, renewed: 0 });
+      const saved = config.list.find((c) => c.id === one.id);
+      if (!was) hold(saved);
+      return mcpView(saved);
+    },
+    // The app a person's servers already sign in with at an issuer (one of theirs made by hand: Google's, for all three),
+    // or the one agentbook registered there: what it's kept with, and its secret. `only`: the address of the one server
+    // it has to have been made for.
+    mcpApp(uid: string, issuer: string, way: "reg" | "hand", only: string | null = null): { client_id: string; secret: string | null; method: McpSignin["method"]; redirect_uri: string | null } | null {
+      const c = mine(uid).filter((x) => x.signin?.way === way && x.signin.issuer === issuer && x.signin.client_id && !x.locked && (!only || new URL(x.mcp.url).host === new URL(only).host)).sort((a, b) => String(b.keys_at).localeCompare(String(a.keys_at)))[0];
+      return c ? { client_id: c.signin.client_id, secret: c.app_key || null, method: c.signin.method, redirect_uri: c.signin.redirect_uri } : null;
+    },
+    // Another of your hubs found one's keys run out, `keys_at` being its own: renewed here, unless they were since. ->
+    // the connector as it is now, for that hub to take.
+    async renewFor(id: string, keys_at: string | null): Promise<SharedConnector> {
+      const c = config.list.find((x) => x.id === id && x.kind === "mcp");
+      if (!c || !travels(c)) throw Object.assign(new Error("No such connector."), { status: 404 });
+      if (c.keys_at === keys_at && !c.signin?.ended) {
+        if (!runsHere(c)) claim(c);
+        if (!runsHere(c)) throw Object.assign(new Error(`Another hub renews ${c.name}'s sign-in.`), { status: 409 });
+        await renew(c);
+      }
+      return sent(config.list.find((x) => x.id === id), me());
     },
     // This page as one of your hubs (api/mesh.ts): from then on, its connectors are shared with the others, and each
     // runs on one of them.

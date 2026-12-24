@@ -345,7 +345,11 @@ export interface Workspaces {
   of: (s: { id: string }) => string[];
   under: (x: { root?: string | null; machine?: string }) => string[];
 }
+// Once per view, which nothing changes once it's made: the sidebar, a feed's list and its cards each ask.
+const placed = new WeakMap<FeedView, Workspaces>();
 export function workspacesOf(v: FeedView): Workspaces {
+  const had = placed.get(v);
+  if (had) return had;
   const machineOf = (x: { machine?: string }) => x.machine || v.machine;
   const folders = v.folders || [];
   const list = (v.workspaces || []).map((w) => {
@@ -359,7 +363,9 @@ export function workspacesOf(v: FeedView): Workspaces {
   for (const s of v.sessions) if (s.root) of.set(s.id, under(s));
   // A thread of a person's own is in the workspace it names.
   for (const t of v.talks || []) if (t.workspace) of.set(t.id, [t.workspace]);
-  return { list, of: (s) => of.get(s.id) || [], under };
+  const out = { list, of: (s: { id: string }) => of.get(s.id) || [], under };
+  placed.set(v, out);
+  return out;
 }
 
 // The order: pinned threads first, the latest pin on top; then according to `sort`:

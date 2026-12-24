@@ -5,7 +5,7 @@ import { clock, hueVars } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
 import type { Question, Thread } from "../../lib/types.ts";
 import { Avatar } from "../Avatar.tsx";
-import { AskPreview, choicesOf, Detail } from "../post/Ask.tsx";
+import { AskPreview, choicesOf, Detail, usesOf } from "../post/Ask.tsx";
 
 // Why it closed with no answer of yours.
 export const closedBy = (q: Question, s: Thread) =>
@@ -16,6 +16,7 @@ export const isPicked = (q: Question, value: string) => q.value != null && (q.va
 
 export function Answered({ q, s }: { q: Question; s: Thread }) {
   const choices = choicesOf(q);
+  const uses = usesOf(q);
   const picked = choices.filter((c) => isPicked(q, c.value));
   // Who picked it, on the option picked: you, an agent of yours you named the thread to (ab_answer), the default when time
   // ran out, a switch to Full access that let through what it was asking, or you with Allow + Auto.
@@ -28,10 +29,10 @@ export function Answered({ q, s }: { q: Question; s: Thread }) {
       <div className="cmt-wide">
         <div className="cmt-bub cmt-ask">
           <b>
-            {agentName(s.agent)} <span className="via">{q.kind === "permission" ? `wanted to use ${q.tool_name || "a tool"}` : "asked you"}</span>
+            {agentName(s.agent)} <span className="via">{uses ? `wanted to use ${uses}` : "asked you"}</span>
           </b>
-          {/* A permission prompt's title (“Allow Bash?”) is what its Allow and Deny say, as on the open one. */}
-          {q.kind !== "permission" && <p>{q.title}</p>}
+          {/* The title of one to use something (“Allow Bash?”) is what its Allow and Deny say, as on the open one. */}
+          {!uses && <p>{q.title}</p>}
           {/* What it said of it and the command (the message, the amount) it showed; a routine's OK keeps its code to
               the routine's page. */}
           {!q.routine && (
@@ -41,7 +42,7 @@ export function Answered({ q, s }: { q: Question; s: Thread }) {
             </>
           )}
           {choices.length > 0 && (
-            <div className={`poll${q.kind === "permission" || q.kind === "approve" ? " poll--pair" : ""}`}>
+            <div className={`poll${uses || q.kind === "approve" ? " poll--pair" : ""}`}>
               {choices.map((c) => {
                 const on = isPicked(q, c.value);
                 return (

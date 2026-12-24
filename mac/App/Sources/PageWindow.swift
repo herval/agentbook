@@ -12,6 +12,12 @@ final class PageWindow: NSObject, NSWindowDelegate {
     private var front: PageTab?
     /// The tab on screen: the one in front, or while that one has nothing to show yet, the one before it.
     private var up: PageTab?
+    /// The tabs closed here, the last one first: what each showed, and where it was in the row.
+    private var closed: [Closed] = []
+    private struct Closed {
+        let id, title, at: String
+        let i: Int
+    }
 
     var showing: String { front?.showing ?? "" }
     #if DEBUG
@@ -19,6 +25,7 @@ final class PageWindow: NSObject, NSWindowDelegate {
     var shown: String { (hasTabs ? "[\(tabs.map { $0 === front ? "*\($0.title)" : $0.title }.joined(separator: ", "))] " : "") + (front?.shown ?? "closed") }
     #endif
     var hasTabs: Bool { tabs.count > 1 }
+    var canReopen: Bool { !closed.isEmpty }
     /// The page's own top bar is the window's: the close, minimize and zoom buttons are on it, and it moves the window.
     var barOnPage: Bool { !window.styleMask.contains(.fullScreen) }
 
@@ -190,16 +197,31 @@ final class PageWindow: NSObject, NSWindowDelegate {
         Windows.show(window)
     }
 
-    /// Another tab after the one in front, at `hash` or the feed. `behind`: the one in front stays there.
-    func newTab(at hash: String? = nil, behind: Bool = false) {
+    /// Another tab at `hash` or the feed: after the one in front, or `i`th in the row. `behind`: the one in front stays
+    /// there.
+    func newTab(at hash: String? = nil, to i: Int? = nil, behind: Bool = false) {
         guard let hub = Model.shared.hub else { return open() }
         guard window.isVisible, let front, front.hub?.id == hub.id, !front.empty else { return show(hub, at: hash) }
-        let tab = add(after: front)
+        let tab = add(at: i ?? tabs.firstIndex { $0 === front }.map { $0 + 1 })
         tab.show(hub, at: hash)
         if behind { told() } else { bring(tab) }
     }
 
     func pick(_ id: String) { if let tab = tabs.first(where: { $0.id == id }) { bring(tab) } }
+
+    /// The `n`th tab from 1, or with 9 the last one, as in a browser.
+    func pick(_ n: Int) {
+        guard hasTabs, let tab = n == 9 ? tabs.last : tabs.dropFirst(n - 1).first else { return }
+        bring(tab)
+    }
+
+    /// The tab is `i`th in the row.
+    func move(_ id: String, to i: Int) {
+        guard let from = tabs.firstIndex(where: { $0.id == id }) else { return }
+        let tab = tabs.remove(at: from)
+        tabs.insert(tab, at: min(max(i, 0), tabs.count))
+        told()
+    }
 
     /// The next tab, or with -1 the one before, round and round.
     func step(_ by: Int) {
@@ -211,9 +233,20 @@ final class PageWindow: NSObject, NSWindowDelegate {
     func close(_ id: String? = nil) {
         guard hasTabs, let i = tabs.firstIndex(where: { id == nil ? $0 === front : $0.id == id }) else { return }
         let tab = tabs.remove(at: i)
+        closed.insert(.init(id: tab.id, title: tab.title, at: tab.showing, i: i), at: 0)
+        if closed.count > 20 { closed.removeLast() }
         if tab === front { bring(tabs[min(i, tabs.count - 1)]) } else { told() }
         if tab === up, let front { put(up: front) }
         drop(tab)
+    }
+
+    /// A closed tab again, where it was and with its name: the last one, or the one with that id.
+    func reopen(_ id: String? = nil) {
+        guard let hub = Model.shared.hub, let i = id == nil ? closed.indices.first : closed.firstIndex(where: { $0.id == id }) else { return }
+        let was = closed.remove(at: i)
+        let tab = add(at: was.i)
+        tab.wait(hub, at: was.at, title: was.title)
+        bring(tab)
     }
 
     private func follow() {
@@ -253,7 +286,8 @@ final class PageWindow: NSObject, NSWindowDelegate {
         Self.keep()
     }
 
-    var list: JSON { .array(tabs.map { .object(["id": .string($0.id), "title": .string($0.title), "on": .bool($0 === front)]) }) }
+    var list: JSON { .array(tabs.map { .object(["id": .string($0.id), "title": .string($0.title), "at": .string($0.showing), "on": .bool($0 === front)]) }) }
+    var closedList: JSON { .array(closed.map { .object(["id": .string($0.id), "title": .string($0.title), "at": .string($0.at)]) }) }
 
     /// `tab` in front. A page takes a moment to load, and is blank until then: the tab before it stays on screen, with
     /// the new one already in its row of tabs, and the keyboard goes to the new one. It loads under the other, not
@@ -279,10 +313,10 @@ final class PageWindow: NSObject, NSWindowDelegate {
         if tab === front, tab !== up { put(up: tab) }
     }
 
-    private func add(after: PageTab? = nil) -> PageTab {
+    /// A new tab, `i`th in the row or at its end.
+    private func add(at i: Int? = nil) -> PageTab {
         let tab = PageTab(in: self)
-        let i = after.flatMap { a in tabs.firstIndex { $0 === a } }.map { $0 + 1 } ?? tabs.count
-        tabs.insert(tab, at: i)
+        tabs.insert(tab, at: min(max(i ?? tabs.count, 0), tabs.count))
         tab.view.frame = window.contentView!.bounds
         tab.view.autoresizingMask = [.width, .height]
         tab.view.isHidden = front != nil
@@ -300,10 +334,11 @@ final class PageWindow: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { tab.clear() }
     }
 
-    /// `tab`, with the others closed.
+    /// `tab`, with the others closed: for another hub, where what was closed here isn't.
     private func only(_ tab: PageTab) -> PageTab {
         let others = tabs.filter { $0 !== tab }
         tabs = [tab]
+        closed = []
         front = tab
         put(up: tab)
         others.forEach(drop)

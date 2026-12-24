@@ -4,9 +4,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { zipOf } from "../server/api/artifacts.ts";
 import { png } from "./board-sample.ts";
 import { check, start, until } from "./harness-chrome.ts";
+import { zipOf } from "./harness-zip.ts";
 
 const t = await start("relics-ui", 7950, 20);
 const example = (name: string): [string, Buffer][] => {
@@ -25,7 +25,7 @@ try {
         if (tag === "input") e.click = () => {
           document.createElement = made;
           const all = new DataTransfer();
-          all.items.add(new File([Uint8Array.from(atob(${JSON.stringify(zipOf(files, true).toString("base64"))}), (c) => c.charCodeAt(0))], ${JSON.stringify(name)}));
+          all.items.add(new File([Uint8Array.from(atob(${JSON.stringify(zipOf(Object.fromEntries(files)).toString("base64"))}), (c) => c.charCodeAt(0))], ${JSON.stringify(name)}));
           e.files = all.files;
           window.accepts = e.accept;
           e.dispatchEvent(new Event("change"));

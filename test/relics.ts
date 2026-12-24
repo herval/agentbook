@@ -20,11 +20,11 @@ import { putBack } from "../plugin/shared/put-back.ts";
 import { commentsIn, manifestProblem, relicText, rulesFile, startingRows } from "../plugin/shared/relic.ts";
 import type { DashVar, NoteLook, PageDash } from "../plugin/shared/types.ts";
 import { unzip } from "../plugin/shared/unzip.ts";
-import { zipOf } from "../server/api/artifacts.ts";
 import { png } from "./board-sample.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 import { idIn } from "./harness-ids.ts";
+import { zipOf } from "./harness-zip.ts";
 
 let failures = 0;
 const check = (cond: unknown, label: string, more: unknown = "") => {
@@ -440,7 +440,7 @@ try {
     const r = (await Promise.resolve(t.run(args as never, { call, disk: localDisk, where: project } as never)).catch((e: Error) => ({ content: [{ type: "text", text: e.message }], isError: true }))) as Out;
     return { text: r.content.map((c) => c.text || "").join("\n"), isError: !!r.isError };
   };
-  const save = (name: string, files: Files) => fs.writeFileSync(path.join(project, name), zipOf(Object.entries(files), true));
+  const save = (name: string, files: Files) => fs.writeFileSync(path.join(project, name), zipOf(files));
   save("poll.relic", out);
   save("plan.relic", dout);
   save("health.relic", gout);

@@ -12,17 +12,19 @@ import { purgeRecords } from "../purge.ts";
 import { tidyApps } from "./app-data.ts";
 import { createRecords, RECORDS_PATH } from "../records.ts";
 import { bytesFor, startPageBytes } from "../page-bytes.ts";
-import { CONNECTORS_PATH, createHubConnectors } from "../hub-connectors.ts";
+import { CALLS_PATH, CONNECTORS_PATH, RENEW_PATH, createHubConnectors } from "../hub-connectors.ts";
+import type { McpCall } from "../../plugin/shared/mcp-servers.ts";
+import { sayHubAsk } from "./mcp-calls.ts";
 import { PRESETS_PATH, createHubPresets } from "../hub-presets.ts";
 import { VAULT_PATH, createHubVault } from "../hub-vault.ts";
 import { createContactsCopy, CONTACTS_CHECK_PATH, CONTACTS_COPY_PATH, HANDOVER_PATH } from "../contacts-copy.ts";
 import { createPrimary, PRIMARY_PATH, type PrimaryView } from "../primary.ts";
-import { cloud, connectors, dashboards, search, secrets, vault } from "../core/services.ts";
-import { fail, ok, readBody, route } from "../core/http.ts";
+import { cloud, connectors, dashboards, mcp, search, secrets, vault } from "../core/services.ts";
+import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import { byName, deviceFor, ownerOf, viewerName } from "../core/refs.ts";
 import { keysOf, sayIfSpoke } from "../core/commands.ts";
-import type { Answer, SignedBody } from "../core/types.ts";
+import type { Answer, Reply, SignedBody } from "../core/types.ts";
 import { deviceOf, logRefused } from "./cli.ts";
 import { groupCame } from "./groups.ts";
 import { firstAccountMade } from "./people.ts";
@@ -350,6 +352,7 @@ setImmediate(() =>
     person: () => ACCOUNT?.person || null,
     told: () => hubConnectors.soon(),
     primary: () => primary.acting(),
+    renew: (machine, id, keys_at) => hubConnectors.renew(machine, id, keys_at),
   }),
 );
 setTimeout(() => hubConnectors.soon(0), 5000).unref();
@@ -368,6 +371,52 @@ route("POST", CONNECTORS_PATH, async (req, res) => {
   if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs sends connectors: a spoke's are its own.");
   const r = connectors.takeShared(await readBody(req).catch(() => null), row.name);
   "error" in r ? fail(res, r.status, r.error) : ok(res, r);
+});
+// Another hub of yours found an MCP server's sign-in run out, and this one renews it: it answers with the new keys.
+route("POST", RENEW_PATH, async (req, res) => {
+  const row = ownPage(req, res);
+  if (!row) return;
+  if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs asks for a connector's keys.");
+  const b = await readBody<{ id?: unknown; keys_at?: unknown }>(req);
+  try {
+    ok(res, { connector: await connectors.renewFor(str(b.id, 100), b.keys_at ? str(b.keys_at, 40) : null) });
+  } catch (e) {
+    fail(res, e.status || 502, e.message);
+  }
+});
+// And what this page's log has of one, for that hub's page.
+route("POST", CALLS_PATH, async (req, res) => {
+  const row = ownPage(req, res);
+  if (!row) return;
+  if (!isHub(row.machine)) return fail(res, 403, "Only one of your hubs asks for a connector's log.");
+  const b = await readBody<{ id?: unknown }>(req);
+  const { calls, today } = mcp.calls(ACCOUNT.person, str(b.id, 100));
+  ok(res, { calls: calls.map((c) => ({ ...c, post: refOf(c.post) })), today });
+});
+// Whether a machine linked to this page is on.
+const isOn = (row: Pick<PeerRow, "name">) => ((D) => !!D && relay.online(D))(byName(relay.devices.values(), row.name));
+// A server's calls from every one of your hubs that's on, newest first, for its log.
+export async function callsEverywhere(uid: string, id: string): Promise<{ calls: McpCall[]; today: number }> {
+  const mine = mcp.calls(uid, id);
+  if (uid !== ACCOUNT?.person || !listedHubs()) return mine;
+  const theirs = await hubConnectors.calls(id, isOn);
+  const calls = [...mine.calls, ...theirs.calls.map((c) => ({ ...c, post: idHere(c.post) }))].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200);
+  return { calls, today: mine.today + theirs.today };
+}
+// A spoke's page asks one of your hubs for its agents (mcp-calls.ts): the one acting as your primary, or else another that's
+// on. One hub only: a call sent to two could run twice.
+sayHubAsk(async (what, body, ms) => {
+  const acting = primary.acting();
+  const rows = storage.use(PeerTables).list().filter((r) => r.site && r.key && r.machine && isHub(r.machine));
+  const row = rows.find((r) => r.machine === acting && isOn(r)) || rows.find(isOn) || rows.find((r) => r.machine === acting) || rows[0];
+  if (!row) return { error: "This machine is a spoke, and isn't linked to a hub.", status: 503 };
+  try {
+    const r = await mesh.peerFetch(row, `/api/cli/ask/${what}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+    const b = (await r.json().catch(() => ({}))) as Reply;
+    return r.ok ? b : { error: b.error || `${row.name}'s page answered ${r.status}`, status: r.status };
+  } catch (e) {
+    return { error: `Couldn't reach ${row.name}: ${e.cause?.message || e.message}`, status: 503 };
+  }
 });
 
 // ---------- your composer's presets, hub to hub (server/hub-presets.ts) ----------

@@ -72,8 +72,8 @@ final class PageTab: NSObject {
 
     init(in owner: PageWindow) { self.owner = owner }
 
-    /// The hub's page at `place`, not loaded until the tab is in front (PageWindow.bring): one from the last launch, or
-    /// from the hub used before.
+    /// The hub's page at `place`, not loaded until the tab is in front (PageWindow.bring): one from the last launch, from
+    /// the hub used before, or closed and opened again.
     func wait(_ hub: Hub, at place: String, title: String) {
         clear()
         self.hub = hub
@@ -220,9 +220,9 @@ final class PageTab: NSObject {
 
     /// No address is a page that didn't load: the tab is still at the one it asked for.
     private func went(to url: URL?) {
-        guard let url else { return }
+        guard let url, url.fragment() ?? "" != showing else { return }
         showing = url.fragment() ?? ""
-        PageWindow.keep()
+        owner?.told()
     }
 
     private func named(_ title: String) {
@@ -357,12 +357,14 @@ final class PageTab: NSObject {
         case "tabs":
             guard let tabs = owner else { return .object([:]) }
             switch body["act"]?.string {
-            case "new": tabs.newTab()
+            case "new": tabs.newTab(at: body["at"]?.string, to: body["i"]?.int, behind: body["behind"] == .bool(true))
             case "pick": tabs.pick(body["id"]?.string ?? "")
+            case "move": tabs.move(body["id"]?.string ?? "", to: body["i"]?.int ?? 0)
             case "close": tabs.close(body["id"]?.string ?? "")
+            case "reopen": tabs.reopen(body["id"]?.string)
             default: break
             }
-            return .object(["tabs": tabs.list])
+            return .object(["tabs": tabs.list, "closed": tabs.closedList])
         case "hubs":
             Menus.popUpServers()
         case "notifications":

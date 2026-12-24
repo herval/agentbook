@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // Connectors and Add machine, in a real browser. Add machine (Machines) lists the clouds agentbook makes machines on,
 // connected or not: Connect asks for a key in a step of the same modal, and goes on to a new machine there. Connectors
-// (your profile's Settings) is one list, a row each with how it's doing, and Add, with the kinds there are, the ones you
-// don't have first. A row opens its panel, and changing it, a new machine or image on it and removing it are each a step
-// of the same modal, whose Back changes nothing. Against stand-ins for boat, exe.dev, GitHub and OpenAI.
+// (your profile's Settings) is one list, a row each with how it's doing, and Add, with the kinds there are by what they're
+// for, the ones you have ticked. A row opens its panel, and changing it, a new machine or image on it and removing it are
+// each a step of the same modal, whose Back changes nothing. Against stand-ins for boat, exe.dev, GitHub and OpenAI. The
+// MCP servers in Add, and what agents may do with one, are test/mcp-servers-ui.ts.
 // Run: node test/connectors-ui.ts   (AGENTBOOK_SHOT_DIR: a folder for its pictures, in light and dark, and on a phone)
 
 import fs from "node:fs";
@@ -222,7 +223,7 @@ try {
   const add = async (label: string) => {
     await tab.sees(`!${DLG} && !!${button(LIST, "Add connector")}`);
     await tab.js(click(LIST, "Add connector"));
-    await tab.sees(`${TITLE} === 'Add connector' && ${DLG}.querySelectorAll('.set-rows li').length === 9`);
+    await tab.sees(`${TITLE} === 'Add connector' && !!${button(DLG, label)}`);
     return tab.js(click(DLG, label));
   };
   const back = () => tab.js(click(DLG, "Back"));
@@ -233,8 +234,11 @@ try {
   await tab.go(SETTINGS);
   check(await tab.sees(`${LIST}?.querySelectorAll('.set-rows li').length === 1 && /exe\\.dev 1 machine/.test(${text(LIST)})`), "your connectors are rows, each with how it's doing");
   await tab.sees(click(LIST, "Add connector"));
-  check(await tab.sees(`${TITLE} === 'Add connector' && ${DLG}.querySelectorAll('.set-rows li').length === 9`), "Add lists every kind there is");
-  check((await tab.js(`[...${DLG}.querySelectorAll('.set-rows li')].at(-1).querySelector('button').getAttribute('aria-label')`)) === "Connect another exe.dev", "the ones you don't have first");
+  const KINDS = (n: number) => `[...([...${DLG}.querySelectorAll('section')][${n}]?.querySelectorAll('.mcp-kinds button') || [])].map((b) => b.getAttribute('aria-label').replace('Connect ', '')).join()`;
+  check(await tab.sees(`${TITLE} === 'Add connector' && [...${DLG}.querySelectorAll('section h4')].map((h) => h.textContent).join() === 'Tools,Tasks & code,Data,APIs,Cloud'`), "Add lists every kind there is, by what it's for");
+  const listed = await Promise.all([1, 2, 3, 4].map((n) => tab.js(KINDS(n))));
+  check(listed.join("; ") === "Linear,GitHub; Datadog; OpenAI,Gemini,Jev; boat,another exe.dev,Fly.io", `each in its own group (${listed.join("; ")})`);
+  check((await tab.js(`[...${DLG}.querySelectorAll('[aria-label=Connected]')].map((e) => e.closest('button').innerText.trim()).join()`)) === "exe.dev", "with a check on the ones you have");
   await tab.shot("add-connector");
   await tab.js(click(DLG, "Connect boat"));
   check(await tab.sees(`${TITLE} === 'Connect boat' && /^boat api-key create agentbook --actions /.test(${DLG}.querySelector('.cmd code')?.textContent) && !!${DLG}.querySelector('[name="setting:idle"]')`), "one opens what boat asks, in the same modal");

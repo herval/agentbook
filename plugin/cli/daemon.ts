@@ -112,7 +112,10 @@ import { githubRepo, prOfUrl, prUrl } from "../shared/prs.ts";
 import { machineName, namesThread } from "../shared/ids.ts";
 import { presetNameFrom } from "../shared/presets.ts";
 import { going as workerGoing, goingOf as workersGoing, shown as shownWorkers } from "./workers.ts";
-import { localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
+import { imageSize, imageType, localPicture, names, picture, postWords, readPicture, PICTURE_MAX, pictureOf } from "../shared/pictures.ts";
+import { TEXT_MAX } from "../shared/apis.ts";
+import { knownMcp, MCP_ANSWERS, mcpAllowed, mcpSlug } from "../shared/mcp-servers.ts";
+import type { McpReply } from "../shared/mcp-servers.ts";
 import { profileError } from "../shared/agent-profile.ts";
 import { isLevel } from "../shared/visibility.ts";
 import { cloneWhy } from "../shared/whynot.ts";
@@ -1931,9 +1934,17 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
       guests: c.guests || null,
       keys: Array.isArray(c.keys) ? c.keys : [],
       vault_cli: vaultCliShown(),
+      mcps: notItsOwn(Array.isArray(c.mcps) ? c.mcps : [], agentId, s),
       untrusted: hosted(),
     });
     return lost ? `${lost}\n\n${told}` : told;
+  }
+  // The servers on Connectors its agent doesn't have itself, by name: by what this thread listed as its own, or, as one
+  // starts, by its agent's newest that did. One its agent has that isn't signed in there doesn't count.
+  function notItsOwn(there: { name?: unknown; server?: unknown }[], agent: string | null | undefined, s: Session | undefined): string[] {
+    const listed = s?.mcps?.length ? s : Object.values(state.sessions).filter((x) => x.agent === agent && x.mcps?.length).sort((a, b) => b.started.localeCompare(a.started))[0];
+    const own = new Set((listed?.mcps || []).filter((m) => m.state === "on" || m.state === "set").map((m) => mcpSlug(m.name)));
+    return there.filter((m) => typeof m?.name === "string" && !own.has(mcpSlug(m.name)) && !(m.server && mcpSlug(m.name) === mcpSlug(knownMcp(String(m.server))?.name) && own.has(mcpSlug(m.server)))).map((m) => String(m.name));
   }
   route("GET", "/api/procs/:proc/context", async (req, res, { params, query }) => {
     const post = postOf(res, params.proc);
@@ -2901,7 +2912,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
         fs.mkdirSync(path.dirname(to), { recursive: true });
         apiWritable(base, to);
         fs.writeFileSync(to, buf);
-        if (!where.save_to) excludeApiFolder(base);
+        if (!where.save_to) excludeMade(base, "api");
       }
       const op = commit({ t: "file.add", post, from: "agent", name: to ? path.basename(to) : name, title: str(to ? path.basename(to) : name, 140), size: buf.length, stored: storeFile(buf, name), blob: f.sha });
       commit({ t: "message.add", post, from: "agent", via: "dash", text: "", file_id: op.fid });
@@ -2912,34 +2923,115 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
   // Where a file an API made goes: `save_to` (a file, or a folder ending in /; with several files, each gets a
   // number), else .agentbook/api/ in the agent's folder, under a name that's free.
   function apiTarget(base: string, saveTo: string | null, name: string, slug: string, k: number, n: number) {
-    const free = (p: string) => {
-      const ext = path.extname(p);
-      for (let i = 2; fs.existsSync(p) && i < 1000; i++) p = `${p.slice(0, p.length - ext.length).replace(/-\d+$/, "")}-${i}${ext}`;
-      return p;
-    };
     if (saveTo) {
       const to = path.resolve(base, saveTo);
-      if (saveTo.endsWith("/") || (fs.existsSync(to) && fs.statSync(to).isDirectory())) return free(path.join(to, name));
+      if (saveTo.endsWith("/") || (fs.existsSync(to) && fs.statSync(to).isDirectory())) return freePath(path.join(to, name));
       if (n === 1) return to;
       const ext = path.extname(to) || path.extname(name);
-      return free(`${to.slice(0, to.length - path.extname(to).length)}-${k + 1}${ext}`);
+      return freePath(`${to.slice(0, to.length - path.extname(to).length)}-${k + 1}${ext}`);
     }
-    return free(path.join(base, ".agentbook", "api", `${slug}-${name}`));
+    return freePath(path.join(base, ".agentbook", "api", `${slug}-${name}`));
   }
-  // .agentbook/api/ kept out of git, in the repo's .git/info/exclude, once per folder.
+  // A path, or the first like it with a number that nothing has.
+  function freePath(p: string) {
+    const ext = path.extname(p);
+    for (let i = 2; fs.existsSync(p) && i < 1000; i++) p = `${p.slice(0, p.length - ext.length).replace(/-\d+$/, "")}-${i}${ext}`;
+    return p;
+  }
+  // .agentbook/api/ and .agentbook/mcp/ kept out of git, in the repo's .git/info/exclude, once per folder.
   const excluded = new Set<string>();
-  function excludeApiFolder(base: string) {
-    if (excluded.has(base)) return;
-    excluded.add(base);
+  function excludeMade(base: string, which: "api" | "mcp") {
+    const line = `.agentbook/${which}/`;
+    if (excluded.has(`${base}\0${which}`)) return;
+    excluded.add(`${base}\0${which}`);
     try {
       const r = spawnSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: base, encoding: "utf8", timeout: 5000 });
       const file = r.status === 0 ? path.resolve(base, r.stdout.trim()) : null;
       if (!file) return;
       const was = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
-      if (was.split("\n").some((l) => l.trim() === ".agentbook/api/")) return;
+      if (was.split("\n").some((l) => l.trim() === line)) return;
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.appendFileSync(file, `${was && !was.endsWith("\n") ? "\n" : ""}.agentbook/api/\n`);
+      fs.appendFileSync(file, `${was && !was.endsWith("\n") ? "\n" : ""}${line}\n`);
     } catch {}
+  }
+  // The MCP servers on its person's Connectors page (docs/connectors.md), which every agent of theirs may use (ab_mcp):
+  // which ones, with their tools, and a call to one, which a hub of theirs makes with the sign-in kept there. A call's
+  // arguments go as they are, not redacted (a redacted one would be another call), so one with a key Vault handed out
+  // here in it isn't made. One set to Ask first puts just that call on Needs you, and the agent calls again with the
+  // question's id once it's allowed, which the hub takes for one call. What a server answers isn't kept on agentbook's: a
+  // long text, and its pictures and files, go in the agent's folder on this machine, under .agentbook/mcp/, and aren't
+  // put on the thread.
+  route("POST", "/api/procs/:proc/mcp/list", async (req, res, { params }) => {
+    const b = await readBody(req);
+    const post = postOf(res, params.proc);
+    if (post) await askOr(res, "POST", "/mcp/list", { ...agentMe(post), server: str(b.server, 200), tool: str(b.tool, 200), search: str(b.search, 300) }, 90e3);
+  });
+  route("POST", "/api/procs/:proc/mcp/call", async (req, res, { params }) => {
+    const b = await readBody(req);
+    const post = postOf(res, params.proc);
+    if (!post) return;
+    const args = b.args && typeof b.args === "object" && !Array.isArray(b.args) ? b.args : {};
+    const keys = handedIn(JSON.stringify(args));
+    if (keys.length) return fail(res, 403, `args has ${keys.join(" and ")} from the person's Vault in it. What's in the Vault is for commands on this machine (ab_vault), and never goes to an MCP server.`);
+    let yes: Question | null = null;
+    if (b.approved) {
+      yes = state.questions.find((x) => x.id === String(b.approved) && x.post === post) || null;
+      if (!yes?.mcp || !String(yes.key || "").startsWith("mcp:")) return fail(res, 400, "approved is the id of the question ab_mcp asked for this call.");
+      if (!yes.answered) return fail(res, 409, "That question isn't answered yet. End your turn: the answer starts your next one.");
+      if (yes.by !== "human" || !mcpAllowed(yes.value)) return fail(res, 403, "The person didn't allow that call. Don't make it, and don't get it done another way.");
+    }
+    const r = await ask("POST", "/mcp/call", { ...agentMe(post), server: str(b.server, 200), tool: str(b.tool, 200), args, ...(yes ? { approved: yes.key, asked: yes.mcp.call } : {}) }, 170e3);
+    if (r.error) return fail(res, r.status && r.status < 500 ? r.status : 502, r.error);
+    if (r.ask) {
+      // (What it would send is in `mcp`, for its card; `preview` is for a page from before that.)
+      const op = commit({ t: "question.ask", post, kind: "approve", title: str(r.ask.title, 300), detail: "", preview: str(JSON.stringify(r.ask.mcp?.args ?? args, null, 2), 4000), options: options(MCP_ANSWERS), default: null, until: null, key: str(r.ask.key, 60), mcp: r.ask.mcp, ...(subRef(b.sub) ? { sub: subRef(b.sub) } : {}) });
+      return ok(res, { server: r.server, tool: r.tool, asked: { question: op.qid, title: r.ask.title } });
+    }
+    try {
+      ok(res, mcpAnswerOut(post, r as McpReply, { dir: typeof b.dir === "string" ? b.dir : null, here: !!b.here }));
+    } catch (e) {
+      fail(res, 502, `${r.server} answered, but the answer couldn't be saved here: ${e.message}`);
+    }
+  });
+  // A picture any agent's model takes as it is (a bigger one can end its conversation), by its kind; null for another.
+  const canSee = (buf: Buffer) => {
+    const size = buf.length <= 1048576 ? imageSize(buf) : null;
+    return size && Math.min(size.width, size.height) > 0 && Math.max(size.width, size.height) <= 2000 ? imageType(buf) : null;
+  };
+  // An answer for the agent: what of its text fits, and the rest of it with its files in the agent's folder. Small
+  // pictures come back for the agent to see too.
+  function mcpAnswerOut(post: string, r: McpReply, { dir, here }: { dir: string | null; here: boolean }) {
+    const base = apiBase(post, { dir, here, save_to: null, api: r.server });
+    const slug = mcpSlug(r.server) || "mcp";
+    const notes = [...(r.notes || [])];
+    const saved: { name: string; size: number; path: string }[] = [];
+    const save = (name: string, buf: Buffer): string | null => {
+      if (!base) return null;
+      const to = freePath(path.join(base, ".agentbook", "mcp", `${slug}-${safeName(name)}`));
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      apiWritable(base, to);
+      // (It may be someone's mail: for this account on the machine only.)
+      fs.writeFileSync(to, buf, { mode: 0o600 });
+      excludeMade(base, "mcp");
+      saved.push({ name: path.basename(to), size: buf.length, path: to });
+      return to;
+    };
+    const pictures: { type: string; data: string }[] = [];
+    for (const f of r.files || []) {
+      const buf = Buffer.from(f.data, "base64");
+      const at = save(f.name, buf);
+      const seen = pictures.length < 4 && canSee(buf);
+      if (seen) pictures.push({ type: seen, data: f.data });
+      else if (!at) notes.push(`${f.name} (${f.type}, ${Math.max(1, Math.round(buf.length / 1024))} KB) isn't here: your files aren't on this machine, so there's nowhere to save it.`);
+    }
+    const json = r.text == null && r.json !== undefined;
+    let text = json ? JSON.stringify(r.json, null, 1) : r.text || "";
+    if (text.length > TEXT_MAX) {
+      const at = save(`${r.tool}.${json ? "json" : "txt"}`, Buffer.from(text));
+      notes.push(at ? `The answer is ${text.length.toLocaleString("en")} characters: the first ${TEXT_MAX.toLocaleString("en")} are here, and all of it is in ${at}.` : `The answer is ${text.length.toLocaleString("en")} characters, and only the first ${TEXT_MAX.toLocaleString("en")} are here: ask for less at a time.`);
+      text = text.slice(0, TEXT_MAX);
+    }
+    return { server: r.server, tool: r.tool, text, failed: !!r.failed, saved, pictures, notes };
   }
   // A doc's files, sent up first as blobs: { [name]: bytes, or base64 } -> { [name]: { sha } }, or null once it has
   // answered why not.

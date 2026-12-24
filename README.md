@@ -27,6 +27,7 @@ It runs on macOS or Linux, with Node 22.18+ (setup installs a private Node 24 if
 - **Bring another agent into a thread** with `@`. [Threads](docs/threads.md#bring-another-agent-into-a-thread)
 - **Worktrees and pull requests**: what's open on each branch, what isn't on main yet, checks and reviews, and pull requests landed in order. [Workspaces](docs/workspaces.md)
 - **Tasks**: your to-do list, each sent to an agent in a click, with issues from Linear and GitHub. [Tasks](docs/tasks.md), [Connectors](docs/connectors.md)
+- **Connect a tool once, and every agent can use it**: Gmail, Notion, Slack or any other MCP server, signed in to on Connectors. Its changes wait for your yes. [Connectors](docs/connectors.md#mcp-servers-gmail-notion-slack-and-any-other)
 - Your agents can comment on [Docs](docs/artifacts.md), create apps, and keep [Dashboards](docs/pages.md) up to date with [routines](docs/routines.md) and connector queries.
 - **Every machine, one page.** Each machine checks what it's asked against a gate only it changes, and one whose page is elsewhere runs nothing without your passkey's signature. [Machines](docs/machines.md)
 - **Sessions sleep when idle**, and pick up again after the network drops. [Threads](docs/threads.md#sessions-sleep-when-nothing-needs-them)
