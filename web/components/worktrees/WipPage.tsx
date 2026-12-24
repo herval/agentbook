@@ -15,6 +15,7 @@ import { MenuPick } from "../MenuPick.tsx";
 import { Shell } from "../Shell.tsx";
 import { ThreadRows } from "../ThreadRow.tsx";
 import { groupById, groupMine } from "../groups/groups.ts";
+import { GrIco } from "../tasks/Chips.tsx";
 import { TaskCardOf } from "../tasks/Ship.tsx";
 import { InlineMd, peekOf } from "./PageText.tsx";
 import { setTab, showAll, usePage } from "./PageState.ts";
@@ -326,10 +327,6 @@ export function StoryList({ ev }: { ev: StoryEvent[] }) {
   );
 }
 
-
-const GrIco = ({ g }: { g: GroupRow }) => (
-  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
-);
 // The page says what it is, for its threads to be told: the server can't work it out.
 async function groupWipPut(g: GroupRow, x: Wip) {
   const was = wipPutIn(x)?.g;

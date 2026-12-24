@@ -2,13 +2,12 @@
 // with ab_verdict, ab_checks and ab_suggest, kept on the reply that ends it (m.shape): the verdict, a chip and a line;
 // what it made for you; what failed or it didn't check; and the replies it suggests, as buttons under it, or as lines of
 // its card when it has one (NextCard).
-import { useLayoutEffect, useMemo } from "react";
+import { Fragment, useLayoutEffect, useMemo } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { codeBlockCount } from "../../lib/commands.ts";
 import { firstLine, plural, webUrl } from "../../lib/format.ts";
 import { postPics } from "../../lib/markdown.ts";
 import { useApp } from "../../lib/store.ts";
-import { canEdit } from "../../lib/may.ts";
 import type { FileRecord, Message, TaskRow, Thread, ThreadDetail } from "../../lib/types.ts";
 import { openPeek } from "../../lib/viewer.ts";
 import type { Attachment as AttachmentRec, PostPr, ShapeCheck, TurnShape } from "../../../plugin/shared/types.ts";
@@ -16,10 +15,8 @@ import { Icon } from "../Icon.tsx";
 import type { IconName } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import type { MdRun } from "../Markdown.tsx";
-import { WChart } from "../pages/widgets.tsx";
 import { Hl } from "../post/util.tsx";
-import { tickTask } from "../tasks/tasks.ts";
-import { Diagram } from "../visual/Diagram.tsx";
+import { TaskTick } from "../tasks/TaskRow.tsx";
 import { peekOf } from "./Bubble.tsx";
 import { DismissAsk } from "./DismissAsk.tsx";
 import { fileData, isPicFile, openOnClick } from "./FileChip.tsx";
@@ -27,8 +24,8 @@ import { linked } from "./Plain.tsx";
 import { Attachment } from "./Results.tsx";
 import { foldLabel, splitReply } from "./reply-split.ts";
 import { hasNextCard, planReplyChoices } from "./reply-choices.ts";
-import { CasesBlock, ClipBlock, FlowBlock, MoveBlock, NextCard, PartsBlock, WordingBlock } from "./reply-shapes.tsx";
-import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, HandoverCard, SlotsBlock, whenText } from "./reply-made.tsx";
+import { MoveBlock, NextCard, shownParts } from "./reply-shapes.tsx";
+import { AheadLine, CardsBlock, ChoicesBar, CompareBlock, DraftCard, GoBtn, SlotsBlock, whenText } from "./reply-made.tsx";
 import type { ReplyCx } from "./reply-made.tsx";
 import { markQuickSent, pickTodo, quickSentNow, toggleMsgOpen, toggleOpenKey, useMsgOpen, useQuickSent, useReply, useReplyPicks } from "./reply-state.ts";
 import { sayToThread } from "./send.ts";
@@ -142,22 +139,6 @@ function ThingsRow({ s, t, m }: { s: Thread; t: { from: string; to: string } | n
   );
 }
 
-// A to-do's tick box: a button for its owner, only a mark for anyone else.
-function Tick({ t }: { t: TaskRow }) {
-  const now = t.done ? "Done" : "Not done";
-  if (!canEdit(t))
-    return (
-      <span className="tick-box is-fixed" aria-label={now}>
-        {t.done ? "✓" : ""}
-      </span>
-    );
-  const act = t.done ? "Not done" : "Done";
-  return (
-    <button className="tick-box" type="button" aria-label={act} title={act} onClick={() => tickTask(t, !t.done)}>
-      {t.done ? "✓" : ""}
-    </button>
-  );
-}
 // Yours: the to-dos its agent left you this turn (ab_todo), each with its tick and the answers it offers as buttons
 // (on the thread's latest reply). When the reply has more than one decision (several to-dos, or a to-do alongside
 // drafts, cards, slots or picture options), clicking only picks and the reply's confirmation bar sends every pick in
@@ -190,7 +171,7 @@ export function YoursBlock({ cx, yours, footer }: { cx: ReplyCx; yours: TaskRow[
         <ul>
           {yours.map((x) => (
             <li className={x.done ? "is-done" : undefined} key={x.id}>
-              <Tick t={x} />
+              <TaskTick t={x} title />
               <span className="rc-t">
                 {linked(x.text)}
                 {x.note && <small>{linked(firstLine(x.note))}</small>}
@@ -470,7 +451,9 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
     <>
       {files}
       {sh.move && <MoveBlock cx={cx} mv={sh.move} />}
-      {(sh.drafts || []).map((d, i) => (d.kind === "handover" ? <HandoverCard cx={cx} d={d} i={i} key={`h${i}`} /> : <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />))}
+      {(sh.drafts || []).map((d, i) => (
+        <DraftCard cx={cx} d={d} i={i} key={`d${i}`} />
+      ))}
       {plan.anchor === "drafts" && bar}
       {sh.cards?.length > 0 && <CardsBlock cx={cx} cards={sh.cards} pick={sh.cardsPick} />}
       {plan.anchor === "cards" && bar}
@@ -478,23 +461,20 @@ export function ShapedBody({ m, s, text, runs, act, replies = null, card = false
       {plan.anchor === "slots" && bar}
       {sh.compare && <CompareBlock cx={cx} c={sh.compare} />}
       {plan.anchor === "compare" && bar}
-      {sh.flow && <FlowBlock cx={cx} f={sh.flow} />}
-      {sh.cases && <CasesBlock cx={cx} c={sh.cases} />}
-      {sh.parts && <PartsBlock cx={cx} p={sh.parts} />}
-      {sh.wording && <WordingBlock cx={cx} w={sh.wording} />}
-      {sh.clip && <ClipBlock cx={cx} c={sh.clip} />}
-      {sh.diagram && (
-        <>
-          {sh.diagram.title && <p className="rs-cmp-h">{sh.diagram.title}</p>}
-          <Diagram dg={sh.diagram} />
-        </>
-      )}
-      {sh.chart && (
-        <div className="rs-chart">
-          {sh.chart.title && <p className="rs-cmp-h">{sh.chart.title}</p>}
-          <WChart d={sh.chart} title={sh.chart.title} />
-        </div>
-      )}
+      {shownParts(sh, cx).map(({ key, title, node }) => {
+        const over = title ? <p className="rs-cmp-h">{title}</p> : null;
+        return key === "chart" ? (
+          <div className="rs-chart" key={key}>
+            {over}
+            {node}
+          </div>
+        ) : (
+          <Fragment key={key}>
+            {over}
+            {node}
+          </Fragment>
+        );
+      })}
       <ThingsRow s={s} t={t} m={m} />
       <YoursBlock cx={cx} yours={yours} footer={insideYours ? bar : null} />
       {plan.anchor === "todos" && !insideYours && bar}

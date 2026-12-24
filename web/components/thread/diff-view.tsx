@@ -298,3 +298,26 @@ function DvcRow({ sel }: { sel: Dvc }) {
     </tr>
   );
 }
+
+// A commit's files, each with its diff, read as it's drawn: a row's here, a tab's in the Workbench. `can`: its lines
+// take comments.
+export function CommitDiff({ sha, thread, can }: { sha: string; thread: string; can: boolean }) {
+  const key = `c:${sha}`;
+  const d = useDiffs((s) => s.diffs[key]);
+  useEffect(() => {
+    void fetchDiff(thread, key, `/commits/${encodeURIComponent(sha)}`);
+  }, [key, thread]);
+  if (!d || d.error) return <DiffView f={d} />;
+  return (d.files || []).map((f) => (
+    <div key={f.path}>
+      <p className="dv-file">
+        <span className="chg-path">
+          <PathParts p={f.path} />
+        </span>
+        <ChgTags f={f} />
+        <ChgSize add={f.add} del={f.del} />
+      </p>
+      <DiffView f={f} at={can ? `c:${sha}|${f.path}` : null} thread={thread} />
+    </div>
+  ));
+}

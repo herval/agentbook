@@ -9,34 +9,29 @@ import { countBy, perFolder, picked } from "../../../plugin/shared/history.ts";
 import type { HistoryRead, Range } from "../../../plugin/shared/history.ts";
 import { isProviderRuntime } from "../../../plugin/shared/runtime-providers.ts";
 import { RUNTIMES, isRuntimeId } from "../../../plugin/shared/runtimes.ts";
-import { THEMES } from "../../../plugin/shared/themes.ts";
 import type { ThemeId } from "../../../plugin/shared/themes.ts";
 import { isCloudRuntime } from "../../lib/agent-groups.ts";
 import { MODE_KEY, MODES, appMode } from "../../lib/app-mode.ts";
 import type { AppMode } from "../../lib/app-mode.ts";
 import { getJSON, post } from "../../lib/api.ts";
 import { hueVars, plural } from "../../lib/format.ts";
-import { setPref, usePref } from "../../lib/hooks.ts";
+import { setPref } from "../../lib/hooks.ts";
 import { signOut } from "../../lib/session.ts";
 import { setApp, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
-import { THEME_PREF, applyTheme } from "../../lib/theme.ts";
-import type { Theme } from "../../lib/theme.ts";
 import { toast } from "../../lib/toast.ts";
 import type { MachineRow, RuntimeRow, Runtimes } from "../../lib/types.ts";
-import { findEdition } from "../../themes/catalog.ts";
 import { hideAgent } from "../agents/hide.ts";
 import { Avatar, PersonAvatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { ProviderSetup } from "../machines/ProviderSetup.tsx";
-import { Logo, useThemeChoice } from "../ThemePick.tsx";
+import { ColorMode, ThemeButtons, useThemeChoice } from "../ThemePick.tsx";
 import { DRAWINGS } from "./drawings.ts";
-import { Chart, RANGES, dayLabel, folderName, markMachinePicked, path } from "./WelcomeCard.tsx";
+import { Chart, FolderPicks, RANGES, dayLabel, flip, markMachinePicked, n } from "./WelcomeCard.tsx";
 import "./wizard.css";
 
 type Step = "theme" | "agents" | "history" | "mode";
 const NAMES: Record<Step, string> = { theme: "Theme", agents: "Agents", history: "History", mode: "Mode" };
-const COLORS: [Theme, string][] = [["system", "System"], ["light", "Light"], ["dark", "Dark"]];
 // What each agent is, for someone who hasn't met it: the wizard's own words, else the runtime's.
 const ABOUT: Record<string, string> = {
   "claude-code": "Anthropic's coding agent. agentbook adds a plugin that shows sessions live.",
@@ -55,13 +50,6 @@ const WHO: Record<AppMode, [string, string[]]> = {
   pictures: ["For visual thinkers: a wall of what your agents made.", ["Pinterest"]],
   workbench: ["For hands-on coding: the conversation beside the diffs, a terminal and a preview.", ["Conductor", "Cursor"]],
   chat: ["For talking things through, one conversation per thread.", ["Slack", "iMessage", "ChatGPT"]],
-};
-const n = (x: number) => x.toLocaleString("en-US");
-const flip = (set: Set<string>, k: string) => {
-  const s = new Set(set);
-  if (s.has(k)) s.delete(k);
-  else s.add(k);
-  return s;
 };
 
 // What a machine said: its past sessions and its agents. `h` null: couldn't be read.
@@ -339,7 +327,6 @@ function WizardTop({ me }: { me: AppState["me"] }) {
 // The six themes as the Themes dialog draws them, saved as picked: the wizard changes with the pick.
 function ThemeStep() {
   const { current, saving, choose } = useThemeChoice();
-  const [color, saveColor] = usePref<Theme>(THEME_PREF, "system");
   const pick = async (id: ThemeId) => {
     const failed = await choose(id);
     if (failed) toast(failed);
@@ -347,37 +334,11 @@ function ThemeStep() {
   return (
     <>
       <div className="edition-grid sw-themes" role="group" aria-label="Theme" aria-busy={saving}>
-        {THEMES.map((id) => {
-          const edition = findEdition(id);
-          return (
-            <button key={id} type="button" value={id} aria-pressed={current === id} disabled={saving} onClick={() => void pick(id)}>
-              <Logo edition={edition} />
-              <span className="edition-name">
-                {edition?.name || "Original"}
-                {current === id && <Icon name="check" />}
-              </span>
-            </button>
-          );
-        })}
+        <ThemeButtons current={current} off={saving} pick={(id) => void pick(id)} />
       </div>
       <div className="sw-line">
         <span>Color mode</span>
-        <div className="theme-pick" role="group" aria-label="Color mode">
-          {COLORS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              className={color === value ? "is-on" : undefined}
-              aria-pressed={color === value}
-              onClick={() => {
-                saveColor(value);
-                applyTheme(value);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <ColorMode />
       </div>
     </>
   );
@@ -553,20 +514,7 @@ function HistoryCard({ machine, named, read, pick, change, load }: { machine: st
           </button>
         )}
       </div>
-      {pick.folders && folders.length > 1 && (
-        <div className="ob-folders">
-          {folders.map(({ folder, n: k }) => (
-            <label key={folder} className={pick.out.has(folder) ? "is-out" : ""} title={folder}>
-              <input type="checkbox" checked={!pick.out.has(folder)} onChange={() => change((p) => ({ out: flip(p.out, folder) }))} />
-              <span className="f">
-                <span className="p">&lrm;{folderName(path.dirname(folder))}/&lrm;</span>
-                <b>{path.basename(folder)}</b>
-              </span>
-              <span className="k">{n(k)}</span>
-            </label>
-          ))}
-        </div>
-      )}
+      {pick.folders && folders.length > 1 && <FolderPicks folders={folders} out={pick.out} pick={(folder) => change((p) => ({ out: flip(p.out, folder) }))} />}
     </section>
   );
 }

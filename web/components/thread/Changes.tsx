@@ -13,7 +13,7 @@ import type { ChangedFile, Changes, Commit, DiffFile, Step, Thread, ThreadDetail
 import { Avatar } from "../Avatar.tsx";
 import { ChangeTiles } from "../visual/ChangeTiles.tsx";
 import { ReachOf } from "./diff-reach.tsx";
-import { ChgNotes, ChgSize, ChgTags, DiffView, PathParts, fetchDiff, toggleOpen, useDiffThread, useDiffs, useOpenKey, writable } from "./diff-view.tsx";
+import { ChgNotes, ChgSize, ChgTags, CommitDiff, DiffView, PathParts, fetchDiff, toggleOpen, useDiffThread, useDiffs, useOpenKey, writable } from "./diff-view.tsx";
 import { Sec, unfoldSec } from "./Sec.tsx";
 
 export { ChgSize, PathParts, writable, DiffView };
@@ -47,28 +47,6 @@ function ChgFile({ f, scope, thread, at }: { f: ChangedFile; scope: string; thre
 function ChgCommit({ c, thread, can }: { c: Commit & { add?: number; del?: number }; thread: string; can: boolean }) {
   const key = `c:${c.sha}`;
   const open = useOpenKey(key);
-  const d = useDiffs((s) => s.diffs[key]);
-  useEffect(() => {
-    if (open) void fetchDiff(thread, key, `/commits/${encodeURIComponent(c.sha)}`);
-  }, [open, key, thread]);
-  const body = !open ? null : !d ? (
-    <DiffView f={null} />
-  ) : d.error ? (
-    <DiffView f={d} />
-  ) : (
-    (d.files || []).map((f) => (
-      <div key={f.path}>
-        <p className="dv-file">
-          <span className="chg-path">
-            <PathParts p={f.path} />
-          </span>
-          <ChgTags f={f} />
-          <ChgSize add={f.add} del={f.del} />
-        </p>
-        <DiffView f={f} at={can ? `c:${c.sha}|${f.path}` : null} thread={thread} />
-      </div>
-    ))
-  );
   return (
     <li className={open ? "is-open" : undefined}>
       <button className="chg-row" type="button" data-commit={c.sha} aria-expanded={open} onClick={() => toggleOpen(key)}>
@@ -77,7 +55,11 @@ function ChgCommit({ c, thread, can }: { c: Commit & { add?: number; del?: numbe
         <ChgSize add={c.add} del={c.del} />
         <Icon name="caret" />
       </button>
-      {open && <div className="chg-body">{body}</div>}
+      {open && (
+        <div className="chg-body">
+          <CommitDiff sha={c.sha} thread={thread} can={can} />
+        </div>
+      )}
     </li>
   );
 }

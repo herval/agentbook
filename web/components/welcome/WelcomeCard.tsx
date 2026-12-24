@@ -21,15 +21,21 @@ import { SetupAgents } from "../machines/Setup.tsx";
 import { hideAgent } from "../agents/hide.ts";
 
 export const RANGES: [Range, string][] = [[1, "Today"], [7, "7 days"], [30, "30 days"], [null, "All"]];
-const n = (x: number) => x.toLocaleString("en-US");
+export const n = (x: number) => x.toLocaleString("en-US");
+// A set with `k` put in, or taken out when it's there.
+export const flip = (set: Set<string>, k: string) => {
+  const s = new Set(set);
+  if (!s.delete(k)) s.add(k);
+  return s;
+};
 export const dayLabel = (today: string, back: number) => {
   const d = new Date(`${today}T12:00:00`);
   d.setDate(d.getDate() - back);
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 };
-export const folderName = (f: string) => f.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
+const folderName = (f: string) => f.replace(/^\/(Users|home)\/[^/]+(?=\/|$)/, "~");
 // A folder as its last name, with where it is before it: the name stays whole, where it is gives way.
-export const path = { dirname: (f: string) => f.replace(/\/[^/]*\/?$/, "") || "/", basename: (f: string) => f.replace(/\/$/, "").split("/").pop() || f };
+const path = { dirname: (f: string) => f.replace(/\/[^/]*\/?$/, "") || "/", basename: (f: string) => f.replace(/\/$/, "").split("/").pop() || f };
 
 // True while the person has not finished setting up any of their machines (at least one pending machine is online so
 // they can, and none has a pick yet): the setup wizard, in place of the app.
@@ -143,12 +149,6 @@ function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: Hi
   const all = countBy(h, picked(h, range, { agents: new Set(), folders: outFolders }));
   const folders = perFolder(h, range, offAgents);
   const hasPast = h.sessions.length > 0;
-  const toggle = (set: Set<string>, k: string) => {
-    const s = new Set(set);
-    if (s.has(k)) s.delete(k);
-    else s.add(k);
-    return s;
-  };
   const sessionsOf = (kind: string) => h.sessions.filter(([a]) => h.agents[a]?.kind === kind).length;
   const submit = async (days: Range, mode: "import" | "skip") => {
     setBusy(mode);
@@ -192,7 +192,7 @@ function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: Hi
                 r={r}
                 n={sessionsOf(r.kind)}
                 on={!offAgents.has(r.kind)}
-                flip={() => setOffAgents((s) => toggle(s, r.kind))}
+                flip={() => setOffAgents((s) => flip(s, r.kind))}
                 codexTools={codexTools}
                 setCodexTools={setCodexTools}
                 setup={setupHref(username, r.kind, machine)}
@@ -228,7 +228,7 @@ function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: Hi
             </b>
             {h.agents.map((a) =>
               (all[a.kind] || 0) > 0 || by[a.kind] ? (
-                <button key={a.kind} type="button" className={`ob-pick${offAgents.has(a.kind) ? " is-out" : ""}`} style={hueVars(a.agent)} title={offAgents.has(a.kind) ? "Bring it in" : "Leave it out"} onClick={() => setOffAgents((s) => toggle(s, a.kind))}>
+                <button key={a.kind} type="button" className={`ob-pick${offAgents.has(a.kind) ? " is-out" : ""}`} style={hueVars(a.agent)} title={offAgents.has(a.kind) ? "Bring it in" : "Leave it out"} onClick={() => setOffAgents((s) => flip(s, a.kind))}>
                   <i />
                   {a.name}
                   <span className="k">{n(all[a.kind] || 0)}</span>
@@ -241,20 +241,7 @@ function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: Hi
               </button>
             )}
           </div>
-          {showFolders && (
-            <div className="ob-folders">
-              {folders.map(({ folder, n: k }) => (
-                <label key={folder} className={outFolders.has(folder) ? "is-out" : ""} title={folder}>
-                  <input type="checkbox" checked={!outFolders.has(folder)} onChange={() => setOutFolders((s) => toggle(s, folder))} />
-                  <span className="f">
-                    <span className="p">&lrm;{folderName(path.dirname(folder))}/&lrm;</span>
-                    <b>{path.basename(folder)}</b>
-                  </span>
-                  <span className="k">{n(k)}</span>
-                </label>
-              ))}
-            </div>
-          )}
+          {showFolders && <FolderPicks folders={folders} out={outFolders} pick={(folder) => setOutFolders((s) => flip(s, folder))} />}
         </>
       )}
       <div className="ob-go">
@@ -277,6 +264,24 @@ function Pick({ h, rt, machine, here, first, name, username, onPicked }: { h: Hi
         </div>
       </div>
     </section>
+  );
+}
+
+// The folders past threads are from, each with how many: unticked, one's threads stay.
+export function FolderPicks({ folders, out, pick }: { folders: { folder: string; n: number }[]; out: Set<string>; pick: (folder: string) => void }) {
+  return (
+    <div className="ob-folders">
+      {folders.map(({ folder, n: k }) => (
+        <label key={folder} className={out.has(folder) ? "is-out" : ""} title={folder}>
+          <input type="checkbox" checked={!out.has(folder)} onChange={() => pick(folder)} />
+          <span className="f">
+            <span className="p">&lrm;{folderName(path.dirname(folder))}/&lrm;</span>
+            <b>{path.basename(folder)}</b>
+          </span>
+          <span className="k">{n(k)}</span>
+        </label>
+      ))}
+    </div>
   );
 }
 

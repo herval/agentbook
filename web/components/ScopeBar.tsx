@@ -6,13 +6,13 @@ import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { agentName, hiddenAgent, workspaces } from "../lib/agents.ts";
 import { PHONE, setChrome, useChrome, useMedia } from "../lib/chrome.ts";
-import { groupStyle, pageStyle, plural } from "../lib/format.ts";
+import { plural } from "../lib/format.ts";
 import { useDismiss, usePref } from "../lib/hooks.ts";
 import { markAllRead, useUnreadCounts } from "../lib/read.ts";
 import { NO_SCOPE, SCOPE_KEYS, useRoute } from "../lib/route.ts";
 import { useApp } from "../lib/store.ts";
 import type { AgentRow, FeedList, GroupRow, PageRow, Scope, TaskRow } from "../lib/types.ts";
-import { Avatar, ThingFace } from "./Avatar.tsx";
+import { Avatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import type { IconName } from "./Icon.tsx";
 import { agentsByUse } from "./LeftNav.tsx";
@@ -20,6 +20,7 @@ import { ModePicker } from "./ModePicker.tsx";
 import { Sheet } from "./Sheet.tsx";
 import { ctxN, feedScope, feedSort, feedStatus, feedViewOf, HERE, hereAsk, hereFilterOf, hereScopeOf, hereSort, isHere, lensOf, narrowHere, narrowTo, pruneScope, SCOPED, scopeN, scopePicks, setBar, stateN, useBar } from "./bar/scope.ts";
 import type { FeedSort, Lens, ScopeKey, ScopeName } from "./bar/scope.ts";
+import { GrIco, PgIco } from "./tasks/Chips.tsx";
 import { inScope, ticked } from "./tasks/tasks.ts";
 import type { Wip } from "./worktrees/wips.ts";
 
@@ -51,12 +52,6 @@ function listOf(key: "agent" | "workspace", agents: AgentRow[]): Listed[] {
   if (key === "agent") return agentsByUse(agents.filter((a) => !hiddenAgent(a))).map((a) => ({ id: a.id, face: <Avatar agent={a.id} size="av--xs" />, name: agentName(a.id) }));
   return [...(workspaces() as WsSeen[])].sort((a, b) => (b.used || "").localeCompare(a.used || "")).map((w) => ({ id: w.id, face: <Icon name={w.repo ? "repo" : "folder"} />, name: w.name }));
 }
-const PgIco = ({ p }: { p: PageRow }) => (
-  <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />
-);
-const GrIco = ({ g }: { g: GroupRow }) => (
-  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
-);
 
 const MARKS: Record<string, string> = { unread: "unread", working: "live", live: "live", with: "live", needs: "needs", idle: "ring", todo: "ring", done: "i:check", clear: "i:check", stuck: "i:x", ready: "i:check", review: "i:eye", branch: "i:branch", pages: "i:page", hidden: "i:eyeOff", archived: "i:archive", threads: "i:steps", tasks: "i:tasks", groups: "i:group", notes: "i:note" };
 function Mark({ f }: { f: string }) {

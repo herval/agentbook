@@ -30,7 +30,7 @@ import type { TabsOn } from "../../components/thread/SubTabs.tsx";
 import { KIND_ICON } from "../../components/thread/Subs.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
-import { ChgNotes, ChgSize, ChgTags, DiffView, PathParts, fetchDiff, useDiffThread, useDiffs, writable } from "../../components/thread/diff-view.tsx";
+import { ChgNotes, ChgSize, ChgTags, CommitDiff, DiffView, PathParts, fetchDiff, useDiffThread, useDiffs, writable } from "../../components/thread/diff-view.tsx";
 import { StepsSection } from "../../components/thread/Sections.tsx";
 import { TermPane } from "../../components/thread/TermDock.tsx";
 import type { ThreadX } from "../../components/thread/types.ts";
@@ -364,35 +364,14 @@ export function WbFile({ s, tab }: { s: ThreadDetail; tab: EdTab }) {
 export function WbCommit({ s, tab }: { s: ThreadDetail; tab: EdTab }) {
   useDiffThread(s.id);
   const sha = tab.sha || "";
-  const key = `c:${sha}`;
-  const d = useDiffs((x) => x.diffs[key]);
   const c = useApp((st) => (st.open?.id === s.id ? st.open.chg?.commits.find((x) => x.sha === sha) : null));
-  useEffect(() => {
-    void fetchDiff(s.id, key, `/commits/${encodeURIComponent(sha)}`);
-  }, [key, s.id]);
-  const can = writable(s as unknown as ThreadX);
   return (
     <div className="wb-doc wb-file">
       <div className="wb-file-h">
         <code className="sha">{c?.short || sha.slice(0, 7)}</code>
         <span className="chg-path">{c?.subject}</span>
       </div>
-      {!d || d.error ? (
-        <DiffView f={d} />
-      ) : (
-        (d.files || []).map((f) => (
-          <div key={f.path}>
-            <p className="dv-file">
-              <span className="chg-path">
-                <PathParts p={f.path} />
-              </span>
-              <ChgTags f={f} />
-              <ChgSize add={f.add} del={f.del} />
-            </p>
-            <DiffView f={f} at={can ? `c:${sha}|${f.path}` : null} thread={s.id} />
-          </div>
-        ))
-      )}
+      <CommitDiff sha={sha} thread={s.id} can={writable(s as unknown as ThreadX)} />
     </div>
   );
 }

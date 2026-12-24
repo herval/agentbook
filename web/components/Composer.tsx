@@ -23,7 +23,7 @@ import { branchRequest, cloudOf, FEED_DRAFT, pickedGroup, putBack, sending, setC
 import type { StartWith } from "./bar/compose-state.ts";
 import { setCompose, useCompose } from "./bar/compose.ts";
 import type { ComposePicks } from "./bar/compose.ts";
-import { agentFor, agentsFor, goesTo, launchAt, launchChips, PgIco } from "./bar/launch-opts.tsx";
+import { agentFor, agentsFor, goesTo, launchAt, launchChips } from "./bar/launch-opts.tsx";
 import { hereScopeOf, useBar } from "./bar/scope.ts";
 import { groupById, groupMine, groupThreads } from "./groups/groups.ts";
 import { Icon } from "./Icon.tsx";
@@ -35,6 +35,7 @@ import type { PresetPlace } from "./bar/presets.tsx";
 import type { AbBox } from "./MsgBox.tsx";
 import { barHref, pageById, plainMentions, writesPages } from "./pages/pages.ts";
 import { bumpRoutines, routineAgent } from "./routines/routines.ts";
+import { PgIco } from "./tasks/Chips.tsx";
 import { ForTaskChip } from "./tasks/Lists.tsx";
 import { oneOf, taskById, taskPrompt, useSendTask } from "./tasks/tasks.ts";
 import { talkRows } from "./thread/guest-rows.ts";

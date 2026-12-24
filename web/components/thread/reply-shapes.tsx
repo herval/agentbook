@@ -8,8 +8,10 @@
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "../../lib/toast.ts";
-import type { Cases, Clip, Flow, Move, OpenItem, Parts, ShapeAct, TurnCall, Wording } from "../../../plugin/shared/types.ts";
+import type { Cases, Clip, Flow, Move, OpenItem, Parts, ShapeAct, TurnCall, TurnShape, Wording } from "../../../plugin/shared/types.ts";
 import { Icon } from "../Icon.tsx";
+import { WChart } from "../pages/widgets.tsx";
+import { Diagram } from "../visual/Diagram.tsx";
 import { InlineMd } from "../worktrees/PageText.tsx";
 import { peekOf } from "./Bubble.tsx";
 import { AheadLine, GoBtn, priceText } from "./reply-made.tsx";
@@ -394,4 +396,20 @@ export function ClipBlock({ cx, c }: { cx: ReplyCx; c: Clip }) {
       </ol>
     </div>
   );
+}
+
+/* ---------- all of these, in order ---------- */
+
+// What a reply's shape shows, in the order it's drawn on its thread's page (ReplyShape.tsx) and in the chat
+// (views/feed/ChatShape.tsx), each in that place's own box. `title`: what goes over a part that doesn't draw its own.
+export function shownParts(sh: TurnShape, cx: ReplyCx): { key: string; title?: ReactNode; node: ReactNode }[] {
+  return [
+    sh.flow && { key: "flow", node: <FlowBlock cx={cx} f={sh.flow} /> },
+    sh.cases && { key: "cases", node: <CasesBlock cx={cx} c={sh.cases} /> },
+    sh.parts && { key: "parts", node: <PartsBlock cx={cx} p={sh.parts} /> },
+    sh.wording && { key: "wording", node: <WordingBlock cx={cx} w={sh.wording} /> },
+    sh.clip && { key: "clip", node: <ClipBlock cx={cx} c={sh.clip} /> },
+    sh.diagram && { key: "diagram", title: sh.diagram.title, node: <Diagram dg={sh.diagram} /> },
+    sh.chart && { key: "chart", title: sh.chart.title, node: <WChart d={sh.chart} title={sh.chart.title} /> },
+  ].filter(Boolean);
 }

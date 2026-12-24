@@ -21,7 +21,7 @@ const MODES: [Theme, string][] = [
   ["dark", "Dark"],
 ];
 
-export function Logo({ edition }: { edition?: Edition }) {
+function Logo({ edition }: { edition?: Edition }) {
   if (!edition) {
     return (
       <span className="edition-logo" aria-hidden="true">
@@ -66,13 +66,41 @@ export function useThemeChoice() {
   return { current, saving, choose };
 }
 
-export function ThemeBox() {
-  const { current, saving, choose } = useThemeChoice();
+// Each theme as its logo and its name: in the Themes dialog, and in the setup wizard's first step.
+export function ThemeButtons({ current, off, pick }: { current: ThemeId; off: boolean; pick: (id: ThemeId) => void }) {
+  return THEMES.map((id) => {
+    const edition = findEdition(id);
+    return (
+      <button key={id} type="button" value={id} aria-pressed={current === id} disabled={off} onClick={() => pick(id)}>
+        <Logo edition={edition} />
+        <span className="edition-name">
+          {edition?.name || "Original"}
+          {current === id && <Icon name="check" />}
+        </span>
+      </button>
+    );
+  });
+}
+// Light, dark, or as the system is, in this browser: seen at once.
+export function ColorMode() {
   const [mode, saveMode] = usePref<Theme>(THEME_PREF, "system");
-  const setMode = (value: Theme) => {
+  const pick = (value: Theme) => {
     saveMode(value);
     applyTheme(value);
   };
+  return (
+    <div className="theme-pick" role="group" aria-label="Color mode">
+      {MODES.map(([value, label]) => (
+        <button key={value} type="button" value={value} className={mode === value ? "is-on" : undefined} aria-pressed={mode === value} onClick={() => pick(value)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function ThemeBox() {
+  const { current, saving, choose } = useThemeChoice();
   const pick = async (id: ThemeId) => {
     const failed = await choose(id);
     if (failed) toast(failed);
@@ -97,18 +125,7 @@ export function ThemeBox() {
             </div>
           }
         />
-        <SetRow
-          name="Color mode"
-          end={
-            <div className="theme-pick" role="group" aria-label="Color mode">
-              {MODES.map(([value, label]) => (
-                <button key={value} type="button" value={value} className={mode === value ? "is-on" : undefined} aria-pressed={mode === value} onClick={() => setMode(value)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          }
-        />
+        <SetRow name="Color mode" end={<ColorMode />} />
       </SetRows>
     </SetCard>
   );
@@ -156,15 +173,7 @@ function Gallery({ close }: { close: () => void }) {
         </button>
       </header>
       <div ref={list} className="edition-grid" onKeyDown={moveFocus} aria-busy={saving}>
-        {THEMES.map((id) => {
-          const edition = findEdition(id);
-          return (
-            <button key={id} type="button" value={id} aria-pressed={current === id} disabled={saving} onClick={() => void pick(id)}>
-              <Logo edition={edition} />
-              <span className="edition-name">{edition?.name || "Original"}{current === id && <Icon name="check" />}</span>
-            </button>
-          );
-        })}
+        <ThemeButtons current={current} off={saving} pick={(id) => void pick(id)} />
       </div>
       {error && <p className="edition-error" role="alert">{error}</p>}
     </>

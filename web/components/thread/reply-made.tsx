@@ -144,7 +144,7 @@ function openPic(e: MouseEvent<HTMLElement>) {
 // Edit puts what to change in the box.
 export const whenText = (at: string, opts: Intl.DateTimeFormatOptions = {}) => new Date(at).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", ...opts });
 
-export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
+function TextCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
   const { s, m, act } = cx;
   const picks = useReplyPicks(m.id);
   const key = `d${i}`;
@@ -288,7 +288,7 @@ export function DraftCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
 // in the box does: this thread's agent is sent nothing, and hears what it says with its next message. Once it's in,
 // the card says so, with a link to its thread, after a reload too. Edit puts what to change in the box, for this
 // thread's agent.
-export function HandoverCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
+function HandoverCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) {
   const { s, m, act } = cx;
   const agents = useApp((st) => st.data?.agents);
   const a = handoverAgent(d.to, agents || []);
@@ -351,6 +351,9 @@ export function HandoverCard({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number })
     </div>
   );
 }
+
+// A draft as its kind is drawn.
+export const DraftCard = ({ cx, d, i }: { cx: ReplyCx; d: Draft; i: number }) => (d.kind === "handover" ? <HandoverCard cx={cx} d={d} i={i} /> : <TextCard cx={cx} d={d} i={i} />);
 
 /* ---------- cards ---------- */
 

@@ -5,7 +5,6 @@
 import type { ReactNode } from "react";
 import { groupAgents } from "../../lib/agent-groups.ts";
 import { agentName, gitHubOf, repoName, workspaces, wsWhere } from "../../lib/agents.ts";
-import { groupStyle, pageStyle } from "../../lib/format.ts";
 import { agentOf, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { AgentRow, GroupRow, PageData, PageRow } from "../../lib/types.ts";
@@ -13,11 +12,12 @@ import { ADMIN } from "../../../plugin/shared/admin.ts";
 import { presetId, samePreset } from "../../../plugin/shared/presets.ts";
 import { isRuntimeId, RUNTIMES } from "../../../plugin/shared/runtimes.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
-import { Avatar, ThingFace, YouAvatar } from "../Avatar.tsx";
+import { Avatar, YouAvatar } from "../Avatar.tsx";
 import { groupThreads } from "../groups/groups.ts";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import type { MenuRow } from "../MenuPick.tsx";
+import { GrIco, PgIco } from "../tasks/Chips.tsx";
 import { cloneTitle, composeAgents, launchBranch, launchEffort, launchMode, launchModel, onItsMachine, pickedGroup, placeAt, postGroups, postPages, startAdmin, withBranches, writesPage } from "./compose-state.ts";
 import type { LaunchItem, Project, StartMode, useComposeUi } from "./compose-state.ts";
 import { GATEWAY_WS, setCompose, setComposeMode } from "./compose.ts";
@@ -32,12 +32,6 @@ const gatewayName = (id: string) => {
   return `${isRuntimeId(kind) ? RUNTIMES[kind].name : agentName(id)} gateway`;
 };
 
-export const PgIco = ({ p }: { p: PageRow }) => (
-  <ThingFace kind="page" of={p} className="pg-ico" style={pageStyle(p)} />
-);
-const GrIco = ({ g }: { g: GroupRow }) => (
-  <ThingFace kind="group" of={g} className="gr-ico" style={groupStyle(g)} />
-);
 // Signal-bar effort meter: one ascending bar per level the model offers, filled through the active level.
 export function EffortMeter({ levels, at }: { levels: number; at: number }) {
   const n = Math.max(2, levels);

@@ -9,15 +9,16 @@ import type { ReactNode } from "react";
 import type { Message, Thread } from "../../lib/types.ts";
 import type { OpenItem, ShapeAct, TurnCall } from "../../../plugin/shared/types.ts";
 import { Icon } from "../../components/Icon.tsx";
-import { WChart } from "../../components/pages/widgets.tsx";
-import { CardsBlock, CompareBlock, DraftCard, HandoverCard, sendLabel, sendPicks, SlotsBlock } from "../../components/thread/reply-made.tsx";
+import { CardsBlock, CompareBlock, DraftCard, sendLabel, sendPicks, SlotsBlock } from "../../components/thread/reply-made.tsx";
 import type { ReplyCx } from "../../components/thread/reply-made.tsx";
 import { callWays, hasNextCard, openWays, repeats } from "../../components/thread/reply-choices.ts";
 import type { ReplyChoicePlan } from "../../components/thread/reply-choices.ts";
-import { CasesBlock, ClipBlock, FlowBlock, Md, MoveBlock, PartsBlock, WordingBlock } from "../../components/thread/reply-shapes.tsx";
+import { Md, MoveBlock, shownParts } from "../../components/thread/reply-shapes.tsx";
 import { pickWay, toggleReplyPick, useReplyPicks } from "../../components/thread/reply-state.ts";
 import { ChecksBlock, ExcerptsBlock, PathBlock, QuickRow, useShape, YoursBlock } from "../../components/thread/ReplyShape.tsx";
-import { Diagram } from "../../components/visual/Diagram.tsx";
+
+// The parts that take the whole width.
+const WIDE = new Set(["parts", "clip", "diagram", "chart"]);
 
 // `act`: it's the latest, and its agent takes a message now. `last`: it's the latest, whatever it takes.
 export function ChatParts({ m, s, act, last }: { m: Message; s: Thread; act: boolean; last: boolean }) {
@@ -27,26 +28,23 @@ export function ChatParts({ m, s, act, last }: { m: Message; s: Thread; act: boo
       <div className={`cm-bub cm-part ${cls}`}>{node}</div>
     </div>
   );
-  const titled = (title: ReactNode, node: ReactNode) => (
-    <>
-      {title ? <p className="cm-part-h">{title}</p> : null}
-      {node}
-    </>
-  );
   return (
     <>
       {sh.compare ? part("compare", <CompareBlock cx={cx} c={sh.compare} />, sh.compare.kind === "before_after" ? "cm-pic" : sh.compare.kind === "numbers" ? "" : "cm-wide") : null}
-      {sh.flow ? part("flow", <FlowBlock cx={cx} f={sh.flow} />) : null}
-      {sh.cases ? part("cases", <CasesBlock cx={cx} c={sh.cases} />) : null}
-      {sh.parts ? part("parts", <PartsBlock cx={cx} p={sh.parts} />, "cm-wide") : null}
-      {sh.wording ? part("wording", <WordingBlock cx={cx} w={sh.wording} />) : null}
-      {sh.clip ? part("clip", <ClipBlock cx={cx} c={sh.clip} />, "cm-wide") : null}
-      {sh.diagram ? part("diagram", titled(sh.diagram.title, <Diagram dg={sh.diagram} />), "cm-wide") : null}
-      {sh.chart ? part("chart", titled(sh.chart.title, <WChart d={sh.chart} title={sh.chart.title} />), "cm-wide") : null}
+      {shownParts(sh, cx).map(({ key, title, node }) =>
+        part(
+          key,
+          <>
+            {title ? <p className="cm-part-h">{title}</p> : null}
+            {node}
+          </>,
+          WIDE.has(key) ? "cm-wide" : "",
+        ),
+      )}
       {sh.path ? part("path", <PathBlock path={sh.path} />, "cm-wide") : null}
       {sh.excerpts ? part("excerpts", <ExcerptsBlock ex={sh.excerpts} />, "cm-wide") : null}
       {sh.checks?.some((c) => c.status !== "passed") ? part("checks", <ChecksBlock cx={cx} checks={sh.checks} />) : null}
-      {(sh.drafts || []).map((d, i) => part(`draft${i}`, d.kind === "handover" ? <HandoverCard cx={cx} d={d} i={i} /> : <DraftCard cx={cx} d={d} i={i} />, "cm-wide"))}
+      {(sh.drafts || []).map((d, i) => part(`draft${i}`, <DraftCard cx={cx} d={d} i={i} />, "cm-wide"))}
       {sh.cards?.length ? part("cards", <CardsBlock cx={cx} cards={sh.cards} pick={sh.cardsPick} />, "cm-wide") : null}
       {sh.slots ? part("slots", <SlotsBlock cx={cx} sl={sh.slots} />, "cm-wide") : null}
       {sh.move ? part("move", <MoveBlock cx={cx} mv={sh.move} />, act ? "cm-asks" : "") : null}
