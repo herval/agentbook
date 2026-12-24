@@ -10,8 +10,7 @@ const t = await start("feed-posts-ui", 7370, 20);
 const { req, cookie } = t;
 const made = await req("POST", "/api/sources", { cookie, body: { name: "Grok Bot" } });
 const say = (body: object) => fetch(`${t.URL}/api/source/posts`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${made.key}` }, body: JSON.stringify(body) }).then((r) => r.json());
-const { post: id } = (await say({ id: "hello", title: "Hello from Grok Bot", replies: true })) as { post: string };
-await say({ id: "shut", title: "No replies here" });
+const { post: id } = (await say({ id: "hello", title: "Hello from Grok Bot" })) as { post: string };
 
 for (const [where, hash, width] of [
   ["the post's own page", `#/feed/posts/${id}`, 1280],
@@ -43,7 +42,7 @@ await until(() => tab.js(`!!document.querySelector(".fp-post")`));
 await sleep(1500);
 await say({ id: "hello", title: "Hello again" });
 check(await until(() => tab.js(`document.querySelector(".post-title")?.textContent === "Hello again"`), 3000), "a post its poster changes, changes on its page");
-const other = (await say({ id: "second", title: "Second", replies: true })) as { post: string };
+const other = (await say({ id: "second", title: "Second" })) as { post: string };
 await tab.js(`location.hash = "#/feed/posts/${other.post}"`);
 await until(() => tab.js(`document.querySelector(".post-title")?.textContent === "Second"`));
 await sleep(1500);

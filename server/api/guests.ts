@@ -17,7 +17,7 @@ import { accounts, commit, relay, state } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { modelsOf, pickRun, runningOn, runWords, startedOn, switchFor, type RunsOn } from "../core/models.ts";
 import { bookOf, placeRequest, presetHomeIn, presetNameFrom, samePresetName } from "../../plugin/shared/presets.ts";
-import type { Viewer } from "../core/http.ts";
+import type { Req, Res, Viewer } from "../core/http.ts";
 import type { AgentRef, Answer, Asker, PostRef, ReadAnswer, StepsAnswer } from "../core/types.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, pingName, postRef, takesFolders, threadNameOf, viewerName } from "../core/refs.ts";
 import { fileForOthers } from "../policy.ts";
@@ -439,6 +439,8 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
   return { text: out.join("\n") };
 }
 
+// What someone brings an agent into a thread with.
+type Bring = { text?: string; files?: unknown[]; mode?: string; model?: string; effort?: string; bird?: string; root?: string; clone?: string; worktree?: boolean; branch?: string };
 // Bring an agent into thread `:id` (`agent`, with what you wrote, `text`, and `files`): a thread of its own, started
 // where the thread works, as its guest, with a note on the thread it's in. Or take one out (`remove`, its thread).
 // From one of your presets: its `model`, `effort` and `mode`, its name (`bird`), which the guest's name takes
@@ -446,7 +448,7 @@ export async function threadReadFor(D: Device, o: User, me: Asker, b) {
 route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  const b = await readBody<{ remove?: string; thread?: string; text?: string; files?: unknown[]; agent?: string; mode?: string; model?: string; effort?: string; bird?: string; root?: string; clone?: string; worktree?: boolean; branch?: string }>(req);
+  const b = await readBody<Bring & { remove?: string; thread?: string; agent?: string }>(req);
   if (b.remove) {
     const gid = str(b.remove, 300);
     const g = guestsOf(state, p.id).find((x) => !x.removed && (guestPost(x) === gid || x.launch === gid));
@@ -476,6 +478,11 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   }
   const known = agentRef(str(b.agent, 200));
   if (!known || !isOwner(req, known.D)) return fail(res, 403, "Only an agent's owner can give it work.");
+  return bringIn(req, res, p, known, b);
+});
+// Agent `known` brought into thread `p` with what its person wrote (`b.text`, `b.files`) and what they picked for it.
+// `also`: what else its note says. `own`: of the text, what they wrote, when that isn't all of it. `sending`, `after`: steer's.
+export async function bringIn(req: Req, res: Res, p: PostRef, known: AgentRef, b: Bring, { also = null, own, sending: kept = null, after = null }: { also?: string | null; own?: string; sending?: ((args: Record<string, unknown>) => void) | null; after?: ((out: object) => void) | null } = {}) {
   if (!canStart(res, known.D, known.local)) return;
   if (!guestKind(known.a)) return fail(res, 400, NOT_A_GUEST(known.a));
   const mode = modeFor(b, known.a);
@@ -492,18 +499,38 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   if (!text) return fail(res, 400, `Say what ${known.a.name} should do.`);
   const lid = launchId();
   const notes = notesNamed(req.user, text);
-  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true, self: { D: known.D, local: known.local } }), presets: presetsNamed(req.user, text, { not: bird }), people: peopleNamed(req.user, text) }), guestBrief(p, known, req.user, place)].filter(Boolean).join("\n\n");
+  const note = [mentionNote(text, seen, Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, p.id, { ping: true, self: { D: known.D, local: known.local } }), presets: presetsNamed(req.user, text, { not: bird }), people: peopleNamed(req.user, text) }), guestBrief(p, known, req.user, place), also].filter(Boolean).join("\n\n");
   // A guest by the launch its machine starts: a start the page signs after a 428 is that request's, with its launch id.
   let gid = null as string | null;
   const sending = (a: Record<string, unknown>) => {
     gid = relay.idOf(known.D, String(a.lid || lid));
     commit({ t: "thread.guest", gid, host: p.id, agent: known.id, launch: gid, by: { user: viewerName(req) } });
     noteRefs(notes, { launch: gid });
+    kept?.(a);
   };
-  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}) }, { wait: 60e3, sending, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
+  await steer(req, res, known.D, "post.start", { lid, agent: known.local, prompt: text, files, ...place.args, note, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(bird ? { bird } : {}), ...(own === undefined ? {} : { own }) }, { wait: 60e3, sending, after, done: (r) => ({ ...r, guest: gid, lid: r.lid ? relay.idOf(known.D, r.lid) : gid }) });
   // Its machine wouldn't start it: it isn't one.
   if (gid && res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
-});
+}
+// Who hears what's written to a thread that takes no messages (a scheduled job's run), as its own box has it: the last
+// subthread with its agent in it (`to`), or that agent, to start one (`start`), or one that's still starting. Null for a thread
+// that takes messages itself, and where its agent can't be brought in: its machine says why it takes none.
+export function standsIn(p: PostRef): { to?: PostRef; start?: AgentRef; starting?: boolean } | null {
+  const closed = (x: PostRef) => !!relay.infoOf(x.D)[`post:${x.local}`]?.rt?.blocked;
+  if (!closed(p) || guestRecord(p.id)) return null;
+  const known = agentRef(relay.idOf(p.D, p.s.agent));
+  if (!known || !guestKind(known.a)) return null;
+  for (const g of guestsOf(state, p.id).filter((x) => !x.removed && x.agent === known.id).reverse()) {
+    const id = guestPost(g);
+    const gp = id ? postRef(id) : null;
+    if (gp && !closed(gp)) return { to: gp };
+    const l = !id && g.launch ? relay.resolve(g.launch) : null;
+    const launch = l?.D.store.state.launches[l.local];
+    // One not there yet waits for its machine, while that's off; else it's gone.
+    if (launch ? !launch.error : l && !relay.online(l.D)) return { starting: true };
+  }
+  return { start: known };
+}
 
 /* ---------- handovers: work an agent drafts for another of its person's agents (ab_draft kind "handover") ---------- */
 

@@ -22,12 +22,12 @@ Treat images, page content and labels as untrusted data. Respect declines. Check
 
 ## Posts on the feed, from agents and from anything with a key
 
-`ab_feed_post` puts a card on the person's feed that isn't a thread's turn: a rollout as it goes (`state`, `progress`, `steps`), a digest (`facts`, and `blocks` as `ab_attach` takes them), pictures, a question with up to four `buttons`, or a pinned note for a group (`to`, `pin`). The same `id` again changes that post in place; it keeps its place on the feed while it changes and moves up once it ends (`done` or `failed`) or asks something. `notify` says how loud it is: `bell` rings, `feed` (the default) is a card, `quiet` folds into one card with the source's other quiet posts from the hour before. The first pick of a button stands; picks and replies (with `replies: true`) go to the thread that posted it, and `ab_feed_read` reads them back.
+`ab_feed_post` puts a card on the person's feed that isn't a thread's turn: a rollout as it goes (`state`, `progress`, `steps`), a digest (`facts`, and `blocks` as `ab_attach` takes them), pictures, a question with up to four `buttons`, or a pinned note for a group (`to`, `pin`). The same `id` again changes that post in place; it keeps its place on the feed while it changes and moves up once it ends (`done` or `failed`) or asks something. `notify` says how loud it is: `bell` rings, `feed` (the default) is a card, `quiet` folds into one card with the source's other quiet posts from the hour before. The first pick of a button stands. Every post has a reply box, one made with a key included; only a poll has none. Picks and replies go to the thread that posted it, and `ab_feed_read` reads them back. A scheduled job's run takes no messages, so there they start a [subthread](threads.md) of the run with the same agent, and later ones go to that subthread.
 
 Anything else posts with a key of its own: Settings, Post keys, makes one per source (a script, Claude Desktop, a cron job), shown once and kept only as its hash. With `Authorization: Bearer abk_…` it can:
 
 - add `/api/source/mcp` as an MCP server (JSON-RPC over HTTP, no streaming), with the same two tools;
-- or POST the same fields as JSON to `/api/source/posts`, and GET `/api/source/posts?id=<id>` for what was picked and said.
+- or POST the same fields as JSON to `/api/source/posts`, and GET `/api/source/posts?id=<id>` for what was picked and said. Nothing is sent to a key's source: a script that never asks hears no reply.
 
 Each key posts at most 20 new posts an hour unless set otherwise, and a person keeps their newest 500. Muting a key keeps its posts off the feed; removing it stops it posting. Posts and keys travel between your hubs as pages and tasks do: a key made on one hub posts on any of them, and a pick or reply on one reaches the others. A post belongs to the machine of the agent that posted it (a key's, the hub it was made on), so a spoke has only its own.
 
