@@ -275,6 +275,9 @@ try {
   await add("Connect OpenAI");
   const API = (name: string) => `[...${DLG}.querySelectorAll('.api-picks label')].find((l) => l.textContent === '${name}')`;
   check(await tab.sees(`${TITLE} === 'Connect OpenAI' && [...${DLG}.querySelectorAll('.api-picks label')].map((l) => l.textContent).join() === 'Text,Images,Speech,Transcription,Embeddings,Moderation,Decide' && !${DLG}.querySelector('.api-picks input:checked')`), "OpenAI's lists its APIs, each with a switch, all off");
+  const at = async (name: string) => (await tab.js(`(() => { const r = ${API(name)}.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`)) as number[];
+  const [text0, images, speech] = [await at("Text"), await at("Images"), await at("Speech")];
+  check(images[1] === text0[1] && images[0] > text0[0] && speech[0] === text0[0] && speech[1] > text0[1], `two to a row (${JSON.stringify([text0, images, speech])})`);
   check((await tab.js(`${DLG}.querySelector('.field-h a')?.textContent`)) === "Get a key", "with a link to where its key comes from");
   await tab.js(type("api_key", "sk-test-openai-0123456789abcdef"));
   await tab.js(`${API("Text")}.click(), ${API("Speech")}.click()`);

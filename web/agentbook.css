@@ -3527,6 +3527,7 @@ a.chip--src:hover, :is(.task-sub, .bcard-meta, .task-text, .wip-ref) a.chip--src
 .field-h a:hover { color: var(--ink); }
 .conn-states { margin: 0; padding: 0; border: 0; }
 .conn-states legend { margin-bottom: 5px; padding: 0; }
+.api-picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 28px; }
 .conn-checks { display: flex; flex-wrap: wrap; gap: 6px; }
 .conn-checks label { position: relative; flex: none; padding: 6px 12px; border-radius: 999px; background: var(--well); color: var(--ink-2); font-size: 0.84375rem; font-weight: 550; white-space: nowrap; cursor: pointer; }
 .conn-checks label:hover { background: var(--hover); }
