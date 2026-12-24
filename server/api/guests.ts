@@ -39,6 +39,8 @@ import { openQuestions } from "./answers.ts";
 import { namesIn, namesNear } from "../names.ts";
 import { sentTexts, sentTo, talkOf, talkReadText } from "./talks.ts";
 import { launchId, modeFor } from "./launch.ts";
+import { underPost } from "./feed-posts.ts";
+import type { UnderPost } from "./feed-posts.ts";
 
 // A guest is a thread of its own. What it says shows in the thread it's a guest in, and each thread there hears what
 // the others said with the next message it gets. The server keeps who's a guest where (guests.ts), by the page's ids.
@@ -448,7 +450,7 @@ type Bring = { text?: string; files?: unknown[]; mode?: string; model?: string; 
 route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
-  const b = await readBody<Bring & { remove?: string; thread?: string; agent?: string }>(req);
+  const b = await readBody<Bring & UnderPost & { remove?: string; thread?: string; agent?: string }>(req);
   if (b.remove) {
     const gid = str(b.remove, 300);
     const g = guestsOf(state, p.id).find((x) => !x.removed && (guestPost(x) === gid || x.launch === gid));
@@ -458,27 +460,30 @@ route("POST", "/api/sessions/:id/guests", async (req, res, { params }) => {
   }
   const host = guestRecord(p.id);
   if (host) return fail(res, 409, `${p.s.label} is a guest in ${postRef(host.host)?.s.label || "another thread"}: bring agents into that one.`);
+  const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
+  const files = uploadsOf(req, b.files);
+  // From the thread's box under a feed post: it's kept there too, once it went.
+  const under = underPost(req, res, b, text, files);
+  if (under === false) return;
   // A thread of yours that's there already (`thread`): it joins as it is, with its session, its folder and what it
   // knows, and gets what you wrote as its next message (when its turn ends, while it works).
   if (b.thread) {
     const { gp, error, status } = joinable(req, p.id, str(b.thread, 300));
     if (!gp) return fail(res, status, error);
-    const text = agentsByMachine(req.user, expandMentions(str(b.text, 12000), null).trim());
     if (!text) return fail(res, 400, `Say what ${gp.s.label} should do.`);
-    const files = uploadsOf(req, b.files);
     const gid = joinAs(req, p.id, gp);
     const notes = notesNamed(req.user, text);
     noteRefs(notes, { post: gp.id });
-    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), presets: presetsNamed(req.user, text), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user)].filter(Boolean).join("\n\n");
+    const note = [mentionNote(text, pagesSeenBy(req.user), Date.now(), workspacesNamed(req.user, text), { notes, threads: threadsNamed(req, text), agents: agentsNamed(req, text, gp.id, { ping: true }), presets: presetsNamed(req.user, text), people: peopleNamed(req.user, text) }), joinBrief(p, gp, req.user), under?.note(relay.idOf(gp.D, gp.s.agent))].filter(Boolean).join("\n\n");
     const busy = sessionDetail(gp.D.store.state, gp.local)?.effective === "working";
-    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
+    await steer(req, res, gp.D, "post.deliver", { post: gp.local, text, files, note, ...(busy ? { queue: true } : {}) }, { after: () => under?.keep(), done: (r) => ({ ...r, guest: gp.id, ...(r.lid ? { lid: relay.idOf(gp.D, r.lid) } : {}) }) });
     // Its machine wouldn't take it (or wants it signed first, and the page asks again): it isn't in it.
     if (res.statusCode >= 400) commit({ t: "thread.guest", gid, remove: true });
     return;
   }
   const known = agentRef(str(b.agent, 200));
   if (!known || !isOwner(req, known.D)) return fail(res, 403, "Only an agent's owner can give it work.");
-  return bringIn(req, res, p, known, b);
+  return bringIn(req, res, p, known, b, { also: under?.note(known.id), after: () => under?.keep() });
 });
 // Agent `known` brought into thread `p` with what its person wrote (`b.text`, `b.files`) and what they picked for it.
 // `also`: what else its note says. `own`: of the text, what they wrote, when that isn't all of it. `sending`, `after`: steer's.

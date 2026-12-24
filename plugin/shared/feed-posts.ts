@@ -65,11 +65,18 @@ export interface PostImage {
   url: string;
   caption?: string | null;
 }
+// `files`: what was sent with it, each an upload of whoever wrote it.
 export interface PostReply {
   id: string;
   at: Iso;
   by: PostSaidBy;
   text: string;
+  files?: PostFile[];
+}
+export interface PostFile {
+  id: string;
+  name: string;
+  size: number;
 }
 export interface PostPick {
   value: string;
@@ -144,7 +151,8 @@ export type FeedPostOp =
   // A button picked (once: the first pick stands).
   | { t: "fpost.pick"; fid: string; value: string; by: PostSaidBy }
   | PollOp
-  | { t: "fpost.reply"; fid: string; rid: string; by: PostSaidBy; text: string }
+  // Something said under it (`rid`, its id: the same one again adds nothing).
+  | { t: "fpost.reply"; fid: string; rid: string; by: PostSaidBy; text: string; files?: PostFile[] }
   // A key made, changed (`name`, `muted`, `per_hour`) or used (`used`).
   | { t: "fsource.put"; sid: string; owner?: string; name?: string; hash?: string; hint?: string; per_hour?: number; muted?: boolean; used?: boolean }
   | { t: "fsource.remove"; sid: string };
@@ -159,7 +167,7 @@ export const MAX_BLOCKS = 8;
 export const MAX_SAID = 200; // replies under one post
 export const TITLE_MAX = 200;
 export const TEXT_MAX = 20000;
-export const REPLY_MAX = 4000;
+export const REPLY_MAX = 12000; // as long as a message to a thread, which a reply from its box is too
 export const FOLD_MS = 3600e3; // quiet posts from one source this close fold into one card
 export const POST_STATES: PostState[] = ["running", "done", "failed"];
 export const NOTIFY: PostNotify[] = ["bell", "feed", "quiet"];
@@ -223,7 +231,7 @@ export function applyFeedPost(state: PostsState, op: FeedPostOp, now: Iso): void
     case "fpost.reply": {
       const p = state.feed_posts?.[op.fid];
       if (!p || p.said.some((x) => x.id === op.rid)) break;
-      p.said.push({ id: op.rid, at: now, by: op.by, text: op.text });
+      p.said.push({ id: op.rid, at: now, by: op.by, text: op.text, ...(op.files?.length ? { files: op.files } : {}) });
       p.said.splice(0, Math.max(0, p.said.length - MAX_SAID));
       p.updated = now;
       p.rev++;

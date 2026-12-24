@@ -26,9 +26,9 @@ import { rangeLabel } from "../../../plugin/shared/dashboards.ts";
 import { unpictured } from "../../lib/their-text.ts";
 import { ChgSize, DiffView, PathParts } from "../thread/diff-view.tsx";
 import { ThingFace } from "../Avatar.tsx";
-import { TheirAgentAvatar } from "./TheirCard.tsx";
+import { CommentBox, TheirAgentAvatar, commentsAt } from "./TheirCard.tsx";
 import { threadName } from "../../lib/agents.ts";
-import { ROLE_WORDS, atLeast, roleOf } from "../../../plugin/shared/roles.ts";
+import { ROLE_WORDS, atLeast, roleOf, viewsOnly } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
 import { SharedWait } from "./SharedAsk.tsx";
@@ -61,6 +61,7 @@ function Names({ t }: { t: TheirThing }) {
 }
 // Someone in a group, note or task of theirs: you, @their username here, or the handle they go by.
 const shownName = (x: Shown) => (x.you ? "you" : `@${x.username || x.handle || "someone"}`);
+const firstNameOf = (who: Person) => who.display_name.split(" ")[0];
 
 // One of their agents, and whether its threads are in your feed (yours alone to say: nobody asks or is told).
 function AgentRowOf({ a, owner, reload }: { a: Things["agents"][number]; owner: string; reload: () => unknown }) {
@@ -82,26 +83,6 @@ function AgentRowOf({ a, owner, reload }: { a: Things["agents"][number]; owner: 
 
 const agentNameIn = (things: Things, id: string | undefined) => things.agents.find((a) => a.id === id)?.body.name || null;
 
-// Something to write and send to their agentbook: a comment, a note.
-function SendBox({ to, body, label, placeholder, sent }: { to: string; body: (text: string) => Record<string, unknown>; label: string; placeholder: string; sent: () => unknown }) {
-  const [text, setText] = useState("");
-  const send = async () => {
-    if (!text.trim()) return;
-    const r = await post(to, body(text.trim()));
-    if (!r.ok) return;
-    setText("");
-    toast("Sent to their agentbook.");
-    sent();
-  };
-  return (
-    <div className="their-send">
-      <textarea value={text} rows={2} placeholder={placeholder} onChange={(e) => setText(e.target.value)} />
-      <button className="btn btn--sm" type="button" disabled={!text.trim()} onClick={send}>
-        {label}
-      </button>
-    </div>
-  );
-}
 // Comments on a thread of theirs, each by whoever wrote it, and their replies, in the order they came. Under each
 // comment, where it stands on their side (the thread's `heard`): sent on to its agent, replied to, or neither. One they
 // rejected isn't told apart from one they haven't got to.
@@ -257,10 +238,10 @@ function ThreadOf({ t, things, who, comments = [], work = [], reload }: { t: The
         ))}
       </ol>
       <WorkOf work={work} />
-      {t.passed_on ? <p className="their-foot">{t.yours ? "Yours" : `@${t.author || "someone"}'s`}, passed on by {who.display_name.split(" ")[0]}.</p> : null}
-      <CommentsOf comments={comments} heard={b.heard} owner={who.display_name.split(" ")[0]} agent={b.talk ? null : agent} />
-      {!t.space && !t.passed_on && reload && b.role !== "view" ? (
-        <SendBox to={`/api/people/${enc(who.username)}/things/${enc(t.id)}/comments`} body={(text) => ({ text })} label="Send" placeholder="Comment" sent={reload} />
+      {t.passed_on ? <p className="their-foot">{t.yours ? "Yours" : `@${t.author || "someone"}'s`}, passed on by {firstNameOf(who)}.</p> : null}
+      <CommentsOf comments={comments} heard={b.heard} owner={firstNameOf(who)} agent={b.talk ? null : agent} />
+      {!t.space && !t.passed_on && reload && !viewsOnly(b) ? (
+        <CommentBox to={commentsAt(who.username, t.id)} name={firstNameOf(who)} sent={reload} />
       ) : null}
       {b.role && reload ? <TheirSharing kind="thread" t={t} who={who} /> : null}
     </section>
@@ -442,7 +423,7 @@ function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who
           ))}
         </ul>
       )}
-      {atLeast(role, "comment") ? <SendBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} body={(text) => ({ what: "comment", body: { text } })} label="Comment" placeholder={atLeast(role, "edit") ? "Comment. Only agents can edit from another agentbook." : "Comment"} sent={reload} /> : null}
+      {atLeast(role, "comment") ? <CommentBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} name={firstNameOf(who)} body={(text) => ({ what: "comment", body: { text } })} placeholder={atLeast(role, "edit") ? "Comment. Only agents can edit from another agentbook." : undefined} sent={reload} /> : null}
       <TheirSharing kind="note" t={t} who={who} leave={leaveTheirs(who, "note", t.id, `"${b.title || "the doc"}"`, toPerson(who))} />
     </section>
   );
@@ -641,7 +622,7 @@ export function TheirThing({ who, id, things }: { who: Person; id: string; thing
 
 // Their profile's tab, from what their agentbook sent: threads, agents, pages, or about (their tasks).
 export function TheirTab({ who, tab, things, reload }: { who: Person; tab: string; things: Things | null; reload: () => unknown }) {
-  const first = who.display_name.split(" ")[0];
+  const first = firstNameOf(who);
   if (!things) return <p className="muted">Loading what {first} shares…</p>;
   const card = (title: string, empty: string, list: ReactNode[]) => (
     <section className="card box">

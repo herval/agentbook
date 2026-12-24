@@ -108,7 +108,8 @@ queryRoute("/api/q/threads", (req, res, { query }) => {
 // commas) and `q` narrow it as the page's bar does; `n` of it (20, at most 100) after `after`, where the last page
 // of it ended (`next`). Its counts say how many each menu would show. With `live` (its page's stream), that page
 // hears from then on what changes in what it got (live.ts: `feed`): the first page of a feed watches it, and each
-// page after adds to it. `found`, with a search: its words, and for the threads shown, what their messages had.
+// page after adds to it. `found`, with a search: its words, and for the threads shown, what their messages had. The
+// thread behind a post comes with it, though it's no card of this page: the box under the post writes to it.
 queryRoute("/api/q/feed", (req, res, { query }) => {
   const params = feedParams(query);
   const n = Math.min(100, Math.max(1, Number(query.get("n")) || 20));
@@ -117,11 +118,12 @@ queryRoute("/api/q/feed", (req, res, { query }) => {
   const { shown, next } = feedPage(f, { after, n });
   const records: FeedQ["records"] = {};
   const now: FeedQ["live"] = {};
-  for (const it of shown) {
-    records[it.key] = f.record(it.key);
-    if (it.kind === "thread" && f.live(it.x.id)) now[it.x.id] = f.live(it.x.id);
-  }
   const list = shown.map((it) => it.key);
+  for (const k of new Set([...list, ...list.map((k) => f.behind(k)).filter((k) => k !== null)])) {
+    records[k] = f.record(k);
+    const id = k.startsWith("thread:") ? k.slice(7) : null;
+    if (id && f.live(id)) now[id] = f.live(id);
+  }
   const id = query.get("live");
   const key = feedKey(params);
   const watching = !!id && (after ? live.moreFeed(req, id, { key, shown: list, next, records, live: now }) : live.watchFeed(req, id, { params, key, shown: list, next, records, live: now, counts: f.counts, menus: f.menus }));

@@ -94,13 +94,15 @@ export function appName(s) {
 export function typedIn(s) {
   return appName(s) || "the terminal";
 }
+// What a toast about a message calls the thread it went to, `first` in its sentence or not.
+export const calledIn = (s?: { label?: string | null } | null, first = false) => s?.label || (first ? "The thread" : "the thread");
 // What you sent to one idle where nothing of agentbook's is waiting to wake it (its Wake hook gave up, or it has none).
 export function stuckLine(s) {
-  return `${s?.label || "It"} is idle in ${typedIn(s)}, where agentbook can't wake it: it gets this once someone types there.`;
+  return `${calledIn(s, true)} is idle in ${typedIn(s)}: the message arrives once someone types there.`;
 }
 // It was idle there too, and agentbook-cli is waking it with a message from another session (post.deliver's nudge).
 export function nudgedLine(s) {
-  return `${s?.label || "It"} was idle in ${typedIn(s)}: agentbook is waking it to read this.`;
+  return `Waking ${calledIn(s)} in ${typedIn(s)}.`;
 }
 // A loop runs again on its own: a cron, a /loop someone started, a Codex automation's heartbeat into its thread.
 // What else a session schedules is a check Claude set itself: it looks again once, when it said.

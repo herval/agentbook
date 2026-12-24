@@ -21,6 +21,7 @@ import type { User } from "../accounts.ts";
 import { accounts, blobs, log, state, store } from "../core/state.ts";
 import { dashboards, pushLive } from "../core/services.ts";
 import { isPanel } from "../../plugin/shared/dashboards.ts";
+import { viewsOnly } from "../../plugin/shared/roles.ts";
 import { agentOnFeed, contactOf, followsPerson } from "../core/follows.ts";
 import { theirFeeds } from "./views.ts";
 import type { TheirCard } from "../../plugin/shared/api.ts";
@@ -594,6 +595,7 @@ function theirCards(): Card[] {
         prs: b.prs || [],
         step,
         comments: comments.get(r.rid) || 0,
+        ...(viewsOnly(b) ? { view_only: true } : {}),
         started: b.started || r.got,
         updated: b.updated || r.got,
       });

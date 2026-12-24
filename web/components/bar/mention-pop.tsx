@@ -40,16 +40,17 @@ export function MentionPop({ box, q, rows, sel, here, links, onPick }: MentionPo
   const sectionOf = (x: MentionRow | undefined): string => {
     if (!x) return "pages";
     if (isAgentPick(x)) return x.bare ? "bare" : x.kind;
-    if (x.agent) return "ctx-agent";
+    if (x.agent) return x.asks ? "ask-agent" : "ctx-agent";
     if (x.person) return "people";
-    if (x.thread) return "ctx-thread";
+    if (x.thread) return x.asks ? "ask-thread" : "ctx-thread";
     return "pages";
   };
   const parentName = rows.find(isAgentPick)?.parent || null;
   const headingOf = (sec: string): string => {
     if (sec === "in") return parentName ? `In ${parentName}` : "In this thread";
     if (sec === "bring") return parentName ? `Bring into ${parentName}` : "Bring into this thread";
-    if (sec === "bare") return "Agents";
+    if (sec === "bare" || sec === "ask-agent") return "Agents";
+    if (sec === "ask-thread") return "Running threads";
     if (sec === "mention") return "Presets";
     if (sec === "join") return parentName ? `Bring a running thread into ${parentName}` : "Bring a running thread in as a guest";
     if (sec === "ctx-agent") return "Agents (as context)";

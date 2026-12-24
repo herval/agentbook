@@ -81,13 +81,24 @@ export function usePref<T>(key: string, fallback: T): [T, (v: T) => void] {
 // as the old page's drafts were. The page doesn't reload itself for newer code while one has something in it.
 const drafts = new Map<string, string>();
 const draftSubs = new Map<string, Set<() => void>>();
-export const hasDrafts = () => [...drafts.values()].some((d) => d.trim());
+// What a box had in it before you wrote anything (startDraft): nothing you'd lose.
+const starts = new Map<string, string>();
+export const hasDrafts = () => [...drafts].some(([key, d]) => d.trim() && d !== starts.get(key));
 export function setDraft(key: string, v: string) {
   if (v) drafts.set(key, v);
   else drafts.delete(key);
   for (const fn of draftSubs.get(key) || []) fn();
 }
 export const getDraft = (key: string) => drafts.get(key) || "";
+// What didn't go goes back in its box, ahead of anything written there since.
+export const putBack = (key: string, text: string) => setDraft(key, [text, getDraft(key).trim()].filter(Boolean).join("\n\n"));
+// What a box starts with (a question's default answer): in its draft once, unless you wrote something there. Emptied, it
+// stays empty.
+export function startDraft(key: string, v: string) {
+  if (!v || starts.has(key)) return;
+  starts.set(key, v);
+  if (!getDraft(key)) setDraft(key, v);
+}
 export function useDraft(key: string): [string, (v: string) => void] {
   const sub = useCallback((fn: () => void) => {
     if (!draftSubs.has(key)) draftSubs.set(key, new Set());

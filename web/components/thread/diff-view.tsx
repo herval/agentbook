@@ -3,19 +3,18 @@
 // page: Changes, a step's diff and a commit's share it.
 import { memo, useContext, useEffect, useRef } from "react";
 import { create } from "zustand";
-import { MsgBox, enterSends } from "../MsgBox.tsx";
-import { post } from "../../lib/api.ts";
-import { resumable, runtimeOfRow, threadLabelled, waits } from "../../lib/agents.ts";
+import { SendBox, SendButton } from "../SendBox.tsx";
+import { resumable, runtimeOfRow, threadLabelled } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
-import { getDraft, setDraft } from "../../lib/hooks.ts";
+import { getDraft } from "../../lib/hooks.ts";
 import { dvcText, dvcWhere } from "../../lib/said.ts";
 import type { DiffLine } from "../../lib/said.ts";
-import { agentOf, threadRow } from "../../lib/store.ts";
-import { reloadThread } from "../../lib/thread.ts";
-import { toast } from "../../lib/toast.ts";
+import { agentOf, threadRow, useThreadRow } from "../../lib/store.ts";
 import type { Asking, ChangedFile, DiffFile, Thread } from "../../lib/types.ts";
 import type { ThreadX } from "./types.ts";
 import { ThemedThread } from "./page-ui.ts";
+import { SendSplit, sendAbout, useSending } from "./ReplyBox.tsx";
+import { StagedChips } from "./staged.tsx";
 
 /* ---------- what's fetched and open ---------- */
 // The lines picked for a comment: on which thread, which diff (`at`), its file and commit, the rows picked (a to b, as
@@ -36,14 +35,13 @@ interface DiffStore {
   diffs: Record<string, DiffGot | null>;
   open: Set<string>;
   dvc: Dvc | null;
-  sending: boolean;
 }
-export const useDiffs = create<DiffStore>(() => ({ thread: null, diffs: {}, open: new Set(), dvc: null, sending: false }));
+export const useDiffs = create<DiffStore>(() => ({ thread: null, diffs: {}, open: new Set(), dvc: null }));
 const D = useDiffs.getState;
 // A thread's page starts with nothing open: what was open was another thread's.
 export function useDiffThread(id: string) {
   useEffect(() => {
-    if (D().thread !== id) useDiffs.setState({ thread: id, diffs: {}, open: new Set(), dvc: null, sending: false });
+    if (D().thread !== id) useDiffs.setState({ thread: id, diffs: {}, open: new Set(), dvc: null });
   }, [id]);
 }
 // A file ("f:<path>") or a commit ("c:<sha>") of it, opened or closed.
@@ -120,7 +118,6 @@ export const queues = (s: Thread | null | undefined) => !!s && !!(s.busy || (s a
 const MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 export const NOW_KEY = MAC ? "⌘" : "Ctrl+"; // Send now's key
 export const nowKey = (e: { metaKey: boolean; ctrlKey: boolean }) => (MAC ? e.metaKey : e.ctrlKey);
-const phoneWide = () => matchMedia("(max-width: 600px)").matches;
 
 /* ---------- a diff ---------- */
 // A hunk as the server sends it: where it starts and how long it is, before and after (none, for a change that has no
@@ -259,70 +256,43 @@ export function DiffView({ f, at = null, thread = null, max }: { f: (Asking & Pa
 // shift-click takes in the lines up to another. What you write goes to the thread as your message, quoting those
 // lines with their file and line numbers (dvcText), so its agent knows what you mean; the thread shows the quote as
 // a bit of diff (dvQuote). One box at a time: a click on another line takes the box, and what's in it, there.
+// The box is the thread's own (SendBox): files go with what you write, and while a turn runs, Enter holds the comment for
+// after the turn and ⌘Enter sends it now.
 export const dvcDraft = (thread: string) => `dvc:${thread}`;
-async function dvcSend(sel: Dvc, text: string, now: boolean) {
-  const s = threadRow(sel.thread);
-  const draft = dvcDraft(sel.thread);
-  if (!s || D().sending) return;
-  if (!text.trim()) return;
-  const queue = queues(s) && !now;
-  useDiffs.setState({ sending: true });
-  const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages`, { text: dvcText(sel, text.trim()), own: text.trim(), files: [], ...(queue ? { queue: true } : {}) });
-  useDiffs.setState({ sending: false });
-  if (!r.ok) return;
-  setDraft(draft, "");
-  if (D().dvc === sel) useDiffs.setState({ dvc: null });
-  if (r.data.queued) toast(waits(r.data, "it gets your comment"));
-  else if (r.data.resumed) toast("Resuming it, with your comment.");
-  else toast(queue ? `${threadLabelled(s) || "It"} gets your comment when this turn ends.` : `Sent to ${threadLabelled(s) || "it"}.`);
-  if (queue || r.data.queued) reloadThread();
-}
+const closeDvc = () => useDiffs.setState({ dvc: null });
 function DvcRow({ sel }: { sel: Dvc }) {
-  const sending = useDiffs((s) => s.sending);
-  const s = threadRow(sel.thread);
-  const draft = dvcDraft(sel.thread);
-  const where = dvcWhere(sel.lines);
-  const later = queues(s);
-  const name = threadLabelled(s) || "it";
-  // ⌘Enter or ⌥Enter sends it now, while its turn runs: heard before the box hears Enter.
+  const s = useThreadRow(sel.thread);
+  const key = dvcDraft(sel.thread);
+  const busy = useSending((x) => !!x[key]);
   const now = useRef(false);
+  if (!s) return null;
+  const later = queues(s);
+  const name = threadLabelled(s) || agentOf(s.agent).name;
+  const go = async (atOnce: boolean, typed?: string) => {
+    now.current = false;
+    const queue = later && !atOnce;
+    const sent = queue ? `${name} gets your comment when this turn ends.` : `Sent to ${name}.`;
+    if ((await sendAbout(s, key, (said) => dvcText(sel, said), { queue, typed, sent })) && D().dvc === sel) closeDvc();
+  };
   return (
     <tr className="dv-cmt">
       <td colSpan={3}>
         <form
-          className="rp-form dvc-form"
+          className={`cmt-form dvc-form${later ? " is-queueing" : ""}`}
           data-dvc={sel.at}
-          onKeyDownCapture={(e) => {
-            if (e.key === "Enter") now.current = nowKey(e) || e.altKey;
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            // Enter sends it, Shift+Enter is a new line (unless the box sent it already; on a phone or a tablet, Enter
-            // too: enterSends), Esc closes it.
-            if (e.key === "Enter" && !e.shiftKey && !e.defaultPrevented && enterSends(e)) {
-              e.preventDefault();
-              return void dvcSend(sel, getDraft(draft), now.current);
-            }
-            if (e.key === "Escape") {
-              useDiffs.setState({ dvc: null });
-              (e.target as HTMLElement).blur?.();
-            }
-          }}
           onSubmit={(e) => {
             e.preventDefault();
-            void dvcSend(sel, getDraft(draft), false);
+            void go(now.current);
           }}
         >
-          <MsgBox presets draft={draft} placeholder={`Comment on ${where || "this"}…`} label="Your comment" autoFocus onSend={(text) => void dvcSend(sel, text, now.current)} />
-          <div className="rp-send">
-            <span className="muted">{later ? `Goes to ${name} when this turn ends${phoneWide() ? "" : ` · ${NOW_KEY}Enter sends it now`}` : `Goes to ${name}, quoting ${sel.lines.length > 1 ? "these lines" : "this line"}`}</span>
-            <button className="rp-quiet" type="button" onClick={() => useDiffs.setState({ dvc: null })}>
-              Cancel
-            </button>
-            <button className="btn btn--dark" type="submit" disabled={sending}>
-              Comment
-            </button>
-          </div>
+          <SendBox presets draft={key} placeholder={`Comment on ${dvcWhere(sel.lines) || "this change"}…`} label="Your comment" autoFocus onClose={closeDvc} onSend={(text, how) => void go(how.now, text)}>
+            {later ? (
+              <SendSplit off={busy} caretOff={busy} queueing when="when this turn ends" side={false} onHow={(how) => (now.current = how === "now")} onPick={(how) => void go(how === "now")} />
+            ) : (
+              <SendButton to={name} off={busy} />
+            )}
+          </SendBox>
+          <StagedChips draftKey={key} />
         </form>
       </td>
     </tr>

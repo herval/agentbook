@@ -1,23 +1,26 @@
 // What a thread asks you, in its conversation (askBlock): a permission prompt, an approval, a pick of one or several,
 // a file, or words; and why it needs you when there's nothing to answer here (waitingElsewhere: a prompt elsewhere, or
 // an API error that cut off its turn, cutOffLine, which an expired login is, loginExpired).
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { drivenBy, typedIn, waits } from "../../lib/agents.ts";
 import { pickFile, post, upload } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { ago, clock, hueVars, plural } from "../../lib/format.ts";
+import { startDraft } from "../../lib/hooks.ts";
 import { toast } from "../../lib/toast.ts";
 import { threadRow, useThreadRecord, useThreadRow } from "../../lib/store.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { seen } from "./util.tsx";
 import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
+import { WordsBox } from "../WordsBox.tsx";
 import { modesOf, switchesHere } from "../thread/switches.ts";
 import { DismissAsk } from "../thread/DismissAsk.tsx";
 import { RetryButton, TurnRetryBox } from "../thread/TurnRetryBox.tsx";
 import { SubFrom } from "../thread/SubFrom.tsx";
+import { ANSWER_MAX } from "../../../plugin/shared/agent-answers.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 import { secretName } from "../../../plugin/shared/vault.ts";
 
@@ -42,7 +45,22 @@ export function LinkUrls({ text }: { text: string }) {
 
 // An answer that waits for its machine says so.
 export const answerWaits = (r: Reply) => r?.ok && r.data?.queued && toast(waits(r.data, "your answer reaches it if that's within a minute"));
-export const answerQ = (id: string, body: { value?: string; skip?: boolean; mode?: Mode }) => post(`/api/questions/${encodeURIComponent(id)}/answer`, body).then(answerWaits);
+export const answerQ = (id: string, body: { value?: string; skip?: boolean; mode?: Mode }) => post(`/api/questions/${encodeURIComponent(id)}/answer`, body).then((r) => (answerWaits(r), r));
+
+// Your own words for a question, in the box a message is written in (WordsBox): what you write is kept as any draft is,
+// on every card the question shows on, and stays until its machine has it. `other`: under answers to pick from. One
+// that has a default starts with it.
+export function AnswerBox({ q, other = false }: { q: Question; other?: boolean }) {
+  const draft = `ask:${q.id}`;
+  useLayoutEffect(() => startDraft(draft, other ? "" : q.default || ""), [draft]);
+  const send = async (value: string) => {
+    const over = value.length - ANSWER_MAX;
+    if (over > 0) return toast(`Answers hold ${ANSWER_MAX.toLocaleString("en-US")} characters: ${plural(over, "character")} over.`), { ok: false };
+    const r = await answerQ(q.id, { value });
+    return { ok: r.ok && !r.data?.queued };
+  };
+  return <WordsBox draft={draft} placeholder={other ? "Or your own answer" : "Your answer"} label={other ? "Your own answer" : "Your answer"} send={send} />;
+}
 
 // What you've ticked of a question that takes several (S.multi), until you send them.
 const useMulti = create<Record<string, string[]>>(() => ({}));
@@ -90,22 +108,6 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
     answerQ(q.id, { value, ...(mode ? { mode } : {}) });
   };
   const toAuto = useAllowAuto(q);
-  // Your own words, in a box.
-  const textForm = (other: boolean) => (
-    <form
-      className={`ask-form${other ? " ask-form--other" : ""}`}
-      onSubmit={(e) => {
-        e.preventDefault();
-        const v = (e.currentTarget.querySelector("input") as HTMLInputElement).value.trim();
-        if (v) answerQ(q.id, { value: v });
-      }}
-    >
-      <input type="text" placeholder={other ? "Or answer in your own words" : "Your answer"} aria-label={other ? "Your own answer" : "Your answer"} defaultValue={other ? undefined : q.default || undefined} />
-      <button className={other ? "btn" : "btn btn--dark"} type="submit">
-        Send
-      </button>
-    </form>
-  );
   let body: ReactNode;
   if (q.kind === "permission") {
     body = (
@@ -216,7 +218,7 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
       <>
         <Detail q={q} />
         <AskPreview q={q} />
-        {textForm(false)}
+        <AnswerBox q={q} />
         {hint}
       </>
     );
@@ -250,7 +252,7 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
       )}
       {body}
       {/* Claude's questions take an answer of your own too, as its terminal prompt does. */}
-      {q.other && (q.kind === "choice" || q.kind === "multi") && textForm(true)}
+      {q.other && (q.kind === "choice" || q.kind === "multi") && <AnswerBox q={q} other />}
     </div>
   );
 }

@@ -75,7 +75,7 @@ export function signedOut() {
   if (!s.me && !s.data) return;
   closeLive();
   clearSide();
-  setApp({ me: null, data: null, rows: {}, more: {}, feed: null, open: null, liveId: null });
+  setApp({ me: null, data: null, rows: {}, more: {}, feed: null, open: null, behind: null, liveId: null });
   boot();
 }
 

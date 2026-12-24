@@ -89,9 +89,9 @@ try {
   check(/Button,Sailing/.test(String(places)), "a comment can be on a component", String(places));
   await a.shot("design-comment");
   // On the last one, from the top of the page: its place in the list goes there.
-  await a.js(`(() => { const s = [...document.querySelectorAll("select")].find((x) => /Sailing/.test(x.textContent)); s.value = [...s.options].find((o) => o.textContent === "Sailing").value; s.dispatchEvent(new Event("change", { bubbles: true })); document.querySelector('[data-nbox="page-comment"]').focus(); })()`);
+  await a.js(`(() => { const s = [...document.querySelectorAll("select")].find((x) => /Sailing/.test(x.textContent)); s.value = [...s.options].find((o) => o.textContent === "Sailing").value; s.dispatchEvent(new Event("change", { bubbles: true })); document.querySelector(".talk-foot ab-box").focus(); })()`);
   await a.type("Show the boat's name");
-  await a.js(`document.querySelector('[data-nbox="page-comment"]').closest(".talk-foot").querySelector("button").click()`);
+  await a.js(`document.querySelector(".talk-foot [type=submit]").click()`);
   await until(() => a.js(`!!document.querySelector(".cc-on")`), 6000);
   await f.js(`scrollTo(0, 0)`);
   const top = () => f.js(`Math.round(document.getElementById("Sailing").getBoundingClientRect().top)`);

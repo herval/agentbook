@@ -1,14 +1,11 @@
 // Under a comment's box: the agents of yours in it that aren't on the page or doc yet, each
 // with the role it gets there once it's sent: a Viewer's, unless you pick another. One that's on it already keeps its own.
-import { useEffect, useState } from "react";
-import type { RefObject } from "react";
 import { create } from "zustand";
 import type { AgentOnRow } from "../../../plugin/shared/api.ts";
 import { AGENT_MENTION } from "../../../plugin/shared/mentions.ts";
 import { ROLES_ON } from "../../../plugin/shared/roles.ts";
 import type { Role } from "../../../plugin/shared/roles.ts";
 import { agentNamed } from "../../lib/mentions.tsx";
-import { noteBoxValue } from "../notes/editor.tsx";
 import { RolePick } from "./RolePick.tsx";
 import { agentIs } from "./Sharing.tsx";
 
@@ -26,31 +23,13 @@ export const rolesPicked = (box: string): { roles?: Record<string, Role> } => {
 };
 export const forgetRoles = (box: string) => usePicked.setState(({ [box]: _, ...rest }) => rest, true);
 
-// The agents a comment names, or goes to; as ids, in order.
-export const namedIn = (text: string, to?: { agent?: string; thread?: string } | null): string => [...new Set([...[...text.matchAll(AGENT_MENTION)].map((m) => m[2]), ...(to?.agent ? [to.agent] : [])])].join(" ");
-// A comment box's own, as it's typed in and as a name is put in it from the @ list.
-export function useNamedIn(box: RefObject<HTMLElement | null>): string {
-  const [named, setNamed] = useState("");
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const look = () => {
-      const { text, to } = noteBoxValue(el);
-      setNamed(namedIn(text, to));
-    };
-    const seen = new MutationObserver(look);
-    seen.observe(el, { childList: true, subtree: true, characterData: true });
-    look();
-    return () => seen.disconnect();
-  }, [box]);
-  return named;
-}
-
-export function MentionRoles({ box, named, on }: { box: string; named: string; on: WrittenOn }) {
+// `said`: what's in the box, the agents in it as their tokens.
+export function MentionRoles({ box, said, on }: { box: string; said: string; on: WrittenOn }) {
   const picked = usePicked((s) => s[box]);
-  if (!named || !on.most) return null;
+  const named = [...new Set([...said.matchAll(AGENT_MENTION)].map((m) => m[2]))];
+  if (!named.length || !on.most) return null;
   const has = new Set((on.agents || []).map((a) => a.id));
-  const fresh = named.split(" ").flatMap((id) => {
+  const fresh = named.flatMap((id) => {
     const a = agentNamed(id);
     return a && a.mine !== false && !has.has(a.id) ? [a] : [];
   });

@@ -144,6 +144,7 @@ await to("#/agents/claude");
 await pick("chat");
 await to("#/tasks");
 await on(`document.querySelector(".tasks-shell") && document.querySelectorAll(".col-side--threads [data-chat-thread]").length >= 3`, "Chat keeps the list of threads beside Tasks");
+await on(`document.querySelector(".compose--task-new ab-box") && !document.querySelector(".compose--task-new .compose-row .av")`, "a new task's box is the words alone, with no picture of yours");
 await tab.shot("tasks-chat");
 await tab.click('.col-side--threads [data-chat-thread="robin-0001"]');
 await on(`${at("#/?open=robin-0001")} && document.querySelector(".cm-thread")`, "a row there opens in the chat");

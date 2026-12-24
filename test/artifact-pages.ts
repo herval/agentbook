@@ -463,9 +463,7 @@ try {
   // A live routine: code that runs while it's open, and gives its frame data (agentbook.data, agentbook.query).
   check((await claude.post(`/pages/${gw.id}/routines`, { name: "Hourly", schedule: "1h", code: "export default async () => ({ data: 1 })" })).status === 400 && (await claude.post(`/pages/${gw.id}/routines`, { kind: "agent", name: "Agent", schedule: "1h", prompt: "x" })).status === 400 && (await claude.post(`/pages/${gw.id}/routines`, { name: "Wide", schedule: "live 10s", keeps: ["w1"], code: "export default async () => ({ data: 1 })" })).status === 400, "an artifact's routine is a live one, and keeps its data, not widgets");
   const lr = await claude.post(`/pages/${gw.id}/routines`, { name: "Gadget data", schedule: "live 10s", code: "export default async (ctx) => ({ data: { n: 7, q: ctx.params.q || null, live: ctx.live } })" });
-  check(lr.status === 200 && lr.waiting === 1 && /worked/.test(lr.test_words || ""), "a live routine on it is tested as it's written, and waits for its OK", JSON.stringify(lr));
-  const okq = (await stateOf(oscar.get)).questions.find((x) => x.routine?.rid === lr.id && !x.answered);
-  await oscar.post(`/api/questions/${okq?.id}/answer`, { value: "Turn it on" });
+  check(lr.status === 200 && lr.waiting === null && lr.live_v === 1 && /worked/.test(lr.test_words || ""), "a live routine on it is tested as it's written, and reaching nothing, is on with no OK", JSON.stringify(lr));
   const gvLive = (await page(gw.id)).version;
   const opened = await oscar.post(`/api/pages/${gw.id}/live`, {});
   const said = opened.routines?.[0]?.widgets?.[0];

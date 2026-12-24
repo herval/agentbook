@@ -6,7 +6,7 @@ import { create } from "zustand";
 import { getApp } from "../../lib/store.ts";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { getDraft, setDraft } from "../../lib/hooks.ts";
+import { getDraft, putBack, setDraft } from "../../lib/hooks.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import { msgsOf, presetGuestBody, setTalkTo, startsOne, talkNamed, talkToNow, targetName, threadForReply } from "../../components/thread/guest-rows.ts";
@@ -15,6 +15,7 @@ import { getCompose } from "../../components/bar/compose.ts";
 import { launchMode } from "../../components/bar/compose-state.ts";
 import { getPresets, presetUsed } from "../../components/bar/presets.tsx";
 import { askToShare } from "../../components/people/ShareAsk.tsx";
+import type { UnderPost } from "../../components/thread/types.ts";
 
 export { talkAgents, talkNamed, talkRows, talkTarget, talkToNow, setTalkTo, useTalkTo } from "../../components/thread/guest-rows.ts";
 
@@ -27,12 +28,11 @@ const sending = (key: string, on: boolean) =>
     else keys.delete(key);
     return { keys };
   });
-// What didn't go goes back in its box, before anything typed since.
-const putBack = (key: string, text: string) => setDraft(key, [text, getDraft(key).trim()].filter(Boolean).join("\n\n"));
 
 // What you wrote, to each it goes to: an agent in it gets it in its thread; one that isn't, or a preset, joins with it.
-// `how`: the model, effort and mode picked for a preset, else its own. -> the last answer, as post() gives it.
-export async function sendTalk(id: string, mid: string, to: string[], how?: { model: string; effort: string; mode: string }): Promise<Reply> {
+// `how`: the model, effort and mode picked for a preset, else its own. `under`: the feed post it was written under.
+// -> the last answer, as post() gives it.
+export async function sendTalk(id: string, mid: string, to: string[], how?: { model: string; effort: string; mode: string }, under?: UnderPost): Promise<Reply> {
   let r: Reply = { ok: true, data: {} };
   for (const t of to) {
     const x = t.slice(t.indexOf(":") + 1);
@@ -42,7 +42,7 @@ export async function sendTalk(id: string, mid: string, to: string[], how?: { mo
       toast(error);
       return { ok: false, data: { error } };
     }
-    r = await post(`/api/talks/${encodeURIComponent(id)}/send`, { mid, ...(preset ? presetGuestBody(preset, how) : t.startsWith("agent:") ? { agent: x, mode: launchMode(x, getCompose().modePick)?.pick } : t.startsWith("join:") ? { join: x } : { thread: x }) });
+    r = await post(`/api/talks/${encodeURIComponent(id)}/send`, { mid, ...under, ...(preset ? presetGuestBody(preset, how) : t.startsWith("agent:") ? { agent: x, mode: launchMode(x, getCompose().modePick)?.pick } : t.startsWith("join:") ? { join: x } : { thread: x }) });
     if (!r.ok) break;
     if (preset) void presetUsed(preset.bird);
   }

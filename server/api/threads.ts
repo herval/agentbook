@@ -31,6 +31,8 @@ import { resetPingHops, threadNewsFor } from "./guests.ts";
 import { pollNewsFor } from "./polls.ts";
 import { flagsSoon } from "./task-ship.ts";
 import { launchId, modeFor } from "./launch.ts";
+import { underPost } from "./feed-posts.ts";
+import type { UnderPost } from "./feed-posts.ts";
 
 // The code block of a thread's message that a run is about: the message, by the page's id, and which of its blocks.
 interface RunBody {
@@ -114,7 +116,7 @@ const back = (p: PostRef) => {
 // conversation. On a machine that's off, it waits for it. Yours alone to write to: what anyone else says on the thread
 // waits for you to send it on (./people-comments.ts).
 route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
-  const b = await readBody<{ text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; own?: string; browser?: boolean }>(req);
+  const b = await readBody<UnderPost & { text?: string; command?: string | null; files?: unknown[]; side?: boolean; model?: string; effort?: string; mode?: string; queue?: boolean; own?: string; browser?: boolean }>(req);
   const p = postOr404(req, res, params.id, "own");
   if (!p) return;
   if (b.browser === true && (p.s.off || !privateBrowserThread(req.user.id, p.id))) return fail(res, 403, "Chrome needs a private thread.");
@@ -131,6 +133,10 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   const said = own.own ?? text;
   if (!text && !files.length) return fail(res, 400, "Write something, or attach a file.");
   if (!threadCapsOf(p.s).replies) return fail(res, 409, `${placeOf(p.s)} takes replies on its own page.`);
+  // From its box under a feed post: it's kept there too, once it went.
+  const under = underPost(req, res, b, text, files);
+  if (under === false) return;
+  const about = under?.note(relay.idOf(p.D, p.s.agent));
   // `side`: on the side, a side thread that goes on from its conversation so far, which this
   // thread never hears of. Its owner's alone, in words: what it names of pages and widgets comes with it, as a note.
   // `model`, `effort`, `mode`: picked for it, over what this thread runs on.
@@ -144,8 +150,8 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
     if (mode === false) return fail(res, 400, `${p.s.label} can't start a side thread in that mode.`);
     const shared = mode === "full" ? noFullAccess({ post: p.id }) : null;
     if (shared) return fail(res, 403, shared);
-    const note = mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) });
-    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+    const note = [about, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), { tasks: {}, groups: {}, notes: notesNamed(req.user, said), threads: threadsNamed(req, said), agents: agentsNamed(req, said, p.id, { ping: true }), presets: presetsNamed(req.user, said), people: peopleNamed(req.user, said) })].filter(Boolean).join("\n\n");
+    return steer(req, res, p.D, "post.side", { post: p.local, text, files, ...(note ? { note } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(mode ? { mode } : {}), ...own }, { wait: 60e3, after: () => under?.keep(), done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
   }
   // `command`: a slash command's name, when the text is one its agent runs.
   const command = typeof b.command === "string" && /^[\w:.-]{1,100}$/.test(b.command) ? b.command : null;
@@ -162,10 +168,10 @@ route("POST", "/api/sessions/:id/messages", async (req, res, { params }) => {
   noteRefs(links.notes, { post: p.id });
   // What the others in its conversation said since it last heard (its guests, or the thread it's a guest in) comes with
   // it: not with a slash command, which its agent runs as it's written.
-  const note = [b.browser === true && browserNote, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
+  const note = [command ? null : about, b.browser === true && browserNote, mentionNote(said, seen, Date.now(), workspacesNamed(req.user, said), links), command ? null : threadNewsFor(p.id), command ? null : pollNewsFor(p.id)].filter(Boolean).join("\n\n");
   if (req.user) commit({ t: "thread.read", user: req.user.id, post: p.id });
   // `queue`: while its turn runs, it waits for the turn to end.
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { if (!command) resetPingHops(p.id); if (b.browser === true && p.s.archived) back(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text, files, ...(note ? { note } : {}), ...(b.queue ? { queue: true } : {}), ...(command ? { command } : {}), ...own }, { after: () => { under?.keep(); if (!command) resetPingHops(p.id); if (b.browser === true && p.s.archived) back(p); }, done: (r) => (r.lid ? { ...r, lid: relay.idOf(p.D, r.lid) } : r) });
 });
 // The slash commands its agent can run from here, from its machine: what the / list in its reply box shows.
 route("GET", "/api/sessions/:id/commands", async (req, res, { params }) => {

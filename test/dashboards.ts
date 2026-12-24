@@ -388,16 +388,16 @@ try {
   check(routineWrite.id && routineWrite.test?.ok && replace.status === 400 && /Refresh p95/.test(replace.error) && restore.status === 400, "a routine can keep a saved panel and protects that ID from competing queries, including restores", JSON.stringify(routineWrite));
   // Bring in a different query, then run the existing saved-data routine next to that panel.
   const added = await claude.post("/dashboards", { dashboard: mixed.id, panels: [PANELS[1]] });
-  const question = (await stateOf(oscar.get)).questions.find((q) => q.routine?.rid === routineWrite.id && !q.answered);
-  check(added.changed && question?.kind === "approve" && !routineWrite.live_v, "a dashboard routine waits for its owner's approval");
-  if (question) await oscar.post(`/api/questions/${question.id}/answer`, { value: "Turn it on" });
-  let refreshed = await oscar.get(`/api/pages/${mixed.id}`);
-  for (let i = 0; i < 80 && refreshed.version === added.version; i++) {
+  const toApprove = (await stateOf(oscar.get)).questions.some((q) => q.routine?.rid === routineWrite.id);
+  check(added.changed && routineWrite.live_v === 1 && !toApprove, "a dashboard routine that reaches nothing is on, with nothing to approve", JSON.stringify(routineWrite));
+  // Its first run may come before that panel or after.
+  let current = await claude.get(`/pages/${mixed.id}`);
+  const ran = () => current.panels.some((w) => w.id === "m_p95" && w.data.value === 12 && /Refresh p95/.test(w.kept_by));
+  for (let i = 0; i < 80 && !ran(); i++) {
     await sleep(100);
-    refreshed = await oscar.get(`/api/pages/${mixed.id}`);
+    current = await claude.get(`/pages/${mixed.id}`);
   }
-  const current = await claude.get(`/pages/${mixed.id}`);
-  check(refreshed.last?.by.routine === routineWrite.id && current.panels.some((w) => w.id === "m_p95" && w.data.value === 12 && /Refresh p95/.test(w.kept_by)) && current.panels.some((w) => w.id === "m_err" && w.query && w.answer?.data), "an approved routine updates its saved metric and leaves the other connector panel active");
+  check(ran() && current.panels.some((w) => w.id === "m_err" && w.query && w.answer?.data), "the routine updates its saved metric and leaves the other connector panel active", JSON.stringify(current.panels));
   await oscar.post(`/api/pages/${mixed.id}/routines/${routineWrite.id}/remove`);
   const reconnected = await claude.post("/dashboards", { dashboard: mixed.id, panels: [PANELS[0]] });
   const restoreRoutine = await oscar.post(`/api/pages/${mixed.id}/routines/${routineWrite.id}/restore`);

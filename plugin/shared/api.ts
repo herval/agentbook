@@ -244,7 +244,8 @@ export interface FPostRow {
   buttons: { label: string; value: string; primary?: boolean }[];
   picked: { value: string; label: string; at: string; who: string } | null;
   replies: boolean;
-  said: { id: string; at: string; text: string; who: string; you: boolean; poster: boolean }[];
+  // `away`: a file sent on another agentbook of the person's, which has the bytes: here there's only its name.
+  said: { id: string; at: string; text: string; files: { id: string; name: string; size: number; away?: true }[]; who: string; user: string | null; you: boolean; poster: boolean }[];
   notify: "bell" | "feed" | "quiet";
   group: string | null;
   group_name: string | null;
@@ -302,8 +303,8 @@ export interface TheirCard {
   title: string | null;
   text: string | null;
   // A thread: how it stands, its agent there, its latest messages (`convo`, the last of them `last`; `messages`, how
-  // many it has), its results, plan and pull requests, the step it's on while it works, and how many comments people
-  // put on it.
+  // many it has), its results, plan and pull requests, the step it's on while it works, how many comments people
+  // put on it, and whether you're only a Viewer there, who puts none (`view_only`).
   state?: string | null;
   finished?: boolean;
   busy?: boolean;
@@ -317,6 +318,7 @@ export interface TheirCard {
   prs?: { url: string; title: string | null; state: string | null; number: number | null; repo: string | null }[];
   step?: string | null;
   comments?: number;
+  view_only?: boolean;
   // A page: its emoji, version and a few of its widgets (an html widget's in a frame, by its id; a connector's `panel`,
   // with when its numbers came); an artifact (`kind`), how many files it has and their size.
   emoji?: string | null;

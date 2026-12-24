@@ -3,10 +3,10 @@
 // got (progress, steps), facts, ab_attach's blocks, pictures and a link; ask with buttons (the first pick stands,
 // and goes back to the poster); and take replies. Quiet posts from one source within an hour fold into one card.
 // Compact, it's one row (PostRowLine).
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { ago, hueVars } from "../../lib/format.ts";
-import { agentHref, go, groupHref, threadHref } from "../../lib/route.ts";
+import { agentHref, groupHref, threadHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { FPostRow, PollRow, Thread } from "../../lib/types.ts";
 import type { Attachment as AttachmentRec } from "../../../plugin/shared/types.ts";
@@ -17,6 +17,7 @@ import { Attachment } from "../thread/Results.tsx";
 import { linked } from "../thread/Plain.tsx";
 import { Hl } from "./util.tsx";
 import { Poll, pollWaits } from "./Poll.tsx";
+import { PostReplies } from "./PostReplies.tsx";
 import { threadName } from "../../lib/agents.ts";
 
 export const postHref = (id: string) => `#/feed/posts/${encodeURIComponent(id)}`;
@@ -164,56 +165,6 @@ function Buttons({ p }: { p: FPostRow }) {
   );
 }
 
-// What was said under it, and a box to say something (but under a poll): it goes to the poster.
-function Replies({ p }: { p: FPostRow }) {
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  if (!p.replies && !p.said.length) return null;
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    const t = text.trim();
-    if (!t || busy) return;
-    setBusy(true);
-    const res = await post<{ guest?: string }>(`/api/posts/${encodeURIComponent(p.id)}/reply`, { text: t });
-    setBusy(false);
-    if (res.ok) {
-      setText("");
-      // A scheduled job's run takes no messages: the reply started a subthread there.
-      if (res.data?.guest && p.poster.thread) toast(`Subthread started with ${p.poster.name}.`, { label: "Open", run: () => go(threadHref(p.poster.thread)) });
-    } else toast(res.data?.error || "That didn't go through.");
-  };
-  return (
-    <div className="fp-said">
-      {p.said.length ? (
-        <div className="comments">
-          {p.said.map((r) => (
-            <div key={r.id} className={`cmt${r.poster ? " cmt-agent" : ""}`} style={r.poster && p.poster.agent ? hueVars(p.poster.agent) : undefined}>
-              <div className="cmt-wide">
-                <div className="cmt-bub">
-                  <b>{r.poster ? p.poster.name : r.who}</b>
-                  <p>{linked(r.text)}</p>
-                </div>
-                <div className="cmt-meta">
-                  <span>{ago(r.at)}</span>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {p.replies ? (
-        <form className="fp-reply" onSubmit={send}>
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`Reply to ${p.poster.name}`} maxLength={4000} disabled={busy} />
-          <button className="btn btn--sm btn--line" type="submit" disabled={busy || !text.trim()}>
-            <Icon name="send" />
-            Reply
-          </button>
-        </form>
-      ) : null}
-    </div>
-  );
-}
-
 // The quiet posts its source made within the hour before it, folded into its card.
 function Folded({ p }: { p: FPostRow }) {
   const [all, setAll] = useState(false);
@@ -354,11 +305,12 @@ export function FeedPostCard({ fpost: p }: { fpost: FPostRow }) {
             Updated {p.edits} times · keeps its place until it ends
           </p>
         ) : null}
-        <Replies p={p} />
       </div>
+      {/* As a thread's card has them (ThreadCard): what you can do with it, then what was said under it, and the box last. */}
       <div className="post-acts">
         <PostArchiveBtn p={p} />
       </div>
+      <PostReplies p={p} />
     </article>
   );
 }

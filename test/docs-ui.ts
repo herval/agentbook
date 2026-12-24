@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // A doc's blocks in a real browser (web/components/notes/): a table typed in, its rows and columns added and pasted from
 // a sheet; a date, a choice and a footnote in the words; a toggle folded; the list of headings; colours; a picture sent
-// up; a figure that draws itself, in a frame that can't reach the page and doesn't start over as you type; tabs. Each
-// is kept as the markdown it should be. Run: node test/docs-ui.ts   (needs Chrome: CHROME=<path>)
+// up; a figure that draws itself, in a frame that can't reach the page and doesn't start over as you type; a comment
+// that doesn't go; tabs. Each is kept as the markdown it should be.
+// Run: node test/docs-ui.ts   (needs Chrome: CHROME=<path>)
 
 import fs from "node:fs";
 import path from "node:path";
@@ -87,6 +88,23 @@ try {
   await tab.type("More");
   await saved(wrote.id, /Top\n\nMore/);
   check(born && (await f2?.js("window.born")) === born, "a figure doesn't start over as the doc is typed in", await textOf(wrote.id));
+
+  // ---------- a comment on its words, which doesn't go at first ----------
+  const comments = async () => (await req("GET", `/api/notes/${wrote.id}`, { cookie })).comments || [];
+  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "End"); b.focus(); getSelection().selectAllChildren(b); })()`);
+  await until(() => tab.js(`[...document.querySelectorAll(".nb-tb button")].some((b) => b.textContent.trim() === "Comment")`), 4000);
+  await tab.js(`[...document.querySelectorAll(".nb-tb button")].find((b) => b.textContent.trim() === "Comment").click()`);
+  check(await until(() => tab.js(`!!document.activeElement?.matches(".note-rail .cc.is-on ab-box")`), 4000), "Comment opens a box beside the words picked, ready to type in");
+  await tab.type("Which end?");
+  await tab.js(`(() => { const f = window.fetch; window.fetch = async (u, o) => { if (o?.method !== "POST" || !/\\/comments/.test(String(u))) return f(u, o); window.fetch = f; throw new TypeError("Failed to fetch"); }; })()`);
+  await tab.key("Enter");
+  await until(() => tab.js(`/didn't answer/.test(document.querySelector(".toast")?.innerText || "")`), 6000);
+  const unsent = await tab.js(`({ cards: document.querySelectorAll(".note-rail .cc").length, box: document.querySelector(".note-rail .cc.is-on ab-box")?.textContent, said: /You/.test(document.querySelector(".note-rail .cc").innerText), on: document.querySelector(".bt .cm")?.textContent })`);
+  check(unsent?.cards === 1 && unsent.box === "Which end?" && !unsent.said && unsent.on === "End" && !(await comments()).length, "one that doesn't go is as it was before you sent it: its box, what you wrote, and its words shaded", JSON.stringify(unsent));
+  await tab.js(`document.querySelector(".note-rail .cc.is-on ab-box").focus()`);
+  await tab.key("Enter");
+  check(await until(async () => (await comments()).some((c: { quote: string; msgs: { text: string }[] }) => c.quote === "End" && c.msgs[0].text === "Which end?"), 6000), "and Enter sends it again", JSON.stringify(await comments()));
+  await tab.shot("docs-comment");
 
   // ---------- a Claude Doc, from what the session read of it ----------
   const URL_ = "https://claude.ai/artifact/AbCdEfGhJkMnPqRsTuVwXy";

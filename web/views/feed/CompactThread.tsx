@@ -18,7 +18,7 @@ import { statusSubOf } from "../../lib/sub-status.ts";
 import { needsYouIn } from "../../lib/subs.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
-import { answerWaits, AskBlock, choicesOf, threadQs, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { AnswerBox, answerWaits, AskBlock, choicesOf, threadQs, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { quickOk } from "../../components/thread/Bubble.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -154,21 +154,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
         ) : null}
         {after}
       </div>
-      {a.how === "text" ? (
-        <form
-          className="ask-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const v = e.currentTarget.querySelector("input").value.trim();
-            if (v) void answer(v);
-          }}
-        >
-          <input type="text" placeholder="Your answer" aria-label="Your answer" defaultValue={q.default || undefined} />
-          <button className="btn btn--dark" type="submit">
-            Send
-          </button>
-        </form>
-      ) : null}
+      {a.how === "text" ? <AnswerBox q={q} /> : null}
     </div>
   );
 }
