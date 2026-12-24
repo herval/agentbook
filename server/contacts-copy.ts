@@ -107,6 +107,9 @@ function keyHolds(k: unknown): k is ConnectionKey {
 }
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as T[]) : []);
 const str = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+// The role a row of the copy says, for setting it: undefined, which leaves the one here, when it's the same or the home
+// kept none.
+const roleIn = (x: { role?: string | null }, had: { role?: string | null } | null) => (x.role === undefined || (had?.role ?? null) === x.role ? undefined : x.role);
 
 export function createContactsCopy(d: Deps) {
   // ---------- on the home ----------
@@ -277,7 +280,8 @@ export function createContactsCopy(d: Deps) {
       if (!uid || !str(x.space) || (x.state !== "asked" && x.state !== "in")) continue;
       sp.add(`${x.space} ${uid}`);
       const had = d.people.spacePerson(x.space, uid);
-      if (had?.state !== x.state) d.people.setSpacePerson(x.space, uid, x.state, x.at);
+      const role = roleIn(x, had);
+      if (had?.state !== x.state || role !== undefined) d.people.setSpacePerson(x.space, uid, x.state, x.at, role);
     }
     for (const x of d.people.spacePeople()) if (!sp.has(`${x.space} ${x.user_id}`)) d.people.setSpacePerson(x.space, x.user_id, null, c.at);
     const si = new Set<string>();
@@ -286,7 +290,8 @@ export function createContactsCopy(d: Deps) {
       if (!home || !str(x.space) || (x.state !== "asked" && x.state !== "in")) continue;
       si.add(`${home} ${x.space}`);
       const had = d.people.spaceIn(home, x.space);
-      if (had?.state !== x.state || had?.name !== x.name) d.people.setSpaceIn(home, x.space, x.name, x.state, x.at);
+      const role = roleIn(x, had);
+      if (had?.state !== x.state || had?.name !== x.name || role !== undefined) d.people.setSpaceIn(home, x.space, x.name, x.state, x.at, role);
       if (x.agents !== undefined && (had?.agents ?? null) !== (x.agents ?? null)) d.people.setSpaceAgents(home, x.space, typeof x.agents === "string" ? x.agents : null);
     }
     for (const x of d.people.spacesIn()) if (!si.has(`${x.home} ${x.space}`)) d.people.setSpaceIn(x.home, x.space, null, null, c.at);

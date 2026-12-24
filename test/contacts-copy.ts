@@ -159,6 +159,9 @@ try {
   alpha.people.putRecord({ owner: "u-bob", rid: "thread:t-1", type: "thread", v: "1", body: JSON.stringify({ title: "Ledger import" }), space: null, author: "acct-bob", mentions: "[]", seen: "2026-01-03T00:00:00.000Z", got: "2026-01-03T00:00:00.000Z", item: null });
   alpha.people.putComment({ id: "c-1", thread: "p-1", user_id: "u-bob", text: "looks good", at: "2026-01-03T00:00:00.000Z", author: "acct-bob" });
   alpha.people.setSpacePerson("g-1", "u-bob", "in", "2026-01-03T00:00:00.000Z");
+  // Asked onto a task to watch, and into one of bob's groups to run it.
+  alpha.people.setSpacePerson("task:k-1", "u-bob", "asked", "2026-01-03T00:00:00.000Z", "view");
+  alpha.people.setSpaceIn("u-bob", "group:g-2", "Regatta", "asked", "2026-01-03T00:00:00.000Z", "own");
   const way = JSON.stringify({ kind: "group", id: "g-1", name: "Beta test" });
   alpha.people.putContactSees({ user_id: "u-bob", kind: "person", id: "me", at: null, way: null, done: 1 });
   alpha.people.putContactSees({ user_id: "u-bob", kind: "thread", id: "p-1", at: "2026-01-03T00:00:00.000Z", way, done: 0 });
@@ -176,6 +179,7 @@ try {
   check(contactOn(beta, "u-bob")?.at && !contactOn(beta, "u-bob")?.ask, "bob is oscar's contact on beta");
   check(contactOn(beta, "u-carol")?.ask === "u-carol" && contactOn(beta, "u-carol")?.note === "we met at the meetup", "carol's ask is there, with what she said");
   check(beta.people.records({ owner: "u-bob" })[0]?.rid === "thread:t-1" && beta.people.comment("c-1")?.text === "looks good" && beta.people.spacePerson("g-1", "u-bob")?.state === "in", "and bob's thread, his comment, and the group he's in");
+  check(beta.people.spacePerson("task:k-1", "u-bob")?.role === "view" && beta.people.spaceIn("u-bob", "group:g-2")?.role === "own", "with the role of each invite, so bob's yes on beta makes him a Viewer there too");
   check(JSON.stringify(beta.people.contactSees()) === JSON.stringify(alpha.people.contactSees()) && beta.people.contactSeesNew().length === 2, "and what bob sees of oscar's, so beta running the connection doesn't tell of all of it as new");
   check(beta.people.emailInvite("c".repeat(24))?.relay_id === "r-1" && beta.people.inviteIn("u-carol")?.code === "k".repeat(24) && beta.people.inviteIn("u-carol")?.answered === 1, "and oscar's invite by email waiting, and the code carol's invite by email gave him, which he's answered, so beta knows both");
   const kept = JSON.parse(beta.meta.get("door_copy") || "{}");
@@ -201,9 +205,12 @@ try {
   alpha.people.putContactSees({ user_id: "u-bob", kind: "thread", id: "p-1", at: "2026-01-03T00:00:00.000Z", way, done: 1 });
   alpha.people.dropContactSees({ user_id: "u-bob", kind: "thread", id: "p-2" });
   alpha.people.dropEmailInvite("c".repeat(24));
+  alpha.people.setSpacePerson("task:k-1", "u-bob", "asked", "2026-01-03T00:00:00.000Z", "edit");
+  alpha.people.setSpaceIn("u-bob", "group:g-2", "Regatta", "asked", "2026-01-03T00:00:00.000Z", "view");
   alpha.copy.soon(0);
   check(await until(() => !contactOn(beta, "u-bob") && contactOn(beta, "u-carol")?.at && contactOn(beta, "u-dave")?.ask === ME), "bob removed, carol a contact, oscar's ask of dave: beta has it as alpha does");
   check(!beta.people.comment("c-1") && !beta.people.emailInvite("c".repeat(24)), "and bob's comment and the invite, gone from alpha, are gone from beta");
+  check(beta.people.spacePerson("task:k-1", "u-bob")?.role === "edit" && beta.people.spaceIn("u-bob", "group:g-2")?.role === "view", "an invite sent again with another role has that role on beta");
   check(!beta.people.contactSeesNew().length && beta.people.contactSees("u-bob").map((r) => r.id).join() === "me,p-1", "what oscar dealt with on alpha, of what bob sees, is dealt with on beta, and what bob no longer sees is gone");
   alpha.presence = "presence-2";
   alpha.copy.soon(0);
