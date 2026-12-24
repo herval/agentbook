@@ -2,11 +2,13 @@
 // A doc's blocks in a real browser (web/components/notes/): a table typed in, its rows and columns added and pasted from
 // a sheet; a date, a choice and a footnote in the words; a toggle folded; the list of headings; colours; a picture sent
 // up; a figure that draws itself, in a frame that can't reach the page and doesn't start over as you type; a comment
-// that doesn't go; tabs. Each is kept as the markdown it should be.
+// that doesn't go; what the @ list says each artifact is, as a message's does; tabs. Each is kept as the markdown it
+// should be.
 // Run: node test/docs-ui.ts   (needs Chrome: CHROME=<path>)
 
 import fs from "node:fs";
 import path from "node:path";
+import { boardFiles, inBase64 } from "./board-sample.ts";
 import { check, sleep, start, until } from "./harness-chrome.ts";
 
 const t = await start("docs-ui", 7270, 25);
@@ -16,6 +18,8 @@ try {
   const made = await req("POST", "/api/procs/box-1/notes", { body: { title: "Plan", text: "# Plan\n\nFirst line\n\n![A flow](files/flow.html)\n\n- > More\n  - Under it\n\n## Later\n\nStatus is [[Status: Doing]]\n\n```choices\nStatus: To do | Doing:blue | Done:green\n```\n\nEnd", files: { "flow.html": Buffer.from(FIGURE).toString("base64") } } });
   check(made.status === 200 && made.id, "an agent wrote a doc with a figure", made.text?.slice(0, 300));
   const mine = await req("POST", "/api/notes", { cookie, body: { title: "Mine", text: "# Mine\n\nWords here\n\n## Second\n\nLast" } });
+  await req("POST", "/api/pages/artifact", { cookie, body: { title: "Kayak board", files: inBase64(boardFiles()) } });
+  await req("POST", "/api/procs/box-1/pages", { body: { title: "Kayak numbers", widgets: [{ id: "n", type: "note", data: { text: "12" } }, { id: "m", type: "note", data: { text: "4" } }] } });
   const textOf = async (id: string) => (await req("GET", `/api/notes/${id}`, { cookie })).note?.text ?? (await req("GET", `/api/notes/${id}`, { cookie })).text;
   const saved = (id: string, re: RegExp) => until(async () => re.test(await textOf(id)), 8000);
   const tab = await t.openTab();
@@ -105,6 +109,26 @@ try {
   await tab.key("Enter");
   check(await until(async () => (await comments()).some((c: { quote: string; msgs: { text: string }[] }) => c.quote === "End" && c.msgs[0].text === "Which end?"), 6000), "and Enter sends it again", JSON.stringify(await comments()));
   await tab.shot("docs-comment");
+
+  // ---------- @: what each artifact is ----------
+  const listed = (list: string) => until(() => tab.js(`(() => { const rows = [...document.querySelectorAll("${list} .mp-row")].filter((r) => /Kayak (board|numbers)/.test(r.querySelector(".mp-t")?.textContent) && r.querySelector(".mp-k--page")); return rows.length === 2 ? rows.map((r) => r.querySelector("small").textContent).sort().join(", ") : null; })()`), 5000);
+  await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent === "More"); b.focus(); const s = getSelection(); s.selectAllChildren(b); s.collapseToEnd(); })()`);
+  await tab.type(" ");
+  await tab.type("@");
+  await tab.type("Kayak");
+  const inDoc = await listed(".nb-pop");
+  check(inDoc === "Dashboard · 2 widgets, Whiteboard", `@ in a doc says a whiteboard is one, and how many widgets a dashboard has (${inDoc})`);
+  await tab.shot("docs-at");
+  await tab.key("Escape");
+  await tab.go("#/");
+  await until(() => tab.js(`!!document.querySelector("[data-launch] ab-box")`));
+  await tab.click("[data-launch] ab-box");
+  await tab.type("Look at ");
+  await tab.type("@");
+  await tab.type("Kayak");
+  const inBox = await listed("#mention-pop");
+  check(inBox === "Dashboard · 2 widgets, Whiteboard", `and so does @ in a message (${inBox})`);
+  await tab.key("Escape");
 
   // ---------- a Claude Doc, from what the session read of it ----------
   const URL_ = "https://claude.ai/artifact/AbCdEfGhJkMnPqRsTuVwXy";

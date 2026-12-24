@@ -6,6 +6,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { threadName, wsWhere } from "../../lib/agents.ts";
+import { pageWhat } from "../../lib/artifacts.ts";
 import { esc, plural, reEsc } from "../../lib/format.ts";
 import { MachineChip } from "../../lib/mentions.tsx";
 import { getApp } from "../../lib/store.ts";
@@ -189,9 +190,7 @@ function NamedRow({ x, q }: { x: PopItem; q: string }) {
               <code>{w.id}</code>
             </>
           ) : (
-            <>
-              Page · {plural((p.widgets || []).length, "widget")}
-            </>
+            pageWhat(p)
           )}
         </small>
       </span>

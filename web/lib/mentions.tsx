@@ -8,6 +8,7 @@
 import type React from "react";
 import { agentById, unseen } from "../../plugin/shared/mentions.ts";
 import { agentName, hiddenAgent, inactiveAgent, sortAgents, threadName, whereWords, workspaces, wsWhere } from "./agents.ts";
+import { pageWhat } from "./artifacts.ts";
 import { ago, esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyle, plural, reEsc } from "./format.ts";
 import { registerInline } from "./markdown.ts";
 import type { MdContext } from "./markdown.ts";
@@ -642,9 +643,7 @@ export function NamedRow({ x, here, q }: { x: MentionRow; here: string | null; q
               <code>{w.id}</code>
             </>
           ) : (
-            <>
-              Page · {plural((p.widgets || []).length, "widget")}
-            </>
+            pageWhat(p)
           )}
         </small>
       </span>

@@ -4,6 +4,7 @@
 // are drawn with). What each type is called, its icon, and the rows Artifacts lists, from the notes and pages the chrome has. A note and a page are still two records, so a row says which (`rec`).
 import { typeOfPage } from "../../plugin/shared/artifact-type.ts";
 import type { PageType } from "../../plugin/shared/artifact-type.ts";
+import { plural } from "./format.ts";
 import { noteHref, pageHref, theirThingHref } from "./route.ts";
 import type { IconName } from "../components/Icon.tsx";
 import type { SharedRow } from "../../plugin/shared/api.ts";
@@ -24,6 +25,8 @@ export const ART_TYPES: { key: ArtType; one: string; many: string; ico: IconName
   { key: "design system", one: "Design system", many: "Design systems", ico: "swatches" },
 ];
 export const artType = (key: string | null | undefined) => ART_TYPES.find((t) => t.key === key) || null;
+// What an artifact is, under its name in a list to pick from: its type, with how many widgets for a grid of them.
+export const pageWhat = (p: PageRow) => `${artType(typeOfPage(p))?.one}${p.widgets?.length ? ` · ${plural(p.widgets.length, "widget")}` : ""}`;
 
 // The address of the list, at a type and narrowed ("mine", "archived", …).
 export const artifactsHref = (type: ArtType | "" = "", show = "") => {
