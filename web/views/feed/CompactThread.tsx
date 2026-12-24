@@ -7,7 +7,7 @@
 // the thread's own boxes too (WaitingElsewhere). One whose subthread needs you has that one's.
 import { useEffect, useState } from "react";
 import { threadName } from "../../lib/agents.ts";
-import { pickFile, post, upload } from "../../lib/api.ts";
+import { pickFile, upload } from "../../lib/api.ts";
 import { exchangeOf } from "../../lib/chat.ts";
 import { clock } from "../../lib/format.ts";
 import { plainMentions } from "../../lib/mentions.tsx";
@@ -18,7 +18,7 @@ import { statusSubOf } from "../../lib/sub-status.ts";
 import { needsYouIn } from "../../lib/subs.ts";
 import type { Message, Question, Thread } from "../../lib/types.ts";
 import { ASKING_WORDS } from "../../components/bar/bell.ts";
-import { AnswerBox, answerWaits, AskBlock, choicesOf, threadQs, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { AnswerBox, AskBlock, choicesOf, threadQs, useAnswering, usesOf, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { seen } from "../../components/post/util.tsx";
 import { quickOk } from "../../components/thread/Bubble.tsx";
 import { DismissAsk } from "../../components/thread/DismissAsk.tsx";
@@ -73,7 +73,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
   const a = rowAsk(q, choices);
   // One with nothing to answer it with on the row starts open: its answers are there.
   const [open, setOpen] = useState(!a.how);
-  const [sending, setSending] = useState(false);
+  const [sending, send] = useAnswering(q.id);
   const by = q.post === on.id ? null : (on.guests || []).find((g) => g.id === q.post) || (sub?.id === q.post ? sub : null);
   const after =
     more > 0 ? (
@@ -91,13 +91,6 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
         </div>
       </>
     );
-  const send = async (body: { value: string } | { skip: true }) => {
-    setSending(true);
-    const r = await post(`/api/questions/${encodeURIComponent(q.id)}/answer`, body);
-    answerWaits(r);
-    if (!r.ok) setSending(false);
-  };
-  const answer = (value: string) => send({ value });
   const first = Math.max(0, choices.findIndex((c) => c.value === q.default));
   const uses = usesOf(q);
   return (
@@ -131,7 +124,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
       <div className="ask-row-acts">
         {a.how === "buttons"
           ? choices.map((c, i) => (
-              <button key={c.value} className={`btn btn--sm${i === first ? " btn--dark" : ""}`} type="button" title={c.detail || undefined} onClick={() => void answer(c.value)}>
+              <button key={c.value} className={`btn btn--sm${i === first ? " btn--dark" : ""}`} type="button" title={c.detail || undefined} onClick={() => send({ value: c.value })}>
                 {c.label}
               </button>
             ))
@@ -148,7 +141,7 @@ function QuestionBox({ q, more, on, sub }: { q: Question; more: number; on: Thre
         ) : null}
         {/* Nothing to answer: Skip, as where it opens. A permission prompt, or an MCP call, has Deny for that. */}
         {uses ? null : (
-          <button className="btn btn--sm" type="button" onClick={() => void send({ skip: true })}>
+          <button className="btn btn--sm" type="button" onClick={() => send({ skip: true })}>
             Skip
           </button>
         )}

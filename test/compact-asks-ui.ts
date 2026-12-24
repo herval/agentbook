@@ -2,7 +2,8 @@
 // What needs you, answered from a compact feed, in a real browser (web/views/feed/CompactThread.tsx): a yellow box under
 // each row that needs you, with what it asks and its buttons; a question that takes more is whole from the start, and
 // folds; a reply that asks opens first; answered, the row is an ordinary one again. And a row says what its thread is
-// on: tasks, a page, a group.
+// on: tasks, a page, a group. An answer that doesn't get there, from a row or from the Chat, can be given again: words
+// stay in their box, and buttons can be pressed.
 // Run: node test/compact-asks-ui.ts
 
 import fs from "node:fs";
@@ -281,6 +282,50 @@ try {
   check(small.chips === all && !small.edits && small.inside && small.own && small.thread, `a row on a phone has the chips too, inside the row (${JSON.stringify(small)})`);
   await sleep(200);
   await phone.shot("compact-asks-phone");
+
+  // One that doesn't get there. `refuse`: what the page is told, until the next.
+  const refuse = (why: string | null) => tab.js(`(() => {
+    window.realFetch ||= window.fetch;
+    window.fetch = ${JSON.stringify(why)} ? (url, o) => /\\/answer$/.test(String(url)) ? Promise.resolve(new Response(JSON.stringify({ error: ${JSON.stringify(why)} }), { status: 502, headers: { "content-type": "application/json" } })) : window.realFetch(url, o) : window.realFetch;
+  })()`);
+  const toasted = (re: RegExp) => until(() => tab.js(`[...document.querySelectorAll(".toast")].some((x) => ${re}.test(x.innerText))`), 5e3);
+  await refuse("orchard is off.");
+  await press(tab, "kite", "Allow");
+  check(!!(await toasted(/orchard is off/)) && !!(await until(() => tab.js(`!${boxOf("kite")}.querySelector(".is-sending")`), 5e3)), "a question opened on a row can be answered again when its answer didn't get there");
+  await refuse(null);
+  await press(tab, "kite", "Allow");
+  check((await answered("kite"))?.value === "allow", "and the next press answers it");
+
+  // In the Chat, words go in the thread's own box.
+  await req("POST", "/api/procs/p-plover/questions", { body: { kind: "text", title: "Over how many months?" } });
+  await req("POST", "/api/procs/p-finch/questions", { body: { title: "Which size?", options: ["Small", "Large"] } });
+  await tab.js(`localStorage.setItem('agentbook.feedView', 'chat'); location.hash = "#/?open=plover-0001"`);
+  await tab.cdp("Page.reload");
+  const chatBox = `document.querySelector(".cm-reply ab-box")`;
+  check(!!(await until(() => tab.js(`/Over how many months/.test(document.querySelector(".cm-convo")?.innerText || "") && !!${chatBox}`))), "the Chat asks in the conversation, over the box");
+  const inChat = async (text: string) => {
+    await tab.js(`(() => { ${chatBox}.focus(); getSelection().selectAllChildren(${chatBox}); document.execCommand("insertText", false, ${JSON.stringify(text)}); })()`);
+    for (const type of ["keyDown", "keyUp"]) await tab.cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  const months = async () => ((await req("GET", `/api/sessions/plover-0001`, { cookie })).questions || []).find((x: Json) => /months/.test(x.title));
+  await inChat("y".repeat(2003));
+  check(!!(await toasted(/3 characters over/)) && (await tab.js(`${chatBox}.textContent.length`)) === 2003 && !(await months())?.answered, `an answer too long stays in its box, and says by how much (${await tab.js(`${chatBox}.textContent.length`)}, ${JSON.stringify((await months())?.value)?.length})`);
+  await refuse("orchard is off.");
+  await inChat("18 of them");
+  check(!!(await toasted(/orchard is off/)) && !!(await until(() => tab.js(`${chatBox}.textContent === "18 of them"`), 5e3)), `one that didn't get there is back in the box (${await tab.js(`${chatBox}.textContent`)})`);
+  await tab.shot("chat-answer-back");
+  await refuse(null);
+  await inChat("18 of them");
+  check(!!(await until(async () => (await months())?.value === "18 of them")) && !!(await until(() => tab.js(`${chatBox}.textContent === ""`), 5e3)), "and sent again, it answers, and the box is empty");
+  await tab.js(`location.hash = "#/?open=finch-0001"`);
+  const size = (label: string) => `[...document.querySelectorAll("[data-chat-answers] button")].find((b) => b.textContent.trim() === "${label}")`;
+  await until(() => tab.js(`!!${size("Large")}`));
+  await refuse("orchard is off.");
+  await tab.js(`${size("Large")}.click()`);
+  check(!!(await until(() => tab.js(`!!${size("Large")} && ${size("Large")}.disabled === false`), 5e3)), "a button that didn't get there can be pressed again");
+  await refuse(null);
+  await tab.js(`${size("Large")}?.click()`);
+  check(!!(await until(async () => ((await req("GET", `/api/sessions/finch-0001`, { cookie })).questions || []).some((x: Json) => x.value === "Large"))), "and answers");
 } finally {
   ws?.close();
   try {

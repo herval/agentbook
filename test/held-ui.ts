@@ -252,6 +252,23 @@ try {
   await press(`[data-person-pass="${fourth}"]`);
   check(!!(await until(async () => !!(await one(fourth))?.passed)) && !(await one(fifth))?.passed, "one sent from there, and the other still held");
 
+  // ---------- more than one message holds ----------
+  await req("POST", `/api/threads/${encodeURIComponent(ID)}/people/reject`, { cookie, body: { ids: [fifth] } });
+  const long = ["First", "Second", "Third", "Fourth"].map((x) => writes(`${x} part. ${"word ".repeat(700)}`));
+  await tab.go(`#/threads/${encodeURIComponent(ID)}`);
+  await press(tabOf);
+  await until(async () => /Send all 4 Reject all 4$/.test(await text("[data-person-held]")));
+  await until(() => has(".person-box ab-box"));
+  await tab.js(`(() => { const b = document.querySelector('.person-box ab-box'); b.value = 'All by Friday'; b.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await until(async () => (await text("[data-person-note]")) === "Send all 4 with this note");
+  await press("[data-person-note]");
+  check(!!(await until(async () => (await said()).filter((x) => long.includes(x.id)).every((x) => x.passed))), "four long ones, 14,000 characters in all, go too", `${JSON.stringify((await said()).filter((x) => long.includes(x.id)).map((x) => !!x.passed))} ${await toast()}`);
+  check(!!(await until(async () => /^Sent 4 to Claude osprey\.$/.test(await toast()))), "and the toast says four", await toast());
+  const parts = (await until(async () => ((await got()).some((x) => x.includes("Fourth part")) ? got() : null))) || [];
+  const halves = parts.filter((x) => /part\. word/.test(x)).sort((a, b) => a.indexOf("First") - b.indexOf("First")).reverse();
+  check(halves.length === 2 && /First part[^]*Second part[^]*Third part/.test(halves[0]) && !halves[0].includes("Fourth part") && /1 more from @alice comes next/.test(halves[0]) && halves[1].includes("Fourth part"), "in two messages, in order, and the first says one more is coming", JSON.stringify(halves.map((x) => x.replace(/(word )+/g, "… "))));
+  check(!/All by Friday/.test(halves[0] || "") && /oscar adds: All by Friday$|Oscar adds: All by Friday$/.test(halves[1] || ""), "with your note after the last of hers", JSON.stringify(halves.map((x) => x.slice(-120))));
+
   // ---------- what you write back ----------
   await tab.go(`#/threads/${encodeURIComponent(ID)}`);
   await press(tabOf);

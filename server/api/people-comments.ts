@@ -18,6 +18,7 @@ import crypto from "node:crypto";
 import { ACCOUNT } from "../config.ts";
 import { commentRecord, recordHolds, versionOf } from "../../plugin/shared/contacts-connection/sign.ts";
 import { passedText } from "../../plugin/shared/people-said.ts";
+import { MESSAGE_MAX } from "../../plugin/shared/protocol.ts";
 import type { InboxRow } from "../../plugin/shared/contacts-connection/db.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import type { User } from "../accounts.ts";
@@ -153,7 +154,8 @@ route("GET", "/api/threads/:id/people", (req, res, { params }) => {
 });
 // Its agent gets it as your next message, wrapped as theirs: their words, your decision to send them on, and a line
 // of yours (`note`) if you add one. Several of theirs (`ids`) go in one message, oldest first, so it reads them all
-// before it acts on one. It waits for a turn that's running to end, as anything you send does.
+// before it acts on one: as many as a message holds, and the answer says which are left (`rest`), for the page to send
+// next. It waits for a turn that's running to end, as anything you send does.
 type Pass = { ids?: unknown; note?: string | null; queue?: boolean };
 async function pass(req: Req, res, id: string, ids: unknown, b: Pass) {
   const list = commentsOf(req, res, id, ids);
@@ -165,13 +167,17 @@ async function pass(req: Req, res, id: string, ids: unknown, b: Pass) {
   const p = postOr404(req, res, id, "own");
   if (!p) return;
   const by = req.user!.display_name || req.user!.username;
-  const note = str(b.note, TEXT_MAX);
-  const text = passedText(nameOf(list[0].user_id), list.map((c) => c.text), by, note);
-  await steer(req, res, p.D, "post.deliver", { post: p.local, text, own: note, ...((b.queue ?? p.s.busy) ? { queue: true } : {}) }, {
-    after: () => {
+  // Your line goes with the last of them.
+  const noteFor = (n: number) => (n === list.length ? str(b.note, TEXT_MAX) : "");
+  const textFor = (n: number) => passedText(nameOf(list[0].user_id), list.slice(0, n).map((c) => c.text), by, noteFor(n), list.length - n);
+  let n = list.length;
+  while (n > 1 && textFor(n).length > MESSAGE_MAX) n--;
+  await steer(req, res, p.D, "post.deliver", { post: p.local, text: textFor(n), own: noteFor(n), ...((b.queue ?? p.s.busy) ? { queue: true } : {}) }, {
+    after: (out) => {
       const at = now();
-      for (const c of list) people().passed(c.id, at);
+      for (const c of list.slice(0, n)) people().passed(c.id, at);
       changed(id);
+      if (n < list.length) Object.assign(out, { rest: list.slice(n).map((c) => c.id) });
     },
   });
 }

@@ -31,7 +31,7 @@ import { HOOK_HEADER } from "../../../plugin/shared/hooks.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../../components/Avatar.tsx";
 import { Icon } from "../../components/Icon.tsx";
 import type { IconName } from "../../components/Icon.tsx";
-import { answerQ, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
+import { answerInWords, askerOf, AskBlock, AskPreview, askSpot, choicesOf, threadQs, useAllowAuto, useAnswering, WaitingElsewhere, waitsElsewhere } from "../../components/post/Ask.tsx";
 import { postHref } from "../../components/post/FeedPostCard.tsx";
 import { Poll } from "../../components/post/Poll.tsx";
 import { Bubble, pollShown, pollTold, quickOk, routineOfMsg, Undelivered, writerOf } from "../../components/thread/Bubble.tsx";
@@ -148,7 +148,7 @@ export function ChatConvo({ detail, first = "" }: { detail: ThreadDetail; first?
       {open && by.picks ? <Answers key={open.id} q={open} /> : act ? <ChatPicks cx={cx} plan={plan} replies={replies} /> : null}
       <div className="cm-reply">
         <div className="wb-replycard comments">
-          {t.talk ? <TalkReplyBox s={s} msgs={s.messages} plain /> : <ReplyBox s={t} plain onWords={open && by.words ? (text) => void answerQ(open.id, { value: text }) : undefined} picks={picks} />}
+          {t.talk ? <TalkReplyBox s={s} msgs={s.messages} plain /> : <ReplyBox s={t} plain onWords={open && by.words ? (text) => answerInWords(open.id, text) : undefined} picks={picks} />}
         </div>
       </div>
     </>
@@ -222,14 +222,10 @@ export const Said = ({ who, children }: { who: "you" | Teller; children: ReactNo
 // What a question offers, over the box: a press answers it.
 function Answers({ q }: { q: Question }) {
   const auto = useAllowAuto(q);
-  const [sent, setSent] = useState(false);
-  const answer = (value: string, mode?: "auto") => {
-    setSent(true);
-    void answerQ(q.id, { value, ...(mode ? { mode } : {}) });
-  };
+  const [sending, send] = useAnswering(q.id);
   const [first, ...rest] = choicesOf(q);
   const button = (label: string, value: string, mode?: "auto") => (
-    <button className="quick" type="button" key={`${value}${mode || ""}`} disabled={sent} onClick={() => answer(value, mode)}>
+    <button className="quick" type="button" key={`${value}${mode || ""}`} disabled={sending} onClick={() => send({ value, ...(mode ? { mode } : {}) })}>
       {label}
     </button>
   );

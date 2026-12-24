@@ -24,7 +24,7 @@ import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { SendBox, SendButton } from "../SendBox.tsx";
-import { WordsBox, sendWords } from "../WordsBox.tsx";
+import { WordsBox } from "../WordsBox.tsx";
 import { Since } from "../Time.tsx";
 import { AskBlock, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, typedText } from "./Bubble.tsx";
@@ -32,7 +32,7 @@ import { FileChip } from "./FileChip.tsx";
 import { BgTasks } from "./BgTasks.tsx";
 import { StopButton, goingNow, stoppable } from "./Live.tsx";
 import { foldPics, knownFiles } from "./msg-pics.ts";
-import { QueueTray, ReplyBox, WaitTray, queues, sendAbout, useSending } from "./ReplyBox.tsx";
+import { QueueTray, ReplyBox, WaitTray, queues, sendAbout, sendWords, useSending } from "./ReplyBox.tsx";
 import { archivable, archiveThread } from "./Actions.tsx";
 import { useSideRead, useSides } from "./side-read.ts";
 import type { SideRead } from "./side-read.ts";
@@ -290,13 +290,18 @@ const batchOf = (held: PersonSaid[], picked: Record<string, boolean>) => {
   return { list: some.length ? some : held, n: some.length ? String(some.length) : `all ${held.length}` };
 };
 const pick = (list: PersonSaid[], on: boolean) => usePanes.setState((s) => ({ picked: { ...s.picked, ...Object.fromEntries(list.map((n) => [n.id, on])) } }));
+// Those that don't fit in one message go in the next (`rest`), once the agent is done with the first.
 async function sendOn(t: Thread, list: PersonSaid[], note = ""): Promise<boolean> {
-  const r = await post(`${peopleAt(t)}/pass`, { ids: list.map((n) => n.id), queue: queues(t), ...(note ? { note } : {}) });
-  if (r.ok) {
-    pick(list, false);
-    toast(`Sent${countOf(list)} to ${agentTo(t)}.`);
+  let queue = queues(t);
+  for (let left = list; left.length; queue = true) {
+    const r = await post<{ rest?: string[] }>(`${peopleAt(t)}/pass`, { ids: left.map((n) => n.id), queue, ...(note ? { note } : {}) });
+    if (!r.ok) return false;
+    const rest = left.filter((n) => r.data.rest?.includes(n.id));
+    pick(left.filter((n) => !rest.includes(n)), false);
+    left = rest;
   }
-  return r.ok;
+  toast(`Sent${countOf(list)} to ${agentTo(t)}.`);
+  return true;
 }
 async function reject(t: Thread, list: PersonSaid[]): Promise<boolean> {
   const ids = list.map((n) => n.id);

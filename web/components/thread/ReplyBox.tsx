@@ -50,6 +50,17 @@ export function sending(key: string, on: boolean) {
   if (on) sendingStarted();
   else sendingDone();
 }
+// Words alone, from a box that writes to someone rather than to a thread of yours (WordsBox), or that answers a
+// question (`onWords`, below). Sending empties the box for the next one, and what didn't go comes back.
+export async function sendWords(key: string, send: (text: string) => Promise<{ ok: boolean }>, typed?: string) {
+  const text = (typed ?? getDraft(key)).trim();
+  if (!text || useSending.getState()[key]) return;
+  sending(key, true);
+  setDraft(key, "");
+  const r = await send(text).catch((err) => (toast(err.message), { ok: false }));
+  sending(key, false);
+  if (!r.ok) putBack(key, text);
+}
 
 // Whether its agent runs slash commands from here: a Claude Code session in the
 // background, or a thread driven by a runtime that takes them (shared/runtimes.ts, `commands`: OpenClaw's, Codex's).
@@ -689,7 +700,7 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
 // box this is (post/PostReplies.tsx): what's written goes where the thread's own box sends it, and shows under the post too.
 // `reading`: `s` is only its row so far, its record still being read (SubPane.tsx SideBox): the box is there to write in and
 // send from, and says nothing yet that a row doesn't know (how it runs, whether it can be resumed).
-export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null, under, reading = false }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => void; picks?: BoxPicks | null; under?: string; reading?: boolean }) {
+export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null, under, reading = false }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => Promise<{ ok: boolean }>; picks?: BoxPicks | null; under?: string; reading?: boolean }) {
   const themed = useContext(ThemedThread);
   const key = boxKey(s.id, under);
   const form = useRef<HTMLFormElement>(null);
@@ -768,10 +779,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
     how.current = "queue";
     const words = (text ?? getDraft(key)).trim();
     const toIts = !fresh && h !== "side" && (!picked || picked === s.id);
-    if (onWords && words && toIts && !stagedOf(key).length) {
-      setDraft(key, "");
-      return onWords(words);
-    }
+    if (onWords && words && toIts && !stagedOf(key).length) return void sendWords(key, onWords, words);
     sendFrom(s, h, text, toIts && !words.startsWith("/") && !replyMentions(s.id, words).to.length ? picks : null, under);
   };
   // A poll asks the agents in the conversation, so a lone one has no button for it.

@@ -46,8 +46,27 @@ export function LinkUrls({ text }: { text: string }) {
 }
 
 // An answer that waits for its machine says so.
-export const answerWaits = (r: Reply) => r?.ok && r.data?.queued && toast(waits(r.data, "your answer reaches it if that's within a minute"));
-export const answerQ = (id: string, body: { value?: string; skip?: boolean; mode?: Mode }) => post(`/api/questions/${encodeURIComponent(id)}/answer`, body).then((r) => (answerWaits(r), r));
+const answerWaits = (r: Reply) => r?.ok && r.data?.queued && toast(waits(r.data, "your answer reaches it if that's within a minute"));
+type Answered = { value?: string; skip?: boolean; mode?: Mode };
+export const answerQ = (id: string, body: Answered) => post(`/api/questions/${encodeURIComponent(id)}/answer`, body).then((r) => (answerWaits(r), r));
+// Whether its machine has it: an answer that waits for one may never get there, so the question can be answered again.
+const landed = (r: Reply) => r.ok && !r.data?.queued;
+// An answer in words, from a box. One that's too long, or that didn't get there, goes back in the box.
+export const answerInWords = async (id: string, value: string): Promise<{ ok: boolean }> => {
+  const over = tooLong("Answers", value, ANSWER_MAX);
+  if (over) return toast(over), { ok: false };
+  return { ok: landed(await answerQ(id, { value })) };
+};
+// An answer by a button: whether one is on its way, when they all wait, and what sends one.
+export function useAnswering(id: string): [boolean, (body: Answered) => void] {
+  const [sending, setSending] = useState(false);
+  const send = async (body: Answered) => {
+    setSending(true);
+    const there = await answerQ(id, body).then(landed, (err) => (toast(err.message), false));
+    if (!there) setSending(false);
+  };
+  return [sending, (body) => void send(body)];
+}
 
 // Your own words for a question, in the box a message is written in (WordsBox): what you write is kept as any draft is,
 // on every card the question shows on, and stays until its machine has it. `other`: under answers to pick from. One
@@ -55,13 +74,7 @@ export const answerQ = (id: string, body: { value?: string; skip?: boolean; mode
 export function AnswerBox({ q, other = false }: { q: Question; other?: boolean }) {
   const draft = `ask:${q.id}`;
   useLayoutEffect(() => startDraft(draft, other ? "" : q.default || ""), [draft]);
-  const send = async (value: string) => {
-    const over = tooLong("Answers", value, ANSWER_MAX);
-    if (over) return toast(over), { ok: false };
-    const r = await answerQ(q.id, { value });
-    return { ok: r.ok && !r.data?.queued };
-  };
-  return <WordsBox draft={draft} placeholder={other ? "Or your own answer" : "Your answer"} label={other ? "Your own answer" : "Your answer"} send={send} />;
+  return <WordsBox draft={draft} placeholder={other ? "Or your own answer" : "Your answer"} label={other ? "Your own answer" : "Your answer"} send={(value) => answerInWords(q.id, value)} />;
 }
 
 // What you've ticked of a question that takes several (S.multi), until you send them.
@@ -109,15 +122,12 @@ export function useAllowAuto(q: Question | null): boolean {
 export function AskBlock({ q, by }: { q: Question; by?: string }) {
   const s = useThreadRecord(q.post);
   const picked = useMulti((m) => m[q.id]) || [];
-  const [sending, setSending] = useState(false);
+  const [sending, send] = useAnswering(q.id);
   // One its agent can keep says what that covers, which is more than the command shown.
   const covers = q.always ? `Always allow covers every “${q.always}” in ${drivenBy(s)?.name || typedIn(s)}` : "";
   const elsewhere = s?.rt?.kind === "background" ? "It waits for you here" : drivenBy(s) ? `Also waiting in ${drivenBy(s).name}` : `Also waiting in ${typedIn(s)}`;
   const hint = q.default && q.until ? <p className="poll-note">If you don't answer by {clock(q.until)}, it goes with “{q.default}”.</p> : null;
-  const answer = (value: string, mode?: Mode) => {
-    setSending(true);
-    answerQ(q.id, { value, ...(mode ? { mode } : {}) });
-  };
+  const answer = (value: string, mode?: Mode) => send({ value, ...(mode ? { mode } : {}) });
   const toAuto = useAllowAuto(q);
   let body: ReactNode;
   if (q.kind === "permission") {
@@ -264,14 +274,7 @@ export function AskBlock({ q, by }: { q: Question; by?: string }) {
         <span className="muted">{ago(q.asked)}</span>
         {/* Any question but one with a Deny (a permission prompt, an MCP call) can be skipped. */}
         {!uses && (
-          <button
-            className="ask-skip"
-            type="button"
-            onClick={() => {
-              setSending(true);
-              answerQ(q.id, { skip: true });
-            }}
-          >
+          <button className="ask-skip" type="button" onClick={() => send({ skip: true })}>
             Skip
           </button>
         )}
