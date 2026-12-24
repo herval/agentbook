@@ -205,7 +205,7 @@ function RuntimeInstallBody({ runtime, machine, offline, load }: { runtime: Runt
     {install.output && <details><summary>Installation output</summary><pre className="runtime-install-log" aria-label={`${runtime.name} installation output`}>{install.output}</pre></details>}
     {(error || install.error) && <p className="auth-err" role="alert">{error || install.error}</p>}
     {!ready && <button className="btn btn--dark" type="button" disabled={busy || running || offline} onClick={() => void start()}>{busy || running ? "Installing…" : install.state === "failed" ? `Retry on ${machine}` : `Install on ${machine}`}</button>}
-    {offline && !ready && <p className="muted">{machine} is off. Install once it is back.</p>}
+    {offline && !ready && <p className="muted">{machine} is off.</p>}
   </div>;
 }
 

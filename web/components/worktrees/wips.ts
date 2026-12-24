@@ -401,7 +401,7 @@ export const dropTitle = (w: Wip) => `Everything on ${w.branch} is on ${w.base}:
 // WIP's Clean up, for the branch of the thread a button's on (its machine checks it all again).
 export async function cleanBranch(w: Wip) {
   const r = await post<{ removed?: boolean }>(`/api/wip/clean?machine=${encodeURIComponent(w.machine)}`, { root: w.root, branch: w.branch });
-  if (r.ok && r.data.queued) toast(waits(r.data, "it cleans it up"));
+  if (r.ok && r.data.queued) toast(waits(r.data, "the branch is deleted"));
   else if (r.ok) toast(`Deleted ${w.branch}${r.data.removed ? ", and its worktree" : ""}.`);
   return r.ok;
 }

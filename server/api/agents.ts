@@ -39,51 +39,51 @@ route("GET", "/api/history", async (req, res, { query }) => {
 route("POST", "/api/history", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; days?: unknown; out_agents?: unknown; out_folders?: unknown; codex_tools?: unknown; claude_plugin?: unknown }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can pick what comes in from it.");
+  if (!D) return fail(res, 403, "Only a machine's owner can pick what comes in from there.");
   if (b.days !== null && !(Number.isInteger(b.days) && (b.days as number) >= 0 && (b.days as number) <= 36500)) return fail(res, 400, "Pick a number of days, or all of them.");
   const strings = (x: unknown, max: number, len: number) => (Array.isArray(x) ? x.filter((s) => typeof s === "string" && s.length <= len).slice(0, max) : []);
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Pick once it is back.`);
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Pick when ${D.name} is back.`);
   await steer(req, res, D, "history.pick", { days: b.days, out_agents: strings(b.out_agents, 20, 40), out_folders: strings(b.out_folders, 500, 4096), codex_tools: b.codex_tools === true, claude_plugin: b.claude_plugin === true });
 });
 // The card's last word dismissed: told to the machine, which says it, so it's gone from every page of yours.
 route("POST", "/api/history/seen", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can dismiss its card.");
+  if (!D) return fail(res, 403, "Only a machine's owner can dismiss the card.");
   await steer(req, res, D, "history.seen", {});
 });
 route("POST", "/api/agents", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; kind?: string; name?: string; config_dir?: string }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can add its agents.");
+  if (!D) return fail(res, 403, "Only a machine's owner can add agents there.");
   if (!Object.hasOwn(AGENT_CONFIGS, b.kind)) return fail(res, 400, "That runtime does not support separate agent configurations.");
   if (typeof b.name !== "string" || !b.name.trim() || b.name.trim().length > 80) return fail(res, 400, "Give this agent a name of up to 80 characters.");
   if (b.config_dir != null && (typeof b.config_dir !== "string" || b.config_dir.length > 4096)) return fail(res, 400, "Enter a valid config directory.");
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Add an agent when it reconnects.`);
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Add the agent when ${D.name} is back.`);
   await steer(req, res, D, "agent.create", { kind: b.kind, name: b.name.trim(), config_dir: b.config_dir?.trim() || "" });
 });
 route("POST", "/api/runtimes/install", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; kind?: string }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can install agents on it.");
+  if (!D) return fail(res, 403, "Only a machine's owner can install agents there.");
   if (!(INSTALLABLE as string[]).includes(b.kind)) return fail(res, 400, "That runtime has no in-app installer.");
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Install once it is back.`);
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Install when ${D.name} is back.`);
   await steer(req, res, D, "runtime.install", { kind: b.kind });
 });
 // Its app updated on that machine, by the app's own update command there: only the runtime's name goes.
 route("POST", "/api/runtimes/update", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; kind?: string }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can update agents on it.");
-  if (!(UPDATABLE as string[]).includes(b.kind)) return fail(res, 400, "agentbook can't update that agent.");
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Update once it is back.`);
+  if (!D) return fail(res, 403, "Only a machine's owner can update agents there.");
+  if (!(UPDATABLE as string[]).includes(b.kind)) return fail(res, 400, "That runtime has no in-app update.");
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Update when ${D.name} is back.`);
   await steer(req, res, D, "runtime.update", { kind: b.kind });
 });
 // agentbook put in its app there as a chat channel, or taken out (Hermes's).
 route("POST", "/api/runtimes/channel", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; kind?: string; on?: boolean }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can change its agents.");
+  if (!D) return fail(res, 403, "Only a machine's owner can change agents there.");
   if (!(CHANNELED as string[]).includes(b.kind) || typeof b.on !== "boolean") return fail(res, 400, "That runtime takes no channel.");
   if (!relay.online(D)) return fail(res, 503, `${D.name} is off.`);
   await steer(req, res, D, "runtime.channel", { kind: b.kind, on: b.on });
@@ -91,9 +91,9 @@ route("POST", "/api/runtimes/channel", async (req, res, { query }) => {
 for (const action of ["configure", "login"] as const) route("POST", `/api/runtimes/${action}`, async (req, res, { query }) => {
   const b = await readBody<Record<string, string>>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can set up its providers.");
+  if (!D) return fail(res, 403, "Only a machine's owner can set up providers there.");
   if (!isProviderRuntime(b.kind) || (action === "login" && !SIGN_IN.includes(b.kind))) return fail(res, 400, "That runtime has no provider setup here.");
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Set it up once it is back.`);
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is off. Set the provider up when ${D.name} is back.`);
   const args: Record<string, string> = { kind: b.kind };
   for (const k of action === "login" ? ["step", "code"] : ["provider", "model", "endpoint", "key"]) if (b[k] != null) args[k] = b[k];
   await steer(req, res, D, `runtime.${action}`, args, { wait: 60e3 });
@@ -146,10 +146,10 @@ route("GET", "/api/acp/agents", async (req, res, { query }) => {
 route("POST", "/api/acp/install", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; registry_id?: string; name?: string; env?: Record<string, string> }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can install ACP agents on it.");
+  if (!D) return fail(res, 403, "Only a machine's owner can install ACP agents there.");
   const registry_id = str(b.registry_id, 80).trim();
   if (!registry_id) return fail(res, 400, "Pick an agent from the ACP Registry.");
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Install once it reconnects.`);
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Install when ${D.name} is back.`);
   const args: Record<string, unknown> = { registry_id };
   if (b.name != null && b.name.trim()) args.name = str(b.name, 80).trim();
   if (b.env && typeof b.env === "object" && !Array.isArray(b.env)) args.env = b.env;
@@ -158,10 +158,10 @@ route("POST", "/api/acp/install", async (req, res, { query }) => {
 route("POST", "/api/acp/configure", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; agent?: string; name?: string; env?: Record<string, string>; unset?: string[]; remove?: boolean }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can configure its ACP agents.");
+  if (!D) return fail(res, 403, "Only a machine's owner can configure ACP agents there.");
   const agent = str(b.agent, 120).trim();
   if (!agent) return fail(res, 400, "Choose an ACP agent.");
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Configure once it reconnects.`);
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Configure when ${D.name} is back.`);
   const args: Record<string, unknown> = { agent };
   if (b.name != null && b.name.trim()) args.name = str(b.name, 80).trim();
   if (b.env && typeof b.env === "object" && !Array.isArray(b.env)) args.env = b.env;
@@ -172,10 +172,10 @@ route("POST", "/api/acp/configure", async (req, res, { query }) => {
 route("POST", "/api/acp/update", async (req, res, { query }) => {
   const b = await readBody<{ machine?: string; agent?: string }>(req);
   const D = deviceFor(req, query.get("machine") || b.machine);
-  if (!D) return fail(res, 403, "Only a machine's owner can update its ACP agents.");
+  if (!D) return fail(res, 403, "Only a machine's owner can update ACP agents there.");
   const agent = str(b.agent, 120).trim();
   if (!agent) return fail(res, 400, "Choose an ACP agent.");
-  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Update once it reconnects.`);
+  if (!relay.online(D)) return fail(res, 503, `${D.name} is offline. Update when ${D.name} is back.`);
   await steer(req, res, D, "acp.update", { agent }, { wait: 180e3 });
 });
 

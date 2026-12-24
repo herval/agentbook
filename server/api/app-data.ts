@@ -339,7 +339,7 @@ const SAVES_MS = 5 * 60e3;
 const saves = new Map<string, number[]>();
 async function publish(p: Page, u: User, a: Data): Promise<unknown> {
   const refuse = (code: string, message: string, extra: Data = {}) => Object.assign(new RowsError(code, message), { extra });
-  if (levelOf(p, u) === "view") throw refuse("not_writer", "Only the people who can edit this page change its files.");
+  if (levelOf(p, u) === "view") throw refuse("not_writer", "Only the people who can edit this page can save new versions.");
   if (!saysOf(p).publish) throw refuse("not_granted", "This page isn't allowed to save new versions.");
   if (p.archived) throw refuse("not_granted", "It's archived.");
   const now = Date.now();

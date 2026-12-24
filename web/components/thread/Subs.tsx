@@ -114,7 +114,7 @@ export async function bringBack(side: Thread, to: string, b?: HTMLButtonElement)
   const r = await sayToThread(to, text, { queue: !!t && !!(t.busy || t.going?.length) && t.state !== "done" && !t.asleep && t.rt?.kind !== "cloud" && !t.rt?.remote, toastIt: false, own });
   if (b) b.disabled = false;
   if (!r.ok) return;
-  toast(r.data.queued ? waits(r.data, "it gets the reply") : `Sent ${threadName(side)}'s reply to ${threadLabelled(threadRow(to)) || "this thread"}.`);
+  toast(r.data.queued ? waits(r.data, "the reply arrives") : `Sent ${threadName(side)}'s reply to ${threadLabelled(threadRow(to)) || "this thread"}.`);
 }
 export function BringBack({ parent, x }: { parent: Thread; x: Sub }) {
   // The thread it went on from: its parent, or another subthread of that one, whose row doesn't say its session (it has

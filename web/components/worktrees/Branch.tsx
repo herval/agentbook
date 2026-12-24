@@ -99,14 +99,14 @@ export function BranchPage({ w }: { w: Wip }) {
     const q = w.machine ? `?machine=${encodeURIComponent(w.machine)}` : "";
     if (step === "yes") {
       const r = await post<{ removed?: boolean }>(`/api/wip/clean${q}`, { root: w.root, branch: w.branch });
-      if (r.ok && r.data.queued) toast(waits(r.data, "it cleans it up"));
+      if (r.ok && r.data.queued) toast(waits(r.data, "the branch is cleaned up"));
       else if (r.ok) {
         toast(`Cleaned up ${w.branch}${r.data.removed ? ", and removed its worktree" : ""}.`);
         location.hash = "#/";
       }
     } else {
       const r = await post<{ removed?: boolean; sha?: string }>(`/api/wip/discard${q}`, { root: w.root, branch: w.branch, sha: w.sha });
-      if (r.ok && r.data.queued) toast(waits(r.data, "it discards it"));
+      if (r.ok && r.data.queued) toast(waits(r.data, "the branch is discarded"));
       else if (r.ok) {
         toast(`Discarded ${w.branch}${r.data.removed ? ", and removed its worktree" : ""}. git branch ${w.branch} ${String(r.data.sha || w.sha).slice(0, 7)} brings its commits back.`);
         location.hash = "#/";

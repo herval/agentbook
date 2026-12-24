@@ -106,7 +106,7 @@ function SubBody({ detail, sid }: { detail: ThreadDetail; sid: string }) {
               </div>
             )}
             <SubLive t={t} x={x} />
-            {x.can.say === "parent" && t.mine !== false && <SubAsk t={t} x={x} note />}
+            {x.can.say === "parent" && t.mine !== false && <SubAsk t={t} x={x} />}
           </div>
         </article>
       </main>

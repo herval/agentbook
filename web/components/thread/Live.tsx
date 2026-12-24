@@ -73,8 +73,8 @@ export function StopButton({ s, className = "btn btn--line btn--sm" }: { s: Thre
         if (r.ok) {
           un.delete(s.id);
           useLiveUi.setState({ unstopped: un });
-          const on = s.left?.length ? " What it left running on its own goes on: stop that below." : "";
-          toast(r.data.queued ? waits(r.data, "it stops") : force ? `Stopped. Write to it to pick it up.${on}` : `Stopped.${on}`);
+          const on = s.left?.length ? " What the turn left running goes on: stop that below." : "";
+          toast(r.data.queued ? waits(r.data, "the turn stops") : force ? `Stopped. Write to the thread to go on.${on}` : `Stopped.${on}`);
         } else {
           b.disabled = false;
           if (r.data?.force) useLiveUi.setState({ unstopped: un.add(s.id) });
@@ -319,7 +319,7 @@ export function WorkerSteps({ s, w, got }: { s: Thread; w: Worker; got: StepsRea
   const all_ = useIsOpen(`wa:${w.id}`);
   if (!got?.steps) return <p className="wk-note muted">{got?.error ? got.error : "Reading its steps…"}</p>;
   const all = got.steps;
-  if (!all.length) return <p className="wk-note muted">{got.gone ? "The history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
+  if (!all.length) return <p className="wk-note muted">{got.gone ? "OpenClaw no longer has the history." : "No steps yet."}</p>;
   const shown = all_ ? all : all.slice(-WORKER_SHOWN);
   const before = (got.n || 0) - all.filter((x) => x.kind === "tool").length; // its machine keeps its latest only
   const going = workerGoing(w);

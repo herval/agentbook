@@ -268,7 +268,7 @@ function Answer({ m, r, known }: { m: Message; r: Thread; known: Map<string, { n
 }
 
 // Who a person's messages go to once you send them on: the thread's agent, by its name; none on a thread of your own.
-const agentTo = (t: Thread) => (t.talk ? null : threadLabelled(t) || "its agent");
+const agentTo = (t: Thread) => (t.talk ? null : threadLabelled(t) || "the agent");
 const mayAct = (t: Thread) => t.mine !== false;
 function personLine(x: Sub, t: Thread): string {
   const notes = x.person.notes;
@@ -533,15 +533,15 @@ function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: Pers
 // A subagent still running is only reached through its parent, which passes what you wrote on to it (its machine tells
 // it which of its subagents are running and how to reach each), so it goes now rather than waiting for the parent's
 // turn, and for that subagent, to end. About anything else, it waits for the parent's turn as any message does.
-export function SubAsk({ t, x, note = false }: { t: Thread; x: Sub; note?: boolean }) {
+export function SubAsk({ t, x }: { t: Thread; x: Sub }) {
   const what = SUB_KINDS[x.kind].toLowerCase();
   const live = x.kind === "subagent" && runs(x);
-  if (live) return <SubBox to={t} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder="Write to this subagent" note={note ? `Goes to ${threadName(t)} now, which passes it on to this subagent.` : null} />;
-  return <SubBox to={t} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${t.label} about this ${what}`} note={note ? `Goes to ${t.label}, quoting this ${what}.` : null} />;
+  if (live) return <SubBox to={t} id={x.id} wrap={(said) => `For your subagent "${x.title}", which is still running: pass this on to it.\n\n${said}`} queue={false} placeholder={`Write to this subagent through ${t.label}`} />;
+  return <SubBox to={t} id={x.id} wrap={(said) => `About your ${what} "${x.title}":\n\n${said}`} placeholder={`Ask ${t.label} about this ${what}`} />;
 }
 
 // `queue`: whether it waits for the thread's turn to end; by default, while it works.
-function SubBox({ to, id, wrap, queue, placeholder, note = null }: { to: Thread; id: string; wrap: (said: string) => string; queue?: boolean; placeholder: string; note?: string | null }) {
+function SubBox({ to, id, wrap, queue, placeholder }: { to: Thread; id: string; wrap: (said: string) => string; queue?: boolean; placeholder: string }) {
   const key = `about:${id}`;
   const busy = useSending((x) => !!x[key]);
   const send = (typed?: string) => void sendAbout(to, key, wrap, { queue, typed });
@@ -558,7 +558,6 @@ function SubBox({ to, id, wrap, queue, placeholder, note = null }: { to: Thread;
         <SendButton to={to.label} off={busy} />
       </SendBox>
       <StagedChips draftKey={key} />
-      {note && <p className="sub-ask-note muted">{note}</p>}
     </form>
   );
 }

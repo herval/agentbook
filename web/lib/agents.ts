@@ -61,7 +61,7 @@ export const inCloud = (s: { cloud?: string | null; rt?: { kind?: string; remote
 export const sortAgents = (list) => [...list].sort((a, b) => a.name.localeCompare(b.name) || Number(a.machine !== S.data?.machine) - Number(b.machine !== S.data?.machine) || String(a.machine).localeCompare(String(b.machine)));
 // What to say of something sent to a machine that hasn't answered: it's off (it waits for it to be back), or it's
 // on and not done with it yet (it may be waiting for an OK there).
-export const waits = (d, what) => (d.offline ? `${d.waiting} is off: ${what} when it's back.` : `${d.waiting} hasn't answered yet: ${what} once it does (it may want an OK there: agentbook-cli approve).`);
+export const waits = (d, what) => (d.offline ? `${d.waiting} is off: ${what} when ${d.waiting} is back.` : `${d.waiting} hasn't answered yet: ${what} once ${d.waiting} does. If ${d.waiting} asks for an OK, run agentbook-cli approve there.`);
 // Why an agent is offline: its machine isn't connected to agentbook, or agentbook can't reach the gateway its
 // agents run behind (OpenClaw's), since when, and what went wrong.
 export function offlineWhy(a) {

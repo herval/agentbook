@@ -109,7 +109,7 @@ function keepPicture(p: Page, buf: Buffer, sha: string, by: By): string {
 }
 // One its page gives it ({ b64 }), from whoever may edit. -> what an element names it by.
 export async function pictureGiven(p: Page, a: Data, edits: boolean, by: By, uid: string): Promise<{ src: string }> {
-  if (!edits) throw new RowsError("not_granted", "you can see this whiteboard, not change it.");
+  if (!edits) throw new RowsError("not_granted", "you can only view this whiteboard.");
   if (!(await boardReady(p))) throw new RowsError("unavailable", `the elements are on ${machineName(recordMachine(p)) || "another machine"}.`);
   const buf = Buffer.from(typeof a.b64 === "string" ? a.b64 : "", "base64");
   if (buf.length > PICTURE_BYTES) throw bad(`a picture is ${mb(PICTURE_BYTES)} at most; that's ${mb(buf.length)}.`);
@@ -254,7 +254,7 @@ const made = new Set<string>(); // the edits made lately, by the keys their fram
 export async function boardCall(p: Page, op: string, a: Data, edits: boolean, by: By): Promise<unknown> {
   if (op === "board.since") return changedSince(p, a, META);
   if (op !== "board.edit") return undefined;
-  if (!edits) throw new RowsError("not_granted", "Couldn't save: you can see this whiteboard, not change it.");
+  if (!edits) throw new RowsError("not_granted", "Couldn't save: you can only view this whiteboard.");
   if (!(await boardReady(p))) throw new RowsError("unavailable", `Couldn't save: the elements are on ${machineName(recordMachine(p)) || "another machine"}.`);
   // One that came already, whose answer got lost, isn't made twice.
   const key = typeof a.key === "string" && a.key ? `${p.id} ${a.key.slice(0, 80)}` : "";

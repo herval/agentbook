@@ -113,7 +113,7 @@ export function PullPage({ x }: { x: Wip }) {
   const cleanIt = async () => {
     setBusy(true);
     const r = await post<{ removed?: boolean; sha?: string }>(`/api/wip/discard${l.machine ? `?machine=${encodeURIComponent(l.machine)}` : ""}`, { root: l.root, branch: l.branch, sha: l.sha });
-    if (r.ok && r.data.queued) toast(waits(r.data, "it removes the branch"));
+    if (r.ok && r.data.queued) toast(waits(r.data, "the branch is removed"));
     else if (r.ok) toast(`Removed ${l.branch}${r.data.removed ? ", and its worktree" : ""}. git branch ${l.branch} ${String(r.data.sha || l.sha).slice(0, 7)} brings it back.`);
     setBusy(false);
     setCleaning(null);

@@ -142,7 +142,7 @@ function SaidSteps({ x, got, going, thread }: { x: Sub; got: StepsRead | null | 
   const [all, setAll] = useState(false);
   const [unfolded, setUnfolded] = useState<Set<number>>(() => new Set());
   if (!got?.steps) return <p className="wk-note muted">{got?.error || "Reading the steps…"}</p>;
-  if (!got.steps.length) return <p className="wk-note muted">{got.gone ? "The history is gone: OpenClaw doesn't keep it anymore." : "No steps yet."}</p>;
+  if (!got.steps.length) return <p className="wk-note muted">{got.gone ? "OpenClaw no longer has the history." : "No steps yet."}</p>;
   const list = saidRuns(got.steps, going);
   const from = all ? 0 : Math.max(0, list.length - RUNS_SHOWN);
   const before = (got.n || 0) - got.steps.filter((st) => st.kind === "tool").length; // its machine keeps its latest only
@@ -191,6 +191,6 @@ export function SubOutput({ t, x }: { t: Thread; x: Sub }) {
   useEffect(() => {
     if (g.out) readGoing(t.id, g.id);
   }, [t.id, g.id, g.out]);
-  if (!g.out) return <p className="muted sub-note">The machine can't read the output.</p>;
+  if (!g.out) return <p className="muted sub-note">No output file on {t.machine || "the machine"}.</p>;
   return <GoingOut s={t} g={g} />;
 }

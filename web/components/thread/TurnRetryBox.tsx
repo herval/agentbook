@@ -15,7 +15,7 @@ export function RetryButton({ onRetry }: { onRetry: Retry }) {
     try {
       const r = await onRetry();
       if (!r.ok) setBusy(false);
-      else if (r.data?.queued) toast(waits(r.data, "it's picked up"));
+      else if (r.data?.queued) toast(waits(r.data, "the turn goes on"));
     } catch (err) {
       toast(err.message);
       setBusy(false);

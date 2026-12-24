@@ -72,6 +72,6 @@ export function ProviderSetup({ runtime, machine, offline, load }: { runtime: Ru
     {(error || saved?.error) && <p className="auth-err" role="alert">{error || saved.error}</p>}
     {done && <p role="status">{done}</p>}
     <p className="muted small">Credentials stay on {machine}. Existing native setup still works until you save a provider here. Changes require this runtime's active threads to finish first.</p>
-    {offline && <p className="muted">{machine} is off. Set it up once it is back.</p>}
+    {offline && <p className="muted">{machine} is off.</p>}
   </div>;
 }

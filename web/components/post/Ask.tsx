@@ -45,8 +45,8 @@ export function LinkUrls({ text }: { text: string }) {
   return <>{out}</>;
 }
 
-// An answer that waits for its machine says so.
-const answerWaits = (r: Reply) => r?.ok && r.data?.queued && toast(waits(r.data, "your answer reaches it if that's within a minute"));
+// An answer that waits for its machine says so, and for how long: past a minute, the question is still open.
+const answerWaits = (r: Reply) => r?.ok && r.data?.queued && toast(r.data.offline ? `${r.data.waiting} is off: your answer arrives if ${r.data.waiting} is back within a minute.` : waits(r.data, "your answer arrives"));
 type Answered = { value?: string; skip?: boolean; mode?: Mode };
 export const answerQ = (id: string, body: Answered) => post(`/api/questions/${encodeURIComponent(id)}/answer`, body).then((r) => (answerWaits(r), r));
 // Whether its machine has it: an answer that waits for one may never get there, so the question can be answered again.
@@ -396,12 +396,12 @@ export function CutOffLine({ thread: s }: { thread: Thread }) {
   if (s.effective === "needs") {
     const said = why.replace(/\.$/, "");
     if (error === "authentication_failed") return <LoginExpired thread={s} />;
-    if (ACCOUNT_ERRORS.has(error)) return <AskNote flag="Your Claude account needs you" icon="alert" text={`Claude Code couldn't reply: ${said}. Sort it out with your Anthropic account, then write to it to pick it up.`} children={<DismissRow s={s} />} />;
+    if (ACCOUNT_ERRORS.has(error)) return <AskNote flag="Your Claude account needs you" icon="alert" text={`Claude Code couldn't reply: ${said}. Fix your Anthropic account, then write to the thread to go on.`} children={<DismissRow s={s} />} />;
     const limit = error === "rate_limit";
-    const how = picking ? "Picking it up." : `It won't go on by itself: ${retry ? "press Retry or write to it" : "write to it"}${limit ? " once that has reset" : ""}.`;
+    const how = picking ? "Going on now." : `${retry ? "Press Retry or write" : "Write"} to the thread to go on${limit ? ", once the limit has reset" : ""}.`;
     return <TurnRetryBox key={s.failed.at} title={limit ? "Usage limit" : "Claude stopped this turn"} text={`${said}. ${how}`} onRetry={retry ? pickup : undefined} more={<DismissAsk s={s} className="btn btn--line btn--sm" />} />;
   }
-  const next = !s.pickup ? "write to it to pick it up" : picking ? "picking it up" : `picks up again at ${clock(s.pickup)}`;
+  const next = !s.pickup ? "write to the thread to go on" : picking ? "going on now" : `goes on at ${clock(s.pickup)}`;
   return (
     <div className="live live--cut" title={why}>
       <Icon name="alert" />

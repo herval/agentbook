@@ -871,7 +871,7 @@ export function QueueTray({ s, queue, compact = false }: { s: Thread; queue: Mes
     b.disabled = true;
     const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/queue`, { op: name, ...(mid ? { mid } : {}) });
     if (!r.ok) b.disabled = false;
-    else if (r.data.queued) toast(waits(r.data, "it does this"));
+    else if (r.data.queued) toast(waits(r.data, "the queue changes"));
     else if (r.data.resumed) toast("Resuming it.");
   };
   // Edit: a queued message back in your box, where you change it and queue it again (last), and out of the queue.

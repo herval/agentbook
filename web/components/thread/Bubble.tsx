@@ -95,7 +95,7 @@ export function Undelivered({ m, s, boxed = false }: { m: Message; s: Thread; bo
     b.disabled = true;
     const r = await post(`/api/sessions/${encodeURIComponent(s.id)}/messages/${encodeURIComponent(m.id)}/${verb}`, {});
     if (!r.ok) b.disabled = false;
-    else if (r.data.queued) toast(waits(r.data, verb === "delete" ? "it's deleted" : "it's sent again"));
+    else if (r.data.queued) toast(waits(r.data, verb === "delete" ? "the message is deleted" : "the message is sent again"));
   };
   const mayAct = s.mine !== false;
   if (dir)

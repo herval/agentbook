@@ -28,7 +28,7 @@ import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 const BOAT_STOPS: Record<string, string> = {
   "sandbox.read": "read your sandboxes",
   "snapshot.read": "make a machine from an image",
-  "environment.read": "give a machine its secrets",
+  "environment.read": "send secrets to a machine",
   "account.read": "show what's left in your wallet",
 };
 const lacksOf = (c: ConnSeen) => (c.lacks || []).filter((s) => BOAT_STOPS[s]);

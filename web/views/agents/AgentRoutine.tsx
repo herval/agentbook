@@ -124,7 +124,7 @@ function Routine({
       setAsking(true);
       const res = await post("/api/launch", { prompt: FIX_ASK, agent: id, on_routine: job, machine: agentOf(id).machine || undefined });
       setAsking(false);
-      if (res.ok) toast(res.data.queued ? waits(res.data, "it starts") : `Asked ${agentOf(id).name || agentName(id)} to fix it, in a thread on it.`);
+      if (res.ok) toast(res.data.queued ? waits(res.data, "the thread starts") : `Asked ${agentOf(id).name || agentName(id)} to fix the routine, in a new thread.`);
       await reload();
     };
     const act = !talks ? null : onIt ? (

@@ -71,7 +71,7 @@ export function Summary({ thread: s }: { thread: Thread }) {
 // Its worktree, when its machine takes Clean up only signed: from here, which signs it.
 async function cleanUp(c: CleanBranch) {
   const r = await post<{ removed?: boolean }>(`/api/wip/clean?machine=${encodeURIComponent(c.machine)}`, { root: c.root, branch: c.branch });
-  if (r.ok && r.data.queued) toast(waits(r.data, "it cleans it up"));
+  if (r.ok && r.data.queued) toast(waits(r.data, "the branch is deleted"));
   else if (r.ok) toast(`Deleted ${c.branch}${r.data.removed ? ", and its worktree" : ""}.`);
   return r.ok;
 }

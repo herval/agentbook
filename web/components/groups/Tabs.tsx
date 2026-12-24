@@ -98,16 +98,16 @@ export function GroupBrief({ g, d }: { g: GroupRow; d: GroupView | null }) {
       <div className="prof-col">
         {mine ? (
           <section className="card box">
-            <h3>What a thread in it is told</h3>
-            <p className="ctx-h">When it starts, and after compacting{told?.as ? `: what ${told.as} is told` : ""}</p>
+            <h3>What threads here are told</h3>
+            <p className="ctx-h">At the start, and after compacting{told?.as ? `: what ${told.as} is told` : ""}</p>
             <pre className="ctx">{told?.start || "Loading…"}</pre>
-            <p className="ctx-h">Then, with each message it gets: what changed in the group</p>
-            <pre className="ctx">{told?.news ? `From the group "${g.name}" since your last turn:\n${told.news}` : "Nothing has happened in it yet."}</pre>
+            <p className="ctx-h">With each message: what changed in the group</p>
+            <pre className="ctx">{told?.news ? `From the group "${g.name}" since your last turn:\n${told.news}` : "Nothing has happened in the group yet."}</pre>
           </section>
         ) : (
           <section className="card box">
-            <h3>What a thread in it is told</h3>
-            <p className="muted">At the start and after compacting: the brief, the people, the other threads and where each stands, and the pages, docs and files. With each message: what changed. Never another thread's steps.</p>
+            <h3>What threads here are told</h3>
+            <p className="muted">The brief, the people, where each thread stands, and the pages, docs and files. Never another thread's steps.</p>
           </section>
         )}
       </div>

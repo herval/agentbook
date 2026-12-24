@@ -46,7 +46,7 @@ export async function pullFromCloud(input: HTMLInputElement | null, { clone, roo
     return;
   }
   if (getApp().route.name !== "feed") go(scopeHref("feed", getApp().route.scope || NO_SCOPE));
-  if (r.data.queued) return toast(waits(r.data, "it pulls it"));
+  if (r.data.queued) return toast(waits(r.data, "the cloud session is pulled"));
   if (r.data.opened) return toast("Teleporting it in a new terminal. The thread shows up here once it starts.");
   // No terminal to open here: the command, to run in one.
   const copied = await Promise.race([navigator.clipboard?.writeText(r.data.cmd).then(() => true, () => false), new Promise((ok) => setTimeout(() => ok(false), 2000))]);

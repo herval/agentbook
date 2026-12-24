@@ -1585,7 +1585,6 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 .sub-page .comments { margin-top: 14px; }
 .sub-steps .wk-steps, .sub-page .wk-out, .sub-page .wk-note { margin-left: 0; margin-right: 0; }
 .sub-note { font-size: 0.84375rem; }
-.sub-ask-note { margin: 4px 0 0 14px; font-size: 0.78125rem; }
 /* someone's on a thread of a person's own: a card among its messages, which opens in place (SubPane.tsx's PersonCard) */
 .subx { min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 .subx.is-on { border-color: color-mix(in srgb, var(--hue) 30%, var(--line)); background: color-mix(in srgb, var(--hue) 4%, var(--card)); }

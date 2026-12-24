@@ -268,7 +268,7 @@ route("POST", "/api/notes/:id/write", async (req, res, { params }) => {
   if (b.emoji !== undefined) w.emoji = str(b.emoji, 16).trim() || "📄";
   if (b.parent !== undefined && (b.parent || null) !== (n.parent || null)) {
     const pid = b.parent ? str(b.parent, 120) : null;
-    if (!noteMine(req, n)) return fail(res, 403, "Only its owner can move it.");
+    if (!noteMine(req, n)) return fail(res, 403, "Only the doc's owner can move the doc.");
     if (!parentOk(n, pid, req.user.id)) return fail(res, 400, "It can't go inside that note.");
     w.parent = pid;
     if (n.tab != null) w.tab = null;

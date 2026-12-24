@@ -596,7 +596,7 @@ function ComposeForm({ m: picked, sheet = false, onStarted, onOwn, onPoll }: { m
       if (r.ok) {
         useStartWith.setState({ [pick]: undefined });
         startAdmin(draft, null);
-        if (r.data.queued) toast(waits(r.data, "it starts"));
+        if (r.data.queued) toast(waits(r.data, "the thread starts"));
         if (bird) void presetUsed(bird);
         // A post for a task: the task follows the session it starts.
         if (forTask && r.data.lid) void post(`/api/tasks/${encodeURIComponent(forTask)}/send`, { launch: r.data.lid, agent: agentIdNow });

@@ -63,7 +63,6 @@ export function GithubAppBox({ x }: { x: ConnCtx }) {
       <SetRows>
         <SetRow
           name="Not set up"
-          note="Everyone here pastes a token to connect GitHub."
           end={
             <button className="btn btn--sm" type="button" aria-label="Set up GitHub App" onClick={() => setSetup(true)}>
               Set up

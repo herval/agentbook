@@ -198,6 +198,8 @@ function NewToThem({ x }: { x: BellLine }) {
 // with; Accept and Decline (an ask) or Open, and Dismiss.
 function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
   const note = inviteNote(x);
+  // What the line under the title doesn't say: what an ask gives away, or what to do about a message held for you.
+  const why = x.kind === "contact-ask" ? "Contacts see only what you share with them." : isAsk(x) ? `You see nothing in "${x.title}" until you accept.` : x.kind === "comment" ? "The agent hasn't seen the message. Reply or send the message on from the thread." : "";
   return (
     <>
       <div className="inbox-card-head" data-invite={x.kind}>
@@ -227,7 +229,7 @@ function InviteCardBody({ x, back }: { x: BellLine; back: boolean }) {
         ) : (
           <div className="inbox-asking-note">
             <span className="chip chip--sun">Needs you</span>
-            <p>{x.kind === "contact-ask" ? "Contacts see only what you share with them." : isAsk(x) ? `You see nothing in "${x.title}" until you accept.` : x.kind === "mention" ? "They named you in a thread you can see." : x.kind === "comment" ? "The agent hasn't seen the message. Reply or send the message on from the thread." : "You're in now."}</p>
+            {why && <p>{why}</p>}
           </div>
         )}
         {note ? <p className="inbox-invite-note">“{note}”</p> : null}
@@ -613,7 +615,7 @@ export function InboxDeck({ feed, status = "all", here = false }: { feed: FeedLi
             <Icon name="check" />
           </div>
           <h2>{status === "needs" ? "All caught up on Needs you" : "Inbox zero"}</h2>
-          <p>{status !== "needs" && waiting ? `${plural(waiting, "read thread")} still need${waiting === 1 ? "s" : ""} you.` : "Running threads will appear here once a turn finishes or asks for input."}</p>
+          {status !== "needs" && waiting ? <p>{`${plural(waiting, "read thread")} still need${waiting === 1 ? "s" : ""} you.`}</p> : null}
           <div className="inbox-empty-acts">
             <button type="button" className="btn btn--line" onClick={() => pickMode("cards")}>
               Back to Cards

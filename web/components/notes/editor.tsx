@@ -1514,7 +1514,7 @@ async function noteAsk(i: number) {
   noteDirty();
   await noteSave();
   const r = await post(`/api/notes/${encodeURIComponent(n.id)}/comments`, { cid, mid, quote, nth, spot, text: quote, to });
-  if (r.ok && r.data.queued) toast(waits(r.data, "it gets this"));
+  if (r.ok && r.data.queued) toast(waits(r.data, `${name} gets the comment`));
   else if (r.ok && !noteBeside()) toast(`Asked ${name}: its reply shows in the comment, under the doc.`);
   loadNote();
 }
