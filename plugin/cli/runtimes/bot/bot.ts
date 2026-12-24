@@ -18,6 +18,7 @@ import { hashKey, OUT_MS } from "../../../botserver/wire.ts";
 import type { FromBotServer, OutFile } from "../../../botserver/wire.ts";
 import { BOT_NAME_MAX, isMaker, MAKERS } from "../../../shared/bots.ts";
 import type { BotAddress, BotMaker, BotStep, BotView } from "../../../shared/bots.ts";
+import { portWait } from "../../../shared/port-wait.ts";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import type { AnswerFile, FileEvent, Session } from "../../../shared/types.ts";
 import { addSay, blank, liveOf, short, summaryOf } from "../kit/steps.ts";
@@ -129,19 +130,7 @@ export function createBots(host: BotHost): Runtime & {
   }
   // Held while the address is on, with a bot or not: that leads to its port, which no other program may have then.
   let opening = 0;
-  // Who waits for it to have its port: told null once it does, or why it doesn't.
-  const waitUp = new Set<(why: string | null) => void>();
-  function tellUp(why: string | null) {
-    for (const f of waitUp) f(why);
-    waitUp.clear();
-  }
-  const up = () =>
-    port !== null
-      ? Promise.resolve(null)
-      : new Promise<string | null>((r) => {
-          waitUp.add(r);
-          setTimeout(() => waitUp.delete(r) && r("The program bots call didn't start in 10 seconds."), 10e3).unref?.();
-        });
+  const { up, tell: tellUp } = portWait("The program bots call", () => port !== null);
   function open() {
     if (server || off || !(store.kept.bots.length || store.kept.public || opening)) return;
     const dir = botServerDir();

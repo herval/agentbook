@@ -14,6 +14,7 @@ import type { AppsAddress, AppServer, Opened } from "../plugin/shared/connected-
 import { appOf, backOk, CHALLENGE, hashToken, VERIFIER } from "../plugin/shared/connected-apps/wire.ts";
 import type { Answer, AppAsk, AppTool, SignInAsk, TokenAsk } from "../plugin/shared/connected-apps/wire.ts";
 import type { User } from "./accounts.ts";
+import { portWait } from "../plugin/shared/port-wait.ts";
 import type { Storage } from "../plugin/shared/storage.ts";
 import { ConnectedAppTables, type ConnectedAppRow } from "./storage/connected-apps.ts";
 
@@ -119,18 +120,7 @@ export function createConnectedApps({ storage, dir, page, log, person, tools, in
   // It runs while sign-in is open, an app is connected, or the address is on: that leads to its port, which no other
   // program may have then.
   const wanted = () => !!opening || isOpen() || connected() || !!maybe();
-  const waitUp = new Set<(why: string | null) => void>();
-  function tellUp(why: string | null) {
-    for (const f of waitUp) f(why);
-    waitUp.clear();
-  }
-  const up = () =>
-    port !== null
-      ? Promise.resolve(null)
-      : new Promise<string | null>((r) => {
-          waitUp.add(r);
-          setTimeout(() => waitUp.delete(r) && r("The program apps call didn't start in 10 seconds."), 10e3).unref?.();
-        });
+  const { up, tell: tellUp } = portWait("The program apps call", () => port !== null);
   const stand = (): Record<string, string> => {
     try {
       return JSON.parse(process.env.AGENTBOOK_APPS_STANDINS || "{}");

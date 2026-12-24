@@ -15,12 +15,13 @@
 
 import http from "node:http";
 import https from "node:https";
-import { bodyOf, hear, mcp, nothing, over, probed, say as sayIt, send, serve, take } from "../apart/serve.ts";
+import { probed } from "../apart/probe.ts";
+import { bodyOf, DIR, hear, mcp, nothing, over, say as sayIt, send, serve, take } from "../apart/serve.ts";
 import { ANSWER_MS, APP_HOSTS, appOf, AT_ONCE, backOk, CALL_MAX, CALLS_A_MINUTE, CHALLENGE, FORM_MAX, hashToken, SIGNIN_MS } from "../shared/connected-apps/wire.ts";
 import type { AccessToken, Answer, AppAsk, AppTool, FromAppServer, ToAppServer, TokenAsk } from "../shared/connected-apps/wire.ts";
 
 const say = (m: FromAppServer) => sayIt(m);
-await probed();
+await probed(DIR);
 
 let tools: AppTool[] = [];
 let instructions = "";

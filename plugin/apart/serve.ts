@@ -2,7 +2,6 @@
 // agentbook-cli, limits on who's calling, and reading and answering a request. It runs in those programs, held to their
 // folders (spawn.ts), so it imports only Node's own modules.
 
-import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
@@ -15,32 +14,6 @@ export const TAKE_MS = 15e3;
 // --dir <folder>: the program's own.
 const at = process.argv.indexOf("--dir");
 export const DIR = path.resolve(at > 0 ? process.argv[at + 1] : ".");
-
-// --probe <file>: what this process may do, as it runs, for the tests. It says so and stops.
-export async function probed(): Promise<void> {
-  const n = process.argv.indexOf("--probe");
-  if (n < 0) return;
-  const file = process.argv[n + 1];
-  const tryIt = async (f: () => unknown) => {
-    try {
-      await f();
-      return "allowed";
-    } catch (e) {
-      return e.code === "ERR_ACCESS_DENIED" || /code generation|EvalError/i.test(String(e)) ? "denied" : `failed: ${e.code || e.message}`;
-    }
-  };
-  const out = {
-    read: await tryIt(() => fs.readFileSync(file)),
-    write: await tryIt(() => fs.writeFileSync(path.join(path.dirname(file), "was-here"), "x")),
-    spawn: await tryIt(async () => (await import("node:child_process")).spawnSync("true")),
-    worker: await tryIt(async () => new (await import("node:worker_threads")).Worker("1", { eval: true })),
-    eval: await tryIt(() => new Function("return 1")()),
-    own: await tryIt(() => fs.writeFileSync(path.join(DIR, "probe"), "x")),
-    env: Object.keys(process.env).sort(),
-  };
-  process.stdout.write(JSON.stringify(out) + "\n");
-  process.exit(0);
-}
 
 /* ---------- agentbook-cli, on the pipe ---------- */
 

@@ -19,7 +19,8 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { pipeline } from "node:stream";
-import { bodyOf, DIR, hear, HEADERS, isArgs, mcp, nothing, over, probed, say as sayIt, send, serve, slowly, take, TAKE_MS, TooBig } from "../apart/serve.ts";
+import { probed } from "../apart/probe.ts";
+import { bodyOf, DIR, hear, HEADERS, isArgs, mcp, nothing, over, say as sayIt, send, serve, slowly, take, TAKE_MS, TooBig } from "../apart/serve.ts";
 import type { BotTool } from "./tools.ts";
 import { ANSWER_MS, AT_ONCE, CALL_MAX, CALLS_A_MINUTE, FILE_MAX, FILES_AT_ONCE, hashKey, OUT_AT_ONCE } from "./wire.ts";
 import type { BotKey, FromBotServer, OutFile, ToBotServer } from "./wire.ts";
@@ -27,7 +28,7 @@ import type { BotKey, FromBotServer, OutFile, ToBotServer } from "./wire.ts";
 const IN = path.join(DIR, "in");
 const OUT = path.join(DIR, "out");
 const say = (m: FromBotServer) => sayIt(m);
-await probed();
+await probed(DIR);
 
 for (const d of [IN, OUT]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
