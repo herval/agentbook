@@ -145,7 +145,8 @@ try {
   const guest = (await post("/api/auth/test-person", { username: "guest" }, "")).cookie;
   check((await get(at, guest)).status === 403 && (await post(at, {}, guest)).status === 403 && (await get("/api/connected-apps", guest)).status === 403 && (await post("/api/connected-apps/open", {}, guest)).status === 403, "nor anyone else on this page");
   const seen = await get(at);
-  check(seen.request?.name === "Claude" && seen.request.client === DOCS.claude.client_id && seen.passkey === false, "you see which app it is", seen);
+  const machine = (await get("/api/devices")).devices[0].name as string;
+  check(seen.request?.name === "Claude" && seen.request.client === DOCS.claude.client_id && seen.machine === machine && seen.passkey === false && seen.kept === false && seen.origin === URL_, "you see which app it is, and that you have no passkey yet", seen);
   const without = await post(at);
   check(without.status === 409 && without.passkey === false && !without.to, "with no passkey, it can't be connected at all", without);
   const o = await post("/api/passkeys/options");
@@ -153,11 +154,8 @@ try {
   check(added.status === 200, "you make a passkey", added);
   // A bot of yours, for later: adding one takes a signature once this machine keeps your passkey.
   const bot = await post("/api/bots", { name: "Scout", maker: "grok" });
-  const unkept = await post(at);
-  check(unkept.status === 409 && unkept.passkey === false && (await get(at)).passkey === false, "one this machine doesn't keep yet connects nothing", unkept);
-  const machine = (await get("/api/devices")).devices[0].name as string;
-  const pinned = await post(`/api/machines/${encodeURIComponent(machine)}/signing`, { on: true, origin: URL_, rp_id: "localhost" });
-  check(pinned.status === 200 && pinned.signs === true && (await get(at)).passkey === true, "this machine keeps it", [machine, pinned]);
+  const knows = await get(at);
+  check(knows.passkey === true && knows.kept === false && knows.origin === URL_, "the one on your list counts, signed on this page's own address", knows);
   const bare = await post(at);
   check(bare.status === 428 && bare.sign.kind === "app.connect" && bare.sign.app === "Claude" && bare.sign.request === id && bare.sign.control === false && !bare.to, "a click isn't enough: your passkey signs which app, and what it may do", bare);
   const more = await post(at, { control: true, ...sign(bare.sign) });
@@ -211,7 +209,7 @@ try {
 
   /* ---------- what it can do ---------- */
   const tools = (await claude.call(t.access_token, "tools/list")).body?.result?.tools;
-  check(tools?.length === 1 && tools[0].name === "needs_you" && tools[0].annotations.readOnlyHint === true, "one tool, which only reads", tools);
+  check(tools?.length === 1 && tools[0].name === "needs_you" && tools[0].annotations.readOnlyHint === true && (await now()).controls === false, "one tool, which only reads", tools);
   const none = (await needs(claude, t.access_token)).body?.result;
   check(none?.content[0].text === "Nothing waits for them." && !none.isError, "with nothing waiting, it says so", none);
   // A bot of yours that asks, and a post with buttons.
@@ -230,7 +228,7 @@ try {
   check(/Build 42 is red/.test(waits) && /Answers: Retry \/ Skip/.test(waits) && waits.includes(`${URL_}/#/threads/`), "and so is a post that asks, each with its link", waits);
   const app1 = (await now()).apps[0];
   const calls = (await get(`/api/connected-apps/${app1.id}/calls`)).calls;
-  check(app1.used && app1.calls_today === calls.length && calls.length >= 2 && calls.every((x: Json) => x.tool === "needs_you" && x.error === null), "every call is on its log", [app1, calls]);
+  check(app1.used && app1.calls_today === calls.length && calls.length >= 2 && calls.every((x: Json) => x.tool === "needs_you" && x.title === "What needs you" && x.error === null), "every call is on its log", [app1, calls]);
   const page = await fetch(`${URL_}/api/q/feed`, { headers: { authorization: `Bearer ${t.access_token}` } });
   check(page.status === 401, "its token opens nothing on your page itself");
 
@@ -294,6 +292,16 @@ try {
   await slowly;
   setTs({ slow: 0 });
   check((await now()).signin === null && open443(), "closed while Tailscale was still opening the address, sign-in stays closed", await now());
+  // Once this machine keeps passkeys, those are the ones, on the page it keeps them for.
+  const pinned = await post(`/api/machines/${encodeURIComponent(machine)}/signing`, { on: true, origin: URL_, rp_id: "localhost" });
+  await post("/api/connected-apps/open");
+  const g4 = await begun(chatgpt);
+  const kept4 = await get(`/api/connected-apps/requests/${g4.id}`);
+  check(pinned.signs === true && kept4.kept === true && kept4.passkey === true && kept4.origin === URL_, "where this machine keeps your passkeys, those connect an app", [pinned, kept4]);
+  await post(`/api/connected-apps/requests/${g4.id}`, { refuse: true });
+  const answered = await get(`/api/connected-apps/requests/${g4.id}`);
+  check(answered.status === 404 && answered.error === "That sign-in was answered already. Start again from the app.", "a sign-in answered already says so, while sign-in is still open", answered);
+  await post("/api/connected-apps/close");
 
   /* ---------- a restart, with short times ---------- */
   await stop();
@@ -338,11 +346,14 @@ try {
   const y = await connect(claude);
   await stop();
   const MOVED = APPS + 1;
-  await start({ AGENTBOOK_APPS_PORT: String(MOVED) });
+  // At 127.0.0.1, as `agentbook login` has it, where a browser has no passkeys: sign-in goes to localhost.
+  await start({ AGENTBOOK_APPS_PORT: String(MOVED), AGENTBOOK_SERVER_URL: `http://127.0.0.1:${PORT}` });
   const moved = await until(async () => ((s) => (s.error ? s : null))(await now()));
   check(moved?.error === `Apps answer on port ${MOVED} now, and the address still leads to port ${APPS}. Press Add again.`, "on another port, it says the address leads to the old one", moved);
   const onto = await post("/api/connected-apps/open");
   check(onto.status === 200 && !onto.error && ts().serve.Web[`${NAME}:443`].Handlers["/"].Proxy === `http://127.0.0.1:${MOVED}` && kept(), "and Add moves it", [onto, ts().serve]);
+  const local = await begun(oauthApp("claude", { ...address, reach: `http://127.0.0.1:${MOVED}` }));
+  check(local.to.startsWith(`${URL_}/#/connect/`), "a page at 127.0.0.1 has an app's sign-in come to localhost", local.to);
   for (const a of (await now()).apps) await post(`/api/connected-apps/${a.id}/remove`);
   await post("/api/connected-apps/close");
   await until(async () => !(await now()).address && !ts().serve.AllowFunnel?.[`${NAME}:443`]);

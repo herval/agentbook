@@ -2760,6 +2760,10 @@ body.signed-out .search, body.signed-out .top-right { visibility: hidden; }
 .auth-card h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.015em; }
 .auth-card p { margin: 0; }
 .auth-card .btn--dark { padding: 10px 14px; }
+/* Claude or ChatGPT signing in (ConnectApp.tsx). */
+.auth-card--app header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.auth-card--app header .icon-btn { margin: -4px -8px -4px 0; }
+.auth-card--app p b { font-weight: 600; white-space: nowrap; }
 .auth-alt { font-size: 0.84375rem; text-align: center; }
 .auth-err { margin: 0; color: var(--red); font-size: 0.84375rem; }
 .field { display: grid; gap: 5px; font-size: 0.84375rem; font-weight: 550; }
@@ -8147,6 +8151,11 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .pk-fresh-h { display: flex; align-items: center; justify-content: space-between; }
 .pk-fresh p { margin: 0 0 4px; font-size: 0.875rem; }
 .pk-fresh .btn { background: var(--card); }
+
+/* Connected apps, while one can sign in (ConnectedApps.tsx). */
+.app-signin { margin: 6px 0 10px; padding: 2px 14px; border-radius: 12px; background: var(--well); }
+.app-signin:last-child { margin-bottom: 0; }
+.app-signin .btn:not(.btn--dark) { background: var(--card); }
 
 /* A poll: the question's options as bars (.poll-opt, a question's), each with who picked it and how many. */
 .pl { margin-top: 10px; }

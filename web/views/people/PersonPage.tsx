@@ -11,7 +11,7 @@ import { agentHref, pageHref, personHref, pipelinesHref, replaceHash, setupHref,
 import { found, haystack } from "../../lib/search.ts";
 import { allRows, getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
-import type { ContactsList, Passkeys, Person, PersonView, Sees, TheirThings as TheirThingsView, Thread } from "../../lib/types.ts";
+import type { ConnectedApps, ContactsList, Passkeys, Person, PersonView, Sees, TheirThings as TheirThingsView, Thread } from "../../lib/types.ts";
 import { Avatar, PersonAvatar, ThingFace } from "../../components/Avatar.tsx";
 import { StatusChip } from "../../components/Chips.tsx";
 import { Icon } from "../../components/Icon.tsx";
@@ -151,6 +151,7 @@ export function PersonPage() {
   const showing = contact ? allRows(s).filter((x) => x.mine !== false && (x.people?.some((y) => y.user === id) || x.through?.some((y) => y.user === id))).length : 0;
   const sees = useLoad<Sees>(contact ? `/api/people/${enc(id)}/sees` : null, showing);
   const keys = useLoad<Passkeys>(me ? "/api/passkeys" : null, heard);
+  const apps = useLoad<ConnectedApps>(me && route.tab === "settings" ? "/api/connected-apps" : null);
   const contacts = useLoad<ContactsList>(me ? "/api/contacts" : null, heard);
   const reload = () => Promise.all([person.reload(), keys.reload(), contacts.reload(), things.reload(), sees.reload()]);
   const p = person.data ? { ...person.data, id } : person.missing ? { id, missing: true } : null;
@@ -303,14 +304,14 @@ export function PersonPage() {
   // Each tab is one column of what it shows (agentbook.css), but Settings, its menu beside it.
   if (tab === "settings") {
     const panel = route.sub === "connectors" ? <ConnectorsPanel /> : route.sub === "vault" ? <VaultPanel /> : null;
-    const ready = !!panel || (!!person.data && (!me || keys.data || keys.error));
+    const ready = !!panel || (!!person.data && (!me || ((keys.data || keys.error) && (apps.data || apps.error))));
     return (
       <>
         {top}
         <div className="prof-body prof-body--settings person-top">
-          <div className="prof-col">{(ready || route.sub) && <SettingsNav username={id} sub={route.sub} keys={keys.data} />}</div>
+          <div className="prof-col">{(ready || route.sub) && <SettingsNav username={id} sub={route.sub} keys={keys.data} apps={apps.data} />}</div>
           <div className="prof-col">
-            {panel || (ready ? <SettingsCards keys={keys.data} reload={reload} /> : <p className="muted">Loading…</p>)}
+            {panel || (ready ? <SettingsCards keys={keys.data} apps={apps} reload={reload} /> : <p className="muted">Loading…</p>)}
           </div>
         </div>
       </>

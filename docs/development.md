@@ -90,7 +90,7 @@ node test/pictures.ts # pictures from the web in threads and pages: kept on the 
 node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined
 node test/pending-members.ts # someone invited to a group, a page, a doc or a task: pending at once, then on it, declined or taken back, in a real browser with three agentbooks
 node test/github.ts    # GitHub as a connector: each person's pull requests read as them, their issues and reviews in Tasks
-node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone)
+node test/connected-apps.ts # Claude and ChatGPT connected over OAuth, with stand-ins: the address, your passkey, tokens, taking one off; app-server.ts (the program they call, alone); connected-apps-ui.ts (Settings and the page a sign-in goes to, in a real browser)
 node test/passkey-list.ts # who can change your list of passkeys: not someone with your sign-in alone; every one of them lost
 node test/phones.ts    # a phone with the app: pairing, its key on a machine, signing in again, sealed notifications, removing it
 node test/github-app.ts # signing in with GitHub: making the app, the Device Flow, renewing a sign-in, nothing of the app's secrets kept
