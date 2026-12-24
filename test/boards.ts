@@ -131,6 +131,41 @@ const done = applyBoard(sample(), edits);
 const e3 = done.board.elements.get("e3")!;
 check(e3.text === "Basket" && e3.x === 24 && !("color" in e3) && same(Object.keys((done.board.elements.get("e9") as Json).rows), ["r1", "r3", "r4"]) && !done.board.elements.has("e4") && done.board.elements.has("e30") && stacked(done.board)[0] === "e8", "some fields changed, one taken out, a row of a table, one added, one taken off, one sent to the back", e3);
 check(all(applyBoard(done.board, done.back).board) === all(sample()), "and all of it undone", all(applyBoard(done.board, done.back).board));
+{
+  // What's made by hand isn't in the order its row has (stacked), so putting an order back has to say where all of them were.
+  const four = (order: string[]) => boardFrom([[META, { v: 1, title: "", order }], ...["e1", "e2", "e3", "e4"].map((id): [string, Json] => [`elements/${id}`, { type: id === "e4" ? "container" : "shape", ...at }])]);
+  const orders = [[], ["e3"], ["e3", "e1"], ["gone", "e2", "gone2", "e1"], ["e4", "e1", "e2", "e3"], ["e3", "e2", "e1", "e4"]];
+  const lists: Record<string, BoardEdit[]> = {
+    "one to the front": [{ stack: "front", ids: ["e1"] }],
+    "one to the back": [{ stack: "back", ids: ["e3"] }],
+    "two to the front": [{ stack: "front", ids: ["e2", "e1"] }],
+    "two to the back": [{ stack: "back", ids: ["e2", "e3"] }],
+    "one, then another": [{ stack: "front", ids: ["e1"] }, { stack: "back", ids: ["e2"] }],
+    "with one added, one changed and one taken off": [{ put: "elements/e9", data: { type: "note", ...at } }, { stack: "front", ids: ["e1", "e9"] }, { set: "elements/e3", data: { text: "Three" } }, { remove: "elements/e2" }],
+    "after one is taken off": [{ remove: "elements/e2" }, { stack: "back", ids: ["e3"] }, { put: "elements/e10", data: { type: "container", ...at } }],
+  };
+  const step = (b: Board, list: BoardEdit[]) => (list.length ? applyBoard(b, list) : { board: b, back: [] });
+  const off: string[] = [];
+  for (const [name, list] of Object.entries(lists))
+    for (const order of orders) {
+      const was = four(order);
+      const went = applyBoard(was, list);
+      if (!went.back.length) continue;
+      const undone = step(went.board, went.back);
+      const redone = step(undone.board, undone.back);
+      const again = step(redone.board, redone.back);
+      if (all(undone.board) !== all(was) || all(redone.board) !== all(went.board) || all(again.board) !== all(was)) off.push(`${name}, from [${order}]: ${stacked(was)} -> ${stacked(went.board)} -> ${stacked(undone.board)} -> ${stacked(redone.board)} -> ${stacked(again.board)}`);
+    }
+  check(!off.length, "what's brought to the front or sent to the back goes back to where it was, and forth, whatever its order names", off.join("\n      "));
+  const front = applyBoard(four([]), [{ stack: "front", ids: ["e1"] }]);
+  const since = applyBoard(front.board, [{ put: "elements/e5", data: { type: "shape", ...at } }, { remove: "elements/e2" }]);
+  const undone = step(since.board, front.back);
+  check(same(stacked(undone.board), ["e4", "e1", "e3", "e5"]) && same(stacked(applyBoard(undone.board, since.back).board), ["e4", "e1", "e2", "e3"]), "with what somebody else added since on top, and what they took off back in its place once they undo that", [stacked(undone.board), stacked(applyBoard(undone.board, since.back).board)]);
+  check([[], ["e4", "e1", "e2", "e3"]].every((order) => !applyBoard(four(order), [{ stack: "front", ids: ["e3"] }]).back.length && !applyBoard(four(order), [{ stack: "back", ids: ["e4"] }]).paths.length), "and one that's there already is no change");
+  const odd = boardFrom([[META, { v: 1, title: "", order: [] }], ...["a", "b".repeat(50), "c"].map((id): [string, Json] => [`elements/${id}`, { type: "shape", ...at }])]);
+  const moved = applyBoard(odd, [{ stack: "front", ids: ["a"] }]);
+  check(all(step(moved.board, moved.back).board) === all(odd), "an imported one with a long name stays in its place too", stacked(step(moved.board, moved.back).board));
+}
 check(done.paths.length === 5 && applyBoard(sample(), [{ set: "elements/e3", data: { x: 24 } }]).paths.length === 0, "only what changed is said to have");
 check(!applyBoard(done.board, [{ set: "elements/e4", data: { x: 9 } }]).board.elements.has("e4"), "one that was taken off while you moved it stays off");
 check(/isn't on the board/.test(badly([{ put: "board/meta", data: {} }])) && /isn't on the board/.test(badly([{ put: "data/x", data: {} }])) && /3,000 elements/.test(badly(Array.from({ length: ELEMENTS_MAX }, (_, i) => ({ put: `elements/x${i}`, data: { type: "shape", ...at } })))), "nothing else can be written, nor more than it holds");

@@ -374,8 +374,8 @@ export type BoardEdit =
   | { remove: string }
   // Elements brought over everything, or sent behind.
   | { stack: "front" | "back"; ids: string[] }
-  // The whole order, as it was.
-  | { order: string[] };
+  // The order as it was: what it named, and what it didn't (`more`), which goes where stacked puts it again.
+  | { order: string[]; more?: string[] };
 export class BoardError extends Error {}
 export interface BoardDone {
   board: Board;
@@ -386,6 +386,8 @@ const refuse = (why: string): never => {
   throw new BoardError(why);
 };
 const mayChange = (path: unknown): path is string => typeof path === "string" && (path === PAGES || (isElement(path) && ID.test(path.slice(ELEMENTS.length))));
+// The elements a change of the order names. One that's on the board counts whatever its id is: it came from elsewhere.
+const idsIn = (given: unknown, elements: ReadonlyMap<string, Data>): Set<string> => new Set((Array.isArray(given) ? given : []).filter((x): x is string => typeof x === "string" && (ID.test(x) || elements.has(x))).slice(0, ELEMENTS_MAX * 2));
 const same = (a: unknown, b: unknown): boolean => a === b || (!!a && !!b && typeof a === "object" && typeof b === "object" && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && same(v, (b as Data)[k])));
 // What makes `now` of `was` again: only the fields that differ.
 export function difference(was: Data, now: Data): Data {
@@ -420,18 +422,20 @@ export function applyBoard(was: Board, edits: unknown): BoardDone {
     const wrong = problemWith(id, data);
     if (wrong && !(had && problemWith(id, had))) refuse(wrong);
   };
-  for (const e of edits as Partial<Record<"put" | "set" | "remove" | "data" | "stack" | "ids" | "order", unknown>>[]) {
+  for (const e of edits as Partial<Record<"put" | "set" | "remove" | "data" | "stack" | "ids" | "order" | "more", unknown>>[]) {
     if (!isObj(e)) refuse("a change isn't one.");
     if (e.order || e.stack) {
       const order = orderOf({ meta, pages, elements });
-      const ids = (Array.isArray(e.order) ? e.order : Array.isArray(e.ids) ? e.ids : []).filter((x): x is string => typeof x === "string" && ID.test(x)).slice(0, ELEMENTS_MAX * 2);
-      const picked = new Set(ids);
       const whole = stacked({ meta, pages, elements });
-      const now = e.order ? [...ids, ...order.filter((x) => !picked.has(x) && elements.has(x))] : e.stack === "back" ? [...whole.filter((x) => picked.has(x)), ...whole.filter((x) => !picked.has(x))] : [...whole.filter((x) => !picked.has(x)), ...whole.filter((x) => picked.has(x))];
-      if (same(now, order)) continue;
+      const ids = idsIn(e.order || e.ids, elements);
+      const more = idsIn(e.more, elements);
+      const now = e.order ? [...ids, ...order.filter((x) => !ids.has(x) && !more.has(x) && elements.has(x))] : e.stack === "back" ? [...whole.filter((x) => ids.has(x)), ...whole.filter((x) => !ids.has(x))] : [...whole.filter((x) => !ids.has(x)), ...whole.filter((x) => ids.has(x))];
+      if (same(now, e.order ? order : whole)) continue;
       meta = { ...meta, order: now };
       paths.add(META);
-      back.unshift({ order });
+      // The order names them all from now on, so an undo is told which it didn't.
+      const named = new Set(order);
+      back.unshift({ order, more: whole.filter((x) => !named.has(x)) });
       continue;
     }
     const path = e.put ?? e.set ?? e.remove;
