@@ -15,6 +15,7 @@ import type { Asker } from "../core/types.ts";
 import { isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { notContact, seesPost } from "../core/follows.ts";
 import { readOf } from "../core/commands.ts";
+import { keptOut } from "../core/guards.ts";
 import { connectors } from "../core/services.ts";
 import { partPlace, rowsFor, shipView, taskParts, taskSeenBy, viewForReq } from "./views.ts";
 import { ghFor } from "./prs.ts";
@@ -266,8 +267,10 @@ route("POST", "/api/tasks/:id/link", async (req, res, { params }) => {
     const theirs = p ? isOwner(req, p.D) : isTalkId(post) && talkMine(req, talkOf(post));
     if (!theirs && (linked || !atLeast(taskMay(req.user, t), "own"))) return fail(res, 403, linked ? "You can only add your own threads here." : "Only the thread's owner, or an Owner of the task, can remove the thread.");
   }
-  commit({ t: "task.link", tid: t.id, post, linked, user: req.user.id });
   const p = linked ? postRef(post) : null;
+  const shared = p ? keptOut(p.s, { tasks: [t.id] }) : null;
+  if (shared) return fail(res, 403, `${shared} Pick another mode for ${whoOf(p!.id)} first.`);
+  commit({ t: "task.link", tid: t.id, post, linked, user: req.user.id });
   if (p) putOn(req, "task", t.id, relay.idOf(p.D, p.s.agent), { needs: "edit" });
   flagsTask(t);
   ok(res);
@@ -339,6 +342,8 @@ export function linkForAgent(o: User, id: string, post: string, linked: boolean)
   const shared = peopleOn(t).filter((u) => u !== owner).map((u) => accounts.byId(u)?.username).filter(Boolean);
   const also = shared.length ? { shared_with: shared } : {};
   if (t.posts.some((e) => e.post === post) === linked) return { id, text: t.text, ...also };
+  const kept = linked ? keptOut(postRef(post)?.s, { tasks: [t.id] }) : null;
+  if (kept) return { id, text: t.text, refused: kept, error: kept };
   commit({ t: "task.link", tid: t.id, post, linked, by: post });
   flagsTask(t);
   return { id, text: t.text, ok: true, ...also };

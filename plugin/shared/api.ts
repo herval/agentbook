@@ -858,12 +858,21 @@ export interface ContactPerson {
 export interface Sees {
   counts: SeesCounts;
   // What they're on, with the threads of yours that shows them (`whose`: theirs or someone else's, with yours put in it). `role`: what they may do with it; `on`: they
-  // come off it here (false: they're on it through the doc it's in, or it's a machine). `docs`: the docs inside a doc.
-  on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; new?: boolean; threads: SeenThread[]; docs?: { id: string; title: string; emoji?: string | null; new?: boolean }[] })[];
+  // come off it here (false: they're on it through the doc it's in, or it's a machine). `inside`: what else of yours it
+  // shows them: the docs inside a doc; a group's artifacts, docs and tasks.
+  on: (Share & { kind: Exclude<Share["kind"], "thread">; emoji?: string | null; page_kind?: string | null; role?: Role | null; on: boolean; archived?: boolean; new?: boolean; threads: SeenThread[]; inside?: SeenInside[] })[];
   // The threads they're on themselves.
   threads: SeenThread[];
   // Your agents they see, with what they may do on the threads each starts.
   agents: { id: string; name: string; role: Role | null; new?: boolean }[];
+}
+export interface SeenInside {
+  kind: "page" | "note" | "task";
+  id: string;
+  title: string;
+  emoji?: string | null;
+  page_kind?: string | null;
+  new?: boolean;
 }
 // A thread of yours someone sees, and how many changed files of it they read, with their diffs.
 export interface SeenThread {
@@ -876,7 +885,7 @@ export interface SeenThread {
   files: number;
   // What they may do on it, when they're on it themselves.
   role?: Role | null;
-  // They see it since less than a week ago (everything on the list can be: `on`, `docs`, `agents`).
+  // They see it since less than a week ago (everything on the list can be: `on`, `inside`, `agents`).
   new?: boolean;
 }
 export type SeesCounts = Partial<Record<"threads" | "artifacts" | "groups" | "tasks" | "agents", number>>;

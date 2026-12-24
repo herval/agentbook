@@ -241,8 +241,10 @@ route("POST", "/api/people/:username/things/:id/comments", async (req, res, { pa
   const b = await readBody<{ text?: string }>(req);
   const text = str(b.text, TEXT_MAX).trim();
   if (!text) return fail(res, 400, "Write the comment.");
+  const off = connection.whyNot();
+  if (off) return fail(res, 409, off);
   const id = `c-${crypto.randomBytes(9).toString("base64url")}`;
-  if (!connection.send(u.id, "comment", { thread: r.rid, id, text, at: now() })) return fail(res, 409, "Your contacts connection isn't ready yet.");
+  connection.send(u.id, "comment", { thread: r.rid, id, text, at: now() });
   ok(res, { id, waiting: connection.waitingFor(u.id) });
 });
 

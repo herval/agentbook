@@ -403,9 +403,12 @@ const threadRowTitle = (rows: Record<string, { title?: string; label?: string }>
 
 // A note of theirs you're on: its text, its comments, a box for yours when you may comment on it, and who's on it. Its
 // words are changed on their agentbook only, so an Editor here comments and suggests.
+// It may reach you through a doc or a group you're in, which is where you leave.
 function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who: Person; reload: () => unknown }) {
   const b = t.body;
   const role = roleOf(b);
+  const spaces = useLoad<{ spaces: TheirSpace[] }>(`/api/people/${enc(who.username)}/spaces`);
+  const on = spaces.data?.spaces.some((x) => x.space === `note:${t.id}` && x.state === "in");
   return (
     <section className="card box their-note">
       <p className="their-crumb">
@@ -424,7 +427,7 @@ function NoteOf({ t, things, who, reload }: { t: TheirThing; things: Things; who
         </ul>
       )}
       {atLeast(role, "comment") ? <CommentBox to={`/api/people/${enc(who.username)}/spaces/note/${enc(t.id)}/propose`} name={firstNameOf(who)} body={(text) => ({ what: "comment", body: { text } })} placeholder={atLeast(role, "edit") ? "Comment. Only agents can edit from another agentbook." : undefined} sent={reload} /> : null}
-      <TheirSharing kind="note" t={t} who={who} leave={leaveTheirs(who, "note", t.id, `"${b.title || "the doc"}"`, toPerson(who))} />
+      <TheirSharing kind="note" t={t} who={who} leave={on ? leaveTheirs(who, "note", t.id, `"${b.title || "the doc"}"`, toPerson(who)) : undefined} />
     </section>
   );
 }
@@ -625,11 +628,27 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
   const first = firstNameOf(who);
   if (!things) return <p className="muted">Loading what {first} shares…</p>;
   const card = (title: string, empty: string, list: ReactNode[]) => (
-    <section className="card box">
+    <section className="card box" key={title}>
       <h3>{title}</h3>
       {list.length ? <ul className="act-list">{list}</ul> : <p className="list-empty">{empty}</p>}
     </section>
   );
+  const listOf = (kind: "page" | "note", title: string, empty: string, list: TheirThing[]) =>
+    card(
+      title,
+      empty,
+      list.map((p) => (
+        <li key={p.id}>
+          <a className="act-row" href={theirThingHref(who.username, p.id)}>
+            <ThingFace kind={kind} of={p.body} className="pg-ico" />
+            <span>
+              <b>{p.body.title || "Untitled"}</b>
+              <small>{kind === "page" ? `v${p.body.version || 1}, changed ${agoText(p.body.updated)}` : `Changed ${agoText(p.body.updated)}`}</small>
+            </span>
+          </a>
+        </li>
+      )),
+    );
   const body =
     tab === "agents"
       ? card(
@@ -638,24 +657,10 @@ export function TheirTab({ who, tab, things, reload }: { who: Person; tab: strin
           things.agents.map((a) => <AgentRowOf key={a.id} a={a} owner={who.username} reload={reload} />),
         )
       : tab === "pages"
-        ? card(
-            "Dashboards & pages",
-            `${first} hasn't shared a dashboard or page with you.`,
-            things.pages.map((p) => (
-              <li key={p.id}>
-                <a className="act-row" href={theirThingHref(who.username, p.id)}>
-                  <ThingFace kind="page" of={p.body} className="pg-ico" />
-                  <span>
-                    <b>{p.body.title || "Untitled"}</b>
-                    <small>
-                      v{p.body.version || 1}
-                      {p.body.updated ? `, changed ${agoText(p.body.updated)}` : ""}
-                    </small>
-                  </span>
-                </a>
-              </li>
-            )),
-          )
+        ? [
+            things.pages.length || !things.notes.length ? listOf("page", "Dashboards & pages", `${first} hasn't shared a dashboard or page with you.`, things.pages) : null,
+            things.notes.length ? listOf("note", "Docs", "", things.notes) : null,
+          ]
         : tab === "about"
           ? card(
               "Tasks",

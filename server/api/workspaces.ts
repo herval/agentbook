@@ -21,6 +21,7 @@ import { seesAgent, seesPost } from "../core/follows.ts";
 import { groupMay, taskMay } from "../core/may.ts";
 import { atLeast } from "../../plugin/shared/roles.ts";
 import { readOf, signedOr428, steer } from "../core/commands.ts";
+import { keptOut } from "../core/guards.ts";
 import { connectors } from "../core/services.ts";
 import { ghFor, pullsCache, pullsKey, pullsOf } from "./prs.ts";
 import { flagsTask, onTask } from "./tasks.ts";
@@ -115,11 +116,11 @@ export function groupsNamed(req: Viewer, text) {
 // A thread you @ a task or a group in goes on that task, or in that group (the first one named: a thread is in one
 // group at most), as a thread of yours started for it would. -> what it named, each with `here` once it's on or in it.
 export async function mentionLinks(req: Viewer, p: PostRef, text: string): Promise<Linked> {
-  // One they're a Viewer of, they only name.
+  // One they're a Viewer of, they only name; and one that isn't for a thread in the mode it's in (core/guards.ts).
   const named = tasksIn(text, tasksNamed(req.user, text)).map((x) => x.task);
-  const tasks = named.filter((t) => atLeast(taskMay(req.user, t), "edit"));
+  const tasks = named.filter((t) => atLeast(taskMay(req.user, t), "edit") && !keptOut(p.s, { tasks: [t.id] }));
   const groups = groupsIn(text, groupsNamed(req, text)).map((x) => x.group);
-  const g = groups.find((x) => atLeast(groupMay(req.user, x), "edit"));
+  const g = groups.find((x) => atLeast(groupMay(req.user, x), "edit") && !keptOut(p.s, { group: x.id }));
   for (const t of tasks) if (!(t.posts || []).some((e) => e.post === p.id)) commit({ t: "task.link", tid: t.id, post: p.id, linked: true, user: req.user.id });
   // Everyone on it: a task shared with others shows them the thread now.
   for (const t of tasks) flagsTask(t);

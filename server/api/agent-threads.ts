@@ -8,9 +8,8 @@ import { relay, state } from "../core/state.ts";
 import { str } from "../core/http.ts";
 import type { Asker, PostRef, Reply } from "../core/types.ts";
 import { allPosts, ownerOf, postRef, threadNameOf } from "../core/refs.ts";
-import { noFullAccess } from "../core/guards.ts";
+import { keptOut } from "../core/guards.ts";
 import { titleOf } from "./cli.ts";
-import { unasked } from "../../plugin/shared/admin.ts";
 import { agentInGroup, agentSees, heldAgent } from "../core/acting.ts";
 import { onAdmin, outOfReach, reachOf, runsThread } from "../core/reach.ts";
 import { seesPost } from "../core/follows.ts";
@@ -93,7 +92,7 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   if (old && b.move !== true) return { error: `${name} is in ${oldName ? `the group ${oldName}` : "a group you aren't in"}. Say move: true to move it to ${quoted(g.name)}.`, status: 409 };
   // It puts nobody's agent in: only its person does.
   if (heldAgent(o) !== undefined && !agentInGroup(g, relay.idOf(p.D, p.s.agent))) return { error: `${p.agent?.name || "Its agent"} isn't in ${quoted(g.name)}, so its threads can't be: ${personOf(o)} adds it, under Share there.`, status: 403 };
-  const shared = unasked(p.s) ? noFullAccess({ group: g.id }) : null;
+  const shared = keptOut(p.s, { group: g.id });
   if (shared) return { error: `${shared} ${self ? "This thread" : threadNameOf(p)} ${p.s.admin ? "is on Admin" : "runs in Full access"}: ${personOf(o)} takes it out of that first.`, status: 403 };
   await groupPost(g.id, p, null, { putBy: self ? null : whoOf(me.post) });
   const moved = old ? `, out of ${oldName || "a group you aren't in"}` : "";

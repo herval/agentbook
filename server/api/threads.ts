@@ -11,7 +11,7 @@ import { unaccepted } from "../../plugin/shared/full-access.ts";
 import { MCP_ALWAYS, MCP_ANSWERS } from "../../plugin/shared/mcp-servers.ts";
 import type { Device } from "../relay.ts";
 import type { Session } from "../../plugin/shared/types.ts";
-import { blobs, commit, relay, work } from "../core/state.ts";
+import { blobs, commit, relay, state, work } from "../core/state.ts";
 import { fail, modelName, ok, readBody, route, str } from "../core/http.ts";
 import { noFullAccess } from "../core/guards.ts";
 import type { Res, Viewer } from "../core/http.ts";
@@ -549,7 +549,8 @@ route("POST", "/api/launches/:id/retry", async (req, res, { params }) => {
   if (!canStart(res, D, String(c.args.agent))) return;
   const { ok: _ok, again: _again, ...args } = c.args;
   const page = args.page && args.page !== "new" ? String(args.page) : null;
-  const shared = args.admin ? noFullAccess({ group: args.group ? String(args.group) : null, page }) : null;
+  const tasks = Object.values(state.tasks).filter((t) => t.sent.some((e) => e.launch === relay.idOf(D, lid))).map((t) => t.id);
+  const shared = args.admin || args.mode === "full" ? noFullAccess({ group: args.group ? String(args.group) : null, page, tasks }) : null;
   if (shared) return fail(res, 403, shared);
   await steer(req, res, D, "post.start", { ...args, ...(l ? { again: true } : {}) }, { wait: 60e3, sending: () => !l && relay.archiveStart(D, lid), done: (x) => ({ ...x, lid: relay.idOf(D, String(x.lid || lid)) }) });
 });

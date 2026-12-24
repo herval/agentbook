@@ -27,6 +27,9 @@ export const connection = createConnection({ storage, accounts, home: HOME, acco
 
 // The page's person: the one whose connection it is.
 const me = (): User | null => (ACCOUNT ? accounts.byId(ACCOUNT.person) : null);
+// Why what's done here about someone wouldn't reach them (they're on another agentbook, and your contacts connection isn't
+// up on this page), or null.
+export const notReached = (uid: string): string | null => (connection.isRemote(uid) ? connection.whyNot() : null);
 
 // Ops applied for what came through the connection, which aren't sent back out: and what a hub takes of its home's copy
 // (../contacts-copy.ts), which its home sent already.

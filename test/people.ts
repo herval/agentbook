@@ -767,7 +767,7 @@ try {
   await post(alice, `/api/notes/${nid}/agents`, { agent: alice2?.agent });
   const tied = (await post(alice, `/api/mcp?proc=alice-box&cwd=${encodeURIComponent(project)}`, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ab_note_comment", arguments: { note: nid, text: "AGENT-alice it reads CSV only" } } })).result;
   const noteFull = await post(alice, `/api/sessions/${encodeURIComponent(alice2?.id)}/mode`, { mode: "full" });
-  check(!tied?.isError && noteFull.status === 403 && /the note "NOTE-shared"/.test(noteFull.error || ""), `a thread that comments in her note can't go to Full access while carol's on it (${noteFull.status} ${noteFull.error || ""}; ${JSON.stringify(tied)?.slice(0, 160)})`);
+  check(!tied?.isError && noteFull.status === 403 && /the doc "NOTE-shared"/.test(noteFull.error || ""), `a thread that comments in her note can't go to Full access while carol's on it (${noteFull.status} ${noteFull.error || ""}; ${JSON.stringify(tied)?.slice(0, 160)})`);
   const task = await until(async () => (await get(carol, "/api/people/alice/things")).tasks?.find((t: Json) => t.id === tid && t.body.people?.some((p: Json) => p.you)));
   check(task?.body?.people?.some((p: Json) => p.username === "alice"), `carol's page has the task, with who's on it (${JSON.stringify(task?.body)})`);
   await post(carol, `/api/people/alice/spaces/note/${nid}/propose`, { what: "comment", body: { text: "COMMENT-carol and TSV?" } });

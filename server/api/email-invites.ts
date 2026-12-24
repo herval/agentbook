@@ -45,10 +45,8 @@ export const emailInvitesShown = () => waiting().map(shown);
 function refused(req: { user?: User | null }): [number, string] | null {
   const m = me();
   if (!req.user || req.user.id !== m?.id) return [403, "Only the page's person invites contacts here."];
-  const s = connection.status();
-  if (s.state === "elsewhere") return [409, `Invites go out from ${s.machine}'s page, where your contacts connection runs.`];
-  if (s.state !== "up" || !s.handle) return [409, "Your contacts connection isn't ready on this page yet."];
-  return null;
+  const why = connection.whyNot() || (connection.status().handle ? null : "Your contacts connection isn't ready yet.");
+  return why ? [409, why] : null;
 }
 
 route("GET", "/api/contacts/email-invites", (req, res) => {

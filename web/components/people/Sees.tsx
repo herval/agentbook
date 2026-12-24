@@ -82,6 +82,21 @@ const KIND_ICON = { group: "group", page: "page", task: "tasks", note: "note", m
 const Face = ({ kind, of }: { kind: string; of: { id: string; emoji?: string | null; page_kind?: string | null } }) =>
   kind === "group" || kind === "page" || kind === "note" ? <ThingFace kind={kind} of={{ id: of.id, emoji: of.emoji, kind: of.page_kind || undefined }} className="pg-ico" /> : <span className="pg-ico"><Icon name={kind === "agent" ? "bot" : kind === "thread" ? "comment" : KIND_ICON[kind as "task" | "machine"]} /></span>;
 
+// One of yours they see by being on something else, opening where it is.
+type Yours = { kind: string; id: string; title: string; emoji?: string | null; page_kind?: string | null };
+const openHref = ({ kind, id }: Yours): string => (kind === "page" ? pageHref(id) : kind === "note" ? noteHref(id) : kind === "task" ? taskHref(id) : threadHref(id));
+export const YoursLine = ({ x, children }: { x: Yours; children?: ReactNode }) => (
+  <li>
+    <a className="act-row" href={openHref(x)}>
+      <Face kind={x.kind} of={x} />
+      <span>
+        <b>{x.title || "A doc"}</b>
+      </span>
+      {children}
+    </a>
+  </li>
+);
+
 // A thread of yours out of someone else's group or task.
 function TakeOut({ x, t, reload }: { x: Sees["on"][number]; t: SeenThread; reload: () => unknown }) {
   const out = async () => {
@@ -118,16 +133,10 @@ function OnOf({ who, x, reload }: { who: Person; x: Sees["on"][number]; reload: 
         {x.on ? <Their who={who} role={role} of={it} done={reload} /> : null}
       </div>
       <Rows list={x.threads.map((t) => <ThreadLine key={t.id} t={t} act={x.whose ? <TakeOut x={x} t={t} reload={reload} /> : null} />)}>
-        {x.docs?.map((d) => (
-          <li key={d.id}>
-            <a className="act-row" href={noteHref(d.id)}>
-              <Face kind="note" of={d} />
-              <span>
-                <b>{d.title || "A doc"}</b>
-              </span>
-              <New of={d} />
-            </a>
-          </li>
+        {x.inside?.map((d) => (
+          <YoursLine key={`${d.kind}:${d.id}`} x={d}>
+            <New of={d} />
+          </YoursLine>
         ))}
       </Rows>
     </section>

@@ -193,7 +193,7 @@ route("POST", "/api/agents/:id/hidden", async (req, res, { params }) => {
   const b = await readBody<{ hidden?: boolean }>(req);
   const a = agentRef(params.id);
   if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
-  if (!isOwner(req, a.D)) return fail(res, 403, "Only its owner can do that.");
+  if (!isOwner(req, a.D)) return fail(res, 403, "Only the agent's owner can do that.");
   markAll(a, "agent", { t: "agent.hidden", hidden: !!b.hidden });
   ok(res);
 });
@@ -202,7 +202,7 @@ route("POST", "/api/agents/:id/name", async (req, res, { params }) => {
   const b = await readBody<{ name?: string }>(req);
   const a = agentRef(params.id);
   if (!a || !seesAgent(req, a)) return fail(res, 404, "No such agent");
-  if (!isOwner(req, a.D)) return fail(res, 403, "Only its owner can do that.");
+  if (!isOwner(req, a.D)) return fail(res, 403, "Only the agent's owner can do that.");
   const name = typeof b.name === "string" ? b.name.trim() : "";
   if (!name || name.length > 80 || /[\x00-\x1f\x7f]/.test(name)) return fail(res, 400, "Give this agent a name of up to 80 characters.");
   markAll(a, "agent", { t: "agent.rename", name });

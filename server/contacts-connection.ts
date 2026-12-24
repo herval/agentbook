@@ -361,6 +361,9 @@ export function createConnection(d: ConnectionDeps) {
   };
 
   // ---------- who's who ----------
+  // Why nothing reaches anyone elsewhere from this page now, for whoever tries, or null when it does. While another machine
+  // of yours runs the connection, this page shows its copy, so what's done here would be gone with the next one.
+  const whyNot = (): string | null => (status.state === "up" ? null : status.state === "elsewhere" ? `Your contacts connection runs on ${status.machine}. Use ${status.machine}'s page.` : "Your contacts connection isn't ready yet.");
   const isRemote = (uid: string) => !!people.person(uid);
   const remote = (uid: string) => people.person(uid);
   // A username for someone new: the handle they go by, unless a row here has it (yours, or another @bob's), then with a
@@ -401,7 +404,8 @@ export function createConnection(d: ConnectionDeps) {
   // point someone you know at another agentbook.
   function fromInvite(raw: string): { user: User; remote: RemotePersonRow | null } | { status: number; error: string } {
     if (!d.account) return { status: 409, error: "This page is nobody's yet, so there's no contacts connection." };
-    if (status.state !== "up") return { status: 409, error: status.state === "elsewhere" ? `Following is on ${status.machine}'s page, where your contacts connection runs.` : "Your contacts connection isn't ready yet." };
+    const why = whyNot();
+    if (why) return { status: 409, error: why };
     const i = readInvite(raw, d.account.relay);
     if ("error" in i) return { status: 400, error: i.error };
     if (i.acct === d.account.account) return { status: 400, error: "That's your own invite link." };
@@ -586,6 +590,7 @@ export function createConnection(d: ConnectionDeps) {
     ownKey,
     usernameFor,
     status: () => ({ ...status }),
+    whyNot,
     // A request to the relay signed as this machine (server/api/email-invites.ts's /invites).
     relay,
     onUp: (fn: () => void) => ups.push(fn),

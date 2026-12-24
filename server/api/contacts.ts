@@ -20,7 +20,7 @@ import { groupOwner, groupPeople, personLeaves } from "./groups.ts";
 import { pageOwner } from "./pages.ts";
 import { threadOwnerId } from "./tasks.ts";
 import { talkOf, talkSeen } from "./talks.ts";
-import { connection, onRemoved, remoteInfo, syncRel } from "./contacts-connection.ts";
+import { notReached, onRemoved, remoteInfo, syncRel } from "./contacts-connection.ts";
 import { ACCOUNT } from "../config.ts";
 import { emailInvitesShown } from "./email-invites.ts";
 
@@ -74,10 +74,8 @@ route("POST", "/api/people/:username/contact", async (req, res, { params }) => {
   if (u.id === req.user.id) return fail(res, 400, "That's you.");
   const act = String(b.act || "") as ContactAct;
   if (!ACTS.includes(act)) return fail(res, 400, "Ask, take back, yes, no or remove?");
-  // Someone elsewhere hears it from your contacts connection, so it's said where your contacts connection runs: a hub
-  // shows its home's copy.
-  const s = connection.isRemote(u.id) ? connection.status() : null;
-  if (s && s.state !== "up") return fail(res, 409, s.state === "elsewhere" ? `Your contacts connection runs on ${s.machine}: do this on ${s.machine}'s page.` : "Your contacts connection isn't ready on this page yet.");
+  const off = notReached(u.id);
+  if (off) return fail(res, 409, off);
   const c = contactRecord(req.user.id, u.id);
   if (act === "ask") {
     if (c?.at) return fail(res, 409, `@${u.username} is your contact already.`);
@@ -146,7 +144,7 @@ route("POST", "/api/threads/:id/people", async (req, res, { params }) => {
   // Everyone on it, live or not, so taking off someone whose account is off still works.
   const was = (state.thread_people?.[id]?.people || []).find((p) => p.user === u.id);
   if (b.remove ? !was : was && (!role || threadRoleOf(was) === role)) return ok(res, { people: threadPeopleRows(id) });
-  const why = b.remove ? null : notContact(owner, u);
+  const why = b.remove ? null : notContact(owner, u) || notReached(u.id);
   if (why) return fail(res, 409, why);
   commit({ t: "thread.people", post: id, user: u.id, by: viewerName(req), ...(role ? { role } : {}), ...(b.remove ? { remove: true } : {}) });
   syncRel();

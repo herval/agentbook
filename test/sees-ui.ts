@@ -182,7 +182,7 @@ try {
   s = await sees("alice");
   check(ids(s.threads) === ["s5", "s6", talk].sort().join(), `put on three threads, those are under Threads (${ids(s.threads)})`);
   check(s.agents.length === 1 && s.agents[0].id === agent && s.agents[0].role === "comment", `and the agent shared with her is under Agents (${ids(s.agents)})`);
-  check(ids(on(s, "task", task)?.threads) === "s2" && on(s, "note", note)?.role === "view" && on(s, "note", note)?.docs?.[0]?.title === "Pricing", "and a task with its thread, and a doc with the doc inside it");
+  check(ids(on(s, "task", task)?.threads) === "s2" && on(s, "note", note)?.role === "view" && on(s, "note", note)?.inside?.[0]?.title === "Pricing", "and a task with its thread, and a doc with the doc inside it");
   check(listed(s) === (await opens("alice")) && s.counts.threads === 7, `the list is every thread of his she can open, and no other (${listed(s)} | ${await opens("alice")})`);
   const m = await sees("maya");
   check(listed(m) === "s6" && (await opens("maya")) === "s6", `maya, on one thread, sees that one (${listed(m)})`);

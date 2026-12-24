@@ -280,6 +280,9 @@ try {
   // ---------- removing a contact ----------
   await put("sess-b", "alice");
   check(await sees(alice, "sess-b"), "oscar puts alice on his other thread");
+  // A thread started with her picked, whose session hasn't said hello yet: on a machine that's asleep, that takes hours.
+  fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-9");
+  const late = await launched([{ user: "alice" }], { prompt: "Plan the layoffs" });
   const gone = await alice.post("/api/people/oscar/contact", { act: "remove" });
   check(gone.status === 200 && !gone.contact?.contact, "alice removes oscar");
   check(!(await sees(alice, "sess-a")) && (await alice.get(`/api/q/thread/${talk.id}?n=5`)).status === 404 && !(await shows(alice, `/api/pages/${page}`)) && !(await shows(alice, `/api/groups/${group}`)) && !(await shows(alice, `/api/tasks/${task}`)) && !(await sees(alice, "sess-b")), "she's off everything he put her on");
@@ -287,6 +290,10 @@ try {
   check(!(await oscar.get(`/api/tasks/${task}`)).people?.some((p) => p.user === "alice") && !(await oscar.get("/api/sessions/sess-b")).people?.length, "his task and thread say so");
   check(!(await oscar.get("/api/contacts")).contacts?.some((c) => c.user === "alice") && (await oscar.get("/api/contacts")).contacts?.some((c) => c.user === "bob"), "she's off his contacts; bob is still there");
   check((await alice.post("/api/agents/claude/follow", { follow: true })).status === 404, "and there's nothing of his for her to follow");
+  hook("SessionStart", { session_id: "sess-9", cwd: project, source: "startup" }, { AGENTBOOK_LAUNCH_ID: late.lid, AGENTBOOK_PID: "8105" });
+  check(late.status === 200 && !!(await until(async () => (await stateOf(oscar.get)).sessions?.some((x) => x.id === "sess-9"))), "the thread he had picked her for starts after she's gone");
+  await sleep(300);
+  check(!(await sees(alice, "sess-9")) && !(await oscar.get("/api/sessions/sess-9")).people?.length, "without her on it");
 } finally {
   server.kill();
   await sleep(200);

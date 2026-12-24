@@ -13,7 +13,7 @@
 
 import type { User } from "../accounts.ts";
 import type { Note, Page } from "../../plugin/shared/types.ts";
-import type { Sees, SeenThread, SeesCounts, Share } from "../../plugin/shared/api.ts";
+import type { Sees, SeenInside, SeenThread, SeesCounts, Share } from "../../plugin/shared/api.ts";
 import { addedKey } from "../../plugin/shared/api.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { contactKey } from "../../plugin/shared/reducers/follows.ts";
@@ -28,10 +28,10 @@ import { bellSources, type BellExtra } from "../core/bell.ts";
 import { phonePush, pushLive } from "../core/services.ts";
 import { fail, ok, route } from "../core/http.ts";
 import { contactsOf, sharesOf, threadRole, threadsElsewhere } from "../core/follows.ts";
-import { noteChain, noteRole, taskRole } from "../core/may.ts";
+import { noteChain, noteGroup, noteRole, pageGroup, taskGroup, taskRole } from "../core/may.ts";
 import { groupRole } from "../../plugin/shared/groups.ts";
 import { agentOfPost, postRef, threadNameOf } from "../core/refs.ts";
-import { recordsFor, type Rec } from "../publish.ts";
+import { docsFor, recordsFor, tasksFor, type Rec } from "../publish.ts";
 import type { ContactSeesRow } from "../storage/people.ts";
 import { titleOf } from "./cli.ts";
 import { connection } from "./contacts-connection.ts";
@@ -62,16 +62,27 @@ export function seesOf(viewer: User, me: User, { work = true, recs = recordsFor(
     on.set(key, made);
     return made;
   };
+  // And what of yours they see for being on it: the docs inside a doc, and what's in a group.
+  const inside = (it: On, x: SeenInside) => void (it.inside ||= []).push(x);
   for (const g of Object.values(state.groups)) if (!g.archived && groupOwner(g) === me.id && uidInGroup(g, viewer.id)) add("group", g.id);
-  for (const p of Object.values(state.pages)) if (!p.archived && pageOwner(p) === me.id && pageRole(p, viewer.username)) add("page", p.id);
-  for (const t of Object.values(state.tasks)) if (!t.removed && !t.scope && t.owner === me.id && onTask(t, viewer.id)) add("task", t.id);
-  // A doc, and the docs inside it, which whoever is on it is on too.
-  for (const n of Object.values(state.notes) as Note[]) {
-    if (n.archived || n.owner !== me.id || !noteRole(viewer.id, n)) continue;
+  for (const p of Object.values(state.pages)) {
+    if (p.archived || pageOwner(p) !== me.id) continue;
+    if (pageRole(p, viewer.username)) add("page", p.id);
+    const g = pageGroup(p, viewer.id);
+    if (g) inside(add("group", g.id), { kind: "page", id: p.id, title: p.title, emoji: p.emoji || null, page_kind: p.kind || null });
+  }
+  for (const t of tasksFor(viewer, me)) {
+    if (onTask(t, viewer.id)) add("task", t.id);
+    const g = taskGroup(t, viewer.id);
+    if (g) inside(add("group", g.id), { kind: "task", id: t.id, title: t.text });
+  }
+  for (const n of docsFor(viewer, me)) {
+    const doc: SeenInside = { kind: "note", id: n.id, title: n.title || "", emoji: n.emoji || null };
     const top = noteChain(n).filter((x) => x.owner === me.id && (x.people || []).some((p) => p.user === viewer.id)).at(-1);
-    if (!top) continue;
-    const it = add("note", top.id);
-    if (top.id !== n.id) (it.docs ||= []).push({ id: n.id, title: n.title || "", emoji: n.emoji || null });
+    const it = top ? add("note", top.id) : null;
+    if (it && it.id !== n.id) inside(it, doc);
+    const g = noteGroup(n, viewer.id);
+    if (g) inside(add("group", g.id), doc);
   }
 
   const files = new Map<string, Set<string>>();
@@ -115,9 +126,8 @@ export function seesOf(viewer: User, me: User, { work = true, recs = recordsFor(
   const newest = (a: { updated?: string | null }, b: { updated?: string | null }) => String(b.updated || "").localeCompare(String(a.updated || ""));
   for (const x of on.values()) x.threads.sort(newest);
   const list = [...on.values()].sort((a, b) => b.threads.length - a.threads.length || a.name.localeCompare(b.name));
-  const distinct = (kind: string) => list.filter((x) => x.kind === kind && !x.archived && !x.whose).length;
-  const docs = list.reduce((n, x) => n + (x.docs?.length || 0), 0);
-  const all: SeesCounts = { threads: new Set([...recs.filter((r) => r.type === "thread" && !r.space).map((r) => r.id), ...away]).size, artifacts: distinct("page") + distinct("note") + docs, groups: distinct("group"), tasks: distinct("task"), agents: agents.length };
+  const once = (...kinds: string[]) => new Set(list.flatMap((x) => [...(x.archived || x.whose ? [] : [x]), ...(x.inside || [])]).filter((x) => kinds.includes(x.kind)).map((x) => `${x.kind}:${x.id}`)).size;
+  const all: SeesCounts = { threads: new Set([...recs.filter((r) => r.type === "thread" && !r.space).map((r) => r.id), ...away]).size, artifacts: once("page", "note"), groups: once("group"), tasks: once("task"), agents: agents.length };
   return { counts: Object.fromEntries(Object.entries(all).filter(([, n]) => n)), on: list, threads: threads.sort(newest), agents: agents.sort((a, b) => a.name.localeCompare(b.name)) };
 }
 
@@ -150,16 +160,18 @@ const wayKey = (w: Pick<Way, "kind" | "id" | "whose">) => `${w.whose || ""}/${w.
 // Everything on the list, each thing once, with all that shows it.
 function thingsOf(s: Sees): Map<string, Seen> {
   const out = new Map<string, Seen>();
+  // By itself first, when they're on the thing itself, over what else shows it.
   const add = (kind: string, id: string, way: Way) => {
     const key = `${kind}:${id}`;
     const had = out.get(key);
-    if (had) had.ways.push(way);
-    else out.set(key, { kind, id, ways: [way] });
+    if (!had) out.set(key, { kind, id, ways: [way] });
+    else if (wayKey(way) === wayKey({ kind: kind as Way["kind"], id })) had.ways.unshift(way);
+    else had.ways.push(way);
   };
   for (const x of s.on) {
     const way: Way = { kind: x.kind, id: x.id, name: x.name, ...(x.whose ? { whose: x.whose } : {}) };
     if (!x.whose && !x.archived && x.kind !== "machine") add(x.kind, x.id, way);
-    for (const d of x.docs || []) add("note", d.id, way);
+    for (const d of x.inside || []) add(d.kind, d.id, way);
     for (const t of x.threads) add("thread", t.id, way);
   }
   const agents = new Map(s.agents.map((a) => [a.id, a]));
@@ -277,7 +289,7 @@ function linesOf(me: User): (BellExtra & { rows: ContactSeesRow[] })[] {
     const self = xs.find((x) => wayKey({ kind: x.kind as Way["kind"], id: x.id }) === wayKey(way));
     const rest = xs.filter((x) => x !== self);
     const n = (kind: string) => rest.filter((x) => x.kind === kind).length;
-    const some = [n("thread") ? plural(n("thread"), "thread") : "", n("note") ? plural(n("note"), "doc") : ""].filter(Boolean);
+    const some = [["thread", "thread"], ["page", "artifact"], ["note", "doc"], ["task", "task"]].flatMap(([kind, word]) => (n(kind) ? plural(n(kind), word) : []));
     const through = self ? "" : ` through ${(!way.whose && titleNow(way.kind, way.id, way.name)) || way.name}`;
     return {
       kind: "sees",
@@ -317,7 +329,7 @@ function markNew(viewer: User, s: Sees): Sees {
   for (const x of s.on) {
     if (!x.whose && fresh.has(`${x.kind}:${x.id}`)) x.new = true;
     mark(() => "thread", x.threads);
-    mark(() => "note", x.docs || []);
+    mark((d) => d.kind, x.inside || []);
   }
   mark(() => "thread", s.threads);
   mark(() => "agent", s.agents);

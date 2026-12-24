@@ -231,7 +231,7 @@ export function PersonPage() {
   const routines = (s.data?.routines || []).filter((r) => !r.archived);
   const waiting = me ? routines.filter((r) => r.waiting).length : 0;
   const counts: Record<string, number> = remote
-    ? { threads: things.data?.threads.length || 0, agents: things.data?.agents.length || 0, pages: things.data?.pages.length || 0 }
+    ? { threads: things.data?.threads.length || 0, agents: things.data?.agents.length || 0, pages: (things.data?.pages.length || 0) + (things.data?.notes.length || 0) }
     : { threads: threads.length, agents: agents.length, pages: pages.length, contacts: contacts.data?.contacts?.length || 0, routines: me ? routines.length : 0, workspaces: me ? workspaces().length : 0, machines: me ? (p?.devices || (s.data?.machines || []).filter((m) => m.mine)).length : 0 };
   const asking = me ? (contacts.data?.asks || []).filter((a) => !a.yours).length : 0;
   // A routine waiting for your OK says so on its tab, as it did on the sidebar's Routines, and so does an ask to be
@@ -442,7 +442,7 @@ export function PersonPage() {
   } else if (tab === "pages")
     main = (
       <section className="card box">
-        <h3>Dashboards &amp; apps</h3>
+        <h3>Dashboards &amp; pages</h3>
         {pages.length ? (
           <ul className="act-list">
             {pages.map((pg) => (

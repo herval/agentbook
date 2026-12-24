@@ -23,6 +23,7 @@ import type { Asker, Reply } from "../core/types.ts";
 import { agentRef, allPosts, isOwner, ownerOf, postRef, viewerName } from "../core/refs.ts";
 import { machineName, recordMachine } from "../core/machines.ts";
 import { notContact, seesPost, seesAgent, knowsAgent } from "../core/follows.ts";
+import { keptOut } from "../core/guards.ts";
 import { mayNot, noRole, pageMay, pageOwner } from "../core/may.ts";
 import { dashboards, live } from "../core/services.ts";
 import { TASKS_DONE_MS, rowsFor } from "./views.ts";
@@ -30,7 +31,7 @@ import { titleOf } from "./cli.ts";
 import { sendWebPicture, webPictures } from "./queries.ts";
 import { alike, inWorkspace, onTaskPage, pagesOfTask, postLabel, taskId, tickForAgent } from "./tasks.ts";
 import { routines, routinesArchivedWith } from "./routines.ts";
-import { blobOk, byYou } from "./groups.ts";
+import { blobOk, byYou, whoOf } from "./groups.ts";
 import { rowsBack } from "./app-data.ts";
 import { writesPages } from "./launch.ts";
 import { uuidv7, wholeName } from "../../plugin/shared/ids.ts";
@@ -404,6 +405,8 @@ route("POST", "/api/pages/:id/threads", async (req, res, { params }) => {
     return ok(res);
   }
   if (p.archived) return fail(res, 400, `"${p.title}" is archived. Unarchive it to put threads on it.`);
+  const shared = on === p.id ? null : keptOut(t.s, { page: p.id });
+  if (shared) return fail(res, 403, `${shared} Pick another mode for ${whoOf(t.id)} first.`);
   putOn(req, "page", p.id, relay.idOf(t.D, t.s.agent), { needs: "edit" });
   if (on !== p.id) {
     commit({ t: "page.post", post: t.id, pid: p.id, was: on, by: byYou(req) });

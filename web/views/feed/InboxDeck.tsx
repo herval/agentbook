@@ -7,7 +7,7 @@ import { agentName } from "../../lib/agents.ts";
 import { feedMore } from "../../lib/feed.ts";
 import { ago, agoText, hueVars, plural } from "../../lib/format.ts";
 import { markRead, markUnread, useUnreadCounts } from "../../lib/read.ts";
-import { noteHref, threadHref } from "../../lib/route.ts";
+import { threadHref } from "../../lib/route.ts";
 import { saidShort } from "../../lib/said.ts";
 import { useApp } from "../../lib/store.ts";
 import { pickMode } from "../../components/bar/mode.ts";
@@ -21,6 +21,7 @@ import { AskBlock, threadQs } from "../../components/post/Ask.tsx";
 import { guestsOn } from "../../components/post/PostHead.tsx";
 import { dismiss, useBellLists } from "../../components/bar/bell.ts";
 import type { AskingThread, BellLine, Failing } from "../../components/bar/bell.ts";
+import { YoursLine } from "../../components/people/Sees.tsx";
 import { InviteActs, dismissInvite, inviteHref, inviteNote, inviteWhat, isAsk } from "../../components/bar/invites.tsx";
 import { peekOf } from "../../components/thread/Bubble.tsx";
 import { hasNextCard } from "../../components/thread/reply-choices.ts";
@@ -179,23 +180,14 @@ export function InboxReplyBody({ m, s, quick, back }: { m: Message; s: Thread; q
   );
 }
 
-// The threads and docs of yours a contact sees since, each opening where it is.
+// What of yours a contact sees since, each opening where it is.
 function NewToThem({ x }: { x: BellLine }) {
   const items = x.items || [];
   if (!items.length) return null;
   return (
     <ul className="act-list">
       {items.map((i) => (
-        <li key={`${i.kind}:${i.id}`}>
-          <a className="act-row" href={i.kind === "note" ? noteHref(i.id) : threadHref(i.id)}>
-            <span className="pg-ico">
-              <Icon name={i.kind === "note" ? "note" : "comment"} />
-            </span>
-            <span>
-              <b>{i.title}</b>
-            </span>
-          </a>
-        </li>
+        <YoursLine key={`${i.kind}:${i.id}`} x={i} />
       ))}
       {(x.count || 0) > items.length ? <li className="muted">and {(x.count || 0) - items.length} more</li> : null}
     </ul>

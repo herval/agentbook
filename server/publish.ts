@@ -31,14 +31,14 @@ import { ALL, isPanel } from "../plugin/shared/dashboards.ts";
 import { fitAnswer } from "./dashboards.ts";
 import { dashboards } from "./core/services.ts";
 import type { Role } from "../plugin/shared/roles.ts";
-import type { Page, PageDash, Task } from "../plugin/shared/types.ts";
-import { taskRole } from "./core/may.ts";
+import type { Note, Page, PageDash, Task } from "../plugin/shared/types.ts";
+import { noteMay, taskMay, taskRole } from "./core/may.ts";
 import { presence } from "./api/presence.ts";
 import { threadOwnerId } from "./api/tasks.ts";
 import { contactOf, threadMay } from "./core/follows.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
 import { pictureTravels } from "./avatars.ts";
-import { threadSeen, viewForReq } from "./api/views.ts";
+import { TASKS_DONE_MS, threadSeen, viewForReq } from "./api/views.ts";
 import { widgetCode } from "./live-block.ts";
 import { sha256 } from "../plugin/shared/hash.ts";
 import { isItsRows } from "../plugin/shared/artifact-type.ts";
@@ -426,8 +426,15 @@ export const keyOf = (r: Pick<Rec, "id" | "space">) => (r.space ? `${r.space}/${
 type Source = (viewer: User, me: User, threads: Set<string>, named: Named) => Rec[];
 export const recordSources: Source[] = [];
 
+// Your tasks and your docs someone gets, which is also what your list of what they see says (./api/sees.ts): the ones
+// they're on, a doc's with the docs inside it; and those in a group they're in, which they view, a done task for as long as
+// your own lists have it.
+export const tasksFor = (viewer: User, me: User): Task[] =>
+  Object.values(state.tasks || {}).filter((t) => t.owner === me.id && !t.removed && !t.scope && !!taskMay(viewer, t) && (!!taskRole(viewer.id, t) || !t.done || Date.now() - Date.parse(t.done_at) < TASKS_DONE_MS));
+export const docsFor = (viewer: User, me: User): Note[] => Object.values(state.notes || {}).filter((n) => n.owner === me.id && !n.archived && !!noteMay(viewer, n));
+
 // Everything `viewer` (someone elsewhere, their row here) may see of `me`'s, as records: your card; your agents and
-// threads shared with them; your own threads (talks), pages and tasks they're on. `named`: whom each @handle names (people your page knows: nobody else can be named).
+// threads shared with them; your own threads (talks), pages and tasks they're on, or in a group with. `named`: whom each @handle names (people your page knows: nobody else can be named).
 // `work`: false leaves out the threads' work, for what only counts them (./api/sees.ts).
 export function recordsFor(viewer: User, me: User, handle: string, named: Named, { work = true } = {}): Rec[] {
   const req = { user: viewer };
@@ -452,12 +459,12 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
     const role = pageRole(state.pages[p.id] || (p as Page), viewer.username);
     out.push(pageRecord(state.pages[p.id] || p, named, role, role ? whoIn(`page:${p.id}`) : [], askedFor(`page:${p.id}`, role)));
   }
-  // Your tasks: one they're on (people-spaces.ts put them on it), with every thread on it.
-  for (const t of Object.values(state.tasks || {}) as Row[]) {
-    if (t.owner !== me.id || t.removed || t.scope) continue;
-    if (!(t.people || []).some((x: Row) => x.user === viewer.id)) continue;
-    const role = taskRole(viewer.id, t as unknown as Task);
-    out.push(taskRecord(t, (t.posts || []).map((e: Row) => e.post), { ...taskOn(t), asked: askedFor(`task:${t.id}`, role), role }));
+  // Your tasks: one they're on (people-spaces.ts put them on it), with every thread on it; one in a group they're in, with
+  // the threads on it they see.
+  for (const t of tasksFor(viewer, me)) {
+    const role = taskRole(viewer.id, t);
+    const on = t.posts.map((e) => e.post);
+    out.push(taskRecord(t, role ? on : on.filter((id) => threads.has(id)), { ...taskOn(t), asked: askedFor(`task:${t.id}`, role), role }));
   }
   for (const fn of recordSources) out.push(...fn(viewer, me, threads, named));
   // One record a key: yours first, then what others' parts pass on (whose ids they picked).
@@ -473,7 +480,7 @@ let whoIn: (space: string) => Someone[] = () => [];
 let whoAsked: (space: string) => Someone[] = () => [];
 export const askedFor = (space: string, role: Role | null): Someone[] => (role === "own" ? whoAsked(space) : []);
 export const setWhoOf = (fn: typeof whoOf, all: typeof whoIn, asked: typeof whoAsked) => ((whoOf = fn), (whoIn = all), (whoAsked = asked));
-function taskOn(t: Row) {
+function taskOn(t: Task) {
   const people = whoIn(`task:${t.id}`);
   const prs = ((t.ship?.items || []) as Row[]).filter((x) => x.kind === "pr").map((x) => ({ url: x.url, title: x.title, state: x.gh?.state || (x.landed ? "merged" : null), number: x.number, repo: x.repo }));
   return { people, prs };

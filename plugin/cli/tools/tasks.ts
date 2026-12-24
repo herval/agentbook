@@ -30,6 +30,7 @@ function tickLine(r, done) {
 }
 function linkLine(r, linked) {
   if (r.missing) return `${r.id}: there's no task with that id on their list.`;
+  if (r.refused) return `${r.id} ${clip(r.text, 80)}: not ${linked ? "linked" : "unlinked"}. ${r.refused[0].toUpperCase()}${r.refused.slice(1).replace(/\.$/, "")}.`;
   if (r.error) return `${r.id}: couldn't reach it, ${r.error}.`;
   if (!r.ok) return `${r.id} ${clip(r.text, 80)} ${linked ? "was already linked to your thread" : "wasn't linked to your thread"}.`;
   const shared = linked && r.shared_with?.length ? ` It's shared with ${r.shared_with.map((u) => `@${u}`).join(", ")}: they see your thread now, its steps too, so keep secrets out of it.` : "";

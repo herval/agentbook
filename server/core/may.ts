@@ -24,8 +24,11 @@ import { agentInGroup, agentOn, agentWorksOn, groupWith, heldAgent, offTask, per
 import { accounts, firstAdmin, state } from "./state.ts";
 
 type Who = Pick<User, "id" | "username" | "as"> | null | undefined;
-// Whether someone is in the group a page or a doc is in, where everyone views it.
-const inItsGroup = (kind: "page" | "note", x: { id: string; archived?: unknown }, uid: string) => !x.archived && uidInGroup(groupWith(kind, x.id)!, uid);
+// The group a page or a doc is in, for someone in that group, where everyone views what's in it.
+const itsGroup = (kind: "page" | "note", x: { id: string; archived?: unknown }, uid: string): Group | null => {
+  const g = x.archived ? null : groupWith(kind, x.id);
+  return g && uidInGroup(g, uid) ? g : null;
+};
 // What an agent was given, at most what its person may: the whole of it is its owner's alone.
 const lesser = (may: May | null, given: Role | null): May | null => (!may || !given ? null : atLeast(may, given) ? given : may);
 // For someone asking by themselves, what they may; for an agent of theirs, no more than it was given.
@@ -39,10 +42,11 @@ const most = (a: Role | null, b: Role | null): Role | null => (a && b ? stronger
 
 // A page's owner: the person whose agent made it, or who made it by hand (the first admin's, for one from before).
 export const pageOwner = (p: Pick<Page, "owner">) => p.owner || firstAdmin()?.id || null;
+export const pageGroup = (p: Page, uid: string): Group | null => itsGroup("page", p, uid);
 export function pageMay(u: Who, p: Page | null | undefined): May | null {
   if (!u || !p) return null;
   const owner = pageOwner(p);
-  const may = owner === u.id ? "manage" : (pageRole(p, u.username) ?? (inItsGroup("page", p, u.id) ? "view" : null));
+  const may = owner === u.id ? "manage" : (pageRole(p, u.username) ?? (pageGroup(p, u.id) ? "view" : null));
   return capped(u, may, (agent) => agentPageRole(agent, p));
 }
 // What an agent was given on one, whoever asks with it (null: nobody knows which).
@@ -82,10 +86,17 @@ export function noteRole(uid: string | null | undefined, n: Note | null | undefi
   if (uid && n) for (const x of noteChain(n)) for (const p of x.owner === n.owner ? x.people || [] : []) if (p.user === uid) out = out ? stronger(out, roleOf(p)) : roleOf(p);
   return out;
 }
+// The group someone in it views a doc through: the doc's, or that of one it's inside of.
+export function noteGroup(n: Note, uid: string): Group | null {
+  if (!n.archived) for (const x of noteChain(n)) {
+    const g = x.owner === n.owner ? itsGroup("note", x, uid) : null;
+    if (g) return g;
+  }
+  return null;
+}
 export function noteMay(u: Pick<User, "id" | "as"> | null | undefined, n: Note | null | undefined): May | null {
   if (!u || !n) return null;
-  const inGroup = () => !n.archived && noteChain(n).some((x) => x.owner === n.owner && inItsGroup("note", x, u.id));
-  const may = n.owner === u.id ? "manage" : (noteRole(u.id, n) ?? (inGroup() ? "view" : null));
+  const may = n.owner === u.id ? "manage" : (noteRole(u.id, n) ?? (noteGroup(n, u.id) ? "view" : null));
   return capped(u, may, (agent) => agentNoteRole(agent, n));
 }
 // What an agent was given on one, as a page's (agentPageRole): on it, or on one it's inside of, whichever lets it do more.
@@ -127,10 +138,10 @@ export const taskRole = (uid: string | null | undefined, t: Pick<Task, "people">
 };
 // Someone on it, what their role says; whoever is in its group views it. A to-do its
 // thread keeps is its owner's alone.
+export const taskGroup = (t: Task, uid: string): Group | null => (!t.scope && t.group && uidInGroup(state.groups[t.group], uid) ? state.groups[t.group] : null);
 export function taskMay(u: Who, t: Task | null | undefined): May | null {
   if (!u || !t) return null;
-  const seen = () => !t.scope && !!t.group && uidInGroup(state.groups[t.group], u.id);
-  const may = t.owner === u.id ? "manage" : (taskRole(u.id, t) ?? (seen() ? "view" : null));
+  const may = t.owner === u.id ? "manage" : (taskRole(u.id, t) ?? (taskGroup(t, u.id) ? "view" : null));
   return capped(u, may, (agent) => agentTaskRole(agent, t));
 }
 // What an agent was given on one: itself; else it changes the ones it works on (given to it, made by it, with a thread of

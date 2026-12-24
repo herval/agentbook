@@ -152,7 +152,7 @@ route("POST", "/api/launch", async (req, res, { query }) => {
   const group = b.group ? state.groups[str(b.group, 80)] : groupsIn(prompt, groupsNamed(req, prompt)).map((x) => x.group).find((x) => atLeast(groupMay(req.user, x), "edit")) || null;
   if (b.group && (!inGroup(req, group) || group.archived)) return fail(res, 404, "No such group.");
   if (b.group && !groupOr404(req, res, group!.id, "edit")) return;
-  const shared = admin ? noFullAccess({ group: group?.id, page: page === "new" ? null : page }) : mode === "full" && group ? noFullAccess({ group: group.id }) : null;
+  const shared = admin || mode === "full" ? noFullAccess({ group: group?.id, tasks: onTasks.map((t) => t.id), page: page === "new" ? null : page }) : null;
   if (shared) return fail(res, 403, shared);
   const places = admin ? startsIn({ group: group?.id, page, tasks: onTasks }) : [];
   if (admin && b.admin_in && !places.length) return fail(res, 409, "Couldn't start on Admin: the group, task or page is gone, or you can't edit there.");

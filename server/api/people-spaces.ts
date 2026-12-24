@@ -29,11 +29,11 @@ import { aRole, atLeast, isRole, isRoleOn, roleFrom, roleOf, ROLE_WORDS, ROLES_O
 import type { Role } from "../../plugin/shared/roles.ts";
 import { setAgentOn } from "../../plugin/shared/agents-on.ts";
 import type { AgentOn, AgentSet, HasAgents } from "../../plugin/shared/agents-on.ts";
-import type { Page } from "../../plugin/shared/types.ts";
+import type { Note, Page, Session } from "../../plugin/shared/types.ts";
 import type { SpaceInRow } from "../storage/people.ts";
 import { agentOn, asMuch, heldAgent } from "../core/acting.ts";
 import { awayAgent, refOf } from "../core/machines.ts";
-import { groupMay, mayNot, noRole, noteRole, pageMay, taskRole } from "../core/may.ts";
+import { groupMay, mayNot, noRole, noteChain, noteRole, noteRoles, pageMay, taskRole } from "../core/may.ts";
 import { agentRows } from "./agents-on.ts";
 import type { InboxRow } from "../../plugin/shared/contacts-connection/db.ts";
 import type { User } from "../accounts.ts";
@@ -43,18 +43,19 @@ import type { Viewer } from "../core/http.ts";
 import type { Asker } from "../core/types.ts";
 import { bellSources } from "../core/bell.ts";
 import { elsewhere } from "../core/elsewhere.ts";
-import { setElsewhere, threadRole } from "../core/follows.ts";
+import { contactOf, setElsewhere, threadRole } from "../core/follows.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
 import { unasked } from "../../plugin/shared/admin.ts";
 import { fullAccessGuards } from "../core/guards.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
-import { askedFor, keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
+import { askedFor, docsFor, keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
 import type { Op } from "../../plugin/shared/ops.ts";
 import { addRel, connection, syncRel, syncRelNow, type Who } from "./contacts-connection.ts";
 import { alsoFed, alsoFeed, dropGone, feedSoon, keepRecord, named, requestWant, takenBack as copyTaken, waitForData, widgetData, type Item } from "./people-things.ts";
 import { OWNER_STEERS, groupState, groupWrite, personLeaves, syncGroup, uidInGroup, groupPeople, groupOwner } from "./groups.ts";
 import { pageOwner, threadPages } from "./pages.ts";
 import { onTask } from "./tasks.ts";
+import { putIn } from "./task-ship.ts";
 import { pageWrite } from "./pages.ts";
 import { noteCommentForAgent, noteSuggestForAgent, noteTies } from "./notes.ts";
 import { threadSeen, viewSources } from "./views.ts";
@@ -115,8 +116,13 @@ function isIn(space: string, uid: string): boolean {
   if (sp.kind === "page") return contributes(t as never, u.username);
   return (t.people || []).some((p: Row) => p.user === uid);
 }
-// In it, and said yes through their agentbook.
-const inSpace = (space: string, uid: string) => people().spacePerson(space, uid)?.state === "in" && isIn(space, uid);
+// In it, and said yes through their agentbook. Whoever is on a doc is on the docs inside it.
+const inSpace = (space: string, uid: string): boolean => {
+  const saidYes = (s: string) => people().spacePerson(s, uid)?.state === "in";
+  if (parseSpace(space)?.kind !== "note") return saidYes(space) && isIn(space, uid);
+  const n = thing(space) as Note | null;
+  return !!n && noteChain(n).some((x) => x.owner === n.owner && (x.people || []).some((p) => p.user === uid) && saidYes(`note:${x.id}`));
+};
 
 // Someone put in one of yours from its people route: someone elsewhere is asked first; taken out before they said
 // yes, the ask is taken back. Someone in it already, or taken out after they said yes, goes as anyone does.
@@ -124,13 +130,11 @@ let applying = 0;
 elsewhere.ask = (space, name, uid, remove, role) => {
   if (!connection.isRemote(uid)) return null;
   const u = accounts.byId(uid)!;
-  const row = people().spacePerson(space, uid);
+  const off = connection.whyNot();
   if (remove) {
-    if (row?.state !== "asked") return null;
-    people().setSpacePerson(space, uid, null, now());
-    connection.send(uid, "take_back", { space }, `space:${space}`);
-    syncRel();
-    askedChanged();
+    if (people().spacePerson(space, uid)?.state !== "asked") return null;
+    if (off) return { error: off, status: 409 };
+    takeBack(space, uid);
     return { user: u.username, asked: false, taken_back: true };
   }
   const sp = parseSpace(space)!;
@@ -140,18 +144,14 @@ elsewhere.ask = (space, name, uid, remove, role) => {
   }
   if (isIn(space, uid)) return null;
   if (ownerOfSpace(space) !== me()?.id) return { error: `Only ${me()?.display_name || "this page's person"}'s own things take people from other agentbooks.`, status: 403 };
-  if (connection.status().state !== "up") return { error: "Your contacts connection isn't ready on this page, so people on other agentbooks can't come in.", status: 409 };
+  if (off) return { error: off, status: 409 };
   // Decision 5: what they write reaches the threads in it, which mustn't be in Full access then. One who may only view it
   // writes nothing there, but may be let to any time.
-  const full =
-    sp.kind === "group"
-      ? postsIn(groupState(), sp.id).find(unasked)
-      : sp.kind === "note"
-        ? noteTies(thing(space) as never)
-            .map((t) => postRef(t.id)?.s)
-            .find(unasked)
-        : null;
-  if (full) return { error: `"${full.label || full.title || "A thread"}" ${sp.kind === "group" ? "in the group" : "tied to the note"} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be in ${sp.kind === "group" ? "a group with a thread" : "a note tied to a thread"} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
+  const full = threadsIn(space).find(unasked);
+  if (full) {
+    const [there, on] = sp.kind === "group" ? ["in the group", "in a group with a thread"] : sp.kind === "task" ? ["on the task", "on a task with a thread"] : ["tied to the doc", "on a doc tied to a thread"];
+    return { error: `"${full.label || full.title || "A thread"}" ${there} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be ${on} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
+  }
   // What they'd do in it, as picked; asked again with another while they haven't answered, that one.
   people().setSpacePerson(space, uid, "asked", now(), role);
   const as = roleOf(people().spacePerson(space, uid) || {});
@@ -161,11 +161,38 @@ elsewhere.ask = (space, name, uid, remove, role) => {
   log(`contacts: asked @${u.username} into ${space}${as === "edit" ? "" : `, as ${aRole(as)}`}`);
   return { user: u.username, asked: true, role: as, ...(offSince(uid) ? { off: offSince(uid) } : {}) };
 };
+// The threads that read what the people in one of yours write there, a doc's with those of the docs inside it. A task's
+// archived ones hear nothing more of it, so they don't count. (None for a page: one on it is only kept from Full access
+// once they are, below.)
+function threadsIn(space: string): Session[] {
+  const sp = parseSpace(space)!;
+  if (sp.kind === "group") return postsIn(groupState(), sp.id);
+  if (sp.kind === "page") return [];
+  const ids = sp.kind === "task" ? [...putIn(state.tasks[sp.id])] : Object.values(state.notes).filter((n) => !n.archived && noteChain(n).some((x) => x.id === sp.id && x.owner === n.owner)).flatMap((n) => noteTies(n).map((t) => t.id));
+  return ids.flatMap((id) => postRef(id)?.s || []).filter((s) => sp.kind === "note" || !s.archived);
+}
 // Who's asked into one of yours changed: your open pages have it at once, and its Owners elsewhere with what they get next.
 function askedChanged() {
   pushLive();
   feedSoon();
 }
+// An ask of yours into one of yours, taken back before they answered.
+function takeBack(space: string, uid: string) {
+  people().setSpacePerson(space, uid, null, now());
+  connection.send(uid, "take_back", { space }, `space:${space}`);
+  syncRel();
+  askedChanged();
+}
+// Not contacts any more, whichever of you said so: your asks they haven't answered are taken back, and you're out of
+// everything of theirs. (./contacts.ts takes them off what they're in of yours.)
+store.onChange((op: Op) => {
+  if (op.t !== "contact" || op.act !== "remove" || !connection.db()) return;
+  const uid = op.user === me()?.id ? op.person : op.user;
+  if (!connection.isRemote(uid)) return;
+  for (const x of people().spacePeople({ uid })) if (x.state === "asked") takeBack(x.space, uid);
+  for (const x of people().spacesIn(uid)) outOf(uid, x.space);
+  pushLive();
+});
 // Since when someone's agentbook hasn't answered yours: when yours last heard from it (null while it answers).
 function offSince(uid: string): string | null {
   const reach = connection.reachOf(uid);
@@ -258,11 +285,15 @@ async function proposed(row: InboxRow, who: Who) {
   const asked = people().spacePerson(b.space, who.user_id);
   if (b.what === "join" || b.what === "decline") {
     if (asked?.state !== "asked") return log(`contacts: @${who.handle} answered an ask into ${b.space} nobody made: dropped`);
-    if (b.what === "decline" || !thing(b.space)) {
+    // A yes to something archived since, or from someone who isn't your contact any more, doesn't put them in it. Their page
+    // counts them in from the yes, so they're told.
+    const late = b.what === "join" && (!thing(b.space) || !contactOf(me()?.id || "", who.user_id));
+    if (b.what === "decline" || late) {
       people().setSpacePerson(b.space, who.user_id, null, now());
+      if (late) connection.send(who.user_id, "leave", { space: b.space, out: true }, `space:${b.space}`);
       syncRel();
       askedChanged();
-      return log(`contacts: @${who.handle} said no to ${b.space}`);
+      return log(`contacts: @${who.handle} said ${late ? "yes too late" : "no"} to ${b.space}`);
     }
     join(b.space, who, roleOf(asked));
     people().setSpacePerson(b.space, who.user_id, "in", now());
@@ -348,10 +379,7 @@ async function left(row: InboxRow, who: Who) {
   const b = row.body as { space: string; out?: boolean };
   if (b.out) {
     if (!people().spaceIn(who.user_id, b.space)) return;
-    people().setSpaceIn(who.user_id, b.space, null, null, now());
-    people().dropSpaceRecords(who.user_id, b.space);
-    dropGone(who.user_id);
-    syncRel();
+    outOf(who.user_id, b.space);
     pushLive();
     return log(`contacts: @${who.handle} took you out of ${b.space}`);
   }
@@ -416,7 +444,14 @@ export function peopleIn(space: string): (Someone & { role: Role; made?: boolean
   const t = thing(space);
   const owner = ownerOfSpace(space);
   if (!sp || !t || !owner) return [];
-  const uids: string[] = sp.kind === "group" ? groupPeople(t as never).map((n) => accounts.byUsername(n)?.id || "") : sp.kind === "page" ? (t.contributors || []).map((c: Row) => accounts.byUsername(c.user)?.id || "") : (t.people || []).map((p: Row) => p.user);
+  const uids: string[] =
+    sp.kind === "group"
+      ? groupPeople(t as never).map((n) => accounts.byUsername(n)?.id || "")
+      : sp.kind === "page"
+        ? (t.contributors || []).map((c: Row) => accounts.byUsername(c.user)?.id || "")
+        : sp.kind === "note"
+          ? [...noteRoles(t as Note).keys()]
+          : (t.people || []).map((p: Row) => p.user);
   return [{ uid: owner, role: "own" as Role, made: true }, ...uids.map((uid) => ({ uid, role: roleIn(space, uid), made: undefined }))].flatMap(({ uid, role, made }) => {
     const w = role && whoOfUid(uid);
     return w ? [{ ...w, role, ...(made ? { made } : {}) }] : [];
@@ -453,21 +488,32 @@ function groupRecord(g: Row, role: Role | null): Rec {
   };
   return rec("group", g.id, body);
 }
-function noteRecord(n: Row, role: Role | null): Rec {
+// A doc's words as they go out, worked out again only once they change.
+const plainOf = new WeakMap<Note, { text: string; said: string }>();
+function plainText(n: Note): string {
+  const had = plainOf.get(n);
+  if (had?.text === n.text) return had.said;
+  const said = plainMd(n.text);
+  plainOf.set(n, { text: n.text, said });
+  return said;
+}
+// Someone who sees it by its group alone is a Viewer of it: a page with no role in it takes them for an Editor.
+function noteRecord(n: Note, on: Role | null): Rec {
+  const role = on || "view";
   const comments = (n.comments || []).flatMap((c: Row) => (c.msgs || []).map((m: Row) => ({ id: `${c.id}/${m.id}`, by: byText(m.by), text: m.text, at: m.at })));
-  const body = { title: n.title, ...(role ? { role } : {}), text: plainMd(n.text), by: byText(n.by), updated: n.updated, people: peopleIn(`note:${n.id}`), ...askedOf(`note:${n.id}`, role), comments: comments.slice(-200) };
+  const body = { title: n.title, role, text: plainText(n), by: byText(n.by), updated: n.updated, people: peopleIn(`note:${n.id}`), ...askedOf(`note:${n.id}`, role), comments: comments.slice(-200) };
   return rec("note", n.id, body);
 }
-recordSources.push((viewer) => {
+recordSources.push((viewer, owner) => {
   const out: Rec[] = [];
   for (const row of people().spacePeople({ uid: viewer.id })) {
     if (row.state !== "in" || !inSpace(row.space, viewer.id)) continue;
     const sp = parseSpace(row.space)!;
     const t = thing(row.space)!;
     if (sp.kind === "group") out.push(groupRecord(t, roleIn(row.space, viewer.id)));
-    else if (sp.kind === "note") out.push(noteRecord(t, noteRole(viewer.id, t as never)));
     if (sp.kind === "group" || sp.kind === "task") for (const r of theirThreads(row.space)) if (r.owner !== viewer.id) out.push(JSON.parse(r.item) as Rec);
   }
+  if (connection.isRemote(viewer.id)) for (const n of docsFor(viewer, owner)) out.push(noteRecord(n, noteRole(viewer.id, n)));
   return out;
 });
 // Everyone in one of yours is fed, contact or not; and may send what being in it lets them.
@@ -476,34 +522,37 @@ alsoFed((uid) => people().spacePeople({ uid }).some((r) => r.state === "in"));
 const ownsThread = (uid: string) => Object.keys(state.thread_people || {}).some((id) => threadRole(uid, id) === "own");
 addRel((uid) => [...(people().spacePeople({ uid }).length || ownsThread(uid) ? ["member"] : []), ...(people().spacesIn(uid).some((x) => x.state === "in") ? ["home"] : [])]);
 
-// Decision 5: a thread of yours in a group with someone elsewhere in it, or on a page they're on, doesn't run in Full
-// access while they are.
-// Asked counts: they may say yes any time, without you.
-const elsewhereIn = (space: string) =>
-  people()
-    .spacePeople({ space })
-    .map((r) => accounts.byId(r.user_id)?.username)
-    .filter(Boolean);
-fullAccessGuards.push(({ post, group, page }) => {
-  const gid = group || (post ? state.group_posts?.[post]?.group : null);
-  if (gid) {
-    const them = elsewhereIn(`group:${gid}`);
-    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} in the group "${state.groups[gid]?.name || gid}". What they write reaches the group's threads, so none of those runs in Full access or on Admin.`;
+// Decision 5: a thread of yours in a group with someone elsewhere in it, or on a page, a doc or a task they're on, doesn't
+// run in Full access while they are.
+fullAccessGuards.push(({ post, group, page, tasks }) => {
+  // Who's in each of yours. Asked counts: they may say yes any time, without you.
+  const there = new Map<string, string[]>();
+  for (const r of people().spacePeople()) {
+    const name = accounts.byId(r.user_id)?.username;
+    if (name) there.set(r.space, [...(there.get(r.space) || []), `@${name}`]);
   }
+  if (!there.size) return null;
+  const on = (...spaces: string[]) => [...new Set(spaces.flatMap((s) => there.get(s) || []))];
+  const areOn = (them: string[], where: string) => `${them.join(", ")} on another agentbook ${them.length === 1 ? "is" : "are"} ${where}.`;
+  const kept = (them: string[], what: string, name: string) => `${areOn(them, `on the ${what} "${name}"`)} What they write there reaches the thread, so no Full access or Admin.`;
+  const gid = group || (post ? state.group_posts?.[post]?.group : null);
+  const inIt = gid ? on(`group:${gid}`) : [];
+  if (inIt.length) return `${areOn(inIt, `in the group "${state.groups[gid!]?.name || gid}"`)} What they write reaches the group's threads, so none of those runs in Full access or on Admin.`;
   // A thread is on a page its person put it on, started it from, or that it wrote (threadPages): it reads what's there.
   const pid = page || (post ? threadPages()[post] : null);
   const pg = pid ? state.pages[pid] : null;
-  if (pg) {
-    const them = elsewhereIn(`page:${pg.id}`);
-    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the ${typeOfPage(pg)} "${pg.title}". What they write there reaches the thread, so no Full access or Admin.`;
-  }
-  // A note's threads (in its comments, that wrote it, that name or read it) read what the people on it write there.
-  if (post) {
-    for (const n of Object.values(state.notes) as Row[]) {
-      if (n.archived) continue;
-      const them = elsewhereIn(`note:${n.id}`);
-      if (them.length && noteTies(n as never).some((t) => t.id === post)) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the note "${n.title}". What they write there reaches the thread, so no Full access or Admin.`;
+  const onPage = pg ? on(`page:${pg.id}`) : [];
+  if (onPage.length) return kept(onPage, typeOfPage(pg!), pg!.title);
+  // A doc's threads (in its comments, that wrote it, that name or read it) read what the people on it write there.
+  if (post)
+    for (const n of Object.values(state.notes)) {
+      const them = n.archived ? [] : on(...noteChain(n).filter((x) => x.owner === n.owner).map((x) => `note:${x.id}`));
+      if (them.length && noteTies(n).some((t) => t.id === post)) return kept(them, "doc", n.title);
     }
+  // A task's read its words and its note, which an Editor of it writes. A done one's too: they may reopen it.
+  for (const t of Object.values(state.tasks)) {
+    const them = t.removed ? [] : on(`task:${t.id}`);
+    if (them.length && (tasks?.includes(t.id) || (post && putIn(t).has(post)))) return kept(them, "task", t.text);
   }
   return null;
 });
@@ -520,11 +569,19 @@ function asked(row: InboxRow, who: Who) {
   pushLive();
   log(`contacts: @${who.handle} asks you into ${b.space}`);
 }
+// One you said yes to meanwhile too: they take an ask back only while they have no answer, and no yes gets you in after.
 function takenBack(row: InboxRow, who: Who) {
   const b = row.body as { space?: string };
-  if (!b.space || people().spaceIn(who.user_id, b.space)?.state !== "asked") return;
-  people().setSpaceIn(who.user_id, b.space, null, null, now());
+  if (!b.space || !people().spaceIn(who.user_id, b.space)) return;
+  outOf(who.user_id, b.space);
   pushLive();
+}
+// Out of one of theirs, or no longer asked into it: with your threads in it, and what came with it.
+function outOf(home: string, space: string) {
+  people().setSpaceIn(home, space, null, null, now());
+  people().dropSpaceRecords(home, space);
+  dropGone(home);
+  syncRel();
 }
 // What of theirs you're asked into or in, for your Artifacts, Groups, Tasks and search: each as their agentbook last sent
 // it, or, until its first copy is here (`here`), by the name the ask gave. Only your browser gets them: an agent of
@@ -664,6 +721,8 @@ route("GET", "/api/people/:username/spaces", (req, res, { params }) => {
 route("POST", "/api/people/:username/spaces/:kind/:id", async (req, res, { params }) => {
   const s = spaceOr404(req, res, params, "asked");
   if (!s) return;
+  const off = connection.whyNot();
+  if (off) return fail(res, 409, off);
   const b = await readBody<{ yes?: boolean }>(req);
   people().setSpaceIn(s.u.id, s.space, s.row.name, b.yes ? "in" : null, now());
   syncRelNow(s.u.id);
@@ -674,19 +733,23 @@ route("POST", "/api/people/:username/spaces/:kind/:id", async (req, res, { param
 route("POST", "/api/people/:username/spaces/:kind/:id/leave", (req, res, { params }) => {
   const s = spaceOr404(req, res, params, "any");
   if (!s) return;
+  const off = connection.whyNot();
+  if (off) return fail(res, 409, off);
   // Its own key: one of theirs, which may share an id with one of yours whose asks go as space:<id>.
   connection.send(s.u.id, "leave", { space: s.space }, `in:${s.space}`);
-  people().setSpaceIn(s.u.id, s.space, null, null, now());
-  people().dropSpaceRecords(s.u.id, s.space);
-  dropGone(s.u.id);
-  syncRel();
+  outOf(s.u.id, s.space);
   pushLive();
   ok(res);
 });
 // The brief, a file, a comment or a suggestion, to its home, which applies it if you may.
 const PROPOSALS: Record<Kind, string[]> = { group: ["brief", "file"], task: [], page: [], note: ["comment", "suggestion"] };
 route("POST", "/api/people/:username/spaces/:kind/:id/propose", async (req, res, { params }) => {
-  const s = spaceOr404(req, res, params);
+  // A doc inside one of theirs you're on, or in a group of theirs you're in: nobody asked you into it itself, and the copy
+  // they sent says what you may do there.
+  const h = params.kind === "note" ? homeOr404(req, res, params.username) : null;
+  if (params.kind === "note" && !h) return;
+  const copy = h && !people().spaceIn(h.u.id, `note:${params.id}`) ? people().record(h.u.id, params.id) : null;
+  const s = copy?.type === "note" && !copy.item ? { ...h!, space: `note:${params.id}` } : spaceOr404(req, res, params);
   if (!s) return;
   const b = await readBody<{ what?: string; body?: Row }>(req);
   const what = String(b.what || "");
@@ -697,7 +760,9 @@ route("POST", "/api/people/:username/spaces/:kind/:id/propose", async (req, res,
   if (params.kind === "group" && !atLeast(role, "edit")) return fail(res, 403, mayNot("view", "edit"));
   const body = b.body && typeof b.body === "object" ? b.body : {};
   if (JSON.stringify(body).length > 200e3) return fail(res, 413, "Too big to send to another agentbook at once: 200 KB at most.");
-  if (!connection.send(s.u.id, "propose", { space: s.space, id: mid(), what, body })) return fail(res, 409, "Your contacts connection isn't set up yet.");
+  const off = connection.whyNot();
+  if (off) return fail(res, 409, off);
+  connection.send(s.u.id, "propose", { space: s.space, id: mid(), what, body });
   ok(res, { sent: true, waiting: connection.waitingFor(s.u.id) });
 });
 // What you do to one of theirs as an Editor or an Owner of it: who's on it, who sees it, its name, ticking it off, archiving
@@ -721,7 +786,9 @@ route("POST", "/api/people/:username/acts/:kind/:id", async (req, res, { params 
     if (!acct) return fail(res, 404, "No contact by that name.");
     body.acct = acct;
   }
-  if (!connection.send(h.u.id, "propose", { space, id: mid(), what: "act", body })) return fail(res, 409, "Your contacts connection isn't set up yet.");
+  const off = connection.whyNot();
+  if (off) return fail(res, 409, off);
+  connection.send(h.u.id, "propose", { space, id: mid(), what: "act", body });
   ok(res, { sent: true, waiting: connection.waitingFor(h.u.id) });
 });
 // One of your threads into a group or task of theirs, or out of it.
@@ -733,6 +800,8 @@ route("POST", "/api/people/:username/spaces/:kind/:id/threads", async (req, res,
   const post = str(b.post, 300);
   if (!b.remove && !yourThread(me()!, post)) return fail(res, 404, "No such thread of yours.");
   if (!b.remove && !atLeast(roleThere(s.u.id, s.space), "edit")) return fail(res, 403, mayNot("view", "edit"));
+  const off = connection.whyNot();
+  if (off) return fail(res, 409, off);
   people().setSpaceThread(s.u.id, s.space, post, !b.remove, now());
   if (b.remove) connection.send(s.u.id, "take_out", { space: s.space, id: post });
   else feedSoon();
@@ -765,7 +834,8 @@ route("POST", "/api/spaces/:kind/:id/elsewhere/:username/take-back", (req, res, 
   if (!space) return;
   const u = accounts.byUsername(params.username);
   const r = u ? elsewhere.ask(space, nameOf(space), u.id, true) : null;
-  if (!r || !r.taken_back) return fail(res, 404, "There's no ask of yours to them waiting.");
+  if (!r) return fail(res, 404, `No invite to @${params.username} is waiting.`);
+  if (r.error) return fail(res, r.status || 409, r.error);
   ok(res, r);
 });
 
@@ -845,7 +915,9 @@ elsewhere.writePage = (o, a, b) => {
   if (why) return { error: `Nothing was sent: ${why}.`, status: 400 };
   const body = { title: b.title, emoji: b.emoji, about: b.about, widgets: b.widgets, remove: b.remove, order: b.order, summary: b.summary, agent: agentRef(a.agent)?.a?.name || "an agent" };
   if (JSON.stringify(body).length > 200e3) return { error: "Too big to send to another agentbook at once, 200 KB at most: write fewer widgets at a time.", status: 413 };
-  if (!connection.send(pg.home.user_id, "propose", { space: `page:${pg.pid}`, id: mid(), what: "page", body })) return { error: "This agentbook's contacts connection isn't set up yet.", status: 409 };
+  const off = connection.whyNot();
+  if (off) return { error: `Nothing was sent: ${off.replace(/^Y/, "y")}`, status: 409 };
+  connection.send(pg.home.user_id, "propose", { space: `page:${pg.pid}`, id: mid(), what: "page", body });
   return { id: b.page, version: (pg.page.version || 1) + 1, changed: true, url: `(on @${pg.name}'s agentbook)`, notes: [`Sent to @${pg.name}'s agentbook: their page applies it as a new version once it has it${connection.waitingFor(pg.home.user_id) > 1 ? " (it's off now, so it waits)" : ""}. Read it again later to see it there.`] };
 };
 
@@ -866,6 +938,8 @@ route("POST", "/api/people/:username/spaces/page/:id/agents", async (req, res, {
   const b = await readBody<{ agent?: string; role?: unknown; remove?: boolean }>(req);
   const a = namedAgentRef(str(b.agent, 200), req.user!.id);
   if (!a || !isOwner(req, a.D)) return fail(res, 404, "No such agent of yours.");
+  const off = connection.whyNot();
+  if (off) return fail(res, 409, off);
   if (b.role != null && !isRole(b.role)) return fail(res, 400, noRole(ROLES_ON.page));
   const on = agentOn(agentsThere(h.row), a.id);
   putThere(req, h.row, b.remove ? { remove: true } : { role: asMuch(a.id, isRole(b.role) ? b.role : (on ?? "edit")) }, a.id);

@@ -76,7 +76,7 @@ Admin comes with Full access where agentbook switches the agent's mode. On a thr
 
 A thread it starts in a group, or on a task or a page, joins that when its agent is on it already; another agent's stays outside, under the thread that started it.
 
-What it can't do: put a thread on Admin (only you do, as you start it or on its page), say yes for you to what a thread asks you to approve, reach your threads on other machines (it can read those), or reach a workspace you keep out of agent search. A machine that runs only what you [sign with your passkey](machines.md) has no Admin. Nor does a thread in a group, a page or a doc with someone from another agentbook, as with Full access. Picking another mode takes it off at once.
+What it can't do: put a thread on Admin (only you do, as you start it or on its page), say yes for you to what a thread asks you to approve, reach your threads on other machines (it can read those), or reach a workspace you keep out of agent search. A machine that runs only what you [sign with your passkey](machines.md) has no Admin. Nor does a thread in a group, or on a page, a doc or a task, with someone from another agentbook, as with Full access. Picking another mode takes it off at once.
 
 ## Agents sort and archive threads
 
