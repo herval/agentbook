@@ -9,7 +9,7 @@ import { sha256 } from "../../plugin/shared/hash.ts";
 import { PAIR_MS, pairNumber } from "../../plugin/shared/phones.ts";
 import { assertionRefusal } from "../../plugin/shared/signed.ts";
 import type { PasskeySignature } from "../../plugin/shared/types.ts";
-import { live } from "../core/services.ts";
+import { live, phonePush } from "../core/services.ts";
 import { accounts, blobs, relay, storage } from "../core/state.ts";
 import { agentRef, ownerOf, postRef } from "../core/refs.ts";
 import { askRoute, fail, ok, PUBLIC_ORIGIN, readBody, route, safeName, send } from "../core/http.ts";
@@ -177,8 +177,13 @@ export async function chromeFile(req: Req, res: Res, name: string | null, pageOr
   if (!user) return fail(res, 401, removed);
   const bytes = await readBody(req, true);
   if (!browsers.get(who.hash, who.origin, who.extension)) return fail(res, 401, removed);
+  phonePush.here(user.id);
   ok(res, { id: blobs.upload(bytes, { name: safeName(name), owner: user.id }).id });
 }
+
+// What the person does in the panel, as a click on the page: they're at a browser, so their phone waits a little
+// before it buzzes (../phone-push.ts). The rest is the panel reading, or the agent in its page.
+const DONE = new Set<ChromeCall["op"]>(["start", "say", "answer", "set", "stop", "presets"]);
 
 // One credential-only entry point. A paired browser has no web session, no
 // general route proxy, and no way to manufacture a signed machine command.
@@ -203,6 +208,7 @@ export async function chromeRequest(req: Req, res: Res, pageOrigin: PageOrigin) 
   if (!user) return fail(res, 401, removed);
   req.user = user;
   browsers.seen(row);
+  if (DONE.has(b.op)) phonePush.here(user.id);
   if (b.op === "disconnect") {
     drop(user.id, row.id);
     return ok(res);

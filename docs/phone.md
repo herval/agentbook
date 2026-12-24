@@ -65,4 +65,6 @@ The page works in Safari as it is. The app (the `agentbook-ios` repo) adds what 
 
 **The icon** is your theme's, and follows when you pick another, here or on the computer (the next time the app is open). iOS puts up an alert of its own each time.
 
-**Remove** (Settings → Phones) signs the phone out at once, and takes its key off your machines.
+**Signing out.** The app signs in again by itself, with Face ID, when its sign-in runs out. Signed out in **Settings → Signing out**, it stays out until you press **Sign in**. A phone that's signed out there, or with **Everywhere else** on your computer, gets no notifications until it signs in again.
+
+**Remove** (Settings → Phones) signs the phone out at once, and takes its key off your machines. It works from the phone itself too.

@@ -7,6 +7,7 @@
 import { useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { onGitHub, workspaces } from "../../lib/agents.ts";
+import { cap } from "../../lib/format.ts";
 import { signedOut } from "../../lib/session.ts";
 import { useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
@@ -239,7 +240,6 @@ function Setting({ name, f, value }: { name: string; f: ConnectorKind["fields"][
   return <Field name={`setting:${name}`} label={f.label || name} type="text" placeholder={f.hint || f.default} defaultValue={value === f.default ? "" : value} maxLength={200} autoComplete="off" spellCheck={false} />;
 }
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 // A Data connector's form (Datadog), or a machines one's (boat, exe.dev, Fly.io): its key and secrets, and its settings. A
 // new boat or exe.dev one's key comes from a command, so that's its first step.
 function DataConnectorForm(props: FormProps & { k: ConnectorKind }) {

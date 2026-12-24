@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "./harness-sql.ts";
 import { socketsDir } from "../plugin/cli/terminals.ts";
 import { createTyping } from "../web/lib/typing.ts";
+import { makePasskey, signPayload } from "./fake-passkey.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
@@ -280,6 +281,23 @@ try {
   await second.post("/api/auth/logout");
   check(!!(await until(() => w6.closed === 4401)) && !w5.closed, "signing out takes it off that sign-in's pages, not others'");
   check(alive(pid) && (await me.get("/api/sessions/term-1/terminal")).terminal?.id === T.id, "and its shell goes on");
+
+  // A Mac with the app, whose key is taken off under Passkeys: signed out with it, so its terminal's page ends too.
+  const site = { origin: `http://localhost:${PORT}`, rpId: "localhost" };
+  const key = makePasskey(-7, "a Mac");
+  const pairing = await me.post("/api/phones/pair", { origin: site.origin, mac: true });
+  const code = JSON.parse(Buffer.from(String(pairing.link).split("#v1.")[1], "base64url").toString("utf8")).c;
+  const { id: kid, alg, spki } = key.record;
+  const { poll } = await as("").post("/api/auth/phone/claim", { code, name: "Mac", platform: "macos", key: { id: kid, alg, spki }, sig: signPayload(key, { v: 1, kind: "phone.pair", code }, site) });
+  await me.post(`/api/phones/pair/${pairing.id}/approve`);
+  const mac = as(`agentbook_session=${(await as("").post("/api/auth/phone/poll", { poll })).session?.token}`);
+  const w8 = watch(mac, T.id);
+  watchers.push(w8);
+  await w8.hello();
+  const remove = (body: object): Promise<Json> => fetch(`${site.origin}/api/passkeys/${encodeURIComponent(kid)}/remove`, { method: "POST", headers: { cookie: me.cookie, origin: site.origin, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+  const { sign } = await remove({});
+  const gone = await remove({ signed: { envelope: sign, sig: signPayload(key, sign, site) } });
+  check(gone.removed === true && !!(await until(() => w8.closed === 4401)) && !w5.closed, `removing a Mac's key takes the terminal off that Mac (${gone.error || w8.closed})`);
 
   // ---------- closing it hangs its shell up ----------
   await me.post(`/api/terminals/${T.id}/close`);

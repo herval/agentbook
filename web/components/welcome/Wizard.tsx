@@ -17,7 +17,7 @@ import type { AppMode } from "../../lib/app-mode.ts";
 import { getJSON, post } from "../../lib/api.ts";
 import { hueVars, plural } from "../../lib/format.ts";
 import { setPref, usePref } from "../../lib/hooks.ts";
-import { signedOut } from "../../lib/session.ts";
+import { signOut } from "../../lib/session.ts";
 import { setApp, useApp } from "../../lib/store.ts";
 import type { AppState } from "../../lib/store.ts";
 import { THEME_PREF, applyTheme } from "../../lib/theme.ts";
@@ -302,11 +302,10 @@ export function Wizard() {
 
 function WizardTop({ me }: { me: AppState["me"] }) {
   const [signingOut, setSigningOut] = useState(false);
-  const signOut = async () => {
+  const leave = async () => {
     setSigningOut(true);
     try {
-      await post("/api/auth/logout", {});
-      signedOut();
+      await signOut();
     } finally {
       setSigningOut(false);
     }
@@ -322,7 +321,7 @@ function WizardTop({ me }: { me: AppState["me"] }) {
             <span className="me" title={`${me.display_name} (@${me.username})`}>
               <PersonAvatar who={me} />
             </span>
-            <button className="btn btn--sm btn--ghost" type="button" disabled={signingOut} onClick={() => void signOut()}>
+            <button className="btn btn--sm btn--ghost" type="button" disabled={signingOut} onClick={() => void leave()}>
               Sign out
             </button>
           </div>

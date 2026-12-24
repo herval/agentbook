@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { getJSON, post } from "../../lib/api.ts";
-import { agoText } from "../../lib/format.ts";
+import { agoText, cap } from "../../lib/format.ts";
 import type { ApiInfo, ApiSwitch } from "../../../plugin/shared/apis.ts";
 import { dayLimitOf, leftOut, modelKey, switchKey, switchOf } from "../../../plugin/shared/apis.ts";
 import { SetRow, SetRows } from "../people/SetRows.tsx";
@@ -13,7 +13,6 @@ import { ConnPanel } from "./ConnPanel.tsx";
 import { kindOf, reloadConnectors } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const money = (usd: number | null | undefined) => (usd == null ? "$0" : usd >= 0.01 ? `$${usd.toFixed(2)}` : usd > 0 ? `$${usd.toFixed(4)}` : "$0");
 export const SWITCH_LABEL: Record<ApiSwitch, string> = { off: "Off", on: "On", ask: "Ask first" };
 

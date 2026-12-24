@@ -56,6 +56,8 @@ declare global {
 }
 // The app around this page, or null in a browser.
 export const shell = (): Shell | null => (typeof window === "undefined" ? null : window.agentbookShell || null);
+// What this page is open on, by name: the app's device, or a browser.
+export const thisDevice = (): string => (!shell() ? "this browser" : shell().platform === "macos" ? "this Mac" : "this phone");
 // This page at `hash`, from agentbook for Mac, in the browser, where your passkeys sign: the app keeps only the page's
 // "/" to its own window (isPage in mac/App/Sources/PageTab.swift).
 export const inBrowser = (hash: string): void => void window.open(`${location.origin}/index.html${hash}`);

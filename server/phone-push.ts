@@ -169,6 +169,11 @@ export function createPhonePush({ storage, secrets, look, send, log = () => {}, 
     keep,
     poke,
     pokeAll: () => telling.forEach((uid) => poke(uid)),
+    // Signed out on these phones: what's up comes off, and nothing more goes until one signs in again and says where to.
+    quiet(uid: string, which: (p: PhoneRow) => boolean): void {
+      toAll(uid, { v: 1, kind: "clear", key: "clear", keys: tables.up(uid).slice(0, 40), badge: 0, at: new Date().toISOString() }, which);
+      for (const p of tables.of(uid)) if (p.push && which(p)) tables.setPush(p.id, null);
+    },
     // They did something at a browser just now.
     here: (uid: string) => void active.set(uid, Date.now()),
   };

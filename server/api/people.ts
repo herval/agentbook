@@ -19,10 +19,11 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { PinBody } from "../core/types.ts";
 import { allPosts, ownerOf } from "../core/refs.ts";
-import { connectors, dashboards, images, live, mcp, pushLive, search, vault } from "../core/services.ts";
+import { connectors, dashboards, images, live, mcp, phonePush, pushLive, search, vault } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { logRefused, said } from "./cli.ts";
 import { PAGE_OK, pinFor } from "./passkeys.ts";
+import { phoneOf } from "./phones.ts";
 import { devicesOf } from "./machines.ts";
 import { machineOfDevice } from "../core/machines.ts";
 import { terminals } from "./terminals.ts";
@@ -62,7 +63,10 @@ route("GET", "/api/auth/me", (req, res) => {
   ok(res, { user, ...(user ? { prefs: prefsOf(user.id), presets: presetsOf(user.id), acct: ACCOUNT?.account ?? null } : {}), account: !!ACCOUNT, relay: ACCOUNT && SIGNIN_RELAY ? { providers: RELAY_PROVIDERS, url: SIGNIN_RELAY } : null, ...(!user && ACCOUNT && !accounts.byId(ACCOUNT.person) ? { first: true } : {}) });
 });
 
+// A phone or a Mac with the app that signs out gets no notifications until it signs in again.
 route("POST", "/api/auth/logout", (req, res) => {
+  const phone = phoneOf(req);
+  if (phone) phonePush.quiet(phone.user_id, (p) => p.id === phone.id);
   accounts.endSession(cookieToken(req));
   live.check(); // its pages' streams end with it
   terminals.check();
@@ -179,6 +183,8 @@ route("POST", "/api/me/presets", async (req, res) => {
   ok(res, { presets: presetsOf(req.user.id), ...(saved ? { saved } : {}) });
 });
 route("POST", "/api/me/signout-everywhere", (req, res) => {
+  const here = phoneOf(req)?.id;
+  phonePush.quiet(req.user.id, (p) => p.id !== here);
   accounts.endAllSessions(req.user.id, cookieToken(req));
   disconnectBrowsers(req.user.id);
   terminals.check();

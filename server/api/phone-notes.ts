@@ -78,7 +78,7 @@ export function wantsOf(uid: string, up: Set<string> = new Set(), recentMs = REC
     if (x.kind === "archived" || (gone[key] && gone[key] >= x.at)) continue;
     if (x.needs) asks++;
     if (x.seen) continue;
-    wants.push({ kind: "news", key: `news:${key}:${x.at}`, title: cut(x.title, 120), body: cut(x.text || SAYS[x.kind]?.(nameOf(x.by)) || "", 400), ...(x.kind === "news" ? { thread: x.id, hash: threadHash(x.id), reply: x.news === "turn" } : { hash: x.kind === "sees" ? String(x.link || "/").replace(/^#/, "") : HASH[x.kind]?.(x.id) || "/" }), at: x.at });
+    wants.push({ kind: "news", key: `news:${key}:${x.at}`, title: cut(x.title, 120), body: cut(x.text || SAYS[x.kind]?.(nameOf(x.by)) || "", 400), ...(x.kind === "news" ? { thread: x.id, reply: x.news === "turn" } : {}), hash: hashOf(x), at: x.at });
   }
   return { wants, badge: needy.size + asks };
 }
@@ -95,4 +95,6 @@ const SAYS: Record<string, (who: string) => string> = {
   comment: (who) => `${who} wrote on your thread.`,
   space: (who) => `${who} invited you.`,
 };
-const HASH: Record<string, (id: string) => string> = { task: (id) => `/tasks/${enc(id)}`, group: (id) => `/groups/${enc(id)}`, page: (id) => `/pages/${enc(id)}`, thread: threadHash, mention: threadHash, comment: threadHash, contact: (id) => `/people/${enc(id)}`, "contact-ask": (id) => `/people/${enc(id)}` };
+// Where a tap on a line goes: the place the line itself has, on the page (a contact's thread, a post), or its kind's.
+const HASH: Record<string, (id: string) => string> = { task: (id) => `/tasks/${enc(id)}`, group: (id) => `/groups/${enc(id)}`, page: (id) => `/pages/${enc(id)}`, thread: threadHash, news: threadHash, contact: (id) => `/people/${enc(id)}`, "contact-ask": (id) => `/people/${enc(id)}` };
+const hashOf = (x: { kind: string; id: string; link?: string | null }) => (x.link?.startsWith("#") ? x.link.slice(1) : HASH[x.kind]?.(x.id) || "/");

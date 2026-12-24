@@ -22,6 +22,7 @@ import { machineName } from "../core/machines.ts";
 import { deviceFor, viewerName } from "../core/refs.ts";
 import { linkedHere, needsKeys, signingOf, takesNot } from "../core/commands.ts";
 import { unconfirmed } from "./images.ts";
+import { terminals } from "./terminals.ts";
 
 // A page passkeys sign on, as a machine checks it (plugin/cli/signatures.ts): https anywhere, or http at localhost.
 export const PAGE_OK = /^(https:\/\/[^/\s]+|http:\/\/localhost(:\d+)?)$/;
@@ -270,6 +271,7 @@ route("POST", "/api/passkeys/:id/remove", async (req, res, { params }) => {
     accounts.endSessionHashed(phone.session);
     tables.remove(phone.id);
     live.check();
+    terminals.check();
   }
   // A linked page may take access away even when the person lost the old passkey.
   const linked = await deliver(machines.filter(linkedHere), fp, false, d => relay.command(d, "keys.vouch", { forget: [key.id] }, { by: viewerName(req), wait: 15e3 }));

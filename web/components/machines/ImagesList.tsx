@@ -2,7 +2,7 @@
 // image, a step that asks its name and goes to its page.
 import { useState } from "react";
 import { post } from "../../lib/api.ts";
-import { plural } from "../../lib/format.ts";
+import { cap, plural } from "../../lib/format.ts";
 import { summaryState } from "../../lib/images.ts";
 import type { ImageSummary, ImageView } from "../../lib/images.ts";
 import { go } from "../../lib/route.ts";
@@ -19,7 +19,6 @@ function stateOf(i: ImageSummary, machines: number) {
   if (i.state === "failed") return <span className="chip chip--bad">Build failed</span>;
   return machines ? plural(machines, "machine") : cap(summaryState(i));
 }
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function ImagesRow({ connector }: { connector: string }) {
   const images = useApp((s) => s.data?.images);

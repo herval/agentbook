@@ -1,7 +1,7 @@
 // Passkeys: what signs what your machines run. A machine of yours that keeps your
 // passkeys takes some commands only signed: the server says what to sign, and post() (api.ts) sends it again signed.
 import { getJSON, post } from "./api.ts";
-import { shell } from "./shell.ts";
+import { shell, thisDevice } from "./shell.ts";
 import { useApp } from "./store.ts";
 import { toast } from "./toast.ts";
 import type { Passkeys } from "./types.ts";
@@ -61,8 +61,7 @@ export class Unapproved extends Error {}
 export async function signCommand(what, keys = [], hours = 0, machine = "") {
   const app = shell();
   if (app && !keys.includes(app.key)) {
-    const device = app.platform === "macos" ? "this Mac" : "this phone";
-    throw new Unapproved(machine ? `${machine} hasn't approved ${device}.` : `Approve ${device} first.`);
+    throw new Unapproved(machine ? `${machine} hasn't approved ${thisDevice()}.` : `Approve ${thisDevice()} first.`);
   }
   if (app) return app.request("sign", { what: canonicalJson(what), keys, hours: what?.machine ? Math.min(SESSION_HOURS, hours) : 0 });
   if (!(hours > 0) || !window.crypto?.subtle || !what?.machine) return signWithPasskey(what, keys);

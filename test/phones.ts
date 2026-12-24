@@ -365,6 +365,12 @@ try {
   const goneBack = await noteOf((n) => n.kind === "clear" && !!n.keys?.includes(sees?.note.key as string), 15000);
   check(!!line && goneBack?.note.badge === 0, `dismissed on the page, it's taken back (${JSON.stringify(goneBack?.note)})`);
 
+  // A post on the feed that rings the bell opens the post.
+  const source = await browser.post("/api/sources", { name: "nightly build" });
+  const posted = await fetch(site.origin + "/api/source/posts", { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${source.key}` }, body: JSON.stringify({ title: "Build 41 is out", notify: "bell" }) }).then((r) => r.json() as Promise<Json>);
+  const rang = await noteOf((n) => n.kind === "news" && n.title === "Build 41 is out", 15000);
+  check(!!posted.id && rang?.note.hash === `/feed/posts/${posted.id}`, `a post that rings goes to the phone, and opens the post (${JSON.stringify(rang?.note || posted)})`);
+
   // At your desk: it waits, and doesn't go when you saw to it meanwhile.
   await signed(browser, "/api/sessions/s-1/messages", { text: "at my desk", files: [] }, (e) => mine.sign(e, site));
   const before2 = pushed.length;
@@ -373,6 +379,19 @@ try {
   check(pushed.length === before2, "while you're at a browser, the next one waits");
   const held = await noteOf((n) => /Which one/.test(n.body || ""), 4000);
   check(held?.note.question?.options.map((x) => x.value).join() === "A,B", `and goes when you didn't answer it there (${JSON.stringify(held?.note.question)})`);
+
+  // In Chrome's panel too, once you do something there: opening it isn't that.
+  const askedAt = (title: string) => () => notes().some((p) => p.note.body === title);
+  await sleep(3200);
+  await chrome.send("home");
+  const calm = await ask({ title: "From afar?", kind: "approve" });
+  check(await until(askedAt("From afar?"), 900), "with Chrome's panel only open, the phone is told at once");
+  await chrome.send("presets", { change: { used: "none" } });
+  const near = await ask({ title: "In the panel?", kind: "approve" });
+  await sleep(600);
+  const early2 = askedAt("In the panel?")();
+  check(!early2 && (await until(askedAt("In the panel?"), 4000)), "once you do something in the panel, the phone waits");
+  for (const x of [calm, near]) await browser.post(`/api/questions/${encodeURIComponent(x.id)}/answer`, { skip: true });
 
   // ---------- a Mac with the app ----------
   const macKey = makePasskey(-7, "mac");
@@ -482,12 +501,50 @@ try {
     check((await expiring.send("poll")).state === "over" &&
       (await app.post("/api/browsers/scan", { code: linkOf(expiry.link).c, origin: site.origin })).status === 410, "a real five-minute browser code expires");
   }
+  // A phone paired like the first, signed in.
+  const addPhone = async (k: Passkey) => {
+    const made = await browser.post("/api/phones/pair", { origin: site.origin });
+    const phone = client(APP);
+    const { poll } = await phone.post("/api/auth/phone/claim", claimWith(k, linkOf(made.link).c));
+    await signed(browser, `/api/phones/pair/${made.id}/approve`, {}, (e) => signPayload(mine, e, site));
+    phone.cookie = `agentbook_session=${(await phone.post("/api/auth/phone/poll", { poll })).session.token}`;
+    return phone;
+  };
+  // From its own app: its key signs its own removal, and the phone goes with it.
+  const third = makePasskey(-7, "third phone");
+  const inHand = await addPhone(third);
+  const trusts = async (k: Passkey) => ((await browser.get("/api/machines/laptop")).gate.signed.keys as Json[]).map((x) => x.fingerprint || x).includes((await browser.get("/api/passkeys")).passkeys.find((x: Json) => x.id === k.record.id)?.fingerprint);
+  check(await trusts(third), "a third phone's key is on the laptop");
+  const itself = await signed(inHand, `/api/passkeys/${encodeURIComponent(third.record.id)}/remove`, {}, (e) => signPayload(third, e, site));
+  check(itself.final.removed === true && itself.final.sent?.includes("laptop") && (await inHand.get("/api/phones")).status === 401 && (await browser.get("/api/phones")).phones.length === 1, `removed from its own app, it's off the laptop too, and signed out (${itself.final.error || JSON.stringify(itself.final)})`);
+
+  // Signed out everywhere else: the phone stays on the list, and hears nothing until it signs in again.
+  answer = 200;
+  check((await app.post("/api/phones/push", where)).notifies === true, "a phone that takes notifications again");
+  const cleared2 = () => notes().filter((p) => p.note.kind === "clear");
+  const had = cleared2().length;
+  await browser.post("/api/me/signout-everywhere");
+  check((await chrome.send("home")).status === 401 && !(await browser.get("/api/browsers")).browsers?.length, "signing out everywhere else removes all Chrome profiles");
+  const [out] = (await browser.get("/api/phones")).phones;
+  check(out?.id === id && !out.seen && !out.notifies && (await app.get("/api/phones")).status === 401, `signs the phone out, which stays on the list and takes no more notifications (${JSON.stringify(out)})`);
+  check(await until(() => cleared2().length > had && cleared2().at(-1)?.note.badge === 0, 2000), `what was up on it is taken back (${JSON.stringify(cleared2().at(-1)?.note)})`);
+  await sleep(3200);
+  await ask({ title: "Signed out?", kind: "approve" });
+  await sleep(1500);
+  check(!askedAt("Signed out?")(), "what an agent asks then doesn't go to it");
+  const fresh = await signin(key);
+  app.cookie = `agentbook_session=${fresh.session?.token}`;
+  await app.post("/api/phones/push", where);
+  await ask({ title: "Signed in?", kind: "approve" });
+  check(await until(askedAt("Signed in?"), 4000), `once it signs in again, it does (${fresh.error || "ok"})`);
+  check(!askedAt("Signed out?")(), "and what was asked meanwhile isn't news");
+  await app.post("/api/auth/logout");
+  check((await browser.get("/api/phones")).phones[0]?.notifies === false, "signing out in its own app stops them too");
+
   const off = await browser.post(`/api/phones/${id}/remove`);
   check(off.key === key.record.id && (await app.get("/api/phones")).status === 401 && (await signin(key)).status === 410, "removed, it's signed out, and its key signs it in no more");
   const gone = await signed(browser, `/api/passkeys/${encodeURIComponent(key.record.id)}/remove`, {}, (e) => signPayload(mine, e, site));
   check(gone.final.status === 200, `and its key comes off the laptop as any passkey does (${gone.final.error || "ok"})`);
-  await browser.post("/api/me/signout-everywhere");
-  check((await chrome.send("home")).status === 401 && !(await browser.get("/api/browsers")).browsers?.length, "signing out everywhere else removes all Chrome profiles");
 } catch (e) {
   check(false, `test crashed: ${e.stack || e}`);
 } finally {

@@ -6,11 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import type { ReactNode } from "react";
 import { getJSON, post } from "../../lib/api.ts";
-import { agoText, plural } from "../../lib/format.ts";
+import { agoText, cap, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { go, passkeysHref, personHref, useRoute } from "../../lib/route.ts";
 import { makePasskey, passkeysOff, sessionEnd, untilText } from "../../lib/passkeys.ts";
-import { signedOut } from "../../lib/session.ts";
+import { signOut } from "../../lib/session.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Loaded } from "../../lib/hooks.ts";
@@ -32,7 +32,7 @@ import { ConnectedAppsBox } from "./ConnectedApps.tsx";
 import { PhonesBox, ShellBox } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
-import { inBrowser, shell } from "../../lib/shell.ts";
+import { inBrowser, shell, thisDevice } from "../../lib/shell.ts";
 
 // The cards with an address of their own (#/people/<you>/settings/passkeys).
 const LINKED = ["passkeys", "connected-apps"];
@@ -417,11 +417,6 @@ function UpdatesBox() {
 
 // Signing out of this browser (and forgetting its passkey key), or of every other one.
 function SignOutBox() {
-  const here = async () => {
-    await post("/api/auth/logout", {});
-    await sessionEnd();
-    signedOut();
-  };
   const elsewhere = async () => {
     const r = await post("/api/me/signout-everywhere", {});
     if (r.ok) toast("Signed out everywhere else.");
@@ -434,7 +429,7 @@ function SignOutBox() {
   return (
     <SetCard id="signout" title="Signing out">
       <SetRows>
-        <SetRow name="This browser" end={out(here, "Sign out of this browser")} />
+        <SetRow name={cap(thisDevice())} end={out(signOut, `Sign out of ${thisDevice()}`)} />
         <SetRow name="Everywhere else" end={out(elsewhere, "Sign out everywhere else")} />
       </SetRows>
     </SetCard>

@@ -535,6 +535,9 @@ try {
   const carolNeeds = async () => ((await side(carol)).data?.unread_counts?.needs || 0) as number;
   const needsNamed = await carolNeeds();
   check(named1?.needs === true && needsNamed >= 1, `and her Needs you (${needsNamed})`);
+  // On her phone as in the Mac app's menu: each line opens where the thing is, a contact's own as well.
+  const opens = async (h: typeof alice, line: Json | undefined) => ((await get(h, "/api/phones/waiting")).waiting as Json[] | undefined)?.find((w) => w.at === line?.at && w.kind === "news")?.hash;
+  check((await opens(carol, named1)) === `/people/alice/things/${named}`, `a notification of it opens alice's thread (${await opens(carol, named1)})`);
   await post(alice, `/api/talks/${encodeURIComponent(named)}/messages`, { text: "MENTION-again any news?" });
   check(await until(async () => JSON.stringify((await get(carol, `/api/people/alice/things/${encodeURIComponent(named)}`)).thing?.body || {}).includes("MENTION-again"), 30e3), "alice writes in it again: carol's copy has it");
   const named2 = (await bell(carol)).find((x) => x.kind === "mention" && x.by === "alice");
@@ -561,6 +564,7 @@ try {
   const commentLine = (await bell(alice)).find((x) => x.kind === "comment" && x.by === "bob");
   const needsCommented = await aliceNeeds();
   check(commentLine?.needs === false && /COMMENT-bob/.test(commentLine.quote) && needsCommented >= 1, `on her bell with what he wrote, counted on her Needs you as its thread (${JSON.stringify(commentLine)}, ${needsCommented})`);
+  check((await opens(alice, commentLine)) === `/threads/${thread?.id}`, `a notification of it opens her thread (${await opens(alice, commentLine)})`);
   check(!(await agentGot(thread?.id)).includes("COMMENT-bob"), "her agent doesn't get it");
   const passed = await post(alice, `/api/threads/${encodeURIComponent(thread?.id)}/people/${lane?.id}/pass`, { note: "NOTE-alice worth a look" });
   const gotIt = await until(async () => ((await agentGot(thread?.id)).includes("COMMENT-bob") ? agentGot(thread?.id) : null));

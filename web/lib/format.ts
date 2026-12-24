@@ -33,6 +33,7 @@ export function dur(ms: number): string {
   if (m < 60) return `${m}m ${String(s % 60).padStart(2, "0")}s`;
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m`;
 }
+export const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 export const firstLine = (t: unknown): string => String(t || "").split("\n").find((l) => l.trim()) || "";
 export const listText = (xs: string[]): string => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
 export const model = (m: string | null | undefined): string => {

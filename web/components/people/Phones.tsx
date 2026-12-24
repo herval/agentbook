@@ -4,13 +4,14 @@
 // agentbook for Mac (mac/), with a link the Mac opens in place of the QR code.
 import { useEffect, useRef, useState } from "react";
 import { getJSON, post } from "../../lib/api.ts";
-import { agoText } from "../../lib/format.ts";
+import { agoText, cap } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
 import { isMobileSurface } from "../../lib/install.ts";
 import { useInstall } from "../../lib/install-store.ts";
 import { namesText } from "../../lib/passkey-ask.ts";
 import { qrCode, qrPath } from "../../lib/qr.ts";
-import { hubsName, shell, tellShell } from "../../lib/shell.ts";
+import { signOut } from "../../lib/session.ts";
+import { hubsName, shell, tellShell, thisDevice } from "../../lib/shell.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Passkeys } from "../../lib/types.ts";
 import { Dialog } from "../Dialog.tsx";
@@ -24,6 +25,9 @@ interface Phone {
   platform: string;
   seen: string | null;
   notifies: boolean;
+  // Its passkey's id, and that key's fingerprint while the key is one of yours.
+  key: string;
+  fingerprint: string | null;
   here?: boolean;
 }
 type Pairing = { state: "waiting" | "added" | "over" } | { state: "asking"; name: string; platform: string; number: string };
@@ -37,18 +41,22 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
   const [open, setOpen] = useState<string | null>(null);
   const phones = data?.phones;
   if (!phones) return null;
+  const removeKey = async (p: Phone) => {
+    const k = await post<Change>(`/api/passkeys/${encodeURIComponent(p.key)}/remove`);
+    const left = k.ok ? (k.data.pending || []).map((x) => x.machine) : [];
+    if (k.ok) toast(left.length ? `${p.name} removed. ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} ${p.name}'s key until back online.` : `${p.name} removed.`);
+    return k.ok;
+  };
   const remove = async (p: Phone) => {
+    // The one in your hand: its key signs its own removal, and the phone goes with it. Signed out first, nothing here
+    // could ask for that any more.
+    if (p.here && p.fingerprint) return signOut(() => removeKey(p));
     const r = await post<{ key: string | null }>(`/api/phones/${encodeURIComponent(p.id)}/remove`);
-    if (r.ok && r.data.key) {
-      const k = await post<Change>(`/api/passkeys/${encodeURIComponent(r.data.key)}/remove`);
-      const left = k.ok ? (k.data.pending || []).map((x) => x.machine) : [];
-      toast(left.length ? `${p.name} removed. ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} ${p.name}'s key until back online.` : k.ok ? `${p.name} removed.` : `${p.name} is signed out. Remove the key under Passkeys.`);
-    }
+    if (r.ok && r.data.key && !(await removeKey(p))) toast(`${p.name} is signed out. Remove the key under Passkeys.`);
     await Promise.all([reload(), reloadKeys()]);
   };
   const shown = phones.find((p) => p.id === open) || null;
-  const self = (p: Phone) => (p.platform === "macos" ? "This Mac" : "This phone");
-  const used = (p: Phone) => (p.here ? self(p) : p.seen ? `Used ${agoText(p.seen)}` : "Signed out");
+  const used = (p: Phone) => (p.here ? cap(thisDevice()) : p.seen ? `Used ${agoText(p.seen)}` : "Signed out");
   const mac = !shell() && onMac();
   return (
     <SetCard
@@ -91,7 +99,7 @@ export function PhonesBox({ reload: reloadKeys }: { reload: () => unknown }) {
           }
         >
           <SetRows>
-            <SetRow name="Used" end={shown.here ? self(shown) : shown.seen ? agoText(shown.seen) : "Signed out"} />
+            <SetRow name="Used" end={shown.here ? cap(thisDevice()) : shown.seen ? agoText(shown.seen) : "Signed out"} />
             <SetRow name="Notifications" end={shown.notifies ? "On" : "Off"} />
           </SetRows>
         </SetDialog>
