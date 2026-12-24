@@ -197,6 +197,8 @@ try {
   await until(() => second.js(`/Connect only/.test(document.body.innerText)`));
   await second.js(`document.querySelector('${PAGE} [aria-label="Close"]').click()`);
   await until(() => second.js(`location.href.startsWith("https://claude.ai/")`));
+  // In front again: a click in a tab that's behind another takes Chrome 5 s.
+  await cdp("Page.bringToFront");
   await press(PAGE, "Connect");
   check(await says(PAGE, /^Couldn't connect the app That sign-in was answered already\. Start again from the app\. Connected apps$/) && !(await text(".toast")), "answered in another tab, the page says so, once", [await text(PAGE), await text(".toast")]);
   // A connection lost on the way: the buttons are there again, and nothing's connected.
