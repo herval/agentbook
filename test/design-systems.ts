@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Design systems (plugin/shared/design-system.ts, server/design-frame.ts): one brought in from claude.ai, one an agent
 // makes from a folder and changes, the tokens.css and AGENTS.md agentbook writes for it, what's refused and what's only
-// said, how a page follows one and takes its next version, what's served of one, and a look at it.
+// said, how a page follows one, still does with new files and takes its next version, what's served of one, and a look at it.
 // Its page in the app is test/design-systems-ui.ts's; its package in and out, test/relics.ts's.
 // Run: node test/design-systems.ts   (the look needs Chrome: AGENTBOOK_CHROME=<path> if it isn't where it usually is)
 
@@ -19,6 +19,7 @@ import { bringIn } from "../plugin/shared/canvas.ts";
 import { designData, designWrite, followsIn } from "../plugin/shared/design-system.ts";
 import { png } from "./board-sample.ts";
 import { spawnAgentbook, testPort } from "./harness.ts";
+import { zipOf } from "./harness-zip.ts";
 import type { Json } from "./harness-types.ts";
 import { idIn } from "./harness-ids.ts";
 
@@ -172,6 +173,73 @@ try {
   const sheet = await run(writeTool, { title: "Rows", path: (fs.writeFileSync(path.join(project, "rows.csv"), "a,b\n1,2\n"), "rows.csv"), design: HARBOR_ID });
   check(sheet.isError && /a sheet doesn't follow a design system/.test(sheet.text), "a Sheet doesn't follow one", sheet.text);
   check((await run(writeTool, { artifact: TODAY, design: TODAY })).text.includes("is a page, not a design system") && (await run(writeTool, { artifact: TODAY, design: "nowhere" })).isError, "nor does anything follow what isn't one");
+
+  /* New files for a page that follows it, uploaded by hand. */
+  {
+    const upload = (id: string, files: Texts) => req("POST", `/api/pages/${id}/files`, { files: Object.fromEntries(Object.entries(files).map(([p, x]) => [p, Buffer.from(x).toString("base64")])) }, me);
+    const ownOf = async (id: string) => Object.keys((await page(id)).files).filter((f) => !f.startsWith("ds/")).sort();
+    const copyOf = async (id: string) => JSON.stringify(Object.entries((await page(id)).files).filter(([f]) => f.startsWith("ds/")));
+    const follower = async (title: string, files: Texts = {}) => idIn((await run(writeTool, { title, path: folder("follower", { "index.html": HTML(LINK, "var(--color-ink)"), ...files }), design: HARBOR_ID })).text);
+    const LATER = HTML(LINK, "var(--color-ink)").replace("pier 2", "pier 3");
+    const UP = await follower("Timetable");
+    const [upCopy, upRelic] = [await copyOf(UP), await file(UP, "relic.json")];
+    const up = await upload(UP, { "index.html": LATER });
+    check(up.status === 200 && (await file(UP, "index.html")) === LATER && (await copyOf(UP)) === upCopy && followsIn((await file(UP, "relic.json")) || null)?.title === "Harbor" && (await file(UP, "relic.json")) === upRelic && !!(await file(UP, "AGENTS.md"))?.includes(`${DS}/`), "new files uploaded to a page that follows one, and it still does", [up.error, await ownOf(UP)]);
+    await upload(UP, { "index.html": LATER, "relic.json": '{"title":"Night boats"}', "AGENTS.md": "# Ours\n" });
+    const named = await file(UP, "relic.json");
+    check((await copyOf(UP)) === upCopy && followsIn(named)?.title === "Harbor" && JSON.parse(named!).title === "Night boats" && (await file(UP, "AGENTS.md")) === "# Ours\n", "with what theirs says kept, and an AGENTS.md of their own", [named, await file(UP, "AGENTS.md")]);
+    const PACK = await follower("Packed");
+    fs.writeFileSync(path.join(project, "packed.zip"), zipOf({ "index.html": LATER, "AGENTS.md": "# Ours\n" }));
+    const packed = await run(writeTool, { artifact: PACK, path: "packed.zip" });
+    check(!packed.isError && (await file(PACK, "AGENTS.md")) === "# Ours\n" && followsIn(await file(PACK, "relic.json"))?.title === "Harbor", "and so with an agent's .zip", packed.text);
+    // Only some of the copy, and nothing that names it: what a page needs to open by itself on somebody's disk.
+    const PART = await follower("Part");
+    const red = (await file(PART, `${DS}/tokens.css`))!.replace("--color-deck: #e8efe9", "--color-deck: #ff0000");
+    await upload(PART, { "index.html": LATER, [`${DS}/tokens.css`]: red });
+    check((await file(PART, `${DS}/tokens.css`)) === red && red.includes("#ff0000") && !!(await page(PART)).files[`${DS}/README.md`] && followsIn(await file(PART, "relic.json"))?.title === "Harbor", "ones with only some of the copy get the rest", Object.keys((await page(PART)).files));
+    await upload(PART, { "index.html": LATER, [`${DS}/tokens.css`]: red, "relic.json": '{"title":"Part"}' });
+    check((await copyOf(PART)).match(/ds\//g)?.length === 1 && !followsIn(await file(PART, "relic.json")), "and with a relic.json that doesn't name the copy they follow none", await file(PART, "relic.json"));
+    // Files that have a copy already, as the page's own download does: they're kept as they came.
+    const textsOf = async (id: string) => Object.fromEntries((await Promise.all(Object.keys((await page(id)).files).map(async (f) => [f, await file(id, f)] as const))).filter((x): x is [string, string] => x[1] != null));
+    const { [`${DS}/README.md`]: _, ...theirs } = await textsOf(UP);
+    await upload(UP, theirs);
+    check((await page(UP)).files[`${DS}/tokens.css`] && !(await page(UP)).files[`${DS}/README.md`] && followsIn(await file(UP, "relic.json"))?.title === "Harbor", "ones with a copy of their own are kept as they came", Object.keys((await page(UP)).files));
+    const OTHER = idIn(other.text);
+    await upload(UP, await textsOf(idIn((await run(writeTool, { title: "In another", html: LATER, design: OTHER })).text)));
+    check(followsIn(await file(UP, "relic.json"))?.title === "Other" && Object.keys((await page(UP)).files).every((f) => !f.startsWith("ds/") || f.startsWith(`ds/${OTHER}/`)), "and ones that follow another design system follow that one", Object.keys((await page(UP)).files));
+    // What was wrong before is still said, and what follows none still doesn't.
+    const RULED = await follower("Ideas", { "relic.json": '{"capabilities":{"db":{"rules":[{"path":"ideas","read":"view"}]}}}' });
+    const [was, wasCopy] = [(await page(RULED)).version, await copyOf(RULED)];
+    const bad = await upload(RULED, { "index.html": LATER, "relic.json": "{ oops" });
+    const badToo = await run(writeTool, { artifact: RULED, path: folder("bad", { "index.html": LATER, "relic.json": "{ oops" }) });
+    check(bad.status === 400 && /relic\.json isn't a JSON object/.test(bad.error) && badToo.isError && /relic\.json isn't a JSON object/.test(badToo.text) && (await page(RULED)).version === was, "a relic.json that can't be read is refused, uploaded or an agent's, not written over", [bad.error || bad.status, badToo.text]);
+    const ruled = await upload(RULED, { "index.html": LATER, "agentbook.json": '{"capabilities":{"db":{"rules":[{"path":"ideas","read":"owner","write":"owner"}]}}}' });
+    const rules = (await call("POST", "/artifacts/data", { artifact: RULED })).rules;
+    check(ruled.status === 200 && rules.length === 1 && rules[0].read === "owner" && (await copyOf(RULED)) === wasCopy, "rules that come in an agentbook.json are the ones that count", [ruled.error, rules]);
+    const CSV = { "sheet.json": JSON.stringify({ tabs: [{ id: "s1", name: "Boats", columns: [{ id: "a" }] }] }), "rows.json": "{}" };
+    const [asSheet, asSheetToo] = [await follower("Boats"), await follower("More boats")];
+    const sheetUp = await upload(asSheet, CSV);
+    const sheetToo = await run(writeTool, { artifact: asSheetToo, path: "rows.csv" });
+    check(sheetUp.status === 200 && !sheetToo.isError && [await ownOf(asSheet), await ownOf(asSheetToo)].every((f) => f.join() === "index.html,sheet.json") && [await copyOf(asSheet), await copyOf(asSheetToo)].every((c) => c === "[]"), "a page that becomes a Sheet follows none any more, and has no copy", [sheetUp.error, sheetToo.text, await ownOf(asSheet), await ownOf(asSheetToo)]);
+    // And when the copy can't come along, that's said, and nothing is saved.
+    const many = await upload(RULED, { "index.html": LATER, ...Object.fromEntries(Array.from({ length: 505 }, (_, i) => [`notes/${i}.txt`, String(i)])) });
+    check(many.status === 400 && /^"Harbor" doesn't fit beside these files: an artifact holds up to 512 files/.test(many.error), "one with too many files for the copy says which design system doesn't fit", many.error || many.status);
+    // A page's file, not on this machine while its new files are uploaded.
+    const uploadWithout = async (id: string, gone: string) => {
+      const blob = path.join(HOME, "server", "blobs", (await page(id)).files[gone].sha);
+      const bytes = fs.readFileSync(blob);
+      fs.rmSync(blob);
+      const r = await upload(id, { "index.html": LATER });
+      fs.writeFileSync(blob, bytes);
+      return r;
+    };
+    const GONE = [await follower("Lost"), await follower("Lost too")];
+    const without = [await uploadWithout(GONE[0], "relic.json"), await uploadWithout(GONE[1], `${DS}/tokens.css`)];
+    check(without.every((r) => r.status === 400 && /^Couldn't read the design system's files: a file is missing/.test(r.error)) && (await page(GONE[0])).version === 1 && (await page(GONE[1])).version === 1, "and one whose copy isn't on this machine says so", without.map((r) => r.error || r.status));
+    const PLAIN = idIn((await run(writeTool, { title: "Plain", path: folder("plain", { "index.html": LATER, "relic.json": '{"title":"Plain"}' }) })).text);
+    const plain = await uploadWithout(PLAIN, "relic.json");
+    check(plain.status === 200 && (await ownOf(PLAIN)).join() === "index.html" && (await copyOf(PLAIN)) === "[]", "while one that follows none is saved as ever", plain.error || (await ownOf(PLAIN)));
+  }
 
   /* Its next version: said, and taken when somebody says so. */
   await run(writeTool, { artifact: HARBOR_ID, edits: [{ file: "design.tokens.json", find: '"components": [0.9098, 0.9373, 0.9137], "hex": "#e8efe9"', replace: '"components": [1, 1, 1], "hex": "#ffffff"' }] });

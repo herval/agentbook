@@ -268,6 +268,10 @@ export async function appMade(u: User, named: Record<string, { sha: string }>, {
 const FOLLOWERS: PageType[] = ["page", "canvas", "slides", "dashboard"];
 type Files = Record<string, { sha: string; size?: number; type?: string }>;
 const inFolder = (files: object, folder: string) => Object.keys(files).filter((path) => path.startsWith(`${folder}/`));
+// Whether a copy of one fits beside those files, with the relic.json and the AGENTS.md that name it.
+const fitsBeside = (files: Files, copy: { size: number }[]): boolean =>
+  new Set([...Object.keys(files), RELIC_JSON, AGENTS_MD]).size + copy.length <= ARTIFACT_FILES && Object.values(files).reduce((n, f) => n + (blobs.size(f.sha) || 0), 0) + copy.reduce((n, f) => n + f.size, 0) <= ARTIFACT_BYTES;
+const tooMuch = (title: string) => ({ error: `"${title}" doesn't fit beside these files: an artifact holds up to ${ARTIFACT_FILES} files and ${mb(ARTIFACT_BYTES)}.` });
 // Those files with the copy of the design system they follow: all of `q` as it is now, in ds/<id>/, in place of the one
 // they had; or none (`q` null). What draws with it is theirs to load. -> what it is now, or an error.
 async function follow(files: Files, q: Page | null, put: (buf: Buffer) => string): Promise<{ follows: Follows; left: string[] } | null | { error: string }> {
@@ -285,18 +289,43 @@ async function follow(files: Files, q: Page | null, put: (buf: Buffer) => string
   const says = designSays(textOf(q.files![DESIGN_JSON].sha));
   const folder = `ds/${q.id}`;
   let paths = followed(Object.keys(q.files!)).filter((path) => artifactPath(`${folder}/${path}`));
-  const own = Object.values(files).reduce((n, f) => n + (blobs.size(f.sha) || 0), 0);
-  const fits = (list: string[]) => Object.keys(files).length + list.length + 2 <= ARTIFACT_FILES && own + list.reduce((n, path) => n + q.files![path].size, 0) <= ARTIFACT_BYTES;
+  const fits = (list: string[]) => fitsBeside(files, list.map((path) => q.files![path]));
   // Too much with all its pictures: what it's drawn with, and the pictures are for whoever makes it to pick.
   const left = fits(paths) ? [] : ["assets/"];
   if (left.length) paths = paths.filter((path) => !path.startsWith("assets/"));
-  if (!fits(paths)) return { error: `"${q.title}" doesn't fit beside these files: an artifact holds up to ${ARTIFACT_FILES} files and ${mb(ARTIFACT_BYTES)}.` };
+  if (!fits(paths)) return tooMuch(q.title);
   for (const path of inFolder(files, folder)) delete files[path];
   for (const path of paths) files[`${folder}/${path}`] = q.files![path];
   const version = filesV(q);
   const follows: Follows = { files: folder, title: "error" in says ? q.title : says.title, url: pageLink(q.id), version, at: was?.files === folder && was.version === version ? was.at : new Date().toISOString() };
   set(RELIC_JSON, followText(relic, follows));
   return { follows, left };
+}
+// Files that take the place of all of `p`'s, written by an agent or uploaded, follow the design system `p` does: what they
+// lack of its copy, and of what names it, is put with them, as whoever wrote them needn't have either. Not when they follow
+// another, make it something that follows none, or have a copy and a relic.json that doesn't name it. `how`: withViewer's.
+// -> an error, or null.
+async function stillFollows(p: Page, files: Files, put: (buf: Buffer) => string, how: { brought: boolean }): Promise<{ error: string } | null> {
+  const had = p.files || {};
+  const copies = inFolder(had, "ds");
+  const read = (path: string) => (files[path] ? textOf(files[path].sha) : null);
+  // What's wrong with their relic.json is said of it as it came (withViewer), and not written over.
+  if (!had[RELIC_JSON] || !copies.length || !FOLLOWERS.includes(typeOfFiles(files)) || manifestProblem(files, read) || followsIn(read(RELIC_JSON))) return null;
+  const lacks = copies.filter((path) => !files[path]);
+  const why = await bring(p, [RELIC_JSON, ...lacks].map((path) => had[path]));
+  const relic = textOf(had[RELIC_JSON].sha);
+  const was = followsIn(relic);
+  if (relic != null && (!was || (files[RELIC_JSON] && inFolder(files, was.files).length))) return null;
+  if (why || !was) return { error: `Couldn't read the design system's files: ${why}` };
+  const copy = lacks.filter((path) => path.startsWith(`${was.files}/`));
+  if (!fitsBeside(files, copy.map((path) => had[path]))) return tooMuch(was.title);
+  for (const path of copy) files[path] = had[path];
+  // The rest of what `p`'s relic.json says stays too, unless theirs or an agentbook.json says what it's allowed.
+  const text = followText(files[RELIC_JSON] || files[LEGACY_JSON] ? read(RELIC_JSON) : relic, was);
+  files[RELIC_JSON] = { sha: put(Buffer.from(text, "utf8")) };
+  // They named no design system, so an AGENTS.md among them wasn't made from one: it's their own.
+  how.brought = false;
+  return null;
 }
 // What an agent that follows one should hear of its own files: a document that doesn't load the system's CSS, and colors
 // written out where the system has names for them.
@@ -363,12 +392,10 @@ export async function artifactWriteForAgent(D: Device, o: User, me: Asker, b: Re
       const made = recordMade(o, me, b.files as Named, { title, emoji: str(b.emoji, 16).trim(), about: str(b.about, 600), from: cameFrom(b.from) });
       return "error" in made ? { error: `Nothing was saved: ${made.error}`, status: made.status } : { ...made };
     }
-    // Written whole, one that follows a design system still does: whoever wrote it needn't have the copy.
     const sent = b.files as Files;
-    if (p && before && !inFolder(sent, before.files).length && !followsIn(sent[RELIC_JSON] ? textOf(sent[RELIC_JSON].sha) : null)) {
-      for (const path of inFolder(p.files!, before.files)) sent[path] = p.files![path];
-      sent[RELIC_JSON] = { sha: put(Buffer.from(followText(sent[RELIC_JSON] ? textOf(sent[RELIC_JSON].sha) : textOf(p.files![RELIC_JSON].sha), before), "utf8")) };
-    }
+    const lost = p && (await stillFollows(p, sent, put, how));
+    // One it's to follow instead takes the place of a copy that can't come along.
+    if (lost && named == null) return { error: `Nothing was saved: ${lost.error}`, status: 400 };
     const wrong = (await followNow(sent)) || withViewer(sent, put, how);
     if (wrong) return { error: wrong.error.startsWith("Nothing was saved") ? wrong.error : `Nothing was saved: ${wrong.error}`, status: 400 };
     const r = filesFrom(sent, (sha) => blobs.size(sha));
@@ -907,8 +934,11 @@ async function filesSent(req, res): Promise<Named | null> {
   }
   return named;
 }
-async function filesUploaded(req, res, named: Named, before: ArtifactFiles | null = null): Promise<WebPieces | null> {
-  const wrong = withViewer(named, (buf) => blobs.put(buf, req.user.id), { was: before, brought: true });
+async function filesUploaded(req, res, named: Named, p: Page | null = null): Promise<WebPieces | null> {
+  const before = p?.files || null;
+  const put = (buf: Buffer) => blobs.put(buf, req.user.id);
+  const how = { was: before, brought: true };
+  const wrong = (p && (await stillFollows(p, named, put, how))) || withViewer(named, put, how);
   if (wrong) return void fail(res, 400, wrong.error);
   const r = filesFrom(named, (sha) => blobs.size(sha));
   if ("error" in r) return void fail(res, 400, r.error);
@@ -965,7 +995,7 @@ route("POST", "/api/pages/:id/files", async (req, res, { params }) => {
   if (!isArtifact(p)) return fail(res, 400, "It isn't an artifact.");
   if (p.archived) return fail(res, 400, "It's archived.");
   const named = await filesSent(req, res);
-  const w = named && (await filesUploaded(req, res, named, p.files || null));
+  const w = named && (await filesUploaded(req, res, named, p));
   if (!w) return;
   const s = await rowsWrite(w.files, p, req.user.id);
   if ("error" in s) return fail(res, 400, s.error);
