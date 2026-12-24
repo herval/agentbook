@@ -153,7 +153,9 @@ try {
   }
   const readA = await askA({ action: "read", tab: alpha.id });
   const button = readA.controls.find((c: Json) => c.label === "Press").ref;
-  assert((await askB({ action: "read", tab: alpha.id })).text.includes("All about alpha"));
+  const across = askB({ action: "read", tab: alpha.id });
+  await b.click(".decision .primary");
+  assert((await across).text.includes("All about alpha"));
   assert((await askA({ action: "highlight", tab: alpha.id, ref: button })).done, "another thread reading the page leaves the first's refs");
   assert.equal(await alpha.js(`[...document.documentElement.children].filter(e => e.style.bottom).map(e => e.style.bottom).sort().join()`), "18px,66px", "each thread's Stop has a place of its own");
   console.log("PASS  Two threads use the window's tabs at once, without losing each other's place on a page");

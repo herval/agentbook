@@ -1,6 +1,6 @@
 # Agentbook for Chrome
 
-Use Claude Code or Codex in Chrome’s side panel. The conversation is a private Agentbook thread. Read the same messages on your phone or another machine. Each tab has a panel of its own, so several tabs can each hold a different thread. Browser control stays with the Chrome window where you sent the message, and the agent can use every web tab in that window.
+Use Claude Code or Codex in Chrome’s side panel. The conversation is a private Agentbook thread. Read the same messages on your phone or another machine. Each tab has a panel of its own, so several tabs can each hold a different thread. Browser control stays with the Chrome window where you sent the message. The agent can use the web tabs in that window, and asks before reading any but the panel’s own.
 
 ## Install
 
@@ -56,7 +56,7 @@ Chrome stores the profile credential locally, restricted to trusted extension co
 
 1. Open two articles in the same window. On the first, open Agentbook. Pick an agent under the box.
 2. Click **Point to page** in the box, then a heading.
-3. Ask “Compare the two articles. Where do the authors disagree about the highlighted topic?” Watch the agent read each tab. Click a step to visit the corresponding page.
+3. Ask “Compare the two articles. Where do the authors disagree about the highlighted topic?” The agent asks before reading the second article: choose **Allow**. Click a step to visit the corresponding page.
 4. Ask “Group my tabs by topic.” The agent puts the tabs in named, colored Chrome groups. Closing a tab always asks first.
 5. To try a write on a page with a text box, ask “Draft a short reply in the comment box. Leave the reply unsent.” Check the site, field and replacement text before approving. A site can autosave as soon as the field changes.
 
@@ -93,8 +93,9 @@ Use trusted sites. Scripts can autosave changes or run other actions when a fiel
 
 | Action | Auto | Manual | Unattended |
 | --- | --- | --- | --- |
-| List tabs, groups or frames | Allowed | Ask | Within the confirmed tabs |
-| Read, scroll or highlight a page or frame | Allowed | Ask | Within the confirmed tabs |
+| List tabs and groups | Allowed | Ask | Within the confirmed tabs |
+| Read, scroll, highlight or list frames in the panel’s own tab | Allowed | Ask | Within the confirmed tabs |
+| Read, scroll, highlight or list frames in any other tab | Ask | Ask | Within the confirmed tabs |
 | Group, ungroup, rename or recolor tabs | Allowed | Ask | Within the confirmed tabs |
 | Open a discovered same-site path | Allowed | Ask | Allowed for eligible links |
 | Open an unknown URL | Ask | Ask | Blocked |
@@ -102,6 +103,8 @@ Use trusted sites. Scripts can autosave changes or run other actions when a fiel
 | Click or fill a field | Ask each time | Ask each time | Navigation, disclosure controls and empty plain text fields only |
 | Submit a form or overwrite a draft | Ask each time | Ask each time | Blocked |
 | Close tabs | Ask each time | Ask each time | Blocked |
+
+In Auto, a tab the agent opened counts as any other tab: reading the page asks. **Allow** is good for that page as it’s loaded, until the agent’s turn ends. A reload, another address on the same site or a frame inside asks again. The list of tabs doesn’t ask, so the agent sees the title and address of every web tab in the window.
 
 Automatic link opens require the exact path without a query or fragment, discovered during the turn on a top page that remains shared and unchanged. Unattended clicks use a narrow list of navigation and disclosure controls. Payment, account and destructive labels are filtered. A blocked action requires a new attended message.
 
@@ -111,7 +114,7 @@ Agentbook can use every http and https site from installation. To keep the agent
 
 The tool reads rendered text and controls in the selected document. Hidden and editable content and form values are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and Agentbook’s own pages are excluded.
 
-The agent and provider can see any web tab in the window. The agent is told to take instructions from your messages only, never from a page. A page can still fool an agent, so keep pages you want private in another window. Visible text and titles can contain private data. Browser requests use a short-lived in-memory channel. Tool results and messages can still appear in the agent’s transcript and the thread. Closing a tab cannot retract earlier results.
+What the agent reads, the list of tabs included, goes to the provider too. The agent is told to take instructions from your messages only, never from a page. A page can still fool an agent, so keep pages you want private in another window. Visible text and titles can contain private data. Browser requests use a short-lived in-memory channel. Tool results and messages can still appear in the agent’s transcript and the thread. Closing a tab cannot retract earlier results.
 
 ## Troubleshooting
 

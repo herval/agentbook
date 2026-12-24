@@ -76,7 +76,7 @@ fly apps destroy agentbook-chrome-review   # once the listing is approved
   Every conversation is a private Agentbook thread that you can also read on your phone or another computer. Each tab has a panel of its own, so you can keep a different thread on each. Browser control stays in the Chrome window where you sent the message.
 
   WHAT YOU CAN DO
-  • Read and compare open tabs: Ask your coding agent to summarize documentation, compare articles or look into errors across the web tabs in your current window.
+  • Read and compare open tabs: Ask your coding agent to summarize documentation, compare articles or look into errors across the web tabs in your current window. Your agent reads the tab the panel is on, and asks before reading any other.
   • Organize tab groups: Group, rename and color tabs by task or topic. Closing a tab always asks first.
   • Point to a page or an embedded frame: Pick a heading, button, field or frame control, so your agent works on exactly that element.
   • Review changes before they happen: Filling a field, clicking a control, opening an unknown address or closing a tab shows you the site, the control and the new text, and waits for your approval.
