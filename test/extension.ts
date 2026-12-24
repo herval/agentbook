@@ -74,7 +74,7 @@ const example = http.createServer((req, res) => {
       for(let i=0;i<18000;i++){chart.fillStyle='hsl('+(160+i%100)+' 65% '+(i%60+25)+'%)';chart.fillRect((i*239)%740,Math.floor((Math.sin(i*7)+1)*138),4,4)}
     </script>
     <script>const g=document.querySelector('canvas').getContext('2d');g.fillStyle='#38be84';g.fillRect(0,0,112,66)</script>
-    ${req.url?.startsWith("/notes") ? '<iframe width="500" height="150" src="' + widget + '/embedded?key=private-link"></iframe><iframe hidden srcdoc="ignored"></iframe>' : ""}
+    ${/^\/(notes|private)/.test(req.url!) ? '<iframe width="500" height="150" src="' + widget + '/embedded?key=private-link"></iframe><iframe hidden srcdoc="ignored"></iframe>' : ""}
     <div><input aria-label="Filter" type="search"><button aria-expanded="false" onclick="document.querySelector('output').innerText='All results'">Show more</button>
     <a href="/delete">Delete report</a><button onclick="document.querySelector('output').innerText='Purchased'">Confirm purchase</button><output></output></div>
     <div style="height:2000px"></div>`);
@@ -463,12 +463,45 @@ try {
   assert(replacement.frame !== frame);
   console.log("PASS  A same-URL iframe reload invalidated its approval and all prior handles");
   const unrelated = await js(`chrome.tabs.create({url: ${JSON.stringify(site + "/private")}, active: false})`);
-  assert((await result({ action: "read", tab: unrelated.id })).text.includes("Three fixes for search"));
-  assert(await js('!document.querySelector(".decision")'));
+  // In Auto the panel's own tab is open to the agent. Any other asks before a word of the page goes out.
+  const allowed = async (args: Json, who?: string) => {
+    const going = result(args, who);
+    assert(await sees(".decision"), "asks first: " + JSON.stringify(args));
+    await click(".decision .primary");
+    return going;
+  };
+  const elsewhere = { action: "read", tab: unrelated.id };
+  const refused = tool(elsewhere);
+  assert(await sees(".decision"));
+  assert.match(await js('document.querySelector(".decision").innerText'), /^Read page\s+http:\/\/127\.0\.0\.1:\d+\s+Release notes\s+Decline\s+Allow$/);
+  await shot("read-other-tab");
+  await click(".decision .outline");
+  const refusal = await refused;
+  assert(/declined/i.test(refusal) && !refusal.includes("Three fixes"), refusal);
+  for (const args of [{ action: "scroll", tab: unrelated.id, direction: "down" }, { action: "frames", tab: unrelated.id }]) {
+    const other = tool(args);
+    assert(await sees(".decision"), args.action);
+    await click(".decision .outline");
+    assert.match(await other, /declined/i);
+  }
+  assert((await allowed(elsewhere)).text.includes("Three fixes for search"));
+  assert((await result(elsewhere)).text.includes("Three fixes for search"));
+  assert((await result({ action: "scroll", tab: unrelated.id, direction: "up" })).done);
+  assert(await js('!document.querySelector(".decision")'), "a yes is good for the page as it's loaded");
+  const [inner] = (await result({ action: "frames", tab: unrelated.id })).frames;
+  assert((await allowed({ action: "read", tab: unrelated.id, frame: inner.frame })).text.includes("Widget"), "a frame in there is another site's page");
+  await js(`chrome.tabs.reload(${unrelated.id})`);
+  await sleep(300);
+  assert(await until(() => js(`chrome.tabs.get(${unrelated.id}).then(t => t.status === "complete")`)));
+  const reloaded = tool(elsewhere);
+  assert(await sees(".decision"), "a reloaded page asks again");
+  await click(".decision .outline");
+  assert.match(await reloaded, /declined/i);
+  console.log("PASS  Auto asks before reading, scrolling or listing frames in any other tab, for that page alone and until it's loaded again");
   const bookTab = (await js("chrome.tabs.query({})")).find((t) => t.url?.startsWith(origin + "/"));
   assert(bookTab);
   assert.match(await tool({ action: "read", tab: bookTab.id }), /no tab/i);
-  console.log("PASS  Scroll, highlight, Auto reading a new background tab, and no access to the Agentbook tab");
+  console.log("PASS  Scroll and highlight in the panel's own tab, and no access to the Agentbook tab");
   read = await result({ action: "read", tab: tab.id });
   const draft = read.controls.find((c) => c.label === "Draft").ref;
   const preview = read.controls.find((c) => c.label === "Preview").ref;
@@ -715,9 +748,9 @@ try {
   assert(onWidget?.frame && onWidget.label === "Widget controls");
   assert((await result({ action: "highlight", tab: tab.id, frame: onWidget.frame, ref: onWidget.ref })).done);
   console.log("PASS  Frame 1 in the pointing row shared a real mouse selection in the embedded document");
-  await result({ action: "read", tab: opened.tab });
-  assert(await js('!document.querySelector(".decision")'), "no renewed sharing after rejoining");
+  await allowed({ action: "read", tab: opened.tab });
   const notes = await result({ action: "read", tab: tab.id });
+  assert(await js('!document.querySelector(".decision")'), "the panel's own tab doesn't ask after rejoining");
   assert(await signedCount() > launchCount, "the passkey also signed the reply");
   const nextDraft = notes.controls.find((c) => c.label === "Draft").ref;
   const pendingWrite = tool({ ...edit, ref: nextDraft, text: 'Search now matches exact phrases in quotes. Try “release notes” to find both words together.' });
@@ -809,7 +842,7 @@ try {
   assert.deepEqual(own.tabs.map((t) => t.tab).sort(), [tab.id, opened.tab, pinned.id].sort());
   assert(own.tabs.some((t) => t.tab === pinned.id && t.pinned) && own.tabs.filter((t) => t.active).map((t) => t.tab).join() === String(tab.id), "active is the panel's own tab");
   assert.equal(own.groups[0]?.title, "Release work");
-  const codexRead = await result({ action: "read", tab: pinned.id }, proc);
+  const codexRead = await allowed({ action: "read", tab: pinned.id }, proc);
   assert(codexRead.text.includes("Three fixes for search"));
   assert(codexRead.controls.some((c) => c.link === site + "/report"));
   assert.match(await tool({ action: "read", tab: pinned.id }), /no chrome panel/i);
@@ -824,7 +857,7 @@ try {
   await js(`chrome.tabs.reload(${pinned.id})`);
   assert(await until(() => js(`chrome.tabs.get(${pinned.id}).then(t => t.status === "complete")`)));
   await declineOldLink();
-  assert((await result({ action: "read", tab: pinned.id }, proc)).controls.some((c) => c.link === site + "/report"));
+  assert((await allowed({ action: "read", tab: pinned.id }, proc)).controls.some((c) => c.link === site + "/report"));
   console.log("PASS  Reloading a page invalidates previously discovered links");
   fs.writeFileSync(codexLog + ".release", "");
   assert(await sees(".answer"));

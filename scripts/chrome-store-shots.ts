@@ -263,7 +263,10 @@ try {
   {
     const { tool, say, id } = await ask("wren", "Why is Orders slow?", "Why is this page slow? Check the API docs I have open, then group my tabs.");
     await tool({ action: "read", tab: id(SHOP + "/orders") });
-    await tool({ action: "read", tab: id(DOCS + "/customers") });
+    const docs = tool({ action: "read", tab: id(DOCS + "/customers") });
+    await sees(".decision");
+    await click(".decision .primary");
+    await docs;
     await tool({ action: "group", tabs: [id(SHOP + "/orders")], title: "Orders", color: "blue" });
     await tool({ action: "group", tabs: [id(DOCS + "/customers"), id(DOCS + "/changelog")], title: "API docs", color: "green" });
     await say("Orders asks for each customer on its own: **50 rows, 51 queries, 4.1 s**.\n\nThe Customers API takes up to 100 ids in one call, so the whole page needs 2 queries.\n\nYour tabs are in two groups now, **Orders** and **API docs**. Want me to write the fix?");
