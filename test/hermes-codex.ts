@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Hermes with its model on Codex's app server (openai_runtime: codex_app_server): each of its conversations runs in a
 // Codex thread it opens, which Codex lists with its others. It's one thread on agentbook, Hermes's, with no Codex one
-// beside it (nor for OpenClaw's, which can do the same), and what its agent posts with agentbook's tools from there
-// lands on it: from its first turn, when Hermes hasn't saved which Codex thread that is yet, and never on another.
-// Each run of a cron job is a thread of Hermes's too, and a one-shot run is one once its agent uses those tools.
-// Against fake-codex.ts, and the databases this test writes as Hermes does.
+// beside it, and what its agent posts with agentbook's tools from there lands on it: from its first turn, when Hermes
+// hasn't saved which Codex thread that is yet, and never on another. OpenClaw's can do the same, and it's the same
+// for them. Each run of a cron job is a thread of Hermes's too, and a one-shot run is one once its agent uses those
+// tools. Against fake-codex.ts, the databases this test writes as Hermes does, and fake-openclaw-gateway.ts.
 // Run: node test/hermes-codex.ts
 
 import fs from "node:fs";
@@ -12,6 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { startGateway } from "./fake-openclaw-gateway.ts";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
@@ -23,9 +24,10 @@ const URL = `http://127.0.0.1:${PORT}`;
 const HERMES_HOME = path.join(HOME, "hermes");
 const FAKE = path.join(HOME, "fake");
 const PROFILE = path.join(HERMES_HOME, "profiles", "brain");
+const GATEWAY = path.join(HOME, "gateway");
 const project = path.join(HOME, "dev", "app");
 const other = path.join(HOME, "dev", "other");
-for (const d of [PROFILE, FAKE, project, other]) fs.mkdirSync(d, { recursive: true });
+for (const d of [PROFILE, FAKE, GATEWAY, project, other]) fs.mkdirSync(d, { recursive: true });
 // The project as Hermes was given it, a link: Codex has the folder it leads to.
 const linked = path.join(HOME, "app-link");
 fs.symlinkSync(project, linked);
@@ -36,7 +38,7 @@ const env: NodeJS.ProcessEnv = {
   ...process.env,
   AGENTBOOK_HOME: HOME,
   AGENTBOOK_PORT: String(PORT),
-  AGENTBOOK_OPENCLAW: "0",
+  AGENTBOOK_OPENCLAW_BIN: path.join(HOME, "no-openclaw-here"),
   AGENTBOOK_TERMINAL: "0",
   AGENTBOOK_CLAUDE: "/usr/bin/false",
   AGENTBOOK_HERMES_BIN: path.join(TEST, "fake-hermes.ts"),
@@ -49,7 +51,7 @@ const env: NodeJS.ProcessEnv = {
   FAKE_CODEX_CLI_LOG: path.join(HOME, "codex-cli.jsonl"),
   AGENTBOOK_CLOUD_SYNC_MS: "600000",
 };
-for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_HERMES", "AGENTBOOK_CODEX"]) delete env[k];
+for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_URL", "AGENTBOOK_HERMES", "AGENTBOOK_CODEX", "AGENTBOOK_OPENCLAW", "AGENTBOOK_OPENCLAW_URL", "AGENTBOOK_OPENCLAW_TOKEN"]) delete env[k];
 
 // The Codex threads other apps opened. Codex says whose each is (its originator), its first message and its folder.
 const t0 = Math.floor(Date.now() / 1000);
@@ -67,10 +69,30 @@ const IN = {
   claw: codexThread(8, "Absorb the voice", "openclaw"),
   cron: codexThread(9, `${CRON_WORDS}\n\nWrite the digest`),
 };
+// OpenClaw's: one that begins with what OpenClaw tells its agent first, one a session was told the day before, and one
+// only Hermes was told.
+const CLAW = {
+  context: { ...codexThread(0, "OpenClaw's own words to its agent.\n\nCurrent user request:\nFind the invoice", "openclaw"), id: "01a28e92-0000-7e62-8ebc-000000000012" },
+  old: { ...codexThread(0, "Water the plants", "openclaw"), id: "01a28e92-0000-7e62-8ebc-000000000013" },
+  hermes: { ...codexThread(0, "Plan the week", "openclaw"), id: "01a28e92-0000-7e62-8ebc-000000000014" },
+};
 const ONESHOT = { ...codexThread(0, "Count the files"), id: "01a28e92-0000-7e62-8ebc-000000000010" };
 const SUBAGENT = { ...codexThread(0, "Profile the parser"), id: "01a28e92-0000-7e62-8ebc-000000000011" };
-const CODEX = [...Object.values(IN), ONESHOT, SUBAGENT];
+const CODEX = [...Object.values(IN), ...Object.values(CLAW), ONESHOT, SUBAGENT];
 fs.writeFileSync(THREADS, JSON.stringify(CODEX));
+// OpenClaw's sessions, each with what it was told and how long before the Codex threads began.
+const clawTold = (key: string, text: string, before: number) => {
+  const at = (t0 - 60 - before) * 1000;
+  return { key, sessionId: key, agentId: "main", derivedTitle: text, createdAt: at, updatedAt: at, messages: [{ role: "user", content: text, timestamp: at }] };
+};
+const TOKEN = "the-gateway-token-1234";
+const CLAWS = ["agent:main:voice", "agent:main:invoice", "agent:main:plants"];
+fs.writeFileSync(path.join(GATEWAY, "state.json"), JSON.stringify({
+  agents: [{ id: "main", identity: { name: "biscuit" }, workspace: linked }],
+  sessions: [clawTold(CLAWS[0], "Absorb the voice", 2), clawTold(CLAWS[1], "Find the invoice", 2), clawTold(CLAWS[2], "Water the plants", 86400)],
+  approvals: [],
+  questions: [],
+}));
 
 // Hermes's database, its own and a profile's: the tables and columns agentbook reads. A session holds a lease while its
 // turn runs, and gets the Codex thread it runs in (model_config.codex_thread_id) once its first turn there ends.
@@ -148,15 +170,18 @@ const synced = async (n = 2) => {
 
 const fakeCodex = spawnTied(process.execPath, [path.join(TEST, "fake-codex.ts"), SOCK, LOG, project], { stdio: "ignore", env: { ...process.env, FAKE_CODEX_THREADS: THREADS } });
 await until(() => fs.existsSync(SOCK), 15000);
+const gw = await startGateway({ dir: GATEWAY, token: TOKEN, tickMs: 500 });
 const server = spawnAgentbook({ env, stdio: process.env.DEBUG ? "inherit" : "ignore" });
 try {
   await until(async () => (await fetch(URL + "/api/health").catch(() => null))?.ok, 30000);
   const setup = await fetch(URL + "/api/auth/test-person", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "tester" }) });
   COOKIE = (setup.headers.get("set-cookie") || "").split(";")[0];
+  await fetch(URL + "/api/openclaw", { method: "POST", headers: { "content-type": "application/json", cookie: COOKIE }, body: JSON.stringify({ url: gw.url, token: TOKEN }) });
+  gw.approve(await until(() => gw.requests()[0]));
 
   const all = await until(async () => {
     const s = await sessions();
-    return [...HERMES, "th-live"].every((id) => s.some((x) => x.id === id)) && s;
+    return [...HERMES, ...CLAWS, "th-live"].every((id) => s.some((x) => x.id === id)) && s;
   });
   check(all && HERMES.every((id) => all.find((x) => x.id === id).agent !== "codex") && all.find((x) => x.id === "th-live").agent === "codex", "Hermes's conversations are its threads, and Codex's own are Codex's");
   await synced(3);
@@ -200,7 +225,10 @@ try {
   check(!asked?.isError && open, "a question it asks there is on Hermes's thread");
   await refused(IN.twins.id, "two that began alike at once: agentbook doesn't guess which");
   await refused(IN.elsewhere.id, "one in another folder isn't taken for a conversation's that began alike");
-  await refused(IN.claw.id, "an OpenClaw one isn't taken for Hermes's");
+  await goes(IN.claw.id, CLAWS[0], "one of OpenClaw's is its session that was told the same just before, and not Hermes's");
+  await goes(CLAW.context.id, CLAWS[1], "also when OpenClaw tells its agent something first");
+  await refused(CLAW.old.id, "and not a session told the same the day before");
+  await refused(CLAW.hermes.id, "nor Hermes's, when no session of OpenClaw's was told that");
   await goes("th-live", "th-live", "a thread of Codex's own is still its own");
 
   await goes(IN.cron.id, "h-cron", "what a cron job's run posts is on its thread");
@@ -239,6 +267,7 @@ try {
 } finally {
   server.kill();
   fakeCodex.kill();
+  gw.close();
   main.close();
   brain.close();
 }

@@ -52,6 +52,7 @@ import { handedMcps } from "../kit/mcps.ts";
 import type { DriverDigest } from "../kit/steps.ts";
 import { countMcp } from "../../../shared/mcps.ts";
 import { createAcp } from "../kit/acp.ts";
+import { sameFolder } from "../kit/hosted.ts";
 import { poll } from "../kit/poll.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import { onPath, startFolder } from "../kit/spawn.ts";
@@ -173,14 +174,6 @@ const parse = (s) => {
   }
 };
 
-// Codex resolves links in a folder's path, and Hermes keeps it as it was given. One Hermes has none for fits any.
-const sameFolder = (mine: string, codexs: string) => {
-  try {
-    return !mine || fs.realpathSync(mine) === fs.realpathSync(codexs);
-  } catch {
-    return mine === codexs;
-  }
-};
 
 // A conversation: the message rows read of each of its sessions, its steps, whether it works, where it's from, and
 // its sessions (one, unless Hermes compressed it into more).

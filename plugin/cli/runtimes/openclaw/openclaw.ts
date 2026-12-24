@@ -49,6 +49,7 @@ import { ADMIN, ADMIN_SCOPES, connectGateway, hasAdmin, makeIdentity } from "./g
 import type { GatewayState } from "./gateway.ts";
 import { addSay, blank, iso, liveOf, short, skillUses, summaryOf, toolTitle } from "../kit/steps.ts";
 import { handedMcps } from "../kit/mcps.ts";
+import { sameFolder } from "../kit/hosted.ts";
 import { poll } from "../kit/poll.ts";
 import type { Poll } from "../kit/poll.ts";
 import { going as workerGoing, shown as shownWorkers, stateOf } from "../../workers.ts";
@@ -56,7 +57,7 @@ import type { Worker } from "../../workers.ts";
 import { limitsReader, openclawLimitsOf } from "../../limits.ts";
 import { cronPrompt, fold, forwarded, idOf, joined, keyAgent, MIME, mediaLines, mediaOf, midTurn, once, reported, sentIn, sentOf, seqOf, startsTurn, toolSent, yoursOf } from "./messages.ts";
 import type { OcDigest } from "./messages.ts";
-import type { MediaOpts, PastSession, Runtime, RuntimeContext, RuntimeRow, SendOpts, SentFile, StartRequest } from "../runtime.ts";
+import type { Hosted, MediaOpts, PastSession, Runtime, RuntimeContext, RuntimeRow, SendOpts, SentFile, StartRequest } from "../runtime.ts";
 
 const DAYS = Number(process.env.AGENTBOOK_OPENCLAW_DAYS || 0); // only sessions active in the last DAYS days (0: all of them)
 const PAGE = Number(process.env.AGENTBOOK_OPENCLAW_PAGE || 200); // sessions listed per call
@@ -68,6 +69,7 @@ const QUIET_MS = 60 * 60e3; // a session idle this long is over, until it's acti
 // (":run:<id>") is only in cron.runs, and a webhook's run has a key like this with no job behind it.
 const JOB_KEY = /^agent:[^:]+:cron:([^:]+)$/;
 const AGENT = "openclaw-"; // agentbook's id for OpenClaw's agent "main" is "openclaw-main"
+const TOLD_S = 600; // how long before a Codex thread began its session was told what it began with, at most (see runsIn)
 const CONFIG = () => path.join(HOME, "cli", "openclaw.json"); // { url, token | password | bootstrapToken (and expiresAt), device: { deviceId, publicKey, privateKey, deviceToken } }
 // The gateway's events that mean a post may have changed: look again at once.
 // A thread's mode (runtimes.ts's Mode) as an OpenClaw session's permission mode.
@@ -1868,12 +1870,27 @@ export function createOpenClaw(): Runtime {
 
   const owns = (id: string) => String(id).startsWith(AGENT) && ctx?.state.agents[id]?.kind === "openclaw";
 
+  // The session a Codex thread is, when OpenClaw's Codex plugin runs its sessions in the person's own Codex. OpenClaw
+  // tells no client which thread that is, so it's the one in that folder that was told, just before, what the thread
+  // began with: OpenClaw puts its agent's context before that, and nothing after it.
+  function runsIn(h: Hosted): string[] {
+    const first = h.prompt.trim();
+    const told = ctx.state.messages.filter((m) => {
+      const s = post(m.post);
+      const text = m.text.trim();
+      const before = h.at - Date.parse(m.at) / 1000;
+      return m.from === "human" && !!text && s && owns(s.agent) && (first === text || first.endsWith(`\n${text}`)) && before > -60 && before < TOLD_S && sameFolder(s.cwd, h.cwd);
+    });
+    return [...new Set(told.map((m) => m.post))];
+  }
+
   return {
     id: "openclaw",
     info: RUNTIMES.openclaw,
     // What you send it comes back in its history: the core drops it by its words (see sentHere).
     echoes: "text",
     owns,
+    runsIn,
     past: { list: pastList, bring: () => sync() },
     connect(c) {
       ctx = c;
