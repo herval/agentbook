@@ -304,7 +304,15 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   async function processGone(s: Session) {
     if (!s || s.state === "done" || s.asleep || !mine(s) || !s.session_id || state.agents[s.agent]?.kind !== "claude-code") return false;
     if (waking.has(s.id) || resuming(s) || !(await pids.gone(s))) return false;
-    if (Date.now() - (claude.listedAt(s.session_id) || 0) > 5000) await claude.refresh().catch(() => {});
+    // A list that has it running may have been asked for before its process went, and so may one that's on its way,
+    // which refresh waits for: it takes one asked for since then. (It held what you sent for a terminal that was gone.)
+    const found = Date.now();
+    for (let i = 0; i < 2; i++) {
+      const asked = claude.listAsked(s.session_id);
+      const a = claude.info(s.session_id);
+      if (asked >= found || (found - asked <= 5000 && !(claude.running(a) && a.kind !== "background"))) break;
+      await claude.refresh().catch(() => {});
+    }
     if (!claude.listedAt(s.session_id)) return false;
     const a = claude.info(s.session_id);
     return !(a && (a.kind === "background" || claude.running(a)));
