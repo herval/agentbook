@@ -44,7 +44,7 @@ export const needsKeys = (D: Device) => !signingOf(D) && relay.infoOf(D)?.machin
 // A machine that runs only what its person signs with their passkey, which nothing an agent sends is.
 export const signedOnly = (D: Device): boolean => !!signingOf(D) || linkedHere(D) || needsKeys(D);
 // Whether what an agent on it asks of its other threads there goes in: its own server is on it, and it takes that
-// server's commands unsigned. So a thread there can be on Global (shared/global.ts), turned on from any page of its
+// server's commands unsigned. So a thread there can be on Admin (shared/admin.ts), turned on from any page of its
 // person's: one on another machine of theirs has them sign that, as any mode above Ask.
 export const runsItself = (D: Device): boolean => {
   const g = relay.infoOf(D)?.machine?.gate;

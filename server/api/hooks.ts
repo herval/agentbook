@@ -23,7 +23,7 @@ import { linkedHere, needsKeys, signingOf } from "../core/commands.ts";
 import { primaryHere } from "../core/machines.ts";
 import { live } from "../core/services.ts";
 import { agentSees, agentSeesTask } from "../core/acting.ts";
-import { onGlobal } from "../core/reach.ts";
+import { onAdmin } from "../core/reach.ts";
 import { together } from "./guests.ts";
 import { readPrNow, repoOfThread } from "./prs.ts";
 
@@ -211,8 +211,8 @@ function* liveHooks(): Generator<{ p: PostRef; hook: Hook }> {
 async function wake(p: PostRef, hook: Hook, happened: { label: string; text: string }[], expired = false): Promise<void> {
   if (sending.has(hook.id) || (refused.get(hook.id) || 0) > Date.now()) return;
   const host = together(p.id)[0] || p.id;
-  // One on Global hears from the threads it runs as often as its machine lets it (GLOBAL_WAKES).
-  const counts = !onGlobal(p);
+  // One on Admin hears from the threads it runs as often as its machine lets it (ADMIN_WAKES).
+  const counts = !onAdmin(p);
   if (counts && pingHops(host) >= PING_MAX_HOPS) {
     if (!held.has(hook.id)) log(`hook ${hook.id}: held, ${PING_MAX_HOPS} wakes without its person`);
     held.set(hook.id, { post: p.id, happened, expired });

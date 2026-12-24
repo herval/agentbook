@@ -45,7 +45,7 @@ import { bellSources } from "../core/bell.ts";
 import { elsewhere } from "../core/elsewhere.ts";
 import { setElsewhere, threadRole } from "../core/follows.ts";
 import { isTalkId } from "../../plugin/shared/talks.ts";
-import { unasked } from "../../plugin/shared/global.ts";
+import { unasked } from "../../plugin/shared/admin.ts";
 import { fullAccessGuards } from "../core/guards.ts";
 import { agentRef, isOwner, namedAgentRef, ownerOf, postRef, threadNameOf, viewerName } from "../core/refs.ts";
 import { askedFor, keyOf, rec, recordSources, setWhoOf, threadRecord, type Rec, type Someone } from "../publish.ts";
@@ -151,7 +151,7 @@ elsewhere.ask = (space, name, uid, remove, role) => {
             .map((t) => postRef(t.id)?.s)
             .find(unasked)
         : null;
-  if (full) return { error: `"${full.label || full.title || "A thread"}" ${sp.kind === "group" ? "in the group" : "tied to the note"} ${full.global ? "is on Global" : "runs in Full access"}. Someone on another agentbook can't be in ${sp.kind === "group" ? "a group with a thread" : "a note tied to a thread"} ${full.global ? "on Global" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
+  if (full) return { error: `"${full.label || full.title || "A thread"}" ${sp.kind === "group" ? "in the group" : "tied to the note"} ${full.admin ? "is on Admin" : "runs in Full access"}. Someone on another agentbook can't be in ${sp.kind === "group" ? "a group with a thread" : "a note tied to a thread"} ${full.admin ? "on Admin" : "in Full access"}, since what they write reaches that thread. Change the thread's mode first.`, status: 409 };
   // What they'd do in it, as picked; asked again with another while they haven't answered, that one.
   people().setSpacePerson(space, uid, "asked", now(), role);
   const as = roleOf(people().spacePerson(space, uid) || {});
@@ -488,21 +488,21 @@ fullAccessGuards.push(({ post, group, page }) => {
   const gid = group || (post ? state.group_posts?.[post]?.group : null);
   if (gid) {
     const them = elsewhereIn(`group:${gid}`);
-    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} in the group "${state.groups[gid]?.name || gid}". What they write reaches the group's threads, so none of those runs in Full access or on Global.`;
+    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} in the group "${state.groups[gid]?.name || gid}". What they write reaches the group's threads, so none of those runs in Full access or on Admin.`;
   }
   // A thread is on a page its person put it on, started it from, or that it wrote (threadPages): it reads what's there.
   const pid = page || (post ? threadPages()[post] : null);
   const pg = pid ? state.pages[pid] : null;
   if (pg) {
     const them = elsewhereIn(`page:${pg.id}`);
-    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the ${typeOfPage(pg)} "${pg.title}". What they write there reaches the thread, so no Full access or Global.`;
+    if (them.length) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the ${typeOfPage(pg)} "${pg.title}". What they write there reaches the thread, so no Full access or Admin.`;
   }
   // A note's threads (in its comments, that wrote it, that name or read it) read what the people on it write there.
   if (post) {
     for (const n of Object.values(state.notes) as Row[]) {
       if (n.archived) continue;
       const them = elsewhereIn(`note:${n.id}`);
-      if (them.length && noteTies(n as never).some((t) => t.id === post)) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the note "${n.title}". What they write there reaches the thread, so no Full access or Global.`;
+      if (them.length && noteTies(n as never).some((t) => t.id === post)) return `@${them.join(", @")} on another agentbook ${them.length === 1 ? "is" : "are"} on the note "${n.title}". What they write there reaches the thread, so no Full access or Admin.`;
     }
   }
   return null;

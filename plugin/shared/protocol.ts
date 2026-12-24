@@ -98,7 +98,7 @@ const PINS: Spec = { type: "object", values: ID, bytes: 16 * 1024 };
 // A routine's run, on what it started (a launch, a message): the routine, by its id and name (routines.ts).
 const ROUTINE_REF: Spec = { type: "object", fields: { id: S(100), name: S(200), "why?": S(20) }, nullable: true };
 // A peer-to-peer ping between agents sharing a thread.
-const PING_REF: Spec = { type: "object", fields: { id: ID, from_post: ID, from_label: S(80), from_agent: S(80), hop: N, "max_hops?": N, "global?": ID }, nullable: true };
+const PING_REF: Spec = { type: "object", fields: { id: ID, from_post: ID, from_label: S(80), from_agent: S(80), hop: N, "max_hops?": N, "admin?": ID }, nullable: true };
 // A hook of the thread's own that woke it (ab_when, hooks.ts): which, and whether its deadline passed instead.
 const POLL_WAKE: Spec = { type: "object", fields: { id: ID, what: S(10), "from?": { type: "string", max: 120, nullable: true }, "title?": { type: "string", max: 300, nullable: true } }, nullable: true };
 const HOOK_WAKE: Spec = { type: "object", fields: { id: ID, "expired?": B }, nullable: true };
@@ -231,7 +231,7 @@ const SPECS = {
   // The MCP servers it had (McpServerSeen), as its runtime last listed them.
   "post.mcps": { t: "session.mcps", fields: { post: ID, mcps: ARR(OBJ(2048), 300, 256 * 1024) } },
   "post.model": { t: "session.model", fields: { post: ID, model: { type: "string", max: 80, nullable: true } } },
-  "post.mode": { t: "session.mode", fields: { post: ID, "pick?": { type: "string", enum: ["ask", "auto", "plan", "full"], nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] }, "global?": B, "global_in?": B } },
+  "post.mode": { t: "session.mode", fields: { post: ID, "pick?": { type: "string", enum: ["ask", "auto", "plan", "full"], nullable: true }, "mode?": { type: "string", enum: ["ask", "auto", "plan", "full"] }, "admin?": B, "admin_in?": B } },
   "post.effort": { t: "session.effort", fields: { post: ID, "pick?": { type: "string", max: 20, nullable: true }, "effort?": S(20) } },
   // The thread it was started from: a Claude Desktop session another one started (cli/desktop.ts).
   "post.from": { t: "session.from", fields: { post: ID, started_from: ID } },
@@ -247,7 +247,7 @@ const SPECS = {
   "agent.remove": { t: "agent.remove", fields: { agent: ID } },
   "agent.gone": { t: "agent.gone", fields: { agent: ID, gone: B } },
   "agent.avatar": { t: "agent.avatar", fields: { agent: ID, avatar: { type: "object", bytes: 4096, nullable: true }, "default?": B } },
-  "launch.add": { t: "launch.add", fields: { lid: ID, agent: ID, "root?": { type: "string", max: 2000, nullable: true }, "branch?": { type: "string", max: 300, nullable: true }, "prompt?": S(12000), "files?": ARR(ID, 50), "post?": { type: "string", max: 300, nullable: true }, "resume?": B, "named?": B, "teleport?": { type: "string", max: 200, nullable: true }, "visibility?": { type: "string", max: 20, nullable: true }, "cloning?": { type: "string", max: 300, nullable: true }, "step?": { type: "string", max: 200, nullable: true }, "task?": { type: "string", max: 600, nullable: true }, "page?": { type: "string", max: 120, nullable: true }, "cwd?": { type: "string", max: 2000, nullable: true }, "model?": { type: "string", max: 80, nullable: true }, "effort?": { type: "string", max: 20, nullable: true }, "mode?": { type: "string", max: 10, nullable: true }, "group?": { type: "string", max: 120, nullable: true }, "routine?": ROUTINE_REF, "noted?": B, "own?": S(12000), "user?": { type: "string", max: 80, nullable: true }, "started_from?": ID, "global?": B, "global_in?": B, "side_of?": ID }, makes: (op) => [["launch", op.lid]] },
+  "launch.add": { t: "launch.add", fields: { lid: ID, agent: ID, "root?": { type: "string", max: 2000, nullable: true }, "branch?": { type: "string", max: 300, nullable: true }, "prompt?": S(12000), "files?": ARR(ID, 50), "post?": { type: "string", max: 300, nullable: true }, "resume?": B, "named?": B, "teleport?": { type: "string", max: 200, nullable: true }, "visibility?": { type: "string", max: 20, nullable: true }, "cloning?": { type: "string", max: 300, nullable: true }, "step?": { type: "string", max: 200, nullable: true }, "task?": { type: "string", max: 600, nullable: true }, "page?": { type: "string", max: 120, nullable: true }, "cwd?": { type: "string", max: 2000, nullable: true }, "model?": { type: "string", max: 80, nullable: true }, "effort?": { type: "string", max: 20, nullable: true }, "mode?": { type: "string", max: 10, nullable: true }, "group?": { type: "string", max: 120, nullable: true }, "routine?": ROUTINE_REF, "noted?": B, "own?": S(12000), "user?": { type: "string", max: 80, nullable: true }, "started_from?": ID, "admin?": B, "admin_in?": B, "side_of?": ID }, makes: (op) => [["launch", op.lid]] },
   "launch.cloned": { t: "launch.cloned", fields: { lid: ID } },
   // What a start is doing before its session is up ("Making its worktree"), and how far it got: `done` of `total`
   // files. A null step: it's starting its session.
@@ -367,7 +367,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
     ...Object.fromEntries(
       ["agent", "label", "proc", "session_id", "title", "text", "prompt", "ai_title", "doing", "state", "started", "ended", "end_reason", "turn_started", "turn_ended", "slept", "sleep_reason", "cwd", "root", "repo", "branch", "host", "transcript", "launch", "cloud", "app", "started_from", "url", "model", "model_pick", "effort_pick", "mode_pick", "mode", "effort", "archived_at", "hidden_at", "pinned_at", "landed", "queue_paused", "visibility"].map((k) => [`${k}?`, T]),
     ),
-    ...Object.fromEntries(["archived", "hidden", "pinned", "asleep", "rests", "busy", "channel", "show_work", "global", "global_in"].map((k) => [`${k}?`, TB])),
+    ...Object.fromEntries(["archived", "hidden", "pinned", "asleep", "rests", "busy", "channel", "show_work", "admin", "admin_in"].map((k) => [`${k}?`, TB])),
     "rev?": TN,
     // How its last turn ended, if it stopped on an error: { error, text, at } (post.status, reducers/sessions.ts).
     "failed?": TO,
@@ -388,7 +388,7 @@ export const STATE: Record<string, Record<string, Spec>> = {
   launches: {
     id: KEY,
     ...Object.fromEntries(["agent", "root", "cwd", "branch", "prompt", "at", "post", "teleport", "visibility", "step", "task", "page", "group", "model", "effort", "mode", "error", "session", "archived", "started_from"].map((k) => [`${k}?`, T])),
-    ...Object.fromEntries(["resume", "named", "mirrored", "arrived", "noted", "global", "global_in"].map((k) => [`${k}?`, TB])),
+    ...Object.fromEntries(["resume", "named", "mirrored", "arrived", "noted", "admin", "admin_in"].map((k) => [`${k}?`, TB])),
     "files?": list({ type: "string", max: 1000 }),
     "routine?": TO,
     "cloning?": TA,
@@ -482,7 +482,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
     root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, id: ID, version: N,
     action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
   } },
-  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "global?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },
+  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "admin?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },
   // `queue`: while its turn runs, it waits for the turn to end.
   "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(12000), "own?": S(12000), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK, "wrote?": B } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10), "saved?": S(64) } },
@@ -507,7 +507,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "post.takeover": { steer: true, expires: 60e3, fields: { post: ID } },
   "post.model": { steer: true, expires: 3600e3, fields: { post: ID, model: { type: "string", max: 80, nullable: true } } },
   "post.effort": { steer: true, expires: 3600e3, fields: { post: ID, effort: { type: "string", max: 20, nullable: true } } },
-  // `where`: what Global is held to (shared/global.ts), in words, when that isn't the whole feed.
+  // `where`: what Admin is held to (shared/admin.ts), in words, when that isn't the whole feed.
   "post.mode": { steer: true, expires: 3600e3, fields: { post: ID, mode: { type: "string", max: 10, nullable: true }, "where?": S(1000) } },
   "post.sleep": { steer: true, expires: 3600e3, fields: { post: ID, reason: S(200) } },
   "post.apply": { steer: true, expires: 60e3, fields: { post: ID, "root?": S(2000) } },

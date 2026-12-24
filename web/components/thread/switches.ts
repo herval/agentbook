@@ -5,7 +5,7 @@ import { post } from "../../lib/api.ts";
 import { agentOf } from "../../lib/store.ts";
 import type { Thread } from "../../lib/types.ts";
 import { listedModel } from "../../../plugin/shared/api.ts";
-import { takesGlobal } from "../../../plugin/shared/global.ts";
+import { takesAdmin } from "../../../plugin/shared/admin.ts";
 import type { Mode } from "../../../plugin/shared/runtimes.ts";
 
 export const capsOf = (s: Thread) => drivenBy(s)?.caps || kindCaps(agentOf(s.agent).kind);
@@ -35,9 +35,9 @@ export function modesOf(s: Thread): Mode[] {
   return available.filter((x) => x !== "full" || s.mine !== false || s.mode === "full");
 }
 
-// Whether its owner can put it on Global (shared/global.ts), the last of its modes: beside one that's its own app's to
-// set too (Hermes's gateway), but not on a machine that runs only what's signed with a passkey, its own page's too (`no_global`).
-export const offersGlobal = (s: Thread) => s.mine !== false && !s.cloud && s.rt?.kind !== "cloud" && takesGlobal(agentOf(s.agent).kind) && !machineInfo(machineOf(s)).no_global;
+// Whether its owner can put it on Admin (shared/admin.ts), the last of its modes: beside one that's its own app's to
+// set too (Hermes's gateway), but not on a machine that runs only what's signed with a passkey, its own page's too (`no_admin`).
+export const offersAdmin = (s: Thread) => s.mine !== false && !s.cloud && s.rt?.kind !== "cloud" && takesAdmin(agentOf(s.agent).kind) && !machineInfo(machineOf(s)).no_admin;
 
 // Whether the mode picked for it waits for its next turn: where its runtime switches modes then, and for a move into
 // Full access or out of it where that runs apart (caps.fullApart).

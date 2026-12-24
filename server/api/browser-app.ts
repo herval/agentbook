@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import type { BrowserApp } from "../../plugin/shared/browser.ts";
 import type { ChromeStart } from "../../plugin/shared/chrome.ts";
-import { GLOBAL } from "../../plugin/shared/global.ts";
+import { ADMIN } from "../../plugin/shared/admin.ts";
 import { groupsIn, tasksIn } from "../../plugin/shared/mentions.ts";
 import { presetNameFrom } from "../../plugin/shared/presets.ts";
 import type { Avatar, Task } from "../../plugin/shared/types.ts";
@@ -101,7 +101,7 @@ export function chromeStart(u: User, view: View, machine: string, asked: unknown
   const b = (asked && typeof asked === "object" ? asked : {}) as Record<keyof ChromeStart, unknown>;
   const out: Record<string, unknown> = {};
   for (const k of ["model", "effort", "mode"] as const) if (typeof b[k] === "string" && b[k]) out[k] = b[k];
-  if (out.mode === GLOBAL) return "Threads on Global start in agentbook, not in Chrome.";
+  if (out.mode === ADMIN) return "Threads on Admin start in agentbook, not in Chrome.";
   const bird = presetNameFrom(b.bird);
   if (bird) out.bird = bird;
   if (typeof b.root === "string" && b.root) {

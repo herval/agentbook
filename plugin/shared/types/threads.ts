@@ -122,11 +122,11 @@ export interface Session {
   // The mode it's in (runtimes.ts's Mode): the one it started in, then the one it was switched to, or that its
   // transcript says (Claude Code's, which can be switched in its terminal).
   mode?: Mode | null;
-  // On Global: beside its mode, it runs its person's other threads on its machine (starts, messages, stops and archives
-  // them; ../global.ts). Its person's to turn on, and off by picking any mode. `global_in`: turned on inside a group, a
+  // On Admin: beside its mode, it runs its person's other threads on its machine (starts, messages, stops and archives
+  // them; ../admin.ts). Its person's to turn on, and off by picking any mode. `admin_in`: turned on inside a group, a
   // task, a page or a doc, so it runs that one's threads, and is off once it's in none.
-  global?: boolean;
-  global_in?: boolean;
+  admin?: boolean;
+  admin_in?: boolean;
   // The effort it runs at, when agentbook knows it: the one it started on or was switched to.
   effort?: string | null;
   // The session ids (or their starts) of the copies Claude Code made of it on a resume.

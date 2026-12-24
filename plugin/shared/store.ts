@@ -622,6 +622,12 @@ export function createStore({ storage = null, scope = "cli", file = null, was, f
   }
   // Posts saved when sessions could be paused drop what that left on them.
   for (const s of Object.values(state.sessions)) delete s.paused, delete s.stopped;
+  // Admin (admin.ts) was called Global for its first day: what was saved on it then is on Admin.
+  for (const x of [...Object.values(state.sessions), ...Object.values(state.launches)] as { global?: boolean; global_in?: boolean; admin?: boolean; admin_in?: boolean }[]) {
+    if (x.global) x.admin = true;
+    if (x.global_in) x.admin_in = true;
+    delete x.global, delete x.global_in;
+  }
   markRuns(state);
 
   // Write the state now and then, and at exit; between checkpoints, the logged ops cover it. What's written can

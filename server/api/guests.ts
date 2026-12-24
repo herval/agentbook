@@ -25,7 +25,7 @@ import { postOr404, seesPost, sharedOf, threadPeople } from "../core/follows.ts"
 import { canStart, linkedHere, needsKeys, signedOnly, signingOf, steer } from "../core/commands.ts";
 import { live } from "../core/services.ts";
 import { personOf } from "../core/acting.ts";
-import { onGlobal, runsThread } from "../core/reach.ts";
+import { onAdmin, runsThread } from "../core/reach.ts";
 import { namedThread } from "./agent-threads.ts";
 import { threadsLinked } from "../core/links.ts";
 import { viewForReq } from "./views.ts";
@@ -750,14 +750,14 @@ function pingedFrom(all: string[], to: string): PostRef | null {
 // one whose ping it answers (`said` null). It goes into that thread's own conversation, as a peer's, saying where it's
 // from and what they wrote, which the thread can check there; the thread doesn't join this one. The hop count is both
 // conversations', so the two can't keep each other going.
-// Into one on Global, only this conversation's count: that one hears from many threads, each held to its own.
+// Into one on Admin, only this conversation's count: that one hears from many threads, each held to its own.
 async function crossPing(host: string, sender: PostRef, target: PostRef, said: string | null, text: string, o: User) {
   const person = o.display_name || o.username || "your person";
   if (ownerOf(target.D)?.id !== o.id) return { error: `${threadNameOf(target)} is someone else's thread: a ping reaches only your person's.`, status: 403 };
   if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) return { error: `${threadNameOf(target)} is on ${target.D.name}, which runs only what ${person} signs with their passkey, so a ping can't reach it: ${person} can write to it themselves.`, status: 403 };
   const there = together(target.id)[0] || target.id;
-  const global = onGlobal(target);
-  const was = { host: pingHops(host), there: global ? 0 : pingHops(there) };
+  const admin = onAdmin(target);
+  const was = { host: pingHops(host), there: admin ? 0 : pingHops(there) };
   const prevHops = Math.max(was.host, was.there);
   if (prevHops >= PING_MAX_HOPS) return { error: `Reached the peer-ping limit (${PING_MAX_HOPS}/${PING_MAX_HOPS}) since the person's last message. Wait for them to reply.`, status: 429 };
   const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || sender.agent?.name || "peer", from_agent: sender.agent?.name || "agent", hop: prevHops + 1, max_hops: PING_MAX_HOPS };
@@ -765,11 +765,11 @@ async function crossPing(host: string, sender: PostRef, target: PostRef, said: s
   const why = said ? `where ${person} named your thread: ${newsQuote(said)}` : starterOf(sender)?.id === target.id ? "which you started" : "answering your ping";
   const body = `From ${person}'s thread "${h ? titleOf(h.s) : "another thread"}" (@thread:${host}), ${why}. ab_ping({ to: "${pingName(ping)}", text }) answers it; ab_thread_read({ thread: "${host}" }) reads that thread.\n\n${text}`;
   commit({ t: "thread.ping_hops", host, hops: ping.hop });
-  if (there !== host && !global) commit({ t: "thread.ping_hops", host: there, hops: ping.hop });
+  if (there !== host && !admin) commit({ t: "thread.ping_hops", host: there, hops: ping.hop });
   const r = (await relay.command(target.D, "post.deliver", { post: target.local, text: body, ping, queue: true }, { by: o.username || null, wait: 30e3 })) as Answer;
   if (r?.error && r.status) {
     commit({ t: "thread.ping_hops", host, hops: was.host });
-    if (there !== host && !global) commit({ t: "thread.ping_hops", host: there, hops: was.there });
+    if (there !== host && !admin) commit({ t: "thread.ping_hops", host: there, hops: was.there });
     return { error: r.error, status: r.status };
   }
   live.mark({ thread: there });
@@ -782,17 +782,17 @@ async function crossPing(host: string, sender: PostRef, target: PostRef, said: s
   };
 }
 
-// The thread on Global that started a thread (./global-threads.ts), which it can message as one that messaged it.
+// The thread on Admin that started a thread (./admin-threads.ts), which it can message as one that messaged it.
 function starterOf(p: PostRef): PostRef | null {
   const by = p.s.started_from ? postRef(relay.idOf(p.D, p.s.started_from)) : null;
-  return onGlobal(by) ? by : null;
+  return onAdmin(by) ? by : null;
 }
-// ab_ping from a thread on Global (plugin/shared/global.ts) to one it runs (core/reach.ts), on its machine: as they'd write
+// ab_ping from a thread on Admin (plugin/shared/admin.ts) to one it runs (core/reach.ts), on its machine: as they'd write
 // to it. No hop counts it, and the threads it goes to may message each other again. Its machine checks that it's on
-// Global, and says so in the line the message goes in under (gate.ts).
-async function globalPing(sender: PostRef, target: PostRef, text: string, o: User, want: RunsOn) {
+// Admin, and says so in the line the message goes in under (gate.ts).
+async function adminPing(sender: PostRef, target: PostRef, text: string, o: User, want: RunsOn) {
   const name = threadNameOf(target);
-  if (target.D !== sender.D) return { error: `${name} is on ${target.D.name}: a thread on Global runs only those on its own machine, ${sender.D.name}.`, status: 403 };
+  if (target.D !== sender.D) return { error: `${name} is on ${target.D.name}: a thread on Admin runs only those on its own machine, ${sender.D.name}.`, status: 403 };
   if (signedOnly(target.D)) return { error: `${target.D.name} runs only what ${o.display_name || o.username || "your person"} signs with their passkey, so no thread there reaches another.`, status: 403 };
   if (target.s.off) return { error: `${name} isn't followed on agentbook any more, so nothing reaches it.`, status: 409 };
   const turn = switchFor(target, name, want);
@@ -800,7 +800,7 @@ async function globalPing(sender: PostRef, target: PostRef, text: string, o: Use
   const by = o.username || null;
   const switched = turn.to ? await switchRun(target, turn.to, by) : null;
   if (switched?.error) return { error: `Couldn't switch ${name}, so nothing was sent: ${switched.error} Leave model and effort out to reach it as it is.`, status: switched.status };
-  const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || "", from_agent: sender.agent?.name || "", hop: 0, global: sender.local };
+  const ping: PingRef = { id: `pg-${crypto.randomBytes(8).toString("hex")}`, from_post: sender.id, from_label: sender.s.label || "", from_agent: sender.agent?.name || "", hop: 0, admin: sender.local };
   const asleep = target.s.archived || target.s.state === "done";
   const r = (await relay.command(target.D, "post.deliver", { post: target.local, text, ping, queue: true }, { by, wait: 60e3 })) as Answer;
   if (r?.error && r.status) {
@@ -857,12 +857,12 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   if (!text) return { error: "Write a message to send to that peer (text).", status: 400 };
   // What one it brings in starts on, and a guest that's there already goes on with.
   const want: RunsOn = { model: str(b.model, 200).trim(), effort: str(b.effort, 40).trim() };
-  // On Global, any thread it runs, by its name or id. What isn't one may be an agent or a preset, which it brings in as
+  // On Admin, any thread it runs, by its name or id. What isn't one may be an agent or a preset, which it brings in as
   // any thread does, but as often as it takes; or a thread it reaches as any other does.
-  const global = onGlobal(sender);
-  if (global) {
+  const admin = onAdmin(sender);
+  if (admin) {
     const t = namedThread(D, o, me, to.replace(/^@/, "").replace(/^thread:/, "").trim(), (p) => runsThread(sender, p));
-    if (t.p && t.p.id !== sender.id) return globalPing(sender, t.p, text, o, want);
+    if (t.p && t.p.id !== sender.id) return adminPing(sender, t.p, text, o, want);
     if (t.status === 400) return { error: t.error, status: 400 };
     resetPingHops(sender.id);
   }
@@ -941,7 +941,7 @@ export async function threadPingFor(D: Device, o: User, me: Asker, b: { to?: unk
   if (signingOf(target.D) || linkedHere(target.D) || needsKeys(target.D)) {
     return { error: `${target.s.label} is on ${target.D.name}, which runs only what its person signs with their passkey, so a ping can't reach it. What you say in this thread reaches it with its next message.`, status: 403 };
   }
-  if (target.D === sender.D && runsThread(sender, target)) return globalPing(sender, target, text, o, want);
+  if (target.D === sender.D && runsThread(sender, target)) return adminPing(sender, target, text, o, want);
   const no = guestRecord(target.id) ? null : notToSwitch(target);
   if (no) return { error: no, status: 409 };
   const turn = switchFor(target, threadNameOf(target), want);

@@ -53,7 +53,7 @@ try {
   // ---------- a thread in the gateway ----------
   const shop = await t.req("POST", "/api/workspaces", { cookie: t.cookie, body: { name: "Shop", folder: { machine: "tower", path: t.project } } });
   await tab.go("#/");
-  // The composer's own, not those under a thread's box: a gateway thread's has Global.
+  // The composer's own, not those under a thread's box: a gateway thread's has Admin.
   const pick = (id: string) => `document.querySelector('[data-launch] [data-pk$=":${id}"] button')`;
   const row = (words: string) => `[...document.querySelectorAll('[role="menu"] [data-pk-value]')].find((x) => x.textContent.includes(${JSON.stringify(words)}))`;
   await until(() => tab.js(`!!${pick("agent")}`));
@@ -69,8 +69,8 @@ try {
   await tab.shot("gateway-default");
   await tab.js(`${pick("mode")}.click()`);
   const startModes = await until(() => tab.js(`(() => { const r = [...document.querySelectorAll('[role="menu"] [data-pk-value]')].map((x) => x.textContent); return r.length ? r.join("|") : null; })()`));
-  check(/^Set in Hermes\|Global/.test(String(startModes)) && String(startModes).split("|").length === 2 && !/never asks/.test(String(startModes)), "but Global, beside what's set in Hermes", String(startModes));
-  await tab.shot("gateway-start-global");
+  check(/^Set in Hermes\|Admin/.test(String(startModes)) && String(startModes).split("|").length === 2 && !/never asks/.test(String(startModes)), "but Admin, beside what's set in Hermes", String(startModes));
+  await tab.shot("gateway-start-admin");
   await tab.js(`document.querySelector('[role="menu"] [data-pk-value=""]')?.click()`);
   await tab.js(`${pick("ws")}.click()`);
   check(await until(() => tab.js(`!!${row("Hermes gateway")} && !!${row("Shop")}`)), "the workspaces are beside it");
@@ -124,15 +124,15 @@ try {
   check(await phone.js("document.documentElement.scrollWidth <= innerWidth"), "and so does the card that asks");
   await tab.js(`[...${card}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Always allow").click()`);
   check(await until(async () => H.lines("gateway.jsonl").some((x) => x.choice === "always")), "pressing it tells Hermes always");
-  // Its mode is Hermes's to set, so its Mode chip has Global (shared/global.ts) and nothing else of agentbook's.
+  // Its mode is Hermes's to set, so its Mode chip has Admin (shared/admin.ts) and nothing else of agentbook's.
   const chip = `document.querySelector('[data-pk="thread:${id}:mode"] button')`;
   await until(() => tab.js(`${chip} ? (${chip}.click(), true) : null`));
   const modes = await until(() => tab.js(`(() => { const r = [...document.querySelectorAll('[role="menu"] [data-pk-value]')].map((x) => x.textContent); return r.length ? r.join("|") : null; })()`));
-  check(/^Set in Hermes\|Global/.test(String(modes)) && String(modes).split("|").length === 2 && !/never asks/.test(String(modes)), "a gateway thread's Mode chip has Global, beside what's set in Hermes", String(modes));
-  await tab.shot("gateway-global");
-  await tab.js(`${row("Global")}.click()`);
-  const isOn = async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).global === true;
-  check(await until(isOn) && await until(() => tab.js(`${chip}?.textContent === "Global"`)), "picked, the thread is on Global", String(await tab.js(`${chip}?.textContent`)));
+  check(/^Set in Hermes\|Admin/.test(String(modes)) && String(modes).split("|").length === 2 && !/never asks/.test(String(modes)), "a gateway thread's Mode chip has Admin, beside what's set in Hermes", String(modes));
+  await tab.shot("gateway-admin");
+  await tab.js(`${row("Admin")}.click()`);
+  const isOn = async () => (await t.req("GET", `/api/sessions/${id}`, { cookie: t.cookie })).admin === true;
+  check(await until(isOn) && await until(() => tab.js(`${chip}?.textContent === "Admin"`)), "picked, the thread is on Admin", String(await tab.js(`${chip}?.textContent`)));
   await tab.js(`${chip}.click()`);
   await until(() => tab.js(`${row("Set in Hermes")} ? (${row("Set in Hermes")}.click(), true) : null`));
   check(await until(async () => !(await isOn())) && await until(() => tab.js(`${chip}?.textContent === "Mode"`)), "and off it again", String(await tab.js(`${chip}?.textContent`)));
