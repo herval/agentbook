@@ -64,6 +64,8 @@ Each tab is the hub's page in a web view of its own ([PageTab.swift](../mac/App/
 
 What the row looks like and does is the page's, so changing it takes no new build of the app. The app does what the page asks with `tabs` ([shell.ts](../web/lib/shell.ts)): list the tabs and the closed ones with the address of each, open one at an address and a place in the row, and pick, move, close or reopen one. The page also gets every key before the menu does, so it can take a shortcut over with `preventDefault`. The app keeps its own all the same: the page gets no key while it loads, nor while the keyboard is in a frame, such as an artifact's. An app from before `move` leaves `at` out of its tabs, and the page then lets you drag none and has no menu for them.
 
+Any other address opens outside the app: a web page in the browser, a link such as `zoommtg:` in the app it's for. A frame in the page (an HTML file, an artifact, the preview of a dev server) opens only web pages and mail, and only when you click or press a key.
+
 A new tab's page takes a moment to load, and a web view is blank until then. So the tab before it stays on screen, under a row that already shows the new one in front, until the new page has drawn its top bar (4 seconds after it loads at the latest).
 
 ⌘N opens another window, on the feed, with tabs of its own. A notification, the menu bar and the Dock open the page in the window you used last. A closed window's tabs go with it, except the last window's: that one opens again as you left it.

@@ -199,6 +199,9 @@ final class PageTab: NSObject {
     private func put(_ c: WKWebViewConfiguration) -> WKWebView {
         clear()
         c.applicationNameForUserAgent = HubClient.agent
+        // A script opens a window only as you click or press a key, as in Safari. By default, an app's web view lets it
+        // any time.
+        c.preferences.javaScriptCanOpenWindowsAutomatically = false
         c.userContentController.addScriptMessageHandler(Handler(self), contentWorld: Self.barWorld, name: Self.bar)
         c.userContentController.addUserScript(WKUserScript(source: Self.barScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.barWorld))
         let web = WKWebView(frame: .zero, configuration: c)
@@ -421,8 +424,22 @@ extension PageTab: WKNavigationDelegate {
             Task { await AddMac.shared.start() }
             return .cancel
         }
-        openElsewhere(url)
+        // Your click comes with its mouse button (↵ on a link too); what a script does has none.
+        if Self.opens(url, framed: framed(action), clicked: action.buttonNumber != 0) { openElsewhere(url) }
         return .cancel
+    }
+
+    /// Whether an address that isn't the hub's page opens outside the app: in the browser, or in the app that a link like
+    /// zoommtg: is for. The hub's page opens any. A frame in it runs code from anywhere (an HTML file, an artifact, a dev
+    /// server's page), so it opens only web pages and mail, and only when you click.
+    nonisolated static func opens(_ url: URL, framed: Bool, clicked: Bool) -> Bool {
+        !framed || clicked && ["http", "https", "mailto"].contains(url.scheme?.lowercased())
+    }
+
+    /// Asked for by a frame in the page. What the app itself loads can come with none, though WebKit says there's always one.
+    private func framed(_ action: WKNavigationAction) -> Bool {
+        let from: WKFrameInfo? = action.sourceFrame
+        return !(from?.isMainFrame ?? true)
     }
 
     func webView(_ web: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
@@ -451,7 +468,12 @@ extension PageTab: WKUIDelegate {
     /// too, signed in there as the person is).
     func webView(_ web: WKWebView, createWebViewWith _: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures _: WKWindowFeatures) -> WKWebView? {
         guard let url = action.request.url else { return nil }
-        if hub != nil, isPage(url) { owner?.newTab(at: url.fragment(), behind: false) } else { openElsewhere(url) }
+        if hub != nil, isPage(url) {
+            owner?.newTab(at: url.fragment(), behind: false)
+        } else if Self.opens(url, framed: framed(action), clicked: true) {
+            // You clicked, or pressed a key: WebKit asks for no window otherwise (put).
+            openElsewhere(url)
+        }
         return nil
     }
 
