@@ -160,14 +160,15 @@ export function createSupervisor(h: ClaudeHost, cc: { blockedOnLogin(): void; pi
   const MAX_AWAKE = Number(process.env.AGENTBOOK_MAX_AWAKE ?? 6);
   const SLEEP_GRACE_MS = Number(process.env.AGENTBOOK_SLEEP_GRACE_SEC ?? 120) * 1e3;
   // Since its last turn ended, or it was woken since: one woken with your message isn't idle since the turn before,
-  // which would put it to sleep between its prompt's hook saying the prompt came and saying its turn started.
+  // which would put it to sleep between its prompt's hook saying the prompt came and saying its turn started. Nor is one
+  // whose background command just ended: it's about to hear so, in a turn of its own.
   const wokenAt = (s: Session) => Math.max(0, ...Object.values(state.launches).filter((l) => l.resume && l.post === s.id).map((l) => Date.parse(l.at) || 0));
-  const idleSince = (s: Session) => Math.max(Date.parse(s.turn_ended || s.updated || s.started) || 0, wokenAt(s));
+  const idleSince = (s: Session) => Math.max(Date.parse(s.turn_ended || s.updated || s.started) || 0, wokenAt(s), transcripts.lastOver(s));
   const span = (ms) => (ms >= 90 * 60e3 ? `${Math.round(ms / 3600e3)} hours` : ms >= 90e3 ? `${Math.round(ms / 60e3)} minutes` : "a minute");
   async function sleepIdle() {
     const awake = Object.values(state.sessions).filter((s) => s.state !== "done" && !s.asleep && !sleeping.has(s.id) && mine(s) && claude.background(s.session_id) && claude.running(claude.info(s.session_id)));
     const idle = awake
-      .filter((s) => !s.busy && s.state === "idle" && !["busy", "waiting"].includes(claude.info(s.session_id).status) && !waking.has(s.id) && !starting(s) && !store.pending(s.id).length && !claude.backgroundWork(s.session_id))
+      .filter((s) => !s.busy && s.state === "idle" && !["busy", "waiting"].includes(claude.info(s.session_id).status) && !waking.has(s.id) && !starting(s) && !store.pending(s.id).length && !claude.backgroundWork(s.session_id, transcripts.over(s)))
       .sort((a, b) => idleSince(a) - idleSince(b));
     let over = MAX_AWAKE > 0 ? awake.length - MAX_AWAKE : 0;
     for (const s of idle) {

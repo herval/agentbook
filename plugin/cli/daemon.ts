@@ -1072,7 +1072,7 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     return out;
   };
   // Whether a session works in its folder now (a turn, or subagents and shells after it).
-  const atWork = (s: Session) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id)));
+  const atWork = (s: Session) => s.cwd && !s.cloud && s.state !== "done" && (s.busy || s.state === "working" || (s.session_id && claude.backgroundWork(s.session_id, transcripts.over(s))));
   // The folders they work in: their worktrees are read fresh.
   const workingDirs = () => Object.values(state.sessions).filter(atWork).map((s) => s.cwd);
   // `many`: what every folder's wipOf needs, made once for all of them (knownFolders): looking through every thread
