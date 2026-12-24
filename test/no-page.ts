@@ -322,6 +322,27 @@ try {
   check((await get(A, "/api/passkeys")).passkeys.some(k => k.id === laptop.record.id && k.removing), "Settings retains the pending removal across reloads");
   const restarted = spawnSync(process.execPath, [MAIN, "up"], { env: envD, encoding: "utf8", timeout: 30e3 });
   check(restarted.status === 0 && await until(async () => !(await get(A, "/api/passkeys")).passkeys.some(k => k.id === laptop.record.id), 30e3), "reconnection applies the queued revocation and finishes removal");
+
+  // ---------- turned off (agentbook-cli off, and Off in agentbook for Mac) ----------
+  const run = (...args: string[]) => {
+    const r = spawnSync(process.execPath, [MAIN, ...args], { env: envD, encoding: "utf8", timeout: 30e3 });
+    return { status: r.status, out: `${r.stdout}${r.stderr}`.trim() };
+  };
+  const runs = async () => !!(await fetch(D + "/api/health", { signal: AbortSignal.timeout(3000) }).catch(() => null))?.ok;
+  const starts = (id: string, pid: string) => hook("SessionStart", { session_id: id, cwd: project, source: "startup" }, pid);
+  const listed2 = run("machines", "--json");
+  check(listed2.out === '{"machines":[]}', `agentbook-cli machines on delta leaves alpha's page out: it's at localhost, which opens it on alpha alone (${listed2.out})`);
+  const offAt = run("off");
+  check(offAt.status === 0 && !(await runs()), `agentbook-cli off stops it (${offAt.out})`);
+  const heard = starts("delta-off", "970021");
+  await sleep(1500);
+  check(!(await runs()) && !heard.stdout.trim(), `a session that starts there doesn't bring it back, nor hears of it (${heard.stdout.trim()})`);
+  check(/isn't running/.test(run("machines").out), "agentbook-cli machines says it isn't running");
+  check(run("up").status === 0 && (await until(runs)), "agentbook-cli up turns it on");
+  run("down");
+  check(!(await runs()), "stopped with down");
+  starts("delta-on", "970022");
+  check(await until(runs), "the next session starts it, as before");
 } finally {
   spawnSync(process.execPath, [MAIN, "down"], { env: envD, encoding: "utf8", timeout: 30e3 });
   alpha.kill();

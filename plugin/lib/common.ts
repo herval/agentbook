@@ -88,6 +88,10 @@ export const PORT = Number(process.env.AGENTBOOK_PORT || SEAT?.port || 4320);
 export const BASE_URL = (process.env.AGENTBOOK_URL || `http://127.0.0.1:${PORT}`).replace(/\/$/, "");
 export { HOME };
 export const CLI_LOG = path.join(HOME, "cli", "cli.log");
+// Turned off by its person (`agentbook-cli off`, or Off in agentbook for Mac): no session starts agentbook-cli again
+// while this file is there (startCli). Whatever does start it takes the file away (cli/main.ts).
+export const OFF_FILE = path.join(HOME, "cli", "off");
+export const turnedOff = (): boolean => fs.existsSync(OFF_FILE);
 export const SERVER_LOG = () => path.join(process.env.AGENTBOOK_SERVER_HOME || path.join(HOME, "server"), "server.log");
 // A hub on another machine wants its token; a local server doesn't need one.
 const TOKEN = process.env.AGENTBOOK_TOKEN || "";
@@ -461,7 +465,7 @@ export async function apiCall(method: string, route: string, body?: unknown, { t
     return { data, how, pid };
   } catch (err) {
     if (err.name === "AbortError") throw new Error(`agentbook didn't answer within ${timeout} ms (${BASE_URL})`);
-    if (err.cause?.code === "ECONNREFUSED") throw new Error(`agentbook isn't running at ${BASE_URL}`);
+    if (err.cause?.code === "ECONNREFUSED") throw new Error(IS_LOCAL && turnedOff() ? "agentbook is turned off on this machine: agentbook webui, or agentbook for Mac, turns it on" : `agentbook isn't running at ${BASE_URL}`);
     throw err;
   } finally {
     clearTimeout(timer);
@@ -555,6 +559,7 @@ export async function stopCli(health: { pid?: number | null } | null | undefined
 // a newer one, or one as new, is left be, so a session on an older plugin never takes it back.
 // It starts with the person's environment, not this session's (cleanEnv). While it's updating itself nothing is
 // started or stopped from here, and a version that didn't start here gives way to the one before it (startRoot).
+// Turned off (OFF_FILE), it stays off, and the session isn't told: its person knows.
 // -> { up, why }: `why` when it can't start, to say so. One that's only slow says nothing: it may yet come up.
 export async function startCli(): Promise<{ up: boolean; why?: string }> {
   // In dev mode a session's plugin is a copy (see cli/plugin-copy.ts); the CLI runs from the repo's plugin folder.
@@ -583,6 +588,7 @@ export async function startCli(): Promise<{ up: boolean; why?: string }> {
     }
     return { up: false, why: `${SEAT.name}'s agentbook-cli isn't running. On this shared machine it runs as a service, and whoever runs the machine sees why with: systemctl status agentbook-cli@${SEAT.name}` };
   }
+  if (turnedOff()) return { up: false };
   if (nodeTooOld()) return { up: false, why: NODE_TOO_OLD() };
   // Whether it stopped, and with an error. One that lost the race to another stops without one, and that other comes up.
   let ended = false;
