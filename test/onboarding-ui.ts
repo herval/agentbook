@@ -2,10 +2,10 @@
 // The setup wizard in a real browser (web/components/welcome/Wizard.tsx): someone new gets Theme, Agents, History and
 // Mode in place of the app, with no sidebar, menu or feed until Open agentbook. A theme picked changes the wizard at
 // once and is saved; an agent installed there turns into a switch with what's left to do; Include terminal threads
-// and the mode picked are saved at the end; Skip brings nothing in and Import brings the threads to the feed. On a
-// phone the button stays in reach and nothing is wider than the screen. A machine added later gets its card on the
-// feed: the agents it can install are rows with their own Install, as in Add agent, and with nothing to import it
-// doesn't say so.
+// and the mode picked are saved at the end; Skip brings nothing in and Import brings the threads to the feed, also
+// before the page has read them. On a phone the button stays in reach and nothing is wider than the screen. A machine
+// added later gets its card on the feed: the agents it can install are rows with their own Install, as in Add agent,
+// and with nothing to import it doesn't say so.
 // Run: node test/onboarding-ui.ts
 
 import fs from "node:fs";
@@ -271,12 +271,22 @@ const installsHermes = `(() => {
     return json(d);
   };
 })()`;
+// A machine that's slow to say what its past is: the wizard never hears.
+const slowPast = `(() => {
+  const real = window.fetch;
+  window.fetch = (input, init) => {
+    const u = new URL(typeof input === "string" ? input : input.url, location.href);
+    if (u.pathname === "/api/history" && !init?.method && document.querySelector("[data-onboarding]")) return new Promise(() => {});
+    return real(input, init);
+  };
+})()`;
 const STEP = 'document.querySelector(".sw-steps [aria-current]")?.textContent.trim()';
 const tap = (sel: string) => `(() => { const b = document.querySelector(${JSON.stringify(sel)}); return b && !b.disabled ? (b.click(), true) : null; })()`;
 const inView = (sel: string) => `(() => { const r = document.querySelector(${JSON.stringify(sel)})?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight; })()`;
 
 let skipEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
 let importEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
+let slowEnv: Awaited<ReturnType<typeof startFresh>> | null = null;
 
 try {
   const browser = await connectChrome();
@@ -384,7 +394,21 @@ try {
   const fresh = await until(() => tab2.js('!!document.querySelector(".nav--top") && document.body.textContent.includes("Fix auth redirect") || null'), 20e3);
   check(fresh && !(await tab2.js('!!document.querySelector(".ob-done")')), "and it stays away on a page that never saw it dismissed: the machine stopped saying it");
 
-  // ---------- 4. A machine added later: its card on the feed ----------
+  // ---------- 4. Import before the past is read ----------
+  slowEnv = await startFresh("slow", 6870);
+  const tab3 = await browser.openTab(`${slowEnv.page}/#/`, slowEnv.cookie, 1280, 800, slowPast);
+  check(await until(() => tab3.js(`${STEP} === "Theme" || null`)), "a third fresh user lands on the wizard");
+  await tab3.js(tap("[data-sw-next]"));
+  await until(() => tab3.js(`${STEP} === "Agents" || null`));
+  await tab3.js(tap("[data-sw-next]"));
+  check(await until(() => tab3.js(`(${STEP} === "History" && /Reading past sessions on fresh-slow/.test(document.querySelector(".sw-body").textContent)) || null`)), "whose machine is still reading its past sessions at History");
+  await tab3.shot("wizard-history-reading");
+  check((await tab3.js('[...document.querySelectorAll(".sw-acts button")].map((b) => b.textContent.trim()).join()')) === "Skip,Import", `Skip and Import are there all the same (${await tab3.js('[...document.querySelectorAll(".sw-acts button")].map((b) => b.textContent.trim()).join()')})`);
+  await tab3.js(tap("[data-sw-import]") + " || " + tap("[data-sw-next]"));
+  await until(() => tab3.js(tap("[data-sw-open]")));
+  check(await until(() => tab3.js('!document.querySelector("[data-onboarding]") && document.body.textContent.includes("Fix auth redirect") || null'), 30e3), "and Import brings the threads into the feed");
+
+  // ---------- 5. A machine added later: its card on the feed ----------
   const tab4 = await browser.openTab(`${importEnv.page}/#/`, importEnv.cookie, 393, 852, secondMachine);
   const CARD = `document.querySelector('[aria-label="Set up ${NEW_MACHINE}"]')`;
   check(await until(() => tab4.js(`!!${CARD}?.querySelector(".setup-row") || null`)), "a machine added later has its card on the feed");
@@ -423,6 +447,7 @@ try {
   } catch {}
   await skipEnv?.close();
   await importEnv?.close();
+  await slowEnv?.close();
   fs.rmSync(chromeProfile, { recursive: true, force: true });
 }
 

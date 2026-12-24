@@ -57,7 +57,6 @@ const WHO: Record<AppMode, [string, string[]]> = {
   chat: ["For talking things through, one conversation per thread.", ["Slack", "iMessage", "ChatGPT"]],
 };
 const n = (x: number) => x.toLocaleString("en-US");
-const orList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} or ${xs[xs.length - 1]}`);
 const flip = (set: Set<string>, k: string) => {
   const s = new Set(set);
   if (s.has(k)) s.delete(k);
@@ -99,7 +98,7 @@ export function Wizard() {
   const privateTerminals = useApp((s) => !!s.auth.prefs?.private_terminals);
   const pending = (machines || []).filter((m) => m.mine && m.history === "pending" && m.online !== false).sort((a, b) => Number(!!b.here) - Number(!!a.here));
   const names = pending.map((m) => m.name).join(" and ");
-  const [step, setStep] = useState<Step>("theme");
+  const [asked, setStep] = useState<Step>("theme");
   const [reads, setReads] = useState<Record<string, Read>>({});
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   const [importing, setImporting] = useState(true);
@@ -137,7 +136,9 @@ export function Wizard() {
     return !r || r.h === null || (r.h?.sessions.length ?? 0) > 0;
   });
   const steps: Step[] = hasPast ? ["theme", "agents", "history", "mode"] : ["theme", "agents", "mode"];
-  const at = Math.max(0, steps.indexOf(step));
+  // Waiting at History for the last past to be read, which turns out to have nothing: Mode is next.
+  const step = steps.includes(asked) ? asked : "mode";
+  const at = steps.indexOf(step);
   const go = (s: Step) => {
     setStep(s);
     scrollTo(0, 0);
@@ -149,18 +150,22 @@ export function Wizard() {
     if (cur && nav.current) nav.current.scrollLeft = cur.offsetLeft - (nav.current.clientWidth - cur.offsetWidth) / 2;
   }, [step]);
 
-  const total = pending.reduce((sum, m) => sum + importOf(reads[m.name]?.h, pickOf(m.name)).length, 0);
+  // Whether a machine has a past to bring in, or may: one that's still being read here, or couldn't be, the machine reads
+  // itself as it brings in what's picked.
+  const brings = (m: string) => !reads[m]?.h || importOf(reads[m].h, pickOf(m)).length > 0;
+  // How far back that goes (0: nothing comes in).
+  const daysOf = (m: string): Range => (importing && brings(m) ? pickOf(m).range : 0);
   const finish = async () => {
     setBusy(true);
     try {
       for (const m of pending) {
         const p = pickOf(m.name);
-        const list = importing ? importOf(reads[m.name]?.h, p) : [];
+        const days = daysOf(m.name);
         const r = await post("/api/history", {
           machine: m.name,
-          days: list.length ? p.range : 0,
+          days,
           out_agents: [...new Set([...p.off, ...p.skip])],
-          out_folders: list.length ? [...p.out] : [],
+          out_folders: days === 0 ? [] : [...p.out],
           codex_tools: !p.off.has("codex"),
           claude_plugin: !p.off.has("claude-code"),
         });
@@ -176,7 +181,7 @@ export function Wizard() {
       // The board's columns are the statuses.
       if (mode === "board") setPref("feedFilter", "all");
       if (location.hash && location.hash !== "#/" && location.hash !== "#") location.hash = "#/";
-      for (const m of pending) markMachinePicked(m.name, importing && importOf(reads[m.name]?.h, pickOf(m.name)).length ? "importing" : "imported");
+      for (const m of pending) markMachinePicked(m.name, daysOf(m.name) === 0 ? "imported" : "importing");
     } finally {
       if (alive.current) setBusy(false);
     }
@@ -253,7 +258,7 @@ export function Wizard() {
   };
   const acts =
     step === "history" ? (
-      total > 0 ? (
+      pending.some((m) => brings(m.name)) ? (
         <>
           <button className="btn btn--ghost" type="button" data-sw-skip onClick={() => (setImporting(false), next())}>
             Skip
@@ -263,7 +268,7 @@ export function Wizard() {
           </button>
         </>
       ) : (
-        <button className="btn btn--dark sw-next" type="button" data-sw-next onClick={() => (setImporting(false), next())}>
+        <button className="btn btn--dark sw-next" type="button" data-sw-next onClick={next}>
           Next
         </button>
       )
