@@ -157,6 +157,23 @@ try {
   const other = use(v3);
   check(other.out?.state === "bad" && other.out.instead === "0.6.0" && (await runsFrom(v1)) && link("current") === "0.6.0-a" && !link("previous"), `with the one in use bad too, the one before starts (${other.text.slice(-300)})`);
 
+  // A new one the app brings while nothing runs, and it doesn't start.
+  check(await stop(), "(stopped again)");
+  const v4 = version("0.6.2-d", "0.6.2", { broken: true });
+  const fresh = use(v4);
+  check(fresh.status !== 0 && /0\.6\.0 is running, and 0\.6\.2 won't be tried again/.test(fresh.text) && (await runsFrom(v1)), `with nothing running, a new one that doesn't start gives way to the one before (${fresh.text.slice(-300)})`);
+  check(!!state().bad?.["0.6.2-d"] && link("current") === "0.6.0-a", "and is marked bad, the one before still in use");
+  // The one before doesn't start either (the port's taken, the disk is full): not the new one's doing.
+  check(await stop(), "(stopped again)");
+  const main1 = path.join(v1, "cli", "main.mjs");
+  const works = fs.readFileSync(main1);
+  fs.writeFileSync(main1, "process.exit(3);\n");
+  const v5 = version("0.6.3-e", "0.6.3", { broken: true });
+  const neither = use(v5);
+  check(neither.status !== 0 && /Neither agentbook 0\.6\.3 nor 0\.6\.0 starts here/.test(neither.text) && !state().bad?.["0.6.3-e"], `when neither starts, the new one isn't blamed, so it's tried again (${neither.text.slice(-300)})`);
+  fs.writeFileSync(main1, works);
+  fs.rmSync(path.join(RUNTIMES, "0.6.3-e"), { recursive: true, force: true });
+
   // None that works.
   check(await stop(), "(stopped again)");
   version("0.6.1-c", "0.6.1", { broken: true });

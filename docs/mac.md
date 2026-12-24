@@ -23,7 +23,7 @@ At launch, the app copies the agentbook it carries into `~/.agentbook/runtime/<v
 
 - If nothing is running, it starts agentbook-cli and the page, and points Claude Code's agentbook plugin at `runtime/current/agentbook`.
 - If another version is running, it waits until no agent is mid-turn, stops that version, copies the database, and starts its own. If the new version doesn't answer within a minute, it goes back to the one before, restores the database, and marks the new version bad in `runtime/state.json`, so it isn't tried again.
-- If the version the app carries is bad and nothing is running (after the Mac restarts, say), it starts the last good one: `runtime/current`, else `runtime/previous`.
+- If the version the app carries is bad and nothing is running (after the Mac restarts, say), it starts the last good one: `runtime/current`, else `runtime/previous`. A new version that doesn't start with nothing running gives way the same way, and is marked bad, unless the last good one doesn't start either.
 - `runtime/current` and `runtime/previous` are links to the two latest versions. Older versions that ran are removed.
 
 While a new version waits for agents, or after one failed, the app uses the version that runs: its page is in the window, and you can add this Mac there. A version that waits isn't tried in the middle of that, because only the running server knows of the pairing.

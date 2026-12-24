@@ -9,6 +9,7 @@
 //       (`agentbook up` on a machine logged in to a page elsewhere). Then `current` is this version, `previous` the
 //       one before, and the others that ran here before go, as do bad ones. One copied in and never run stays.
 //       A bad one with nothing running (the Mac restarted, say) starts the last good one: `current`, else `previous`.
+//       So does one that doesn't start then, and that one is bad from there on.
 //
 // runtime/state.json: { used: names of the versions that ran here, bad: { name: { why, at } } }. Kept apart from the
 // folders, so a bad one the app copies in again is still bad.
@@ -78,6 +79,13 @@ function keepState(s: RuntimeState) {
   fs.renameSync(`${STATE()}.tmp`, STATE());
 }
 const badOf = (dir: string) => stateOf().bad[path.basename(dir)] || null;
+// `dir` is a bad one, for `why`, or isn't one after all.
+function mark(dir: string, why: string | null) {
+  const s = stateOf();
+  if (why) s.bad[path.basename(dir)] = { why, at: new Date().toISOString() };
+  else delete s.bad[path.basename(dir)];
+  keepState(s);
+}
 // The version folders here, by name.
 function versions(): string[] {
   try {
@@ -132,6 +140,16 @@ async function comeUpAt(root: string, webui: boolean, ms: number): Promise<boole
   return false;
 }
 
+// Whether the code in `root` answers within `ms`.
+async function answersFrom(root: string, ms: number): Promise<boolean> {
+  for (const until = Date.now() + ms; Date.now() < until; await sleep(300)) {
+    const h = await health();
+    if (h?.data?.root && real(h.data.root) === root) return true;
+  }
+  return false;
+}
+const silent = (ms: number) => `didn't answer within ${Math.round(ms / 1000)} seconds${logTail() ? `: ${logTail()}` : ""}`;
+
 // Started the way the person would: its page here, unless this machine is logged in to one elsewhere.
 async function startHere(print: Print) {
   const { runCommand } = await import("./commands.ts");
@@ -157,7 +175,7 @@ function startLastGood(version: string) {
   const r = spawnSync(fs.existsSync(node) ? node : process.execPath, [path.join(good, "agentbook", "plugin", "agentbook.mjs"), "runtime", "use", "--json", "--wait", "0"], { encoding: "utf8" });
   if (r.status === 0) return;
   const why = (r.stderr || r.stdout || r.error?.message || "").trim().split("\n").pop();
-  throw new Error(`agentbook ${version} didn't start here before, and ${runtimeInfo(good)?.version} didn't start now: ${why}`);
+  throw new Error(`Neither agentbook ${version} nor ${runtimeInfo(good)?.version} starts here: ${why}`);
 }
 
 export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGENTBOOK_RUNTIME_UP_MS || 60e3), again = false, print = () => {} }: { waitMs?: number; upMs?: number; again?: boolean; print?: Print } = {}): Promise<Used> {
@@ -180,9 +198,37 @@ export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGE
     settle(here, before);
     return { state: "running", version };
   }
+  const keepDatabase = () => {
+    try {
+      return copyDatabase();
+    } catch (e) {
+      print(`Couldn't keep a copy of the database first (${e.message}): going on without one.`);
+      return false;
+    }
+  };
   if (!was) {
-    settle(here, before);
-    await startHere(print);
+    // One to go back to, should this one not start. With none, the next try is the same again.
+    const good = before && before !== here && runtimeInfo(before) && !badOf(before) ? before : null;
+    if (!good) settle(here, before);
+    const copied = !!good && keepDatabase();
+    const failed = await startHere(print).then(() => null, (e: Error) => e);
+    if (failed && !good) throw failed;
+    // Its command waits 8 seconds. One slow to start has as long as one that takes another's place.
+    if (failed && !(await answersFrom(root, upMs))) {
+      const why = silent(upMs);
+      await stopRunning(5000);
+      if (copied) restoreDatabase();
+      mark(here, why);
+      try {
+        startLastGood(version);
+      } catch (e) {
+        // Neither starts: that's not this version's doing.
+        mark(here, null);
+        throw e;
+      }
+      throw new Error(`agentbook ${version} ${why}. ${runtimeInfo(good)?.version} is running, and ${version} won't be tried again.`);
+    }
+    if (good) settle(here, before);
     updateClaudePlugin(MARKETPLACE, print);
     return { state: "started", version };
   }
@@ -194,23 +240,16 @@ export async function useRuntime({ waitMs = 600e3, upMs = Number(process.env.AGE
   }
   const webui = !!was.data?.page;
   if (!(await stopRunning())) throw new Error(`The agentbook-cli running (${from || "unknown version"}) didn't stop.`);
-  let copied = false;
-  try {
-    copied = copyDatabase();
-  } catch (e) {
-    print(`Couldn't keep a copy of the database first (${e.message}): going on without one.`);
-  }
+  const copied = keepDatabase();
   if (await comeUpAt(root, webui, upMs)) {
     settle(here, before);
     updateClaudePlugin(MARKETPLACE, print);
     return { state: "switched", version, ...(from ? { from } : {}) };
   }
-  const why = `didn't answer within ${Math.round(upMs / 1000)} seconds${logTail() ? `: ${logTail()}` : ""}`;
+  const why = silent(upMs);
   await stopRunning(5000);
   if (copied) restoreDatabase();
-  const s = stateOf();
-  s.bad[path.basename(here)] = { why, at: new Date().toISOString() };
-  keepState(s);
+  mark(here, why);
   const back = wasRoot && fs.existsSync(path.join(wasRoot, "cli", "main.mjs")) ? wasRoot : null;
   const came = back ? await comeUpAt(back, webui, upMs) : false;
   throw new Error(`agentbook ${version} ${why}. ${came ? `${from || "The one from before"} is running again` : "The one from before didn't start again: open agentbook for Mac"}, and ${version} won't be tried again.`);
