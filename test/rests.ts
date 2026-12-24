@@ -123,7 +123,9 @@ try {
   await until(async () => !(await thread()).busy);
   await post(`/api/sessions/${ID}/messages`, { text: "linger over the cover" });
   await until(async () => (await thread()).busy);
-  await tool("ab_verdict", { verdict: "needs_you", line: "Pick a cover" });
+  const told = await tool("ab_verdict", { verdict: "needs_you", line: "Pick a cover" });
+  check(/^Not on your reply yet: .*ab_ask.*ab_suggest.*ab_move/.test(told), `one that says it needs you, with nothing to answer yet, hears how to add that (${told.slice(0, 60)})`);
+  await tool("ab_suggest", { replies: ["Cover A", "Cover B"] });
   check(await over("Quiet"), "one that ended its turn saying it needs you goes quiet");
   check((await needs()) && (await thread()).asking?.line === "Pick a cover", "and stays on Needs you with what it said");
   await post(`/api/sessions/${ID}/flag`, { dismissed: (await thread()).asking?.at });

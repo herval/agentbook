@@ -122,9 +122,9 @@ try {
     await thread(name, title);
     await req("POST", `/api/procs/p-${name}/questions`, { body });
   };
-  const ends = async (name: string, title: string, line: string, text: string, replies: string[] = []) => {
+  const ends = async (name: string, title: string, line: string, text: string, replies: string[] = [], verdict = "needs_you") => {
     await thread(name, title);
-    await req("POST", `/api/procs/p-${name}/shape`, { body: { verdict: "needs_you", line } });
+    await req("POST", `/api/procs/p-${name}/shape`, { body: { verdict, line } });
     if (replies.length) await req("POST", `/api/procs/p-${name}/shape`, { body: { replies } });
     await req("POST", `/api/procs/p-${name}/messages`, { body: { from: "agent", text } });
     await req("POST", `/api/procs/p-${name}/status`, { body: { state: "idle", turn: "end" } });
@@ -146,7 +146,7 @@ try {
   await ask("swift", "Check the alarms", { kind: "permission", title: "Allow the download?", tool_name: TOOL, preview: "fileId: 1Zk3\nexportMimeType: text/csv", request_id: "r3" });
   await req("POST", "/api/sessions/swift-0001/from", { cookie, body: { from: "quail-0001" } });
   await ends("dunlin", "What's in the renewal", "3 clauses matter", "The rest is the same as last year's.", ["Renew it", "Not now"]);
-  await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.");
+  await ends("tern", "Book the venue", "Three things to check first", "1. The date still works.\n2. The deposit is fine.\n3. Forty chairs are enough.", [], "blocked");
   await fails("egret", "Speed up the importer", "rate_limit", "You've hit your limit, which resets at 14:00");
   await fails("osprey", "Hello world", "authentication_failed", "Not logged in");
   await thread("lark", "Dinner on Friday");
