@@ -27,7 +27,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_: Notification) {
         Runtime.shared.changed = {
             MenuBar.shared.update()
-            PageWindow.shared.runtimeChanged()
+            Task {
+                // With no server in use yet, your machines first: a window doesn't show this Mac's page on the way to a
+                // list of them.
+                if Model.shared.hub == nil { await Servers.shared.refresh() } else { Task { await Servers.shared.refresh() } }
+                PageWindow.follow()
+                await Model.shared.look()
+            }
         }
         Model.shared.changed = { MenuBar.shared.update() }
         MainMenu.shared.start()
@@ -42,12 +48,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { Windows.closed() } }
         // The page, as an app opens on its window. Not when the Mac opens agentbook as you log in, once it's paired.
-        if !atLogin || Model.shared.hub == nil { PageWindow.shared.open() }
+        if !atLogin || Model.shared.hub == nil { PageWindow.last.open() }
         Task {
-            await Runtime.shared.start()
+            await Runtime.shared.launch()
             await Model.shared.look()
         }
-        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in Task { @MainActor in await Runtime.shared.refresh(keep: true) } }
+        Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { _ in
+            Task { @MainActor in
+                await Runtime.shared.refresh(keep: true)
+                // More often while there's a server to pick: this Mac may just have joined your account.
+                await Servers.shared.refresh(after: PageWindow.picking ? 30 : 600)
+            }
+        }
     }
 
     /// agentbook://pair#…, from the page's Add this Mac.
@@ -59,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The Dock icon, or agentbook opened again from the Finder: the page.
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if !hasVisibleWindows { PageWindow.shared.open() }
+        if !hasVisibleWindows { PageWindow.last.open() }
         return true
     }
 

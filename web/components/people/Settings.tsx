@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { getJSON, post } from "../../lib/api.ts";
 import { agoText, plural } from "../../lib/format.ts";
 import { useLoad } from "../../lib/hooks.ts";
-import { go, personHref, useRoute } from "../../lib/route.ts";
+import { go, passkeysHref, personHref, useRoute } from "../../lib/route.ts";
 import { makePasskey, passkeysOff, sessionEnd, untilText } from "../../lib/passkeys.ts";
 import { signedOut } from "../../lib/session.ts";
 import { getApp, setApp, useApp } from "../../lib/store.ts";
@@ -32,7 +32,7 @@ import { ConnectedAppsBox } from "./ConnectedApps.tsx";
 import { PhonesBox, ShellBox } from "./Phones.tsx";
 import { PostKeysBox } from "./PostKeys.tsx";
 import { SetAct, SetCard, SetDialog, SetRow, SetRows, SetSwitch } from "./SetRows.tsx";
-import { shell } from "../../lib/shell.ts";
+import { inBrowser, shell } from "../../lib/shell.ts";
 
 // The cards with an address of their own (#/people/<you>/settings/passkeys).
 const LINKED = ["passkeys", "connected-apps"];
@@ -112,7 +112,14 @@ const needsApproval = (m: KeyMachine, key: Key) => m.online && m.keys.length > 0
 function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () => unknown }) {
   const [held, endHeld] = useSessionKey();
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const route = useRoute();
+  const username = useApp((s) => s.me?.username);
+  // The one the address names, as a link to approve that one does (unsigned in lib/api.ts).
+  const at = route.sub === "passkeys" ? route.open || null : null;
+  const [open, setOpen] = useState<string | null>(at);
+  useEffect(() => {
+    if (at) setOpen(at);
+  }, [at]);
   if (!k) return null;
   const off = passkeysOff();
   const machines = k.machines || [];
@@ -168,9 +175,12 @@ function PasskeysBox({ keys: k, reload }: { keys: Passkeys | null; reload: () =>
             }
           />
         ) : null}
+        {(k.pages || []).map((p) => (
+          <SetRow key={p.url} name={`Passkeys on ${p.name}`} href={`${p.url}/${passkeysHref(username || "")}`} />
+        ))}
       </SetRows>
       {off ? <p className="set-none">{off}</p> : rows.length ? null : <p className="set-none">No passkeys yet.</p>}
-      <PasskeyDialog key={open} k={shown} machines={machines} off={!!off} reload={reload} onClose={() => setOpen(null)} />
+      <PasskeyDialog key={open} k={shown} keys={rows} machines={machines} off={!!off} reload={reload} onClose={() => setOpen(null)} />
     </SetCard>
   );
 }
@@ -190,7 +200,7 @@ function Recover({ on, command }: { on: string | null; command: string }) {
 }
 
 // One passkey: each machine, whether it takes this key, and what makes it take one.
-function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | null; machines: KeyMachine[]; off: boolean; reload: () => unknown; onClose: () => void }) {
+function PasskeyDialog({ k: key, keys, machines, off, reload, onClose }: { k: Key | null; keys: Key[]; machines: KeyMachine[]; off: boolean; reload: () => unknown; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [naming, setNaming] = useState(false);
@@ -250,16 +260,25 @@ function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | nu
       return "";
     });
   };
+  // In agentbook's app only the app's own key signs, so a machine that doesn't take that key is approved in a browser.
+  const app = shell();
+  const own = app ? keys.find((k) => k.id === app.key) : null;
   const machine = (m: KeyMachine) => {
     const trusted = trusts(m, key);
     const asks = !trusted && !key.removing;
+    const elsewhere = asks && m.keys.length > 0 && !!app && !(own && trusts(m, own));
+    const by = keys.filter((k) => trusts(m, k)).map((k) => k.name || "Passkey");
     const recovery = asks && m.source && /^[a-zA-Z0-9_-]+$/.test(m.source) && /^[a-zA-Z0-9_-]{12}$/.test(key.fingerprint) ? `agentbook keys recover ${m.source} ${key.fingerprint}` : null;
     return (
       <SetRow
         key={m.name}
         name={m.name}
         end={
-          asks && m.online && !off ? (
+          elsewhere && m.online && app.platform === "macos" ? (
+            <button className="btn btn--sm" type="button" onClick={() => inBrowser(passkeysHref(getApp().me?.username || "", key.id))}>
+              Approve in browser
+            </button>
+          ) : asks && m.online && !off && !elsewhere ? (
             <button className="btn btn--sm" type="button" disabled={busy} onClick={() => void approve(m)}>
               {m.keys.length ? "Approve" : "Set up signing"}
             </button>
@@ -267,7 +286,7 @@ function PasskeyDialog({ k: key, machines, off, reload, onClose }: { k: Key | nu
             `${trusted ? "Trusted" : key.removing ? "Removed" : "Not approved"}${m.online ? "" : ", offline"}`
           )
         }
-        note={asks && m.keys.length > 0 ? `Approve from a device with a passkey ${m.name} trusts.` : null}
+        note={elsewhere && app.platform !== "macos" ? `Approve at ${location.host} in a browser.` : asks && by.length ? `Sign with ${by.join(" or ")}.` : null}
       >
         {recovery ? <Recover on={m.name} command={recovery} /> : null}
       </SetRow>

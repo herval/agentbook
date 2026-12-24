@@ -48,10 +48,12 @@ export interface AuthMe extends AuthInfo {
   user: Me | null;
 }
 // Your passkeys, and the machines of yours that keep them. `waiting`: made while you had another, which signs it in;
-// `recover` is what does without one, run on the machine this page runs on.
+// `recover` is what does without one, run on the machine this page runs on. `pages`: your pages on other machines, each
+// with passkeys of its own.
 export interface Passkeys {
   passkeys: { id: string; name: string; created: string; fingerprint: string; removing?: boolean; waiting?: boolean; recover?: { machine: string | null; command: string } }[];
   machines?: { name: string; keys: string[]; online: boolean; source: string | null }[];
+  pages?: { name: string; url: string }[];
 }
 // The apps you connect, Claude and ChatGPT (/api/connected-apps, server/connected-apps.ts). `signin`: when sign-in closes,
 // while it's open. `error`: why apps can't reach the address, and `link`, where Tailscale asks you to allow it.

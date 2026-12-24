@@ -10,7 +10,7 @@ import { isMobileSurface } from "../../lib/install.ts";
 import { useInstall } from "../../lib/install-store.ts";
 import { namesText } from "../../lib/passkey-ask.ts";
 import { qrCode, qrPath } from "../../lib/qr.ts";
-import { shell, tellShell } from "../../lib/shell.ts";
+import { hubsName, shell, tellShell } from "../../lib/shell.ts";
 import { toast } from "../../lib/toast.ts";
 import type { Passkeys } from "../../lib/types.ts";
 import { Dialog } from "../Dialog.tsx";
@@ -243,7 +243,7 @@ export function ShellBox() {
   return (
     <SetCard id="app" title="App">
       <SetRows>
-        <SetRow name="Hubs" open={() => tellShell("hubs", {})} />
+        <SetRow name={hubsName()} open={() => tellShell("hubs", {})} />
         <SetRow name="Notifications" open={() => tellShell("notifications", {})} />
       </SetRows>
     </SetCard>

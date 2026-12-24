@@ -20,13 +20,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { freePort, spawnAgentbook, spawnTied } from "./harness.ts";
+import { freePort, halves, spawnAgentbook, spawnTied } from "./harness.ts";
 import { fakeRelay } from "./fake-relay.ts";
 import { BYTES_PATH, HUBS_PATH } from "../plugin/shared/mesh-link.ts";
 import type { MachineLogin } from "../plugin/shared/machine-login.ts";
 import { makeIroh } from "../plugin/shared/iroh.ts";
 import { hubsEnvelope } from "../plugin/shared/signed.ts";
 import { hubPage } from "../plugin/cli/webui.ts";
+import { machinePages, type MachinePage } from "../plugin/cli/machines.ts";
 import { stateOf } from "./harness-state.ts";
 import { sql } from "./harness-sql.ts";
 import type { Json } from "./harness-types.ts";
@@ -49,7 +50,7 @@ fs.mkdirSync(project, { recursive: true });
 
 const relay = await fakeRelay();
 relay.person = { sub: "google:777", acct: crypto.randomUUID(), email: "oscar@example.com", name: "Oscar" };
-const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_LINK_RETRY_MS: "1000", AGENTBOOK_PEER_REFUSED_MS: "1000", HOME: path.join(BASE, "person"), CLAUDE_CONFIG_DIR: path.join(BASE, "person", ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_PRIMARY_WAIT_SEC: "2", AGENTBOOK_PRIMARY_LEASE_SEC: "8", AGENTBOOK_PRIMARY_RENEW_SEC: "1", AGENTBOOK_PRIMARY_STAGGER_SEC: "2", AGENTBOOK_PRIMARY_BACK_SEC: "3", AGENTBOOK_PRIMARY_TICK_MS: "200" };
+const common: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_PHONE_LOCAL: "1", AGENTBOOK_RELAY_URL: relay.url, AGENTBOOK_LINK_RETRY_MS: "1000", AGENTBOOK_PEER_REFUSED_MS: "1000", HOME: path.join(BASE, "person"), CLAUDE_CONFIG_DIR: path.join(BASE, "person", ".claude"), AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_TERMINAL: "0", AGENTBOOK_DESKTOP_DIRS: "", AGENTBOOK_IROH: "local", AGENTBOOK_IROH_DIR: IROH_DIR, AGENTBOOK_PRIMARY_WAIT_SEC: "2", AGENTBOOK_PRIMARY_LEASE_SEC: "8", AGENTBOOK_PRIMARY_RENEW_SEC: "1", AGENTBOOK_PRIMARY_STAGGER_SEC: "2", AGENTBOOK_PRIMARY_BACK_SEC: "3", AGENTBOOK_PRIMARY_TICK_MS: "200" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_URL", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete common[k];
 const machineEnv = (name: string, port: number): NodeJS.ProcessEnv => {
   const home = path.join(BASE, name);
@@ -149,6 +150,16 @@ const sends = (from: string, to: string) => peerRows(from).some((r) => r.name ==
 const gateOf = async (base: string, name: string) => (await get(base, `/api/machines/${name}`)).gate || null;
 const hubsOf = async (base: string) => (await get(base, "/api/people/oscar")).hubs || null;
 let signedPost: (base: string, p: string, body: Json) => Promise<Json> = post;
+// What `agentbook-cli machines --json` says on a machine, which agentbook for Mac picks its server from: each one's name,
+// its page, or "here" for this machine's own (the harness gives that a port of its own), and what the app says of it.
+const machinesOn = (name: keyof typeof env) => {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "machines", "--json"], { env: { ...env[name], AGENTBOOK_PORT: String(halves(Number(env[name].AGENTBOOK_PORT)).cli) }, encoding: "utf8", timeout: 30e3 });
+  try {
+    return (JSON.parse(r.stdout).machines as MachinePage[]).map((m) => `${m.name}${m.primary ? " primary" : ""}${m.hub ? "" : " spoke"} ${m.here ? "here" : m.page}`).join(", ");
+  } catch {
+    return `${r.stdout}${r.stderr}`;
+  }
+};
 
 // ---------- a machine's page, as the list says (main.ts, pageForHub) ----------
 const at = { me: "m1", mesh: true, page: false, started: false };
@@ -162,6 +173,23 @@ for (const name of ["alpha", "beta", "gamma"] as const) {
   const r = await logIn(env[name]);
   if (r.status !== 0) throw new Error(`agentbook login on ${name}: ${r.out}`);
 }
+// ---------- your machines with a page (plugin/cli/machines.ts) ----------
+{
+  const on = (id: string, name: string, revoked: string | null = null) => ({ id, name, platform: "darwin", key: "", addresses: [], linked: "", seen: null, revoked });
+  const login = { machine: "m1", name: "mini", machines: [on("m1", "mini"), on("m2", "tower"), on("m3", "old", "2026-12-01"), on("m4", "bare"), on("m5", "shy")] } as unknown as MachineLogin;
+  const peer = (machine: string, name: string, site: string | null) => ({ machine, name, site, key: "k", added: "" });
+  const peers = [peer("m2", "tower-2", "https://tower.example.ts.net"), peer("m3", "old", "https://old.example.ts.net"), peer("m4", "bare", null), peer("m5", "shy", "http://localhost:4310")];
+  const names = (x: MachinePage[]) => x.map((m) => m.name).join(", ");
+  const list = machinePages({ login, page: "http://127.0.0.1:4310", peers, hubs: null, server: null });
+  check(names(list) === "mini, tower" && list[1].page === "https://tower.example.ts.net", `your machines with a page, by their names on your account: not one taken off, one with no page, nor one whose page opens only there (${JSON.stringify(list)})`);
+  check(names(machinePages({ login, page: null, peers, hubs: { machines: ["m2"], primary: "m2" }, server: null })) === "tower", "nor this one, with no page here");
+  const late = machinePages({ login, page: null, peers: [...peers, peer("m6", "newest", "https://newest.example.ts.net")], hubs: null, server: null });
+  check(names(late) === "newest, tower", `and one linked since the account's list was last asked for, by the name it linked with (${names(late)})`);
+  const elsewhere = machinePages({ login: null, page: null, peers: [], hubs: null, server: "https://team.example.com" });
+  check(elsewhere.length === 1 && elsewhere[0].page === "https://team.example.com" && !elsewhere[0].here, "logged in to a page elsewhere, that page");
+  check(machinePages({ login: null, page: "http://127.0.0.1:4310", peers: [], hubs: null, server: "http://127.0.0.1:4310" }).length === 0, "and on nobody's account, none");
+}
+
 const procs: ReturnType<typeof spawnAgentbook>[] = [];
 const start = (name: keyof typeof env) => {
   const out = fs.openSync(path.join(BASE, `${name}.log`), "a");
@@ -175,6 +203,10 @@ try {
   const linked = () => sends("alpha", "beta") && sends("alpha", "gamma") && sends("beta", "alpha") && sends("beta", "gamma") && sends("gamma", "alpha") && sends("gamma", "beta");
   check(await until(linked, 30e3), "each links to the other two by itself, over iroh");
   check((await signIn(B)) && (await signIn(C)), "and oscar on beta's and gamma's pages");
+
+  const at3 = { alpha: `http://localhost:${A_PORT}`, beta: `http://localhost:${B_PORT}`, gamma: `http://localhost:${C_PORT}` };
+  const none = `alpha here, beta ${at3.beta}, gamma ${at3.gamma}`;
+  check(machinesOn("alpha") === none, `agentbook-cli machines on alpha lists the three, each with its page (${machinesOn("alpha")})`);
 
   // ---------- no hubs signed yet: every page gets every machine's threads, without their work, as before ----------
   turn(env.alpha, "alpha-1", "970001", "on alpha");
@@ -228,6 +260,8 @@ try {
     return p?.chosen === id.beta && p.picked && p.acting === id.beta;
   };
   check(await until(async () => (await isBeta(A)) && (await isBeta(B)) && (await isBeta(C)), 30e3), "every hub's page has beta as the primary oscar picked, acting as it");
+  const picked = `beta primary ${at3.beta}, alpha ${at3.alpha}, gamma here`;
+  check(machinesOn("gamma") === picked, `and agentbook-cli machines, on gamma, has beta first (${machinesOn("gamma")})`);
   // ---------- records travel page to page (server/records.ts) ----------
   const edited = await post(B, `/api/pages/${plans.id}/write`, { title: "Alpha plans, from beta" });
   check(edited.status === 200, `oscar changes it on beta's page (${edited.status} ${edited.error || ""})`);
@@ -405,6 +439,8 @@ try {
   check(await until(() => kept(A, "alpha"), 15e3), "alpha's gate keeps the list");
   check(await until(() => kept(B, "beta"), 20e3), "beta's gate takes it from alpha's page");
   check(await until(() => kept(C, "gamma"), 20e3), "and so does gamma's, the spoke");
+  const spoke = `beta primary ${at3.beta}, alpha here, gamma spoke ${at3.gamma}`;
+  check(machinesOn("alpha") === spoke, `agentbook-cli machines on alpha says gamma's page has only its own (${machinesOn("alpha")})`);
   check(await until(() => !!(/dropped 2 other machines' threads/.test(logOf("gamma"))), 20e3), "gamma's page drops the other two machines' threads");
   check(/vault: dropped 1 key your hubs sent/.test(logOf("gamma")), "and the Vault key the hubs sent it");
   check((await post(A, "/api/vault", { name: "AFTER_TOKEN", value: V1 })).status === 200 && (await until(() => keyOn(B, "AFTER_TOKEN"), 20e3)), "a key saved on alpha's page now reaches beta's");

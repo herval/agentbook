@@ -13,6 +13,8 @@ import { agentDirectory, bindAgentConfig, canonicalAgentDirectory, currentAgentC
 import { createClaudeProfiles } from "./claude-profiles.ts";
 import { readPageKeys } from "./page-keys.ts";
 import { meshChanged, PeerTables } from "../shared/storage/peers.ts";
+import { machineLogin } from "../shared/machine-login.ts";
+import { machinePages } from "./machines.ts";
 import { WipTables } from "../shared/storage/wip.ts";
 import { signedOrigin, type HubList } from "../shared/signed.ts";
 import { execFile, spawn, spawnSync } from "node:child_process";
@@ -139,7 +141,7 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 // The routes this machine's sessions use, on loopback: the hooks, the MCP bridge, question long-polls, and
 // agentbook-cli's own commands. Everything else is the page's, on the server.
-const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/passkey$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/vault(\/(list|once|scan))?$/];
+const SESSION_ROUTES = [/^\/api\/health$/, /^\/api\/show$/, /^\/api\/hello$/, /^\/api\/procs\//, /^\/api\/mcp$/, /^\/api\/gate(\/approve)?$/, /^\/api\/status$/, /^\/api\/local\/openclaw(\/pair)?$/, /^\/api\/local\/remote$/, /^\/api\/local\/machines$/, /^\/api\/local\/acp(\/(add|install|configure|test))?$/, /^\/api\/local\/recovery-site$/, /^\/api\/local\/passkey$/, /^\/api\/local\/mesh\/unlink$/, /^\/api\/local\/fold$/, /^\/api\/local\/git-github$/, /^\/api\/local\/vault(\/(list|once|scan))?$/];
 export const isSessionRoute = (method, pathname) => SESSION_ROUTES.some((re) => re.test(pathname)) || (method === "GET" && /^\/api\/questions\/[^/]+$/.test(pathname));
 
 // `machine`: this machine's name, as its server knows it.
@@ -1545,6 +1547,13 @@ export function createCli({ machine = machineName(process.env.AGENTBOOK_MACHINE 
     const current = table.byMachine(String(source));
     if (!row || !current || current.key !== row.key || current.site !== site.origin) return fail(res, 409, "The machine link changed. Try again.");
     ok(res, { ...site, peer: current.name });
+  });
+  // Your machines with a page, for agentbook-cli machines and agentbook for Mac (machines.ts). Where they are on your
+  // network goes only to who has the key.
+  route("GET", "/api/local/machines", (req, res) => {
+    if (!localKeyOk(req)) return fail(res, 403, "Only agentbook-cli on this machine lists your machines' pages.");
+    const h = gate.hubs();
+    ok(res, { machines: machinePages({ login: machineLogin(HOME), page: address() || page() || null, peers: store.storage.use(PeerTables).list(), hubs: h && { machines: h.machines, primary: h.list?.envelope.primary }, server: serverUrl }) });
   });
   // A passkey that waits on the page this machine serves, put on its list by someone at this machine (keys recover).
   // `name`: what it's called there, or null when none with that fingerprint waits, or no page is served here.

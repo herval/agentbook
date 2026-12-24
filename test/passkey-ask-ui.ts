@@ -5,6 +5,8 @@
 // (needs_passkey) asks again, Not now or not, naming the machine. Make a passkey makes a real one (a virtual
 // authenticator) and hands it to each machine that keeps none of yours. Another one, added in Settings, is signed in by
 // the first as it's made; when that one doesn't sign, its panel has Approve, and the command that does without.
+// In agentbook for Mac only the app's own key signs: a machine that doesn't take it yet is named, with a button that
+// opens that key in a browser, where another passkey approves it.
 // What machines this page has is answered by the browser (Fetch), as a page linked to others has them: test/mesh.ts
 // and test/no-page.ts check what the server says for real.
 // Run: node test/passkey-ask-ui.ts
@@ -108,7 +110,7 @@ async function connectChrome() {
     void send("Fetch.fulfillRequest", { requestId, responseCode: out.status || 200, responseHeaders: [{ name: "content-type", value: "application/json" }], body: Buffer.from(JSON.stringify(out.json)).toString("base64") }, m.sessionId);
   });
   return {
-    async openTab(cookie: string, width = 1280, height = 900) {
+    async openTab(cookie: string, { width = 1280, height = 900, before = "" } = {}) {
       const targetId = (await send("Target.createTarget", { url: "about:blank" })).result.targetId;
       const sid = (await send("Target.attachToTarget", { targetId, flatten: true })).result.sessionId;
       const cdp = (method: string, params: object = {}) => send(method, params, sid);
@@ -118,6 +120,8 @@ async function connectChrome() {
       // A passkey made and used with no one at the device: Touch ID always says yes.
       await cdp("WebAuthn.enable");
       const added = await cdp("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+      if (before) await cdp("Page.enable");
+      if (before) await cdp("Page.addScriptToEvaluateOnNewDocument", { source: before });
       const eq = cookie.indexOf("=");
       if (eq > 0) await cdp("Network.setCookie", { url: URL, name: cookie.slice(0, eq), value: cookie.slice(eq + 1) });
       const js = async (expression: string) => (await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
@@ -252,6 +256,53 @@ try {
   check(await until(async () => (await kept()).filter((k) => !k.waiting).length === 3), "Approve, signed this time, puts it on the list");
   check(await until(() => tab.js("!document.querySelector('[data-passkey-approve]')")), "and the panel has no more to approve");
   await tab.shot("passkey-approved");
+
+  // ---------- in agentbook for Mac: a machine that takes your other passkeys, and not the app's own key ----------
+  fakes.clear();
+  const [first, , macs] = await kept();
+  const print = (k: Json) => k.fingerprint as string;
+  fakes.set("GET /api/passkeys", () => ({
+    json: {
+      passkeys: [{ ...first, name: "Passkey on iPhone" }, { ...macs, name: "agentbook on studio" }],
+      machines: [{ name: "brick", keys: [print(first)], online: true, source: "page" }],
+      pages: [{ name: "brick", url: "https://brick.example.ts.net:4410" }],
+    },
+  }));
+  const app = await browser.openTab(cookie, {
+    before: `if (window === top) {
+      window.opened = [];
+      window.open = (url) => (window.opened.push(url), null);
+      window.asked = [];
+      Object.defineProperty(window, "agentbookShell", { value: Object.freeze({ v: 1, platform: "macos", key: ${JSON.stringify(macs.id)}, request: async (t) => {
+        window.asked.push(t);
+        return t === "tabs" ? { tabs: [] } : t === "session" ? null : {};
+      } }) });
+    }`,
+  });
+  fakes.set(`POST /api/sessions/${tid}/messages`, () => ({ status: 428, json: { error: "Sign it.", sign: { v: 1, kind: "message", machine: "m" }, keys: [first.id], session: 12, signs_for: "brick" } }));
+  await app.go(`#/threads/${tid}`);
+  await until(() => app.js('document.querySelectorAll(".vz-opt").length === 2'));
+  await app.js('document.querySelectorAll(".vz-opt")[1].querySelector("button").click()');
+  check(await until(async () => /brick hasn't approved this Mac\./.test(String(await app.js(TOAST)))), `in the app, a message for a machine that doesn't take the app's key names that machine (${await app.js(TOAST)})`);
+  check(!(await app.js("window.asked.includes('sign')")), "and the Mac isn't asked to sign for nothing");
+  await app.shot("passkey-app-toast");
+  await app.js("[...document.querySelectorAll('.toast button')].find((b) => b.textContent === 'Approve in browser')?.click()");
+  const link = String(await app.js("window.opened[0]"));
+  const at = `#/people/oscar/settings/passkeys?open=${encodeURIComponent(macs.id)}`;
+  check(link === `${URL}/index.html${at}`, `Approve in browser opens the app's key in one (${link})`);
+  await app.go(at);
+  check(await until(async () => /Approve in browser/.test(String(await app.js(PANEL)))), `the app's own Settings has the same button (${await app.js(PANEL)})`);
+  check(!(await app.js("[...document.querySelectorAll('dialog[open] button')].some((b) => b.textContent === 'Approve')")), "and no Approve, which can't be signed there");
+  await app.shot("passkey-app-settings");
+
+  // The link, in the browser: that key's panel, open, with Approve beside the machine.
+  await tab.js(`location.href = ${JSON.stringify(link)}`);
+  check(await until(async () => /agentbook on studio/.test(String(await tab.js(PANEL)))), "in the browser, the link opens that key");
+  const beside = String(await tab.js(PANEL));
+  check(await tab.js("[...document.querySelectorAll('dialog[open] button')].some((b) => b.textContent === 'Approve')"), `with Approve (${beside.slice(0, 200)})`);
+  check(/Sign with Passkey on iPhone\./.test(beside), "and which passkey signs it");
+  await tab.shot("passkey-approve-link");
+  check(await tab.js("document.querySelector('#set-passkeys a[href^=\"https://brick.example.ts.net:4410/\"]')?.textContent.includes('Passkeys on brick')"), "the list has a link to your passkeys on brick's page");
 } finally {
   ws?.close();
   try {

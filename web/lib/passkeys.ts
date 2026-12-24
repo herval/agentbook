@@ -53,11 +53,17 @@ async function sessionKeep(s) {
   sessionHeld = s;
   await sessionStore("readwrite", (st) => (s ? st.put(s, "current") : st.delete("current"))).catch(() => {});
 }
+// The app's own key, asked to sign for a machine that doesn't take that key yet: one of your other passkeys approves it.
+export class Unapproved extends Error {}
 // Sign a command as a 428 asks: with the browser's key while it holds (one signed by a passkey that may sign this,
 // for no longer than its machine takes, with a few minutes left), else with a new one your passkey signs now; with
-// the passkey itself where a browser's key won't do.
-export async function signCommand(what, keys = [], hours = 0) {
+// the passkey itself where a browser's key won't do. `machine`: the one it's for, by name, for what's said.
+export async function signCommand(what, keys = [], hours = 0, machine = "") {
   const app = shell();
+  if (app && !keys.includes(app.key)) {
+    const device = app.platform === "macos" ? "this Mac" : "this phone";
+    throw new Unapproved(machine ? `${machine} hasn't approved ${device}.` : `Approve ${device} first.`);
+  }
   if (app) return app.request("sign", { what: canonicalJson(what), keys, hours: what?.machine ? Math.min(SESSION_HOURS, hours) : 0 });
   if (!(hours > 0) || !window.crypto?.subtle || !what?.machine) return signWithPasskey(what, keys);
   let s = await sessionNow();

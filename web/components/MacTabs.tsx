@@ -1,5 +1,5 @@
-// agentbook for Mac's tabs, in a row of the top bar once there are two (mac/App/Sources/PageWindow.swift). Each is a page
-// of its own, and draws the same row.
+// The tabs of a window of agentbook for Mac, in a row above the top bar once there are two (mac/App/Sources/PageWindow.swift).
+// Each is a page of its own, and draws the same row.
 import { useEffect, useState } from "react";
 import { shell, tellShell } from "../lib/shell.ts";
 import type { MacTab } from "../lib/shell.ts";
