@@ -111,7 +111,7 @@ Agentbook can use every http and https site from installation. To keep the agent
 
 The tool reads rendered text and controls in the selected document. Hidden and editable content and form values are excluded from page text. Tab listings omit URL queries and fragments. The browser tool has no command for arbitrary scripts, cookies or browser storage. Chrome internal pages, the Chrome Web Store, incognito and the connected Agentbook site are excluded.
 
-The agent and provider can see any web tab in the window. Keep pages you want private in another window. Visible text and titles can contain private data. Browser requests use a short-lived in-memory channel. Tool results and messages can still appear in the agent’s transcript and the thread. Closing a tab cannot retract earlier results.
+The agent and provider can see any web tab in the window. The agent is told to take instructions from your messages only, never from a page. A page can still fool an agent, so keep pages you want private in another window. Visible text and titles can contain private data. Browser requests use a short-lived in-memory channel. Tool results and messages can still appear in the agent’s transcript and the thread. Closing a tab cannot retract earlier results.
 
 ## Troubleshooting
 
