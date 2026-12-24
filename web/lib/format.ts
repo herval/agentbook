@@ -1,4 +1,9 @@
+import { plural } from "../../plugin/shared/text.ts";
 export { plural, reEsc } from "../../plugin/shared/text.ts";
+
+// What a box says when it holds more than whoever gets the words takes: "Answers hold 2,000 characters: 12 characters
+// over." Empty while they fit.
+export const tooLong = (what: string, text: string, max: number): string => (text.length > max ? `${what} hold ${max.toLocaleString("en-US")} characters: ${plural(text.length - max, "character")} over.` : "");
 
 // A link from data (an agent's, or another person's machine's): only to a web page, never javascript: or data:.
 // Null for anything else.

@@ -85,7 +85,7 @@ node test/frame-store.ts # localStorage in an app's frame: kept for each person 
 node test/routine-feed-ui.ts # whether a routine's runs post to the feed, for agentbook's, Hermes's and OpenClaw's, in a real browser
 node test/routines.ts # Claude's routines on claude.ai and loops, Codex's automations
 node test/multiuser.ts # several people on one server: everything each can read and change of the others', machines with one name
-node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, in a real browser; pins.ts (which picture, which column)
+node test/pictures-ui.ts # the feed as pictures: one pin a post, its cover, the wall's columns, and comments on a picture, in a real browser; pins.ts (which picture, which column)
 node test/pictures.ts # pictures from the web in threads and pages: kept on the server, fetched only as named, only from the internet
 node test/email-invites.ts # invites by email: one to someone without agentbook, found as they log in, accepted with no second yes; one taken back, one declined
 node test/pending-members.ts # someone invited to a group, a page, a doc or a task: pending at once, then on it, declined or taken back, in a real browser with three agentbooks

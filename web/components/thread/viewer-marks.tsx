@@ -5,24 +5,30 @@
 // it, attached, and each mark's number, where it is and what you wrote. A picture whose bytes this page can't read
 // (one from another site) goes without the copy. On a picture you haven't sent yet (a box's), they go into your message
 // instead (marksKeep).
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../Icon.tsx";
+import { SendBox, SendButton } from "../SendBox.tsx";
 import { post, sendStaged } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
 import { threadLabelled, waits } from "../../lib/agents.ts";
 import { plural } from "../../lib/format.ts";
+import { setDraft } from "../../lib/hooks.ts";
 import { isImage } from "../../lib/markdown.ts";
+import { plainMentions } from "../../lib/mentions.tsx";
 import { marksText } from "../../lib/said.ts";
 import { onScreen, putFixed } from "../../lib/screen.ts";
 import { getApp, threadRow } from "../../lib/store.ts";
 import { reloadThread } from "../../lib/thread.ts";
 import { toast } from "../../lib/toast.ts";
 import { markSet, markUrl, marks, marksChanged, useViewer } from "../../lib/viewer.ts";
-import type { ViewerFile } from "../../lib/viewer.ts";
+import type { MarkSet, ViewerFile } from "../../lib/viewer.ts";
 import { NOW_KEY, nowKey, queues, writable } from "./diff-view.tsx";
 import { setStaged, stagedMarks, stagedOf } from "./staged.tsx";
 
 const V = useViewer.getState;
+type Pin = MarkSet["pins"][number];
+// The draft of the open mark's box. What's written there is the mark's own (its `text`), kept with the picture's others.
+const DRAFT = "mark";
 // The thread a picture goes to: its own, or the one it's shown in.
 const markThread = (f: ViewerFile) => threadRow(f.post || V().post);
 // Whether a picture takes marks: one you haven't sent, or one of a thread you can write to.
@@ -140,9 +146,10 @@ export async function marksSend(now = false) {
   marks.delete(url);
   useViewer.setState({ markOpen: null, open: false, kept: true });
   const n = plural(pins.length, "comment");
-  if (r.data.queued) toast(waits(r.data, `it gets your ${n}`));
-  else if (r.data.resumed) toast(`Resuming it, with your ${n}.`);
-  else toast(queue ? `${threadLabelled(s) || "It"} gets your ${n} when this turn ends.` : `Sent your ${n} to ${threadLabelled(s) || "it"}.`);
+  const to = threadLabelled(s) || "the thread";
+  if (r.data.queued) toast(waits(r.data, `${to} gets ${n}`));
+  else if (r.data.resumed) toast(`Resuming ${to} with ${n}.`);
+  else toast(queue ? `${threadLabelled(s) || "The thread"} gets ${n} when this turn ends.` : `Sent ${n} to ${to}.`);
   const route = getApp().route;
   if (route.name === "session" && route.id === s.id) reloadThread();
 }
@@ -161,6 +168,8 @@ function pickMark(e: React.MouseEvent, i: number) {
   }
   marksChanged({ markOpen: m.pins[i] ? i : null });
 }
+// What a mark says, on its chip and under the pointer: what it names, by its name.
+const saidOf = (p: Pin) => plainMentions(p.text.trim());
 const keepLabel = (file: File, n: number) => (n ? `${stagedMarks.has(file) ? "Update" : "Add"} ${plural(n, "comment")}` : stagedMarks.has(file) ? "Remove the comments" : "Add to your message");
 
 // The picture, its marks over it, and the bar under it: a hint, or the marks as chips with Clear and Send (Add to your
@@ -202,7 +211,7 @@ export function MarksBody({ f, url }: { f: ViewerFile; url: string }) {
           />
           <div className="marks-pins">
             {m.pins.map((p, i) => (
-              <button key={i} className={`mark${markOpen === i ? " is-open" : ""}${p.text.trim() ? "" : " is-empty"}`} type="button" style={{ left: `${(p.x * 100).toFixed(3)}%`, top: `${(p.y * 100).toFixed(3)}%` }} data-mark={i} aria-label={`Mark ${i + 1}${p.text.trim() ? `: ${p.text.trim()}` : ""}`} title={p.text.trim()} onClick={(e) => pickMark(e, i)}>
+              <button key={i} className={`mark${markOpen === i ? " is-open" : ""}${p.text.trim() ? "" : " is-empty"}`} type="button" style={{ left: `${(p.x * 100).toFixed(3)}%`, top: `${(p.y * 100).toFixed(3)}%` }} data-mark={i} aria-label={`Mark ${i + 1}${p.text.trim() ? `: ${saidOf(p)}` : ""}`} title={saidOf(p)} onClick={(e) => pickMark(e, i)}>
                 {i + 1}
               </button>
             ))}
@@ -221,7 +230,7 @@ export function MarksBody({ f, url }: { f: ViewerFile; url: string }) {
               {m.pins.map((p, i) => (
                 <button key={i} className={`marks-chip${markOpen === i ? " is-open" : ""}`} type="button" data-mark={i} onClick={(e) => pickMark(e, i)}>
                   <b>{i + 1}</b>
-                  <span>{p.text.trim() ? p.text.trim() : <i>Say something…</i>}</span>
+                  <span>{p.text.trim() ? saidOf(p) : <i>Say something…</i>}</span>
                 </button>
               ))}
             </div>
@@ -255,7 +264,7 @@ export function MarksBody({ f, url }: { f: ViewerFile; url: string }) {
               <button
                 className="btn btn--dark"
                 type="button"
-                title={later ? `It gets them when this turn ends (${NOW_KEY.replace("+", "")}-click sends them now)` : `Send them to ${threadLabelled(s) || "it"}`}
+                title={later ? `Goes when this turn ends. ${NOW_KEY.replace("+", "")}-click sends now.` : `Send to ${threadLabelled(s) || "the thread"}`}
                 disabled={!said.length || sending}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -273,16 +282,25 @@ export function MarksBody({ f, url }: { f: ViewerFile; url: string }) {
   );
 }
 
-// The open mark's box, beside its mark on the side with room; on a screen too narrow for that (a phone), under it, or
-// over it near the bottom. Never over the mark, and inside what's on screen, so above a phone's keyboard. In it, Enter
-// is Done (Shift+Enter a new line), ⌘Enter sends them all, and Esc closes the box rather than the viewer.
+// The open mark's box, one for each mark: another one's starts with what that one says.
 export function MarksPop() {
   useViewer((s) => s.rev);
   const i = useViewer((s) => s.markOpen);
   const m = markSet();
   const p = i != null ? m?.pins[i] : null;
+  return p ? <MarkBox key={`${i}|${p.x}|${p.y}`} m={m} i={i} p={p} /> : null;
+}
+
+// The box a message is written in (SendBox), beside its mark on the side with room; on a screen too narrow for that (a
+// phone), under it, or over it near the bottom. Never over the mark, and inside what's on screen, so above a phone's
+// keyboard. In it, Enter is Add, ⌘Enter sends them all, and Esc closes the box rather than the viewer.
+function MarkBox({ m, i, p }: { m: MarkSet; i: number; p: Pin }) {
   const pop = useRef<HTMLFormElement>(null);
-  const ta = useRef<HTMLTextAreaElement>(null);
+  const [had] = useState(() => !!p.text.trim()); // one you're back on, rather than a new one
+  useLayoutEffect(() => {
+    setDraft(DRAFT, p.text);
+    return () => setDraft(DRAFT, "");
+  }, []);
   const place = () => {
     const el = pop.current;
     const pin = el && el.closest("dialog")?.querySelector(`.mark[data-mark="${i}"]`);
@@ -307,7 +325,6 @@ export function MarksPop() {
   useLayoutEffect(place);
   // Its box stays beside its mark as the window changes, the picture scrolls, or a phone's keyboard comes and goes.
   useEffect(() => {
-    if (!p) return;
     addEventListener("resize", place);
     addEventListener("marks:place", place);
     visualViewport?.addEventListener("resize", place);
@@ -319,80 +336,56 @@ export function MarksPop() {
       visualViewport?.removeEventListener("scroll", place);
     };
   });
-  // Opened: what's in it ready to go on.
-  useEffect(() => {
-    const t = ta.current;
-    if (!t) return;
-    autosize(t);
-    t.focus();
-    t.setSelectionRange(t.value.length, t.value.length);
-  }, [i, !!p]);
-  if (!p) return null;
+  // As any box, nothing written goes nowhere: the X closes this one, and its mark goes with it.
+  const add = (now = false) => {
+    if (!p.text.trim()) return;
+    closeMarks();
+    if (now) void marksSend(true);
+  };
   return (
     <form
-      className="mark-pop"
+      className="cmt-form mark-pop"
       data-mark-pop={i}
       ref={pop}
       onClick={(e) => e.stopPropagation()}
+      // Esc closes the box, or the @ list over it: the viewer's cancel that follows doesn't close the viewer.
+      onKeyDownCapture={(e) => e.key === "Escape" && (markEsc = Date.now())}
       onSubmit={(e) => {
         e.preventDefault();
-        closeMarks();
+        add();
       }}
     >
-      <p className="mark-pop-h">
-        <b>{i + 1}</b>
-        {p.text.trim() ? "Your comment on this spot" : "Comment on this spot"}
-      </p>
-      <textarea
-        ref={ta}
-        rows={2}
-        placeholder="What about it?"
-        aria-label={`Your comment on mark ${i + 1}`}
-        value={p.text}
-        onChange={(e) => {
-          p.text = e.target.value;
-          autosize(e.target);
+      <SendBox
+        presets
+        draft={DRAFT}
+        stageKey={null}
+        thread={m.post}
+        placeholder="Comment on this spot…"
+        label={`Comment on mark ${i + 1}`}
+        autoFocus
+        onClose={closeMarks}
+        onInput={(text) => {
+          p.text = text;
           marksChanged();
         }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter" && (nowKey(e) || e.altKey)) {
-            e.preventDefault();
-            closeMarks();
-            return void marksSend(true);
-          }
-          if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            return closeMarks();
-          }
-          if (e.key === "Escape") {
-            e.preventDefault();
-            markEsc = Date.now(); // the viewer's cancel that follows doesn't close it
-            closeMarks();
-          }
-        }}
-      />
-      <div className="rp-send">
-        <button
-          className="rp-quiet"
-          type="button"
-          onClick={() => {
-            m.pins.splice(i, 1);
-            marksChanged({ markOpen: null });
-          }}
-        >
-          <Icon name="x" />
-          Remove
-        </button>
-        <button className="btn btn--dark" type="submit">
-          {p.text.trim() ? "Done" : "Add"}
-        </button>
-      </div>
+        onSend={(_, how) => add(how.now)}
+        extra={
+          had ? (
+            <button
+              className="btn btn--line"
+              type="button"
+              onClick={() => {
+                m.pins.splice(i, 1);
+                marksChanged({ markOpen: null });
+              }}
+            >
+              Remove
+            </button>
+          ) : null
+        }
+      >
+        <SendButton says={had ? "Save" : "Add"} />
+      </SendBox>
     </form>
   );
-}
-// A box grows with what's in it, up to a point.
-function autosize(t: HTMLTextAreaElement) {
-  t.style.height = "auto";
-  t.style.height = `${Math.min(t.scrollHeight, 240)}px`;
 }
