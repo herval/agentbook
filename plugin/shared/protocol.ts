@@ -470,21 +470,21 @@ export const infoKind = (key: string): string | null => (key === "machine" || ke
 
 /* ---------- commands: what someone did on the page ---------- */
 
+// What a message to a thread, or the first one of a new thread, holds at most.
+export const MESSAGE_MAX = 12000;
 // `steer`: it acts on the machine's agents or folders, so it must be its owner's doing (the gate checks `by`).
 // `expires`: how long it waits for a machine that's off before it's dropped. A message's or a start's `note`: what
 // the pages and widgets it names showed when it was written (mentions.ts), handed to its agent with it, not shown.
 // `secret`: it carries a secret (a gateway's setup code or token), so the server holds it in memory only, never
 // in its database, and doesn't list it as waiting. `now`: it's only of use to someone waiting on it this moment (a
 // terminal opening), so it's held the same way.
-// What a message to a thread, or the first one of a new thread, holds at most.
-export const MESSAGE_MAX = 12000;
 const FILE_REF: Spec = { type: "object", fields: { id: ID, name: S(300), "size?": N, "sha?": S(80), "type?": S(120) } };
 export const COMMANDS: Record<string, CommandSpec> = {
   "post.pipeline": { steer: true, now: true, expires: 120e3, fields: {
     root: S(2000), workspace: ID, path: S(1200), revision: S(64), agent: ID, id: ID, version: N,
     action: { type: "string", enum: ["run", "retry", "approve", "reject", "stop"] }, "input?": S(6000), "answer?": S(1600), "edge?": N,
   } },
-  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(12000), "own?": S(12000), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "admin?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },
+  "post.start": { steer: true, expires: 3600e3, fields: { lid: ID, agent: ID, prompt: S(MESSAGE_MAX), "own?": S(MESSAGE_MAX), "root?": S(2000), "branch?": S(200), "base?": S(200), "worktree?": B, "fresh?": B, "clone?": S(1000), "repo?": S(1000), "files?": ARR(FILE_REF, 20), "model?": S(80), "effort?": S(20), "mode?": S(10), "gateway?": B, "task?": S(600), "page?": S(120), "page_root?": S(2000), "for_note?": S(120), "for_talk?": S(120), "visibility?": S(20), "note?": S(16000), "routine?": ROUTINE_REF, "group?": S(120), "bird?": S(40), "again?": B, "started_from?": ID, "admin?": B, "where?": S(1000), "ok?": OK, "wrote?": B } },
   // `queue`: while its turn runs, it waits for the turn to end.
   "post.deliver": { steer: true, expires: 7 * 86400e3, fields: { post: ID, "text?": S(MESSAGE_MAX), "own?": S(MESSAGE_MAX), "files?": ARR(FILE_REF, 20), "bare?": B, "note?": S(16000), "routine?": ROUTINE_REF, "ping?": PING_REF, "hook?": HOOK_WAKE, "poll?": POLL_WAKE, "queue?": B, "command?": S(100), "ok?": OK, "wrote?": B } },
   "post.answer": { steer: true, expires: 60e3, fields: { post: ID, qid: ID, "value?": { type: "string", max: 2000, nullable: true }, "skip?": B, "archived?": B, "user?": { type: "string", max: 80, nullable: true }, "file?": FILE_REF, "mode?": S(10), "saved?": S(64) } },
@@ -495,7 +495,7 @@ export const COMMANDS: Record<string, CommandSpec> = {
   "post.notify": { steer: true, expires: 7 * 86400e3, fields: { post: ID, event: OBJ(16 * 1024), "ok?": OK } },
   // A side thread: what you wrote, to a new session that goes on from the thread's conversation so far, in its folder,
   // on the thread's model, effort and mode, or the ones picked for it.
-  "post.side": { steer: true, expires: 3600e3, fields: { post: ID, text: S(12000), "own?": S(12000), "files?": ARR(FILE_REF, 20), "note?": S(16000), "model?": S(80), "effort?": S(20), "mode?": S(10) } },
+  "post.side": { steer: true, expires: 3600e3, fields: { post: ID, text: S(MESSAGE_MAX), "own?": S(MESSAGE_MAX), "files?": ARR(FILE_REF, 20), "note?": S(16000), "model?": S(80), "effort?": S(20), "mode?": S(10) } },
   "post.stop": { steer: true, expires: 60e3, fields: { post: ID, "force?": B } },
   // Stop following a thread, or follow it again. Waits a week for a machine that's off.
   "post.off": { steer: true, expires: 7 * 86400e3, fields: { post: ID, off: B } },

@@ -174,7 +174,6 @@ const parse = (s) => {
   }
 };
 
-
 // A conversation: the message rows read of each of its sessions, its steps, whether it works, where it's from, and
 // its sessions (one, unless Hermes compressed it into more).
 interface Conv {
