@@ -419,6 +419,21 @@ function clipOf(c: ShapeGiven["clip"]): { error?: string; clip?: Clip } {
   return { clip: { file, name, kind, ...(text(c.title, 120) ? { title: text(c.title, 120) } : {}), cues: r.rows.sort((a, b) => a.at - b.at) } };
 }
 
+// Whether a reply has something to answer on it: what the page draws with a button that sends its agent your pick
+// (web/components/thread/reply-choices.ts). Not what's yours to do elsewhere (an open `you`), or a call with no other way.
+export const toAnswer = (sh: TurnShape | null | undefined): boolean =>
+  !!sh &&
+  !!(
+    sh.replies?.length ||
+    sh.move ||
+    sh.drafts?.length ||
+    sh.cards?.some((c) => c.actions?.length) ||
+    sh.slots?.times?.length ||
+    sh.compare?.kind === "options" ||
+    sh.verdict?.calls?.some((c) => c.other) ||
+    sh.verdict?.open?.some((o) => o.whose === "me")
+  );
+
 // What it sent ({ verdict, line, gist }, { checks }, { replies }, { draft }, { cards }, { slots }, { stages },
 // { items, source? }, { compare }, { diagram }, { chart }), checked and trimmed, as { shape } with the parts it sent
 // (and `notes`, what was left out of it); or { error } saying what's wrong, so it can send it again right: a text past

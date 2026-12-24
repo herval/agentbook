@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { drivenBy, typedIn, waits } from "../../lib/agents.ts";
 import { pickFile, post, upload } from "../../lib/api.ts";
 import type { Reply } from "../../lib/api.ts";
-import { ago, clock, hueVars, plural } from "../../lib/format.ts";
+import { ago, clock, hueVars, plural, tooLong } from "../../lib/format.ts";
 import { startDraft } from "../../lib/hooks.ts";
 import { toast } from "../../lib/toast.ts";
 import { threadRow, useThreadRecord, useThreadRow } from "../../lib/store.ts";
@@ -54,8 +54,8 @@ export function AnswerBox({ q, other = false }: { q: Question; other?: boolean }
   const draft = `ask:${q.id}`;
   useLayoutEffect(() => startDraft(draft, other ? "" : q.default || ""), [draft]);
   const send = async (value: string) => {
-    const over = value.length - ANSWER_MAX;
-    if (over > 0) return toast(`Answers hold ${ANSWER_MAX.toLocaleString("en-US")} characters: ${plural(over, "character")} over.`), { ok: false };
+    const over = tooLong("Answers", value, ANSWER_MAX);
+    if (over) return toast(over), { ok: false };
     const r = await answerQ(q.id, { value });
     return { ok: r.ok && !r.data?.queued };
   };

@@ -687,7 +687,9 @@ async function sendSide(s: Thread, key: string, text: string, staged: File[], ho
 // answers the question that's open, and goes there. `picks`: what goes with what's written to its agent (BoxPicks); a
 // slash command, or one to someone else or on the side, goes without. `under`: a feed post of the thread's (its id), whose
 // box this is (post/PostReplies.tsx): what's written goes where the thread's own box sends it, and shows under the post too.
-export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null, under }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => void; picks?: BoxPicks | null; under?: string }) {
+// `reading`: `s` is only its row so far, its record still being read (SubPane.tsx SideBox): the box is there to write in and
+// send from, and says nothing yet that a row doesn't know (how it runs, whether it can be resumed).
+export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks = null, under, reading = false }: { s: Thread; wide?: boolean; plain?: boolean; name?: string; onWords?: (text: string) => void; picks?: BoxPicks | null; under?: string; reading?: boolean }) {
   const themed = useContext(ThemedThread);
   const key = boxKey(s.id, under);
   const form = useRef<HTMLFormElement>(null);
@@ -740,7 +742,9 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   if (s.mine === false) return null;
   // One you stopped following: nothing written here reaches its session (its machine refuses it) until you follow it again.
   if (s.off) return <p className="ended muted">You stopped following this thread, so nothing written here reaches its session until you follow it again.</p>;
-  const takesNone = receiver.rt?.kind === "cloud" && !runtimeOfRow(receiver).caps.replies ? (
+  // A guest's row has its session; one of a thread it started doesn't, so whether that one takes messages isn't known yet.
+  const unsure = reading && receiver.session_id === undefined;
+  const takesNone = unsure ? null : receiver.rt?.kind === "cloud" && !runtimeOfRow(receiver).caps.replies ? (
       <p className="ended muted">
         {runtimeOfRow(receiver).place} takes replies on{" "}
         <a href={webUrl(receiver.rt.url) || "#"} target="_blank" rel="noopener">
@@ -757,7 +761,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
   const gone = !toOthers && (done || receiver.asleep) && !!gone_;
   const between = q && !receivers.some((r) => r.busy); // working on something between turns (s.going)
   const reply = themed && !name ? "Reply…" : `Reply to ${name || "this thread"}${runsCommands(receiver) ? ", or / for commands" : ""}…`;
-  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
+  const placeholder = fresh ? `What should ${fresh.preset || agentOf(fresh.agent).name} do?` : starting ? `${agentOf(starting.agent).name} is starting…` : !targets ? "Choose who receives this draft" : gone ? "Put the folder back to write here" : plain ? `Message ${showRecipient ? recipient : s.label || agentOf(s.agent).name}` : q ? (wide && !phone ? `Enter queues for ${between ? `when ${name || "the agent"} is done` : "after this turn"} · ${NOW_KEY}Enter sends now` : between ? `Waits until ${name || "the agent"} is done…` : "Waits for this turn to end…") : receiver.rt?.kind === "cloud" ? "Write here, answers on claude.ai…" : done && !unsure ? "Write to resume this thread…" : receiver.asleep ? "Write to wake this thread…" : showRecipient ? `Reply to ${recipient}…` : reply;
   const off = busy || (fresh ? !!fresh.from && gone : gone || !targets || !!unavailable);
   const sideTo = !fresh && receivers.length === 1 && sideOk(receiver) && !gone && !unavailable;
   const go = (h: "queue" | "now" | "side", text?: string) => {
@@ -780,7 +784,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
     );
   return (
     <>
-      {!takesNone && ((plain || under ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || refusedResume) && <ResumeNote s={receiver} />}
+      {!takesNone && !unsure && ((plain || under ? !!gone_ && (done || receiver.asleep) : done || receiver.asleep) || refusedResume) && <ResumeNote s={receiver} />}
       {!plain && !under && <NextBar thread={s} />}
       <ShareAsk thread={s} />
       <form
@@ -836,7 +840,7 @@ export function ReplyBox({ s, wide = false, plain = false, name, onWords, picks 
         {showRecipient && !targets && !fresh && !starting ? <p className="to-hint">That agent left. Choose who receives this draft.</p> : <ToHint threadId={s.id} text={draft} under={!!under} />}
         <StagedChips draftKey={key} />
       </form>
-      <SwitchChips s={s} />
+      <SwitchChips s={s} reading={reading} />
     </>
   );
 }

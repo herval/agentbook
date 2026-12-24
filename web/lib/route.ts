@@ -83,7 +83,7 @@ export function parseRoute(hash: string = location.hash): Route {
   if ((m = h.match(/^\/agents\/([^/?]+)(?:\/([^/?]+))?/))) return { name: "agent", id: m[1], tab: AGENT_TABS.includes(m[2]) ? m[2] : "threads", workspace: new URLSearchParams(qs).get("workspace") || null, open: opened };
   // One thing of someone's elsewhere, as their agentbook sent it (#/people/<them>/things/<its id>).
   if ((m = h.match(/^\/people\/([^/?]+)\/things\/([^?]+)/))) return { name: "person", id: m[1], tab: "threads", thing: decodeURIComponent(m[2]) };
-  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|pipelines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connectors|vault|pipelines))?/))) {
+  if ((m = h.match(/^\/people\/([^/?]+)(?:\/(about|agents|pages|sees|contacts|routines|pipelines|workspaces|machines|settings))?(?:\/(agents|cloud-agents|passkeys|connected-apps|connectors|vault|pipelines))?/))) {
     const q = new URLSearchParams(qs);
     const open = q.get("open");
     const sub = m[2] === "settings" ? m[3] || null : null;
@@ -98,6 +98,8 @@ export function parseRoute(hash: string = location.hash): Route {
   }
   if ((m = h.match(/^\/machines\/([^/?]+)/))) return { name: "machine", id: m[1] };
   if ((m = h.match(/^\/connect(?:\?code=(.+))?$/))) return { name: "connect", code: m[1] || "" };
+  // Claude or ChatGPT signing in (server/connected-apps.ts sends the browser here).
+  if ((m = h.match(/^\/connect\/([\w-]+)\/?$/))) return { name: "connectapp", id: m[1] };
   if ((m = h.match(/^\/workspaces\/new\/?(?:\?(.*))?$/))) {
     const q = new URLSearchParams(qs);
     return { name: "addws", machine: q.get("machine"), ...(q.has("cloud") ? { cloud: q.get("cloud") } : {}) };

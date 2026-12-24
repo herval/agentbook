@@ -225,12 +225,12 @@ function ThreadConvo({ parent, x, whole, card }: { parent: Thread; x: Sub; whole
   );
 }
 
-// A thread of its own's box: the one on its page, with its model, effort and mode under it, once its tab has read its
-// record (its row, which changes live, over it). A pick bumps its row, so the tab reads it again and the chips say so.
+// A thread of its own's box: the one on its page, there to write in as soon as its tab opens. Its model, effort and mode
+// come under it once the tab has read its record (its row, which changes live, over it). A pick bumps its row, so the
+// tab reads it again and the chips say so.
 function SideBox({ r, name }: { r: Thread; name: string }) {
   const rec = useSides((st) => st.side[r.id]?.rec);
-  if (!rec) return null;
-  return <ReplyBox s={{ ...rec, ...r } as Thread} name={name} />;
+  return <ReplyBox s={{ ...rec, ...r } as Thread} name={name} reading={!rec} />;
 }
 
 /* ---------- a person's: what they wrote, held for you, and what you wrote back ---------- */

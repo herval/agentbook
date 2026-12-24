@@ -111,9 +111,14 @@ try {
   await tab.type("There all along");
   await tab.key("Enter");
   check((await until(async () => (await saidIt("There all along")) === 1, 6000)) && (await until(() => tab.js(`/There all along/.test(document.querySelector(".bar-talk").innerText)`), 4000)) && (await inBox()) === "", "one that arrived stays said, though no answer came back", String(await inBox()));
+  await tab.js(`[...document.querySelectorAll(".pg-bar .cc")].find((c) => /From the bar/.test(c.innerText)).click()`);
+  await until(() => tab.js(`/From the bar/.test(document.querySelector(".pg-bar .cc.is-on")?.innerText || "")`), 4000);
+  await tab.click('.pg-bar .cc.is-on .cc-acts button');
+  check(await until(async () => !!(await full()).comments.find((c: { msgs: { text: string }[] }) => c.msgs[0].text === "From the bar").resolved, 6000), "its tick resolves it");
 
-  // Asked by its name from the list.
+  // Asked by its name from the list. After the tick: the new comment's card grows and shrinks as its thread starts, which moves the ones under it.
   fs.writeFileSync(path.join(FAKE, "next.txt"), "sess-ask-2");
+  await tab.js(`document.querySelector('${box}').focus()`);
   await tab.type("@");
   await tab.type("Cla");
   await until(() => tab.js(`/Claude/.test(document.querySelector(".mention-pop .mp-row")?.textContent || "")`), 4000);
@@ -122,10 +127,6 @@ try {
   await tab.key("Enter");
   const toldIt = await until(async () => (await full()).comments.find((c: { msgs: { text: string }[]; launch?: string; thread?: string }) => c.msgs[0].text === "@Claude add the total" && (c.launch || c.thread)), 8000);
   check(toldIt, "an agent picked from the list is asked, and its name is what's said", JSON.stringify((await full()).comments.at(-1)));
-  await tab.js(`[...document.querySelectorAll(".pg-bar .cc")].find((c) => /From the bar/.test(c.innerText)).click()`);
-  await until(() => tab.js(`/From the bar/.test(document.querySelector(".pg-bar .cc.is-on")?.innerText || "")`), 4000);
-  await tab.click('.pg-bar .cc.is-on .cc-acts button');
-  check(await until(async () => !!(await full()).comments.find((c: { msgs: { text: string }[] }) => c.msgs[0].text === "From the bar").resolved, 6000), "its tick resolves it");
   await tab.js(`document.querySelectorAll(".bar-two button")[0].click()`);
   check(await until(() => tab.js(`!!document.querySelector(".pg-bar .bar-row") && !document.querySelector(".pg-bar .cc")`), 4000), "Threads is a click away");
 

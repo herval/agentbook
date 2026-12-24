@@ -121,7 +121,9 @@ a.pipe-select:hover, a.pipe-latest:hover { text-decoration: none; }
 .pipe-decision fieldset { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; }
 .pipe-decision fieldset label { padding: 6px 0; }
 .pipe-decision input { margin-right: 8px; }
-.pipe-decision textarea, .pipe-form textarea { color: var(--ink); }
+.pipe-decision > strong { font-weight: 550; }
+.pipes .cmt-in .btn { min-height: 0; }
+.pipe-form textarea { color: var(--ink); }
 @container pipelines (max-width: 675px) {
   .pipe-split { display: block; }
   .pipe-inspect { display: none; border: 0; max-height: none; }
@@ -138,7 +140,6 @@ a.pipe-select:hover, a.pipe-latest:hover { text-decoration: none; }
   .pipe-list-head input { flex: 1 0 100%; order: 1; }
   .pipe-list .pipe-row > svg.i { display: none; }
   .pipe-latest { font-size: .7rem; }
-  .pipe-decision textarea { font-size: 1rem; }
   .pipe-drawing { padding-left: 35px; padding-right: 35px; }
 }
 @container pipelines (max-width: 350px) {
