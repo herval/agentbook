@@ -422,9 +422,9 @@ function UpdatesBox() {
 // Signing out of this browser (and forgetting its passkey key), or everywhere else, which removes the phones and Macs
 // with agentbook's app: a second press says yes to that.
 function SignOutBox({ phones, reload }: { phones: Phones; reload: () => unknown }) {
-  const others = (phones.data?.phones || []).filter((p) => !p.here).map((p) => p.name);
+  const others = (phones.data?.phones || []).filter((p) => !p.here);
   const elsewhere = async () => {
-    await signOutElsewhere();
+    await signOutElsewhere(others);
     await Promise.all([phones.reload(), reload()]);
   };
   const label = "Sign out everywhere else";
@@ -439,7 +439,7 @@ function SignOutBox({ phones, reload }: { phones: Phones; reload: () => unknown 
         <SetRow name={cap(thisDevice())} end={out(signOut, `Sign out of ${thisDevice()}`)} />
         <SetRow
           name="Everywhere else"
-          note={others.length ? `Also removes ${namesText(others)}.` : null}
+          note={others.length ? `Also removes ${namesText(others.map((p) => p.name))}.` : null}
           end={
             others.length ? (
               <SureButton ask={`${label}?`} label={label} run={elsewhere}>

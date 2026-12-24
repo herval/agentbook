@@ -9,6 +9,7 @@ import { getDraft, setDraft } from "../../lib/hooks.ts";
 import { go, groupHref, NO_SCOPE, SCOPE_KEYS, scopeHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { canEdit } from "../../lib/may.ts";
+import { roleOf } from "../../../plugin/shared/roles.ts";
 import { sharedIn } from "../../lib/shared.ts";
 import { toast } from "../../lib/toast.ts";
 import type { GroupRow, LaunchRow, PageRow, Scope, TaskRow, Thread } from "../../lib/types.ts";
@@ -210,12 +211,21 @@ export function moveEditing(up: boolean) {
 }
 // Moving one before another in your list (null: last).
 export const moveTask = (id: string, before: string | null) => post(`/api/tasks/${encodeURIComponent(id)}/move`, { before });
+// Undoing a delete: agentbook puts the task back as it was. One that no longer has the task (started again since, or older
+// than this page) is given the task anew, with its people.
+async function undoDelete(task: TaskRow) {
+  const back = await post(`/api/tasks/${encodeURIComponent(task.id)}/restore`, {}, { quiet: !task.source });
+  if (back.ok || task.source) return;
+  const { text, note, group, rank, workspace, agent, done, sent, posts } = task;
+  const anew = await post<{ id: string }>("/api/tasks", { text, note, group, rank, workspace, agent, done, sent, posts, pages: (task.pages || []).map((e) => e.page) });
+  if (anew.ok) for (const p of task.people || []) await post(`/api/tasks/${encodeURIComponent(anew.data.id)}/people`, { user: p.user, role: roleOf(p) });
+}
 // Deleting it, with Undo for a few seconds.
 export async function deleteTask(task: TaskRow | undefined) {
   if (!task) return;
   const r = await post(`/api/tasks/${encodeURIComponent(task.id)}/delete`, {});
   if (r.ok && getApp().route.name === "task" && getApp().route.id === task.id) go("#/tasks");
-  if (r.ok) toast("Deleted.", { label: "Undo", run: () => void post(`/api/tasks/${encodeURIComponent(task.id)}/restore`) });
+  if (r.ok) toast("Deleted.", { label: "Undo", run: () => void undoDelete(task) });
 }
 // Taking yourself off a task shared with you.
 export async function leaveTask(task: TaskRow | undefined, id: string) {

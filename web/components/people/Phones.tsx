@@ -39,12 +39,18 @@ const stillTrust = (r: Change, key: string) => {
   const left = (r.pending || []).map((x) => x.machine);
   return left.length ? ` ${namesText(left)} still ${left.length === 1 ? "trusts" : "trust"} ${key} until back online.` : "";
 };
-// Sign out everywhere else. The phones and Macs with agentbook's app are off with it, all but this one, and one signature
-// takes their keys off this page and your machines.
-export async function signOutElsewhere() {
-  const r = await post<{ phones: { name: string; key: string | null }[] }>("/api/me/signout-everywhere");
+// Sign out everywhere else. The phones and Macs with agentbook's app (`others`) are off with it, and one signature takes
+// their keys off this page and your machines.
+type Gone = { name: string; key: string | null };
+export async function signOutElsewhere(others: Phone[]) {
+  const r = await post<{ phones?: Gone[] }>("/api/me/signout-everywhere");
   if (!r.ok) return;
-  const gone = r.data.phones.filter((p) => p.key);
+  // An agentbook older than this page only signs them out: each is removed then, as Remove does.
+  const remove = async (p: Phone): Promise<Gone> => {
+    const x = await post<Gone>(`/api/phones/${encodeURIComponent(p.id)}/remove`);
+    return { name: p.name, key: x.ok ? x.data.key : p.key };
+  };
+  const gone = (r.data.phones || (await Promise.all(others.map(remove)))).filter((p) => p.key);
   const names = namesText(gone.map((p) => p.name));
   const off = gone.length ? await post<Change>("/api/passkeys/remove", { ids: gone.map((p) => p.key) }) : null;
   toast(`Signed out everywhere else.${!off ? "" : off.ok ? stillTrust(off.data, `${names}'s ${gone.length === 1 ? "key" : "keys"}`) : ` Still to remove under Passkeys: ${names}.`}`);
