@@ -447,7 +447,7 @@ async function askFor(D: Device, what: string, b: AskBody = {}, spoke: string | 
       return { changed, profile: { agent: g(s.agent), name: a.name, bio: a.bio || "", avatar: a.avatar || null, avatar_default: a.avatar_default || null } };
     }
     case "tasks": {
-      const t = tasksForAgent(o.id, me, (x) => agentSeesTask(o, x));
+      const t = tasksForAgent(o, me, (x) => agentSeesTask(o, x));
       return { person: o.display_name || o.username, open: t.open.slice(0, AGENT_TASKS), more: Math.max(0, t.open.length - AGENT_TASKS), done: t.done.sort((a, b2) => b2.done_at.localeCompare(a.done_at)).slice(0, 10) };
     }
     case "tasks/done":

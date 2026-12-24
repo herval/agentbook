@@ -20,13 +20,13 @@ import { partPlace, rowsFor, shipView, taskParts, taskSeenBy, viewForReq } from 
 import { ghFor } from "./prs.ts";
 import { pageOwner, pageSeen, threadPages } from "./pages.ts";
 import { commentThread } from "./notes.ts";
-import { mayNot, noRole, noteKeepers, pageKeepers, taskMay, taskRole } from "../core/may.ts";
+import { mayNot, noRole, noteKeepers, pageKeepers, pageMay, taskMay, taskRole } from "../core/may.ts";
 import { personOf } from "../core/acting.ts";
 import type { User } from "../accounts.ts";
 import { atLeast, isRole, isRoleOn, roleOf, ROLES_ON } from "../../plugin/shared/roles.ts";
 import type { May, Role } from "../../plugin/shared/roles.ts";
 import { agentRows, mostFor, putOn } from "./agents-on.ts";
-import { groupOwner, groupPeople, groupSeen, groupUids, inGroup, myGroup, uidInGroup, whoOf } from "./groups.ts";
+import { groupOwner, groupPeople, groupSeen, groupUids, inGroup, myGroup, seesGroup, uidInGroup, whoOf } from "./groups.ts";
 import { talkMine, talkOf, talkSeen } from "./talks.ts";
 import { flagsSoon, putIn, shipPartsOf } from "./task-ship.ts";
 import { labelMax } from "../../plugin/shared/ids.ts";
@@ -288,8 +288,10 @@ route("POST", "/api/tasks/:id/page", async (req, res, { params }) => {
 // The person's tasks for an agent (its ab_tasks): the open ones, those for it first (linked to its post, then for
 // its agent, then in its workspace), then the rest in their order; and the ones ticked in the last day, so it can
 // untick a slip. `me` is its post as the tasks know it: { post, launch, agent, root, remote, machine }, the page's ids.
+// A page or a group a task is on goes with it only when the agent (`o`, its person asking as it) is on that too.
 export const AGENT_TASKS = 40;
-export function tasksForAgent(owner, me: Asker, sees: (t: Task) => boolean = () => true) {
+export function tasksForAgent(o: User, me: Asker, sees: (t: Task) => boolean = () => true) {
+  const owner = o.id;
   // Another thread's to-dos are that thread's (scope "thread"): not on the person's list. The ones shared with them
   // are, saying whose.
   const mine = Object.values(state.tasks).filter((t) => onTask(t, owner) && !t.removed && (!t.scope || (t.owner === owner && t.from === me.post)) && sees(t));
@@ -302,7 +304,7 @@ export function tasksForAgent(owner, me: Asker, sees: (t: Task) => boolean = () 
   const linked = (t) => (!!me.post && t.posts.some((e) => e.post === me.post)) || (!!me.launch && t.sent.some((e) => e.launch === me.launch));
   const gid = me.post ? state.group_posts[me.post]?.group || null : null;
   const whyFor = (t) => (linked(t) ? "post" : gid && t.group === gid ? "group" : me.agent && t.agent === me.agent ? "agent" : inWs(wsOf.get(t.workspace)) ? "workspace" : null);
-  const row = (t) => ({ id: t.id, text: t.text, ...(t.note ? { note: t.note } : {}), workspace: wsOf.get(t.workspace)?.name || null, page: pagesOfTask(t).map(pageTitle).filter(Boolean).join('", "') || null, group: t.group ? state.groups[t.group]?.name || null : null, for: whyFor(t), from: t.from ? postLabel(t.from) || "an agent" : null, mine: !!me.post && t.from === me.post, source: t.source?.key || null, closes: (t.owner === owner && t.source && closing.get(t.source.connector)) || null, done: t.done, done_at: t.done_at, done_by: t.done_by || null, by_me: !!me.post && t.done_post === me.post, ...(t.scope ? { thread: true } : {}), ...whose(t) });
+  const row = (t) => ({ id: t.id, text: t.text, ...(t.note ? { note: t.note } : {}), workspace: wsOf.get(t.workspace)?.name || null, page: pagesOfTask(t).filter((id) => pageMay(o, state.pages[id])).map(pageTitle).join('", "') || null, group: seesGroup(o, state.groups[t.group]) ? state.groups[t.group].name : null, for: whyFor(t), from: t.from ? postLabel(t.from) || "an agent" : null, mine: !!me.post && t.from === me.post, source: t.source?.key || null, closes: (t.owner === owner && t.source && closing.get(t.source.connector)) || null, done: t.done, done_at: t.done_at, done_by: t.done_by || null, by_me: !!me.post && t.done_post === me.post, ...(t.scope ? { thread: true } : {}), ...whose(t) });
   const first = { post: 0, group: 1, agent: 2, workspace: 3 };
   return {
     open: mine.filter((t) => !t.done).sort((a, b) => rankFor(a, owner) - rankFor(b, owner)).map(row).sort((a, b) => (first[a.for] ?? 4) - (first[b.for] ?? 4)),

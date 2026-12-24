@@ -358,6 +358,18 @@ try {
   // As its machine writes what olga says there, once it has it.
   await mac.ops([["message.add", { post: "olga-codex", mid: "m-named", from: "human", text: `read @thread:${quietId}` }]]);
   check(!!quietId && !/SECRET/.test(before) && /SECRET quiet/.test(JSON.stringify(await mac.codex("thread/read", { thread: quietId }))), "a thread named to it too, and not before", before);
+  // What such a task or thread is on isn't the agent's to know of.
+  const [offPage, offGroup] = [await newPage("SECRET page it isn't on"), await newGroup("SECRET crew it isn't in")];
+  await post("olga", `/api/tasks/${namedTask}/page`, { page: offPage });
+  await post("olga", `/api/tasks/${namedTask}`, { group: offGroup });
+  await post("olga", `/api/groups/${offGroup}/threads`, { post: quietId });
+  const its = async (): Promise<Json> => (await mac.codex("tasks")).open.find((t: Json) => t.id === namedTask);
+  const [bare, there] = [await its(), await mac.codex("group/add", { gid: g2, thread: quietId })];
+  check(bare?.page === null && bare.group === null && /is in a group you aren't in\. Say move: true/.test(there.error || "") && !/isn't in"/.test(there.error || ""), "a page or a group that task or that thread is on isn't named to it", [bare, there]);
+  await post("olga", `/api/pages/${offPage}/agents`, { agent: codex, role: "view" });
+  await post("olga", `/api/groups/${offGroup}/agents`, { agent: codex, role: "view" });
+  const [whole, knows] = [await its(), await mac.codex("group/add", { gid: g2, thread: quietId })];
+  check(whole?.page === "SECRET page it isn't on" && whole.group === "SECRET crew it isn't in" && /is in the group "SECRET crew it isn't in"\. Say move/.test(knows.error || ""), "until it's on them", [whole, knows]);
 
   const kept = await newPage("SECRET kept");
   r = await post("olga", "/api/routines", { kind: "agent", name: "Keep the page", agent: codex, prompt: "keep it", schedule: "0 9 * * 1", page: kept });

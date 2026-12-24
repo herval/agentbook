@@ -87,13 +87,16 @@ export async function groupAddFor(D: Device, o: User, me: Asker, b: Record<strin
   if (onAdmin(p)) return { error: `${self ? "This thread" : threadNameOf(p)} is on Admin, which runs the threads in the group it's in: only ${personOf(o)} puts it in one, or moves it.`, status: 403 };
   const here = postRef(me.post);
   if (onAdmin(here) && reachOf(here) && !runsThread(here, p)) return { error: outOfReach(here, threadNameOf(p), personOf(o)), status: 403 };
-  if (was && state.groups[was] && b.move !== true) return { error: `${name} is in the group ${quoted(state.groups[was].name)}. Say move: true to move it to ${quoted(g.name)}.`, status: 409 };
+  // One the agent isn't in goes without its name.
+  const old = state.groups[was] || null;
+  const oldName = seesGroup(o, old) ? quoted(old.name) : null;
+  if (old && b.move !== true) return { error: `${name} is in ${oldName ? `the group ${oldName}` : "a group you aren't in"}. Say move: true to move it to ${quoted(g.name)}.`, status: 409 };
   // It puts nobody's agent in: only its person does.
   if (heldAgent(o) !== undefined && !agentInGroup(g, relay.idOf(p.D, p.s.agent))) return { error: `${p.agent?.name || "Its agent"} isn't in ${quoted(g.name)}, so its threads can't be: ${personOf(o)} adds it, under Share there.`, status: 403 };
   const shared = unasked(p.s) ? noFullAccess({ group: g.id }) : null;
   if (shared) return { error: `${shared} ${self ? "This thread" : threadNameOf(p)} ${p.s.admin ? "is on Admin" : "runs in Full access"}: ${personOf(o)} takes it out of that first.`, status: 403 };
   await groupPost(g.id, p, null, { putBy: self ? null : whoOf(me.post) });
-  const moved = was && state.groups[was] ? `, out of ${quoted(state.groups[was].name)}` : "";
+  const moved = old ? `, out of ${oldName || "a group you aren't in"}` : "";
   return { text: `${self ? "This thread is" : `${threadNameOf(p)} is`} in the group ${quoted(g.name)} now${moved}: ${self ? "you'll hear" : "it hears"} what the others in it do, and its brief.` };
 }
 
