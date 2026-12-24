@@ -6,6 +6,7 @@
 
 import { check, start, sleep, until } from "./harness-chrome.ts";
 import { boardFiles, inBase64 } from "./board-sample.ts";
+import { GONE } from "../plugin/shared/app-rows.ts";
 import { boardText, blankBoard } from "../plugin/shared/board.ts";
 import { isUuid } from "../plugin/shared/ids.ts";
 
@@ -275,6 +276,34 @@ r = await kept((x) => Object.keys(x.e9.cols).length === 1, "and loses a column")
 check(!("c1" in r.e9.rows.r2) && r.e9.rows.r2.c2 === "$1,240", "with its cells", JSON.stringify(r.e9.rows));
 await key("z", CMD);
 await kept((x) => x.e9.rows.r2.c1 === "Blue", "which undo brings back");
+// From its last cell, where the row or the column you're at goes: you're at the last there is then.
+const atCell = (word: string) => `(() => { const c = document.querySelector("#over .cell")?.getBoundingClientRect(); const w = [...document.querySelectorAll('[data-id="e9"] text')].find((x) => x.textContent === "${word}")?.getBoundingClientRect(); return !!c && !!w && w.x >= c.x && w.y >= c.y && w.right <= c.right && w.bottom <= c.bottom })()`;
+const lastCell = async () => {
+  const r = await f.js(`(() => { const r = document.querySelector('[data-id="e9"]').getBoundingClientRect(); return { x: r.right - 12, y: r.bottom - 10 } })()`);
+  await f.click(r.x, r.y);
+};
+const more = async (label: string) => {
+  await press('#pick [aria-label="More"]');
+  await item(label);
+};
+const rowsIn = (x: Record<string, Json>) => Object.entries(x.e9.rows as Record<string, Json>).sort(([, a], [, b]) => a.at - b.at).map(([id]) => id).join();
+await key("Escape");
+await lastCell();
+await more("Delete row");
+await kept((x) => rowsIn(x) === "r1,r2,r3", "the last row of a table is taken off");
+await on(atCell("$1,100"), "and you're at the one before");
+await more("Delete row");
+await kept((x) => rowsIn(x) === "r1,r2", "which goes the same way");
+await more("Add row below");
+await kept((x) => rowsIn(x) === "r1,r2,r3", "a row added then is below the one you're at");
+await more("Delete column");
+await kept((x) => Object.keys(x.e9.cols).join() === "c1", "its last column too");
+await on(atCell("Blue"), "with you at the one before");
+await more("Add column right");
+r = await kept((x) => Object.keys(x.e9.cols).length === 2, "and one added is beside the one you're at");
+check(r.e9.cols.c2.at > r.e9.cols.c1.at, "to the right, as asked", JSON.stringify(r.e9.cols));
+for (let i = 0; i < 5; i++) await key("z", CMD);
+await kept((x) => rowsIn(x) === "r1,r2,r3,r4" && x.e9.rows.r2.c2 === "$1,240" && x.e9.rows.r3.c1 === "Red", "all of which undo brings back");
 // Copied and pasted.
 await key("Escape");
 await f.click(cart2.x, cart2.y);
@@ -375,6 +404,12 @@ await write([{ set: "elements/e5", data: { text: "All orders" } }, { put: "eleme
 await on(`${words("e5")} === "All orders" && ${words("e90")} === "New here"`, "what somebody else changes shows while it's open");
 await write([{ remove: "elements/e90" }]);
 await on(`!${ids}.includes("e90")`, "and what they take off goes");
+await lastCell();
+await write([{ set: "elements/e9", data: { rows: { r3: GONE, r4: GONE } } }]);
+await on(atCell("$1,240"), "a table they take rows off has you at the last there is");
+await more("Add row below");
+await kept((x) => rowsIn(x) === "r1,r2,r3", "where a row is added below");
+await key("Escape");
 
 // ---------- checked ----------
 const checked = async () => JSON.parse(await f.js(`(async () => { document.dispatchEvent(new Event("board-check")); for (let i = 0; i < 60 && !document.documentElement.dataset.board; i++) await new Promise((r) => setTimeout(r, 50)); return document.documentElement.dataset.board })()`));

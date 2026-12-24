@@ -101,6 +101,7 @@ function draw(): void {
   typing.place();
 }
 function drawOver(): void {
+  hands.settle();
   const { items, dragging, guides, sweep, target, tool, cell } = hands;
   over.innerHTML = overSvg({ picked: items, edits: store.canEdit, quiet: dragging || !!typing.on, guides, sweep, target, cell }, view);
   host.classList.toggle("is-making", tool !== "select");

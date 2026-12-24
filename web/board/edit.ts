@@ -63,6 +63,13 @@ export class Hands {
     this.picked = new Set(ids);
     this.#a.drawn();
   }
+  // The table that's picked may have fewer rows or columns than it had, whoever took them off: the cell you're at is then the
+  // last there is.
+  settle(): void {
+    const { items, cell } = this;
+    const el = items.length === 1 ? items[0].el : null;
+    if (cell && el?.type === "table") this.cell = { row: Math.min(cell.row, el.rows.length - 1), col: Math.min(cell.col, el.cols.length - 1) };
+  }
   use(tool: Tool, kind?: Kind): void {
     this.tool = tool;
     if (kind) this.kind = kind;
