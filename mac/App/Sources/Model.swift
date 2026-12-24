@@ -225,9 +225,11 @@ final class Model {
     }
 
     /// An answer, or words for a thread, from a notification, the menu or the composer. Touch ID when it takes one:
-    /// you're at this Mac.
-    func send(_ said: HubStore.Said) async throws {
-        guard let hub else { throw Trouble("This Mac isn't paired with a hub.") }
+    /// you're at this Mac. `asked`: the hub whose notification is answered. The answer goes there, or to the one in use
+    /// when both have the same threads (as in `open`): `asked` can be asleep by now.
+    func send(_ said: HubStore.Said, asked: Hub? = nil) async throws {
+        guard let now = hub else { throw Trouble("This Mac isn't paired with a hub.") }
+        let hub = asked.map { Servers.shared.same(now, $0) ? now : $0 } ?? now
         try await store.send(said, hub: hub, ask: true)
         Task { await look() }
     }

@@ -155,13 +155,14 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private func received(_ r: UNNotificationResponse) async {
         let model = Model.shared
         guard let (id, note) = NoteContent.read(r.notification.request.content.userInfo, hubs: model.store.hubs) else { return }
+        let hub = model.hubs.first { $0.id == id }
         let text = (r as? UNTextInputNotificationResponse)?.userText
         guard let said = NoteContent.said(r.actionIdentifier, text: text, note: note) else {
-            if r.actionIdentifier == NoteContent.openAction, let hub = model.hubs.first(where: { $0.id == id }) { model.open(note.hash ?? "/", from: hub) }
+            if r.actionIdentifier == NoteContent.openAction, let hub { model.open(note.hash ?? "/", from: hub) }
             return
         }
         do {
-            try await model.send(said)
+            try await model.send(said, asked: hub)
             await clear([note.key], badge: nil)
         } catch {
             model.alert("Not sent: \(error.localizedDescription)")
