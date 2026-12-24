@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import { create } from "zustand";
 import { getJSON, post } from "../../lib/api.ts";
+import { setDraft } from "../../lib/hooks.ts";
 import { noteHref } from "../../lib/route.ts";
 import { getApp, takeRows, threadRow } from "../../lib/store.ts";
 import type { AgentRow, NoteCommentView, NoteRow, NoteView, Question, Thread } from "../../lib/types.ts";
@@ -51,7 +52,7 @@ export interface PopItem extends Named {
   sep?: boolean;
   run?: () => void;
 }
-// What a menu is opened for: the block (`i`) or the comment's box (`el`) typed in, where its / or @ is (`start`), or what
+// What a menu is opened for: the block (`i`) or the table's cell (`el`) typed in, where its / or @ is (`start`), or what
 // picking does (`pick`, an emoji; `items`, a block's menu).
 export interface PopCtx {
   el?: HTMLElement;
@@ -103,7 +104,14 @@ const FRESH = { note: null, title: "", emoji: "", active: null, draft: null, pos
 export const useNote = create<NoteState>(() => ({ ...FRESH }));
 export const getNote = useNote.getState;
 export const setNote = useNote.setState;
-export const resetNote = () => setNote({ ...FRESH });
+// Where what's written in a comment's box is kept (lib/hooks.ts), by the comment's id, or the page's for a new one on it.
+export const noteBox = (id: string) => `cc:${id}`;
+export const resetNote = () => {
+  // A comment you hadn't sent goes, and what you wrote in it.
+  const { draft } = getNote();
+  if (draft) setDraft(noteBox(draft.id), "");
+  setNote({ ...FRESH });
+};
 
 // Which of Notes' pills is picked, while you go between screens.
 // A new doc, by its title (and the one it's inside of): it opens.

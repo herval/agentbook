@@ -35,7 +35,7 @@ import type { Page, PageDash, Task } from "../plugin/shared/types.ts";
 import { taskRole } from "./core/may.ts";
 import { presence } from "./api/presence.ts";
 import { threadOwnerId } from "./api/tasks.ts";
-import { contactOf } from "./core/follows.ts";
+import { contactOf, threadMay } from "./core/follows.ts";
 import { isTalkId } from "../plugin/shared/talks.ts";
 import { pictureTravels } from "./avatars.ts";
 import { threadSeen, viewForReq } from "./api/views.ts";
@@ -149,8 +149,9 @@ export const FIELDS: Record<RecordType, Record<string, Field>> = {
   // thread of your own rather than an agent's.
   // `heard`: the comments on it its owner sent on to its agent (by their ids), and when (./api/people-comments.ts).
   // `role`: what whoever gets it may do there, when they were put on it (roles.ts); to an Owner, who else is on it and who
-  // sees it. A page's, a task's, a group's and a doc's are the same.
-  thread: { role: text(20), visibility: text(20), people: list(WHO, 50), title: text(300), headline: text(500), agent: text(200), state: text(20), busy: yes, talk: yes, started: when, updated: when, prs: list(PR, 20), updates: list(shape({ text: text(500), at: when }), 50), messages: list(MESSAGE, THREAD_MESSAGES), earlier: count, plan: list(PLAN_ITEM, 50), heard: list(shape({ id: text(100), at: when }), 200) },
+  // sees it. A page's, a task's, a group's and a doc's are the same. `view_only`: they write nothing on it, as a Viewer of
+  // it or of every group and task they see it through.
+  thread: { role: text(20), view_only: yes, visibility: text(20), people: list(WHO, 50), title: text(300), headline: text(500), agent: text(200), state: text(20), busy: yes, talk: yes, started: when, updated: when, prs: list(PR, 20), updates: list(shape({ text: text(500), at: when }), 50), messages: list(MESSAGE, THREAD_MESSAGES), earlier: count, plan: list(PLAN_ITEM, 50), heard: list(shape({ id: text(100), at: when }), 200) },
   // A turn of a thread's (`thread`: its record's id): its steps, the files it changed with their diffs, their totals
   // and its commits. `cut`: what was left out to fit (steps, files, diff lines).
   work: { thread: text(200), turn: count, steps: list(STEP, WORK_STEPS), files: list(FILE, WORK_FILES), totals: shape({ files: count, add: count, del: count }), commits: list(COMMIT, 20), cut: shape({ steps: count, files: count, lines: count }), updated: when },
@@ -256,7 +257,7 @@ export function threadRecord(row: Row, messages: Row[], named: Named, tidy: Tidy
   // To someone put on it: their role, and to an Owner who else is (core/follows.ts's rolesOn).
   const owns = row.role === "own";
   const people = owns ? threadWho(String(row.id), (row.people || []) as Row[]) : null;
-  const body = tidy({ ...(row.role ? { role: row.role } : {}), ...(owns ? { people } : {}), title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan, ...(heard.length ? { heard } : {}) });
+  const body = tidy({ ...(row.role ? { role: row.role } : {}), ...(row.view_only ? { view_only: true } : {}), ...(owns ? { people } : {}), title, headline: row.text, agent: row.agent, state: row.state || row.effective, ...(row.finished ? { finished: true } : {}), busy: !!row.busy, talk: !!row.talk, started: row.started, updated: row.updated || row.last_at, prs, updates, messages: shown, earlier, plan, ...(heard.length ? { heard } : {}) });
   return rec("thread", row.id, body, mentioned(named, title, row.text, ...shown.map((m) => m.text)));
 }
 
@@ -443,7 +444,7 @@ export function recordsFor(viewer: User, me: User, handle: string, named: Named,
     const t = threadSeen(req, s.id);
     if (!t) continue;
     threads.add(s.id);
-    out.push(threadRecord({ ...s, ...t.record, id: s.id, agent: s.agent ?? null }, t.messages as Row[], named));
+    out.push(threadRecord({ ...s, ...t.record, id: s.id, agent: s.agent ?? null, view_only: threadMay(req, s.id) === "view" }, t.messages as Row[], named));
     if (work) out.push(...workRecords(s.id));
   }
   for (const p of v.pages as Row[]) if (!p.archived && (p.owner == null || p.owner === me.username)) {

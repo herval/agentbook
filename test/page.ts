@@ -978,7 +978,64 @@ const source = await iphone.js<string>(`document.querySelector('${token}')?.clos
 await iphone.click(token);
 const commenting = await iphone.js<boolean>(`!!document.querySelector('.chg-body .dv-add.is-sel + .dv-cmt [data-dvc]')`);
 check(source?.includes("bullets(w);") && commenting, `a highlighted call keeps the changed line and opens a comment under the same line (${source}; ${commenting})`);
+// A box that opens where you comment keeps what you wrote when it closes. `answered`: the next POST to `url` gets
+// `answer`, and what it said is kept for `went`, with nothing sent.
+type Tab = typeof desktop;
+const answered = (t: Tab, url: string, status: number, answer: object) =>
+  t.js(`(() => { window.went = null; const f = window.fetch; window.fetch = (u, o) => { if (o?.method !== "POST" || !String(u).includes(${JSON.stringify(url)})) return f(u, o); window.fetch = f; window.went = JSON.parse(o.body); return Promise.resolve(new Response(${JSON.stringify(JSON.stringify(answer))}, { status: ${status}, headers: { "content-type": "application/json" } })); }; })()`);
+const went = (t: Tab) => t.js<Record<string, unknown> | null>("window.went");
+const typeIn = (t: Tab, box: string, text: string) => t.js(`(() => { const b = document.querySelector('${box} ab-box'); b.focus(); document.execCommand('insertText', false, ${JSON.stringify(text)}); })()`);
+const inBox = (t: Tab, box: string) => t.js<string | null>(`document.querySelector('${box} ab-box')?.textContent ?? null`);
+await typeIn(iphone, "[data-dvc]", "Why a list here?");
+await iphone.click("[data-dvc] .cmt-x");
+await sleep(200);
+const dvcShut = await inBox(iphone, "[data-dvc]");
+await iphone.click(token);
+await sleep(300);
+const dvcKept = await inBox(iphone, "[data-dvc]");
+await answered(iphone, "/messages", 200, {});
+await iphone.click("[data-dvc] [type=submit]");
+await sleep(500);
+const dvcWent = await went(iphone);
+check(dvcShut === null && dvcKept === "Why a list here?" && /line 34:\n```diff\n\+.*bullets\(w\);\n```\nWhy a list here\?$/.test(String(dvcWent?.text)) && (await inBox(iphone, "[data-dvc]")) === null, `a comment on a line goes to the thread with the line, and what's written stays through a close (${JSON.stringify({ dvcShut, dvcKept, dvcWent })})`);
 if (wasFolded) await iphone.click('[data-sec="changes"]');
+
+// So on a pull request: a reply to one of its threads, with the button that resolves it too.
+await desktop.load(`${BASE}/#/worktrees`);
+const prPage = await desktop.js<string>(`[...document.querySelectorAll('.wips a[href]')].map((a) => a.getAttribute('href')).find((h) => h.startsWith('#/') && /16613|daring-swan/.test(h))`);
+await desktop.load(`${BASE}/${prPage}`);
+const tabTo = (name: string) => `[...document.querySelectorAll('.wip-tabs button, .wip-tabs a')].find((x) => x.textContent.trim().startsWith('${name}'))`;
+await until(`!!${tabTo("Review")}`);
+await desktop.js(`${tabTo("Review")}.click()`);
+const replyBtn = `[...document.querySelectorAll('.thread .rp-foot button')].find((x) => x.textContent.trim() === 'Reply')`;
+await until(`!!${replyBtn}`);
+await desktop.js(`${replyBtn}.click()`);
+const prForm = ".thread [data-pr-form]";
+await until(`!!document.querySelector('${prForm} ab-box')`);
+await typeIn(desktop, prForm, "Fixed in the next commit.");
+await desktop.click(`${prForm} .cmt-x`);
+await sleep(200);
+const prShut = await inBox(desktop, prForm);
+await desktop.js(`${replyBtn}.click()`);
+await sleep(300);
+const prKept = await inBox(desktop, prForm);
+// The two ways to send it, in a form this wide: where each is, and what's left of the box on its far side.
+type Way = { left: number; right: number; top: number; bottom: number; width: number };
+const waysIn = (width: string) =>
+  desktop.js<{ words: Way; a: Way; b: Way }>(`(() => { const f = document.querySelector('${prForm}'); f.style.width = '${width}'; const box = f.querySelector('.text-box').getBoundingClientRect(); const at = (e) => { const r = e.getBoundingClientRect(); return { left: Math.round(r.left - box.left), right: Math.round(box.right - r.right), top: Math.round(r.top - box.top), bottom: Math.round(r.bottom - box.top), width: Math.round(r.width) }; }; const [a, b] = [...f.querySelectorAll('.text-acts > .btn')].map(at); const words = at(f.querySelector('ab-box')); f.style.width = ''; return { words, a, b }; })()`);
+const [beside, halves, stacked] = [await waysIn(""), await waysIn("320px"), await waysIn("240px")];
+const together = (w: typeof beside) => w.a.top === w.b.top && w.b.right <= 8 && w.a.right - w.b.right - w.b.width <= 8;
+check(
+  together(beside) && beside.a.top < beside.words.bottom && beside.a.left > 100 &&
+    together(halves) && halves.a.top >= halves.words.bottom && halves.a.left <= 8 && Math.abs(halves.a.width - halves.b.width) <= 2 &&
+    stacked.b.top >= stacked.a.bottom && [stacked.a, stacked.b].every((w) => w.left <= 8 && w.right <= 8),
+  `Reply and resolve is right beside Send, half the line each under the words, and over it in a column too narrow for both (${JSON.stringify({ beside, halves, stacked })})`,
+);
+await answered(desktop, "/api/pulls/reply", 502, { error: "GitHub refused the reply." });
+await desktop.js(`[...document.querySelectorAll('${prForm} button')].find((x) => x.textContent.trim() === 'Reply and resolve').click()`);
+await sleep(500);
+const prWent = await went(desktop);
+check(prShut === null && prKept === "Fixed in the next commit." && prWent?.body === prKept && prWent?.resolve === true && (await inBox(desktop, prForm)) === prKept, `a reply on a pull request is written in the same box, and stays there when GitHub refuses it (${JSON.stringify({ prShut, prKept, prWent })})`);
 
 // Questions from a turn show in the conversation, not as dead-link ID chips inside the reply bubble.
 await desktop.load(`${BASE}/#/threads/sandpiper-0000-4000-8000-demo-sandpiper`);

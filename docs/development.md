@@ -48,7 +48,7 @@ node test/offline.ts  # a machine that's off: its threads whole, what you send i
 node test/main-branch.ts # a workspace's main branch kept up to date: only forward, never over a change, off when its switch is
 node test/wip-standing.ts # where each branch stands against main: 5 checks at a time, kept over a restart, a cut-off one never landed
 node test/hermes-channel.ts # agentbook as a channel of Hermes's gateway: the plugin installed, talked over and removed, with a stand-in gateway that loads it (it takes python3); hermes-channel-ui.ts (Install and the composer, in a real browser)
-node test/job-reply-ui.ts # writing on a thread that takes no messages (a Hermes job's run): the box starts a subthread, then writes to that; and replying under a post Hermes put on the feed, in a real browser
+node test/job-reply-ui.ts # writing on a thread that takes no messages (a Hermes job's run): the box starts a subthread, then writes to that; and under a post Hermes put on the feed, the box of the thread that posted it, in a real browser
 node test/protocol.ts # the protocol: schemas, ops sent again, each machine only its own
 node test/relay.ts    # what the server keeps of what it reads from a machine
 node test/migrate.ts  # moving in: an old data folder imported, its CLI bringing its threads
@@ -63,7 +63,7 @@ node test/storage-boundary.ts # only the storage layer (plugin/shared/storage*, 
 node test/accounts.ts # accounts: the page's person and others, signing in and out, what's gone (passwords, invites)
 node test/full-ui.ts  # an artifact in full screen, in a real browser
 node test/canvas-ui.ts # large canvases on phones, preview limits, screen links and rotation
-node test/docs-ui.ts  # a doc's tables, pictures, figures and tabs, in a real browser
+node test/docs-ui.ts  # a doc's tables, pictures, figures, comments and tabs, in a real browser
 node test/chatgpt.ts  # Import from ChatGPT, with a stand-in for Codex that has one in it; chatgpt-page.ts (a page as a doc), chatgpt-ui.ts (in a real browser)
 node test/slides.ts   # Slides: the format, one of Claude's, a PowerPoint file, and what the server keeps; slides-ui.ts (paged, presented and edited in a real browser)
 node test/sheets.ts   # Sheets: the format, one of Claude's, and what the server keeps; sheet-edits.ts (edits and undoing them) · sheet-calc.ts (formulas, and how long they take) · sheets-ui.ts and sheets-ui-edit.ts (in a real browser) · sheet-agent.ts (ab_sheet, and what an agent is told of one) · sheet-files.ts (Excel files and CSVs, in and out)

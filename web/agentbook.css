@@ -470,7 +470,6 @@ html:has(.feed-shell)::-webkit-scrollbar, .feed-shell > .col-side::-webkit-scrol
 .poll-opt .pick { margin-left: auto; color: var(--ink-3); font-size: 0.78125rem; }
 .poll--multi .poll-opt.is-on { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--card); }
 .poll--multi .poll-opt.is-on::before { content: "✓"; font-weight: 700; }
-.ask-form--other input { border-color: var(--line-2); }
 .poll-note { color: var(--ink-3); font-size: 0.8125rem; }
 
 /* needs you: permission prompts and questions, pinned and yellow */
@@ -1057,7 +1056,7 @@ a.av:hover, .post-head a:hover { text-decoration: none; }
 /* Starting…: the thread (or a reply) is on its way, and its button waits for it */
 .compose-bar > .btn:disabled { opacity: 0.55; pointer-events: none; }
 .cmt-form .icon-btn:disabled { opacity: 0.4; pointer-events: none; }
-.cmt-form .reply-send:disabled, .cmt-form .q-split button:disabled { opacity: 0.45; pointer-events: none; }
+.cmt-form .reply-send:disabled, .cmt-form .text-acts > .btn--line:disabled, .cmt-form .q-split button:disabled { opacity: 0.45; pointer-events: none; }
 .compose-opts { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; margin-left: -6px; }
 /* an option of a new post: what it's set to, quiet on its default */
 .opt { position: relative; display: inline-flex; align-items: center; gap: 5px; height: 2rem; padding: 0 5px 0 7px; border-radius: 9px; color: var(--ink-2); font-size: 0.8125rem; font-weight: 550; white-space: nowrap; cursor: pointer; }
@@ -1379,7 +1378,7 @@ body.compose-sheet-open { overflow: hidden; }
 .model-next { display: block; margin-top: 2px; font-size: 0.75rem; color: var(--ink-2); }
 /* A running thread's chips, under its reply box (thread/Switch.tsx): the composer's, lined up with the box's words. */
 /* Tucked under the reply box it belongs to, over the 8-10px .comments puts between its rows. */
-.cmt-opts { margin: -6px 0 0 30px; }
+.cmt-opts { margin: -6px 0 0 6px; }
 .cmt-opts .opt { height: 30px; }
 .cmt-opts .opts-note { margin-left: 6px; font-size: 0.78125rem; color: var(--ink-2); }
 .cmt-opts.is-static { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
@@ -1387,7 +1386,6 @@ body.compose-sheet-open { overflow: hidden; }
 .cmt-opts.is-static .opt svg.i { width: 15px; height: 15px; }
 /* Where nothing puts room between a box and its chips. */
 :is(.inbox-card-dock, .ask-row-more) .cmt-opts { margin-top: 4px; }
-@media (max-width: 700px) { .cmt-opts { margin-left: 34px; } }
 /* A phone: from the card's edge, so the four fit on a line. */
 @media (max-width: 600px) { .cmt-opts { margin-left: 0; } .cmt-opts .opt { padding: 0 5px; } .cmt-opts .opt-more { display: none; } }
 
@@ -1403,7 +1401,9 @@ body.compose-sheet-open { overflow: hidden; }
 .cmd .md-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(233, 237, 242, 0.55); }
 .cmd .md-link:hover { text-decoration-color: var(--on-ink); }
 .ask .poll-opt { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
-.ask .btn:not(.btn--dark) { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
+.ask .btn:not(.btn--dark), .ask .cmt-in .text-box { background: light-dark(rgba(255, 255, 255, 0.8), rgba(255, 255, 255, 0.07)); }
+/* Your own words, in the message box (Ask.tsx's AnswerBox). */
+.ask .cmt-form { margin-top: 10px; }
 .ask-form { display: flex; gap: 8px; margin-top: 10px; }
 .ask-form input { flex: 1; min-width: 0; padding: 8px 12px; border: 1px solid var(--sun-edge); border-radius: 10px; font: inherit; }
 .ask-form input:focus { outline: none; border-color: var(--ink); }
@@ -1419,7 +1419,7 @@ body.compose-sheet-open { overflow: hidden; }
 @media (hover: none) { .ask-form[data-signin] input { font-size: 1rem; } } /* under 16px, a phone zooms in on the code box */
 .post--ask { background: var(--card); }
 .is-sending { opacity: 0.55; pointer-events: none; }
-.answer { margin: 6px 0 0; }
+.answer { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .live-acts { display: flex; flex: none; gap: 6px; margin-left: auto; }
 .live time + .live-acts { margin-left: 0; }
@@ -1572,7 +1572,7 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 .sub-page .comments { margin-top: 14px; }
 .sub-steps .wk-steps, .sub-page .wk-out, .sub-page .wk-note { margin-left: 0; margin-right: 0; }
 .sub-note { font-size: 0.84375rem; }
-.sub-ask-note { margin: 4px 0 0 44px; font-size: 0.78125rem; }
+.sub-ask-note { margin: 4px 0 0 14px; font-size: 0.78125rem; }
 /* someone's on a thread of a person's own: a card among its messages, which opens in place (SubPane.tsx's PersonCard) */
 .subx { min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 .subx.is-on { border-color: color-mix(in srgb, var(--hue) 30%, var(--line)); background: color-mix(in srgb, var(--hue) 4%, var(--card)); }
@@ -1586,7 +1586,6 @@ a.sr-btn:hover { background: color-mix(in srgb, var(--hue) 13%, var(--card)); te
 .subx.is-open .subx-t > svg.i { transform: none; }
 .subx-res { margin: -3px 12px 9px 30px; color: var(--ink-2); font-size: 0.84375rem; }
 .subx-body { padding: 0 12px 10px; }
-.subx-body .cmt-in > .av { display: none; }
 .subx-steps.wk-steps { margin-top: 2px; }
 /* a subagent's steps: what it said on its own, the runs of tool steps between folded */
 .subx-steps li.said { display: block; margin: 4px 0 4px -18px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font-size: 0.84375rem; font-style: normal; line-height: 1.45; white-space: pre-line; }
@@ -2293,7 +2292,6 @@ svg.rs-price .low { fill: var(--green); }
   .q-btns .btn:has(svg.i) .q-lbl { display: none; }
 }
 .cmt-in { align-items: flex-end; }
-.cmt-form .cmt-in > .av--sm { margin-bottom: 5px; }
 .cmt-in :is(textarea, ab-box) { flex: 1; min-height: 38px; padding: 8px 14px; border: 0; border-radius: 19px; outline: none; background: var(--well); font: inherit; font-size: 0.875rem; line-height: 1.45; resize: none; }
 .cmt-in :is(textarea, ab-box):focus { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--card); }
 .cmt-in .text-box { border-radius: 19px; }
@@ -2301,6 +2299,15 @@ svg.rs-price .low { fill: var(--green); }
 .cmt-in .text-box .icon-btn { width: 30px; height: 30px; margin: 4px 0; border-radius: 8px; }
 /* Poll and Attach side by side where they're under the words, with the way to send at the far end */
 .cmt-in .text-acts > [data-poll-new] + .icon-btn { margin-right: auto; }
+/* One button under the words is the way to send, so it's at that end alone too. A second way (Reply and resolve) is the
+   shape and size of Send, right beside it; under the words the two take half the line each, or a line each where one is
+   too short for both. */
+.cmt-in .text-acts > :only-child { margin-left: auto; }
+.cmt-in .text-acts > .btn--line { border-radius: 15px; }
+.cmt-in .text-acts:has(> .btn--line) { flex-wrap: wrap; gap: 0 4px; }
+.cmt-in .text-box .text-acts:has(> .btn--line) > .btn { flex: 1 0 0; min-width: max-content; height: 1.875rem; margin: 4px 1px; padding: 0 10px; font-size: 0.78125rem; font-weight: 600; }
+/* What closes a box that opened where you comment (SendBox's onClose), by its first line */
+.cmt-in > .cmt-x { align-self: flex-start; width: 30px; height: 30px; margin: 4px -4px 0 -4px; }
 /* Sent on the side: the side thread it started, under what you wrote, as its row, with its
    latest reply and Bring back on the thread's own page. */
 .st-said { margin: 0 0 6px; color: var(--ink-2); font-size: 0.8125rem; }
@@ -2370,7 +2377,7 @@ svg.rs-price .low { fill: var(--green); }
 
 .cmt-form.is-drop .text-box, form[data-launch].is-drop .text-box { box-shadow: inset 0 0 0 1.5px var(--ink); background: var(--well); }
 .is-sending { opacity: 0.55; pointer-events: none; }
-.staged { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 36px; }
+.staged { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; }
 .compose .staged { margin: 10px 0 0; }
 .staged-file { display: inline-flex; align-items: center; gap: 8px; max-width: 260px; padding: 5px 4px 5px 6px; border-radius: 10px; background: var(--well); font-size: 0.8125rem; }
 .staged-file .ext { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 7px; background: var(--card); color: var(--ink-2); font-size: 9.5px; font-weight: 700; }
@@ -2546,7 +2553,7 @@ svg.rs-price .low { fill: var(--green); }
 /* As big as a row's buttons: a row's, not a form's. A reply it suggests can take two lines. */
 .ask-row-acts .btn, .ask-row-acts .quick, .row-box > .ask > .ask-acts .btn--sm, .row-box > .err-box .btn--sm { min-height: 1.8125rem; padding: 4px 11px; border-radius: 8px; font-size: 0.78125rem; line-height: 1.35; }
 .ask-row-acts .muted { font-size: 0.78125rem; }
-.ask--row > .ask-form, .ask-row-more { flex: 1 0 100%; min-width: 0; margin: 0; }
+.ask--row > .cmt-form, .ask-row-more { flex: 1 0 100%; min-width: 0; margin: 0; }
 @media (max-width: 600px) { .row-box { margin-left: 0; } }
 .row-pin svg.i { width: 13px; height: 13px; margin: 0 4px -1px 0; color: var(--ink-3); }
 .act-row > span:not(.av):not(.chip):not(.pg-ico) { flex: 1; min-width: 0; }
@@ -2733,9 +2740,10 @@ svg.rs-price .low { fill: var(--green); }
 .dv[data-dv] tr.is-sel td { background: light-dark(#f1eefc, #2a2338); box-shadow: none; }
 .dv[data-dv] tr.is-sel td.ln { background: light-dark(#e6e0fa, #332a4a); color: light-dark(#6a4fd1, #b3a1ff); }
 .dv[data-dv] tr.is-sel td.ln + td.ln { box-shadow: inset -2px 0 0 #6a4fd1; }
-.dv-t tr.dv-cmt td { padding: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--well); font: 400 0.875rem/1.45 var(--font); white-space: normal; }
+.dv-t tr.dv-cmt td { padding: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--card); font: 400 0.875rem/1.45 var(--font); white-space: normal; }
 .dvc-form { position: sticky; left: 0; width: 100cqw; max-width: 760px; margin: 0; padding: 10px 12px; border-top: 0; }
-.dvc-form ab-box { min-height: 44px; }
+/* Send's menu there opens past the diff's edge, which cuts off only what's beside it. */
+.dv:has(.q-menu) { overflow: clip visible; }
 
 /* such a comment in its thread: the file and lines, over the bit of diff it's about */
 .dvq { margin: 4px 0 6px; }
@@ -2751,10 +2759,6 @@ svg.rs-price .low { fill: var(--green); }
 
 .chg-more { margin: 2px 0 0; padding: 0; border: 0; background: none; color: var(--ink-3); font-size: 0.8125rem; }
 .chg-more:hover { color: var(--ink); }
-
-@media (max-width: 520px) {
-  .compose-row > .av { display: none; }
-}
 
 body.signed-out .search, body.signed-out .top-right { visibility: hidden; }
 .auth { display: grid; min-height: calc(100vh - 140px); padding: 24px 16px; place-items: center; }
@@ -4184,8 +4188,6 @@ a.task-text { cursor: pointer; }
 .rp-foot .btn[disabled], .rp-send .btn[disabled] { opacity: 0.45; cursor: default; }
 .rp-form { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .thread > .rp-form:first-child, .chg-body > .rp-form { border-top: 0; }
-.rp-form ab-box { display: block; min-height: 64px; max-height: 320px; overflow-y: auto; padding: 9px 12px; border-radius: 10px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line-2); font-size: 0.875rem; line-height: 1.5; }
-.rp-form ab-box:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--ink); }
 .rp-send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .rp-send .muted { margin-right: auto; font-size: 0.78125rem; }
 .rp-quiet { display: inline-flex; align-items: center; gap: 5px; height: 1.875rem; padding: 0 10px; border: 0; border-radius: 9px; background: none; color: var(--ink-2); font-size: 0.8125rem; }
@@ -4202,10 +4204,6 @@ a.task-text { cursor: pointer; }
 .thread.is-done .gate-ic { flex: none; width: 18px; height: 18px; }
 .thread.is-done .gate-ic svg.i { width: 11px; height: 11px; }
 .thread.is-done .rp-quiet { height: 24px; margin-left: auto; }
-.rp-new { margin-top: 14px; }
-.rp-new + .wip-none, .threads + .rp-new { margin-top: 12px; }
-.rp-pill { width: 100%; height: 2.375rem; padding: 0 12px; border: 0; border-radius: 10px; background: var(--well); color: var(--ink-3); font-size: 0.875rem; text-align: left; cursor: text; }
-.rp-pill:hover { color: var(--ink-2); }
 .wip-tab > .rp-form { margin-top: 14px; padding-top: 0; border-top: 0; }
 .chg-body > .rp-foot { margin: 8px 0 2px; padding-top: 0; border-top: 0; }
 .chg-body > .rp-told { margin-top: 8px; }
@@ -4342,7 +4340,7 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .updates .next-line small button { padding: 0; border: 0; background: none; color: var(--ink-2); font-weight: 550; }
 .updates .next-line small button:hover { color: var(--ink); text-decoration: underline; }
 .updates .next-line small button:disabled { opacity: 0.5; cursor: default; }
-.next-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 30px; margin: 0 0 6px 36px; color: var(--ink-2); font-size: 0.8125rem; }
+.next-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 30px; margin: 0 0 6px 14px; color: var(--ink-2); font-size: 0.8125rem; }
 .next-bar > svg.i { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
 .next-what { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .next-what b { color: var(--ink-3); font-weight: 600; }
@@ -4358,7 +4356,7 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 }
 /* Over a thread's reply box, after a message of yours named contacts who can't see it: share it with them, or not now
    (ShareAsk). */
-.share-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; margin: 0 0 6px 36px; padding: 4px 10px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 0.8125rem; }
+.share-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 30px; margin: 0 0 6px; padding: 4px 10px; border-radius: 9px; background: var(--well); color: var(--ink-2); font-size: 0.8125rem; }
 .share-ask > svg.i { flex: none; width: 14px; height: 14px; color: var(--ink-3); }
 .share-ask .faces { display: inline-flex; flex: none; }
 .share-ask .faces .av { width: 18px; height: 18px; font-size: 9px; }
@@ -4370,7 +4368,6 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .share-ask-acts button:hover { text-decoration: underline; }
 .share-ask-acts button:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 600px) {
-  .share-ask { margin-left: 0; }
   .share-ask-acts { flex-basis: 100%; margin-left: 22px; }
 }
 .loops { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
@@ -4476,7 +4473,7 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .cc-on { display: block; max-width: calc(100% - 30px); margin: -2px 0 8px; padding: 2px 8px; overflow: hidden; border: 0; border-radius: 7px; background: var(--well); color: var(--ink-2); font: inherit; font-size: 0.75rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .cc-on:hover { color: var(--ink); }
 .talk-foot { padding: 10px 12px 12px; }
-.talk-foot .cc-box { margin-top: 6px; }
+.talk-foot > .cmt-form { margin-top: 6px; }
 .talk-on { display: flex; align-items: center; gap: 4px; min-width: 0; padding-left: 2px; color: var(--ink-3); font-size: 0.78125rem; }
 .talk-on select { min-width: 0; max-width: 100%; padding: 3px 4px; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-weight: 600; text-overflow: ellipsis; cursor: pointer; }
 .talk-on select:hover { background: var(--well); }
@@ -4527,12 +4524,7 @@ button.chip--btn { border: 0; line-height: inherit; cursor: pointer; font-family
 .bar-body > .spane { margin-top: 0; }
 .bar-reply { margin: 0; padding: 10px 12px 12px; border-top: 1px solid var(--line); }
 .bar-reply .ended { margin: 2px; }
-.bar-reply .cmt-in > .av { display: none; }
-/* With no avatar beside the box, what's under it starts where its words do; its chips sit closer, and Full access
-   leaves out "never asks", so the three fit on a line. */
-.bar-reply :is(.to-hint, .cmd-note) { margin-left: 14px; }
-.bar-reply .staged { margin-left: 0; }
-.bar-reply .cmt-opts { margin-left: 6px; }
+/* Its chips sit closer, and Full access leaves out "never asks", so the three fit on a line. */
 .bar-reply .cmt-opts .opt { height: 26px; }
 .bar-reply .cmt-opts .opt-more { display: none; }
 .bar-steps { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 10px; background: none; color: var(--ink-3); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
@@ -5392,7 +5384,7 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .mchip-av img { width: 100%; height: 100%; object-fit: cover; }
 .bt .mchip--note { cursor: pointer; }
 .cmt-agent .mchip, .wg .mchip { background: var(--card); }
-:is(ab-box, .nbox) .mchip { cursor: default; user-select: all; }
+ab-box .mchip { cursor: default; user-select: all; }
 .wg.is-named { box-shadow: 0 0 0 2px var(--hue), 0 8px 24px color-mix(in srgb, var(--hue) 16%, transparent); }
 /* the list @ opens, just above the box */
 .mention-pop, .cmd-pop { position: fixed; z-index: 60; display: grid; padding: 6px; border-radius: 14px; background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(18, 24, 33, 0.16); }
@@ -5448,7 +5440,7 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 .mp-line .ps-full svg.i { width: 13px; height: 13px; }
 .mention-pop .mp-h--in { padding: 8px 8px 4px; }
 .mention-pop .mp-h--in:first-child { padding-top: 4px; }
-.to-hint { margin: 6px 0 0 36px; color: var(--ink-2); font-size: 0.78125rem; }
+.to-hint { margin: 6px 0 0 14px; color: var(--ink-2); font-size: 0.78125rem; }
 .cmt-in .text-box .reply-send.send-to-agent { display: inline-flex; align-items: center; gap: 5px; width: auto; min-width: 0; max-width: 22rem; padding: 0 11px; border-radius: 15px; font-size: 0.78125rem; font-weight: 600; }
 .cmt-in .text-box .q-main.send-to-agent { min-width: 0; max-width: 100%; padding: 0 9px 0 11px; font-size: 0.78125rem; font-weight: 600; }
 .cmt-in .text-box .q-main.send-to-agent .q-face { min-width: 0; max-width: 100%; }
@@ -5479,7 +5471,7 @@ a.mchip:hover { background: color-mix(in srgb, var(--hue) 18%, var(--card)); tex
 /* what the command picked takes, after the cursor, until you write it */
 .cmt-in .text-box { position: relative; }
 .cmd-ghost { position: absolute; overflow: hidden; color: var(--ink-3); font-size: 0.875rem; line-height: 1.45; text-overflow: ellipsis; white-space: pre; pointer-events: none; }
-.cmd-note { margin: 6px 0 0 36px; color: var(--ink-2); font-size: 0.78125rem; }
+.cmd-note { margin: 6px 0 0 14px; color: var(--ink-2); font-size: 0.78125rem; }
 .cmd-note.is-bad { color: var(--red); }
 .cmd-note code { font-size: 0.75rem; }
 .cmd-note svg.i { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px; }
@@ -6123,12 +6115,8 @@ del.sg .mchip { text-decoration: line-through; }
 .cc-live .icon-btn svg.i { width: 13px; height: 13px; }
 .cc-live--ask { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
 .cc-live--err { flex-wrap: wrap; background: #fbe9e5; color: var(--red-ink); }
-.cc-box { display: flex; align-items: flex-end; gap: 6px; margin-top: 10px; padding: 5px 5px 5px 10px; border-radius: 12px; background: var(--well); cursor: text; }
-.cc.is-sun .cc-box { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
-.nbox { flex: 1; min-width: 0; min-height: 22px; max-height: 160px; padding: 3px 0; overflow-y: auto; outline: none; font-size: 0.84375rem; line-height: 1.5; overflow-wrap: anywhere; }
-.nbox:empty::before { content: attr(data-ph); color: var(--ink-3); pointer-events: none; }
-.cc-box .icon-btn { width: 28px; height: 28px; border-radius: 8px; color: var(--ink); }
-.cc-box .icon-btn svg.i { width: 15px; height: 15px; }
+.cc > .cmt-form { margin-top: 10px; }
+.cc.is-sun .text-box:not(:focus-within) { background: light-dark(rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0.07)); }
 .cc-acts { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; padding-left: 16px; background: linear-gradient(to right, transparent, var(--card) 12px); opacity: 0; }
 .cc.is-sun .cc-acts { background: linear-gradient(to right, transparent, var(--sun-card) 12px); }
 .cc:hover .cc-acts, .cc.is-on .cc-acts { opacity: 1; }
@@ -6179,7 +6167,7 @@ del.sg .mchip { text-decoration: line-through; }
 .talk-with .faces > a:first-child { margin-left: 0; }
 .talk-with .faces .av { box-shadow: 0 0 0 2px var(--card); }
 .talk-with .faces > a.is-asks .av { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--sun); }
-.to-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 26px; margin: 0 0 6px 36px; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
+.to-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-height: 26px; margin: 0 0 6px 14px; color: var(--ink-3); font-size: 0.78125rem; font-weight: 600; }
 .to-chip { display: inline-flex; align-items: center; gap: 5px; height: 1.5rem; padding: 0 2px 0 3px; border-radius: 8px; background: var(--tint); color: var(--hue); font-size: 0.78125rem; font-weight: 650; }
 .to-chip .av { width: 18px; height: 18px; font-size: 9px; }
 .to-chip small { color: color-mix(in srgb, var(--hue) 65%, var(--card)); font-size: 0.75rem; font-weight: 550; }
@@ -6200,7 +6188,6 @@ del.sg .mchip { text-decoration: line-through; }
 .talk-in .icon-btn { width: 30px; height: 30px; }
 .talk-in .icon-btn svg.i { width: 14px; height: 14px; }
 .talk-none { margin: 6px 2px; font-size: 0.8125rem; }
-@media (max-width: 600px) { .to-row { margin-left: 0; } }
 
 /* ---------- more visual (server/ui/visual.js draws most of it) ---------- */
 
@@ -6623,7 +6610,8 @@ a.pin-open:hover { text-decoration: none; }
 .their-standing { display: block; margin: 4px 0 0; color: var(--ink-3); font-size: 0.75rem; }
 .their-standing.is-sent { color: var(--ink-2); }
 .their-send { display: flex; gap: 8px; align-items: flex-end; margin: 10px 0 0; }
-.their-send textarea, .their-send select { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 0.84375rem; resize: vertical; }
+.their-send select { flex: 1; min-width: 0; padding: 7px 9px; border: 1px solid var(--line-2); border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 0.84375rem; }
+:is(.their-thread, .their-note) > .cmt-form { margin-top: 12px; }
 .their-group h3, .their-note h3 { margin: 14px 0 4px; font-size: 0.8125rem; color: var(--ink-2); }
 .their-space > span { display: flex; flex-direction: column; min-width: 0; margin-right: auto; }
 .their-space small { color: var(--ink-3); font-size: 0.78125rem; }
@@ -7636,7 +7624,6 @@ body.wb-dragging, body.wb-dragging * { cursor: col-resize !important; user-selec
 .wb-reply { flex: none; padding: 0 24px 16px; }
 .wb-replycard { max-width: 780px; margin: 0 auto; padding: 4px 6px 4px 4px; gap: 0; border: 1px solid var(--line-2); border-radius: 18px; background: var(--card); box-shadow: 0 2px 12px rgba(18, 24, 33, 0.06); }
 .wb-replycard:focus-within { border-color: var(--ink-3); }
-.wb-replycard .cmt-in > .av { display: none; }
 .wb-replycard .text-box, .wb-replycard .text-box:focus-within { background: none; box-shadow: none; }
 .wb-replycard .text-box :is(textarea, ab-box) { min-height: 52px; padding: 10px 6px 6px 12px; font-size: 0.90625rem; }
 .wb-replycard .cmt-opts { margin: 0; padding: 0 4px 2px; }
@@ -8145,10 +8132,6 @@ h2.cm-title, .cm-title h2 { margin: 0; font-size: 1rem; font-weight: 650; }
 .fp-tiles .att { margin: 0; padding: 12px 14px 8px; border-radius: 12px; background: var(--well); }
 .fp-shots { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fp-shots.is-one { grid-template-columns: minmax(0, 1fr); }
-.fp-said .comments { margin-top: 12px; margin-bottom: 0; }
-.fp-reply { display: flex; gap: 8px; margin-top: 10px; }
-.fp-reply input { flex: 1; min-width: 0; padding: 7px 12px; border: 0; border-radius: 999px; background: var(--well); color: var(--ink); font: inherit; font-size: 0.875rem; }
-.fp-reply input:focus { outline: 2px solid var(--hue, var(--line-2)); outline-offset: 0; }
 .fp-rows { margin: 10px 0 0; padding: 0; list-style: none; }
 .fp-rows li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 0.875rem; }
 .fp-rows li:first-child { border-top: 0; }

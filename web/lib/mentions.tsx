@@ -12,7 +12,7 @@ import { ago, esc, groupCss, groupStyle, hue, hueCss, hueVars, pageCss, pageStyl
 import { registerInline } from "./markdown.ts";
 import type { MdContext } from "./markdown.ts";
 import { agentHref, groupHref, noteHref, personHref, threadHref, taskHref, workspaceHref } from "./route.ts";
-import { agentOf, allRows, getApp, threadRow, useApp } from "./store.ts";
+import { agentOf, allRows, getApp, threadRecord, threadRow, useApp } from "./store.ts";
 import type { AgentRow, GroupRow, NameRef, NoteRow, PageData, PageRow, Person, TaskRow, Thread, Widget, WorkspaceRow } from "./types.ts";
 import { AgentFace, Avatar, faceHtml, PersonAvatar, personPic, ThingFace } from "../components/Avatar.tsx";
 import { Icon } from "../components/Icon.tsx";
@@ -296,6 +296,14 @@ export interface NamedPick {
   thread?: Thread;
   agent?: AgentRow;
   person?: Person;
+  // In a comment's box, one the comment asks (Asks), rather than one it only names.
+  asks?: boolean;
+}
+// Who an @ in a comment on a doc or a page asks (notes/editor.tsx): agents of yours, each in a new thread, and threads
+// of yours that are running.
+export interface Asks {
+  agent: (a: AgentRow) => boolean;
+  thread: (t: Thread) => boolean;
 }
 // A row that names an agent (a thread's guests): who's in the thread ("in"), who it can
 // bring in ("bring"), or a thread of yours that's running, which joins as it is ("join"), or a preset of yours named for
@@ -321,12 +329,13 @@ export const isAgentPick = (x: MentionRow | null | undefined): x is AgentPick =>
 export const WIDGET_ICON: Record<string, IconName> = { metric: "bars", chart: "trend", table: "grid", list: "lines", tasks: "tasks", note: "lines", doc: "lines", link: "link", options: "lines" };
 // What else the list holds: `links`, a box that can put its thread in a group or on a task by naming them (canLink:
 // the composer, or a thread's reply box, not a thread of yours); `agents`, the agents it can address/bring in;
-// `presets`, yours to name for context, where none of `agents` is one; `thread`, the current thread id to omit from context-thread suggestions; `extraThreads`, archived/remote matches
+// `presets`, yours to name for context, where none of `agents` is one; `asks`, who a comment's box can ask, first; `thread`, the current thread id to omit from context-thread suggestions; `extraThreads`, archived/remote matches
 // fetched from /api/q/search.
 export interface MentionOpts {
   links?: boolean;
   agents?: ((words: string[]) => AgentPick[]) | null;
   presets?: ((words: string[]) => AgentPick[]) | null;
+  asks?: Asks | null;
   thread?: string | null;
   extraThreads?: Thread[];
 }
@@ -373,10 +382,25 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
   // Further on, the rows are only who's in the thread: one there by its thread's name leaves its agent to be named too.
   const only = agents.every((r) => r.kind === "in");
   const offered = new Set(agents.filter((r) => (r.kind === "in" && (!only || r.name === agentOf(r.agent).name)) || r.to.startsWith("agent:")).map((r) => r.agent));
+  const hitsAgent = (a: AgentRow) => !words.length || hit(`${a.name} ${a.id} ${a.kind || ""} ${a.machine || data?.machine || ""} ${a.host || ""} ${a.bio || ""} agent`);
+  const hitsThread = (t: Thread) => !words.length || hit(`${t.label || ""} ${t.title || ""} ${t.talk ? "your thread" : agentOf(t.agent).name} ${t.branch || ""} ${t.repo || ""} ${t.machine || ""} thread`);
+  const latest = (a: Thread, b: Thread) => String(b.updated || b.started || "").localeCompare(String(a.updated || a.started || ""));
+  // In a comment's box, who it can ask comes first; the rest, which it only names, is there once you type.
+  const { asks } = opts;
+  const asked: NamedPick[] = asks
+    ? [
+        ...sortAgents((data?.agents || []).filter((a) => asks.agent(a) && hitsAgent(a))).map((agent) => ({ agent, asks: true })),
+        ...allRows()
+          .filter((t) => asks.thread(t) && hitsThread(t))
+          .sort(latest)
+          .slice(0, words.length ? 12 : 6)
+          .map((thread) => ({ thread, asks: true })),
+      ]
+    : [];
   const ctxAgents: NamedPick[] =
-    data && (only || words.length > 0)
-      ? sortAgents((data.agents || []).filter((a) => !offered.has(a.id) && !hiddenAgent(a) && !inactiveAgent(a) && (words.length > 0 || a.mine !== false)))
-          .filter((a) => !words.length || hit(`${a.name} ${a.id} ${a.kind || ""} ${a.machine || data.machine || ""} ${a.host || ""} ${a.bio || ""} agent`))
+    data && ((only && !asks) || words.length > 0)
+      ? sortAgents((data.agents || []).filter((a) => !offered.has(a.id) && !asks?.agent(a) && !hiddenAgent(a) && !inactiveAgent(a) && (words.length > 0 || a.mine !== false)))
+          .filter(hitsAgent)
           .slice(0, words.length ? 12 : 8)
           .map((agent) => ({ agent }))
       : [];
@@ -391,12 +415,11 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
   for (const t of opts.extraThreads || []) if (t?.id && !seenThreads.has(t.id)) seenThreads.set(t.id, { t, searched: true });
   const ctxThreads: NamedPick[] = [...seenThreads.values()]
     .filter(({ t, searched }) => {
-      if (t.id === opts.thread || t.hidden || listed.has(t.id)) return false;
-      if (!words.length) return !t.archived;
-      if (searched) return true;
-      return hit(`${t.label || ""} ${t.title || ""} ${t.talk ? "your thread" : agentOf(t.agent).name} ${t.branch || ""} ${t.repo || ""} ${t.machine || ""} thread`);
+      if (t.id === opts.thread || t.hidden || listed.has(t.id) || asks?.thread(t)) return false;
+      if (!words.length) return !t.archived && !asks;
+      return searched || hitsThread(t);
     })
-    .sort((a, b) => Number(!!a.t.archived) - Number(!!b.t.archived) || String(b.t.updated || b.t.started || "").localeCompare(String(a.t.updated || a.t.started || "")))
+    .sort((a, b) => Number(!!a.t.archived) - Number(!!b.t.archived) || latest(a.t, b.t))
     .slice(0, words.length ? 12 : 6)
     .map(({ t }) => ({ thread: t }));
   // Your contacts, by their names and handles: their bell rings when a thread they can see names them.
@@ -406,7 +429,7 @@ export function mentionRows(q: string, here: string | null, opts: MentionOpts = 
     .slice(0, words.length ? 12 : 6)
     .map((person) => ({ person }));
   const rest = [...rows.slice(0, 40), ...notes.slice(0, words.length ? 20 : 6).map((note) => ({ note })), ...links, ...spaces.slice(0, 20).map((ws) => ({ ws }))];
-  return [...agents, ...presets, ...ctxAgents, ...people, ...ctxThreads, ...rest];
+  return [...agents, ...presets, ...asked, ...ctxAgents, ...people, ...ctxThreads, ...rest];
 }
 export const namedStyle = (x: MentionRow): React.CSSProperties => (isAgentPick(x) ? hueVars(x.agent) : x.agent ? hueVars(x.agent.id) : x.thread ? (x.thread.agent ? hueVars(x.thread.agent) : ({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties)) : x.ws || x.task || x.note || x.person ?({ "--hue": "var(--ink-2)", "--tint": "var(--well)" } as React.CSSProperties) : x.group ? groupStyle(x.group) : pageStyle(x.p));
 // `s`, with the typed words of `q` bold where they start a word of it.
@@ -642,10 +665,7 @@ export type { NameRef };
 // A thread's record as the page has it, with what the server sent around it: the open one, a card in the feed, a row.
 function recOf(id: string | null | undefined): (Thread & { names?: Record<string, NameRef | string> }) | null {
   if (!id) return null;
-  const app = getApp();
-  const open = app.open?.id === id ? app.open.detail : null;
-  const card = app.feed?.records[`thread:${id}`] as Thread | undefined;
-  return (open as Thread) || card || threadRow(id) || null;
+  return threadRecord(id) || null;
 }
 const nearby = new WeakMap<object, { names: Map<string, NameRef>; re: RegExp | null; data: unknown }>(); // names it came with -> them, with the pattern that finds them (and the agents' names it read them by)
 // The names a thread's words may use (`from`: its id), and the pattern that finds them; null when it has none.

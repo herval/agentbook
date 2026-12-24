@@ -8,7 +8,7 @@ import { agentName, workspaces } from "../../lib/agents.ts";
 import { getDraft, useDraft } from "../../lib/hooks.ts";
 import { useApp } from "../../lib/store.ts";
 import type { Scope } from "../../lib/types.ts";
-import { Avatar, YouAvatar } from "../Avatar.tsx";
+import { Avatar } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
 import { MenuPick } from "../MenuPick.tsx";
 import { MsgBox } from "../MsgBox.tsx";
@@ -53,7 +53,6 @@ export function TaskComposer({ scope }: { scope: Scope }) {
     <section className="card compose compose--task-new">
       <form onSubmit={(e) => (e.preventDefault(), void send(getDraft("task-compose")))}>
         <div className="compose-row">
-          <YouAvatar size="" />
           <div className="text-box">
             <MsgBox presets draft="task-compose" placeholder={pg ? `What needs doing on ${pg.title}?` : gr ? `What needs doing in ${gr.name}?` : "What needs doing? The first line is the title…"} label="Task" onSend={(t) => void send(t)} />
           </div>

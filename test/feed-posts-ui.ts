@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Replying under a post on your feed, in a real browser (web/components/post/FeedPostCard.tsx): what you say shows as
-// soon as it's sent, on the feed and on the post's own page (web/views/feed/PostPage.tsx), and so does what its poster
-// says back while you look. And what a post says is drawn as markdown.
+// Replying under a post a key made on your feed, in a real browser (web/components/post/PostReplies.tsx), in the box
+// every message is written in: what you say shows as soon as it's sent, on the feed and on the post's own page
+// (web/views/feed/PostPage.tsx), and so does what its poster says back while you look. And what a post says is drawn as
+// markdown. The box of a post from a thread of yours, its thread's own: test/job-reply-ui.ts.
 // Run: node test/feed-posts-ui.ts   (needs Chrome: CHROME=<path>)
 
 import { check, sleep, start, until } from "./harness-chrome.ts";
@@ -20,10 +21,12 @@ for (const [where, hash, width] of [
   const tab = await t.openTab(cookie, width);
   await tab.go(hash);
   const said = (text: string) => until(() => tab.js(`[...document.querySelectorAll(".fp-said .cmt-bub p")].some((p) => p.textContent === ${JSON.stringify(text)})`), 3000);
-  const box = ".fp-reply input";
+  const box = `form[data-fpost="${id}"] .text-box ab-box`;
   await until(() => tab.js(`!!document.querySelector(${JSON.stringify(box)})`));
   // Let what came with the page's own loading settle: only the reply's news is left to bring it.
   await sleep(1500);
+  const has = await tab.js(`(() => { const f = document.querySelector('form[data-fpost="${id}"]'); return [!!f.querySelector(".av.you"), f.querySelector("button[type=submit]")?.textContent.trim(), !!f.querySelector('[aria-label="Attach files"]')].join(); })()`);
+  check(has === "false,Send,false", `on ${where}, the box has Send, and no Attach: a key's source takes words alone; and no picture of yours beside it`, String(has));
   const mine = `Hi from ${where}`;
   await tab.click(box);
   await tab.type(mine);
@@ -33,6 +36,9 @@ for (const [where, hash, width] of [
   const back = `Hello back on ${where}`;
   await say({ id: "hello", reply: back });
   check(await said(back), `on ${where}, what its poster says back shows too`);
+  // From the top: Archive's row, what was said, and the box last, as a thread's card has them.
+  const rows = await tab.js(`(() => { const f = document.querySelector('form[data-fpost="${id}"]'); const c = f.closest("article"); const all = [["Archive", c.querySelector(".post-acts")], ...[...c.querySelectorAll(".cmt")].map((e) => ["said", e]), ["box", f]]; const top = (e) => e[1].getBoundingClientRect().top; return all.sort((a, b) => top(a) - top(b)).map(([n]) => n).join(" "); })()`);
+  check(/^Archive( said){2,} box$/.test(String(rows)), `on ${where}, the box is under what was said, and that under Archive`, String(rows));
   await tab.shot(`feed-post-${where.replace(/\W+/g, "-")}`);
 }
 // The rest of the post changes under your eyes too, and going from one post's page to another hears of the new one.

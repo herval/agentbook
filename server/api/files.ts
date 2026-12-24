@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileOf, outOfMemory } from "../../plugin/shared/store.ts";
 import { PREVIEW_URL } from "../config.ts";
-import { blobs, relay, state } from "../core/state.ts";
+import { accounts, blobs, relay, state } from "../core/state.ts";
 import { PREVIEW_HOST, fail, ok, readBody, route, safeName } from "../core/http.ts";
 import type { Req, Res } from "../core/http.ts";
 import type { Answer, MediaAnswer, SignedBody } from "../core/types.ts";
@@ -14,6 +14,7 @@ import { postOr404, seesWork } from "../core/follows.ts";
 import { signedFrom, signingOf, toSign, toSignFor } from "../core/commands.ts";
 import { FILE_HEADERS, aloneDocument, askDocument, asksFirst, fileDocument, openToken, saidOpen, shownIn } from "../file-page.ts";
 import { talkSeen } from "./talks.ts";
+import { fileUnderPost } from "./feed-posts.ts";
 
 // Files you send: to a post (?post=), as the answer to a file question (?question=), or attached to a message or a
 // post you haven't sent yet (?draft=1). They're kept here, and the machine they're for fetches them.
@@ -101,12 +102,12 @@ route("GET", "/api/files/:id", async (req, res, { params, query }) => {
   } else {
     const fp = f && r.D.store.state.sessions[f.post];
     const inTalk = (fid: string) => Object.values(state.talks || {}).some((t) => talkSeen(req, t) && t.messages.some((m) => (m.files || []).some((x) => x.id === fid)));
-    const may = up ? up.owner === req.user.id || inTalk(params.id) : f && (isOwner(req, r.D) || (fp && seesWork(req, postRef(relay.idOf(r.D, f.post)))));
+    const may = up ? up.owner === req.user.id || inTalk(params.id) || fileUnderPost(req.user.id, params.id) : f && (isOwner(req, r.D) || (fp && seesWork(req, postRef(relay.idOf(r.D, f.post)))));
     if (!may) return fail(res, 404, "Unknown file");
     // Someone else's, alone in a tab of a browser that can't keep its code from sending out what's typed in it.
     const theirs = up ? up.owner !== req.user.id : !isOwner(req, r!.D);
     if (page === "tab" && theirs && asksFirst(req) && !saidOpen(query.get("o"), params.id, req.user.id)) {
-      const who = up ? Object.values(state.talks || {}).find((t) => t.messages.some((m) => (m.files || []).some((x) => x.id === params.id)))?.by : ownerOf(r!.D)?.username;
+      const who = up ? accounts.byId(up.owner || "")?.username : ownerOf(r!.D)?.username;
       const ask = askDocument(req, { title: f?.title || name, who: who || null, what: "file", key: `file:${params.id}`, me: viewerName(req) || "", to: `${here}?o=${openToken(params.id, req.user.id)}` });
       res.writeHead(200, ask.headers);
       return res.end(ask.html);

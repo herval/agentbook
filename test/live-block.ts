@@ -161,7 +161,7 @@ try {
   const at = JSON.parse(await g.js(`(() => { const r = document.getElementById("ask").getBoundingClientRect(); return JSON.stringify([r.x + r.width / 2, r.y + r.height / 2]); })()`));
   await g.click(at[0], at[1]);
   const asked = await until(() => tab.js(`(() => { const b = document.querySelector("[data-nbox]"); return b && /What if it were 40/.test(b.textContent) ? b.innerHTML : null; })()`), 4000);
-  check(/data-to-agent=/.test(String(asked)), "a question it asks is a comment beside it, an agent named, for you to send", String(asked));
+  check(/data-ref="agent:/.test(String(asked)), "a question it asks is a comment beside it, an agent named, for you to send", String(asked));
   await tab.go(`#/notes/${id}`);
   const g2 = (await t.frame(/files\/slider\.html/, [g.id]))!;
   check((await until(() => g2.js(reads))) === "17 seats", "and the doc opened again has it as it was left", await g2.js(reads));

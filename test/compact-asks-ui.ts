@@ -137,7 +137,7 @@ try {
   await ask("kite", "Clean the build", { kind: "permission", title: "Allow Bash?", tool_name: "Bash", preview: "cd /srv/app\nrm -rf build\nmake all", request_id: "r2" });
   await ask("heron", "Ship the queue", { title: "Merge the queue change now?", options: ["Merge now", "Merge after the next release", "Not yet"] });
   await ask("finch", "Build the menubar", { title: "Which icon?", options: ["Outline|matches the system icons", "Filled"], default: "Outline", until: "23:45" });
-  await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?" });
+  await ask("plover", "Forecast the bill", { kind: "text", title: "What growth should it assume?", default: "9%" });
   await ask("snipe", "Split the tests", { kind: "multi", title: "Which run every night?", options: ["Unit", "Browser", "Load"] });
   await req("POST", "/api/procs/p-snipe/questions", { body: { kind: "text", title: "At what time?" } });
   // A subthread's, and a tool with a name wider than a phone.
@@ -244,8 +244,17 @@ try {
   check((await answered("wren"))?.value === "allow", "Allow allows it");
   await press(tab, "heron", "Not yet");
   check((await answered("heron"))?.value === "Not yet", "a choice is sent as it's written");
-  await tab.js(`(() => { const f = ${boxOf("plover")}.querySelector("form"); f.querySelector("input").value = "12%"; f.requestSubmit(); })()`);
-  check((await answered("plover"))?.value === "12%", "so are your own words");
+  const line = `${boxOf("plover")}.querySelector("ab-box")`;
+  const write = async (text: string) => {
+    await tab.js(`(() => { ${line}.focus(); getSelection().selectAllChildren(${line}); document.execCommand("insertText", false, ${JSON.stringify(text)}); })()`);
+    for (const type of ["keyDown", "keyUp"]) await tab.cdp("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  check((await tab.js(`${line}.textContent`)) === "9%", "a question for words has its default in its box");
+  await write("x".repeat(2001));
+  const over = await until(() => tab.js(`[...document.querySelectorAll(".toast")].map((x) => x.innerText).find((x) => /1 character over/.test(x))`));
+  check(!!over && (await tab.js(`${line}.textContent.length`)) === 2001, `an answer too long to send stays there, and says by how much (${over})`);
+  await write("12%");
+  check((await answered("plover"))?.value === "12%", "so are your own words, with Enter");
   await press(tab, "snipe", "Unit");
   await press(tab, "snipe", "Load");
   await press(tab, "snipe", "Send 2 choices");

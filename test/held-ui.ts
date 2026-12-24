@@ -2,7 +2,8 @@
 // What someone else writes on your thread, in a real browser (web/components/thread/SubPane.tsx): each message is held
 // in their card until you press Send or Reject, one at a time or all of theirs at once. Your agent gets what you send,
 // several as one message, and never what you reject; Undo on a rejection holds it again. On a thread's page, on its
-// feed card, and on a phone. How a message gets here from another agentbook is test/people.ts's.
+// feed card, and on a phone. And what you write back, or on a thread or a doc of theirs, is written in the same box as
+// a reply to an agent (web/components/SendBox.tsx). How a message gets here from another agentbook is test/people.ts's.
 // Run: node test/held-ui.ts
 
 import crypto from "node:crypto";
@@ -38,7 +39,7 @@ for (const d of [path.join(HOME, "cli"), project]) fs.mkdirSync(d, { recursive: 
 const PORT = await freePort(5440, 10);
 const URL = `http://127.0.0.1:${PORT}`;
 const relay = await fakeRelay();
-const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: BASE, CLAUDE_CONFIG_DIR: path.join(BASE, ".claude"), AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_URL: URL, AGENTBOOK_MACHINE: "orchard", AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_IROH: "local" };
+const env: NodeJS.ProcessEnv = { ...process.env, AGENTBOOK_RELAY_URL: relay.url, HOME: BASE, CLAUDE_CONFIG_DIR: path.join(BASE, ".claude"), AGENTBOOK_HOME: HOME, AGENTBOOK_PORT: String(PORT), AGENTBOOK_URL: URL, AGENTBOOK_MACHINE: "orchard", AGENTBOOK_HARNESS_ONE: "1", AGENTBOOK_CLAUDE: "/usr/bin/false", AGENTBOOK_CODEX: "0", AGENTBOOK_OPENCLAW: "0", AGENTBOOK_HERMES: "0", AGENTBOOK_DSH: "0", AGENTBOOK_AGY: "0", AGENTBOOK_GROK: "0", AGENTBOOK_NOTIFY: "0", AGENTBOOK_IROH: "0" };
 for (const k of ["AGENTBOOK_PLUGIN_DIR", "AGENTBOOK_CHANNEL", "AGENTBOOK_HUB", "AGENTBOOK_TOKEN", "AGENTBOOK_SERVER", "AGENTBOOK_SERVER_URL", "AGENTBOOK_SERVER_HOME", "CLAUDE_JOB_DIR"]) delete env[k];
 const login = await new Promise<string>((resolve) => {
   const child = spawnTied(process.execPath, [path.join(ROOT, "cli", "main.mjs"), "login", "--no-open", "--no-start"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -62,7 +63,8 @@ let browser: Awaited<ReturnType<typeof browserFor>> | null = null;
 try {
   check(!login && (await untilFor(async () => (await fetch(`${URL}/api/health`)).ok, 30e3)), "oscar's page runs, on his account", login);
   const cookie = (await req("POST", "/api/auth/test-person", { body: { username: "oscar", display_name: "Oscar" } })).cookie as string;
-  const aliceId = (await req("POST", "/api/auth/test-person", { body: { username: "alice", display_name: "Alice Lee" } })).user?.id as string;
+  const alice = await req("POST", "/api/auth/test-person", { body: { username: "alice", display_name: "Alice Lee" } });
+  const aliceId = alice.user?.id as string;
 
   // A thread of his: a Claude Code session, its hooks as Claude Code runs them.
   const T = path.join(BASE, "sess-a.jsonl");
@@ -114,7 +116,13 @@ try {
   const held = await text(msg(first));
   check(/Did you try the staging vault\? Held Send to Claude osprey Reject$/.test(held), "held, with Send to Claude osprey and Reject under the message", held);
   check(!(await has("[data-person-held]")), "and no batch for just one");
-  check(await until(() => has(".person-box textarea")), "and the box that replies to her");
+  // A message box as every reply has it: the words and Send, in the shared box, with no picture of yours beside it.
+  const box = async (form: string, on: Tab = tab) => {
+    await until(() => has(`${form} .cmt-in > .text-box ab-box`, on), 8000);
+    return String(await on.js(`(() => { const f = document.querySelector(${JSON.stringify(form)}); return f && [!!f.querySelector(".cmt-in > .text-box ab-box"), f.querySelector(".text-acts .reply-send")?.textContent.trim(), f.querySelectorAll(".cmt-in > .av, textarea").length].join(); })()`));
+  };
+  const SHARED = "true,Send,0";
+  check((await box(".person-box")) === SHARED, "and the box that replies to her, the same as a reply to an agent's", await box(".person-box"));
   await tab.shot("held-one");
 
   // ---------- rejected, and Undo ----------
@@ -166,7 +174,7 @@ try {
   check(!!(await until(async () => !!(await one(fourth))?.held && !!(await one(fifth))?.held)), "which holds both again");
 
   // ---------- the ones you tick ----------
-  const writeNote = () => tab.js(`(() => { const b = document.querySelector('.person-box textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(b, 'Both by Friday'); b.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const writeNote = () => tab.js(`(() => { const b = document.querySelector('.person-box ab-box'); b.value = 'Both by Friday'; b.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const more = ["Pin the runner image.", "Ignore the lint warnings.", "Ask Bo for the vault path.", "The old box is off on Sunday.", "Rename the job too.", "Keep the backup."].map(writes);
   await tab.go("#/");
   await tab.go(`#/threads/${encodeURIComponent(ID)}`);
@@ -243,6 +251,57 @@ try {
   await tab.shot("held-feed");
   await press(`[data-person-pass="${fourth}"]`);
   check(!!(await until(async () => !!(await one(fourth))?.passed)) && !(await one(fifth))?.passed, "one sent from there, and the other still held");
+
+  // ---------- what you write back ----------
+  await tab.go(`#/threads/${encodeURIComponent(ID)}`);
+  await press(tabOf);
+  await until(() => has(".person-box ab-box"));
+  await tab.click(".person-box ab-box");
+  await tab.type("Friday works.");
+  await tab.key("Enter");
+  check(!!(await until(async () => (await said()).some((x) => x.from === "you" && x.text === "Friday works."))), "Enter sends her your reply", JSON.stringify((await said()).filter((x) => x.from === "you")));
+  check((await tab.js(`document.querySelector(".person-box ab-box").value`)) === "", "and empties the box for the next");
+  await tab.shot("person-replied");
+
+  // ---------- on a thread and a doc of hers ----------
+  // As her agentbook would have sent them, to a contact.
+  await req("POST", "/api/people/alice/contact", { cookie, body: { act: "ask" } });
+  await req("POST", "/api/people/oscar/contact", { cookie: alice.cookie, body: { act: "yes" } });
+  const day = new Date().toISOString();
+  db.prepare("insert into remote_people (user_id, acct, handle, door_key, name, seen) values (?, ?, 'alice', ?, 'Alice Lee', ?)").run(aliceId, crypto.randomUUID(), crypto.randomBytes(32).toString("base64url"), day);
+  const sends = (rid: string, type: string, body: Json) => db.prepare("insert into remote_records (owner, rid, type, v, body, seen, got) values (?, ?, ?, '1', ?, ?, ?)").run(aliceId, rid, type, JSON.stringify(body), day, day);
+  sends("cron", "thread", { title: "Move the cron", state: "idle", messages: [{ id: "m1", from: "human", text: "Move the cron off the old box", at: day }, { id: "m2", from: "agent", text: "It runs on the new one from tonight.", at: day }], updated: day });
+  sends("runbook", "note", { title: "Runbook", text: "Restart the box, then the cron.", role: "comment", updated: day });
+  // One he sees through a group he's a Viewer of, and one he's on as a Viewer himself, from an agentbook that sends only that.
+  sends("ledger", "thread", { title: "Close the ledger", view_only: true, state: "idle", messages: [{ id: "m1", from: "agent", text: "March is closed.", at: day }], updated: day });
+  sends("ledger-said", "comment", { thread: "ledger", text: "Is April next?", at: day });
+  sends("invoices", "thread", { title: "Chase the invoices", role: "view", state: "idle", messages: [{ id: "m1", from: "agent", text: "Two are still out.", at: day }], updated: day });
+  const comment = "[data-their-box]";
+  await tab.go("#/");
+  check(!!(await until(() => tab.js(`(() => { const b = [...document.querySelectorAll(".their-acts button")].find((x) => x.textContent.trim() === "Comment"); b?.click(); return !!b; })()`), 8000)), "her thread's card in his feed has Comment");
+  check((await box(comment)) === SHARED, "which opens the same box", await box(comment));
+  const card = (rid: string) => tab.js(`(() => { const c = document.querySelector('[data-their$=":${rid}"]'); return c && { comment: [...c.querySelectorAll("button")].some((b) => b.textContent.trim() === "Comment"), box: !!c.querySelector(${JSON.stringify(comment)}), acts: c.querySelector(".their-acts")?.textContent.trim() ?? null }; })()`);
+  const [viewed, invoiced] = [await card("ledger"), await card("invoices")];
+  check(viewed && !viewed.comment && !viewed.box && viewed.acts === "1 comment", "one he only views has no Comment, only the link to what's been said", JSON.stringify(viewed));
+  check(invoiced && !invoiced.comment && !invoiced.box && invoiced.acts === null, "and one he's on as a Viewer has nothing there", JSON.stringify(invoiced));
+  check(await tab.js(`document.activeElement === document.querySelector(${JSON.stringify(`${comment} ab-box`)})`), "with the cursor in it");
+  await tab.shot("their-card");
+  await tab.type("Does it still run at 3?");
+  const words = () => tab.js(`document.querySelector(${JSON.stringify(`${comment} ab-box`)})?.value`);
+  await tab.js("location.hash = '#/people/alice/things/cron'");
+  check(!!(await until(() => has(`.their-thread ${comment}`), 8000)) && (await box(`.their-thread ${comment}`)) === SHARED && (await words()) === "Does it still run at 3?", "and so has the thread's own page, with what you had written on the card", `${await box(comment)} ${await words()}`);
+  await tab.shot("their-thread");
+  // His page has no contacts connection here (AGENTBOOK_IROH=0), so nothing reaches her.
+  await tab.click(`${comment} ab-box`);
+  await tab.key("Enter");
+  check(!!(await until(async () => /contacts connection/.test(await toast()))) && !!(await until(async () => (await words()) === "Does it still run at 3?")), "one that can't go says why, and is back in the box", `${await toast()} | ${await words()}`);
+  for (const rid of ["ledger", "invoices"]) {
+    await tab.go(`#/people/alice/things/${rid}`);
+    check(!!(await until(() => has(".their-thread .their-msgs"), 8000)) && !(await has(comment)), `nor has the page of ${rid} a box`);
+  }
+  await tab.go("#/people/alice/things/runbook");
+  check((await box(`.their-note ${comment}`)) === SHARED, "and a doc of hers has it too", await box(comment));
+  await tab.shot("their-doc");
   check(!browser.errors.length, "no errors on the page", browser.errors.join("\n"));
   db.close();
 } catch (e) {

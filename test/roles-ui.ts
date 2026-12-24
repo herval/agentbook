@@ -98,7 +98,7 @@ try {
   }
   check(await until(async () => (await cam.js(TOOLS)) === "Comment,Suggest", 5000), "words picked in the doc by who can comment get Comment and Suggest", String(await cam.js(TOOLS)));
   await sleep(500);
-  check((await vic.js(TOOLS)) === "" && !(await vic.js(`!!document.querySelector('.cc .nbox, .cc textarea, .cc input')`)), "by who can only view it, nothing, and its comments have no box to answer in", String(await vic.js(TOOLS)));
+  check((await vic.js(TOOLS)) === "" && !(await vic.js(`!!document.querySelector('.cc ab-box, .cc textarea, .cc input')`)), "by who can only view it, nothing, and its comments have no box to answer in", String(await vic.js(TOOLS)));
   await cam.shot("doc-cam-words");
   // Suggest: other words for them.
   const suggest = `[...document.querySelectorAll('.nb-tb button')].find((b) => b.textContent.trim() === 'Suggest')`;
@@ -121,7 +121,7 @@ try {
   await cam.js(pickWords("the first"));
   await until(async () => /^Comment/.test(String(await cam.js(TOOLS))));
   await cam.js(`[...document.querySelectorAll('.nb-tb button')][0].click()`);
-  await until(() => cam.js(`!!document.activeElement?.closest('.cc, .nc, aside, [class*=rail]') && document.activeElement.matches('.nbox, textarea, [contenteditable]')`), 5000);
+  await until(() => cam.js(`!!document.activeElement?.closest('.cc, .nc, aside, [class*=rail]') && document.activeElement.matches('ab-box, textarea, [contenteditable]')`), 5000);
   await cam.type("Who are they?");
   await cam.key("Enter");
   check(await until(async () => (await doc()).comments?.some((c: Json) => c.quote === "the first" && c.msgs[0].text === "Who are they?" && c.msgs[0].by.user === "cam"), 6000), "Comment says something on them", JSON.stringify((await doc()).comments));
@@ -142,8 +142,8 @@ try {
 
   // ---------- a page, commented on ----------
   await cam.go(hash("page"));
-  await until(() => cam.js(`!!document.querySelector('.talk-foot .nbox')`));
-  await cam.js(`document.querySelector('.talk-foot .nbox').focus()`);
+  await until(() => cam.js(`!!document.querySelector('.talk-foot ab-box')`));
+  await cam.js(`document.querySelector('.talk-foot ab-box').focus()`);
   await cam.type("Is this since Monday?");
   await cam.key("Enter");
   check(await until(async () => (await req("GET", api("page"), { cookie })).comments?.some((c: Json) => c.msgs[0].text === "Is this since Monday?" && c.msgs[0].by.user === "cam"), 6000), "who can comment on a page says something on it");

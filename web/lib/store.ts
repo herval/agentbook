@@ -40,6 +40,8 @@ export interface AppState {
   conn: "connecting" | "reconnecting" | null;
   feed: FeedList | null;
   open: OpenThread | null;
+  // The thread behind the feed post on a page of its own (PostPage.tsx), which the box under the post writes to.
+  behind: Thread | null;
   // Where you are (route.ts).
   route: Route;
   // The page code the server hands out, as it said when this page loaded (a newer one reloads the page).
@@ -58,6 +60,7 @@ export const useApp = create<AppState>(() => ({
   conn: "connecting",
   feed: null,
   open: null,
+  behind: null,
   route: parseRoute(),
   ui: null,
 }));
@@ -80,14 +83,14 @@ export const useAgent = (id: string | null | undefined): AgentSeen => useApp((s)
 // A thread's row, wherever the page has it: the chrome's, another screen's, a card the feed shows, or the open thread.
 export function threadRow(id: string | null | undefined, s: AppState = getApp()): Thread | undefined {
   if (id == null) return undefined;
-  return s.rows[id] || s.more[id] || (s.feed?.records[`thread:${id}`] as Thread) || (s.open?.id === id ? (s.open.detail as Thread) : undefined);
+  return s.rows[id] || s.more[id] || (s.feed?.records[`thread:${id}`] as Thread) || (s.open?.id === id ? (s.open.detail as Thread) : undefined) || (s.behind?.id === id ? s.behind : undefined);
 }
 export const useThreadRow = (id: string | null | undefined) => useApp((s) => threadRow(id, s));
-// The same as fully as the page has it: its open page's record, or the feed's, ahead of its row, which holds only what
-// lists read (server/side.ts's ROW: no rt or mode).
+// The same as fully as the page has it: its open page's record, the one behind a post on its page, or the feed's, ahead
+// of its row, which holds only what lists read (server/side.ts's ROW: no rt, mode or guests).
 export function threadRecord(id: string | null | undefined, s: AppState = getApp()): Thread | undefined {
   if (id == null) return undefined;
-  return (s.open?.id === id ? (s.open.detail as Thread) : undefined) || (s.feed?.records[`thread:${id}`] as Thread) || threadRow(id, s);
+  return (s.open?.id === id ? (s.open.detail as Thread) : undefined) || (s.behind?.id === id ? s.behind : undefined) || (s.feed?.records[`thread:${id}`] as Thread) || threadRow(id, s);
 }
 export const useThreadRecord = (id: string | null | undefined) => useApp((s) => threadRecord(id, s));
 // Rows another screen's answer brought (a page's, a group's, a task's threads), kept so links and chips find them.

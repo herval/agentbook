@@ -1,11 +1,12 @@
-// The box a message is written in, the same wherever you write one: under a thread and on its card, in a thread of a
-// person's own, under a subagent or a command, and to every thread of a group. The words (MsgBox: @ to name things,
-// pasted pictures, a draft that's kept), Attach, and the button that sends. What a box has of its own goes in `extra`
-// (Poll) and `children` (a button that says more than Send: ReplyBox's SendSplit); what's under it, whoever draws it
-// adds. It goes in a form, which sends it.
+// The box a message is written in, the same wherever you write one: under a thread and on its card (ReplyBox), in a
+// thread of a person's own (TalkReplyBox), under a subagent or a command (SubPane), under a post (PostReplies), on a line
+// of a diff (diff-view.tsx), on a pull request (PullActs.tsx), and wherever words alone go (WordsBox: to a person, in a
+// comment on a doc or a page, as an answer). The words (MsgBox: @ to name things, pasted pictures, a draft that's kept),
+// Attach, and the button that sends; not your picture, since only you write in it. What a box has of its own goes in
+// `extra` (Poll) and `children` (a button that says more than Send: ReplyBox's SendSplit); what's under it, whoever draws
+// it adds. It goes in a form, which sends it.
 import type { ReactNode } from "react";
 import { pickFile } from "../lib/api.ts";
-import { YouAvatar } from "./Avatar.tsx";
 import { Icon } from "./Icon.tsx";
 import { MsgBox } from "./MsgBox.tsx";
 import type { MsgBoxProps } from "./MsgBox.tsx";
@@ -23,15 +24,24 @@ export function SendButton({ to, named = false, off = false }: { to?: string; na
   );
 }
 
-// `face`: your picture beside it. `noFiles`: files can't go (its thread's folder is gone). With `stageKey` null, it has
-// no Attach: what it sends takes none.
-export function SendBox({ face = true, noFiles = false, extra, children, ...box }: MsgBoxProps & { face?: boolean; noFiles?: boolean; extra?: ReactNode; children: ReactNode }) {
+// `noFiles`: files can't go (its thread's folder is gone). With `stageKey` null, it has no Attach: what it sends takes
+// none. `onClose`: a box that opened where you comment (a line of a diff, a review, a contact's card) closes with Esc, or
+// the X beside it, which is all a phone has; what was written stays its draft.
+export function SendBox({ noFiles = false, onClose, extra, children, ...box }: MsgBoxProps & { noFiles?: boolean; onClose?: () => void; extra?: ReactNode; children: ReactNode }) {
   const files = box.stageKey === undefined ? box.draft : box.stageKey;
   return (
     <div className="cmt-in">
-      {face && <YouAvatar />}
       <div className="text-box">
-        <MsgBox {...box} stageKey={files} />
+        <MsgBox
+          {...box}
+          stageKey={files}
+          onKeyDown={(e) => {
+            box.onKeyDown?.(e);
+            if (!onClose || e.key !== "Escape" || e.defaultPrevented || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            onClose();
+          }}
+        />
         {/* One item of the box, so they go under the words together where there isn't room for both (.text-acts). */}
         <div className="text-acts">
           {extra}
@@ -43,6 +53,11 @@ export function SendBox({ face = true, noFiles = false, extra, children, ...box 
           {children}
         </div>
       </div>
+      {onClose && (
+        <button className="icon-btn cmt-x" type="button" aria-label="Close" title="Close" onClick={onClose}>
+          <Icon name="x" />
+        </button>
+      )}
     </div>
   );
 }

@@ -6,6 +6,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { post } from "../../lib/api.ts";
 import { ago, plural } from "../../lib/format.ts";
+import { getDraft } from "../../lib/hooks.ts";
 import { personHref, theirThingHref } from "../../lib/route.ts";
 import { toast } from "../../lib/toast.ts";
 import type { TheirCard, TheirSaid } from "../../lib/types.ts";
@@ -13,6 +14,7 @@ import { AgentPortrait, Avatar } from "../Avatar.tsx";
 import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
 import { Markdown } from "../Markdown.tsx";
+import { WordsBox } from "../WordsBox.tsx";
 import { unpictured } from "../../lib/their-text.ts";
 import { THEIRS_DRAWN, TheirWidget } from "./TheirWidget.tsx";
 import { Hl } from "../post/util.tsx";
@@ -150,39 +152,42 @@ function Said({ m, c }: { m: TheirSaid; c: TheirCard }) {
   );
 }
 
-// A comment on a thread of theirs: it goes to their page, and everyone who sees the thread reads it; its agent doesn't.
-function CommentBox({ c }: { c: TheirCard }) {
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const send = async () => {
-    if (!text.trim() || busy) return;
-    setBusy(true);
-    const r = await post(`/api/people/${enc(c.username)}/things/${enc(c.rid)}/comments`, { text: text.trim() });
-    setBusy(false);
-    if (!r.ok) return;
-    setText("");
-    setOpen(false);
-    toast(`Sent to ${firstName(c)}'s agentbook.`);
+// Where a comment on a thread of theirs goes: to their page, for them and everyone who sees the thread, not its agent.
+export const commentsAt = (username: string, rid: string) => `/api/people/${enc(username)}/things/${enc(rid)}/comments`;
+const draftOf = (to: string) => `their:${to}`;
+// The box for a comment on a thread or a doc of theirs, on its card and on its own page: the same draft in both.
+export function CommentBox({ to, name, body = (text) => ({ text }), placeholder = "Comment…", sent, ...box }: { to: string; name: string; body?: (text: string) => object; placeholder?: string; sent: () => unknown; autoFocus?: boolean; onClose?: () => void }) {
+  const send = async (text: string) => {
+    const r = await post(to, body(text));
+    if (r.ok) {
+      toast(`Sent to ${name}'s agentbook.`);
+      sent();
+    }
+    return r;
   };
-  if (!open)
+  return <WordsBox data-their-box="" draft={draftOf(to)} placeholder={placeholder} label="Comment" to={name} send={send} {...box} />;
+}
+
+function CardComment({ c }: { c: TheirCard }) {
+  const to = commentsAt(c.username, c.rid);
+  // Open with what you had written there; the cursor goes in only when you press Comment.
+  const [open, setOpen] = useState<boolean | "pressed">(() => !!getDraft(draftOf(to)));
+  const name = firstName(c);
+  // A Viewer there writes nothing: they read what others wrote.
+  if (c.view_only && !c.comments) return null;
+  if (c.view_only || !open)
     return (
       <div className="their-acts">
-        <button className="btn btn--sm btn--line" type="button" onClick={() => setOpen(true)}>
-          <Icon name="comment" />
-          Comment
-        </button>
+        {c.view_only ? null : (
+          <button className="btn btn--sm btn--line" type="button" onClick={() => setOpen("pressed")}>
+            <Icon name="comment" />
+            Comment
+          </button>
+        )}
         {c.comments ? <a href={theirThingHref(c.username, c.rid)}>{plural(c.comments, "comment")}</a> : null}
       </div>
     );
-  return (
-    <div className="their-send">
-      <textarea value={text} rows={2} autoFocus placeholder={`Comment for ${firstName(c)} and everyone who sees this thread; its agent doesn't get it`} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => (e.key === "Enter" && (e.metaKey || e.ctrlKey) ? void send() : e.key === "Escape" ? setOpen(false) : null)} />
-      <button className="btn btn--sm" type="button" disabled={!text.trim() || busy} onClick={send}>
-        Comment
-      </button>
-    </div>
-  );
+  return <CommentBox to={to} name={name} placeholder={`Comment for ${name} and everyone on this thread${c.talk ? "" : ", not the agent"}…`} autoFocus={open === "pressed"} onClose={() => setOpen(false)} sent={() => setOpen(false)} />;
 }
 
 function ThreadOf({ c }: { c: TheirCard }) {
@@ -230,7 +235,7 @@ function ThreadOf({ c }: { c: TheirCard }) {
         ) : (
           more
         )}
-        <CommentBox c={c} />
+        <CardComment c={c} />
       </div>
     </>
   );

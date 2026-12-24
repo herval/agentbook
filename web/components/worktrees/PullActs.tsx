@@ -9,7 +9,7 @@ import { agentOf } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
 import type { PullThread, Thread, WipPull } from "../../lib/types.ts";
 import { Icon, type IconName } from "../Icon.tsx";
-import { MsgBox } from "../MsgBox.tsx";
+import { SendBox, SendButton } from "../SendBox.tsx";
 import { markDone, keepTold, sendingNow, setBox, usePage } from "./PageState.ts";
 import { ghBody, prLaunch, prPlace, sessionById, useWorld, wipAgent, wipLaunch, type BranchRead, type Wip } from "./wips.ts";
 import { agoText } from "../../lib/format.ts";
@@ -72,6 +72,8 @@ export function tellee(x: Wip): Tellee | null {
 }
 // What a key names on its page: a review thread ("t:"), a review ("r:"), a comment ("c:"), a file ("f:"), or the pull
 // request itself ("pr").
+const WHAT = { "t:": "review thread", "r:": "review", "c:": "comment", "f:": "file" };
+const whatOf = (key: string): string => WHAT[key.slice(0, 2)] || "pull request";
 type PrIt = { key: string; kind: "pr" } | { key: string; kind: "file"; path: string } | { key: string; kind: "thread"; t: ReadThread } | { key: string; kind: "review" | "comment"; c: GhSaid };
 function prItem(d: PullRead | null, key: string): PrIt | null {
   const [k, id] = [key.slice(0, 2), key.slice(2)];
@@ -155,17 +157,9 @@ export function PrActs({ cx, o }: { cx: PullCx; o: ActsOpts }) {
   const box = usePage((s) => s.box);
   const told = usePage((s) => s.told[`${x.id}|${o.key}`]);
   if (x.shared) return null;
-  const mode = box?.id === x.id && box.key === o.key ? box.mode : null;
+  const mode = o.top ? "reply" : box?.id === x.id && box.key === o.key ? box.mode : null;
   const to = x.posts.every((s) => s.mine !== false) ? tellee(x) : null;
   if (mode) return <PrForm cx={cx} o={o} mode={mode} to={to} />;
-  if (o.top)
-    return (
-      <div className="rp-new">
-        <button className="rp-pill" type="button" onClick={() => openBox(cx, "pr", "reply")}>
-          Comment on #{x.number}…
-        </button>
-      </div>
-    );
   // What you told it shows until there's an answer on the thread after it.
   const answered = told && o.thread && o.thread.comments.some((c) => c.at > told.at);
   const by = told && (told.post ? sessionById(told.post) : x.posts.find((s) => s.started >= told.at));
@@ -175,7 +169,7 @@ export function PrActs({ cx, o }: { cx: PullCx; o: ActsOpts }) {
         <Icon name="send" />
         <span>
           You told <b>{told.to}</b> {agoText(told.at)}
-          {told.text ? `: “${told.text.length > 140 ? `${told.text.slice(0, 139)}…` : told.text}”` : ", to address it"}
+          {told.text ? `: “${told.text.length > 140 ? `${told.text.slice(0, 139)}…` : told.text}”` : ` to address the ${whatOf(o.key)}`}
         </span>
         {by ? <a href={threadHref(by.id)}>Thread</a> : null}
       </p>
@@ -188,7 +182,7 @@ export function PrActs({ cx, o }: { cx: PullCx; o: ActsOpts }) {
   );
   const t = o.thread;
   const resolve = t ? (
-    <button className="btn btn--line" type="button" disabled={t.can?.resolve === false} title={t.can?.resolve !== false ? "Resolve it on GitHub" : "GitHub doesn't let you resolve it"} onClick={(e) => void resolveThread(cx, t.id, false, e.currentTarget)}>
+    <button className="btn btn--line" type="button" disabled={t.can?.resolve === false} title={t.can?.resolve !== false ? "Resolve on GitHub" : "GitHub doesn't let you resolve this thread"} onClick={(e) => void resolveThread(cx, t.id, false, e.currentTarget)}>
       <Icon name="check" />
       Resolve
     </button>
@@ -209,16 +203,17 @@ export function PrActs({ cx, o }: { cx: PullCx; o: ActsOpts }) {
   );
 }
 
+// The box itself: the message box (SendBox), its button saying who gets what you write, your agent or GitHub. The pull
+// request's own is always there; one under a review, a comment or a file opened with its button, and closes.
 function PrForm({ cx, o, mode, to }: { cx: PullCx; o: ActsOpts; mode: string; to: Tellee | null }) {
   const { x } = cx;
   const form = useRef<HTMLFormElement>(null);
   const tell = mode === "tell";
   const draft = `pr:${x.id}:${mode}:${o.key}`;
   const busy = usePage((s) => s.sending.has(draft));
-  const file = o.key.startsWith("f:");
-  const ph = tell ? `What should ${to?.name || "it"} do about ${file ? "this file" : "it"}?${file ? "" : " Nothing written: address it, and answer on GitHub."}` : o.thread ? "Reply on this thread…" : `Comment on #${x.number}…`;
-  const note = tell ? (to?.going ? `Goes to ${to.name}, on its thread` : `Starts a thread with ${to?.name || "an agent"}`) : `Posts on GitHub as @${x.me || "you"}`;
-  const label = tell ? `Send to ${to?.name || "it"}` : o.thread ? "Reply" : "Comment";
+  const what = whatOf(o.key);
+  const as = x.me ? ` as @${x.me}` : "";
+  const ph = tell ? (what === "file" ? `What should ${to?.name || "the agent"} do about this file?` : `Address this ${what}, or say what to do…`) : o.thread ? `Reply${as}…` : `Comment on #${x.number}${as}…`;
   // Sending it: told to its agent, a reply on its thread (and resolving it, `resolve`), or a comment on the pull
   // request. Nothing written goes only as Tell, about something other than a file.
   const send = async (resolve: boolean, given?: string) => {
@@ -226,8 +221,8 @@ function PrForm({ cx, o, mode, to }: { cx: PullCx; o: ActsOpts; mode: string; to
     if (usePage.getState().sending.has(draft)) return;
     const it = prItem(d, o.key);
     const text = String(given ?? getDraft(draft)).trim();
-    if (!it) return toast("It isn't on GitHub anymore.");
-    if (!text && (mode === "reply" || it.kind === "file")) return void form.current?.querySelector<HTMLElement>("textarea, ab-box, [contenteditable]")?.focus();
+    if (!it) return toast(`The ${what} isn't on GitHub anymore.`);
+    if (!text && (mode === "reply" || it.kind === "file")) return void form.current?.querySelector<HTMLElement>("ab-box")?.focus();
     sendingNow(draft, true);
     let r: Reply;
     try {
@@ -254,34 +249,33 @@ function PrForm({ cx, o, mode, to }: { cx: PullCx; o: ActsOpts; mode: string; to
   return (
     <form
       ref={form}
-      className="rp-form"
+      className="cmt-form rp-form"
       data-pr-form={o.key}
       data-mode={mode}
       onSubmit={(e) => {
         e.preventDefault();
         void send((e.nativeEvent as SubmitEvent).submitter?.dataset.and === "resolve");
       }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || (e.target as HTMLElement).closest("button")) return;
-        (e.target as HTMLElement).blur?.();
-        setBox(null);
-      }}
     >
-      <MsgBox presets={tell} draft={draft} placeholder={ph} label={tell ? `What to tell ${to?.name || "the agent"}` : "Your reply"} autoFocus onSend={(text) => void send(false, text)} />
-      <div className="rp-send">
-        <span className="muted">{note}</span>
-        <button className="rp-quiet" type="button" onClick={() => setBox(null)}>
-          Cancel
-        </button>
-        {!tell && o.thread && o.thread.can?.resolve !== false ? (
-          <button className="btn btn--line" type="submit" data-and="resolve" disabled={busy}>
-            Reply and resolve
-          </button>
-        ) : null}
-        <button className="btn btn--dark" type="submit" disabled={busy}>
-          {label}
-        </button>
-      </div>
+      <SendBox
+        presets={tell}
+        draft={draft}
+        stageKey={null}
+        placeholder={ph}
+        label={tell ? `What to tell ${to?.name || "the agent"}` : o.thread ? "Your reply" : "Your comment"}
+        autoFocus={!o.top}
+        onClose={o.top ? undefined : () => setBox(null)}
+        onSend={(text) => void send(false, text)}
+        extra={
+          !tell && o.thread && o.thread.can?.resolve !== false ? (
+            <button className="btn btn--line" type="submit" data-and="resolve" disabled={busy}>
+              Reply and resolve
+            </button>
+          ) : null
+        }
+      >
+        <SendButton to={!tell ? "GitHub" : to?.going ? to.name : `${to?.name || "an agent"} in a new thread`} named off={busy} />
+      </SendBox>
     </form>
   );
 }

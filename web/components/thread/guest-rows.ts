@@ -3,7 +3,7 @@
 // sends to them.
 import { create } from "zustand";
 import { DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, takesWords, workspaces } from "../../lib/agents.ts";
-import { agentOf, allRows, getApp, threadRow, type AppState } from "../../lib/store.ts";
+import { agentOf, allRows, getApp, threadRecord, threadRow, type AppState } from "../../lib/store.ts";
 import type { AgentSeen, Message, Thread } from "../../lib/types.ts";
 import type { Preset } from "../../../plugin/shared/types.ts";
 import type { SaidMsg } from "./types.ts";
@@ -53,8 +53,8 @@ export const guestKind = (kind: string | null | undefined) => !!kindCaps(kind ||
 const dataOf = () => getApp().data;
 // The machine an agent or a thread runs on: this one when it doesn't say, none for a cloud thread.
 const machineOf = (x: { machine?: string | null; cloud?: unknown }) => (x.cloud ? null : x.machine || dataOf()?.machine || null);
-// The chrome's small rows don't carry a guest roster. Address replies from the open conversation or its feed card.
-export const threadForReply = (id: string, s: AppState = getApp()) => (s.open?.detail?.id === id ? s.open.detail : null) || (s.feed?.records[`thread:${id}`] as Thread) || threadRow(id, s);
+// The chrome's small rows don't carry a guest roster: replies are addressed from the fullest record the page has.
+export const threadForReply = threadRecord;
 // The same to send with. One that's only a row here (a subthread's tab: its thread is neither open nor on the feed) has
 // no session, runtime or what it has going: the record its tab read says those, as its box shows them (SubPane.tsx).
 export function threadToSend(id: string, s: AppState = getApp()): Thread | undefined {

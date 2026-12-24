@@ -40,6 +40,9 @@ export const isRole = (v: unknown): v is Role => (ROLES as readonly unknown[]).i
 export const roleOf = (x: { role?: unknown }): Role => (x.role == null || x.role === "editor" ? "edit" : isRole(x.role) ? x.role : "view");
 // The same of someone on a thread, where an entry with none is someone who could write to its owner.
 export const threadRoleOf = (x: { role?: unknown }): Role => (x.role == null ? "comment" : roleOn("thread", roleOf(x)));
+// Whether someone's copy of a thread on another agentbook says they write nothing on it: `view_only` (server/publish.ts),
+// or, from an agentbook that doesn't send that yet, their role, if they were put on the thread itself.
+export const viewsOnly = (x: { role?: unknown; view_only?: unknown }): boolean => !!x.view_only || (x.role != null && threadRoleOf(x) === "view");
 // The one that lets someone do more, and the one that lets them do less.
 export const stronger = <T extends May>(a: T, b: T): T => (RANK[b] > RANK[a] ? b : a);
 export const weaker = <T extends May>(a: T, b: T): T => (RANK[b] < RANK[a] ? b : a);

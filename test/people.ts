@@ -1069,6 +1069,32 @@ try {
   check((await until(() => kept() > 3, 30e3)) && !(await seesLines()).length, `from before this was kept: what bob sees is taken as it is, with nothing said (${kept()} ${await why()})`);
   await post(alice, `/api/groups/${beta}/threads`, { post: n4 });
   check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes"), 30e3), `and what's new after that is told (${await why()})`);
+  // ---------- only a Viewer of what he sees a thread through ----------
+  // Bob sees this one through the group alone. An Editor of the group comments on the thread; a Viewer of it writes
+  // nothing on it, which his copy says, so his page offers no Comment and refuses one rather than say it went.
+  const n1At = `/api/people/alice/things/${encodeURIComponent(n1)}`;
+  const n1Copy = async () => ((await get(bob, n1At)).thing?.body || {}) as Json;
+  const n1Card = async () => {
+    const f = await get(bob, "/api/q/feed?people=1&sort=activity&n=100");
+    const k = theirKey(f.list || [], n1);
+    return (k ? f.records[k] : {}) as Json;
+  };
+  const n1Comment = (text: string) => post(bob, `${n1At}/comments`, { text });
+  const n1Said = async (text: string) => ((await get(alice, `/api/threads/${encodeURIComponent(n1)}/people`)).said || []).some((c: Json) => c.text === text);
+  const n1Role = (role: string) => post(alice, `/api/threads/${encodeURIComponent(n1)}/people`, { user: "bob", role });
+  const n1Editor = await n1Comment("EDITOR-bob nice one");
+  check(n1Editor.status === 200 && (await until(() => n1Said("EDITOR-bob nice one"), 30e3)) && !(await n1Copy()).view_only && (await n1Card()).type === "thread" && !(await n1Card()).view_only, `an Editor of the group, bob comments on a thread in it (${n1Editor.status} ${n1Editor.error || ""})`);
+  await post(alice, `/api/groups/${beta}/members`, { user: "bob", role: "view" });
+  check(await until(async () => (await n1Copy()).view_only === true && (await n1Card()).view_only === true, 30e3), `made a Viewer of the group, his copy of the thread and its card say he only views it (${JSON.stringify([(await n1Copy()).view_only, (await n1Card()).view_only])})`);
+  const n1Viewer = await n1Comment("VIEWER-bob and another");
+  check(n1Viewer.status === 403 && n1Viewer.error === "You're a Viewer here, so you can't comment.", `and a comment from him is refused at his own page (${n1Viewer.status} ${n1Viewer.error})`);
+  await n1Role("comment");
+  check(await until(async () => (await n1Copy()).role === "comment" && !(await n1Copy()).view_only, 30e3), "put on the thread itself as a Commenter, he may again");
+  const n1Commenter = await n1Comment("COMMENTER-bob back");
+  check(n1Commenter.status === 200 && (await until(() => n1Said("COMMENTER-bob back"), 30e3)) && !(await n1Said("VIEWER-bob and another")), `and it reaches her (${n1Commenter.status} ${n1Commenter.error || ""})`);
+  await n1Role("view");
+  check(await until(async () => (await n1Copy()).role === "view" && (await n1Copy()).view_only === true && (await n1Card()).view_only === true, 30e3), "a Viewer of the thread itself is told the same");
+  await post(alice, `/api/threads/${encodeURIComponent(n1)}/people`, { user: "bob", remove: true });
   // Out of the group: what it showed him goes, with her group.
   await post(alice, `/api/groups/${beta}/members`, { user: "bob", remove: true });
   check(await until(async () => (await seesLines()).find((x) => x.title === "Interview notes")?.by === "carol", 30e3), `bob out of it: the line is of carol alone (${await why()})`);

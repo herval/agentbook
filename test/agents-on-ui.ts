@@ -100,17 +100,17 @@ try {
   // ---------- by its name in a comment ----------
   await tab.go(`#/pages/${page}`);
   await click(tab, `[...document.querySelectorAll('button, a')].find((b) => /^Comments/.test(b.textContent.trim()) && b.checkVisibility())`);
-  await until(() => tab.js(`!!document.querySelector('.talk-foot .nbox')`));
-  await tab.js(`document.querySelector('.talk-foot .nbox').focus()`);
+  await until(() => tab.js(`!!document.querySelector('.talk-foot ab-box')`));
+  await tab.js(`document.querySelector('.talk-foot ab-box').focus()`);
   await tab.type("@");
   await tab.type("Clau");
-  await until(() => tab.js(`/Claude/.test(document.querySelector('.nb-pop .mp-row')?.textContent || '')`), 4000);
+  await until(() => tab.js(`/Claude/.test(document.querySelector('.mention-pop .mp-row')?.textContent || '')`), 4000);
   await tab.key("Enter");
   const adds = `document.querySelector('[data-adds="${ids!.claude}"]')`;
   check(await until(async () => /^Adds .*Claude as Viewer$/.test(String(await tab.js(`(${adds}?.innerText || '').replace(/\\s+/g, ' ').trim()`))), 5000), "an agent that isn't on the page, named in a comment, is added as a Viewer, and the box says so", String(await tab.js(`document.querySelector('.talk-foot')?.innerHTML.slice(0, 900)`)));
   await tab.shot("mention");
   check((await click(tab, `${adds}?.querySelector('.role-pick')`)) && (await click(tab, `${MENU}?.querySelector('[data-role=comment]')`)) && (await until(async () => /as Commenter$/.test(String(await tab.js(`(${adds}?.innerText || '').replace(/\\s+/g, ' ').trim()`))), 3000)), "another role can be picked before it's sent");
-  await tab.js(`document.querySelector('.talk-foot .nbox').focus()`);
+  await tab.js(`document.querySelector('.talk-foot ab-box').focus()`);
   await tab.type(" is this current?");
   await tab.key("Enter");
   const onPage = async () => ((await req("GET", `/api/pages/${page}`, { cookie })).agents || []) as Json[];

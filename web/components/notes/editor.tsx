@@ -12,15 +12,19 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
-import { agentName, DEFAULT_KIND, hiddenAgent, kindCaps, sortAgents, threadName, waits } from "../../lib/agents.ts";
-import { post } from "../../lib/api.ts";
+import { agentName, DEFAULT_KIND, hiddenAgent, inactiveAgent, kindCaps, sortAgents, threadName, waits } from "../../lib/agents.ts";
+import { getJSON, post } from "../../lib/api.ts";
 import { clipText } from "../../lib/clip.ts";
+import { getDraft, putBack, setDraft } from "../../lib/hooks.ts";
+import { AGENT_MENTION, agentNamed, THREAD_MENTION, threadNamed } from "../../lib/mentions.tsx";
+import type { Asks } from "../../lib/mentions.tsx";
 import { cellHtml, choicesOf, COLORS, cutBlocks, dateWords, inlineHtml, inlineMd, joinBlocks, overlay, parseBlocks, sliceBlocks, unlay } from "../../lib/notes-md.ts";
 import type { Block } from "../../lib/notes-md.ts";
 import { mergeText, movedBlocks, movedOff } from "../../../plugin/shared/notes-merge.ts";
 import { noteHref } from "../../lib/route.ts";
 import { agentOf, allRows, getApp } from "../../lib/store.ts";
 import { toast } from "../../lib/toast.ts";
+import type { AgentRow, Thread } from "../../lib/types.ts";
 import { forgetRoles, rolesPicked } from "../people/MentionRoles.tsx";
 import { faceHtml } from "../Avatar.tsx";
 import { Icon } from "../Icon.tsx";
@@ -34,7 +38,7 @@ import { readKept } from "../../lib/frame-store.ts";
 import { answerFrame, liveFrame, tellStates, themed } from "../../lib/live-frames.ts";
 import { askWords } from "../../../plugin/shared/holds-code.ts";
 import { mayOpen, openTheirs, theirsOn } from "../../lib/open-theirs.ts";
-import { getNote, loadNote, noteById, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, onTake, openSugg, setNote, overKey } from "./store.ts";
+import { getNote, loadNote, noteBox, noteById, noteCommentAgent, noteOpen, noteQuestion, noteRo, noteSays, onTake, openSugg, setNote, overKey } from "./store.ts";
 import type { NoteComment, NoteFull, PopCtx, PopItem } from "./store.ts";
 import { esc, fileSize, hueCss } from "../../lib/format.ts";
 
@@ -92,20 +96,21 @@ export const NE = {
   doc: null as HTMLElement | null,
   title: null as HTMLElement | null,
 };
-// The comment the pointer is over (its words are shaded deeper), and what's typed in each comment's box, by comment.
+// The comment the pointer is over (its words are shaded deeper).
 let hover: string | null = null;
-export const boxes = new Map<string, string>();
 const $$ = <E extends Element = HTMLElement>(sel: string, root: ParentNode = document): E[] => [...root.querySelectorAll<E>(sel)];
 const docOf = () => (NE.doc?.isConnected ? NE.doc : null);
 const noteNow = () => getNote().note;
 const elOf = (t: EventTarget | null): HTMLElement | null => (t instanceof HTMLElement ? t : t instanceof Node ? t.parentElement : null);
 // The agents you can @ in a note: yours that answer in a comment (shared/runtimes.ts).
 const takesNotes = (kind: string | null | undefined) => !!kindCaps(kind || DEFAULT_KIND)?.writesPages;
-export const noteAgents = () => sortAgents((getApp().data?.agents || []).filter((a) => a.mine !== false && !hiddenAgent(a) && !!kindCaps(a.kind || DEFAULT_KIND)?.comments));
+const asksAgent = (a: AgentRow) => a.mine !== false && !hiddenAgent(a) && !inactiveAgent(a) && !!kindCaps(a.kind || DEFAULT_KIND)?.comments;
+export const noteAgents = () => sortAgents((getApp().data?.agents || []).filter(asksAgent));
 // Running threads of those agents, which a comment or a line can hand itself to.
+const asksThread = (s: Thread) => !!s.agent && !s.talk && !s.hidden && s.mine !== false && s.state !== "done" && !s.archived && takesNotes(agentOf(s.agent).kind);
 const noteThreads = () =>
   allRows()
-    .filter((s) => s.mine !== false && s.state !== "done" && !s.archived && takesNotes(agentOf(s.agent).kind))
+    .filter(asksThread)
     .sort((a, b) => String(b.updated).localeCompare(String(a.updated)))
     .slice(0, 6);
 export const noteNewId = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.random().toString(16).slice(2, 8)}`;
@@ -257,7 +262,6 @@ export function noteFresh() {
   clearTimeout(staleTimer);
   Object.assign(NE, { id: null, blocks: [], base: "", rev: 0, saved: "", title0: "", emoji0: "", sugg: "", since: 0, sent: null, fold: null, typing: false, mdText: null, dirty: false, saving: false, stale: false, drawn: false, cross: false, drag: null, undo: null });
   hover = null;
-  boxes.clear();
 }
 // A second after you stop, or three after you began.
 export function noteDirty() {
@@ -1315,7 +1319,7 @@ function noteCommentOn(raw: string, at: number) {
   const quote = raw.trim().slice(0, 2000);
   if (!quote) return;
   const nth = noteNth(quote, at + lead);
-  noteDropDraft();
+  noteDropDraft(true);
   const id = noteNewId("c");
   setNote({ draft: { id, note: NE.id, quote, nth, msgs: [], draft: true, at: new Date().toISOString(), by: { user: getApp().me?.username }, launch: null, post: null, resolved: null } });
   getSelection().removeAllRanges();
@@ -1335,11 +1339,7 @@ export function noteAskAbout(i: number, text: string) {
   if (!at) return void toast("Write something in the doc first, for the question to sit beside.");
   noteCommentOn(at.words, at.at);
   const id = getNote().draft?.id;
-  const box = id && document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(id)}"]`);
-  if (!box) return;
-  box.innerHTML = `${noteAgentChip(a)}&nbsp;${esc(text)}`;
-  boxes.set(id, box.innerHTML);
-  caretToEnd(box);
+  if (id) setDraft(noteBox(id), `@agent:${a.id} ${text}`);
 }
 // A block's words as the note's words have them, and where they start.
 function noteBlockWords(i: number) {
@@ -1353,19 +1353,17 @@ function noteBlockWords(i: number) {
 function noteOpenCard(id: string) {
   flushSync(() => setNote({ active: id }));
   noteAnchor();
-  const box = document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(id)}"]`);
+  const box = document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(id)}"] ab-box`);
   if (!box) return;
   box.focus({ preventScroll: true });
   caretToEnd(box);
   if (!noteBeside()) box.scrollIntoView({ block: "center", behavior: "smooth" });
 }
-// A comment you started and wrote nothing in goes when you click away.
-export function noteDropDraft() {
+// A comment you started and wrote nothing in goes when you click away, and any (`all`) when you start another.
+export function noteDropDraft(all = false) {
   const d = getNote().draft;
-  if (!d) return;
-  const box = document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(d.id)}"]`);
-  if (box?.textContent.trim()) return;
-  boxes.delete(d.id);
+  if (!d || (!all && getDraft(noteBox(d.id)).trim())) return;
+  setDraft(noteBox(d.id), "");
   setNote({ draft: null, ...(getNote().active === d.id ? { active: null } : {}) });
   noteAnchor();
 }
@@ -1391,52 +1389,60 @@ export function noteDeselect() {
   setNote({ active: null });
   noteDecorate();
 }
-const noteAgentChip = (a: { id: string; name: string }) => `<span class="mchip" contenteditable="false" data-to-agent="${esc(a.id)}" style="${hueCss(a.id)}">@${esc(a.name)}</span>`;
-const noteThreadChip = (s: { id: string; label?: string; agent?: string }) => `<span class="mchip" contenteditable="false" data-to-thread="${esc(s.id)}" style="${hueCss(s.agent)}">@${esc(threadName(s))}</span>`;
-// A box's words, and who they're for: the first agent or thread it names. A page, a widget or a workspace in it is
-// its token, as in a message's box.
-export function noteBoxValue(box: HTMLElement) {
-  let text = "";
-  let to: { agent: string } | { thread: string } | null = null;
-  const walk = (node: Node) => {
-    for (const n of node.childNodes) {
-      const el = n as HTMLElement;
-      if (n.nodeType === 3) text += (n as Text).data.replace(/ /g, " ");
-      else if (el.dataset?.ref) text += `@${el.dataset.ref}${/^[\w/-]/.test(n.nextSibling?.textContent || "") ? " " : ""}`;
-      else if (el.dataset?.toAgent || el.dataset?.toThread) {
-        text += n.textContent;
-        to ||= el.dataset.toAgent ? { agent: el.dataset.toAgent } : { thread: el.dataset.toThread };
-      } else if (n.nodeName === "BR") text += "\n";
-      else if (n.nodeType === 1) {
-        if (/^(DIV|P)$/.test(n.nodeName) && text && !text.endsWith("\n")) text += "\n";
-        walk(n);
-      }
-    }
-  };
-  walk(box);
-  return { text: text.trim(), to };
+// What a comment's box says (`said`, its chips as their tokens), and who that's for: the first agent or thread in it that
+// a comment can ask, which reads as its name. Whatever else it names stays a token, as in a message.
+export function noteAsked(said: string): { text: string; to: { agent: string } | { thread: string } | null } {
+  const named = [...said.matchAll(AGENT_MENTION), ...said.matchAll(THREAD_MENTION)].sort((a, b) => a.index - b.index);
+  for (const [token, pre, id] of named) {
+    const kind = token.startsWith(`${pre}@agent:`) ? AGENT_MENTION : THREAD_MENTION;
+    const a = kind === AGENT_MENTION ? agentNamed(id) : null;
+    const s = a ? null : threadNamed(id);
+    if (a ? !asksAgent(a) : !s || !asksThread(s)) continue;
+    const text = said.replace(kind, (m, p, x) => (x === id ? `${p}@${a ? a.name : threadName(s)}` : m));
+    return { text, to: a ? { agent: a.id } : { thread: s.id } };
+  }
+  return { text: said, to: null };
 }
-export async function noteSend(cid: string) {
-  const box = document.querySelector<HTMLElement>(`[data-nbox="${CSS.escape(cid)}"]`);
+// Who an @ asks in a comment's box, after `before`: nobody once the comment is for someone, and the @ only names.
+export const noteAsks = (before: string): Asks | null => (noteAsked(before).to ? null : { agent: asksAgent, thread: asksThread });
+// Something said in a comment on a doc or a page (`thing`, its address): a new one, or a reply in `cid`, from the box
+// `box`. -> whether it's there, which it can be when the agent it asks couldn't be told (post() says why).
+export async function sayOn(thing: string, cid: string | null, box: string, said: { mid: string; text: string; to?: object }): Promise<boolean> {
+  const r = await post(`${thing}/comments${cid ? `/${encodeURIComponent(cid)}` : ""}`, { ...said, ...rolesPicked(box) }).catch(() => null);
+  if (r?.ok && r.data.queued) toast(waits(r.data, "the comment arrives"));
+  const there = !!r?.ok || !!(await getJSON<{ comments?: NoteComment[] }>(thing).catch(() => null))?.comments?.some((c) => c.msgs.some((m) => m.id === said.mid));
+  if (there) forgetRoles(box);
+  else if (!r) toast("Couldn't send the comment: agentbook didn't answer.");
+  return there;
+}
+// The comments without one that was shown before it was there.
+export const unsaid = (comments: NoteComment[] | undefined, mid: string) =>
+  (comments || []).flatMap((c) => {
+    const msgs = c.msgs.filter((m) => m.id !== mid);
+    return msgs.length ? [{ ...c, msgs }] : [];
+  });
+// Sends what's written in a comment's box: the one you're starting, or a reply.
+export async function noteSend(cid: string, said: string) {
   const n = noteNow();
-  if (!box || !n) return;
-  const { text, to } = noteBoxValue(box);
-  if (!text) return box.focus();
-  await noteSave();
+  if (!n) return putBack(noteBox(cid), said);
+  const { text, to } = noteAsked(said);
   const { draft: d } = getNote();
   const draft = d?.id === cid ? d : null;
   const mid = noteNewId("m");
   const msg = { id: mid, at: new Date().toISOString(), by: { user: getApp().me?.username }, text };
-  const now = noteNow() || n;
   // It shows at once; the server's version follows.
-  const comments = draft ? [...(now.comments || []), { ...draft, draft: false, msgs: [msg], resolved: null, launch: null, post: null, thread: null, at: msg.at, by: msg.by }] : (now.comments || []).map((c) => (c.id === cid ? { ...c, msgs: [...c.msgs, msg] } : c));
-  boxes.delete(cid);
-  box.innerHTML = "";
-  setNote({ note: { ...now, comments }, active: cid, ...(draft ? { draft: null } : {}) });
-  const url = `/api/notes/${encodeURIComponent(n.id)}/comments${draft ? "" : `/${encodeURIComponent(cid)}`}`;
-  const r = await post(url, { ...(draft ? { cid, quote: draft.quote, nth: draft.nth } : {}), mid, text, ...(to ? { to } : {}), ...rolesPicked(cid) });
-  forgetRoles(cid);
-  if (r.ok && r.data.queued) toast(waits(r.data, "it gets this"));
+  const comments = draft ? [...(n.comments || []), { ...draft, draft: false, msgs: [msg], resolved: null, launch: null, post: null, thread: null, at: msg.at, by: msg.by }] : (n.comments || []).map((c) => (c.id === cid ? { ...c, msgs: [...c.msgs, msg] } : c));
+  setNote({ note: { ...n, comments }, active: cid, ...(draft ? { draft: null } : {}) });
+  await noteSave();
+  const there = await sayOn(`/api/notes/${encodeURIComponent(n.id)}`, draft ? null : cid, noteBox(cid), { ...(draft ? { cid, quote: draft.quote, nth: draft.nth } : {}), mid, text, ...(to ? { to } : {}) });
+  if (!there) {
+    // What you wrote is back in its box: a new one's with its card, or in the one you've started since.
+    const now = noteNow();
+    const other = getNote().draft;
+    const here = now?.id === n.id;
+    if (here) setNote({ note: { ...now, comments: unsaid(now.comments, mid) }, ...(draft && !other ? { draft, active: cid } : {}) });
+    if (here || !draft) putBack(noteBox((draft && other?.id) || cid), said);
+  }
   loadNote();
 }
 export async function noteResolve(cid: string, resolved: boolean) {
@@ -1958,9 +1964,9 @@ export function nbPick(i: number) {
     box.focus();
     const r = rangeAt(box, ctx.start, caretOff(box));
     r.deleteContents();
-    // In a block an agent is a name in the words, kept as its token; in a comment's box, who the comment goes to.
-    const chip = x.a ? (block ? noteSayChip(slug(x.a.name), x.a.name, x.a.id) : noteAgentChip(x.a)) : x.s ? (block ? noteSayChip(slug(x.s.label), threadName(x.s), x.s.agent) : noteThreadChip(x.s)) : namedChip(x, { box: true });
-    const frag = r.createContextualFragment(`${chip}${block ? " " : "&nbsp;"}`);
+    // An agent is a name in the words, kept as its token.
+    const chip = x.a ? noteSayChip(slug(x.a.name), x.a.name, x.a.id) : x.s ? noteSayChip(slug(x.s.label), threadName(x.s), x.s.agent) : namedChip(x, { box: true });
+    const frag = r.createContextualFragment(`${chip} `);
     const last = frag.lastChild;
     r.insertNode(frag);
     const c = document.createRange();
@@ -1968,13 +1974,14 @@ export function nbPick(i: number) {
     c.collapse(true);
     getSelection().removeAllRanges();
     getSelection().addRange(c);
-    if (!block) return void boxes.set(box.dataset.nbox, box.innerHTML);
-    noteSync(ctx.i);
+    if (block) noteSync(ctx.i);
+    else cellSync(box);
     noteDirty();
-    if (x.a || x.s) noteAskArm(ctx.i, x);
+    // On a line, it can be asked there; in a table's cell, it's only named.
+    if (block && (x.a || x.s)) noteAskArm(ctx.i, x);
   }
 }
-// What's typed after / (in a block) or @ (in a block or a comment's box) narrows its menu; a space or a step back past
+// What's typed after / (in a block) or @ (in a block or a table's cell) narrows its menu; a space or a step back past
 // it closes it.
 export function noteTyped(el: HTMLElement, e: InputEvent, i: number | null) {
   const off = caretOff(el);
@@ -2252,10 +2259,9 @@ export function noteTitleTyped(el: HTMLElement) {
 
 /* ---------- what the note's page does ---------- */
 
-// The menu's (Pop.tsx), wherever there's a comment's box, a doc's or a page's: a click anywhere closes one that's open
-// (before what it was on opens another); ↑ ↓ through it, Enter or Tab to pick, Esc to close, before what's typed in gets
-// them; and a press on it doesn't take the focus.
-export function menuListen(): () => void {
+// The menu's (Pop.tsx): a click anywhere closes one that's open (before what it was on opens another); ↑ ↓ through it,
+// Enter or Tab to pick, Esc to close, before what's typed in gets them; and a press on it doesn't take the focus.
+function menuListen(): () => void {
   const press = (e: MouseEvent) => void (elOf(e.target)?.closest(".nb-pop button") && e.preventDefault());
   const click = (e: MouseEvent) => void (elOf(e.target)?.closest(".nb-pop") || nbClose());
   const key = (e: KeyboardEvent) => {
@@ -2327,7 +2333,7 @@ export function noteListen(): () => void {
   // A click away from the comments, on nothing that does something, closes the one that's open.
   add(document, "click", (e: MouseEvent) => {
     const t = elOf(e.target);
-    if (!t || t.closest(".note-rail, .nb-tb, .nb-pop, button, a, .mchip, input, [role=button], .cm")) return;
+    if (!t || t.closest(".note-rail, .nb-tb, .nb-pop, .mention-pop, button, a, .mchip, input, [role=button], .cm")) return;
     noteDeselect();
   });
   // In the words: a block's buttons (its tick, its callout's emoji, + and its handle, Ask), a comment's words, and a

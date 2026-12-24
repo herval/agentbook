@@ -181,7 +181,7 @@ The end.
   // Its question, asked.
   await tab.click("[data-nb-q]");
   const asked = await until(() => tab.js(`(() => { const b = document.querySelector("[data-nbox]"); return b && /Check the prices again/.test(b.textContent) ? b.innerHTML : null; })()`), 4000);
-  check(/data-to-agent=/.test(String(asked)), "Ask puts its question in a comment, an agent named, for you to send", String(asked));
+  check(/data-ref="agent:/.test(String(asked)), "Ask puts its question in a comment, an agent named, for you to send", String(asked));
 
   // A file put in by hand.
   await tab.js(`(() => { const b = [...document.querySelectorAll(".bt")].find((x) => x.textContent.startsWith("See")); const d = new DataTransfer(); d.items.add(new File(["a,b\\n1,2\\n"], "Numbers of May.csv", { type: "text/csv" })); const r = b.getBoundingClientRect(); b.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d, clientX: r.x + 5, clientY: r.y + 5 })); })()`);

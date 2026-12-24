@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { create } from "zustand";
 import { post } from "../../lib/api.ts";
 import { clock } from "../../lib/format.ts";
+import { useDraft } from "../../lib/hooks.ts";
 import { toast } from "../../lib/toast.ts";
 import { threadHref } from "../../lib/route.ts";
 import { useApp } from "../../lib/store.ts";
@@ -21,9 +22,9 @@ import { passedFrom, passedNote } from "../../../plugin/shared/people-said.ts";
 import { Avatar, PersonAvatar, YouAvatar } from "../Avatar.tsx";
 import { CONVO_PX, Fold } from "../Fold.tsx";
 import { Icon } from "../Icon.tsx";
-import { enterSends } from "../MsgBox.tsx";
 import { Markdown } from "../Markdown.tsx";
 import { SendBox, SendButton } from "../SendBox.tsx";
+import { WordsBox, sendWords } from "../WordsBox.tsx";
 import { Since } from "../Time.tsx";
 import { AskBlock, InConvo, WaitingElsewhere, waitsElsewhere } from "../post/Ask.tsx";
 import { Bubble, typedText } from "./Bubble.tsx";
@@ -39,10 +40,9 @@ import { BringBack, SubMeta, SubStop, dotOf } from "./Subs.tsx";
 import { pickTab } from "./SubTabs.tsx";
 import { threadName, threadLabelled, pingFrom } from "../../lib/agents.ts";
 
-// How many of each thread of its own's messages you asked for (View all); what was read of it is side-read.ts's. What
-// you're writing to each person, so it's there when you come back to their tab. And the people's cards you opened or
-// closed (PersonCard).
-const usePanes = create<{ open: Record<string, boolean>; n: Record<string, number>; drafts: Record<string, string>; picked: Record<string, boolean> }>(() => ({ open: {}, n: {}, drafts: {}, picked: {} }));
+// How many of each thread of its own's messages you asked for (View all); what was read of it is side-read.ts's. The
+// people's cards you opened or closed (PersonCard), and the held messages you ticked.
+const usePanes = create<{ open: Record<string, boolean>; n: Record<string, number>; picked: Record<string, boolean> }>(() => ({ open: {}, n: {}, picked: {} }));
 
 // The questions a thread of its own has open, which its tab answers in place.
 const NO_QS: Question[] = [];
@@ -479,68 +479,30 @@ function SentOn({ m, to, said }: { m: Message; to: string | null; said: boolean 
 // Reply to them: everyone who sees the thread reads it, its agent doesn't. With any of theirs held, what you write can
 // go with those (the ones you ticked, or all) to the agent instead, as your note.
 function PersonBox({ t, p, held, to }: { t: Thread; p: Sub["person"]; held: PersonSaid[]; to: string | null }) {
-  const key = `${t.id}:${p.who}`;
-  const text = usePanes((s) => s.drafts[key]) || "";
-  const setText = (v: string) => usePanes.setState((s) => ({ drafts: { ...s.drafts, [key]: v } }));
-  const [sending, setSending] = useState(false);
+  const key = `to:${t.id}:${p.who}`;
+  const [text] = useDraft(key);
   const { list, n } = batchOf(held, usePanes((s) => s.picked));
   const latest = p.notes.filter((x) => x.from === "them").at(-1);
   const name = `@${p.who}`;
-  const reply = async () => {
-    const said = text.trim();
-    if (!said || sending || !latest) return;
-    setSending(true);
-    const r = await post(`/api/threads/${encodeURIComponent(t.id)}/people/${encodeURIComponent(latest.id)}/reply`, { text: said });
-    setSending(false);
-    if (r.ok) setText("");
-  };
-  const withNote = async () => {
-    if (!held.length || sending) return;
-    setSending(true);
-    const ok = await sendOn(t, list, text.trim());
-    setSending(false);
-    if (ok) setText("");
-  };
   return (
-    <form
-      className="cmt-form sub-ask person-box"
+    <WordsBox
+      className="sub-ask person-box"
       data-person-box={p.who}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void reply();
-      }}
+      draft={key}
+      placeholder={`Reply to ${name}…`}
+      label={`Reply to ${name}`}
+      to={name}
+      send={async (said) => (latest ? post(`${peopleAt(t)}/${encodeURIComponent(latest.id)}/reply`, { text: said }) : { ok: false })}
     >
-      <div className="cmt-in">
-        <YouAvatar />
-        <div className="text-box">
-          <textarea
-            rows={1}
-            value={text}
-            placeholder={`Reply to ${name}`}
-            aria-label={`Reply to ${name}`}
-            onChange={(e) => setText(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends(e)) {
-                e.preventDefault();
-                void reply();
-              }
-            }}
-          />
-          <button className="btn btn--dark reply-send" type="submit" aria-label={`Reply to ${name}`} disabled={!text.trim() || sending}>
-            <Icon name="arrowUp" />
-            <span className="q-lbl">Reply</span>
-          </button>
-        </div>
-      </div>
       {held.length > 0 && to && text.trim() && (
         <p className="person-note-go">
-          <button className="btn btn--sm btn--line" type="button" disabled={sending} data-person-note onClick={() => void withNote()}>
+          <button className="btn btn--sm btn--line" type="button" data-person-note onClick={() => void sendWords(key, async (note) => ({ ok: await sendOn(t, list, note) }))}>
             <Icon name="send" />
             {held.length > 1 ? `Send ${n} with this note` : `Send to ${to} with this note`}
           </button>
         </p>
       )}
-    </form>
+    </WordsBox>
   );
 }
 
@@ -562,7 +524,7 @@ export function SubAsk({ t, x, note = false }: { t: Thread; x: Sub; note?: boole
 function SubBox({ to, id, wrap, queue, placeholder, note = null }: { to: Thread; id: string; wrap: (said: string) => string; queue?: boolean; placeholder: string; note?: string | null }) {
   const key = `about:${id}`;
   const busy = useSending((x) => !!x[key]);
-  const send = (typed?: string) => void sendAbout(to, key, wrap, queue, typed);
+  const send = (typed?: string) => void sendAbout(to, key, wrap, { queue, typed });
   return (
     <form
       className="cmt-form sub-ask"

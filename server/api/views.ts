@@ -199,7 +199,7 @@ export interface View {
 }
 // What one push makes once, however many pages ask (live.ts's ctx): who each sign-in is now, each person's view, their
 // sidebar, the cards their feeds show (by person, then by the thread each is of), and the messages each search found.
-interface PushMemo {
+export interface PushMemo {
   who?: Map<string, User | null>;
   views?: Map<string, View>;
   sides?: Map<string, Side>;
@@ -709,9 +709,32 @@ export function sideOnce(req: Viewer, ctx: PushMemo = {}): Side {
 // Contacts' things from other agentbooks that reach a person's feed (./people-things.ts): kept out of the view, which
 // agents read.
 export const theirFeeds: ((req: Viewer) => TheirCard[])[] = [];
-// The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card, with the
-// questions it has open; a thread still starting; a page; a contact's from elsewhere. `live(id)`: what a thread is
-// doing this moment.
+// A thread's card, with the questions it has open: once per push for each person, however many of their pages show it (by
+// the view's own thread, which their pages' feeds share).
+function cardsIn(req: Viewer, v: View, ctx: PushMemo) {
+  const ws = workspacesOf(v);
+  const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesIn(namesNear(v.sessions, s), [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });
+  const open = new Map<string, Question[]>();
+  for (const q of v.questions) if (!q.answered) open.set(q.post, [...(open.get(q.post) || []), q]);
+  const cards = (ctx.cards ||= new Map()).get(req.user.id) || ctx.cards.set(req.user.id, new WeakMap()).get(req.user.id);
+  return (x: View["sessions"][number] | NonNullable<View["talks"]>[number]): ThreadCard => {
+    if (cards.has(x)) return cards.get(x);
+    // A thread of a person's own is its card already; what it asks is its guests'.
+    const r = x.talk ? { ...x, questions: (x.guests || []).filter((g) => !g.removed).flatMap((g) => open.get(g.id) || []) } : { ...card(x), questions: open.get(x.id) || [] };
+    cards.set(x, r);
+    return r;
+  };
+}
+// The thread behind a feed post, which the box under the post writes to: the one that posted it, when it's theirs.
+const behindPost = (v: View, p: PostRow) => (p.mine && p.replies && p.poster.thread && v.sessions.find((s) => s.id === p.poster.thread && s.mine !== false)) || null;
+export function threadBehind(req: Viewer, p: PostRow, ctx: PushMemo = {}): ThreadCard | null {
+  const v = viewOnce(req, ctx);
+  const s = behindPost(v, p);
+  return s && cardsIn(req, v, ctx)(s);
+}
+// The feed as a request's person sees it (feed.ts), and what each thing on it shows: a thread's card; a thread still
+// starting; a page; a contact's from elsewhere. `behind(key)`: the card's key of the thread behind a post on it, which
+// may be no card of this feed itself (it's archived, or filtered out). `live(id)`: what a thread is doing this moment.
 export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx: PushMemo = {}) {
   const v = viewOnce(req, ctx);
   const words = searchWords(params.q).slice(0, 10);
@@ -720,24 +743,19 @@ export function feedSeen(req: Viewer, params: ReturnType<typeof feedParams>, ctx
   if (words.length && !searches.has(asked)) searches.set(asked, feedMessageHits(req, words) ?? searchMessages(words, messagesSeen(req)));
   const f = feedOf(v, params, { messages: words.length ? searches.get(asked) : null, theirs: params.feed || params.people ? theirFeeds.flatMap((fn) => fn(req)) : [] });
   const byKey = new Map(f.list.map((it) => [it.key, it]));
-  const ws = workspacesOf(v);
-  const card = (s: Thread): ThreadCard => ({ ...guestsCard(req, s), workspaces: ws.of(s), names: namesIn(namesNear(v.sessions, s), [s.text, ...(s.updates || []).map((u) => u.text), ...(s.last_messages || []).map((m) => m.text)]), runs: cardRuns(req, s) });
-  const open = new Map<string, Question[]>();
-  for (const q of v.questions) if (!q.answered) open.set(q.post, [...(open.get(q.post) || []), q]);
-  // A thread's card, once per push for each person, however many of their pages show it (by the view's own thread,
-  // which their pages' feeds share).
-  const cards = (ctx.cards ||= new Map()).get(req.user.id) || ctx.cards.set(req.user.id, new WeakMap()).get(req.user.id);
+  const card = cardsIn(req, v, ctx);
   const record = (k: string): FeedQ["records"][string] | null => {
     const it = byKey.get(k);
-    if (!it) return null;
-    if (it.kind !== "thread") return it.x;
-    if (cards.has(it.x)) return cards.get(it.x);
-    // A thread of a person's own is its card already; what it asks is its guests'.
-    const r = it.x.talk ? { ...it.x, questions: (it.x.guests || []).filter((g) => !g.removed).flatMap((g) => open.get(g.id) || []) } : { ...card(it.x), questions: open.get(it.x.id) || [] };
-    cards.set(it.x, r);
-    return r;
+    if (it) return it.kind === "thread" ? card(it.x) : it.x;
+    const s = k.startsWith("thread:") && v.sessions.find((x) => x.id === k.slice(7));
+    return s ? card(s) : null;
   };
-  return { ...f, record, live: (id: string) => v.live[id] ?? null };
+  const behind = (k: string): string | null => {
+    const it = byKey.get(k);
+    const s = it?.kind === "fpost" && behindPost(v, it.x as PostRow);
+    return s ? `thread:${s.id}` : null;
+  };
+  return { ...f, record, behind, live: (id: string) => v.live[id] ?? null };
 }
 // What a machine's change was about, for the pages watching it: a thread (with its work, as its machine sent it), or,
 // when it doesn't say, everything of the machine.

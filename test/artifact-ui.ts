@@ -14,7 +14,6 @@ import { zipOf } from "./harness-zip.ts";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
-import { stateOf } from "./harness-state.ts";
 import type { Json } from "./harness-types.ts";
 import { isUuid } from "../plugin/shared/ids.ts";
 
@@ -309,9 +308,7 @@ setInterval(() => parent.postMessage({ artifactTest: out }, "*"), 150);
 </script></body></html>`;
   const live = await req("POST", "/api/procs/box-1/artifacts", { body: { title: "Live one", files: { "index.html": b64(LIVE) } } });
   const lr = await req("POST", `/api/procs/box-1/pages/${live.id}/routines`, { body: { name: "Its data", schedule: "live 10s", code: "export default async (ctx) => ({ data: { n: 7, q: ctx.params.q || null } })" } });
-  const okq = (await stateOf((p: string) => req("GET", p, { cookie }))).questions.find((x) => x.routine?.rid === lr.id && !x.answered);
-  await req("POST", `/api/questions/${okq?.id}/answer`, { cookie, body: { value: "Turn it on" } });
-  check(live.status === 200 && lr.status === 200 && !!okq, "an artifact with a live routine, OK'd", JSON.stringify([live, lr]));
+  check(live.status === 200 && lr.status === 200 && lr.live_v === 1, "an artifact with a live routine, which is on", JSON.stringify([live, lr]));
   await tab.go(`#/pages/${live.id}`);
   const bridged = await until(() => tab.js("window.__art && window.__art.data && window.__art.answer ? window.__art : null"));
   check(bridged?.data?.n === 7 && bridged.answer?.q === "hi" && !bridged.error, "in its frame, agentbook.data is what its live routine returned, and agentbook.query asks it with params", JSON.stringify(bridged));

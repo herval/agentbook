@@ -26,7 +26,8 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Viewer } from "../core/http.ts";
 import { bellSources } from "../core/bell.ts";
 import { postOr404, threadMay } from "../core/follows.ts";
-import { atLeast } from "../../plugin/shared/roles.ts";
+import { atLeast, viewsOnly } from "../../plugin/shared/roles.ts";
+import { mayNot } from "../core/may.ts";
 import { steer } from "../core/commands.ts";
 import { ownerOf, postRef } from "../core/refs.ts";
 import { live, pushLive } from "../core/services.ts";
@@ -228,13 +229,15 @@ route("POST", "/api/threads/:id/people/replies/:rid/delete", (req, res, { params
   ok(res);
 });
 
-// Yours on a thread of theirs: to their agentbook, which only takes it when you see the thread.
+// Yours on a thread of theirs: to their agentbook, which only takes it when you see the thread and aren't only a Viewer
+// there. Where their copy says you are, it's refused here, as it's yours to hear.
 route("POST", "/api/people/:username/things/:id/comments", async (req, res, { params }) => {
   const m = me();
   if (!req.user || req.user.id !== m?.id) return fail(res, 403, "Only the page's person comments on threads elsewhere.");
   const u = accounts.byUsername(params.username);
   const r = u ? people().record(u.id, params.id) : null;
   if (!u || !r || r.type !== "thread" || r.item) return fail(res, 404, "They haven't sent that thread, or not any more.");
+  if (viewsOnly(JSON.parse(r.body))) return fail(res, 403, mayNot("view", "comment"));
   const b = await readBody<{ text?: string }>(req);
   const text = str(b.text, TEXT_MAX).trim();
   if (!text) return fail(res, 400, "Write the comment.");
