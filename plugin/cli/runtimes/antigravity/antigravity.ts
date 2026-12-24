@@ -36,7 +36,7 @@ import path from "node:path";
 import { RUNTIMES } from "../../../shared/runtimes.ts";
 import type { Mode } from "../../../shared/runtimes.ts";
 import { CLI_HOME } from "../../../shared/store.ts";
-import { SEEN_TOOL } from "../../transcript.ts";
+import { seenTool } from "../../transcript.ts";
 import { byTitleOnly, CARRY_ON, createAcp, tasksCut } from "../kit/acp.ts";
 import { runtimeProviders } from "../../runtime-providers.ts";
 import type { AcpServer } from "../kit/acp.ts";
@@ -163,7 +163,8 @@ export function bookTool(u: Record<string, any> | null | undefined) {
 // ACP kind; and whether it stays off the steps (agentbook's own tools, but for those that read other threads).
 export function toolOf(u: Record<string, any>) {
   const book = bookTool(u);
-  if (book) return { name: `mcp__agentbook__${book}`, args: bookCall(u.name, u.rawInput)?.args || u.rawInput || {}, quiet: !SEEN_TOOL.test(`mcp__agentbook__${book}`) };
+  const given = bookCall(u.name, u.rawInput)?.args || u.rawInput || {};
+  if (book) return { name: `mcp__agentbook__${book}`, args: given, quiet: !seenTool(book, given) };
   const diff = u.content?.find((x) => x?.type === "diff");
   if (diff) return { name: "Edit", args: { file_path: diff.path, old_string: diff.oldText ?? "", new_string: diff.newText ?? "" }, quiet: false };
   const named = namedTool(u.name, u.rawInput);

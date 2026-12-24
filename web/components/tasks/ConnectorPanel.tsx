@@ -1,7 +1,7 @@
 // A connector of yours, on Connectors: how it's doing in a word on its row (stateOf), and its panel (ConnPanel.tsx), with
 // the rows of its kind. A task one (GitHub, Linear): what it syncs, from where, and what ticking does. A Data one
 // (Datadog): what its key can read, and the dashboards on it. A cloud one (boat, exe.dev, Fly.io): the machines it
-// wakes and its images, and a new one of either.
+// wakes and its images, and a new one of either. An MCP server's is McpPanel.tsx, whose rows a task one has too.
 import { useState } from "react";
 import { agentName, onGitHub, workspaces } from "../../lib/agents.ts";
 import { post } from "../../lib/api.ts";
@@ -19,6 +19,8 @@ import type { RowState } from "../people/SetRows.tsx";
 import { GhInstallsSummary, GhMissingAlerts, SigninPanel, ghInstallUrl } from "./GitHubApp.tsx";
 import { ApiConnectorPanel } from "./ApiConnectorPanel.tsx";
 import { ConnPanel } from "./ConnPanel.tsx";
+import { AgentsPart, McpPanel } from "./McpPanel.tsx";
+import { mcpState } from "./mcp.ts";
 import { ListOf, categoryOf, dataOnly, effectiveIssueSync, keyCommand, kindOf, kindText, openForm, reloadConnectors, setConnUi, signin, useConnUi } from "./connectors.tsx";
 import type { ConnCtx, ConnSeen } from "./connectors.tsx";
 
@@ -33,6 +35,7 @@ const lacksOf = (c: ConnSeen) => (c.lacks || []).filter((s) => BOAT_STOPS[s]);
 const wokenBy = (c: ConnSeen, machines: MachineRow[] | undefined) => (machines || []).filter((m) => m.mine && m.cloud?.connector === c.id);
 
 export function stateOf(c: ConnSeen, x: ConnCtx, machines: MachineRow[] | undefined): RowState {
+  if (c.kind === "mcp") return mcpState(c.agents);
   const k = kindOf(x, c.kind);
   const tasks = !k?.apis?.length && !dataOnly(x, c.kind);
   if (c.off) return { text: "Off" };
@@ -59,6 +62,7 @@ export function ConnectorPanel({ c, x }: { c: ConnSeen; x: ConnCtx }) {
   const machines = useApp((s) => s.data?.machines);
   const state = stateOf(c, x, machines);
   const k = kindOf(x, c.kind);
+  if (c.kind === "mcp") return <McpPanel c={c} />;
   if (k?.apis?.length) return <ApiConnectorPanel c={c} x={x} state={state} />;
   if (k?.machines) return <MachinesPanel c={c} x={x} state={state} />;
   if (dataOnly(x, c.kind)) return <DataPanel c={c} state={state} />;
@@ -93,7 +97,7 @@ function TasksPanel({ c, x, state }: { c: ConnSeen; x: ConnCtx; state: RowState 
   const what = !comesIn ? "Nothing" : `${parts.join(", ") || "All assigned"}${github && c.teams?.length ? ` in ${c.teams.join(", ")}` : ""}`;
   const who = c.who || (c.key_env ? `Key from ${c.key_env}` : k ? "" : `Unknown kind "${c.kind}"`);
   return (
-    <ConnPanel c={c} cat={categoryOf(x, c.kind)} state={state} sync="Sync now" editable={!!k}>
+    <ConnPanel c={c} cat={categoryOf(x, c.kind)} state={state} sync="Sync now" editable={!!k} after={c.agents ? <AgentsPart c={c} /> : null}>
       {who || again ? (
         <SetRow
           name="Account"

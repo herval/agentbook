@@ -83,6 +83,7 @@ watchHooks();
 import "./api/vault.ts";
 import "./api/github.ts";
 import "./api/linear.ts";
+import { backSignedOut } from "./api/connect.ts";
 import "./api/launch.ts";
 import "./api/mesh.ts";
 import { connectedApps } from "./api/connected-apps.ts";
@@ -269,6 +270,10 @@ const server = http.createServer(async (req: Req, res) => {
     if (req.method === "POST" && url.pathname === "/api/chrome") return await chromeRequest(req, res, pageOrigin);
     if (req.method === "POST" && url.pathname === "/api/chrome/file") return await chromeFile(req, res, url.searchParams.get("name"), pageOrigin);
     const refused = admit(req, url);
+    if (refused?.[0] === 401 && backSignedOut(req, url)) {
+      res.writeHead(302, { location: "/#/connectors", "cache-control": "no-store" });
+      return res.end();
+    }
     if (refused) return fail(res, refused[0], refused[1], refused[0] === 401 ? { code: "signin" } : {});
     if (!url.pathname.startsWith("/api/")) return serveStatic(req, res, url.pathname);
     for (const r of routes) {

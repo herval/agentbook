@@ -204,7 +204,8 @@ function BoardAsk({ t }: { t: Thread }) {
     );
   const asker = q.post === t.id ? t : (t.guests || []).find((g) => g.id === q.post) || t;
   const choices = choicesOf(q);
-  const inline = q.kind === "permission" || q.kind === "approve" || (q.kind === "choice" && choices.length <= 3 && choices.every((c) => c.label.length <= SHORT));
+  // A call to an MCP server is answered where all it would send is: in the thread.
+  const inline = q.mcp ? false : q.kind === "permission" || q.kind === "approve" || (q.kind === "choice" && choices.length <= 3 && choices.every((c) => c.label.length <= SHORT));
   return (
     <div className="bcard-ask">
       {q.kind === "permission" ? (

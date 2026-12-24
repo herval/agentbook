@@ -7,7 +7,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Res, Viewer } from "../core/http.ts";
 import type { SignedBody } from "../core/types.ts";
 import { isOwner } from "../core/refs.ts";
-import { apis, cloud, connectors, dashboards } from "../core/services.ts";
+import { apis, cloud, connectors, dashboards, mcp } from "../core/services.ts";
 import { said } from "./cli.ts";
 import { confirmed } from "./images.ts";
 import { terminals } from "./terminals.ts";
@@ -42,8 +42,9 @@ export const connectorInput = (b: Record<string, unknown>) => {
 export const connectorsMine = (req: Viewer, res: Res) => (req.user ? true : void fail(res, 403, "Connectors are set up where the page is."));
 // Yours, and the kinds there are. What keeps them from being changed (no secret key) says how to fix it only to the
 // server's first admin.
-// An API connector's calls today and its spending against its day limit come too (`api_usage`).
-route("GET", "/api/connectors", (req, res) => connectorsMine(req, res) && ok(res, { kinds: connectors.kinds(), ...connectors.list(req.user.id, { owner: req.user.id === firstAdmin()?.id }), api_usage: apis.today(req.user.id) }));
+// An API connector's calls today and its spending against its day limit come too (`api_usage`), and of the ones with an MCP
+// server, how many of its tools agents may use (`mcps`: connect.ts).
+route("GET", "/api/connectors", (req, res) => connectorsMine(req, res) && ok(res, { kinds: connectors.kinds(), ...connectors.list(req.user.id, { owner: req.user.id === firstAdmin()?.id }), api_usage: apis.today(req.user.id), mcps: mcp.summary(req.user.id) }));
 // An API connector's APIs, tried from its card by its owner (design/api-connectors.md): the call an agent would make,
 // past Ask first (it's theirs), within the day limit, logged. What it makes is theirs to open at /api/files/<id>.
 route("POST", "/api/connectors/:id/try", async (req, res, { params }) => {
@@ -136,5 +137,6 @@ route("POST", "/api/connectors/:id/delete", async (req, res, { params }) => {
   for (const D of relay.devices.values()) if (state.machine_cloud?.[D.id] && isOwner(req, D)) relay.nudge(D);
   dashboards.dropSource(params.id);
   apis.drop(req.user.id, params.id);
+  mcp.drop(params.id);
   ok(res);
 });

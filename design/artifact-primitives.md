@@ -33,7 +33,7 @@ A small page that draws itself and can be used: a chart, a calculator, a map. In
 |---|---|---|---|
 | `localStorage` | Works, per viewer | Works, per viewer | Throws, which stops an app that doesn't guard it. A bug to fix first |
 | Ask a model | `sample` | With an API key | None. Planned as `agentbook.ask(…, { answer: true })` |
-| Call the viewer's connectors | `mcp` | Yes, each with consent | None. Needs design/mcp-connectors.md, which isn't built |
+| Call the viewer's connectors | `mcp` | Yes, each with consent | None. MCP servers are on Connectors (docs/connectors.md), but a page can't call them |
 | Who has it open now, and messages between them | `room` | | None |
 | The app's own comment buttons | `comments` | | None |
 | Its own server code, SQL and secrets | | Yes | None, and not proposed: see "Left out" |

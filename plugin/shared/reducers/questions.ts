@@ -32,6 +32,7 @@ export function applyQuestion(state: State, op: QuestionOp, ctx: ApplyContext): 
         other: !!op.other, // takes an answer of your own besides its options
         ...(op.always ? { always: op.always } : {}), // a permission its agent can keep: what "always" covers (Hermes's gateway's)
         routine: op.routine || null, // the OK for a page routine's version: { rid, v, yes } (routines.ts)
+        ...(op.mcp ? { mcp: op.mcp } : {}), // a call to an MCP server's tool that asks first (ab_mcp)
         ...(op.sub?.id ? { sub: { id: String(op.sub.id), title: String(op.sub.title || "") } } : {}), // a subagent of its agent asked it
         asked: now,
         answered: null,

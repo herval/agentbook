@@ -8,6 +8,7 @@ import { asWho, graphql, graphqlReply } from "../pulls.ts";
 import { filesMatch, githubAsks, WATCH_CAP } from "../../../plugin/shared/watch.ts";
 import type { ConnectorConf, SourceItem, WatchAnswer, WatchAsk } from "../connectors.ts";
 import type { TaskSource } from "../../../plugin/shared/types.ts";
+import { ownMcp } from "./mcp.ts";
 
 export const kind = "github";
 export const name = "GitHub";
@@ -17,6 +18,7 @@ export const DEFAULT_STATES: string[] = [];
 // None of them is fine too: then it brings nothing into Tasks, and is only how agentbook reads GitHub as you.
 export const OPTIONAL = true;
 export const KEY = "token";
+export const MCP = ownMcp("github", process.env.AGENTBOOK_GITHUB_API_URL || process.env.AGENTBOOK_GITHUB_URL, process.env.AGENTBOOK_GITHUB_MCP_URL);
 
 // Where it looks: "owner/name" for one repo, a name alone for all of an organization's. None: everywhere.
 export const scopes = (list: string[]): string[] =>

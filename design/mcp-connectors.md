@@ -1,5 +1,7 @@
 # MCP connectors: any remote MCP server on Connectors, Gmail first
 
+**The plan from before it was built.** [docs/connectors.md](../docs/connectors.md#mcp-servers-gmail-notion-slack-and-any-other) says how it works. Built otherwise than here: two switches (Reads and Changes) with single tools set apart from them, not a preset per known server; Linear and GitHub stay one connector each, with their agents' tools on it; a spoke's agents can have a server too, through a hub; and agentbook introduces itself to most companies, so few need an app made by hand. Routines and watchers calling the same tools isn't built yet.
+
 You add a remote MCP server on the Connectors page (Gmail, Google Calendar, Linear, Notion, Sentry) and sign in once. agentbook keeps the sign-in sealed on the server, lists the server's tools with a switch for each, and your agents call the tools you switched on through one agentbook tool, `ab_mcp`. Routines and watchers call the same tools with no model in between.
 
 It's built on API connectors (`design/api-connectors.md`, PR #9): the same Off / On / Ask first switches, the same "who can use it", the same log and the same yes-before-it-runs question. An API connector is a request agentbook knows how to make. An MCP connector is a server that says for itself what it can do.

@@ -5,6 +5,7 @@
 
 import type { ConnectorConf, SourceItem, WatchAnswer, WatchAsk } from "../connectors.ts";
 import { linearFilter, WATCH_CAP } from "../../../plugin/shared/watch.ts";
+import { ownMcp } from "./mcp.ts";
 
 const API = process.env.AGENTBOOK_LINEAR_URL || "https://api.linear.app/graphql";
 
@@ -15,6 +16,7 @@ export const name = "Linear";
 export const STATES: Record<string, string> = { triage: "Triage", backlog: "Backlog", unstarted: "Todo", started: "In Progress" };
 export const DEFAULT_STATES = ["unstarted", "started"];
 export const SIGNIN = true;
+export const MCP = ownMcp("linear", process.env.AGENTBOOK_LINEAR_URL, process.env.AGENTBOOK_LINEAR_MCP_URL);
 
 const ISSUE = "id identifier title url priority updatedAt state { id name type } team { key } assignee { isMe }";
 

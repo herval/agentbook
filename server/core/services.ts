@@ -6,6 +6,8 @@ import path from "node:path";
 import { createLive } from "../live.ts";
 import { createConnectors } from "../integrations/connectors.ts";
 import { createApis } from "../integrations/apis.ts";
+import { createMcp } from "../integrations/mcp.ts";
+import { mcpAllowed } from "../../plugin/shared/mcp-servers.ts";
 import { createDashboards } from "../dashboards.ts";
 import { createSecrets } from "../secrets.ts";
 import { createVault } from "../vault.ts";
@@ -18,7 +20,7 @@ import { createSearch } from "../search.ts";
 import { HOME as AGENTBOOK_HOME } from "../../plugin/shared/home.ts";
 import { PUBLIC_URL, SERVER_HOME } from "../config.ts";
 import { accounts, blobs, commit, firstAdmin, log, relay, state, storage, store } from "./state.ts";
-import { keptOff, ownerOf, quietThread } from "./refs.ts";
+import { keptOff, ownerOf, postRef, quietThread } from "./refs.ts";
 import { feedSeen, sideOnce, signedInNow, threadSeen, workSeen } from "../api/views.ts";
 import { postPageOf } from "../api/feed-posts.ts";
 import { boxMates, cloudLink, cloudPayer } from "../api/machines.ts";
@@ -122,6 +124,18 @@ export const connectors = createConnectors({
 // API connectors' calls (OpenAI, Gemini, Jev: design/api-connectors.md): agents' (ab_api), the page's Try, and
 // agentbook's own decide(), each through the switches, the day limit and the log.
 export const apis = createApis({ connectors, storage, blobs, log });
+// Calls to the MCP servers on people's Connectors pages (ab_mcp), through the switches there, and the log of them.
+export const mcp = createMcp({
+  connectors,
+  storage,
+  log,
+  workspace: (id) => state.workspaces[id]?.name || null,
+  answered: (post, call) => {
+    const p = postRef(post);
+    const q = p?.D.store.state.questions.find((x) => x.post === p.local && x.mcp?.call === call);
+    return !q ? null : !q.answered ? "open" : q.by !== "human" ? null : mcpAllowed(q.value) ? "yes" : "no";
+  },
+});
 // Machines that run in a cloud sandbox (cloud.ts): the server wakes one, with its owner's boat or exe.dev connector,
 // when something waits for it. Which sandbox is a machine's is its owner's to say, on the machine's page
 // (machine.cloud), or agentbook made it there.

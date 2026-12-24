@@ -19,7 +19,7 @@ import { fail, ok, readBody, route, str } from "../core/http.ts";
 import type { Req, Res, Viewer } from "../core/http.ts";
 import type { PinBody } from "../core/types.ts";
 import { allPosts, ownerOf } from "../core/refs.ts";
-import { connectors, dashboards, images, live, pushLive, search, vault } from "../core/services.ts";
+import { connectors, dashboards, images, live, mcp, pushLive, search, vault } from "../core/services.ts";
 import { viewForReq } from "./views.ts";
 import { logRefused, said } from "./cli.ts";
 import { PAGE_OK, pinFor } from "./passkeys.ts";
@@ -229,6 +229,7 @@ function deleteAccount(u: User) {
     try {
       connectors.remove(c.id, u.id);
       dashboards.dropSource(c.id);
+      mcp.drop(c.id);
     } catch (e) {
       log(`deleting @${u.username}: kept connector ${c.id}: ${e.message}`);
     }

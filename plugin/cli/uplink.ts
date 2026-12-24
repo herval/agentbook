@@ -717,8 +717,9 @@ export function createUplink({ store, transport, info = () => ({}), onCommand, e
         }, wait).unref();
     },
     // A routine's code and prompt go as they are: they run on this machine as written (a secret in one is its
-    // author's to take out). So do a dashboard's queries, which its server runs as written.
-    ask: (method: string, route: string, body?: unknown, ms?: number) => transport.ask(method, route, /^\/(routines|dashboards|sources|apis)\//.test(route) ? body : clean(body), ms),
+    // author's to take out). So do a dashboard's queries, which its server runs as written, and a call to an MCP server,
+    // which would be another call with a part of it taken out (daemon.ts won't make one with a Vault key in it).
+    ask: (method: string, route: string, body?: unknown, ms?: number) => transport.ask(method, route, /^\/(routines|dashboards|sources|apis|mcp)\//.test(route) ? body : clean(body), ms),
     // The terminals' line (terminals.ts): a WebSocket for what's typed in them, down, and what they show, up.
     termSocket: () => transport.termSocket?.() ?? null,
     // Bytes to keep on the server (a picture an agent saw, a file it made): their sha256 once it has them.

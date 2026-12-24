@@ -3,6 +3,7 @@
 // Run: node test/row-ask.ts
 
 import assert from "node:assert/strict";
+import { argLines } from "../plugin/shared/mcp-servers.ts";
 import { rowAsk, rowReply, startOf } from "../web/lib/row-ask.ts";
 import type { TurnShape } from "../plugin/shared/types.ts";
 
@@ -24,6 +25,16 @@ assert.deepEqual(rowAsk(q("text"), []), { how: "text", open: "" });
 assert.deepEqual(rowAsk(q("text", { detail: long }), []), { how: "", open: "Answer" });
 assert.deepEqual(rowAsk(q("file"), []), { how: "file", open: "" });
 assert.deepEqual(rowAsk(q("secret"), []), { how: "", open: "Add the key" });
+
+// A call to an MCP server on Connectors: what it would send is read before it's allowed, however short.
+const mcp = (args: Record<string, unknown>) => ({ ...q("approve", { preview: JSON.stringify(args) }), mcp: { call: "k1", connector: "c1", name: "Gmail", server: "gmail", account: null, tool: "send_message", args } });
+assert.deepEqual(rowAsk(mcp({ to: "maria@ledgerly.com" }), opts("Allow", "Always allow", "Deny")), { how: "", open: "Show all" }, "folded, a call to an MCP server has no Allow");
+assert.deepEqual(rowAsk(mcp({}), opts("Allow", "Always allow", "Deny")), { how: "buttons", open: "" }, "but one that sends nothing is all there");
+const says = (v: unknown) => argLines({ to: v })[0].says;
+assert.deepEqual([says("Hi Maria,\n\tsee you at 4"), says(["a@acme.com", "b@acme.com"]), says(3), says(""), says({ day: "Mon" })], ["Hi Maria,\n\tsee you at 4", "a@acme.com\nb@acme.com", "3", '""', '{\n  "day": "Mon"\n}'], "what it would send is in words, by argument");
+assert.equal(says("maria\u202emoc.ylregdel@\u202c, bob\u200b@acme.com \u{e0041}"), "maria\\u202emoc.ylregdel@\\u202c, bob\\u200b@acme.com \\u{e0041}", "what's hidden in it, or turns it around, is there to see");
+assert.equal(says(["a\u2066b"]) + says({ x: "\u202e" }), 'a\\u2066b{\n  "x": "\\u202e"\n}', "in a list and in JSON too");
+assert.equal(says("می\u200cخواهم 👩\u200d💻"), "می\u200cخواهم 👩\u200d💻", "and what a language or an emoji is written with stays");
 
 assert.equal(startOf("cd /srv/app\nrm -rf build"), "cd /srv/app…", "a command that opens first says how it starts");
 assert.equal(startOf(long).length, 81);

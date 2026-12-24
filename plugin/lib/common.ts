@@ -461,7 +461,7 @@ export async function apiCall(method: string, route: string, body?: unknown, { t
     } catch {
       data = text;
     }
-    if (!res.ok) throw new Error((data && data.error) || `agentbook answered HTTP ${res.status}`);
+    if (!res.ok) throw Object.assign(new Error((data && data.error) || `agentbook answered HTTP ${res.status}`), data?.code ? { code: data.code } : {});
     return { data, how, pid };
   } catch (err) {
     if (err.name === "AbortError") throw new Error(`agentbook didn't answer within ${timeout} ms (${BASE_URL})`);
