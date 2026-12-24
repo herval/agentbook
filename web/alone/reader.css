@@ -1,0 +1,84 @@
+/* A doc or a grid of widgets in one HTML file (reader.tsx): a page of its own, in agentbook's colours, light or dark as the
+   computer is. */
+@import "@open-relics/react/styles.css";
+
+:root {
+  --bg: #f7f8fa;
+  --sun-ink: #7a5b00;
+  --or-card: var(--card);
+  --or-text: var(--ink);
+  --or-muted: var(--ink-2);
+  --or-border: var(--line);
+  --or-accent: var(--green);
+  --or-positive: var(--green);
+  --or-negative: var(--red);
+  --or-warning: var(--sun-ink);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #12171f;
+    --sun-ink: #f0c94a;
+  }
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 1rem/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+#read {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 40px) 72px;
+}
+header {
+  margin-bottom: 22px;
+}
+header h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  line-height: 1.2;
+}
+header p {
+  margin: 6px 0 0;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+}
+:is(.or-tools, .or-filter) [aria-pressed="true"] {
+  color: var(--on-ink);
+}
+:is(.or-doc, .or-prose) :is(th, td)[style*="background-color"] {
+  color: #172329;
+}
+.live {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+.vz-mmd {
+  margin: 12px 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--well);
+}
+.vz-mmd-svg {
+  overflow-x: auto;
+}
+.vz-mmd-svg svg {
+  display: block;
+  height: auto;
+  margin: 0 auto;
+  min-width: var(--mmd-min, 0);
+}
+.vz-mmd-svg svg * {
+  filter: none !important;
+}
+/* Full size needs agentbook's own viewer. */
+.vz-mmd-big {
+  display: none;
+}
+.vz-mmd pre {
+  overflow: auto;
+}

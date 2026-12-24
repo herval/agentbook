@@ -10,7 +10,7 @@ import { spawnAgentbook, spawnTied, testPort } from "./harness.ts";
 import type { Json } from "./harness-types.ts";
 
 const CHROME = process.env.CHROME || (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : ["google-chrome", "chromium", "chromium-browser"].map((p) => spawnSync("which", [p], { encoding: "utf8" }).stdout.trim()).find(Boolean));
-const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
+export const SHOT_DIR = process.env.AGENTBOOK_SHOT_DIR || "";
 export const hasChrome = !!CHROME && fs.existsSync(CHROME);
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const until = async <T>(f: () => Promise<T>, ms = 20e3): Promise<T | null> => {

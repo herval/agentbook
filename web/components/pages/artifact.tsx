@@ -20,7 +20,7 @@ import { useChrome } from "../../lib/chrome.ts";
 import { isFull, setFull } from "../../lib/full.ts";
 import { AskToOpen } from "../AskToOpen.tsx";
 import { Icon } from "../Icon.tsx";
-import { Menu } from "../Menu.tsx";
+import { Download } from "../Download.tsx";
 import { DiffView } from "../thread/diff-view.tsx";
 import { askPage } from "./grid.tsx";
 import { ARTIFACT_BYTES, ARTIFACT_FILES } from "../../../plugin/shared/artifacts.ts";
@@ -244,20 +244,7 @@ export function ArtifactActs({ p }: { p: PageRec }) {
           <Icon name="external" />
         </button>
       ) : null}
-      <Menu className="at-menu at-down" label="Download" title="Download" button={<span className="icon-btn pg-act"><Icon name="download" /></span>}>
-        {(close) => (
-          <>
-            <a className="fb-row" role="menuitem" href={`/api/pages/${enc(p.id)}/download`} download onClick={close}>
-              <Icon name="code" />
-              <span className="fb-nm">{homeAs(p)}</span>
-            </a>
-            <a className="fb-row" role="menuitem" href={`/api/pages/${enc(p.id)}/download?as=relic`} download onClick={close}>
-              <Icon name="inbox" />
-              <span className="fb-nm">Open Relics (.relic)</span>
-            </a>
-          </>
-        )}
-      </Menu>
+      <Download at={`/api/pages/${enc(p.id)}/download`} own={ownFiles(p)} button={<span className="icon-btn pg-act"><Icon name="download" /></span>} />
       {p.can_edit && !p.archived ? (
         <button className="btn pg-upload" type="button" disabled={busy} onClick={replace}>
           <Icon name="share" />
@@ -268,10 +255,11 @@ export function ArtifactActs({ p }: { p: PageRec }) {
   );
 }
 
-// The file its type downloads as (server/api/artifacts.ts).
-function homeAs(p: PageRec): string {
+// What its own files download as, when that isn't the one HTML file anyway (server/api/artifacts.ts).
+function ownFiles(p: PageRec): "Excel (.xlsx)" | "Files (.zip)" | undefined {
   const type = typeOfPage(p);
-  return type === "sheet" ? "Excel (.xlsx)" : type === "slides" || (type !== "whiteboard" && Object.keys(p.files || {}).length === 1) ? "HTML (.html)" : "Files (.zip)";
+  if (type === "sheet") return "Excel (.xlsx)";
+  return type === "slides" || (type !== "whiteboard" && Object.keys(p.files || {}).length === 1) ? undefined : "Files (.zip)";
 }
 
 /* ---------- its Source tab ---------- */

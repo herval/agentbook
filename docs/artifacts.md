@@ -39,7 +39,7 @@ On a phone, a canvas with more than two screens on a page opens as a list. Tap a
 
 Drag to pan, pinch or ⌘-scroll to zoom, and **Fit** puts all screens back in view. Click a screen to follow links, use ← and → to move between screens, and press Esc or **← All** to return. Each screen has a link of its own.
 
-It's kept as files: a `canvas.json` that says where each screen is, an HTML file for each, and agentbook's viewer as its `index.html`. Its Source tab has them, Download gives them as a .zip, and every change is a version. Like a page, it runs in a frame with no network.
+It's kept as files: a `canvas.json` that says where each screen is, an HTML file for each, and agentbook's viewer as its `index.html`. Its Source tab has them, Download gives them as a .zip or [as one HTML file](#one-html-file), and every change is a version. Like a page, it runs in a frame with no network.
 
 ## Slides
 
@@ -74,7 +74,7 @@ What others change shows as they do it. A sheet holds up to 25,000 rows over its
 
 **An Excel file** brings its tabs, formulas, number formats, dates, dropdowns, checkboxes, column widths, header rows and what's frozen. Names of cells and tables' columns in formulas come as the cells they are, and a formula that reads another file comes as its value. Colors, fonts, merged cells, charts, pivot tables, comments and macros don't come, and the answer says which a file had. One with a password has to be saved without it first. **A CSV** brings its numbers, money, percentages and dates as such, and its formulas; a code such as 02134 stays as it's written.
 
-**Download** gives a sheet as an Excel file, formulas and all, which Google Sheets and Numbers open too. A function Excel lacks goes out with the value it had, the way Google writes one, and comes back as it was. A tab's menu (press the open tab) has **Download CSV**, its cells as they're shown. Both are there for whoever may read the sheet. The address `/api/pages/<id>/download?files=1` gives the sheet's own two files instead.
+**Download → Excel** gives a sheet as an Excel file, formulas and all, which Google Sheets and Numbers open too. A function Excel lacks goes out with the value it had, the way Google writes one, and comes back as it was. A tab's menu (press the open tab) has **Download CSV**, its cells as they're shown. Both are there for whoever may read the sheet. The address `/api/pages/<id>/download?files=1` gives the sheet's own two files instead.
 
 It's kept as a `sheet.json` (its tabs and columns) and one row of the page's for each row of the sheet, so the rows have what any page's have: they change on every open page at once, and each version of the sheet has them as they were then.
 
@@ -99,7 +99,7 @@ What others change shows as they do it. A save sends only what changed, so two p
 
 **From claude.ai** a whiteboard comes through an agent of yours that's signed in there. **From Open Artifacts** it comes as the folder or .zip of the artifact, with no agent. Both keep a board the way agentbook does, so nothing is changed on the way in. Pictures and pen lines come too, the textured brushes as plain ones. Stickers, embeds, timers and link cards aren't drawn yet: each is a box with its name on it, which can be moved and keeps what it was.
 
-It's kept as a `board.json` (its title and order) and one row for each element, as a page's rows are, so each version has them as they were then. Its pictures are files of each version that shows them, so an old version, a contact's copy and your other machines have them. Download gives all of it, which Import takes back. A whiteboard holds up to 3,000 elements and 3.5 MB, and 400 pictures of up to 10 MB each, 40 MB in all.
+It's kept as a `board.json` (its title and order) and one row for each element, as a page's rows are, so each version has them as they were then. Its pictures are files of each version that shows them, so an old version, a contact's copy and your other machines have them. Download → Files gives all of it, which Import takes back. A whiteboard holds up to 3,000 elements and 3.5 MB, and 400 pictures of up to 10 MB each, 40 MB in all.
 
 Adding and renaming pages, comments on one element, and saving a board as a picture aren't there yet. An agent can add a page.
 
@@ -115,7 +115,7 @@ A system that comes with a page of its own (an `index.html`) opens on that page 
 
 **From claude.ai** a design system comes through an agent of yours that's signed in there, or as its files in a .zip or a folder. Its `tokens.json` becomes the standard's tokens, and its components, fonts and pictures come as they are. What couldn't be read is said in the answer.
 
-It's kept as files: a `design-system.json` that names its parts; its values in the W3C's Design Tokens format (`design.tokens.json`, with a second file for what the dark theme changes and `design.resolver.json` to say which goes when), which Figma and Style Dictionary read too; a `tokens.css` made from those at each save; a `README.md` with the rules; and a folder for each component, with how it's used and a preview. Download gives all of it as a `.relic`.
+It's kept as files: a `design-system.json` that names its parts; its values in the W3C's Design Tokens format (`design.tokens.json`, with a second file for what the dark theme changes and `design.resolver.json` to say which goes when), which Figma and Style Dictionary read too; a `tokens.css` made from those at each save; a `README.md` with the rules; and a folder for each component, with how it's used and a preview. Download gives all of it as a `.relic`, and its page [as one HTML file](#one-html-file).
 
 Changing a color by hand isn't there yet: ask an agent, or comment on what should change.
 
@@ -144,6 +144,18 @@ It can also know who's looking (your name and picture, nothing more), take pictu
 A page's rows are on one hub: its machine's, or the one it was made on if that machine has no hub. Opened on another hub, alone in its own tab, in an older version, or by a contact on their own agentbook, a page has no rows.
 
 Its rows have versions too. A minute after the last change to them (ten minutes into a run of changes), they're kept in a version of the page, and a run of those folds into one line in Versions. Restoring the version before puts those rows back, for everyone. Restoring a version with other files brings back the files, and the rows stay as they are now. What's in one person's own part is never in a version. Deleting your account deletes your pages' rows, and what only you could read in other people's.
+
+## One HTML file
+
+**Download → HTML** gives an artifact of any type as one `.html` file. It opens in any browser, on any computer, with no network and no agentbook: send it, keep it, or put it on a site. Whoever has the file can read all that's in it, so it has what you can see as you download it, and none of the comments.
+
+- **A page** has its scripts, styles, pictures and other files in it, and its other pages open from its links. The rows it keeps are in it as they were. A page that changes them still can, and what's changed stays in that browser.
+- **A canvas and slides** open as they do here, and slides present. **A Sheet and a whiteboard** are to read.
+- **A dashboard** has the numbers it showed for its filters as they're saved, with the time they came. A panel whose query fails says why. A layout of its own can still filter what's in its own files, and a query's numbers are only there for the filters they were asked with.
+- **A doc** has its tabs, files, formulas, diagrams and figures. The notes to agents about it aren't in it.
+- What needs agentbook isn't there: adding files, asking an agent, or a fresh answer from a connector.
+
+Most are under 1 MB before their own pictures. A doc or a dashboard with a Mermaid diagram is 3 to 7 MB, since what draws the diagram goes in the file. An agent can get one too: `/api/pages/<id>/download?as=html`, or `/api/notes/<id>/download?as=html` for a doc.
 
 ## Open Relics
 

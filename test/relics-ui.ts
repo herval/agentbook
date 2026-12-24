@@ -43,6 +43,8 @@ try {
     return await a.js("({ at: location.hash, said: document.querySelector('.toast')?.textContent || '', accepts: window.accepts })");
   };
   const downloads = `[...document.querySelectorAll('.at-down [role="menuitem"]')].map((x) => [x.textContent, x.getAttribute("href")])`;
+  // A doc, and a dashboard of widgets: one HTML file, or a package.
+  const two = (at: string) => [["HTML (.html)", `${at}?as=html`], ["Open Relics (.relic)", `${at}?as=relic`]];
 
   // An unimported file can supply static content and its own assets. No script, host bridge or connector runs.
   await a.go("#/artifacts");
@@ -112,7 +114,7 @@ try {
   await until(() => a.js("!!document.querySelector('.cc')"), 3000);
   check(/Ana/.test(String(await a.js("document.body.innerText"))) && /Not tacos again/.test(String(await a.js("document.body.innerText"))) && (await a.js(`[...document.querySelectorAll(".cc-q")].map((x) => x.textContent).join()`)) === "Where do we eat", "what Ana said there is a comment, with the words it was on");
   await a.click('button[aria-label="Download"]');
-  check(JSON.stringify(await a.js(downloads)) === JSON.stringify([["Files (.zip)", `/api/pages/${id}/download`], ["Open Relics (.relic)", `/api/pages/${id}/download?as=relic`]]), "Download offers its files, or all of it", JSON.stringify(await a.js(downloads)));
+  check(JSON.stringify(await a.js(downloads)) === JSON.stringify([["HTML (.html)", `/api/pages/${id}/download?as=html`], ["Files (.zip)", `/api/pages/${id}/download`], ["Open Relics (.relic)", `/api/pages/${id}/download?as=relic`]]), "Download offers one HTML file, its files, or all of it", JSON.stringify(await a.js(downloads)));
   await a.shot("relic-download");
 
   await a.go("#/artifacts");
@@ -122,20 +124,22 @@ try {
   await until(() => a.js("location.hash !== '#/artifacts'"), 8000);
   const doc = await a.js("({ at: location.hash, said: document.querySelector('.toast')?.textContent || '' })");
   check(/^#\/notes\/[0-9a-f-]{36}$/.test(doc.at) && doc.said === "Imported Launch plan.", "a doc's opens as a doc", JSON.stringify(doc));
-  check(await until(() => a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href") === "/api/notes/${doc.at.split("/")[2]}/download"`), 4000), "which has a Download");
+  check(await until(() => a.js(`!!document.querySelector('button[aria-label="Download"]')`), 4000) && (await a.click('button[aria-label="Download"]'), JSON.stringify(await a.js(downloads)) === JSON.stringify(two(`/api/notes/${doc.at.split("/")[2]}/download`))), "which downloads as one HTML file or a package", JSON.stringify(await a.js(downloads)));
   await a.shot("relic-doc");
   const grid = await importing("health.relic", example("dashboard-grid"));
   check(/^#\/pages\/[0-9a-f-]{36}$/.test(grid.at) && grid.said === "Imported API health.", "a grid's as a dashboard", JSON.stringify(grid));
-  check(await until(() => a.js(`document.querySelector('a[aria-label="Download"]')?.getAttribute("href") === "/api/pages/${grid.at.split("/")[2]}/download" && /99\\.95/.test(document.body.innerText)`), 4000), "with its widgets, and a Download");
+  check(await until(() => a.js("/99\\.95/.test(document.body.innerText)"), 4000) && (await a.click('button[aria-label="Download"]'), JSON.stringify(await a.js(downloads)) === JSON.stringify(two(`/api/pages/${grid.at.split("/")[2]}/download`))), "with its widgets, and the same Download", JSON.stringify(await a.js(downloads)));
   await a.shot("relic-dashboard");
 
   await a.cdp("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-  await a.go(`#/pages/${id}`);
-  await until(() => a.js(`!!document.querySelector('button[aria-label="Download"]')`));
-  await a.click('button[aria-label="Download"]');
-  const box = await a.js(`(() => { const r = document.querySelector(".at-down .fb-menu").getBoundingClientRect(); return [r.left, r.right, innerWidth, document.documentElement.scrollWidth]; })()`);
-  check(box[0] >= 0 && box[1] <= box[2] && box[3] <= box[2], "on a phone the menu fits", JSON.stringify(box));
-  await a.shot("relic-download-phone");
+  for (const [at, shot] of [[`#/pages/${id}`, "relic-download-phone"], [doc.at, "relic-doc-phone"]]) {
+    await a.go(at);
+    await until(() => a.js(`!!document.querySelector('button[aria-label="Download"]')`));
+    await a.click('button[aria-label="Download"]');
+    const box = await a.js(`(() => { const r = document.querySelector(".at-down .fb-menu").getBoundingClientRect(); return [r.left, r.right, innerWidth, document.documentElement.scrollWidth]; })()`);
+    await a.shot(shot);
+    check(box[0] >= 0 && box[1] <= box[2] && box[3] <= box[2], `on a phone the menu fits (${at.split("/")[1]})`, JSON.stringify(box));
+  }
   check(!t.errors.length, "nothing broke in the page", t.errors.join(" | "));
 } catch (e) {
   check(false, "it ran to its end", (e as Error).stack || String(e));

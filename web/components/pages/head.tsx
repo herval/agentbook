@@ -14,6 +14,7 @@ import type { PageRow, TaskRow } from "../../lib/types.ts";
 import { PersonAvatar, ThingFace } from "../Avatar.tsx";
 import { FullBtn } from "../Full.tsx";
 import { CopyLink } from "../CopyLink.tsx";
+import { Download } from "../Download.tsx";
 import { Icon } from "../Icon.tsx";
 import { ArchiveBtn } from "../ArchiveBtn.tsx";
 import { FollowBtn } from "../post/PageFeedCard.tsx";
@@ -162,9 +163,7 @@ export function PageHead({ p, tab }: { p: PageRec; tab: string }) {
       {art ? (
         <ArtifactActs p={p} />
       ) : (
-        <a className="icon-btn pg-act" href={`/api/pages/${encodeURIComponent(p.id)}/download`} download aria-label="Download" title="Download">
-          <Icon name="download" />
-        </a>
+        <Download at={`/api/pages/${encodeURIComponent(p.id)}/download`} button={<span className="icon-btn pg-act"><Icon name="download" /></span>} />
       )}
       {isOwner(p) ? <ArchiveBtn kind="page" id={p.id} archived={!!p.archived} tip="moves to Archived in Artifacts, and routines stop" className="icon-btn pg-act" /> : null}
       {p.can_edit && !p.archived && !art && p.widgets.length && pageWriters().length ? <TidyBtn p={p} /> : null}

@@ -435,13 +435,17 @@ export async function rowsOut(p: Page, v: number, u: User): Promise<([path: stri
   return Object.assign(all.filter(([path]) => levelsAt(rules, path, "") && mayRead(rules, path, who)), { kept: live || !!kept });
 }
 
+// The people its rows name (`rows`, as text), for a copy that has no agentbook to ask.
+export const peopleOut = (p: Page, u: User, rows: string): Record<string, unknown> =>
+  Object.fromEntries(peopleFor(p, u.id).map((x) => profileOf(x, "")).flatMap((x) => (rows.includes(x.id) ? [[x.id, x]] : [])));
+
 /* ---------- a dashboard's queries ---------- */
 
 // A dataset of a dashboard with a layout of its own, as its page asks for it ({ id, params }): only one its dashboard.json
 // names, with filters its rules allow, asked through its owner's connectors as a panel's query is. An older version asks
 // what it asked then (`v`). What's wrong comes back as { error }, which the page shows where the numbers would be.
 const dashes = new Map<string, DashSays>();
-async function datasetCall(p: Page, u: User, a: Data, v: number | null = null): Promise<unknown> {
+export async function datasetCall(p: Page, u: User, a: Data, v: number | null = null): Promise<unknown> {
   const f = (v ? filesAt(p, v) : p.files)?.[DASH_JSON];
   if (!f) throw bad("It isn't a dashboard.");
   let says = dashes.get(f.sha);
